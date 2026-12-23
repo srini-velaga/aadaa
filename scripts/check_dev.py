@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from uuid import uuid4
 
@@ -108,6 +108,19 @@ def test_stack() -> None:
     stack = subprocess.Popen(["make", "dev"], start_new_session=True)
     for path in ["8000/readyz", "8001/readyz", "3000/"]:
         wait_for(path)
+    make("smoke")
+    compose("stop", "db")
+    for port in (8000, 8001):
+        wait_for(f"{port}/healthz")
+        try:
+            urlopen(f"http://127.0.0.1:{port}/readyz", timeout=5).close()
+        except HTTPError as error:
+            assert error.code == 503
+        else:
+            raise AssertionError(f"{port} unexpectedly ready without PostgreSQL")
+    make("db-up")
+    make("smoke")
+    print("Database outage and recovery passed", flush=True)
     assert subprocess.run(["make", "dev-api"], timeout=10).returncode != 0
     wait_for("8000/healthz")
     os.killpg(stack.pid, signal.SIGINT)
@@ -143,6 +156,8 @@ def test_stack() -> None:
         assert child.wait(timeout=10) == 0
     assert_stopped()
     assert not compose("ps", "-q", "db")
+    make("db-up")
+    assert sql("SELECT n FROM probe") == "42"
     print("Independent targets and make down passed", flush=True)
 
 

@@ -102,3 +102,34 @@ Use `make down` from the same checkout with the same Compose project name.
   It tests a disposable Compose project, including database persistence,
   conflicts, Ctrl-C, child failure and shutdown. Only its own
   test volume is removed.
+
+## Verification and CI
+
+From a fresh clone, run `make doctor`, `make setup`, `make check` and
+`make build`. To test a running stack, start `make dev` in one terminal
+and run `make smoke` then `make down` in another.
+
+| Command | Scope |
+| --- | --- |
+| `make lint` | Check Ruff, ESLint and formatting |
+| `make format` | Rewrite Python and frontend formatting |
+| `make typecheck` | Check strict Python and TypeScript types |
+| `make test` | Run pytest and Vitest |
+| `make check` | Run lint, types, tests and OpenAPI drift detection |
+| `make build` | Build the web app and both service images independently |
+| `make smoke` | Read the running overview, probe both services and execute SELECT 1 |
+| `make smoke-web` / `make smoke-services` | Start and verify the previously built targets with default ports free |
+| `make check-dev` | Exercise the full development lifecycle and a real PostgreSQL outage |
+
+The GitHub Actions job **Verify affected targets** runs on every PR. It
+compares the checked-out merge with its base, counting both paths for moves.
+Web and worker changes select their own builds. API changes also verify
+client drift and web compatibility. Client changes verify drift and web.
+Domain, provider and database changes select both Python services. Shared
+HTTP runtime changes also select contract and web checks. Documentation-only
+changes run setup and selector tests. Global or unknown changes and pushes to
+main run everything. A failed step fails the job. Requiring that job for
+merge is a separate repository setting.
+
+See [ADR 0001](docs/adr/0001-monorepo-and-local-development.md) for the
+workspace and build decisions.

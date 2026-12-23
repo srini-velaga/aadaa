@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": "./index.ts",
-  "dependencies": { "openapi-fetch": "^0.15" },
-  "devDependencies": { "openapi-typescript": "^7" }
+  "dependencies": {
+    "openapi-fetch": "^0.15"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7"
+  }
 }

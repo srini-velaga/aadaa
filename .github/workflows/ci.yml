@@ -1,0 +1,70 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify affected targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # PR checkout is the merge commit. Its first parent is the PR base.
+      - name: Select affected targets
+        id: targets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/affected.py "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+      - name: Install pinned tools and workspace
+        run: |
+          npm install -g pnpm@11.25.0
+          python -m pip install uv==0.9.28
+          make doctor setup
+      - name: Test path selection
+        run: .venv/bin/python -m pytest -q tests/ci
+
+      - name: Verify shared tooling and all code
+        if: steps.targets.outputs.stack == 'true'
+        run: make check
+      - name: Verify OpenAPI client
+        if: steps.targets.outputs.contract == 'true'
+        run: make check-client
+      - name: Verify web
+        if: steps.targets.outputs.web == 'true'
+        run: make check-web build-web smoke-web
+      - name: Verify API image
+        if: steps.targets.outputs.api == 'true'
+        run: |
+          make check-api build-api
+          sh scripts/smoke-services.sh api
+      - name: Verify worker image
+        if: steps.targets.outputs.worker == 'true'
+        run: |
+          make check-worker build-worker
+          sh scripts/smoke-services.sh worker
+      - name: Verify local startup, outage recovery and shutdown
+        if: steps.targets.outputs.stack == 'true'
+        run: make check-dev
