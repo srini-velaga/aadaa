@@ -47,3 +47,35 @@ dev dev-api dev-worker dev-web db-up db-down down:
 .PHONY: check-dev
 check-dev:
 	.venv/bin/python scripts/check_dev.py
+
+PY_SOURCES = services packages scripts tests
+PRETTIER = pnpm --filter @finance/web exec prettier
+WEB_SOURCES = app *.mjs package.json tsconfig.json ../../packages/api-client/generate.mjs ../../packages/api-client/package.json
+
+.PHONY: lint format typecheck test check build smoke smoke-web
+lint:
+	.venv/bin/ruff check $(PY_SOURCES)
+	.venv/bin/ruff format --check $(PY_SOURCES)
+	pnpm --filter @finance/web lint
+	$(PRETTIER) --check $(WEB_SOURCES)
+
+format:
+	.venv/bin/ruff format $(PY_SOURCES)
+	$(PRETTIER) --write $(WEB_SOURCES)
+
+typecheck:
+	.venv/bin/mypy services/*/src packages/financial-core/src packages/providers/src packages/service-runtime/src scripts tests
+	pnpm --filter @finance/web typecheck
+
+test:
+	.venv/bin/python -m pytest -q tests
+	pnpm --filter @finance/web test
+
+check: lint typecheck test check-client
+build: build-api build-worker build-web
+
+smoke:
+	@uv run --no-sync --env-file .env python tests/smoke.py
+
+smoke-web:
+	@sh scripts/smoke-web.sh

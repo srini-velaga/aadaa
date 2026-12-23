@@ -20,7 +20,9 @@ start_service() {
     docker run -d --network "$network" -p "127.0.0.1:$2:$2" \
         -e POSTGRES_HOST=db -e POSTGRES_PASSWORD=temporary "finance-$1:local"
 }
-for service in api worker; do
+if [ "$#" -eq 0 ]; then set -- api worker; fi
+ports=""
+for service in "$@"; do
     docker run --rm "finance-$service:local" .venv/bin/python -c '
 import os
 from importlib.util import find_spec
@@ -28,9 +30,12 @@ import financial_core, providers
 for name in ("api", "worker"):
     assert (find_spec("finance_" + name) is not None) == (name == os.environ["SERVICE"])
 '
+    case "$service" in
+        api) api=$(start_service api 8000); ports="$ports 8000" ;;
+        worker) worker=$(start_service worker 8001); ports="$ports 8001" ;;
+        *) exit 2 ;;
+    esac
 done
-api=$(start_service api 8000)
-worker=$(start_service worker 8001)
 
 expect() {
     tries=0
@@ -47,7 +52,7 @@ expect() {
     exit 1
 }
 check_services() {
-    for port in 8000 8001; do
+    for port in $ports; do
         expect "$port/healthz" 200
         expect "$port/readyz" "$1"
     done
