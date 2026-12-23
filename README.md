@@ -65,3 +65,40 @@ Keep data access behind @finance/api-client. After a Python contract change,
 run `make setup`, then `make generate-client` and commit the updated
 packages/api-client/index.ts. Run `make check-client` to compare it with
 the in-memory FastAPI schema without writing files or starting services.
+
+## Local development
+
+After `make doctor` and `make setup`, run `make dev` from the repository root.
+Compose starts PostgreSQL 17 on 127.0.0.1:5432, waits up to 30 seconds for
+container health and verifies `SELECT 1` from the host. The native apps then
+bind to loopback. Open [the overview](http://127.0.0.1:3000) and use
+[API readiness](http://127.0.0.1:8000/readyz) and
+[worker readiness](http://127.0.0.1:8001/readyz) to check connectivity.
+
+| Command | Effect |
+| --- | --- |
+| `make dev` | Run all three apps in the foreground with PostgreSQL |
+| `make dev-web` | Run Next.js alone with hot reload |
+| `make dev-api` / `make dev-worker` | Run one Python service. Restart after Python edits |
+| `make db-up` / `make db-down` | Start or stop the database independently |
+| `make down` | Stop supervised apps and Compose in this project, preserving the volume |
+
+Ctrl-C stops the foreground group. If a child exits, its siblings stop too.
+A database already running before `make dev` stays running in either case.
+For separate terminals, start with `make db-up` and run each app individually.
+Use `make down` from the same checkout with the same Compose project name.
+
+### Troubleshooting
+
+- For a port conflict, stop the existing listener yourself or set WEB_PORT,
+  API_PORT, WORKER_PORT or POSTGRES_PORT in .env. Shell values take precedence.
+  For example, `WEB_PORT=3100 make dev`. Use distinct free ports.
+- If the engine is unavailable, start Docker or run `colima start`. Check
+  `docker compose --env-file .env -f infrastructure/compose.yaml logs db`.
+- The named pgdata volume retains the credentials set on first initialization.
+  Restore the original .env settings if authentication fails. For a separate
+  database, select a fresh COMPOSE_PROJECT_NAME and use it for all commands.
+- `make check-dev` requires free default ports and a stopped web dev server.
+  It tests a disposable Compose project, including database persistence,
+  conflicts, Ctrl-C, child failure and shutdown. Only its own
+  test volume is removed.

@@ -39,3 +39,11 @@ check-web:
 	pnpm --filter @finance/web format
 	pnpm --filter @finance/web typecheck
 	pnpm --filter @finance/web test
+
+.PHONY: dev dev-api dev-worker dev-web db-up db-down down
+dev dev-api dev-worker dev-web db-up db-down down:
+	@uv run --no-sync --env-file .env python scripts/dev.py $@
+
+.PHONY: check-dev
+check-dev:
+	.venv/bin/python scripts/check_dev.py
