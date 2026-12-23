@@ -14,3 +14,6 @@ build/
 *.pem
 *.key
 next-env.d.ts
+
+# Managed by next dev for the installed version
+/apps/web/AGENTS.md
