@@ -133,3 +133,31 @@ merge is a separate repository setting.
 
 See [ADR 0001](docs/adr/0001-monorepo-and-local-development.md) for the
 workspace and build decisions.
+
+## Synthetic accounts and PostgreSQL
+
+After setup, run `make check-database` for domain tests and a disposable
+PostgreSQL 17 suite. It uses random loopback ports and independent containers.
+CI runs this target for API or worker changes, including financial-core and
+database changes. The ordinary `make test` includes the domain tests only
+for this feature.
+
+To populate the local Compose database, use a disposable synthetic workspace.
+
+```sh
+make db-up
+make db-migrate
+make db-seed
+make db-seed
+```
+
+The [seed](database/seed.py) inserts two owners and six dated balances.
+Repeated runs preserve existing rows. The demo checking account (UUID integer
+101 for owner 1) has USD 4285.50 at 2026-01-01 12:00 UTC. Use the timestamp
+to select the latest observation, including when its amount is null.
+
+**Rollback deletes data.** On a disposable database at revision 0001,
+`make db-rollback` drops observations, accounts and owners. Run
+`make db-migrate db-seed` to recreate the examples, or `make db-down`
+to stop the local database. See [ADR 0002](docs/adr/0002-money-and-ownership.md)
+before connecting an application. Compose credentials are for maintenance.
