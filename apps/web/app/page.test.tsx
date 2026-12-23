@@ -1,10 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import Overview from "./page";
 import pkg from "../package.json";
 
-it("renders a local overview without inventing balances", () => {
-  const html = renderToStaticMarkup(<Overview />);
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+it("renders a local overview without inventing balances", async () => {
+  vi.stubGlobal("fetch", async () => Response.json(null));
+  const html = renderToStaticMarkup(await Overview());
   expect(html).toContain("Overview");
   expect(html).toContain("No accounts yet");
   expect(html).toContain("Check API");

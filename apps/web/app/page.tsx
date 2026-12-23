@@ -1,5 +1,9 @@
 import { Layers, Monitor } from "lucide-react";
 import { Connection } from "./connection";
+import { loadChecking } from "./checking";
+import { AccountBalanceCard } from "./components/account-balance-card";
+
+export const dynamic = "force-dynamic";
 
 function Landscape() {
   return (
@@ -20,7 +24,8 @@ function Landscape() {
     </svg>
   );
 }
-export default function Overview() {
+export default async function Overview() {
+  const checking = await loadChecking();
   return (
     <>
       <header className="border-b border-black/10">
@@ -41,18 +46,12 @@ export default function Overview() {
         </h1>
         <section className="scene relative isolate overflow-hidden rounded-3xl bg-[#e7eee3]">
           <Landscape />
-          <div className="relative max-w-md p-7 sm:p-12">
-            <h2 className="font-serif text-4xl tracking-tight sm:text-5xl">
-              No accounts yet
-            </h2>
-            <p className="mt-5 max-w-xs leading-7 text-[#38544b]">
-              Your balances and net worth will appear here once an account is
-              available.
-            </p>
+          <div className="relative w-full max-w-lg p-4 sm:p-8">
+            <AccountBalanceCard {...checking} surface="paper" />
           </div>
         </section>
         <footer className="flex flex-wrap items-center justify-between gap-4 py-6">
-          <p className="text-sm text-[#496359]">No financial data loaded</p>
+          <p className="text-sm text-[#496359]">Synthetic data only</p>
           <Connection />
         </footer>
       </main>

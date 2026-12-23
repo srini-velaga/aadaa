@@ -14,8 +14,10 @@ from alembic.config import Config
 from sqlalchemy import Engine, select, text
 
 from database.connection import local_url, owner_transaction
+from database.demo import DEMO, reader_engine
 from database.models import AccountRow, Base, Observation, Owner
-from database.seed import ACCOUNTS, DEMO, OBSERVED, SECOND, seed
+from database.provision_demo import provision
+from database.seed import ACCOUNTS, OBSERVED, SECOND, seed
 
 
 def docker(*args: str) -> str:
@@ -197,3 +199,165 @@ def test_account_insert_scope_and_currency(runtime: Engine) -> None:
         conn.execute(account.values(currency="ZZZ"))
     with owner_transaction(runtime, DEMO) as conn:
         conn.execute(account)
+
+
+@pytest.fixture
+def demo(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Engine:
+    command.upgrade(Config("database/alembic.ini"), "head")
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    provision()
+    return admin
+
+
+def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    import httpx
+    from finance_api import app
+
+    seed(demo)
+    with (
+        pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+        owner_transaction(reader_engine(), DEMO) as conn,
+    ):
+        conn.execute(sa.delete(Observation))
+    # A newer observation under the same account ID must stay private.
+    with demo.begin() as conn:
+        conn.execute(
+            sa.insert(AccountRow).values(
+                owner_id=SECOND,
+                id=UUID(int=101),
+                name="Other checking",
+                currency="USD",
+                kind="checking",
+                source="synthetic",
+            )
+        )
+        conn.execute(
+            sa.insert(Observation).values(
+                owner_id=SECOND,
+                account_id=UUID(int=101),
+                currency="USD",
+                amount=Decimal("999.99"),
+                observed_at=OBSERVED.replace(year=2027),
+            )
+        )
+
+    async def exercise() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            path = "/v1/demo/checking"
+            response = await client.get(
+                path, params={"owner_id": str(SECOND)}, headers={"X-Owner": str(SECOND)}
+            )
+            assert response.status_code == 200
+            assert response.json() == {
+                "name": "Synthetic checking 101",
+                "currency": "USD",
+                "amount": "4285.50",
+                "as_of": "2026-01-01T12:00:00Z",
+            }
+            assert "no-store" in response.headers["cache-control"]
+            assert (await client.post(path)).status_code == 405
+            monkeypatch.delenv("DEMO_DB_PASSWORD")
+            failed = await client.get(path)
+            assert failed.status_code == 503
+            assert "no-store" in failed.headers["cache-control"]
+            assert failed.json() is None
+
+    asyncio.run(exercise())
+
+
+def test_browser_demo(demo: Engine) -> None:
+    import os
+    import socket
+    import sys
+    from contextlib import contextmanager
+    from datetime import timedelta
+
+    from playwright.sync_api import expect, sync_playwright
+
+    @contextmanager
+    def server(cmd: list[str], env: dict[str, str]) -> Iterator[str]:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with subprocess.Popen([*cmd, "--port", str(port)], env=env) as proc:
+            try:
+                for _ in range(100):
+                    if proc.poll() is not None:
+                        pytest.fail(f"{cmd[0]} exited before serving")
+                    with socket.socket() as probe:
+                        if probe.connect_ex(("127.0.0.1", port)) == 0:
+                            break
+                    time.sleep(0.1)
+                else:
+                    pytest.fail(f"{cmd[0]} failed to start")
+                yield f"http://127.0.0.1:{port}"
+            finally:
+                proc.terminate()
+
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    web = [
+        "node",
+        "apps/web/node_modules/next/dist/bin/next",
+        "start",
+        "apps/web",
+        "--hostname",
+        "127.0.0.1",
+    ]
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("POSTGRES_", "DEMO_DB_"))
+    }
+    with (
+        server(api, dict(os.environ)) as api_url,
+        server(web, {**env, "API_BASE_URL": api_url}) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(url)
+        expect(page.get_by_text("No accounts yet")).to_be_visible()
+        seed(demo)
+        page.reload()
+        expect(page.get_by_text("Synthetic checking 101")).to_be_visible()
+        expect(page.get_by_text("$4,285.50")).to_be_visible()
+        expect(page.locator("time")).to_be_visible()
+        expect(page.locator("time")).to_contain_text("12:00 PM UTC")
+        expect(page.locator("time")).to_have_attribute(
+            "datetime", "2026-01-01T12:00:00.000Z"
+        )
+        page.set_viewport_size({"width": 375, "height": 812})
+        for days, amount in [(1, Decimal("0.00")), (2, None)]:
+            with demo.begin() as conn:
+                conn.execute(
+                    sa.insert(Observation).values(
+                        owner_id=DEMO,
+                        account_id=UUID(int=101),
+                        currency="USD",
+                        amount=amount,
+                        observed_at=OBSERVED + timedelta(days=days),
+                    )
+                )
+            page.reload()
+            expect(page.locator("time")).to_have_attribute(
+                "datetime", f"2026-01-0{days + 1}T12:00:00.000Z"
+            )
+            expect(page.get_by_text("$4,285.50")).to_have_count(0)
+            if amount is None:
+                expect(page.get_by_text("Balance unavailable")).to_be_visible()
+                expect(page.get_by_text("$0.00")).to_have_count(0)
+            else:
+                expect(page.get_by_text("$0.00")).to_be_visible()
+        with demo.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")
+        page.reload()
+        expect(page.get_by_text("Balance unavailable")).to_be_visible()
+        expect(
+            page.get_by_text("The local demo could not be reached.", exact=False)
+        ).to_be_visible()
+        expect(page.locator("time")).to_have_count(0)
+        browser.close()

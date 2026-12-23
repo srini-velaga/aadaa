@@ -97,5 +97,14 @@ db-seed:
 check-database:
 	.venv/bin/ruff check database packages/financial-core tests/finance
 	.venv/bin/ruff format --check database packages/financial-core tests/finance
-	.venv/bin/mypy database packages/financial-core/src tests/finance
-	.venv/bin/python -m pytest -q tests/finance/test_domain.py tests/finance/postgres.py
+	.venv/bin/mypy database packages/financial-core/src packages/service-runtime/src services/api/src tests/finance
+	.venv/bin/python -m pytest -q tests/finance/test_domain.py tests/finance/postgres.py -k "not browser"
+
+.PHONY: db-demo check-demo test-demo
+db-demo:
+	uv run --no-sync --env-file .env python -m database.provision_demo
+
+check-demo: build-web test-demo
+
+test-demo:
+	.venv/bin/python -m pytest -q tests/finance/postgres.py -k browser

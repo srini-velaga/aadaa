@@ -40,10 +40,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/checking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Demo Checking */
+        get: operations["demo_checking_v1_demo_checking_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: never;
+    schemas: {
+        /** DemoChecking */
+        DemoChecking: {
+            /** Amount */
+            amount: string | null;
+            /** As Of */
+            as_of: string | null;
+            /** Currency */
+            currency: string;
+            /** Name */
+            name: string;
+        };
+    };
     responses: never;
     parameters: never;
     requestBodies: never;
@@ -95,6 +124,33 @@ export interface operations {
                 };
             };
             /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_checking_v1_demo_checking_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoChecking"] | null;
+                };
+            };
+            /** @description Demo unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

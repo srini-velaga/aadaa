@@ -66,7 +66,7 @@ def wait_for(path: str) -> None:
         try:
             with urlopen(f"http://127.0.0.1:{path}", timeout=5) as response:
                 if path.endswith("/"):
-                    assert b"No accounts yet" in response.read()
+                    assert b"Balance unavailable" in response.read()
                 return
         except URLError, TimeoutError, ConnectionError:
             if time.monotonic() >= deadline:
