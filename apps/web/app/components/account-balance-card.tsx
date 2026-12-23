@@ -260,10 +260,14 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
   const accountTypeLabel = ACCOUNT_TYPE_LABELS[props.accountType];
   const mask = normalizeAccountMask(props.accountMask);
   const formattedBalance = formatMonetaryAmount(props.balance, locale);
-  const formattedAvailable = props.availableBalance
-    ? formatMonetaryAmount(props.availableBalance, locale)
-    : null;
   const normalizedCurrency = props.balance.currency.trim().toUpperCase();
+  const normalizedAvailableCurrency = props.availableBalance?.currency
+    .trim()
+    .toUpperCase();
+  const formattedAvailable =
+    props.availableBalance && normalizedAvailableCurrency === normalizedCurrency
+      ? formatMonetaryAmount(props.availableBalance, locale)
+      : null;
   const balanceLabel =
     props.balanceLabel ??
     getDefaultBalanceLabel(props.accountType, props.balance.amount);
