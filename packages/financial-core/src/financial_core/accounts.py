@@ -1,0 +1,102 @@
+"""Owner-scoped account snapshots. Positive card balances are amounts owed."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal, Inexact, localcontext
+from enum import StrEnum
+from uuid import UUID
+
+# Explicit ISO 4217 allowlist. Extend with a matching database migration.
+CURRENCIES = frozenset(
+    "USD EUR GBP CAD AUD NZD CHF INR JPY CNY HKD SGD MXN KWD".split()
+)
+
+
+def _validate(amount: Decimal | None, currency: str) -> None:
+    if currency not in CURRENCIES:
+        raise ValueError("Unsupported ISO 4217 code")
+    if amount is not None:
+        if not isinstance(amount, Decimal):
+            raise TypeError("Expected Decimal")
+        if not amount.is_finite():
+            raise ValueError("Amounts must be finite")
+
+
+@dataclass(frozen=True)
+class Money:
+    amount: Decimal
+    currency: str
+
+    def __post_init__(self) -> None:
+        if self.amount is None:
+            raise TypeError("Money requires a known amount")
+        _validate(self.amount, self.currency)
+
+    def __add__(self, other: Money) -> Money:
+        if self.currency != other.currency:
+            raise ValueError("Cannot combine different currencies")
+        # Align the decimal points and reserve one digit for a carry.
+        a, b = self.amount, other.amount
+        with localcontext() as ctx:
+            scale = max(0, -int(a.as_tuple().exponent), -int(b.as_tuple().exponent))
+            ctx.prec = max(0, a.adjusted(), b.adjusted()) + scale + 2
+            ctx.traps[Inexact] = True
+            return Money(a + b, self.currency)
+
+    def __sub__(self, other: Money) -> Money:
+        return self + Money(other.amount.copy_negate(), other.currency)
+
+
+class AccountType(StrEnum):
+    CHECKING = "checking"
+    SAVINGS = "savings"
+    CREDIT_CARD = "credit_card"
+
+
+@dataclass(frozen=True)
+class Account:
+    owner_id: UUID
+    id: UUID
+    kind: AccountType
+    currency: str
+    balance: Decimal | None
+
+    def __post_init__(self) -> None:
+        _validate(self.balance, self.currency)
+        if not isinstance(self.kind, AccountType):
+            raise TypeError("Expected AccountType")
+
+    @property
+    def contribution(self) -> Money | None:
+        if self.balance is None:
+            return None
+        if self.kind == AccountType.CREDIT_CARD:
+            return Money(self.balance.copy_negate(), self.currency)
+        return Money(self.balance, self.currency)
+
+
+@dataclass(frozen=True)
+class NetWorth:
+    total: Money | None
+    unavailable: tuple[UUID, ...]
+    unsupported: tuple[UUID, ...]
+
+
+def usd_net_worth(owner_id: UUID, accounts: Iterable[Account]) -> NetWorth:
+    """Sum known USD contributions once per account and report coverage gaps."""
+    total = None
+    unavailable = []
+    unsupported = []
+    seen: set[UUID] = set()
+    for account in accounts:
+        if account.owner_id != owner_id or account.id in seen:
+            raise ValueError("Expected distinct accounts for a single owner")
+        seen.add(account.id)
+        value = account.contribution
+        if value is None:
+            unavailable.append(account.id)
+        elif value.currency != "USD":
+            unsupported.append(account.id)
+        else:
+            total = value if total is None else total + value
+    return NetWorth(total, tuple(unavailable), tuple(unsupported))

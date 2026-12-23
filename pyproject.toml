@@ -11,7 +11,15 @@ package = false
 members = ["services/*", "packages/financial-*", "packages/providers*", "packages/service-runtime"]
 
 [dependency-groups]
-dev = ["ruff", "mypy", "pytest", "httpx"]
+dev = [
+    "ruff",
+    "mypy",
+    "pytest",
+    "httpx",
+    "sqlalchemy>=2.0,<2.1",
+    "alembic>=1.14,<2",
+    "psycopg[binary]>=3.2,<4",
+]
 
 [tool.mypy]
 strict = true

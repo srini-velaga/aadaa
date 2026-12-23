@@ -55,6 +55,9 @@ jobs:
       - name: Verify web
         if: steps.targets.outputs.web == 'true'
         run: make check-web build-web smoke-web
+      - name: Verify money and PostgreSQL ownership
+        if: steps.targets.outputs.api == 'true' || steps.targets.outputs.worker == 'true'
+        run: make check-database
       - name: Verify API image
         if: steps.targets.outputs.api == 'true'
         run: |

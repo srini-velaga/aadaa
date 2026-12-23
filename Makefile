@@ -48,7 +48,7 @@ dev dev-api dev-worker dev-web db-up db-down down:
 check-dev:
 	.venv/bin/python scripts/check_dev.py
 
-PY_SOURCES = services packages scripts tests
+PY_SOURCES = database services packages scripts tests
 PRETTIER = pnpm --filter @finance/web exec prettier
 WEB_SOURCES = app *.mjs package.json tsconfig.json ../../packages/api-client/generate.mjs ../../packages/api-client/package.json
 
@@ -64,7 +64,7 @@ format:
 	$(PRETTIER) --write $(WEB_SOURCES)
 
 typecheck:
-	.venv/bin/mypy services/*/src packages/financial-core/src packages/providers/src packages/service-runtime/src scripts tests
+	.venv/bin/mypy database services/*/src packages/financial-core/src packages/providers/src packages/service-runtime/src scripts tests
 	pnpm --filter @finance/web typecheck
 
 test:
@@ -79,3 +79,23 @@ smoke:
 
 smoke-web:
 	@sh scripts/smoke-web.sh
+
+ALEMBIC = uv run --no-sync --env-file .env alembic -c database/alembic.ini
+
+.PHONY: db-migrate db-rollback
+db-migrate:
+	$(ALEMBIC) upgrade head
+
+db-rollback:
+	$(ALEMBIC) downgrade -1
+
+.PHONY: db-seed
+db-seed:
+	uv run --no-sync --env-file .env python -m database.seed
+
+.PHONY: check-database
+check-database:
+	.venv/bin/ruff check database packages/financial-core tests/finance
+	.venv/bin/ruff format --check database packages/financial-core tests/finance
+	.venv/bin/mypy database packages/financial-core/src tests/finance
+	.venv/bin/python -m pytest -q tests/finance/test_domain.py tests/finance/postgres.py
