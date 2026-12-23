@@ -1,1 +1,26 @@
-# personal-finance-platform
+# Personal finance platform
+
+A read-only personal finance tracker in development. Use synthetic data only.
+
+## Prerequisites
+
+Use a POSIX shell and GNU Make. Activate Node 24.24.0 (see .node-version),
+pnpm 11.25.0, uv 0.9.28 and Python 3.14.2 (`uv python install 3.14.2`).
+For integration checks install Docker with Compose and start the engine.
+No cloud account or provider credentials are needed.
+
+On macOS with Homebrew, install `colima docker docker-compose`, make the
+Compose plugin discoverable per `brew info docker-compose`, and run
+`colima start`. Check `docker info` and `docker compose version`.
+
+## First checkout
+
+Run from the repository root.
+
+1. `make doctor` checks pinned tools and the Docker engine and plugin.
+   Activate the pinned versions in your shell if a version comparison fails.
+2. `make setup` installs both locked workspaces and creates .env if missing.
+   This step also works without Docker. Preserve local overrides in .env.
+
+See the [development decision](docs/adr/0001-monorepo-and-local-development.md)
+for ownership and build boundaries.

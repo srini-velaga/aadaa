@@ -1,0 +1,11 @@
+[project]
+name = "personal-finance-platform"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+
+[tool.uv]
+required-version = "==0.9.28"
+package = false
+
+[tool.uv.workspace]
+members = ["services/*", "packages/financial-*", "packages/providers*"]

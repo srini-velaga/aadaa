@@ -16,3 +16,16 @@ Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30
 - Check exact monetary arithmetic, currency boundaries, missing balances, debt signs and double-counted transfers.
 - Verify retries and duplicate events are safe. Transaction deltas and their sync checkpoint must commit together.
 - For workflow changes, check default-branch protection, permissions and whether the documented checks actually run.
+
+## Workspace conventions
+
+Use Make from the root. Run `make doctor` and `make setup`. Update pnpm and
+uv locks with dependency changes. Validate every affected consumer.
+
+- apps/web uses packages/api-client generated from OpenAPI. No direct database access.
+- services/api and services/worker build independently. Never import one from the other.
+- packages/financial-core owns domain logic and interfaces. Keep HTTP, SDKs and persistence adapters outside it.
+- packages/providers owns external adapters. Keep a single migration history in database/.
+- Document consequential decisions in docs/adr.
+
+Start implementation with a failing acceptance check. Report verification gaps and rollback steps.

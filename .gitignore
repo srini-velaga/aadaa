@@ -1,0 +1,15 @@
+.env*
+!.env.example
+.venv/
+.cache/
+__pycache__/
+*.egg-info/
+.*_cache/
+node_modules/
+.next/
+dist/
+build/
+*.tsbuildinfo
+.DS_Store
+*.pem
+*.key
