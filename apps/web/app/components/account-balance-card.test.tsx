@@ -210,6 +210,102 @@ describe("AccountBalanceCard states and accessibility", () => {
     expect(unsupportedCurrencyHtml).not.toMatch(/\$\d/);
   });
 
+  it("omits available balance when its currency differs from the main balance", () => {
+    const eurMismatchHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "4285.50", currency: "USD" }}
+        availableBalance={{ amount: "4110.25", currency: "EUR" }}
+      />,
+    );
+    expect(eurMismatchHtml).toContain("$4,285.50");
+    expect(eurMismatchHtml).toContain("USD");
+    expect(eurMismatchHtml).not.toContain("Available:");
+    expect(eurMismatchHtml).not.toContain("€4,110.25");
+    expect(eurMismatchHtml).not.toContain("4,110.25");
+    expect(eurMismatchHtml).not.toContain("4110.25");
+    expect(eurMismatchHtml).not.toContain("EUR");
+
+    const zeroMismatchHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "4285.50", currency: "USD" }}
+        availableBalance={{ amount: "0.00", currency: "CAD" }}
+      />,
+    );
+    expect(zeroMismatchHtml).toContain("$4,285.50");
+    expect(zeroMismatchHtml).toContain("USD");
+    expect(zeroMismatchHtml).not.toContain("Available:");
+    expect(zeroMismatchHtml).not.toContain("$0.00");
+    expect(zeroMismatchHtml).not.toContain("CA$0.00");
+    expect(zeroMismatchHtml).not.toMatch(/(?<!\d)0\.00(?!\d)/);
+    expect(zeroMismatchHtml).not.toContain("CAD");
+  });
+
+  it("renders available balance when currencies match across case and whitespace differences", () => {
+    const lowerAvailableHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "4285.50", currency: "USD" }}
+        availableBalance={{ amount: "4110.25", currency: " usd " }}
+      />,
+    );
+    expect(lowerAvailableHtml).toContain("$4,285.50");
+    expect(lowerAvailableHtml).toContain("USD");
+    expect(lowerAvailableHtml).toContain("Available: $4,110.25");
+
+    const lowerBalanceHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "950.00", currency: " eur " }}
+        availableBalance={{ amount: "0.00", currency: "EUR" }}
+      />,
+    );
+    expect(lowerBalanceHtml).toContain("€950.00");
+    expect(lowerBalanceHtml).toContain("EUR");
+    expect(lowerBalanceHtml).toContain("Available: €0.00");
+  });
+
+  it("omits available balance when matching currencies have invalid or unsupported amounts or an invalid main balance", () => {
+    const invalidAvailableHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "4285.50", currency: "USD" }}
+        availableBalance={{ amount: "invalid", currency: "USD" }}
+      />,
+    );
+    expect(invalidAvailableHtml).toContain("$4,285.50");
+    expect(invalidAvailableHtml).toContain("USD");
+    expect(invalidAvailableHtml).not.toContain("Available:");
+    expect(invalidAvailableHtml).not.toContain("invalid");
+
+    const unsupportedMatchingHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "42", currency: "ZZZ" }}
+        availableBalance={{ amount: "10", currency: "ZZZ" }}
+      />,
+    );
+    expect(unsupportedMatchingHtml).toContain("Balance unavailable");
+    expect(unsupportedMatchingHtml).not.toContain("Available:");
+    expect(unsupportedMatchingHtml).not.toContain("ZZZ 42");
+    expect(unsupportedMatchingHtml).not.toContain("ZZZ 10");
+    expect(unsupportedMatchingHtml).not.toMatch(/\$\d/);
+
+    const invalidMainHtml = renderToStaticMarkup(
+      <AccountBalanceCard
+        {...syntheticCheckingAccount}
+        balance={{ amount: "invalid", currency: "USD" }}
+        availableBalance={{ amount: "4110.25", currency: "USD" }}
+      />,
+    );
+    expect(invalidMainHtml).toContain("Balance unavailable");
+    expect(invalidMainHtml).not.toContain("Available:");
+    expect(invalidMainHtml).not.toContain("$4,110.25");
+    expect(invalidMainHtml).not.toContain("4,110.25");
+    expect(invalidMainHtml).not.toContain("4110.25");
+  });
+
   it("never renders a full synthetic account number passed as accountMask", () => {
     const fullNumber = "123456789012";
 
