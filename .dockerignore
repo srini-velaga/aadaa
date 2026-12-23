@@ -1,0 +1,10 @@
+**
+!pyproject.toml
+!uv.lock
+!packages/financial-core/**
+!packages/providers/**
+!packages/service-runtime/**
+!services/api/**
+!services/worker/**
+**/__pycache__
+**/.env*

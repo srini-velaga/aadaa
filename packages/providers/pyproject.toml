@@ -1,0 +1,12 @@
+[project]
+name = "providers"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = ["financial-core"]
+
+[build-system]
+requires = ["uv_build>=0.9.28,<0.10"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+financial-core = { workspace = true }
