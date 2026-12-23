@@ -24,3 +24,26 @@ Run from the repository root.
 
 See the [development decision](docs/adr/0001-monorepo-and-local-development.md)
 for ownership and build boundaries.
+
+## Python services
+
+After setup, run `make check-api` and `make check-worker` for Ruff, strict
+mypy, health tests and import boundaries. The API and worker share only
+library packages. Keep the financial core standard-library only.
+
+Run either service from the root with uv. Pass database settings via
+.env and set POSTGRES_HOST if PostgreSQL runs outside loopback.
+
+```sh
+uv run --locked --env-file .env --package finance-api uvicorn finance_api:app --port 8000
+uv run --locked --env-file .env --package finance-worker uvicorn finance_worker:app --port 8001
+```
+
+GET /healthz returns 200 independently of PostgreSQL. GET /readyz runs
+SELECT 1 with a two-second timeout and returns 503 on database failure.
+Both endpoints are operational checks outside the /v1 business API.
+
+Build either image independently with `make build-api` or `make build-worker`.
+After building both, leave ports 8000 and 8001 free and run `make smoke-services`.
+This checks package isolation and tests database loss and recovery using a
+disposable PostgreSQL container. No local database or provider keys are needed.

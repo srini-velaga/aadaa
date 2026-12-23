@@ -8,4 +8,13 @@ required-version = "==0.9.28"
 package = false
 
 [tool.uv.workspace]
-members = ["services/*", "packages/financial-*", "packages/providers*"]
+members = ["services/*", "packages/financial-*", "packages/providers*", "packages/service-runtime"]
+
+[dependency-groups]
+dev = ["ruff", "mypy", "pytest", "httpx"]
+
+[tool.mypy]
+strict = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "TID"]
