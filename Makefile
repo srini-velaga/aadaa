@@ -24,3 +24,18 @@ check-api check-worker:
 	.venv/bin/ruff format --check services/$(@:check-%=%) packages tests/services
 	.venv/bin/mypy services/$(@:check-%=%)/src packages/financial-core/src packages/providers/src packages/service-runtime/src tests/services
 	.venv/bin/pytest -q tests/services -k '$(@:check-%=%) or boundaries'
+
+.PHONY: generate-client check-client build-web check-web
+check-client: CLIENT_ARGS = --check
+generate-client check-client:
+	.venv/bin/python -c 'import json; from finance_api import app; print(json.dumps(app.openapi(), sort_keys=True))' | \
+		node packages/api-client/generate.mjs $(CLIENT_ARGS)
+
+build-web:
+	pnpm --filter @finance/web build
+
+check-web:
+	pnpm --filter @finance/web lint
+	pnpm --filter @finance/web format
+	pnpm --filter @finance/web typecheck
+	pnpm --filter @finance/web test

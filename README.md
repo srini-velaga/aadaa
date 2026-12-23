@@ -47,3 +47,21 @@ Build either image independently with `make build-api` or `make build-worker`.
 After building both, leave ports 8000 and 8001 free and run `make smoke-services`.
 This checks package isolation and tests database loss and recovery using a
 disposable PostgreSQL container. No local database or provider keys are needed.
+
+## Web and API client
+
+With the pinned Node and pnpm versions, run `pnpm install --frozen-lockfile`
+and `make build-web`. This uses the committed TypeScript client and needs
+no Python environment, API server or database. Run
+`pnpm --filter @finance/web start --hostname 127.0.0.1` and visit
+http://127.0.0.1:3000. For development replace `start` with `dev`.
+
+The overview starts empty. **Check API** requests /healthz from the Next.js
+server on demand. Set API_BASE_URL in the server environment to override
+http://127.0.0.1:8000. This checks process health only.
+
+Run `make check-web` for ESLint, formatting, strict types and Vitest.
+Keep data access behind @finance/api-client. After a Python contract change,
+run `make setup`, then `make generate-client` and commit the updated
+packages/api-client/index.ts. Run `make check-client` to compare it with
+the in-memory FastAPI schema without writing files or starting services.

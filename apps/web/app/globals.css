@@ -1,0 +1,32 @@
+@import "tailwindcss";
+body {
+  background: #fafaf7;
+  color: #163e34;
+  font-family: Arial, sans-serif;
+}
+.wrap {
+  width: min(1120px, 90%);
+  margin-inline: auto;
+}
+.scene {
+  min-height: 370px;
+  display: flex;
+  align-items: center;
+}
+.landscape {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 62%;
+  z-index: -1;
+}
+@media (max-width: 850px) {
+  .scene {
+    align-items: start;
+    padding-bottom: 36vw;
+    min-height: 0;
+  }
+  .landscape {
+    width: 100%;
+  }
+}
