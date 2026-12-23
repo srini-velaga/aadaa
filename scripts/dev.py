@@ -65,6 +65,8 @@ def start_database() -> None:
 def launch(name: str) -> subprocess.Popen[bytes]:
     port = str(PORTS[name])
     env = dict(os.environ)
+    if name != "api":
+        env.pop("DEMO_DB_PASSWORD", None)
     if name == "web":
         env = {k: v for k, v in env.items() if not k.startswith("POSTGRES_")}
         env.setdefault("API_BASE_URL", f"http://{HOST}:{PORTS['api']}")

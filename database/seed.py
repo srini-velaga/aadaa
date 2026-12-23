@@ -9,9 +9,9 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import local_url
+from database.demo import DEMO
 from database.models import AccountRow, Observation, Owner
 
-DEMO = UUID(int=1)
 SECOND = UUID(int=2)
 OBSERVED = datetime(2026, 1, 1, 12, tzinfo=UTC)
 ACCOUNTS = (

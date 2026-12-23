@@ -4,6 +4,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
 ARG SERVICE
 COPY pyproject.toml uv.lock ./
+COPY database/ database/
 COPY packages/ packages/
 COPY services/${SERVICE}/ services/${SERVICE}/
 RUN uv sync --frozen --no-dev --no-editable --package finance-${SERVICE}

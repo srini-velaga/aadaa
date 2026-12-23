@@ -56,7 +56,8 @@ no Python environment, API server or database. Run
 `pnpm --filter @finance/web start --hostname 127.0.0.1` and visit
 http://127.0.0.1:3000. For development replace `start` with `dev`.
 
-The overview starts empty. **Check API** requests /healthz from the Next.js
+The overview shows Balance unavailable until the [local demo](#local-checking-demo)
+is configured. **Check API** requests /healthz from the Next.js
 server on demand. Set API_BASE_URL in the server environment to override
 http://127.0.0.1:8000. This checks process health only.
 
@@ -161,3 +162,30 @@ to select the latest observation, including when its amount is null.
 `make db-migrate db-seed` to recreate the examples, or `make db-down`
 to stop the local database. See [ADR 0002](docs/adr/0002-money-and-ownership.md)
 before connecting an application. Compose credentials are for maintenance.
+
+## Local checking demo
+
+Use only the disposable local Compose project. After `make doctor setup`,
+run these commands once for a fresh volume. The password belongs in the
+ignored root .env. Skip the first line if DEMO_DB_PASSWORD is already set.
+
+```sh
+printf '\nDEMO_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+make db-up db-migrate db-demo
+make dev
+```
+
+Open [Folio](http://127.0.0.1:3000). With no checking fixture the card says
+**No accounts yet**. In a second terminal run `make db-seed` and reload.
+Expect **Synthetic checking 101**, **$4,285.50 USD** and **Jan 1, 2026,
+12:00 PM UTC**. Inspect the [API response](http://127.0.0.1:8000/v1/demo/checking)
+to compare. Stop with `make down`. On subsequent starts use `make dev`.
+The reader persists with the volume and `make db-demo` refuses to replace
+an existing role. Keep the same password for that volume.
+
+For an isolated test, run `.venv/bin/playwright install chromium --only-shell`
+once, then `make check-demo`. On Linux add `--with-deps` if browser libraries
+are missing. The test builds Next.js and runs Chromium against local servers
+and a fresh PostgreSQL container. It changes the latest observation to zero
+and then missing, and revokes read access to exercise an API failure.
+See [ADR 0003](docs/adr/0003-local-checking.md) for isolation and rollback.

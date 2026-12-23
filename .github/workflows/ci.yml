@@ -53,11 +53,16 @@ jobs:
         if: steps.targets.outputs.contract == 'true'
         run: make check-client
       - name: Verify web
-        if: steps.targets.outputs.web == 'true'
+        if: steps.targets.outputs.web == 'true' || steps.targets.outputs.api == 'true'
         run: make check-web build-web smoke-web
       - name: Verify money and PostgreSQL ownership
         if: steps.targets.outputs.api == 'true' || steps.targets.outputs.worker == 'true'
         run: make check-database
+      - name: Verify the local demo in Chromium
+        if: steps.targets.outputs.web == 'true' || steps.targets.outputs.api == 'true'
+        run: |
+          .venv/bin/playwright install --with-deps chromium --only-shell
+          make test-demo
       - name: Verify API image
         if: steps.targets.outputs.api == 'true'
         run: |
