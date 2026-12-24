@@ -527,7 +527,13 @@ def _keep_answers(
         and row.id in counted
         and row.id in before
     )
-    hidden = [r for r in stored if r.account_id in moved and r.id not in counted]
+    # One that this sync added and hid at once never counted, and has no answer.
+    known = {row.id for row in earlier}
+    hidden = [
+        row
+        for row in stored
+        if row.account_id in moved and row.id in known and row.id not in counted
+    ]
     back = {row.id for row in new}
     hidden += [row for row in earlier if row.id in back]
     for old in sorted(hidden, key=last_counted, reverse=True):

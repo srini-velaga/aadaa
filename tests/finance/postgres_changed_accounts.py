@@ -408,14 +408,24 @@ def test_a_row_that_plaid_lists_unreadably_stays(linked: Linked) -> None:
         make_due(linked.engine)
 
 
-def test_a_history_under_both_ids_counts_once(linked: Linked) -> None:
+def test_a_history_under_both_ids_counts_once(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
     linked.link(CHECKING)
+    linked.categorize("purchase", "shopping")
     linked.report(SAME_ACCOUNT)
     new = food(transaction_id="purchase-2", account_id="chk-2")
-    linked.plaid.history = [food(), new]
+    # One of the old ID was never seen before, and is hidden at once.
+    linked.plaid.history = [food(), food(transaction_id="unseen"), new]
     linked.resume()
     linked.deliver()
+    assert state(admin) == "active" and current(admin).keys() == {"purchase-2"}
     assert linked.spending()[0] == "12.34"
+    # The answer comes from the row that counted before.
+    [now] = [r for r in rows(admin, TransactionRow) if r.source_id == "purchase-2"]
+    [chosen] = rows(admin, CategoryOverride)
+    assert (chosen.transaction_id, chosen.category) == (now.id, "shopping")
 
 
 @pytest.mark.parametrize("withdrawn", ["before", "with the change"])
