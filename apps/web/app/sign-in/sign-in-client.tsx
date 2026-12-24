@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AuthPanel } from "../components/auth/auth-panel";
+import { Authenticators } from "../components/auth/authenticators";
 import type { SignInConfig } from "../session/config";
 import { SessionStatus } from "../session/session-status";
 import { useSession } from "../session/use-session";
@@ -21,11 +22,19 @@ export function SignInClient({ config }: { config: SignInConfig }) {
         onSignIn={session.signIn}
         onResendVerification={session.resendCode}
         onVerifyEmailCode={session.verifyEmail}
+        onStartSetup={session.startSetup}
+        onConfirmSetup={session.confirmSetup}
         onVerifyMfa={session.verifyMfa}
         onBackToSignIn={() => void session.back()}
         onRetry={session.retry}
         onSignOut={session.signOut}
       />
+      {snapshot.sessionId ? (
+        <Authenticators
+          key={snapshot.sessionId}
+          actions={session.authenticators}
+        />
+      ) : null}
       <p className="mt-5 text-center text-sm">
         <Link
           href="/transactions"

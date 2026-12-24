@@ -1,21 +1,37 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
-import { validateEmailCode } from "./auth.validation";
+import type { AuthFieldValidationResult } from "./auth.types";
 
-/** Takes the emailed code. The panel around it handles progress and failures. */
-export function EmailCodeForm({
+/** Takes one code. The parent handles progress and passes back a refusal. */
+export function CodeForm({
+  label,
+  legend,
+  submit,
+  validate,
   disabled,
+  refusal = null,
   onSubmit,
 }: {
+  label: string;
+  legend: string;
+  submit: string;
+  validate: (code: string) => AuthFieldValidationResult;
   disabled: boolean;
+  /** Why the last code was not accepted. */
+  refusal?: string | null;
   onSubmit: (code: string) => void;
 }) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const problem = invalid ?? refusal;
+
+  useEffect(() => {
+    if (refusal && !disabled) inputRef.current?.focus();
+  }, [refusal, disabled]);
 
   return (
     <form
@@ -23,19 +39,19 @@ export function EmailCodeForm({
       className="mt-6"
       onSubmit={(event) => {
         event.preventDefault();
-        const result = validateEmailCode(draft);
-        setProblem(result.ok ? null : result.error);
+        const result = validate(draft);
+        setInvalid(result.ok ? null : result.error);
         if (result.ok) onSubmit(result.value);
         else inputRef.current?.focus();
       }}
     >
       <fieldset disabled={disabled}>
-        <legend className="sr-only">Emailed code</legend>
+        <legend className="sr-only">{legend}</legend>
         <label
           htmlFor={`${id}-code`}
           className="block text-sm font-medium text-ink"
         >
-          Code from the email
+          {label}
         </label>
         <input
           ref={inputRef}
@@ -46,7 +62,7 @@ export function EmailCodeForm({
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
-            setProblem(null);
+            setInvalid(null);
           }}
           aria-required="true"
           aria-invalid={problem ? "true" : undefined}
@@ -69,7 +85,7 @@ export function EmailCodeForm({
           type="submit"
           className="mt-5 inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
         >
-          Continue
+          {submit}
         </button>
       </fieldset>
     </form>

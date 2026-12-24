@@ -196,3 +196,33 @@ the private login and sign-in settings from
 [ADR 0015](adr/0015-browser-sign-in.md), and the same removal of Supabase's API
 roles. `deploy-api.sh` passes only demo settings today. This work, with staging and
 automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
+
+### Invite someone
+
+Until they set up an authenticator, anyone who can read their email could do it first.
+So arrange a time, create their user in Supabase, and stay in touch until they see
+**You are signed in**. Only then map them to an owner, as in ADR 0004. Without that
+mapping a session opens no data. Ask them to add a backup authenticator.
+
+### Reset a lost authenticator
+
+Only for someone who has no backup. A person with a backup signs in with it and
+removes the lost one. The reasons are in [ADR 0020](adr/0020-authenticator-setup.md).
+
+1. Phone or video call them, using contact details you had before the request. Never
+   act on an email or message alone, because whoever has their mailbox can send one.
+2. Check that it is them and that only they can read their email. If not, stop. After
+   the reset, their mailbox is the only protection until they finish step 4.
+3. Copy their user ID from **Authentication → Users** and run this in the SQL editor.
+   It removes their authenticators and signs them out everywhere:
+
+   ```sql
+   BEGIN;
+   DELETE FROM auth.mfa_factors WHERE user_id = 'USER_ID';
+   DELETE FROM auth.sessions WHERE user_id = 'USER_ID';
+   COMMIT;
+   ```
+
+4. Stay on the call while they sign in, set up a new authenticator and add a backup.
+
+These steps have not been tried on a real project yet.

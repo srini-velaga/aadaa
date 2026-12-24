@@ -17,7 +17,7 @@ people enter a code sent by email and then one from their authenticator app. A c
 was chosen over a link because a link puts tokens in an address and opens in another
 tab. The owner chose codes over a password on 2026-12-24. `shouldCreateUser` is
 false, and an unknown address looks the same as a known one. An account without an
-authenticator is refused.
+authenticator has to set one up first ([0020](0020-authenticator-setup.md)).
 
 **Tokens stay in one tab.** They live in sessionStorage, so closing the tab ends
 access from that browser. The cost is signing in again in each new tab. Each
@@ -47,9 +47,6 @@ text is still part of the request address, so a host's access logs can hold it.
 
 ## Not included
 
-- Setting up an authenticator. No screen exists, so an administrator has to add one.
-  First-time setup and recovery are
-  [RKI-64](https://linear.app/rkive15/issue/RKI-64).
 - Private versions of the overview, accounts and investments. In a deployment with
   sign-in those pages still ask for demo data.
 
@@ -59,7 +56,8 @@ None of this has run against a real Supabase project. Before inviting anyone:
 
 1. Use a new Supabase project, never the demo's, and follow 0004 for the private
    login, signing key and invitations.
-2. Turn off new sign-ups and turn on TOTP.
+2. Turn off new sign-ups and turn on enrolling and verifying TOTP. Turn on the emails
+   that tell people when an MFA method is added or removed.
 3. Add a custom SMTP sender. Supabase's own sends
    [two messages an hour, to the project's team only](https://supabase.com/docs/guides/auth/auth-smtp),
    and new free projects

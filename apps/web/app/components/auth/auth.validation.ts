@@ -69,6 +69,9 @@ export function validateMfaCode(
   return { ok: true, value: normalized };
 }
 
+export const validateAuthenticatorCode = (rawCode: string) =>
+  validateMfaCode(rawCode, "authenticator");
+
 /** Supabase can send emailed codes of six to ten digits. */
 export function validateEmailCode(rawCode: string): AuthFieldValidationResult {
   const value = rawCode.replace(/\s+/g, "");
