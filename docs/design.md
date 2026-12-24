@@ -49,7 +49,9 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, shade unknown gaps and break lines across them.
 
-Charts and the landscape stay still. Keep the landscape mounted through failures and retries. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors. [RKI-79](https://linear.app/rkive15/issue/RKI-79) plans one entrance per Overview opening. The scene will settle within 3.5 seconds, stay put through retries and start still under reduced motion.
+Charts stay still. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
+
+The Overview layout keeps one decorative landscape behind the card from the route placeholder through loading, failures, retries and expanded details. On each visit the sun and three green hills rise once and the birds glide in. The ink hill stays still. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
 
 ## Logo
 
