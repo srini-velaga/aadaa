@@ -132,7 +132,8 @@ db-erase-again:
 # Links a pretend bank in Plaid's free Sandbox. Needs Docker and .env.plaid. See ADR 0021.
 .PHONY: check-plaid-sandbox
 check-plaid-sandbox:
-	uv run --no-sync --env-file .env.plaid python -m pytest -q -s tests/finance/sandbox_plaid.py
+	uv run --no-sync --env-file .env.plaid python -m pytest -q -s --tb=line --show-capture=no \
+		tests/finance/sandbox_plaid.py
 
 .PHONY: db-demo check-demo test-demo
 db-demo:

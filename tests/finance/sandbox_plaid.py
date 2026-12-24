@@ -7,6 +7,7 @@ Keys, tokens and account data are never printed. See docs/adr/0021-linking-a-ban
 import json
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from secrets import token_bytes
 from typing import Any
@@ -47,14 +48,17 @@ READY_WITHIN = 120
 class Recorder:
     """Pass requests on, and remember which Items exist and what was refused."""
 
-    transport: Transport
-    tokens: list[str] = field(default_factory=list)
-    removed: set[str] = field(default_factory=set)
-    unused: set[str] = field(default_factory=set)
+    transport: Transport = field(repr=False)
+    tokens: list[str] = field(default_factory=list, repr=False)
+    removed: set[str] = field(default_factory=set, repr=False)
+    unused: set[str] = field(default_factory=set, repr=False)
 
     def post(self, path: str, body: Mapping[str, object]) -> Reply:
         reply = self.transport.post(path, body)
-        payload = json.loads(reply.body)
+        try:
+            payload = json.loads(reply.body)
+        except ValueError:
+            payload = {}
         if reply.status != 200:
             code = payload.get("error_code")
             print(f"    Plaid answered {path} with {reply.status} {code}")
@@ -70,7 +74,7 @@ class Recorder:
     def ask(self, path: str, **body: object) -> Any:
         reply = self.post(path, body)
         if reply.status != 200:
-            pytest.fail(f"{path} failed. Plaid's code is printed above.")
+            pytest.fail(f"{path} failed. Plaid's code is above.", pytrace=False)
         return json.loads(reply.body)
 
     def sign_in(self) -> str:
@@ -84,9 +88,16 @@ class Recorder:
 
     def clean_up(self) -> None:
         for public_token in list(self.unused):
-            self.post("/item/public_token/exchange", {"public_token": public_token})
+            self._try("/item/public_token/exchange", {"public_token": public_token})
         for token in set(self.tokens) - self.removed:
-            self.post("/item/remove", {"access_token": token})
+            self._try("/item/remove", {"access_token": token})
+        left = len(self.unused) + len(set(self.tokens) - self.removed)
+        if left:
+            print(f"  {left} could not be removed. They hold pretend data only.")
+
+    def _try(self, path: str, body: Mapping[str, object]) -> None:
+        with suppress(OSError):
+            self.post(path, body)
 
 
 @dataclass
@@ -155,7 +166,9 @@ def wait_for_transactions(bank: Bank, credential: Secret) -> float:
             return time.monotonic() - started
         except ProviderUnavailable:
             if time.monotonic() - started > READY_WITHIN:
-                pytest.fail(f"No transactions after {READY_WITHIN} seconds")
+                pytest.fail(
+                    f"No transactions after {READY_WITHIN} seconds", pytrace=False
+                )
             time.sleep(3)
 
 
