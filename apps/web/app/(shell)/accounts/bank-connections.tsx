@@ -63,8 +63,12 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       const before = shown.current;
       shown.current = next;
       setBanks(next && next.map(bankView));
-      if (before && next && contents(before) !== contents(next))
-        onNewContents();
+      // The page reads the accounts and this list at the same time. An update can end in
+      // between, so the first list has them read again.
+      const changed = before
+        ? contents(before) !== contents(next)
+        : next?.some((bank) => !isOver(bank) && bank.accounts.length);
+      if (next && changed) onNewContents();
     },
     [onNewContents],
   );

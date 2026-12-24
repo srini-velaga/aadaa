@@ -259,6 +259,18 @@ def test_browser_bank_connections(
         expect(card).to_contain_text("Last updated", timeout=15_000)
         expect(account).to_contain_text("$10.50")
 
+        # An update can end after the page read the accounts, but before the banks.
+        plaid.item().accounts[0]["balances"]["current"] = 12.25
+        make_due(admin)
+        held: list[Route] = []
+        page.route("**/api/private/v1/connections", held.append, times=1)
+        page.reload()
+        expect(account).to_contain_text("$10.50")
+        deliver()
+        held[0].continue_()
+        expect(card).to_contain_text("Connected")
+        expect(account).to_contain_text("$12.25")
+
         # Connecting it again names the connection and needs a separate choice.
         connect.click()
         agree.click()
@@ -329,7 +341,7 @@ def test_browser_bank_connections(
         deliver()
         expect(card).to_contain_text("Access to this bank has ended", timeout=15_000)
         assert not plaid.items
-        expect(account).to_contain_text("$10.50")
+        expect(account).to_contain_text("$12.25")
         shot(page, f"disconnected-{width}")
 
         # Its accounts still count, so connecting it as new first asks to archive them.
