@@ -74,6 +74,12 @@ Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings. Keep these
 credentials out of the web application's environment files. Set API_BASE_URL in the
 web server's environment to override http://127.0.0.1:8000.
 
+Sign-in is off by default. To try it against a local Supabase Auth server, set
+SUPABASE_ISSUER to `http://127.0.0.1:54321/auth/v1` and SUPABASE_PUBLISHABLE_KEY for the
+web server. The API accepts tokens only from a supabase.co project, so
+`tests/finance/postgres_sign_in_browser.py` runs the whole flow with a pretend server.
+See [ADR 0015](adr/0015-browser-sign-in.md).
+
 ### The web app without Python or a database
 
 Run `pnpm install --frozen-lockfile` and `make build-web`, then

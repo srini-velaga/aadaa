@@ -21,6 +21,8 @@ import {
   ShieldCheck,
   ShieldOff,
 } from "lucide-react";
+import { LIVE_COPY, PREVIEW_COPY } from "./auth.copy";
+import { EmailCodeForm } from "./email-code-form";
 import { DEMO_EMAIL, DEMO_MFA_CODE, DEMO_RECOVERY_CODE } from "./auth.fixtures";
 import type {
   AuthErrorState,
@@ -37,6 +39,8 @@ import {
 } from "./auth.validation";
 
 export interface AuthPanelProps extends AuthPanelCallbacks {
+  /** Real sign-in. Without it the panel is the synthetic preview. */
+  live?: boolean;
   state: AuthFlowState;
   pendingAction?: AuthPendingAction;
   error?: AuthErrorState | null;
@@ -48,22 +52,13 @@ export interface AuthPanelProps extends AuthPanelCallbacks {
 
 const FLOW_STEPS: Array<{
   id: AuthFlowState["step"];
-  label: string;
+  label?: string;
 }> = [
   { id: "signed_out", label: "Sign in" },
   { id: "verification_required", label: "Verify identity" },
   { id: "mfa_challenge", label: "MFA" },
-  { id: "authenticated", label: "Preview active" },
+  { id: "authenticated" },
 ];
-
-const PENDING_LABELS: Record<Exclude<AuthPendingAction, null>, string> = {
-  signing_in: "Continuing to verification…",
-  resending_verification: "Resending synthetic verification…",
-  confirming_verification: "Checking verification status…",
-  verifying_mfa: "Verifying code…",
-  refreshing_challenge: "Requesting new synthetic code…",
-  signing_out: "Signing out…",
-};
 
 function emptySubscribe() {
   return () => {};
@@ -77,23 +72,30 @@ function getInlineStatusAnnouncement(
   pendingAction: AuthPendingAction,
   statusMessage: string | null | undefined,
   state: AuthFlowState,
+  copy: typeof LIVE_COPY,
 ): string {
   if (pendingAction) {
-    return PENDING_LABELS[pendingAction];
+    return copy.pending[pendingAction];
   }
   if (statusMessage) {
     return statusMessage;
   }
   if (state.step === "signed_out" && state.reason === "user_signed_out") {
-    return "You have signed out. Your preview session has ended.";
+    return copy.signedOut.announcement;
   }
   if (state.step === "signed_out" && state.reason === "session_expired") {
-    return "Your preview session expired. Sign in again to continue.";
+    return copy.expired.announcement;
   }
   return "";
 }
 
-function StepProgress({ currentStep }: { currentStep: AuthFlowState["step"] }) {
+function StepProgress({
+  currentStep,
+  lastStep,
+}: {
+  currentStep: AuthFlowState["step"];
+  lastStep: string;
+}) {
   const activeIndex = getStepIndex(currentStep);
 
   return (
@@ -125,7 +127,7 @@ function StepProgress({ currentStep }: { currentStep: AuthFlowState["step"] }) {
                     {index + 1}
                   </span>
                 )}
-                <span>{item.label}</span>
+                <span>{item.label ?? lastStep}</span>
               </span>
             </li>
           );
@@ -137,10 +139,11 @@ function StepProgress({ currentStep }: { currentStep: AuthFlowState["step"] }) {
 
 /**
  * Prop-driven, accessible authentication state card in the aadaa design language.
- * Uses synthetic inputs and mock callbacks only; performs no network requests,
- * browser storage, cookies, or session enforcement.
+ * Performs no network requests, browser storage, cookies, or session enforcement
+ * itself. The preview passes mock callbacks, and live sign-in passes real ones.
  */
 export function AuthPanel({
+  live = false,
   state,
   pendingAction = null,
   error = null,
@@ -152,6 +155,7 @@ export function AuthPanel({
   onEmailChange,
   onResendVerification,
   onConfirmVerification,
+  onVerifyEmailCode,
   onVerifyMfa,
   onMfaCodeChange,
   onSwitchMfaMethod,
@@ -161,6 +165,7 @@ export function AuthPanel({
   onSignOut,
   onCancelSignOut,
 }: AuthPanelProps) {
+  const copy = live ? LIVE_COPY : PREVIEW_COPY;
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -337,7 +342,12 @@ export function AuthPanel({
     pendingAction,
     statusMessage,
     state,
+    copy,
   );
+  const ended =
+    state.step === "signed_out" && state.reason === "session_expired"
+      ? copy.expired
+      : copy.signedOut;
   const showSuccessNotice =
     !isBusy &&
     Boolean(
@@ -345,16 +355,24 @@ export function AuthPanel({
       (state.step === "signed_out" && state.reason !== undefined),
     );
 
-  const describedByEmail = emailFieldError
-    ? `${emailHintId} ${emailErrorId}`
-    : emailHintId;
+  // Live sign-in has no hints, because they only offer sample values.
+  const describe = (hintId: string, errorId: string, hasError: boolean) =>
+    [!live && hintId, hasError && errorId].filter(Boolean).join(" ") ||
+    undefined;
+  const describedByEmail = describe(
+    emailHintId,
+    emailErrorId,
+    Boolean(emailFieldError),
+  );
 
+  const sampleCode =
+    state.step === "mfa_challenge" && state.method === "recovery_code"
+      ? DEMO_RECOVERY_CODE
+      : DEMO_MFA_CODE;
   const isMfaInvalid =
     state.step === "mfa_challenge" && state.challengeStatus === "invalid";
   const mfaHasError = Boolean(codeFieldError || isMfaInvalid);
-  const describedByCode = mfaHasError
-    ? `${codeHintId} ${codeErrorId}`
-    : codeHintId;
+  const describedByCode = describe(codeHintId, codeErrorId, mfaHasError);
 
   return (
     <section
@@ -363,7 +381,7 @@ export function AuthPanel({
       onKeyDown={handlePanelKeyDown}
       className="w-full min-w-0 rounded-3xl border border-ink/12 bg-white p-6 text-ink sm:p-8"
     >
-      <StepProgress currentStep={state.step} />
+      <StepProgress currentStep={state.step} lastStep={copy.lastStep} />
 
       {/* Persistent polite status region so screen readers receive async and post-action updates */}
       <div
@@ -393,23 +411,10 @@ export function AuthPanel({
               className="mt-0.5 shrink-0 text-action"
             />
             <div className="min-w-0">
-              {state.step === "signed_out" &&
-              state.reason === "user_signed_out" ? (
+              {!statusMessage && state.step === "signed_out" && state.reason ? (
                 <>
-                  <p className="font-medium">You have signed out</p>
-                  <p className="mt-0.5 text-muted">
-                    Your preview session has ended and in-memory demo state was
-                    cleared.
-                  </p>
-                </>
-              ) : state.step === "signed_out" &&
-                state.reason === "session_expired" ? (
-                <>
-                  <p className="font-medium">Preview session expired</p>
-                  <p className="mt-0.5 text-muted">
-                    Start a new synthetic sign-in flow to preview verification
-                    and MFA again.
-                  </p>
+                  <p className="font-medium">{ended.title}</p>
+                  <p className="mt-0.5 text-muted">{ended.detail}</p>
                 </>
               ) : (
                 <span>{liveAnnouncement}</span>
@@ -463,31 +468,30 @@ export function AuthPanel({
             Sign in to aadaa
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted">
-            Synthetic preview only. Do not enter real credentials or personal
-            email addresses.
+            {copy.signIn.intro}
           </p>
 
           <form onSubmit={handleSignInSubmit} noValidate className="mt-6">
             <fieldset disabled={isBusy} className="space-y-5">
-              <legend className="sr-only">Synthetic sign-in details</legend>
+              <legend className="sr-only">{copy.signIn.legend}</legend>
 
               <div>
                 <label
                   htmlFor={emailInputId}
                   className="block text-sm font-medium text-ink"
                 >
-                  Email address (synthetic)
+                  {copy.signIn.label}
                 </label>
                 <input
                   ref={emailInputRef}
                   id={emailInputId}
                   type="email"
                   inputMode="email"
-                  autoComplete="off"
+                  autoComplete={live ? "email" : "off"}
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder={DEMO_EMAIL}
+                  placeholder={live ? undefined : DEMO_EMAIL}
                   value={emailDraft}
                   onChange={(event) => {
                     const nextValue = event.target.value;
@@ -504,26 +508,28 @@ export function AuthPanel({
                     emailFieldError ? "border-warning" : "border-muted"
                   }`}
                 />
-                <p
-                  id={emailHintId}
-                  className="mt-2 text-xs leading-5 text-muted"
-                >
-                  Try{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (DEMO_EMAIL !== emailDraft) {
-                        onEmailChange?.(DEMO_EMAIL);
-                      }
-                      setEmailDraft(DEMO_EMAIL);
-                      setEmailFieldError(null);
-                    }}
-                    className="cursor-pointer font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                {live ? null : (
+                  <p
+                    id={emailHintId}
+                    className="mt-2 text-xs leading-5 text-muted"
                   >
-                    {DEMO_EMAIL}
-                  </button>
-                  . No password is collected in this demo.
-                </p>
+                    Try{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (DEMO_EMAIL !== emailDraft) {
+                          onEmailChange?.(DEMO_EMAIL);
+                        }
+                        setEmailDraft(DEMO_EMAIL);
+                        setEmailFieldError(null);
+                      }}
+                      className="cursor-pointer font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                    >
+                      {DEMO_EMAIL}
+                    </button>
+                    . No password is collected in this demo.
+                  </p>
+                )}
                 {emailFieldError ? (
                   <p
                     id={emailErrorId}
@@ -556,7 +562,7 @@ export function AuthPanel({
                       Continuing…
                     </>
                   ) : (
-                    "Continue to verification"
+                    copy.signIn.submit
                   )}
                 </button>
               </div>
@@ -577,11 +583,12 @@ export function AuthPanel({
             tabIndex={-1}
             className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
-            Verify your identity
+            {copy.verify.title}
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted">
-            In the real app, aadaa will require a verified email before opening
-            any private ledger. In this preview, a link was simulated for{" "}
+            {live
+              ? "If this address has an account, we sent a code to"
+              : "In the real app, aadaa will require a verified email before opening any private ledger. In this preview, a link was simulated for"}{" "}
             <strong className="font-semibold text-ink [overflow-wrap:anywhere]">
               {maskEmailForDisplay(state.email)}
             </strong>
@@ -601,27 +608,39 @@ export function AuthPanel({
             ) : null}
           </div>
 
-          <fieldset disabled={isBusy} className="mt-6 space-y-3">
+          {live ? (
+            <EmailCodeForm
+              disabled={!isHydrated || isBusy}
+              onSubmit={(code) => void onVerifyEmailCode?.(code)}
+            />
+          ) : null}
+
+          <fieldset
+            disabled={isBusy}
+            className={`${live ? "mt-3" : "mt-6"} space-y-3`}
+          >
             <legend className="sr-only">Identity verification actions</legend>
 
-            <button
-              type="button"
-              onClick={() => void onConfirmVerification?.()}
-              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-            >
-              {pendingAction === "confirming_verification" ? (
-                <>
-                  <Loader2
-                    size={16}
-                    aria-hidden="true"
-                    className="motion-safe:animate-spin"
-                  />
-                  Checking verification…
-                </>
-              ) : (
-                "Simulate verified & continue"
-              )}
-            </button>
+            {live ? null : (
+              <button
+                type="button"
+                onClick={() => void onConfirmVerification?.()}
+                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              >
+                {pendingAction === "confirming_verification" ? (
+                  <>
+                    <Loader2
+                      size={16}
+                      aria-hidden="true"
+                      className="motion-safe:animate-spin"
+                    />
+                    Checking verification…
+                  </>
+                ) : (
+                  "Simulate verified & continue"
+                )}
+              </button>
+            )}
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
@@ -630,7 +649,7 @@ export function AuthPanel({
                 className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
               >
                 <RefreshCw size={15} aria-hidden="true" />
-                Resend verification
+                {copy.verify.resend}
               </button>
 
               <button
@@ -680,7 +699,7 @@ export function AuthPanel({
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted [overflow-wrap:anywhere]">
             {state.method === "authenticator"
-              ? `Enter the 6-digit synthetic code for ${maskEmailForDisplay(state.email)}.`
+              ? copy.mfa.intro(maskEmailForDisplay(state.email))
               : `Enter a synthetic recovery code for ${maskEmailForDisplay(state.email)}.`}
           </p>
 
@@ -714,7 +733,7 @@ export function AuthPanel({
                   className="block text-sm font-medium text-ink"
                 >
                   {state.method === "authenticator"
-                    ? "6-digit authenticator code (synthetic)"
+                    ? copy.mfa.label
                     : "Recovery code (synthetic)"}
                 </label>
 
@@ -729,18 +748,14 @@ export function AuthPanel({
                     state.method === "authenticator" ? "[0-9]*" : undefined
                   }
                   maxLength={state.method === "recovery_code" ? 24 : undefined}
-                  autoComplete="off"
+                  autoComplete={live ? "one-time-code" : "off"}
                   autoCapitalize={
                     state.method === "recovery_code" ? "characters" : "none"
                   }
                   autoCorrect="off"
                   spellCheck={false}
                   disabled={state.challengeStatus === "expired"}
-                  placeholder={
-                    state.method === "authenticator"
-                      ? DEMO_MFA_CODE
-                      : DEMO_RECOVERY_CODE
-                  }
+                  placeholder={live ? undefined : sampleCode}
                   value={codeDraft}
                   onChange={(event) => {
                     const nextValue =
@@ -761,34 +776,29 @@ export function AuthPanel({
                   }`}
                 />
 
-                <p
-                  id={codeHintId}
-                  className="mt-2 text-xs leading-5 text-muted"
-                >
-                  Synthetic demo code:{" "}
-                  <button
-                    type="button"
-                    disabled={state.challengeStatus === "expired"}
-                    onClick={() => {
-                      const sample =
-                        state.method === "authenticator"
-                          ? DEMO_MFA_CODE
-                          : DEMO_RECOVERY_CODE;
-                      if (sample !== codeDraft) {
-                        onMfaCodeChange?.(sample);
-                      }
-                      setCodeDraft(sample);
-                      setCodeFieldError(null);
-                      codeInputRef.current?.focus();
-                    }}
-                    className="cursor-pointer font-mono font-semibold text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
+                {live ? null : (
+                  <p
+                    id={codeHintId}
+                    className="mt-2 text-xs leading-5 text-muted"
                   >
-                    {state.method === "authenticator"
-                      ? DEMO_MFA_CODE
-                      : DEMO_RECOVERY_CODE}
-                  </button>
-                </p>
-
+                    Synthetic demo code:{" "}
+                    <button
+                      type="button"
+                      disabled={state.challengeStatus === "expired"}
+                      onClick={() => {
+                        if (sampleCode !== codeDraft) {
+                          onMfaCodeChange?.(sampleCode);
+                        }
+                        setCodeDraft(sampleCode);
+                        setCodeFieldError(null);
+                        codeInputRef.current?.focus();
+                      }}
+                      className="cursor-pointer font-mono font-semibold text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
+                    >
+                      {sampleCode}
+                    </button>
+                  </p>
+                )}
                 {codeFieldError ? (
                   <p
                     id={codeErrorId}
@@ -821,7 +831,7 @@ export function AuthPanel({
                               ? "attempt"
                               : "attempts"
                           } remaining before challenge reset.`
-                        : "Check the synthetic demo code and try again."}
+                        : copy.mfa.invalid}
                     </span>
                   </p>
                 ) : null}
@@ -863,21 +873,23 @@ export function AuthPanel({
               )}
 
               <div className="flex flex-col gap-2.5 border-t border-ink/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleMethodSwitch(
-                      state.method === "authenticator"
-                        ? "recovery_code"
-                        : "authenticator",
-                    )
-                  }
-                  className="cursor-pointer text-left text-xs font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
-                >
-                  {state.method === "authenticator"
-                    ? "Use a recovery code instead"
-                    : "Use authenticator code instead"}
-                </button>
+                {live ? null : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleMethodSwitch(
+                        state.method === "authenticator"
+                          ? "recovery_code"
+                          : "authenticator",
+                      )
+                    }
+                    className="cursor-pointer text-left text-xs font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
+                  >
+                    {state.method === "authenticator"
+                      ? "Use a recovery code instead"
+                      : "Use authenticator code instead"}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -909,30 +921,33 @@ export function AuthPanel({
             tabIndex={-1}
             className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
-            Preview session active
+            {copy.signedIn.title}
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted">
-            All authentication UI steps completed in memory. No real session
-            cookie, token, or database access is active.
+            {copy.signedIn.intro}
           </p>
 
           <dl className="mt-6 space-y-3 rounded-2xl border border-ink/12 bg-ivory p-4 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <dt className="text-muted">Synthetic owner</dt>
-              <dd className="font-semibold text-ink">
-                {state.user.displayName}
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-ink/10 pt-3">
+            {state.user.displayName ? (
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <dt className="text-muted">Synthetic owner</dt>
+                <dd className="font-semibold text-ink">
+                  {state.user.displayName}
+                </dd>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-ink/10 not-first:border-t not-first:pt-3">
               <dt className="text-muted">Email</dt>
               <dd className="min-w-0 font-mono text-xs text-ink [overflow-wrap:anywhere] sm:text-sm">
                 {maskEmailForDisplay(state.user.email)}
               </dd>
             </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-ink/10 pt-3">
-              <dt className="text-muted">Workspace</dt>
-              <dd className="text-ink">{state.user.workspaceLabel}</dd>
-            </div>
+            {state.user.workspaceLabel ? (
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-ink/10 pt-3">
+                <dt className="text-muted">Workspace</dt>
+                <dd className="text-ink">{state.user.workspaceLabel}</dd>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2 border-t border-ink/10 pt-3">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-action bg-mint px-3 py-1 text-xs font-medium text-ink">
                 <MailCheck size={13} aria-hidden="true" />
@@ -942,10 +957,12 @@ export function AuthPanel({
                 <ShieldCheck size={13} aria-hidden="true" />
                 MFA verified
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white px-3 py-1 text-xs font-medium text-muted">
-                <ShieldOff size={13} aria-hidden="true" />
-                No real session cookie
-              </span>
+              {live ? null : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white px-3 py-1 text-xs font-medium text-muted">
+                  <ShieldOff size={13} aria-hidden="true" />
+                  No real session cookie
+                </span>
+              )}
             </div>
           </dl>
 
@@ -979,9 +996,7 @@ export function AuthPanel({
                 id={signOutDescId}
                 className="mt-2 text-sm leading-6 text-muted"
               >
-                This ends this preview session and clears all in-memory demo
-                inputs. In the live app, signing out will revoke your session
-                token.
+                {copy.signOut}
               </p>
 
               <fieldset

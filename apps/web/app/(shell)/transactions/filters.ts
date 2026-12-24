@@ -80,7 +80,7 @@ export function filterQuery(filters: TransactionFilters) {
   };
 }
 
-// Only synthetic demo searches belong in links. Revisit before sign-in.
+// Only synthetic demo searches belong in links. Signed-in pages do not use this.
 export function transactionUrl(filters: TransactionFilters) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filterQuery(filters))) {

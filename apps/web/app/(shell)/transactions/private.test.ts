@@ -1,0 +1,87 @@
+import { expect, it, vi } from "vitest";
+import type { Session } from "../../session/session";
+import { privateSource } from "./private";
+import { readFilters } from "./filters";
+
+const row = {
+  id: "a",
+  account_id: "b",
+  posted_on: "2025-12-31",
+  merchant: "Synthetic shop",
+  amount: "-9007199254740993.25",
+  currency: "USD",
+  status: "posted",
+  provider_category: "shopping",
+  category_override: "dining",
+  exclusion: null,
+};
+
+function source(response: Response, data?: unknown) {
+  const send = vi.fn(async () => ({ data, response }));
+  const api = { GET: send, PUT: send };
+  const options = { headers: { Authorization: "Bearer synthetic" } };
+  const session = {
+    call: (request: (...args: unknown[]) => unknown) => request(api, options),
+  } as unknown as Session;
+  return { send, ...privateSource(session) };
+}
+
+it("reads the signed-in list, never the demo one", async () => {
+  const { send, loadPage } = source(new Response(), {
+    items: [row],
+    next_cursor: null,
+  });
+  const filters = readFilters(new URLSearchParams("search=shop"));
+  expect(await loadPage({ filters, cursor: "next" })).toMatchObject({
+    ok: true,
+    page: {
+      items: [{ amount: "-9007199254740993.25", categoryOverride: "dining" }],
+    },
+  });
+  expect(send).toHaveBeenCalledWith("/v1/transactions", {
+    headers: { Authorization: "Bearer synthetic" },
+    params: {
+      query: expect.objectContaining({ search: "shop", cursor: "next" }),
+    },
+  });
+});
+
+it.each(["dining", null])("saves the category %s", async (category) => {
+  const { send, updateCategory } = source(new Response(), row);
+  expect(
+    await updateCategory({ transactionId: "a", categoryOverride: category }),
+  ).toEqual({ ok: true });
+  expect(send).toHaveBeenCalledWith(
+    "/v1/transactions/{transaction_id}/category",
+    expect.objectContaining({
+      params: { path: { transaction_id: "a" } },
+      body: { category },
+    }),
+  );
+});
+
+it("explains a save that did not happen", async () => {
+  const gone = source(new Response(null, { status: 404 }));
+  const change = { transactionId: "a", categoryOverride: "dining" };
+  expect(await gone.updateCategory(change)).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("Reload"),
+  });
+  const down = source(new Response(null, { status: 503 }));
+  expect(await down.updateCategory(change)).toMatchObject({ ok: false });
+  expect(
+    await down.updateCategory({
+      ...change,
+      categoryOverride: "not-a-category",
+    }),
+  ).toMatchObject({ ok: false });
+});
+
+it("separates unavailable accounts from an empty list", async () => {
+  const down = source(new Response(null, { status: 503 }));
+  expect(await down.loadAccounts()).toBeNull();
+  const some = source(new Response(), [
+    { id: "b", name: "Checking", kind: "x" },
+  ]);
+  expect(await some.loadAccounts()).toEqual([{ id: "b", name: "Checking" }]);
+});
