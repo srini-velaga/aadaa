@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: var(--font-figtree), sans-serif;
   --color-ink: #0b0b0b;
   --color-ivory: #f9f5ea;
   --color-mint: #a7e3c3;
@@ -19,7 +20,11 @@
 body {
   background: var(--color-ivory);
   color: var(--color-ink);
-  font-family: Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+/* ECharts can set an inline font shorthand on SVG labels. */
+[role="slider"] svg text {
+  font-variant-numeric: tabular-nums !important;
 }
 .wrap {
   width: min(1120px, 90%);
@@ -31,7 +36,7 @@ body {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(calc(30rem + var(--landscape-space)), auto);
+  grid-template-rows: minmax(calc(21.5rem + var(--landscape-space)), auto);
   align-items: start;
   gap: 1rem;
   isolation: isolate;
@@ -40,6 +45,12 @@ body {
   display: grid;
   align-self: stretch;
   padding-bottom: var(--landscape-space);
+}
+@media (width < 40rem) {
+  .balance-report {
+    /* Allow the change and percentage to wrap on phones. */
+    grid-template-rows: minmax(calc(19rem + var(--landscape-space)), auto);
+  }
 }
 .landscape {
   position: absolute;

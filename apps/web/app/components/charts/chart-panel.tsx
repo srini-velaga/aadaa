@@ -119,7 +119,7 @@ export function ChartPanel<
       >
         <Heading
           id={`${id}-title`}
-          className="font-serif text-2xl tracking-tight [overflow-wrap:anywhere]"
+          className="font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
         >
           {title}
         </Heading>

@@ -262,7 +262,7 @@ export function CsvImport({ files, accounts, onImport }: Props) {
           {step < 4 ? `Step ${step + 1} of 4` : "Done"}
         </p>
         <h2
-          className="font-serif text-2xl"
+          className="font-semibold text-2xl"
           ref={heading}
           tabIndex={-1}
           aria-live="polite"

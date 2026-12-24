@@ -429,7 +429,7 @@ export function ManualAccountItem({
 
           <h3
             id={headingId}
-            className="mt-2.5 font-serif text-2xl tracking-tight text-ink"
+            className="mt-2.5 font-semibold text-2xl tracking-tight text-ink"
           >
             {account.name}
           </h3>

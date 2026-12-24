@@ -41,12 +41,14 @@ function Coverage({
 }: Props<Schema["Overview"] | Schema["CashFlow"]>) {
   const { included, total } = report.coverage;
   const read = formatTimestamp(report.as_of);
+  const oldest = "oldest_balance" in report && report.oldest_balance;
   return (
-    <div className="space-y-1 text-sm leading-6 text-muted">
-      <p>
-        {included < total && "Partial · "}
+    <details className="text-sm leading-6 text-muted open:space-y-1">
+      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+        {included < total && "Partial: "}
         {included} of {total} accounts included
-      </p>
+      </summary>
+      {oldest && <p>Oldest included balance {date(oldest)}</p>}
       {read && (
         <p>
           Read <time dateTime={read.dateTime}>{read.label}</time>
@@ -69,7 +71,7 @@ function Coverage({
           )}
         </p>
       ))}
-    </div>
+    </details>
   );
 }
 
@@ -116,7 +118,7 @@ export function NetWorthCard({
     <div className="scene">
       <NetWorthFrame>
         <div className={card + " space-y-3"}>
-          <h2 className="font-serif text-2xl">Net worth</h2>
+          <h2 className="font-semibold text-2xl">Net worth</h2>
           <p className="min-h-lh text-4xl font-medium tracking-tight tabular-nums sm:text-5xl">
             {report && (
               <span className="figure">{money(report.net_worth)}</span>
@@ -138,9 +140,6 @@ function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
   return (
     <div className="figure space-y-3">
       <p>
-        As of <time dateTime={day}>{date(day)}</time>
-      </p>
-      <p>
         Change since {date(change.since)} ·{" "}
         <strong>
           {change.amount === null
@@ -149,14 +148,12 @@ function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
           {change.percent !== null && ` (${signed(change.percent)}%)`}
         </strong>
       </p>
-      {oldest_balance && (
-        <p className="text-sm">
-          {oldest_balance < day && (
-            <strong className="text-warning">Stale · </strong>
-          )}
-          Oldest included balance {date(oldest_balance)}
-        </p>
-      )}
+      <p>
+        As of <time dateTime={day}>{date(day)}</time>
+        {oldest_balance && oldest_balance < day && (
+          <strong className="text-warning"> · Stale</strong>
+        )}
+      </p>
       <Coverage report={report} accounts={accounts} />
     </div>
   );
@@ -174,7 +171,7 @@ export function Balances({ report, accounts }: Props<Schema["Overview"]>) {
   if (report.coverage.total === 0) {
     return (
       <div className={card}>
-        <h2 className="font-serif text-2xl">No accounts yet</h2>
+        <h2 className="font-semibold text-2xl">No accounts yet</h2>
       </div>
     );
   }
@@ -259,7 +256,7 @@ export function CashFlow({ report, accounts }: Props<Schema["CashFlow"]>) {
   return (
     <section aria-label="Cash flow" className="space-y-4">
       <div className={card + " space-y-4"}>
-        <h2 className="font-serif text-2xl">Cash flow</h2>
+        <h2 className="font-semibold text-2xl">Cash flow</h2>
         <p>
           {date(dateFrom)} to {date(dateTo)}
         </p>
@@ -286,7 +283,7 @@ export function CashFlow({ report, accounts }: Props<Schema["CashFlow"]>) {
       <SpendingChart state="ready" data={spending} />
       {spending.categories.length > 0 && (
         <div className={card}>
-          <h3 id="category-links" className="font-serif text-2xl">
+          <h3 id="category-links" className="font-semibold text-2xl">
             Transactions by category
           </h3>
           <ul

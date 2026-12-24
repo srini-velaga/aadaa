@@ -224,7 +224,7 @@ export function ManualAccountsWorkspace({
           <div>
             <h2
               id="accounts-list-heading"
-              className="font-serif text-2xl tracking-tight text-ink sm:text-3xl"
+              className="font-semibold text-2xl tracking-tight text-ink sm:text-3xl"
             >
               Accounts
             </h2>
@@ -312,7 +312,7 @@ export function ManualAccountsWorkspace({
 
         {visibleAccounts.length === 0 ? (
           <div className="mt-5 rounded-3xl border border-dashed border-muted bg-white p-8 text-center">
-            <h3 className="font-serif text-2xl text-ink">
+            <h3 className="font-semibold text-2xl text-ink">
               No {filter === "all" ? "" : `${filter} `}accounts
             </h3>
             <p className="mt-2 text-sm text-muted">
