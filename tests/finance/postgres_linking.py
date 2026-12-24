@@ -947,9 +947,15 @@ def state(engine: Engine) -> str:
 
 
 def make_due(engine: Engine) -> None:
+    """Bring every planned update forward. Ended connections have none."""
+    planned = ProviderConnection.next_attempt_at
     now = sa.func.clock_timestamp()
     with engine.begin() as conn:
-        conn.execute(sa.update(ProviderConnection).values(next_attempt_at=now))
+        conn.execute(
+            sa.update(ProviderConnection)
+            .where(planned.is_not(None))
+            .values(next_attempt_at=now)
+        )
 
 
 def test_the_worker_uses_the_stored_token(

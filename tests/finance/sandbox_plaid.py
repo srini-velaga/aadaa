@@ -247,7 +247,8 @@ def check_brokerage(
     connection_id = UUID(connection["id"])
     with admin.connect() as conn:
         opened = load_credential(conn, bank.keys, owner, connection_id)
-    wait_for_transactions(bank, Secret(opened))
+    credential = Secret(opened)
+    wait_for_transactions(bank, credential)
 
     def update() -> Any:
         make_due(admin)
@@ -279,6 +280,9 @@ def check_brokerage(
             break
         time.sleep(10)
     report.check(f"Holdings are saved ({saved})", saved == "updated")
+    if saved != "updated":
+        found = answer(lambda: bank.provider.fetch_positions(credential))
+        report.note(f"Asking Plaid for them directly gives {found}")
     accounts = [r.id for r in rows(admin, AccountRow) if r.name == NAME]
     report.check("Its account keeps the name we gave it", len(accounts) == 1)
     for account_id in accounts:
@@ -314,21 +318,18 @@ def check_robinhood(plaid: Recorder, bank: Bank, report: Report) -> None:
     token = json.loads(made.body)["public_token"]
     link = bank.provider.complete_link(Secret(token))
     wait_for_transactions(bank, link.credential)
-    try:
-        answer = type(bank.provider.fetch_positions(link.credential)).__name__
-    except ProviderError as error:
-        answer = type(error).__name__
-    report.note(f"Without approval, Robinhood's holdings give {answer}")
+    found = answer(lambda: bank.provider.fetch_positions(link.credential))
+    report.note(f"Without approval, Robinhood's holdings give {found}")
     bank.provider.start_link(UUID(int=1), link.credential, Capability.POSITIONS)
     report.check("A link token opens to add investments at Robinhood", True)
 
 
-def refusal(call: Callable[[], object]) -> str:
+def answer(call: Callable[[], object]) -> str:
+    """Name what the adapter returned or raised, without any data."""
     try:
-        call()
+        return type(call()).__name__
     except ProviderError as error:
         return type(error).__name__
-    return "no error"
 
 
 def wait_for_transactions(bank: Bank, credential: Secret) -> float:
@@ -406,14 +407,14 @@ def test_plaid_sandbox(
     print("Sharing investments")
     ask_to_share(send, connection["id"], token=None)
     report.check("A link token opens to add investments", True)
-    found = refusal(lambda: bank.provider.fetch_positions(credential))
+    found = answer(lambda: bank.provider.fetch_positions(credential))
     report.note(f"Asking for them before they are approved gives {found}")
 
     print("An expired sign-in")
-    found = refusal(lambda: bank.provider.sync_transactions(credential, "not-a-cursor"))
+    found = answer(lambda: bank.provider.sync_transactions(credential, "not-a-cursor"))
     report.check(f"A bad cursor is recognized ({found})", found == "CursorRejected")
     plaid.ask("/sandbox/item/reset_login", access_token=opened)
-    found = refusal(lambda: bank.provider.sync_transactions(credential, stored.cursor))
+    found = answer(lambda: bank.provider.sync_transactions(credential, stored.cursor))
     report.note(f"A sync alone, after the sign-in expired, gives {found}")
     accounts = rows(admin, AccountRow)
     make_due(admin)
