@@ -23,6 +23,19 @@ class ConnectionState(StrEnum):
     DISCONNECTED = "disconnected"
 
 
+class HoldingsState(StrEnum):
+    """How the last attempt to fetch a connection's holdings went."""
+
+    UPDATED = "updated"
+    # At least one account kept its earlier holdings.
+    FAILED = "failed"
+    # The institution shares none, or the owner did not share them there.
+    UNSUPPORTED = "unsupported"
+
+
+# What a stored consent calls the holdings. Without it they are never fetched.
+INVESTMENTS = "investments"
+
 # The states in which the worker still has something to do.
 SCHEDULED = (ConnectionState.ACTIVE, ConnectionState.DISCONNECTING)
 

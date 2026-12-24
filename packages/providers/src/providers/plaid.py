@@ -7,7 +7,8 @@ for the choices made below.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -28,7 +29,9 @@ from providers.contracts import (
     EventKind,
     Link,
     LinkRejected,
+    Position,
     PositionReport,
+    PositionSnapshot,
     ProviderAccount,
     ProviderAccountType,
     ProviderBalance,
@@ -38,6 +41,8 @@ from providers.contracts import (
     ProviderUnavailable,
     ReauthRequired,
     Secret,
+    Security,
+    SecurityType,
     SyncRestartRequired,
     TransactionPage,
     UnreadableTransaction,
@@ -107,16 +112,18 @@ _ERRORS: Mapping[str, type[ProviderError]] = {
     "PRODUCT_NOT_READY": ProviderUnavailable,
     "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION": SyncRestartRequired,
     "ADDITIONAL_CONSENT_REQUIRED": _NotOffered,
+    "NO_INVESTMENT_ACCOUNTS": _NotOffered,
     "PRODUCTS_NOT_SUPPORTED": _NotOffered,
     "PRODUCT_NOT_ENABLED": _NotOffered,
     "INVALID_FIELD": _InvalidField,
     "INVALID_WEBHOOK_VERIFICATION_KEY_ID": _UnknownKey,
 }
 
-# https://plaid.com/docs/api/items/#webhooks and the transactions page. Other events
-# are ignored, such as those for /transactions/get, which Plaid sends as well.
+# https://plaid.com/docs/api/items/#webhooks and the pages of the two products. Other
+# events are ignored, such as those for /transactions/get, which Plaid sends as well.
 _EVENTS: Mapping[tuple[str | None, str | None], EventKind] = {
     ("TRANSACTIONS", "SYNC_UPDATES_AVAILABLE"): EventKind.CHANGED,
+    ("HOLDINGS", "DEFAULT_UPDATE"): EventKind.CHANGED,
     ("ITEM", "ERROR"): EventKind.CHANGED,
     ("ITEM", "USER_PERMISSION_REVOKED"): EventKind.CHANGED,
     ("ITEM", "LOGIN_REPAIRED"): EventKind.REPAIRED,
@@ -128,6 +135,15 @@ _DEPOSITS: Mapping[str | None, ProviderAccountType] = {
     "savings": ProviderAccountType.SAVINGS,
     "money market": ProviderAccountType.SAVINGS,
     "cd": ProviderAccountType.SAVINGS,
+}
+
+# https://plaid.com/docs/api/products/investments/. Options and crypto are "other".
+_SECURITIES: Mapping[str | None, SecurityType] = {
+    "cash": SecurityType.CASH,
+    "equity": SecurityType.EQUITY,
+    "etf": SecurityType.FUND,
+    "fixed income": SecurityType.BOND,
+    "mutual fund": SecurityType.FUND,
 }
 
 # https://plaid.com/documents/pfc-taxonomy-all.csv, version 2. The detailed code
@@ -167,7 +183,12 @@ class PlaidProvider:
         self._transport = transport
         self._webhook_url = webhook_url
 
-    def start_link(self, owner_id: UUID, existing: Secret | None = None) -> Secret:
+    def start_link(
+        self,
+        owner_id: UUID,
+        existing: Secret | None = None,
+        adding: Capability | None = None,
+    ) -> Secret:
         body: dict[str, object] = {
             "client_name": "aadaa",
             "country_codes": ["US"],
@@ -184,6 +205,8 @@ class PlaidProvider:
                 body["webhook"] = self._webhook_url
         else:
             body["access_token"] = existing.reveal()
+            if adding == Capability.POSITIONS:
+                body["additional_consented_products"] = ["investments"]
         return Secret(_text(self._post("/link/token/create", body), "link_token"))
 
     def complete_link(self, public_token: Secret) -> Link:
@@ -195,6 +218,8 @@ class PlaidProvider:
             offered = {Capability.BALANCES}
             if "transactions" in item["products"]:
                 offered.add(Capability.TRANSACTIONS)
+            if "investments" in item["products"]:
+                offered.add(Capability.POSITIONS)
             connection = Connection(
                 id=_text(item, "item_id"),
                 institution_id=_text(item, "institution_id"),
@@ -241,8 +266,25 @@ class PlaidProvider:
         )
 
     def fetch_positions(self, credential: Secret) -> PositionReport | Unsupported:
-        """Not built yet, even where Plaid offers investments."""
-        return Unsupported(Capability.POSITIONS)
+        updated = _updated(self._item(credential), "investments")
+        for _ in range(3):
+            try:
+                body = {"access_token": credential.reveal()}
+                found = self._post("/investments/holdings/get", body)
+            except _NotOffered:
+                return Unsupported(Capability.POSITIONS)
+            except ReauthRequired:
+                # Plaid also answers this if only the investments were not shared. Ask
+                # whether the sign-in itself still works.
+                self._item(credential)
+                return Unsupported(Capability.POSITIONS)
+            # The answer has no time of its own. If Plaid updated it meanwhile, neither
+            # time is certain to be right.
+            before = updated
+            updated = _updated(self._item(credential), "investments")
+            if updated is not None and updated == before:
+                return _positions(found, updated)
+        raise ProviderUnavailable
 
     def sync_transactions(
         self, credential: Secret, cursor: str | None
@@ -407,14 +449,17 @@ def _currency(payload: Payload) -> str | None:
     return code if code in CURRENCIES else None
 
 
-def _money(payload: Payload, key: str) -> Money | None:
-    value, currency = payload.get(key), _currency(payload)
+def _number(payload: Payload, key: str) -> Decimal | None:
+    value = payload.get(key)
     # A bool is an int, and quoted numbers are not part of Plaid's format.
     if isinstance(value, bool) or not isinstance(value, int | Decimal):
         return None
-    if currency is None:
-        return None
-    return Money(Decimal(value), currency)
+    return Decimal(value)
+
+
+def _money(payload: Payload, key: str) -> Money | None:
+    value, currency = _number(payload, key), _currency(payload)
+    return None if value is None or currency is None else Money(value, currency)
 
 
 def _account_type(account: Payload) -> ProviderAccountType:
@@ -449,11 +494,16 @@ def _account(account: Payload) -> ProviderAccount:
     )
 
 
+def _updated(payload: Payload, product: str) -> datetime | None:
+    """When Plaid last read this product at the institution."""
+    status = _optional_object(_optional_object(payload, "status"), product)
+    return _time(status, "last_successful_update")
+
+
 def _last_update(payload: Payload) -> datetime:
     """When Plaid last read the institution, which is how old balances can be."""
-    status = _optional_object(payload, "status")
     for product in ("transactions", "investments"):
-        updated = _time(_optional_object(status, product), "last_successful_update")
+        updated = _updated(payload, product)
         if updated is not None:
             return updated
     raise ProviderUnavailable
@@ -468,6 +518,96 @@ def _balance(account: Payload, updated: datetime) -> ProviderBalance:
         current=_money(balances, "current"),
         available=_money(balances, "available"),
     )
+
+
+def _positions(payload: Payload, as_of: datetime) -> PositionReport:
+    """Plaid calls each answer a complete list of the holdings."""
+    securities = {_text(s, "security_id"): s for s in _objects(payload, "securities")}
+    accounts = {_text(a, "account_id"): a for a in _objects(payload, "accounts")}
+    held: dict[str, dict[str, list[Payload]]] = {
+        id: defaultdict(list) for id in accounts
+    }
+    for row in _objects(payload, "holdings"):
+        if (account_id := _text(row, "account_id")) not in held:
+            raise ProviderError
+        held[account_id][_text(row, "security_id")].append(row)
+    snapshots, unsupported = [], []
+    for id, account in accounts.items():
+        if _account_type(account) != ProviderAccountType.INVESTMENT:
+            continue
+        value = _money(_object(account, "balances"), "current")
+        if not held[id] and (value is None or value.amount != 0):
+            # It holds something, so an empty list would close positions that exist.
+            unsupported.append(id)
+            continue
+        positions = tuple(
+            _position(security_id, securities.get(security_id, {}), rows)
+            for security_id, rows in held[id].items()
+        )
+        snapshots.append(PositionSnapshot(id, as_of, True, positions))
+    return PositionReport(tuple(snapshots), tuple(unsupported))
+
+
+def _position(id: str, security: Payload, rows: Sequence[Payload]) -> Position:
+    """Combine an account's rows of one security, such as one for each way to pay in."""
+    kind = _SECURITIES.get(_optional_text(security, "type"), SecurityType.OTHER)
+    if _optional_text(security, "subtype") == "money market fund":
+        kind = SecurityType.FUND
+    ticker = _optional_text(security, "ticker_symbol")
+    quantity = _sum([_number(row, "quantity") for row in rows])
+    values = [_money(row, "institution_value") for row in rows]
+    total = _sum([v.amount if v else None for v in values])
+    currencies = {v.currency for v in values if v}
+    value = None
+    if total is not None and len(currencies) == 1:
+        value = Money(total, *currencies)
+    prices = {_money(row, "institution_price") for row in rows}
+    price = prices.pop() if len(prices) == 1 else None
+    if kind == SecurityType.CASH and value is not None:
+        # Institutions differ in what they call the quantity and the price of cash.
+        quantity, price = value.amount, Money(Decimal(1), value.currency)
+    days = [_date(row, "institution_price_as_of") for row in rows]
+    known = [day for day in days if day is not None]
+    return Position(
+        security=Security(
+            id=id,
+            name=_optional_text(security, "name") or ticker or "Unnamed security",
+            kind=kind,
+            ticker=ticker,
+        ),
+        quantity=quantity,
+        price=_unit_price(kind, quantity, price, value),
+        price_as_of=min(known) if len(known) == len(days) else None,
+        value=value,
+    )
+
+
+def _unit_price(
+    kind: SecurityType,
+    quantity: Decimal | None,
+    price: Money | None,
+    value: Money | None,
+) -> Money | None:
+    """Return the price of one unit, which explains the reported value.
+
+    Many bonds are quoted for 100 of face value, and some prices are rounded. The
+    value then decides. None if there is no price that fits.
+    """
+    if value is None or not quantity:
+        # Nothing shows what a bond's price is for.
+        unclear = kind == SecurityType.BOND
+        return None if unclear or price is None or price.amount < 0 else price
+    if price is not None and price.amount >= 0:
+        if abs(quantity * price.amount - value.amount) < Decimal("0.01"):
+            return price
+    unit = value.amount / quantity
+    return None if unit < 0 else Money(round(unit, 12), value.currency)
+
+
+def _sum(amounts: Sequence[Decimal | None]) -> Decimal | None:
+    """None if any part is not known."""
+    known = [amount for amount in amounts if amount is not None]
+    return sum(known, Decimal(0)) if len(known) == len(amounts) else None
 
 
 def _inflow(plaid: Money) -> Money:

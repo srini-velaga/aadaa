@@ -1,10 +1,17 @@
-"""Store complete holdings snapshots and read the latest. See ADRs 0008 and 0010."""
+"""Store complete holdings snapshots and read the latest.
 
+See ADRs 0008 and 0010, and 0025 for those that come from a provider.
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
-from uuid import UUID
+from decimal import Decimal
+from uuid import UUID, uuid5
 
 import sqlalchemy as sa
 from financial_core.accounts import AccountType, Money
+from financial_core.connections import HoldingsState
 from financial_core.investments import (
     HoldingsSnapshot,
     Position,
@@ -15,7 +22,91 @@ from sqlalchemy import Connection, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.ledger import lock_ledger
-from database.models import AccountRow, HoldingRow, HoldingSnapshotRow, SecurityRow
+from database.models import (
+    AccountRow,
+    HoldingRow,
+    HoldingSnapshotRow,
+    ProviderConnection,
+    SecurityRow,
+)
+from database.sync import linked_accounts, require_consent
+
+
+@dataclass(frozen=True)
+class SourceHolding:
+    """One security in a provider's account. None means that it was not reported."""
+
+    source_id: str
+    name: str
+    symbol: str | None
+    is_cash: bool
+    quantity: Decimal | None
+    price: Money | None  # For a single unit.
+
+
+@dataclass(frozen=True)
+class HoldingsReading:
+    """What a provider says that one account held. No time means that it did not say."""
+
+    source_account_id: str
+    as_of: datetime | None = None
+    holdings: Collection[SourceHolding] = ()
+    complete: bool = False
+
+
+def save_reading(
+    conn: Connection, owner_id: UUID, connection_id: UUID, reading: HoldingsReading
+) -> HoldingsState:
+    """Save a provider's complete list. Anything less keeps the earlier holdings."""
+    lock_ledger(conn, owner_id)
+    require_consent(conn, owner_id, connection_id)
+    account = linked_accounts(conn, owner_id, connection_id).get(
+        reading.source_account_id
+    )
+    if account is None:
+        return HoldingsState.FAILED  # Resuming the connection links it.
+    if account.kind != AccountType.INVESTMENT:
+        return HoldingsState.UNSUPPORTED  # It has no account here, or no holdings.
+    if reading.as_of is None:
+        # An account that had holdings before does not lose them without a word.
+        known = load_holdings(conn, owner_id, account.id) is not None
+        return HoldingsState.FAILED if known else HoldingsState.UNSUPPORTED
+    if not reading.complete or any(h.quantity is None for h in reading.holdings):
+        return HoldingsState.FAILED
+    provider = conn.execute(
+        select(ProviderConnection.provider).where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.id == connection_id,
+        )
+    ).scalar_one()
+    now = conn.execute(select(sa.func.clock_timestamp())).scalar_one()
+    positions, cash = [], None
+    for held in reading.holdings:
+        price, quantity = held.price, held.quantity or Decimal(0)
+        # The same for every connection of this owner, and for no other owner.
+        security_id = uuid5(owner_id, f"{provider}/{held.source_id}")
+        position = None
+        if quantity:
+            security = Security(security_id, held.name, held.symbol)
+            position = Position(security, quantity, price)
+        if held.is_cash and price is not None and price.currency == account.currency:
+            value = position.value if position else None
+            value = value or Money(Decimal(0), price.currency)
+            cash = value if cash is None else cash + value
+        elif position:
+            positions.append(position)
+    snapshot = HoldingsSnapshot(
+        owner_id=owner_id,
+        account_id=account.id,
+        # A clock that runs ahead would otherwise hide every later snapshot.
+        as_of=min(reading.as_of, now),
+        currency=account.currency,
+        positions=tuple(positions),
+        cash=cash,
+        complete=True,
+    )
+    record_holdings(conn, snapshot)
+    return HoldingsState.UPDATED
 
 
 def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:

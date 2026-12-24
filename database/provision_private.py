@@ -56,7 +56,8 @@ def provision_private() -> None:
         conn.execute("""
             GRANT SELECT (owner_id, id, provider, source_id, institution_id,
                 institution_name, state, failures, next_attempt_at, last_success_at,
-                withdrawn_at, revoked_at),
+                withdrawn_at, revoked_at, holdings_state, holdings_failures,
+                holdings_success_at),
                 INSERT (owner_id, id, provider, source_id, institution_id,
                     institution_name),
                 UPDATE (state, failures, next_attempt_at, withdrawn_at)

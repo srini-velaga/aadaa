@@ -66,7 +66,12 @@ class MockProvider:
 
     # Provider
 
-    def start_link(self, owner_id: UUID, existing: Secret | None = None) -> Secret:
+    def start_link(
+        self,
+        owner_id: UUID,
+        existing: Secret | None = None,
+        adding: Capability | None = None,
+    ) -> Secret:
         if existing is None:
             return Secret(f"{_LINK}new")
         self._open(existing)

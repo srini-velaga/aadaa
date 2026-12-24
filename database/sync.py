@@ -351,9 +351,14 @@ def _posted_on(row: Row[Any]) -> date | None:
 def linked_accounts(
     conn: Connection, owner_id: UUID, connection_id: UUID
 ) -> dict[str, Row[Any]]:
-    """Load each provider account with our ID and currency, or None for both."""
+    """Load each provider account with our ID, currency and type, or None for all."""
     found = conn.execute(
-        select(ProviderAccountRow.source_id, AccountRow.id, AccountRow.currency)
+        select(
+            ProviderAccountRow.source_id,
+            AccountRow.id,
+            AccountRow.currency,
+            AccountRow.kind,
+        )
         .outerjoin(
             AccountRow,
             sa.and_(

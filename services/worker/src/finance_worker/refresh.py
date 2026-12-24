@@ -1,4 +1,4 @@
-"""Refresh one connection's balances and transactions, and record how it went.
+"""Refresh one connection's balances, transactions and holdings, and record how it went.
 
 The rules are in docs/adr/0017-balance-snapshots.md.
 """
@@ -30,6 +30,7 @@ from database.refresh import (
 )
 from database.sync import ConsentWithdrawn, UnknownAccount
 
+from .holdings import refresh_holdings
 from .sync import sync_connection
 
 
@@ -117,5 +118,6 @@ def _refresh(
         with owner_transaction(engine, owner_id) as conn:
             unlinked = save_balances(conn, owner_id, connection_id, readings)
     sync_connection(engine, provider, owner_id, connection_id, credential)
+    refresh_holdings(engine, provider, owner_id, connection_id, credential)
     if unlinked:
         raise UnknownAccount
