@@ -94,10 +94,13 @@ make db-migrate db-private ENV_FILE=.env.private
 Never run `db-seed` or `db-demo` with this file. `db-private` creates the login that the
 API uses and removes the access of Supabase's own API roles. It refuses to run twice.
 
-Count the passwords that `.env.demo` and `.env.private` share. The answer must be 0:
+Count the passwords that `.env.demo` and `.env.private` share. The answer must be 0. No
+answer means that the path is wrong:
 
 ```sh
-cat PATH_TO/.env.demo .env.private | grep PASSWORD= | cut -d= -f2- | sort | uniq -d | wc -l
+DEMO=PATH_TO/.env.demo
+test -r "$DEMO" && cat "$DEMO" .env.private | grep PASSWORD= | cut -d= -f2- |
+    sort | uniq -d | wc -l
 ```
 
 ## 3. The API

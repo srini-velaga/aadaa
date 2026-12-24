@@ -225,7 +225,8 @@ def check_export(env: Environment, person: Person, other: Person) -> None:
     check(refused == 403, "An export needs a new code")
     env.enter_code(person, person.token)
     answer = env.private(person, "POST", "me/export", asked)
-    check(answer.status_code == 200, "A new code allows one export")
+    again = env.private(person, "POST", "me/export", asked).status_code
+    check((answer.status_code, again) == (200, 403), "A new code allows one export")
     with ZipFile(BytesIO(answer.content)) as archive:
         exported = b"".join(archive.read(name) for name in archive.namelist())
     check(
