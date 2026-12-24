@@ -25,7 +25,8 @@ class Claims:
     subject: UUID
     session: UUID
     aal: str
-    # When this session last entered an authenticator code. None if it is not known.
+    # When this session last entered an authenticator code. None if it is not known, or
+    # if the session did not begin with a code by email.
     code_at: datetime | None
 
 
@@ -48,12 +49,16 @@ Token = Annotated[str, Depends(bearer)]
 
 def _code_at(data: dict[str, Any]) -> datetime | None:
     """Read Supabase's list of sign-in methods, each with the time it was last used."""
-    methods = data.get("amr")
-    times = [
-        method.get("timestamp")
-        for method in (methods if isinstance(methods, list) else ())
-        if isinstance(method, dict) and method.get("method") == "totp"
+    listed = data.get("amr")
+    methods = [
+        (method.get("method"), method.get("timestamp"))
+        for method in (listed if isinstance(listed, list) else ())
+        if isinstance(method, dict)
     ]
+    times = [time for name, time in methods if name == "totp"]
+    # A stolen session can set a password, and so begin another without the email.
+    if "otp" not in [name for name, _ in methods]:
+        return None
     if len(times) != 1 or type(times[0]) is not int:
         return None
     return datetime.fromtimestamp(times[0], UTC)

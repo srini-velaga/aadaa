@@ -547,6 +547,28 @@ def test_requests_with_the_same_public_token_share_one_connection(
     assert stored.source_id == plaid.item().id
 
 
+def test_signing_out_does_not_remove_what_another_request_stored(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            send(1, "POST", CONNECTIONS, 201, second)
+            with admin.begin() as conn:
+                conn.execute(text("DELETE FROM auth.sessions"))
+
+    plaid.before = overlap
+    send(1, "POST", CONNECTIONS, 401, first)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.source_id == plaid.item().id
+
+
 def test_only_its_own_claim_is_released(
     admin: Engine,  # noqa: F811
     send: Send,

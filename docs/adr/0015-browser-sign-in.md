@@ -58,7 +58,9 @@ None of this has run against a real Supabase project. Before inviting anyone:
    login, signing key and invitations.
 2. Turn off new sign-ups and turn on enrolling and verifying TOTP. Keep every other MFA
    type and passkeys off: the app shows only TOTP, so nobody would notice another one.
-   Turn on the emails that tell people when an MFA method is added or removed.
+   Turn on the emails that tell people when an MFA method is added or removed. Keep
+   secure email change on, so that a stolen session cannot move the account to another
+   address without the old one.
 3. Add a custom SMTP sender. Supabase's own sends
    [two messages an hour, to the project's team only](https://supabase.com/docs/guides/auth/auth-smtp),
    and new free projects

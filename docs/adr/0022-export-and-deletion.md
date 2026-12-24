@@ -32,7 +32,8 @@ before it, would count.
 one and then accepts its codes, so whoever stole a session could confirm a deletion with
 their own app. Supabase stores which authenticator a session used last, and the API
 refuses one that was added after that session began. Its owner signs in again, which needs
-the email code. A thief who also reads the email is not stopped by this.
+the email code. The API also refuses sessions that did not begin with that code, because a
+stolen session could set a password. A thief who also reads the email is not stopped.
 
 ## Disconnecting
 
@@ -134,9 +135,9 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
 - **Screens.** They need a warning that a deletion cannot be undone, and should offer the
   export first.
 - **A run against real Supabase and Plaid.** Check there that a new code moves the time in
-  `amr` and sets `factor_id` in `auth.sessions`, that deleting a row of `auth.users` also
-  deletes its sessions and authenticators, and that Plaid accepts a repeated
-  `/item/remove`.
+  `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
+  `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
+  and that Plaid accepts a repeated `/item/remove`.
 
 ## Rollout and rollback
 

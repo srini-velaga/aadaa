@@ -105,7 +105,8 @@ class Owners:
         **options: Any,
     ) -> Any:
         """Send a request, with the time of the session's last code if there is one."""
-        methods: list[dict[str, object]] = [{"method": "otp", "timestamp": 1}]
+        first = options.pop("signed_in_by", "otp")
+        methods: list[dict[str, object]] = [{"method": first, "timestamp": 1}]
         if code_at is not None:
             methods.append({"method": "totp", "timestamp": int(code_at)})
         session = options.pop("session", 100 + user)
@@ -542,6 +543,12 @@ def test_a_stolen_session_cannot_add_its_own_authenticator(two: Owners) -> None:
         answer = two.call(1, "DELETE", "/v1/me", 403, proof["code_at"], params=params)
         assert "Sign in again" in answer["detail"]
     use(mine)
+    # It could also set a password, and use that for a session younger than its app.
+    proof = two.confirm(1, "delete")
+    params = {"confirmation_id": proof["id"]}
+    for method in ("password", "recovery", "oauth"):
+        refused = {"signed_in_by": method, "params": params}
+        two.call(1, "DELETE", "/v1/me", 403, proof["code_at"], **refused)
     two.export()
     assert owned(two.admin, two.ids[1])["erasures"] == 0
 

@@ -31,7 +31,9 @@ from providers.contracts import (
 from providers.plaid_http import plaid_from_env
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
+from sqlalchemy.exc import SQLAlchemyError
 
+from database.connection import owner_transaction
 from database.credentials import KeyRing, Unreadable, load_credential, store_credential
 from database.jobs import add_job
 from database.ledger import lock_ledger
@@ -45,6 +47,7 @@ from database.linking import (
     release_consent,
     use_consent,
 )
+from database.private import private_engine
 from database.refresh import end_connection, resume_connection
 from database.sync import add_connection, find_connection
 
@@ -261,7 +264,7 @@ def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
         with _explained():
             try:
                 link = bank.provider.complete_link(Secret(body.public_token))
-                return _store(body, claims, bank, link)
+                return _store(body, claims, owner, bank, link)
             except ReauthRequired, ConnectionClosed:
                 raise _Refused(
                     "The bank asked for another sign-in. Start again", start_again=True
@@ -273,14 +276,14 @@ def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
 
 
 def _store(
-    body: FinishedLink, claims: Claims, bank: Bank, link: Link
+    body: FinishedLink, claims: Claims, owner: UUID, bank: Bank, link: Link
 ) -> BankConnection:
     """Save the new connection with its first job, or end the access again."""
     source_id = link.connection.id
     institution = link.connection.institution_id
     try:
         accounts = bank.provider.fetch_accounts(link.credential)
-        with private_transaction(claims) as (conn, owner):
+        with private_transaction(claims) as (conn, _):
             # Sign-ins that finish together take turns, so the second sees the first.
             lock_ledger(conn, owner)
             connection_id = find_connection(conn, owner, PROVIDER, source_id)
@@ -305,8 +308,8 @@ def _store(
                 raise _Refused("This sign-in was finished already", start_again=True)
             result = _connection(conn, owner, connection_id)
         return result
-    except BaseException as error:
-        _remove_unless_stored(claims, bank, link, error)
+    except BaseException:
+        _remove_unless_stored(owner, bank, link)
         raise
 
 
@@ -407,25 +410,18 @@ def _source(account: ProviderAccount) -> SourceAccount:
     )
 
 
-def _remove_unless_stored(
-    claims: Claims, bank: Bank, link: Link, error: BaseException
-) -> None:
+def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
     """End the access of a sign-in that failed, so that none is left unknown.
 
     A commit can fail after it worked, and another request may have stored the same
     Item. Removing it then would break a connection that the owner has.
     """
     source_id = link.connection.id
-    commit_failed = isinstance(error, HTTPException) and error.status_code == 503
     try:
-        try:
-            with private_transaction(claims) as (conn, owner):
-                if find_connection(conn, owner, PROVIDER, source_id) is not None:
-                    return
-        except HTTPException as closed:
-            # After signing out or deleting the account nobody can look any more.
-            if closed.status_code != 401 or commit_failed:
-                raise
+        # The owner was verified when the request began, and may have signed out since.
+        with owner_transaction(private_engine(), owner) as conn:
+            if find_connection(conn, owner, PROVIDER, source_id) is not None:
+                return
         bank.provider.disconnect(link.credential)
-    except HTTPException, ProviderError:
+    except SQLAlchemyError, ProviderError:
         logger.error("Plaid Item %s was linked but may not be stored", source_id)
