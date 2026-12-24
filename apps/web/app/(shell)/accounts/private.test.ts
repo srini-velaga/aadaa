@@ -365,3 +365,13 @@ it.each([false, true])(
     });
   },
 );
+
+it("keeps what is on screen when a history retry fails too", async () => {
+  const s = source();
+  s.GET.mockResolvedValueOnce(ok([account])).mockResolvedValueOnce(failed(503));
+  await s.load();
+  const before = s.rows()[0];
+  s.GET.mockResolvedValueOnce(failed(503));
+  await s.onRetryHistory(account.id);
+  expect(s.rows()[0]).toBe(before);
+});

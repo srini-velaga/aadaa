@@ -522,23 +522,24 @@ export function ManualAccountItem({
               <CalendarClock size={14} aria-hidden />
               Update balance
             </button>
-
-            <button
-              ref={archiveTriggerRef}
-              type="button"
-              disabled={busy}
-              aria-expanded={activePanel === "archive"}
-              onClick={() =>
-                activePanel === "archive"
-                  ? closePanel(false)
-                  : openPanel("archive")
-              }
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-warning bg-white px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-            >
-              <Archive size={14} aria-hidden />
-              Archive
-            </button>
           </>
+        )}
+        {(!account.readOnly || account.archivable) && !isArchived && (
+          <button
+            ref={archiveTriggerRef}
+            type="button"
+            disabled={busy}
+            aria-expanded={activePanel === "archive"}
+            onClick={() =>
+              activePanel === "archive"
+                ? closePanel(false)
+                : openPanel("archive")
+            }
+            className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-warning bg-white px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+          >
+            <Archive size={14} aria-hidden />
+            Archive
+          </button>
         )}
         {loadingHistory ? (
           <Loading name="History" />

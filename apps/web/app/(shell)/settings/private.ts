@@ -1,8 +1,6 @@
-import type { components } from "@finance/api-client";
+import { codeRefusal, confirmWithCode } from "../../session/new-code";
 import type { Outcome, Session } from "../../session/session";
 import { trackDeletion } from "./deletion";
-
-type Action = components["schemas"]["Action"];
 
 export type Deletion =
   | { state: "started" }
@@ -11,40 +9,18 @@ export type Deletion =
   /** No clear answer, so it may have started. */
   | { state: "unsure" };
 
-function refusal(error: unknown) {
-  const detail = (error as { detail?: unknown } | undefined)?.detail;
-  // Offering another code would not help here.
-  if (typeof detail === "string" && detail.includes("Sign in again"))
-    return "You added this authenticator after you signed in. Sign out, sign in again, then come back here.";
-  return "That code came too late or was used before. Enter the next one that your app shows.";
-}
-
 /**
  * Exporting and deleting. The API accepts each only with a code that was entered
  * after asking for it, so one submitted code runs all three steps. See ADR 0022.
  */
 export function privacySource(session: Session) {
-  async function confirm(
-    action: Action,
-    code: string,
-  ): Promise<Outcome<string>> {
-    let id: string;
-    try {
-      const { data } = await session.call((api, options) =>
-        api.POST("/v1/me/confirmations", { ...options, body: { action } }),
-      );
-      if (!data) throw new Error("Not available");
-      id = data.id;
-    } catch {
-      return { problem: "This is not available right now. Try again." };
-    }
-    const { problem } = await session.authenticators.check(code);
-    return problem === undefined ? { value: id } : { problem };
-  }
-
   return {
     async download(code: string): Promise<Outcome<Blob>> {
-      const { value: confirmation_id, problem } = await confirm("export", code);
+      const { value: confirmation_id, problem } = await confirmWithCode(
+        session,
+        { action: "export" },
+        code,
+      );
       if (problem !== undefined) return { problem };
       try {
         const { data, error, response } = await session.call((api, options) =>
@@ -55,7 +31,7 @@ export function privacySource(session: Session) {
           }),
         );
         if (data) return { value: data };
-        if (response.status === 403) return { problem: refusal(error) };
+        if (response.status === 403) return { problem: codeRefusal(error) };
       } catch {
         // The same as an answer without a file.
       }
@@ -69,7 +45,11 @@ export function privacySource(session: Session) {
     async deleteEverything(code: string): Promise<Deletion> {
       const { sessionId } = session.getSnapshot();
       const note = trackDeletion(session);
-      const { value: confirmation_id, problem } = await confirm("delete", code);
+      const { value: confirmation_id, problem } = await confirmWithCode(
+        session,
+        { action: "delete" },
+        code,
+      );
       if (problem !== undefined) {
         note("refused");
         return { state: "refused", problem };
@@ -100,7 +80,7 @@ export function privacySource(session: Session) {
       }
       if (status === 403) {
         note("refused");
-        return { state: "refused", problem: refusal(error) };
+        return { state: "refused", problem: codeRefusal(error) };
       }
       note("unsure");
       return { state: "unsure" };

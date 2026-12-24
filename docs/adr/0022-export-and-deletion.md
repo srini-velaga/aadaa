@@ -137,11 +137,10 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
 
 ## Not included
 
-- **A button to disconnect one bank.** It belongs with the other bank screens. Settings
-  has the export and the deletion. One submitted code runs all three steps, so nobody has
-  to hurry. It cannot show when a deletion is finished, because the sign-in is gone by
-  then. If the answer to a deletion is lost, it says that it does not know, but only until
-  the page is reloaded.
+- **Showing when a deletion is finished.** The sign-in is gone by then. If the answer to a
+  deletion is lost, Settings says that it does not know, but only until the page is reloaded.
+  Settings has the export and the deletion, and Accounts disconnects a bank and shows when its
+  access has ended. One submitted code runs all three steps, so nobody has to hurry.
 - **Very large exports.** The web app waits 10 seconds for an answer. Building the file
   took 6 seconds for 100,000 made-up transactions, so a much longer history would need
   another way.
