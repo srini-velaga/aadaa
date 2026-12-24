@@ -41,6 +41,17 @@ Also select **Require branches to be up to date before merging** when several PR
 
 `scripts/affected.py` compares the PR merge commit with its first parent, which is main at the time of that merge. It never uses the base commit from the event, which goes stale when main moves. Pushes to main, changes under `tests/` and unrecognized paths run everything.
 
+| Change | Also checks |
+| --- | --- |
+| `apps/web/` | Web checks and build |
+| `services/worker/` | Worker image |
+| `services/api/` | API image, API client drift, web checks and build |
+| `packages/api-client/` | API client drift, web checks and build |
+| `packages/financial-core/`, `packages/providers/`, `packages/service-runtime/`, `database/` | Both service images, API client drift, web checks and build |
+| README, AGENTS, CONTRIBUTING and `docs/` | Nothing beyond setup and the path selection tests |
+
+API client drift means `make check-client`: the committed TypeScript client must match the API. Tests are selected by where they live:
+
 | Test location | Runs on changes to | Make target |
 | --- | --- | --- |
 | `tests/finance/test_*.py`, `tests/providers/test_*.py` | API, worker, financial-core, providers, service-runtime, database | `make check-database` |
