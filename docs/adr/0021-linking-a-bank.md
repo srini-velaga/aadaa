@@ -75,9 +75,10 @@ version has changed.
 Only transactions. That includes accounts and cached balances, and it has to come first,
 because Plaid cannot extend the history later.
 
-Investments and loans are asked for on demand, through an
+Investments are asked for on demand, through an
 [update of the same connection](https://plaid.com/docs/link/update-mode/) with the
-owner's added consent. That includes Robinhood. Asking for them at first would show owners a longer list
+owner's added consent. That includes Robinhood. [0025](0025-brokerage-holdings.md) has the
+terms and endpoints. Loans could be added the same way. Asking for them at first would show owners a longer list
 to agree to, and Plaid bills some products for every connection. The cost is that Plaid
 hides institutions without transactions, so an owner who has only a brokerage account
 cannot link it yet.

@@ -34,6 +34,7 @@ from providers.contracts import (
     ConnectionStatus,
     CursorRejected,
     LinkRejected,
+    Position,
     ProviderAccount,
     ProviderAccountType,
     ProviderError,
@@ -41,6 +42,8 @@ from providers.contracts import (
     ProviderUnavailable,
     ReauthRequired,
     Secret,
+    Security,
+    SecurityType,
     SyncRestartRequired,
     UnreadableTransaction,
     Unsupported,
@@ -68,6 +71,7 @@ ERROR_TYPES = {
     "ITEM_LOCKED": "ITEM_ERROR",
     "ITEM_LOGIN_REQUIRED": "ITEM_ERROR",
     "ITEM_NOT_FOUND": "ITEM_ERROR",
+    "NO_INVESTMENT_ACCOUNTS": "ITEM_ERROR",
     "PASSWORD_RESET_REQUIRED": "ITEM_ERROR",
     "PRODUCTS_NOT_SUPPORTED": "ITEM_ERROR",
     "PRODUCT_NOT_ENABLED": "ITEM_ERROR",
@@ -127,6 +131,8 @@ class FakePlaid:
     item: dict[str, Any] = field(init=False)
     accounts: dict[str, Any] = field(init=False)
     syncs: list[list[dict[str, Any]]] = field(default_factory=list)
+    # None means that the institution has no investments.
+    holdings: dict[str, Any] | None = None
     items: dict[str, FakeItem] = field(default_factory=dict)
     requests: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     # Answers that replace the next real ones for an endpoint.
@@ -169,6 +175,10 @@ class FakePlaid:
             return rejected(item.error)
         if path == "/accounts/get":
             return reply(self.accounts)
+        if path == "/investments/holdings/get":
+            if self.holdings is None:
+                return rejected("PRODUCTS_NOT_SUPPORTED")
+            return reply(self.holdings | {"accounts": self.accounts["accounts"]})
         assert path == "/transactions/sync"
         return self._sync(item, request.get("cursor"))
 
@@ -326,17 +336,81 @@ def bank() -> PlaidHarness:
 
 def brokerage() -> PlaidHarness:
     investment, unknown = ProviderAccountType.INVESTMENT, ProviderAccountType.UNKNOWN
+    priced = date(2026, 11, 5)
+    euros = Money(Decimal("40.2"), "EUR")
     return PlaidHarness(
-        FakePlaid("brokerage"),
-        frozenset({Capability.CONNECTION, Capability.ACCOUNTS, Capability.BALANCES}),
+        FakePlaid("brokerage", holdings=load("brokerage_holdings")),
+        frozenset(Capability) - {Capability.TRANSACTIONS},
         institution=("ins_000002", "Synthetic Brokerage"),
         accounts=[
             ProviderAccount("", "Taxable Brokerage", investment, "USD", "6666"),
+            ProviderAccount("", "Workplace Retirement", investment, "USD", "7777"),
+            ProviderAccount("", "Emptied IRA", investment, "USD", "8888"),
             ProviderAccount("", "Digital Wallet", unknown, None),
         ],
         balances={
             "Taxable Brokerage": KnownBalance(usd("23631.9805"), None),
+            "Workplace Retirement": KnownBalance(usd("8000"), None),
+            "Emptied IRA": KnownBalance(usd("0"), None),
             "Digital Wallet": KnownBalance(None, None),
+        },
+        holdings={
+            "Taxable Brokerage": KnownHoldings(
+                complete=True,
+                positions=[
+                    # Two rows at the institution, for two ways of paying in.
+                    Position(
+                        Security("", "Broad Index", SecurityType.FUND, "SYNX"),
+                        Decimal("50.5"),
+                        usd("250.1"),
+                        priced,
+                        usd("12630.05"),
+                    ),
+                    # Quoted for 100 of face value, and returned for 1.
+                    Position(
+                        Security("", "Synthetic Treasury 4.5%", SecurityType.BOND),
+                        Decimal(5000),
+                        usd("0.985"),
+                        priced,
+                        usd("4925"),
+                    ),
+                    Position(
+                        Security("", "Private Fund", SecurityType.FUND),
+                        Decimal("12.5"),
+                        None,
+                        None,
+                        None,
+                    ),
+                    Position(
+                        Security(
+                            "", "Synthetic Euro Works", SecurityType.EQUITY, "SYNE"
+                        ),
+                        Decimal(3),
+                        euros,
+                        priced,
+                        Money(Decimal("120.6"), "EUR"),
+                    ),
+                    Position(
+                        Security(
+                            "", "Synthetic Money Market", SecurityType.FUND, "SYNMM"
+                        ),
+                        Decimal(100),
+                        usd("1"),
+                        priced,
+                        usd("100"),
+                    ),
+                    Position(
+                        Security("", "U S Dollar", SecurityType.CASH, "CUR:USD"),
+                        Decimal("500.74"),
+                        usd("1"),
+                        priced,
+                        usd("500.74"),
+                    ),
+                ],
+            ),
+            # It has a value and lists nothing, so its holdings are not known.
+            "Workplace Retirement": None,
+            "Emptied IRA": KnownHoldings(complete=True, positions=[]),
         },
     )
 
@@ -712,14 +786,291 @@ def test_withdrawn_transactions_become_unsupported(
 # Investments
 
 
-def test_investments_stay_unsupported_even_when_plaid_offers_them() -> None:
+HOLDINGS = "/investments/holdings/get"
+
+
+@pytest.fixture
+def holder() -> tuple[PlaidHarness, Secret]:
     harness = brokerage()
-    assert harness.plaid.item["item"]["products"] == ["investments"]
-    link = harness.provider.complete_link(harness.public_token())
-    assert Capability.POSITIONS not in link.connection.capabilities
-    result = harness.provider.fetch_positions(link.credential)
+    credential = harness.provider.complete_link(harness.public_token()).credential
+    harness.plaid.requests.clear()
+    return harness, credential
+
+
+def held(holder: tuple[PlaidHarness, Secret], *changes: dict[str, Any]) -> Position:
+    """Fetch rows of one index fund, each with its own changes."""
+    harness, credential = holder
+    assert harness.plaid.holdings
+    fund = load("brokerage_holdings")["holdings"][0]
+    harness.plaid.holdings["holdings"] = [fund | change for change in changes]
+    report = supported(harness.provider.fetch_positions(credential))
+    [found] = [s for s in report.snapshots if s.positions]
+    [position] = found.positions
+    return position
+
+
+def test_holdings_are_dated_by_the_last_update(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    harness, credential = holder
+    status = harness.plaid.item["status"]
+    status["transactions"] = {"last_successful_update": "2026-11-07T00:00:00Z"}
+    report = supported(harness.provider.fetch_positions(credential))
+    updated = datetime(2026, 11, 5, 21, tzinfo=UTC)
+    assert {snapshot.as_of for snapshot in report.snapshots} == {updated}
+    assert harness.plaid.paths() == ["/item/get", HOLDINGS, "/item/get"]
+
+
+def test_an_update_during_the_request_is_read_again(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    """Otherwise two different lists could carry the same time."""
+    harness, credential = holder
+    older = deepcopy(harness.plaid.item)
+    older["item"]["error"] = None
+    older["status"]["investments"]["last_successful_update"] = "2026-11-04T21:00:00Z"
+    harness.plaid.queued["/item/get"] = [reply(older)]
+    report = supported(harness.provider.fetch_positions(credential))
+    assert report.snapshots[0].as_of == datetime(2026, 11, 5, 21, tzinfo=UTC)
+    assert harness.plaid.paths().count(HOLDINGS) == 2
+
+    # The first request can also be what makes Plaid read the investments.
+    older["status"]["investments"] = None
+    harness.plaid.queued["/item/get"] = [reply(older)]
+    assert supported(harness.provider.fetch_positions(credential)) == report
+    harness.plaid.item["status"]["investments"] = None
+    with pytest.raises(ProviderUnavailable):
+        harness.provider.fetch_positions(credential)
+
+
+@pytest.mark.parametrize(
+    ("changes", "price", "value"),
+    [
+        # As reported. Both are rounded, so they can differ by less than a cent.
+        ({"quantity": 3, "institution_price": 3.333}, "3.333", "10"),
+        # The value counts where the two disagree, here through a rounded price.
+        ({"quantity": 4000, "institution_price": 0.01}, "0.0025", "10"),
+        ({"quantity": 4, "institution_price": None}, "2.5", "10"),
+        # Without a value there is only the price.
+        ({"institution_price": 7, "institution_value": None}, "7", None),
+        ({"institution_price": None, "institution_value": None}, None, None),
+        # A short position is owed, so both are negative.
+        (
+            {"quantity": -4, "institution_price": 2.5, "institution_value": -10},
+            "2.5",
+            "-10",
+        ),
+        # The two contradict each other, so neither can be trusted.
+        ({"quantity": -4, "institution_price": 2.5}, None, "10"),
+        ({"quantity": 4, "institution_price": -2.5}, "2.5", "10"),
+        (
+            {"quantity": 4, "institution_price": -2.5, "institution_value": None},
+            None,
+            None,
+        ),
+        ({"quantity": 4, "institution_price": 2.5, "institution_value": 0}, None, None),
+        ({"quantity": 4, "institution_price": 0, "institution_value": 0}, "0", "0"),
+        ({"quantity": 4, "institution_price": None, "institution_value": 0}, "0", "0"),
+    ],
+)
+def test_a_price_is_for_one_unit_and_explains_the_value(
+    holder: tuple[PlaidHarness, Secret],
+    changes: dict[str, Any],
+    price: str | None,
+    value: str | None,
+) -> None:
+    found = held(holder, {"institution_value": 10} | changes)
+    assert found.price == (price and usd(price))
+    assert found.value == (value and usd(value))
+
+
+@pytest.mark.parametrize(
+    ("kind", "price"),
+    [
+        ("equity", "98.5"),
+        ("etf", "98.5"),
+        ("mutual fund", "98.5"),
+        ("cash", "98.5"),
+        ("fixed income", None),
+        ("derivative", None),
+        ("loan", None),
+        ("not listed yet", None),
+        (None, None),
+    ],
+)
+def test_a_price_alone_counts_only_where_it_is_for_one_unit(
+    holder: tuple[PlaidHarness, Secret], kind: str | None, price: str | None
+) -> None:
+    """Otherwise it could be for 100 of face value, and count a hundred times."""
+    assert holder[0].plaid.holdings
+    holder[0].plaid.holdings["securities"][0] |= {"type": kind}
+    found = held(holder, {"institution_price": 98.5, "institution_value": None})
+    assert found.price == (price and usd(price))
+
+
+def test_rows_of_one_security_are_added_up(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    one = {"quantity": 0.1, "institution_price": 10, "institution_value": 1}
+    two = {"quantity": 0.2, "institution_price": 11, "institution_value": 2.2}
+    found = held(holder, one, two | {"institution_price_as_of": "2026-11-04"})
+    assert (found.quantity, found.value) == (Decimal("0.3"), usd("3.2"))
+    assert found.price and found.price.amount == Decimal("10.666666666667")
+    assert found.price_as_of == date(2026, 11, 4)
+    # One part that is not known makes the sum unknown.
+    assert held(holder, one, two | {"quantity": None}).quantity is None
+    found = held(holder, one, two | {"institution_value": None})
+    assert (found.price, found.value) == (None, None)
+    found = held(holder, one, two | {"iso_currency_code": "EUR"})
+    assert (found.price, found.value) == (None, None)
+
+
+@pytest.mark.parametrize("security", ["secIndex", "secCash"])
+def test_a_value_of_zero_beside_a_real_price_is_not_believed(
+    holder: tuple[PlaidHarness, Secret], security: str
+) -> None:
+    row = {"security_id": security, "institution_price": 1, "quantity": 400}
+    zero, real = row | {"institution_value": 0}, row | {"institution_value": 400}
+    for rows in ([zero], [real, zero], [zero, zero]):
+        found = held(holder, *rows)
+        assert (found.price, found.value) == (None, None)
+        assert found.quantity == 400 * len(rows)
+    for quantity in (-400, 0.01):
+        found = held(holder, zero | {"quantity": quantity})
+        assert (found.price, found.value) == (None, None)
+
+
+def test_a_currency_that_is_not_supported_has_no_price(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    code = {"iso_currency_code": None, "unofficial_currency_code": "BTC"}
+    found = held(holder, code)
+    assert (found.quantity, found.price, found.value) == (Decimal(20), None, None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "subtype", "expected"),
+    [
+        ("cash", "cash", SecurityType.CASH),
+        ("cash", None, SecurityType.CASH),
+        ("cash", "money market fund", SecurityType.FUND),
+        ("equity", "common stock", SecurityType.EQUITY),
+        ("etf", "etf", SecurityType.FUND),
+        ("mutual fund", "mutual fund", SecurityType.FUND),
+        ("fixed income", "bond", SecurityType.BOND),
+        ("derivative", "option", SecurityType.OTHER),
+        ("cryptocurrency", "cryptocurrency", SecurityType.OTHER),
+        (None, None, SecurityType.OTHER),
+    ],
+)
+def test_security_types(
+    holder: tuple[PlaidHarness, Secret],
+    kind: str | None,
+    subtype: str | None,
+    expected: SecurityType,
+) -> None:
+    assert holder[0].plaid.holdings
+    holder[0].plaid.holdings["securities"][0] |= {"type": kind, "subtype": subtype}
+    assert held(holder, {}).security.kind == expected
+
+
+def test_an_account_with_an_undescribed_security_is_incomplete(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    """It could be cash, and saving it would replace the name that we know."""
+    harness, credential = holder
+    assert harness.plaid.holdings
+    row = harness.plaid.holdings["holdings"][0]
+    harness.plaid.holdings["holdings"] = [
+        row,
+        row | {"security_id": "secOther"},
+        row | {"account_id": "cDw8retireV6c"},
+    ]
+    report = supported(harness.provider.fetch_positions(credential))
+    complete = {s.account_id: s.complete for s in report.snapshots}
+    assert complete["cDw8taxableT4a"] is False and complete["cDw8retireV6c"] is True
+
+
+def test_a_security_without_a_name_is_still_listed(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    assert holder[0].plaid.holdings
+    holder[0].plaid.holdings["securities"][0] |= {"name": None}
+    assert held(holder, {}).security.name == "SYNX"
+    holder[0].plaid.holdings["securities"][0] |= {"ticker_symbol": None}
+    assert held(holder, {}).security.name == "Unnamed security"
+
+
+def test_cash_is_counted_in_its_own_currency(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    cash = {"security_id": "secCash", "institution_value": 12.5}
+    for quantity, price in ((None, None), (1, 12.5), (12.5, 1)):
+        row = cash | {"quantity": quantity, "institution_price": price}
+        found = held(holder, row)
+        assert (found.quantity, found.price) == (Decimal("12.5"), usd("1"))
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "PRODUCTS_NOT_SUPPORTED",
+        "PRODUCT_NOT_ENABLED",
+        "ADDITIONAL_CONSENT_REQUIRED",
+        "NO_INVESTMENT_ACCOUNTS",
+        # The owner left investments out at the bank. The sign-in itself works.
+        "ACCESS_NOT_GRANTED",
+    ],
+)
+def test_holdings_that_are_not_shared_are_unsupported(
+    holder: tuple[PlaidHarness, Secret], code: str
+) -> None:
+    harness, credential = holder
+    harness.plaid.queued[HOLDINGS] = [rejected(code)]
+    result = harness.provider.fetch_positions(credential)
     assert result == Unsupported(Capability.POSITIONS)
-    assert not any("investments" in path for path in harness.plaid.paths())
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (rejected("PRODUCT_NOT_READY"), ProviderUnavailable),
+        (rejected("INVALID_API_KEYS"), ProviderError),
+        (Reply(200, b"not JSON"), ProviderError),
+        (reply({"accounts": [], "holdings": []}), ProviderError),
+        # An account that is not in the answer.
+        (
+            reply(
+                {
+                    "accounts": [],
+                    "securities": [],
+                    "holdings": load("brokerage_holdings")["holdings"],
+                }
+            ),
+            ProviderError,
+        ),
+    ],
+)
+def test_holdings_failures(
+    holder: tuple[PlaidHarness, Secret], answer: Reply, expected: type[ProviderError]
+) -> None:
+    harness, credential = holder
+    harness.plaid.queued[HOLDINGS] = [answer]
+    with pytest.raises(ProviderError) as error:
+        harness.provider.fetch_positions(credential)
+    assert type(error.value) is expected
+    assert_no_provider_detail(error.value)
+
+
+def test_a_sign_in_that_expires_during_the_request_is_not_unsupported(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    harness, credential = holder
+    working = harness.provider._item(credential)
+    harness.expire_login(credential)
+    harness.plaid.queued["/item/get"] = [reply(json.loads(json.dumps(working)))]
+    with pytest.raises(ReauthRequired):
+        harness.provider.fetch_positions(credential)
 
 
 # Failures
@@ -845,6 +1196,11 @@ def test_a_first_sign_in_asks_for_transactions_and_a_repair_does_not(
     assert "access_token" not in first
     assert repair["access_token"] == credential.reveal()
     assert not repair.keys() & {"products", "transactions"}
+    assert "additional_consented_products" not in repair
+
+    harness.provider.start_link(owner, credential, Capability.POSITIONS)
+    _, added = harness.plaid.requests[-1]
+    assert added == repair | {"additional_consented_products": ["investments"]}
 
 
 @pytest.mark.parametrize(

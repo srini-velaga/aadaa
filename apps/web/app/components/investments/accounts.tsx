@@ -9,6 +9,16 @@ import { Investments } from "./index";
 
 type Holdings = Promise<components["schemas"]["AccountHoldings"] | null>;
 
+/** The day in New York, which is the one that account values close on. */
+function closingDay(time: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(time));
+}
+
 /** Null means that something could not be loaded. */
 export interface InvestmentsSource {
   loadInvestments: () => Promise<
@@ -67,7 +77,7 @@ export function InvestmentAccounts({
                         accountValue: report.account_value?.amount ?? null,
                         accountAsOf: report.account_value?.as_of ?? null,
                         holdingsAsOf:
-                          report.holdings?.as_of.slice(0, 10) ?? null,
+                          report.holdings && closingDay(report.holdings.as_of),
                         positions: report.holdings?.positions ?? [],
                         cash: report.holdings?.cash?.amount ?? null,
                       }}

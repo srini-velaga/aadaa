@@ -59,6 +59,7 @@ from database.refresh import withdraw_consent
 
 linking = import_module("finance_api.linking")
 CONNECTIONS = "/v1/connections"
+HOLDINGS = "/investments/holdings/get"
 SECRET = "synthetic-plaid-secret"
 WEBHOOK = "https://hooks.example/webhooks/plaid"
 CHECKING = {"account_id": "chk", "name": "Everyday Checking", "mask": "0001"}
@@ -69,6 +70,26 @@ CARD = {
     "type": "credit",
     "subtype": "credit card",
 }
+BROKERAGE = {
+    "account_id": "ira",
+    "name": "Synthetic IRA",
+    "mask": "0007",
+    "type": "investment",
+    "subtype": "ira",
+}
+SECURITIES = [
+    {
+        "security_id": id,
+        "name": name,
+        "ticker_symbol": ticker,
+        "type": kind,
+        "iso_currency_code": "USD",
+    }
+    for id, name, ticker, kind in (
+        ("fund", "Synthetic Index Fund", "SYNX", "etf"),
+        ("usd", "US Dollar", None, "cash"),
+    )
+]
 WALLET = {"account_id": "wallet", "name": "Wallet", "mask": None, "type": "other"}
 
 
@@ -83,6 +104,9 @@ class Item:
     institution: str
     accounts: list[dict[str, Any]]
     error: str | None = None
+    consented: set[str] = field(default_factory=lambda: {"transactions"})
+    products: set[str] = field(default_factory=lambda: {"transactions"})
+    holdings: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -155,15 +179,24 @@ class FakePlaid:
                     "item_id": item.id,
                     "institution_id": item.institution,
                     "institution_name": "Synthetic Harbor Bank",
-                    "products": ["transactions"],
+                    "products": sorted(item.products),
                     "error": error,
                 },
-                status={"transactions": updated},
+                status=dict.fromkeys(item.products, updated),
             )
         if item.error:
             return self.refuse(item.error)
         if path == "/accounts/get":
             return self.reply(accounts=item.accounts)
+        if path == HOLDINGS:
+            if "investments" not in item.consented:
+                return self.refuse("ADDITIONAL_CONSENT_REQUIRED")
+            item.products.add("investments")
+            return self.reply(
+                accounts=[a for a in item.accounts if a["type"] == "investment"],
+                holdings=item.holdings,
+                securities=SECURITIES,
+            )
         assert path == "/transactions/sync"
         purchase = {
             "transaction_id": "purchase",
@@ -187,6 +220,18 @@ class FakePlaid:
 
     def refuse(self, code: str) -> httpx.Response:
         return httpx.Response(400, json={"error_code": code, "error_type": "ITEM"})
+
+
+def holding(security: str, quantity: float, price: float) -> dict[str, Any]:
+    return {
+        "account_id": "ira",
+        "security_id": security,
+        "quantity": quantity,
+        "institution_price": price,
+        "institution_price_as_of": "2026-12-19",
+        "institution_value": quantity * price,
+        "iso_currency_code": "USD",
+    }
 
 
 type Send = Callable[..., Any]
@@ -250,6 +295,18 @@ def link(send: Send, plaid: FakePlaid, *shapes: dict[str, Any], user: int = 1) -
         "consent_id": agree(send, user)
     }
     return send(user, "POST", CONNECTIONS, 201, body)
+
+
+def ask_to_share(
+    send: Send, connection: str, token: str | None = "link-sandbox-update"
+) -> str:
+    """Agree to share investments, and return the consent's ID."""
+    terms = send(1, "GET", f"{CONNECTIONS}/consent/investments", 200)
+    assert terms["scopes"] == ["investments"]
+    url = f"{CONNECTIONS}/{connection}/investments/link-token"
+    started = send(1, "POST", url, 201, {"consent_version": terms["version"]})
+    assert token is None or started["link_token"] == token
+    return str(started["consent_id"])
 
 
 def rows(engine: Engine, model: type[Base]) -> list[Any]:
@@ -1081,3 +1138,185 @@ def test_rollback_stops_while_a_token_or_consent_is_stored(
     command.downgrade(CONFIG, "0010")
     command.upgrade(CONFIG, "head")
     assert not rows(admin, SyncJob) and len(rows(admin, ProviderConnection)) == 1
+
+
+def test_an_existing_connection_gains_investments(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    linked = link(send, plaid, BROKERAGE, CHECKING)
+    account_id = next(
+        str(r.account_id) for r in rows(admin, ProviderAccountRow) if r.mask == "0007"
+    )
+    item = plaid.item()
+    # The two holdings add up to the account's 10.5.
+    item.holdings = [holding("fund", 2.0, 4.0), holding("usd", 2.5, 1.0)]
+    deliver()
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert (listed["holdings"], listed["holdings_updated_at"]) == ("not_shared", None)
+    assert HOLDINGS not in plaid.paths()
+    kept = [rows(admin, m) for m in (AccountRow, ProviderAccountRow)]
+    assets = send(1, "GET", "/v1/overview", 200)["assets"]
+
+    consent = ask_to_share(send, linked["id"])
+    path, asked = plaid.calls[-1]
+    assert path == "/link/token/create" and "products" not in asked
+    assert asked["additional_consented_products"] == ["investments"]
+    # Agreeing is not enough. The owner still has to finish at the bank.
+    make_due(admin)
+    deliver()
+    assert HOLDINGS not in plaid.paths()
+    item.consented.add("investments")
+    url = f"{CONNECTIONS}/{linked['id']}/investments"
+    shared = send(1, "POST", url, 200, {"consent_id": consent})
+    assert (shared["id"], shared["holdings"]) == (linked["id"], "waiting")
+    make_due(admin)
+    deliver()
+    calls = len(plaid.calls)
+    again = send(1, "POST", url, 200, {"consent_id": consent})
+    assert again["holdings"] == "updated" and again["holdings_updated_at"]
+    assert len(plaid.calls) == calls
+
+    # It is the same connection with the same accounts.
+    assert [rows(admin, m) for m in (AccountRow, ProviderAccountRow)] == kept
+    assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
+    report = send(1, "GET", f"/v1/accounts/{account_id}/holdings", 200)
+    assert report["account_value"]["amount"] == "10.5"
+    held = report["holdings"]
+    assert (held["valued"], held["coverage"]) == ("10.50", "1.000000")
+    assert held["cash"]["amount"] == "2.5"
+    [fund] = held["positions"]
+    assert (fund["name"], fund["quantity"]) == ("Synthetic Index Fund", "2.0")
+    # Positions explain the account's value. They are never added to it.
+    assert send(1, "GET", "/v1/overview", 200)["assets"] == assets
+
+
+def test_investments_that_the_bank_was_not_asked_for_are_reported(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    """Robinhood refuses a product that nobody approved there."""
+    linked = link(send, plaid, BROKERAGE, CHECKING)
+    consent = ask_to_share(send, linked["id"])
+    url = f"{CONNECTIONS}/{linked['id']}/investments"
+    send(1, "POST", url, 200, {"consent_id": consent})
+    make_due(admin)
+    deliver()
+    assert HOLDINGS in plaid.paths()
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert (listed["state"], listed["last_update_failed"]) == ("active", False)
+    assert listed["holdings"] == "unsupported" and listed["last_success_at"]
+    # Approving it later works.
+    plaid.item().consented.add("investments")
+    consent = ask_to_share(send, linked["id"])
+    # The last answer was to the approval before this one.
+    shared = send(1, "POST", url, 200, {"consent_id": consent})
+    assert shared["holdings"] == "waiting"
+    make_due(admin)
+    deliver()
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    # The account has a value and the bank lists nothing in it.
+    assert listed["holdings"] == "unsupported"
+    plaid.item().holdings = [holding("usd", 10.5, 1.0)]
+    make_due(admin)
+    deliver()
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert listed["holdings"] == "updated"
+
+
+def test_sharing_investments_needs_the_right_consent(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    first = link(send, plaid, BROKERAGE)
+    second = link(send, plaid, CHECKING)
+    asked = len(plaid.calls)
+    url = f"{CONNECTIONS}/{first['id']}/investments"
+    general = send(1, "GET", f"{CONNECTIONS}/consent", 200)["version"]
+    stated = send(1, "GET", f"{CONNECTIONS}/consent/investments", 200)["version"]
+    assert general != stated
+    send(1, "POST", f"{url}/link-token", 422, {"consent_version": general})
+    send(1, "POST", f"{CONNECTIONS}/link-token", 422, {"consent_version": stated})
+    # Another owner finds neither the connection nor the consent.
+    send(2, "POST", f"{url}/link-token", 404, {"consent_version": stated})
+    assert len(plaid.calls) == asked
+    consent = ask_to_share(send, first["id"])
+    send(2, "POST", url, 404, {"consent_id": consent})
+    theirs = link(send, plaid, CHECKING, user=2)
+    their_url = f"{CONNECTIONS}/{theirs['id']}/investments"
+    send(2, "POST", their_url, 404, {"consent_id": consent})
+    send(1, "POST", url, 404, {"consent_id": str(uuid4())})
+    send(1, "POST", url, 422, {"consent_id": agree(send)})
+    # It links nothing new, and it counts for one connection only.
+    body = plaid.sign_in(CARD) | {"consent_id": consent}
+    send(1, "POST", CONNECTIONS, 422, body)
+    send(1, "POST", url, 200, {"consent_id": consent})
+    other = f"{CONNECTIONS}/{second['id']}/investments"
+    send(1, "POST", other, 409, {"consent_id": consent})
+    listed = {c["id"]: c["holdings"] for c in send(1, "GET", CONNECTIONS, 200)}
+    assert listed == {first["id"]: "waiting", second["id"]: "not_shared"}
+
+
+def test_investments_wait_for_a_sign_in_that_the_bank_still_wants(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    linked = link(send, plaid, BROKERAGE)
+    consent = ask_to_share(send, linked["id"])
+    url = f"{CONNECTIONS}/{linked['id']}/investments"
+    plaid.item().error = "ITEM_LOGIN_REQUIRED"
+    set_state(admin, "reauth_required")
+    send(1, "POST", url, 409, {"consent_id": consent})
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert (listed["state"], listed["holdings"]) == ("reauth_required", "not_shared")
+    plaid.item().error = None
+    shared = send(1, "POST", url, 200, {"consent_id": consent})
+    assert (shared["state"], shared["holdings"]) == ("active", "waiting")
+    disconnect(admin, linked["id"])
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert listed["holdings"] == "not_shared"
+    version = send(1, "GET", f"{CONNECTIONS}/consent/investments", 200)["version"]
+    send(1, "POST", f"{url}/link-token", 409, {"consent_version": version})
+
+
+def test_an_older_update_does_not_hide_a_newer_one(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    linked = link(send, plaid, BROKERAGE, CHECKING)
+    url = f"{CONNECTIONS}/{linked['id']}/investments"
+    item = plaid.item()
+    item.consented.add("investments")
+    item.holdings = [holding("usd", 10.5, 1.0)]
+    plaid.down = {HOLDINGS}
+    send(1, "POST", url, 200, {"consent_id": ask_to_share(send, linked["id"])})
+    make_due(admin)
+    deliver()
+    assert send(1, "GET", CONNECTIONS, 200)[0]["holdings"] == "failed"
+    seen: list[str] = []
+
+    def overtake(path: str) -> None:
+        """The owner agrees again, and a whole update passes the one at work."""
+        if path == HOLDINGS and not seen:
+            consent = ask_to_share(send, linked["id"])
+            shared = send(1, "POST", url, 200, {"consent_id": consent})
+            seen.append(shared["holdings"])
+            plaid.down = set()
+            deliver()
+            seen.append(send(1, "GET", CONNECTIONS, 200)[0]["holdings"])
+            plaid.down = {HOLDINGS}
+
+    plaid.before = overtake
+    make_due(admin)
+    deliver()
+    assert seen == ["waiting", "updated"]
+    [stored] = rows(admin, ProviderConnection)
+    assert (stored.holdings_state, stored.holdings_failures) == ("updated", 0)

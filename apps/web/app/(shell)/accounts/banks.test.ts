@@ -20,6 +20,8 @@ const bank: Bank = {
   next_attempt_at: "2026-12-21T00:00:00Z",
   withdrawn_at: null,
   revocation: null,
+  holdings: "not_shared",
+  holdings_updated_at: null,
   accounts: [],
 };
 const ok = (data: unknown) => ({ data, response: new Response() });

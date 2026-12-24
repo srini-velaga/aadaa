@@ -193,7 +193,7 @@ class Security:
 
 @dataclass(frozen=True)
 class Position:
-    """None means the provider did not report the value."""
+    """The price is for a single unit. None means the provider did not report it."""
 
     security: Security
     quantity: Decimal | None
@@ -283,11 +283,17 @@ class ProviderUnavailable(ProviderError):
 
 
 class ConnectionLifecycle(Protocol):
-    def start_link(self, owner_id: UUID, existing: Secret | None = None) -> Secret:
+    def start_link(
+        self,
+        owner_id: UUID,
+        existing: Secret | None = None,
+        adding: Capability | None = None,
+    ) -> Secret:
         """Return a short-lived token that opens the provider's sign-in.
 
-        Pass the existing credential to repair a connection. Its ID, credential
-        and account IDs stay the same, so complete_link is not called again.
+        Pass the existing credential to repair a connection, or to let its owner share
+        one more kind of data. Its ID, credential and account IDs stay the same, so
+        complete_link is not called again.
         """
 
     def complete_link(self, public_token: Secret) -> Link:
@@ -336,7 +342,11 @@ class TransactionSource(Protocol):
 
 class PositionSource(Protocol):
     def fetch_positions(self, credential: Secret) -> PositionReport | Unsupported:
-        """Return each investment account in a snapshot or as unsupported."""
+        """Return each investment account in a snapshot or as unsupported.
+
+        The first call can add this data, and what it costs, to the connection. So call
+        it only once the owner has agreed to share it.
+        """
 
 
 class Provider(
