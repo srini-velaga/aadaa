@@ -58,7 +58,9 @@ beforeEach(() => {
       calls.push({ path, request, body: await request.clone().text() });
       const answer = answers[path];
       if (!answer) throw new TypeError(`Unexpected request to ${path}`);
-      return answer();
+      const response = await answer();
+      request.signal.throwIfAborted();
+      return response;
     }),
   );
 });
@@ -357,6 +359,124 @@ it("says so when the server did not confirm the sign-out, and can retry", async 
   expect(session.getSnapshot().error).toBeNull();
   const sent = calls.map(({ request }) => request.headers.get("authorization"));
   expect(sent).toEqual(Array(2).fill("Bearer " + tokens("aal2").access_token));
+});
+
+it("renews an expired token to finish a sign-out that failed at first", async () => {
+  const { session, storage } = await signedIn();
+  answers["/api/private/v1/auth/sign-out"] = () =>
+    Response.json({}, { status: 503 });
+  await session.signOut();
+  expect(session.getSnapshot().error?.canRetry).toBe(true);
+
+  // By now the access token has expired, so the API refuses it.
+  const renewed = tokens("aal2", "session-1", 7200);
+  answers["/auth/v1/token"] = () => Response.json(renewed);
+  answers["/api/private/v1/auth/sign-out"] = () => {
+    const sent = calls.at(-1)?.request.headers.get("authorization");
+    const status = sent === "Bearer " + renewed.access_token ? 204 : 401;
+    return new Response(null, { status });
+  };
+  calls = [];
+  await session.retry();
+  expect(paths()).toEqual([
+    "/api/private/v1/auth/sign-out",
+    "/auth/v1/token",
+    "/api/private/v1/auth/sign-out",
+  ]);
+  expect(session.getSnapshot().error).toBeNull();
+  expect(storage.items.size).toBe(0);
+});
+
+it("believes a rejected sign-out only when Supabase says the session is gone", async () => {
+  const { session } = await signedIn();
+  answers["/api/private/v1/auth/sign-out"] = () =>
+    Response.json({}, { status: 401 });
+  const unconfirmed = {
+    canRetry: true,
+    message: expect.stringContaining("not confirm"),
+  };
+  answers["/auth/v1/token"] = () => fail(429, "over_request_rate_limit");
+  await session.signOut();
+  expect(session.getSnapshot().error).toMatchObject(unconfirmed);
+  answers["/auth/v1/token"] = () => Response.json(tokens("aal2"));
+  await session.retry();
+  expect(session.getSnapshot().error).toMatchObject(unconfirmed);
+  answers["/auth/v1/token"] = () => fail(400, "refresh_token_not_found");
+  await session.retry();
+  expect(session.getSnapshot()).toMatchObject({
+    error: null,
+    statusMessage: expect.stringContaining("already ended"),
+  });
+});
+
+it("never stores an answer that arrives after signing out", async () => {
+  const { session, storage } = await open();
+  await session.signIn({ email: EMAIL });
+  await session.verifyEmail("246810");
+  let answer: (response: Response) => void = () => {};
+  answers["/auth/v1/factors/factor-1/verify"] = () =>
+    new Promise((resolve) => (answer = resolve));
+  const verifying = session.verifyMfa({
+    code: "135791",
+    method: "authenticator",
+  });
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/auth/v1/factors/factor-1/verify"),
+  );
+  await session.signOut();
+  await session.signIn({ email: "sam.rivera@example.test" });
+  answer(Response.json(tokens("aal2")));
+  await verifying;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(storage.items.size).toBe(0);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "verification_required", email: "sam.rivera@example.test" },
+    error: null,
+  });
+
+  answers["/auth/v1/verify"] = () => fail(403, "otp_expired");
+  await session.verifyEmail("000000");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "verification_required" },
+    error: { kind: "invalid_code" },
+  });
+});
+
+it("checks the email code even if a session appeared in storage", async () => {
+  const { session, storage } = await open();
+  await session.signIn({ email: "sam.rivera@example.test" });
+  storage.setItem("aadaa-session", JSON.stringify(tokens("aal2")));
+  answers["/auth/v1/verify"] = () => fail(403, "otp_expired");
+  await session.verifyEmail("000000");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "verification_required" },
+    sessionId: null,
+  });
+});
+
+it("says the session ended when a reload finds it gone during MFA", async () => {
+  answers["/auth/v1/user"] = () => fail(403, "session_not_found");
+  const storage = memory();
+  storage.setItem("aadaa-session", JSON.stringify(tokens("aal1")));
+  const { session } = await open(storage);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "session_expired" },
+    error: null,
+  });
+});
+
+it("clears an old page that the browser brings back", async () => {
+  const page = new EventTarget();
+  vi.stubGlobal("window", page);
+  const { session, storage } = await signedIn();
+  page.dispatchEvent(new Event("pageshow"));
+  expect(session.getSnapshot().sessionId).toBe("session-1");
+  storage.items.clear();
+  page.dispatchEvent(new Event("pageshow"));
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    sessionId: null,
+  });
 });
 
 it("ends the session when the API rejects it", async () => {

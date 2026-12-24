@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { AuthPanel } from "../components/auth/auth-panel";
 import type { SignInConfig } from "../session/config";
+import { SessionStatus } from "../session/session-status";
 import { useSession } from "../session/use-session";
 
 export function SignInClient({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
   if (!snapshot.flow || !session)
-    return <p role="status">Checking your session…</p>;
+    return <SessionStatus error={snapshot.error} />;
   return (
     <>
       <AuthPanel

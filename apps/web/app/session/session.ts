@@ -1,6 +1,7 @@
 import {
   GoTrueClient,
   isAuthError,
+  isAuthSessionMissingError,
   type Session as StoredSession,
 } from "@supabase/auth-js";
 import { createApiClient } from "@finance/api-client";
@@ -27,6 +28,24 @@ class SessionProblem extends Error {}
 function unwrap<R extends { data: unknown; error: unknown }>(result: R) {
   if (result.error) throw result.error;
   return result.data as NonNullable<R["data"]>;
+}
+
+function timedFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  stop = new AbortController(),
+) {
+  setTimeout(() => stop.abort(), TIMEOUT_MS);
+  return fetch(input, { ...init, cache: "no-store", signal: stop.signal });
+}
+
+/** Whether Supabase says that a session no longer exists. */
+function isGone(error: unknown) {
+  return (
+    isAuthSessionMissingError(error) ||
+    (isAuthError(error) &&
+      ["refresh_token_not_found", "session_expired"].includes(error.code ?? ""))
+  );
 }
 
 /** Reads a token without trusting it. Only the API decides what it is worth. */
@@ -80,20 +99,28 @@ export function createSession(
   // Rises whenever the session changes, so that late answers are dropped.
   let generation = 0;
   let retryAction: (() => Promise<void>) | null = null;
+  // Stops requests for a session that is over, which would store it again.
+  let ended = new AbortController();
 
   const wasStored = storage.getItem(KEY) !== null;
+  // auth-js sends whole sessions to every tab that uses the same key, so each
+  // tab gives it a different one. Storage keeps one name, to survive a reload.
+  const tabKey = `${KEY}-${crypto.randomUUID()}`;
   const auth = new GoTrueClient({
     url: issuer,
     headers: { apikey: publishableKey },
-    storageKey: KEY,
-    storage,
+    storageKey: tabKey,
+    storage: {
+      getItem: (key) => storage.getItem(key.replace(tabKey, KEY)),
+      setItem: (key, value) => storage.setItem(key.replace(tabKey, KEY), value),
+      removeItem: (key) => storage.removeItem(key.replace(tabKey, KEY)),
+    },
     detectSessionInUrl: false,
-    fetch: (input, init) =>
-      fetch(input, {
-        ...init,
-        cache: "no-store",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      }),
+    fetch: (input, init) => {
+      const stop = new AbortController();
+      ended.signal.addEventListener("abort", () => stop.abort());
+      return timedFetch(input, init, stop);
+    },
   });
   const api = createApiClient(`${origin}/api/private`);
   const channel =
@@ -116,11 +143,17 @@ export function createSession(
     return claims(stored()?.access_token ?? "").session_id ?? null;
   }
 
+  function clear() {
+    ended.abort();
+    ended = new AbortController();
+    storage.removeItem(KEY);
+  }
+
   /** Forgets the session at once, without waiting for any server. */
   function forget(reason?: SignedOutReason) {
     generation += 1;
     retryAction = null;
-    storage.removeItem(KEY);
+    clear();
     emit({ ...LOADING, flow: signedOut(reason) });
   }
 
@@ -174,9 +207,9 @@ export function createSession(
         },
         sessionId: null,
       };
-    storage.removeItem(KEY);
+    clear();
     // Without MFA this session opens nothing, so a failure here is harmless.
-    void revoke(session.access_token).catch(() => {});
+    void ending(session)().catch(() => {});
     return {
       flow: signedOut(),
       sessionId: null,
@@ -189,12 +222,39 @@ export function createSession(
     };
   }
 
-  /** True when the server confirms, false when it had already let the token go. */
-  async function revoke(token: string) {
-    const { response } = await api.POST("/v1/auth/sign-out", request(token));
-    if (response.status === 401) return false;
-    if (response.status !== 204) throw new Error("Not confirmed");
-    return true;
+  /**
+   * Ends a session that this tab has already forgotten. Resolves to true when the
+   * server confirms, or false when the session was already gone. Can be repeated.
+   */
+  function ending({ access_token, refresh_token }: StoredSession) {
+    const send = async () => {
+      const options = request(access_token);
+      const { response } = await api.POST("/v1/auth/sign-out", options);
+      return response.status;
+    };
+    return async () => {
+      let status = await send();
+      if (status === 401) {
+        // The token may only have expired, so ask Supabase for a new one.
+        const spare = new GoTrueClient({
+          url: issuer,
+          headers: { apikey: publishableKey },
+          storageKey: `${KEY}-${crypto.randomUUID()}`,
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          skipAutoInitialize: true,
+          fetch: (input, init) => timedFetch(input, init),
+        });
+        const { data, error } = await spare.refreshSession({ refresh_token });
+        if (isGone(error)) return false;
+        if (!data.session) throw error;
+        ({ access_token, refresh_token } = data.session);
+        status = await send();
+      }
+      if (status !== 204) throw new Error("Not confirmed");
+      return true;
+    };
   }
 
   async function sendCode(email: string) {
@@ -211,9 +271,8 @@ export function createSession(
   }
 
   auth.onAuthStateChange((event) => {
-    // Other tabs share these events but not this tab's storage, so check it.
     const open = snapshot.sessionId || snapshot.flow?.step === "mfa_challenge";
-    if (event === "SIGNED_OUT" && open && !stored()) forget("session_expired");
+    if (event === "SIGNED_OUT" && open) forget("session_expired");
   });
 
   function endWithOtherTab(id: unknown) {
@@ -238,7 +297,10 @@ export function createSession(
           ? { flow: signedOut("session_expired") }
           : await resume();
     } catch (error) {
-      next = { flow: signedOut(), error: describe(error) };
+      next =
+        wasStored && !stored()
+          ? { flow: signedOut("session_expired") }
+          : { flow: signedOut(), error: describe(error) };
     }
     if (mine !== generation) return;
     if (next.error?.canRetry) retryAction = start;
@@ -247,13 +309,14 @@ export function createSession(
   void start();
 
   async function signOut() {
-    const token = stored()?.access_token;
+    const session = stored();
     channel?.postMessage(storedId());
     forget("user_signed_out");
-    if (!token) return;
+    if (!session) return;
+    const end = ending(session);
     await run("signing_out", async () => {
       try {
-        return (await revoke(token))
+        return (await end())
           ? {}
           : {
               statusMessage:
@@ -278,7 +341,7 @@ export function createSession(
 
     async signIn({ email }: AuthSignInInput) {
       // One that could not be restored must not mix with the new sign-in.
-      storage.removeItem(KEY);
+      clear();
       await run("signing_in", async () => ({
         flow: {
           step: "verification_required",
@@ -305,10 +368,12 @@ export function createSession(
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
       const { email } = flow;
+      let opened = false;
       await run("confirming_verification", async () => {
         // The code works once. A retry continues from the session it opened.
-        if (!stored())
+        if (!opened)
           unwrap(await auth.verifyOtp({ email, token, type: "email" }));
+        opened = true;
         return resume();
       });
     },
@@ -354,7 +419,7 @@ export function createSession(
       if (result.response.status === 401) {
         forget("session_expired");
         // It can still be open at Supabase, for someone the API does not know.
-        void revoke(session.access_token).catch(() => {});
+        void ending(session)().catch(() => {});
         throw new Error("Session ended");
       }
       return result;

@@ -189,6 +189,15 @@ def test_browser_sign_in(
         alert = page.locator("main [role=alert]")
         rows = page.locator("[data-transaction-id]")
 
+        # Another tab hears when a session ends, but never sees its tokens.
+        listener = context.new_page()
+        listener.goto(url + "/transactions")
+        listener.evaluate("""() => {
+            window.heard = [];
+            const channel = new BroadcastChannel("aadaa-session");
+            channel.onmessage = ({ data }) => window.heard.push(JSON.stringify(data));
+        }""")
+
         page.goto(url + "/transactions")
         page.get_by_role("main").get_by_role("link", name="Sign in").click()
         page.get_by_label("Email address").fill("nobody@example.test")
@@ -237,6 +246,8 @@ def test_browser_sign_in(
         page.get_by_role("searchbox").fill("shop of")
         expect(rows).to_have_count(1)
         expect(page).to_have_url(url + "/transactions")
+
+        assert listener.evaluate("window.heard") == []
 
         # A new tab is not signed in. A duplicated one is, and ends with this one.
         other = context.new_page()
@@ -296,6 +307,26 @@ def test_browser_sign_in(
     logs = "".join(capfd.readouterr()) + "".join(console)
     assert "/v1/transactions" in logs
     assert not re.search(rf"eyJ|refresh-|{EMAIL_CODE}|{MFA_CODE}", logs)
+
+
+def test_browser_sign_in_says_when_it_cannot_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic")
+    with web_server("http://127.0.0.1:1") as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        # As when a browser is set to block all site data.
+        page.add_init_script("""Object.defineProperty(window, "sessionStorage", {
+            get() { throw new DOMException("denied", "SecurityError"); }
+        })""")
+        for path in ("/sign-in", "/transactions"):
+            page.goto(url + path)
+            alert = page.get_by_role("main").get_by_role("alert")
+            expect(alert).to_contain_text("Sign-in could not start")
+            expect(alert.get_by_role("button", name="Reload")).to_be_visible()
+        browser.close()
 
 
 def test_browser_demo_has_no_sign_in() -> None:

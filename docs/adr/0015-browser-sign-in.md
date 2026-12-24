@@ -15,12 +15,15 @@ transactions and never falls back to demo ones.
 **Email code, then authenticator code.** The existing screens collect no password, so
 people enter a code sent by email and then one from their authenticator app. A code
 was chosen over a link because a link puts tokens in an address and opens in another
-tab. `shouldCreateUser` is false, and an unknown address looks the same as a known
-one. An account without an authenticator is refused.
+tab. The owner chose codes over a password on 2026-12-24. `shouldCreateUser` is
+false, and an unknown address looks the same as a known one. An account without an
+authenticator is refused.
 
 **Tokens stay in one tab.** They live in sessionStorage, so closing the tab ends
-access from that browser. The cost is signing in again in each new tab. Only
-`@supabase/auth-js` is installed, because the wider client can also query a database.
+access from that browser. The cost is signing in again in each new tab. Each
+tab gives the Supabase client its own key, because the client otherwise sends the
+whole session to every open tab. Only `@supabase/auth-js` is installed, because the
+wider client can also query a database.
 
 **The API gets only the access token.** The browser calls `/api/private/v1/…` on our
 own origin with an Authorization header, and that route forwards the token, body and
@@ -29,8 +32,11 @@ cookies, so another site cannot use a visitor's session. The API still checks ev
 request. The refresh token goes only to Supabase.
 
 **Sign-out clears first.** Stored tokens and everything on screen go at once, also in
-a duplicated tab. Then the API's sign-out endpoint ends the session. If that is not
-confirmed, the page says so and offers a retry with the token kept in memory.
+a duplicated tab. Requests still in flight are stopped, so a late answer cannot
+store the session again. Then the API's sign-out endpoint ends the session. If the
+access token has expired by then, the browser renews it first. The page says the
+session is over only when the API confirms it or Supabase says it no longer exists.
+Otherwise it says so and offers a retry with the tokens kept in memory.
 
 **Nothing is shared between sessions.** Private responses are `private, no-store`, and
 private pages are rebuilt for each session. An answer that arrives after the session
@@ -40,7 +46,8 @@ text is still part of the request address, so a host's access logs can hold it.
 ## Not included
 
 - Setting up an authenticator. No screen exists, so an administrator has to add one.
-  First-time setup and recovery need their own decision.
+  First-time setup and recovery are
+  [RKI-64](https://linear.app/rkive15/issue/RKI-64).
 - Private versions of the overview, accounts and investments. In a deployment with
   sign-in those pages still ask for demo data.
 
@@ -56,8 +63,11 @@ None of this has run against a real Supabase project. Before inviting anyone:
    and new free projects
    [cannot edit templates](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
    without one. Put `{{ .Token }}` in the **Magic link or OTP** template in place of
-   the link.
+   the link. An address that was never confirmed may get the **Confirm sign up**
+   template instead, so give it the code too.
 4. Set the two variables on the web server and the API.
+5. Duplicate a signed-in tab and keep both open past one token's life. Both tabs hold
+   the same refresh token, so Supabase's reuse detection may end the session in both.
 
 ## Rollback
 

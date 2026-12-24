@@ -5,6 +5,7 @@ import Link from "next/link";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
 import type { TransactionAccountOption } from "../../components/transactions/transactions.types";
 import type { SignInConfig } from "../../session/config";
+import { SessionStatus } from "../../session/session-status";
 import type { Session } from "../../session/session";
 import { useSession } from "../../session/use-session";
 import { categories } from "./filters";
@@ -39,7 +40,7 @@ function SignedInTransactions({ session }: { session: Session }) {
 
 export function PrivateTransactions({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
-  if (!snapshot.flow) return <p role="status">Checking your session…</p>;
+  if (!snapshot.flow) return <SessionStatus error={snapshot.error} />;
   // The key drops everything on screen when the session changes.
   if (session && snapshot.sessionId)
     return <SignedInTransactions key={snapshot.sessionId} session={session} />;

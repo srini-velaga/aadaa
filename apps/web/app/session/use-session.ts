@@ -3,9 +3,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { SignInConfig } from "./config";
 import type { Session } from "./session";
-import { LOADING } from "./snapshot";
+import { LOADING, UNAVAILABLE } from "./snapshot";
 
 let shared: Session | null = null;
+let unavailable = false;
 let opening: Promise<Session> | null = null;
 
 /**
@@ -23,18 +24,25 @@ function open(config: SignInConfig) {
   return opening;
 }
 
-const getSnapshot = () => shared?.getSnapshot() ?? LOADING;
+const getSnapshot = () =>
+  shared?.getSnapshot() ?? (unavailable ? UNAVAILABLE : LOADING);
 
 export function useSession({ issuer, publishableKey }: SignInConfig) {
   const subscribe = useCallback(
     (listener: () => void) => {
       let stop: (() => void) | null = null;
       let mounted = true;
-      void open({ issuer, publishableKey }).then((session) => {
-        if (!mounted) return;
-        stop = session.subscribe(listener);
-        listener();
-      });
+      open({ issuer, publishableKey }).then(
+        (session) => {
+          if (!mounted) return;
+          stop = session.subscribe(listener);
+          listener();
+        },
+        () => {
+          unavailable = true;
+          if (mounted) listener();
+        },
+      );
       return () => {
         mounted = false;
         stop?.();
