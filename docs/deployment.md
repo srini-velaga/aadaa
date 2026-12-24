@@ -168,7 +168,7 @@ branch, so a branch from before it needs an update from main first.
 
 ## Check it
 
-- The overview shows net worth and cash flow, and **Check API** says it is online.
+- The overview shows net worth and cash flow, and **Check API** in Settings says it is online.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
 - `/preview/charts` on the site returns 404.

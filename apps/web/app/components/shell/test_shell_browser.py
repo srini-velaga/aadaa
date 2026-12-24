@@ -134,7 +134,7 @@ def test_navigation_is_beside_main_on_desktop_and_above_it_on_mobile(
 @pytest.mark.parametrize("width", [360, 1280])
 def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
-    page.goto("/", wait_until="networkidle")
+    page.goto("/settings", wait_until="networkidle")
     skip = page.get_by_role("link", name="Skip to main content")
     expect(skip).not_to_be_in_viewport()
 
@@ -155,6 +155,31 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     expect(skip).not_to_be_in_viewport()
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Check API")).to_be_focused()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_check_api_on_settings(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto("/settings", wait_until="networkidle")
+    button = page.get_by_role("button", name="Check API")
+    assert box(button)["height"] >= 44
+
+    for _ in range(len(ROUTES) + 2):
+        page.keyboard.press("Tab")
+    expect(button).to_be_focused()
+    outline = """e => {
+        const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(e);
+        return [outlineStyle, outlineWidth, outlineOffset];
+    }"""
+    assert button.evaluate(outline) == ["solid", "2px", "2px"]
+
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("main").get_by_role("status")).to_have_text(
+        "API unavailable"
+    )
+
+    page.goto("/", wait_until="networkidle")
+    expect(page.get_by_role("button", name="Check API")).to_have_count(0)
 
 
 def test_current_page_follows_client_navigation(page: Page) -> None:

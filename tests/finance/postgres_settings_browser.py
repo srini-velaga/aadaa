@@ -68,11 +68,12 @@ def test_browser_export_and_deletion(
         first, second = USERS
         page = browser.new_page(viewport={"width": 360, "height": 800})
         main = page.get_by_role("main")
+        controls = main.get_by_role("button", name=re.compile("Download|Delete|Cancel"))
         code = main.get_by_label(CODE)
         alert = main.get_by_role("alert")
         page.goto(url + "/settings")
         expect(main).to_contain_text("Sign in to see your settings.")
-        expect(main.get_by_role("button")).to_have_count(0)
+        expect(controls).to_have_count(0)
 
         open_settings(page, url, first)
         start = main.get_by_role("button", name="Download my data")
@@ -132,7 +133,7 @@ def test_browser_export_and_deletion(
         held[0].continue_()
         done = main.get_by_role("heading", name="Your data is being deleted")
         expect(done).to_be_focused()
-        expect(main.get_by_role("button")).to_have_count(0)
+        expect(controls).to_have_count(0)
         expect(page.get_by_role("link", name="Sign in", exact=True)).to_be_visible()
         assert page.evaluate("sessionStorage.length") == 0
         assert asked_to_be_deleted() == [1]
@@ -164,7 +165,8 @@ def test_browser_export_and_deletion(
             expect(title).to_be_visible()
             page.get_by_role("link", name="Settings").click()
             expect(main).to_contain_text("asking for the deletion")
-            expect(main.get_by_role("button").last).to_be_disabled()
+            delete = main.get_by_role("button", name="Delete everything", exact=True)
+            expect(delete).to_be_disabled()
 
         held.clear()
         page.route("**/api/private/v1/me/confirmations", held.append, times=1)

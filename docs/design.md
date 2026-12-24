@@ -12,8 +12,8 @@ On net worth and cash flow, use one expandable count such as “Partial: 4 of 5 
 
 Follow Overview and Accounts for new displays.
 
-- Write **Dec 4, 2026** with [formatTransactionDate](../apps/web/app/components/transactions/transactions.format.ts). It preserves the calendar day across time zones. [Investments](../apps/web/app/components/investments/index.tsx) currently shows ISO dates such as 2026-12-04.
-- Write **$1,234.50** with [formatExactAmount](../apps/web/app/components/charts/charts-format.ts), the source currency and `en-US`. Pass the decimal string through to preserve extra precision. The price and value of a position are the exception, because one can be worked out from the other. Use `roundAmount` for them: values to the currency's digits, prices to 6 decimals, counted after the leading zeros of a price under 1. An amount that would read as zero keeps its digits. Use tabular digits to align figures. Transactions currently shows direction and a trailing code, such as **+1,234.50 USD**. [Accounts](../apps/web/app/components/accounts/accounts.tsx) spells out debt direction with “owed” or “credit in your favor”.
+- Write **Dec 4, 2026** with [formatTransactionDate](../apps/web/app/components/transactions/transactions.format.ts). It preserves the calendar day across time zones.
+- Write **$1,234.50** with [formatExactAmount](../apps/web/app/components/charts/charts-format.ts), the source currency and `en-US`. Pass the decimal string through to preserve extra precision. The price and value of a position are the exception, because one can be worked out from the other. Use `roundAmount` for them: values to the currency's digits, prices to 6 decimals, counted after the leading zeros of a price under 1. An amount that would read as zero keeps its digits. Use tabular digits to align figures. Transactions adds a plus sign for money in, such as **+$1,234.50**. [Accounts](../apps/web/app/components/accounts/accounts.tsx) spells out debt direction with “owed” or “credit in your favor”.
 
 Plan four states for every data view. For **loading**, show the title and reserve space for the figures immediately. Leave amounts blank. Share the placeholder between the route and [Report](../apps/web/app/components/report.tsx). Only the page announces each loading section. For **failed**, name the failed section and offer “Try again”. For **empty**, explain what would appear there after a successful request with no records. For **partial**, keep known values visible and explain gaps beside them.
 
@@ -43,7 +43,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 - Use self-hosted variable Figtree for body text, forms, headings and charts, including previews. Keep existing monospace text. Use semibold (600) headings and tabular digits for amounts, quantities, percentages and dates. Next.js downloads the Latin font at build time and supplies a size-adjusted fallback.
 - Group related figures in a [white card](../apps/web/app/components/charts/chart-panel.tsx) with `rounded-3xl`, a thin `border-ink/10` and `p-4 sm:p-6` to leave room for data on phones.
 - Follow [Transactions styles](../apps/web/app/components/transactions/transactions.styles.ts). Notices use `rounded-2xl px-4 py-3` with a matching status border. Inputs use `rounded-xl`, white fill and a muted border. Use full pills for buttons and badges. Give buttons action labels to distinguish them from status badges.
-- Give each target at least **44 × 44px** with `min-h-11` and enough width. Keep a visible 2px focus outline with 2px offset, inset where navigation could clip it. Today [Check API](../apps/web/app/connection.tsx) lacks that minimum and explicit outline styling.
+- Give each target at least **44 × 44px** with `min-h-11` and enough width. Keep a visible 2px focus outline with 2px offset, inset where navigation could clip it.
 
 ## Charts and motion
 

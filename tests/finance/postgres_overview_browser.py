@@ -92,7 +92,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         for element in (
             main.get_by_role("heading", name="Overview", exact=True),
             headline.locator("h2"),
-            main.get_by_role("button", name="Check API"),
+            headline.locator("summary"),
             trend.locator("svg text").first,
         ):
             expect(element).to_have_css("font-family", figtree)
