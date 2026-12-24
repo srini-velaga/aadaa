@@ -68,7 +68,7 @@ export interface ChartView {
   option: ChartOption;
 }
 
-const TEXT = { color: palette.muted, fontFamily: "Arial, sans-serif" };
+export const TEXT = { color: palette.muted };
 const TOOLTIP = {
   trigger: "axis",
   confine: true,
@@ -229,7 +229,6 @@ function timeOption(
   const known = plotted.flat().filter((value) => value !== null);
   return {
     animation: false,
-    textStyle: TEXT,
     grid: {
       left: 4,
       right: 16,
@@ -533,7 +532,6 @@ export function buildRankedView(
     height: items.length * RANKED_ROW_HEIGHT + 16,
     option: {
       animation: false,
-      textStyle: TEXT,
       grid: { left: 116, right: 16 + longest * 7, top: 8, bottom: 8 },
       xAxis: { type: "value", show: false },
       yAxis: {

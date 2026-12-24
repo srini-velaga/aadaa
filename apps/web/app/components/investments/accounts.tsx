@@ -23,7 +23,9 @@ export function InvestmentAccounts({
           <div className="space-y-10 wrap-anywhere">
             {items.map(({ id, name, holdings }) => (
               <section key={id} aria-label={name} className="space-y-4">
-                <h2 className="font-serif text-3xl tracking-tight">{name}</h2>
+                <h2 className="font-semibold text-3xl tracking-tight">
+                  {name}
+                </h2>
                 <Report
                   initial={holdings}
                   load={() => loadHoldings(id)}

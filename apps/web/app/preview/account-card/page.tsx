@@ -36,7 +36,7 @@ export default function AccountCardPreviewPage() {
 
       <main className="wrap space-y-12 py-10 sm:py-12">
         <section>
-          <h1 className="font-serif text-3xl tracking-tight sm:text-5xl">
+          <h1 className="font-semibold text-3xl tracking-tight sm:text-5xl">
             Account balance card
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-muted sm:text-base">
@@ -48,7 +48,7 @@ export default function AccountCardPreviewPage() {
         <section aria-labelledby="populated-heading" className="space-y-4">
           <h2
             id="populated-heading"
-            className="text-xl font-medium tracking-tight text-ink"
+            className="text-xl font-semibold tracking-tight text-ink"
           >
             Populated
           </h2>
@@ -67,7 +67,7 @@ export default function AccountCardPreviewPage() {
         <section aria-labelledby="states-heading" className="space-y-4">
           <h2
             id="states-heading"
-            className="text-xl font-medium tracking-tight text-ink"
+            className="text-xl font-semibold tracking-tight text-ink"
           >
             Loading, empty and unavailable
           </h2>

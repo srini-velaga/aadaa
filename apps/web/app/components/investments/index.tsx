@@ -60,8 +60,8 @@ function Holdings({ data }: { data: InvestmentsData }) {
   return (
     <div className="space-y-6 text-ink [overflow-wrap:anywhere]">
       <section className="rounded-3xl bg-soft p-5 sm:p-6">
-        <h3 className="text-sm font-medium">Reported account value</h3>
-        <p className="mt-1 font-serif text-4xl tabular-nums">
+        <h3 className="text-sm font-semibold">Reported account value</h3>
+        <p className="mt-1 font-semibold text-4xl tabular-nums">
           {money(data.accountValue) ?? UNAVAILABLE}
         </p>
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
@@ -96,7 +96,7 @@ function Holdings({ data }: { data: InvestmentsData }) {
             subtitle="Shares are based on valued positions and cash."
           />
           <section className="min-w-0 rounded-3xl border border-ink/10 bg-white p-4 sm:p-6">
-            <h3 className="font-serif text-2xl tracking-tight">
+            <h3 className="font-semibold text-2xl tracking-tight">
               Positions and cash
             </h3>
             <ul className="divide-y divide-ink/10">
@@ -150,7 +150,7 @@ export function Investments(props: InvestmentsProps) {
     case "failed":
       return <p role="alert">Investments could not be loaded.</p>;
     case "empty":
-      return <h2 className="font-serif text-2xl">No holdings yet</h2>;
+      return <h2 className="font-semibold text-2xl">No holdings yet</h2>;
     case "ready":
       return <Holdings data={props.data} />;
   }

@@ -44,7 +44,7 @@ function AccountRow({ account }: { account: Account }) {
   return (
     <li className="py-5 sm:flex sm:items-center sm:justify-between sm:gap-6">
       <div>
-        <h2 className="text-xl font-medium tracking-tight">{name}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{name}</h2>
         <p className="text-sm text-muted">
           {labels[kind] ?? getAccountTypeLabel(kind)}
           {archived_at && " · Archived"}

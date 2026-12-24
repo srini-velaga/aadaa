@@ -97,7 +97,7 @@ export function TransactionDetail({
         <div className="flex items-start justify-between gap-4">
           <h2
             id={`${id}-title`}
-            className="min-w-0 font-serif text-2xl tracking-tight"
+            className="min-w-0 font-semibold text-2xl tracking-tight"
           >
             {transaction.merchant ?? "Unknown merchant"}
           </h2>
