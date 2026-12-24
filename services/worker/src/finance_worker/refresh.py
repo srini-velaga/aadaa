@@ -24,10 +24,11 @@ from database.refresh import (
     load_health,
     record_ended,
     record_failure,
+    record_revoked,
     record_success,
     save_balances,
 )
-from database.sync import UnknownAccount
+from database.sync import ConsentWithdrawn, UnknownAccount
 
 from .sync import sync_connection
 
@@ -44,6 +45,7 @@ def refresh_connection(
     Schedule the next call for its next_attempt_at. When that is None, stop: the
     provider is not asked again until resume_connection is called. Failures of the
     provider are recorded and not raised. Any other error is recorded and raised.
+    Nothing is stored once the owner has withdrawn consent.
     """
     with owner_transaction(engine, owner_id) as conn:
         seen = load_health(conn, owner_id, connection_id)
@@ -66,13 +68,36 @@ def refresh_connection(
                     else None
                 )
                 record_failure(conn, owner_id, connection_id, seen, wait)
-        if not isinstance(error, ProviderError | UnknownAccount):
+        if not isinstance(error, ProviderError | UnknownAccount | ConsentWithdrawn):
             raise
     else:
         with owner_transaction(engine, owner_id) as conn:
             record_success(conn, owner_id, connection_id, seen)
     with owner_transaction(engine, owner_id) as conn:
         return load_health(conn, owner_id, connection_id)
+
+
+def revoke_connection(
+    engine: Engine,
+    provider: Provider,
+    owner_id: UUID,
+    connection_id: UUID,
+    credential: Secret,
+) -> None:
+    """Ask the provider once to end access, for an owner who withdrew consent."""
+    with owner_transaction(engine, owner_id) as conn:
+        seen = load_health(conn, owner_id, connection_id)
+    if seen.state != ConnectionState.DISCONNECTING:
+        return
+    try:
+        provider.disconnect(credential)
+    except ProviderError as error:
+        wait = error.retry_after if isinstance(error, ProviderUnavailable) else None
+        with owner_transaction(engine, owner_id) as conn:
+            record_failure(conn, owner_id, connection_id, seen, wait)
+    else:
+        with owner_transaction(engine, owner_id) as conn:
+            record_revoked(conn, owner_id, connection_id)
 
 
 def _refresh(

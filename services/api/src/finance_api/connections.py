@@ -5,15 +5,18 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from financial_core.accounts import AccountType
 from financial_core.connections import ConnectionState, is_stale
+from financial_core.privacy import Action
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row
 
-from database.refresh import connections, linked_balances
+from database.refresh import connections, linked_balances, withdraw_consent
 
-from .accounts import Access
+from .accounts import NOT_FOUND, Access
+from .auth import Verified
+from .privacy import CONFIRMED, ConfirmationId, require_new_code
 from .transactions import SIGN_IN
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
@@ -43,8 +46,9 @@ class BankConnection(BaseModel):
     id: UUID
     state: ConnectionState = Field(
         description=(
-            "Only an active connection is refreshed. A disconnected one lost its "
-            "access for good, so the institution must be linked as new."
+            "Only an active connection is refreshed. A disconnecting one is no longer "
+            "used and waits for the provider to end access. A disconnected one lost "
+            "its access for good, so the institution must be linked as new."
         )
     )
     action: Literal["reconnect", "retry"] | None = Field(
@@ -54,13 +58,37 @@ class BankConnection(BaseModel):
         )
     )
     last_update_failed: bool = Field(
-        description="True from a failed update until one succeeds."
+        description=(
+            "True from a failed update until one succeeds. False once the owner has "
+            "disconnected the bank."
+        )
     )
     last_success_at: datetime | None
     next_attempt_at: datetime | None = Field(
         description="Null when no further update is planned."
     )
+    withdrawn_at: datetime | None = Field(
+        description="When the owner disconnected the bank."
+    )
+    revocation: Literal["pending", "confirmed", "unconfirmed"] | None = Field(
+        description=(
+            "Whether the provider confirmed the end of access after the owner "
+            "disconnected the bank. When it is unconfirmed we stopped asking and "
+            "deleted our key, so suggest that they also remove access at the bank."
+        )
+    )
     accounts: list[LinkedAccount] = Field(description="Without archived accounts.")
+
+
+def _revocation(
+    row: Row[Any],
+) -> Literal["pending", "confirmed", "unconfirmed"] | None:
+    if row.withdrawn_at is None:
+        return None
+    if row.revoked_at is not None:
+        return "confirmed"
+    pending = row.state == ConnectionState.DISCONNECTING
+    return "pending" if pending else "unconfirmed"
 
 
 def _is_stale(row: Row[Any], now: datetime) -> bool:
@@ -79,7 +107,10 @@ def stale_balances(conn: Connection, owner: UUID) -> dict[UUID, date]:
 @router.get("/connections", responses=SIGN_IN)
 def bank_connections(access: Access) -> list[BankConnection]:
     """List bank connections, what to do about broken ones and how old balances are."""
-    conn, owner = access
+    return _connections(*access)
+
+
+def _connections(conn: Connection, owner: UUID) -> list[BankConnection]:
     now = datetime.now(UTC)
     linked: dict[UUID, list[LinkedAccount]] = defaultdict(list)
     for row in conn.execute(linked_balances(owner)):
@@ -96,10 +127,45 @@ def bank_connections(access: Access) -> list[BankConnection]:
             id=row.id,
             state=(state := ConnectionState(row.state)),
             action=ACTIONS.get(state),
-            last_update_failed=row.failures > 0 or state != ConnectionState.ACTIVE,
+            last_update_failed=row.withdrawn_at is None
+            and (row.failures > 0 or state != ConnectionState.ACTIVE),
             last_success_at=row.last_success_at,
             next_attempt_at=row.next_attempt_at,
+            withdrawn_at=row.withdrawn_at,
+            revocation=_revocation(row),
             accounts=linked[row.id],
         )
         for row in conn.execute(connections(owner))
     ]
+
+
+@router.delete(
+    "/connections/{connection_id}",
+    status_code=202,
+    responses=CONFIRMED | NOT_FOUND,
+)
+def disconnect(
+    connection_id: UUID,
+    confirmation_id: ConfirmationId,
+    access: Access,
+    claims: Verified,
+) -> BankConnection:
+    """Withdraw consent for one bank. It is not used again from this moment.
+
+    Accounts and their history stay, and the accounts can be archived. The background
+    worker then ends access at the provider. Repeating this changes nothing.
+    """
+    conn, owner = access
+
+    def current() -> BankConnection:
+        for connection in _connections(conn, owner):
+            if connection.id == connection_id:
+                return connection
+        raise HTTPException(404, "Connection not found")
+
+    if current().withdrawn_at is None:
+        require_new_code(
+            conn, owner, claims, confirmation_id, Action.DISCONNECT, connection_id
+        )
+        withdraw_consent(conn, owner, connection_id)
+    return current()

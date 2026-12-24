@@ -32,6 +32,7 @@ from postgres_sync import (
     CONFIG,
     SAVINGS,
     Bank,
+    assert_nothing_to_delete,
     connect,
     cursor_of,
     ledger,
@@ -593,8 +594,6 @@ def test_a_worker_cannot_change_saved_balances(
     refresh_connection(refresher, bank, DEMO, connection, credential)
     for forbidden in (
         sa.update(Observation).values(amount=0),
-        sa.delete(Observation),
-        sa.delete(BalanceSnapshot),
         sa.update(BalanceSnapshot).values(as_of=FIFTH),
     ):
         with (
@@ -602,6 +601,7 @@ def test_a_worker_cannot_change_saved_balances(
             owner_transaction(refresher, DEMO) as conn,
         ):
             conn.execute(forbidden)
+    assert_nothing_to_delete(refresher, BalanceSnapshot, Observation)
 
 
 def test_only_an_active_connection_has_a_next_attempt(

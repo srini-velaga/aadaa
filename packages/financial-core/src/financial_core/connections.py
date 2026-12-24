@@ -17,9 +17,14 @@ class ConnectionState(StrEnum):
     PAUSED = "paused"
     # Only a new sign-in at the institution helps.
     REAUTH_REQUIRED = "reauth_required"
-    # Access was revoked for good. The institution must be linked as new.
+    # The owner withdrew consent. The provider has not confirmed yet that access ended.
+    DISCONNECTING = "disconnecting"
+    # Access ended for good. The institution must be linked as new.
     DISCONNECTED = "disconnected"
 
+
+# The states in which the worker still has something to do.
+SCHEDULED = (ConnectionState.ACTIVE, ConnectionState.DISCONNECTING)
 
 # The age at which a balance gets a warning. It still counts in every total.
 _BANK, _INVESTMENT, _LOAN = timedelta(days=2), timedelta(days=4), timedelta(days=7)

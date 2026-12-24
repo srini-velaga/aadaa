@@ -1,6 +1,6 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019.
+The reasons for each grant are in ADRs 0016 to 0019 and 0022.
 """
 
 import os
@@ -15,8 +15,9 @@ WORKER = "finance_worker"
 RECEIVER = "finance_webhooks"
 OTHER_PASSWORDS = ("POSTGRES_PASSWORD", "DEMO_DB_PASSWORD", "PRIVATE_DB_PASSWORD")
 
-# The only reads that span owners. They return IDs and nothing else.
-LOOKUPS = """
+# The first two are the only reads that span owners. They return IDs and nothing else.
+# The last one deletes, and only the sign-in of an owner who asked for it.
+FUNCTIONS = """
 CREATE SCHEMA finance_sync;
 CREATE FUNCTION finance_sync.route(provider text, source_id text)
     RETURNS TABLE (owner_id uuid, connection_id uuid)
@@ -39,7 +40,23 @@ CREATE FUNCTION finance_sync.owners_with_work() RETURNS SETOF uuid
         UNION
         SELECT j.owner_id FROM public.sync_jobs j
         WHERE j.expected_by <= clock_timestamp()
+        UNION
+        SELECT e.owner_id FROM public.erasures e WHERE e.completed_at IS NULL
     $$;
+CREATE FUNCTION finance_sync.erase_login(owner uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+    AS $$ BEGIN
+        IF NOT EXISTS (
+            SELECT FROM public.erasures e
+            WHERE e.owner_id = $1 AND e.completed_at IS NULL
+        ) THEN
+            RAISE EXCEPTION 'This owner did not ask to be deleted';
+        END IF;
+        -- Supabase deletes the sessions and authenticators with the user.
+        DELETE FROM auth.users u USING public.identities i
+            WHERE i.owner_id = $1 AND u.id = i.subject;
+        DELETE FROM public.identities i WHERE i.owner_id = $1;
+    END $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA finance_sync FROM PUBLIC;
 """
 
@@ -80,6 +97,35 @@ GRANT EXECUTE ON FUNCTION finance_sync.route(text, text) TO finance_webhooks;
 GRANT INSERT (owner_id, id, connection_id, cause)
     ON public.sync_jobs TO finance_webhooks;
 GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_webhooks;
+-- Withdrawn consent and deletion, ADR 0022.
+GRANT UPDATE (withdrawn_at, revoked_at) ON public.provider_connections
+    TO finance_worker;
+GRANT SELECT, UPDATE (erased_at, completed_at) ON public.erasures TO finance_worker;
+GRANT EXECUTE ON FUNCTION finance_sync.erase_login(uuid) TO finance_worker;
+"""
+# The worker may delete from these tables, but only for an owner who asked for it.
+ERASABLE = (
+    "accounts",
+    "balance_observations",
+    "balance_snapshots",
+    "confirmations",
+    "holding_snapshots",
+    "holdings",
+    "import_previews",
+    "imports",
+    "job_outbox",
+    "owners",
+    "provider_accounts",
+    "provider_connections",
+    "securities",
+    "sync_jobs",
+    "transactions",
+)
+ERASE = """
+GRANT SELECT ({key}), DELETE ON public.{table} TO finance_worker;
+CREATE POLICY worker_erases ON public.{table} AS RESTRICTIVE
+    FOR DELETE TO finance_worker
+    USING (EXISTS (SELECT FROM public.erasures e WHERE e.owner_id = {table}.{key}));
 """
 
 
@@ -101,7 +147,7 @@ def provision_worker() -> None:
         """).fetchone()
         if able != (True,):
             raise PermissionError("Use an administrator that bypasses row security")
-        conn.execute(LOOKUPS)
+        conn.execute(FUNCTIONS)
         for login, password in passwords.items():
             role = sql.Identifier(login)
             conn.execute(
@@ -111,6 +157,9 @@ def provision_worker() -> None:
                 sql.SQL("ALTER ROLE {} PASSWORD {}").format(role, sql.Literal(password))
             )
         conn.execute(GRANTS)
+        for table in ERASABLE:
+            key = sql.Identifier("id" if table == "owners" else "owner_id")
+            conn.execute(sql.SQL(ERASE).format(table=sql.Identifier(table), key=key))
         close_api_roles(conn)
 
 

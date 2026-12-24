@@ -26,7 +26,14 @@ from database.models import (
     ProviderAccountRow,
     ProviderConnection,
 )
-from database.sync import linked_accounts
+from database.sync import linked_accounts, require_consent
+
+# The states that a repaired sign-in or the owner can end.
+REOPENS = (
+    ConnectionState.ACTIVE,
+    ConnectionState.PAUSED,
+    ConnectionState.REAUTH_REQUIRED,
+)
 
 
 @dataclass(frozen=True)
@@ -40,8 +47,10 @@ class BalanceReading:
 class ConnectionHealth:
     state: ConnectionState
     failures: int
-    next_attempt_at: datetime | None  # None unless active.
+    next_attempt_at: datetime | None  # None unless active or disconnecting.
     last_success_at: datetime | None
+    # When the provider confirmed the end of access that the owner asked for.
+    revoked_at: datetime | None = None
 
 
 def save_balances(
@@ -56,11 +65,7 @@ def save_balances(
     account's last one. Entries are only ever added, as in ADR 0005.
     """
     # Runs for the same connection take turns, so that each sees the one before.
-    conn.execute(
-        select(ProviderConnection.id)
-        .where(*_this(owner_id, connection_id))
-        .with_for_update(key_share=True)
-    ).scalar_one()
+    require_consent(conn, owner_id, connection_id)
     accounts = linked_accounts(conn, owner_id, connection_id)
     now = conn.execute(select(func.clock_timestamp())).scalar_one()
     for reading in readings:
@@ -170,10 +175,31 @@ def connections(owner_id: UUID) -> Select[Any]:
             ProviderConnection.failures,
             ProviderConnection.next_attempt_at,
             ProviderConnection.last_success_at,
+            ProviderConnection.withdrawn_at,
+            ProviderConnection.revoked_at,
         )
         .where(ProviderConnection.owner_id == owner_id)
         .order_by(ProviderConnection.id)
     )
+
+
+def owns_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> bool:
+    found = select(ProviderConnection.id).where(*_this(owner_id, connection_id))
+    return conn.scalar(found) is not None
+
+
+def is_disconnected(conn: Connection, owner_id: UUID, account_id: UUID) -> bool:
+    """Whether the account came from a connection that will never update it again."""
+    found = select(ProviderConnection.id).where(
+        ProviderAccountRow.owner_id == owner_id,
+        ProviderAccountRow.account_id == account_id,
+        ProviderConnection.owner_id == ProviderAccountRow.owner_id,
+        ProviderConnection.id == ProviderAccountRow.connection_id,
+        ProviderConnection.state.in_(
+            (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
+        ),
+    )
+    return conn.scalar(found) is not None
 
 
 def load_health(
@@ -188,6 +214,7 @@ def load_health(
         row.failures,
         row.next_attempt_at,
         row.last_success_at,
+        row.revoked_at,
     )
 
 
@@ -228,7 +255,10 @@ def record_failure(
     seen: ConnectionHealth,
     retry_after: timedelta | None = None,
 ) -> None:
-    """Plan the next attempt, or pause the connection after the last one.
+    """Plan the next attempt, or stop after the last one.
+
+    An active connection is paused then. One that is disconnecting ends without the
+    provider's confirmation, and revoked_at stays empty.
 
     An extra attempt before the planned one changes nothing. Otherwise, repeated
     webhooks in a short outage could use up every retry.
@@ -240,7 +270,12 @@ def record_failure(
     delay = retry_delay(failures, retry_after)
     plan: dict[str, Any]
     if delay is None:
-        plan = {"state": ConnectionState.PAUSED.value, "next_attempt_at": None}
+        ended = (
+            ConnectionState.DISCONNECTED
+            if seen.state == ConnectionState.DISCONNECTING
+            else ConnectionState.PAUSED
+        )
+        plan = {"state": ended.value, "next_attempt_at": None}
     else:
         plan = {"next_attempt_at": func.clock_timestamp() + delay}
     _record(conn, owner_id, connection_id, seen, failures=failures, **plan)
@@ -264,16 +299,57 @@ def record_ended(
     )
 
 
+def withdraw_consent(
+    conn: Connection, owner_id: UUID, connection_id: UUID | None = None
+) -> None:
+    """Stop using a connection, or all of them, and make its revocation due now.
+
+    Withdrawing again changes nothing. Any planned refresh becomes the revocation.
+    """
+    this = () if connection_id is None else (ProviderConnection.id == connection_id,)
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.withdrawn_at.is_(None),
+            *this,
+        )
+        .values(
+            state=ConnectionState.DISCONNECTING.value,
+            failures=0,
+            next_attempt_at=func.clock_timestamp(),
+            withdrawn_at=func.clock_timestamp(),
+        )
+    )
+
+
+def record_revoked(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Record that the provider confirmed the end of access."""
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            *_this(owner_id, connection_id),
+            ProviderConnection.state == ConnectionState.DISCONNECTING,
+        )
+        .values(
+            state=ConnectionState.DISCONNECTED.value,
+            failures=0,
+            next_attempt_at=None,
+            revoked_at=func.clock_timestamp(),
+        )
+    )
+
+
 def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> bool:
     """Make a connection due now, after a repaired sign-in or when the owner asks.
 
-    False if there is no such connection or its access was revoked for good.
+    False if there is no such connection or its access ended for good.
     """
     resumed = conn.execute(
         sa.update(ProviderConnection)
         .where(
             *_this(owner_id, connection_id),
-            ProviderConnection.state != ConnectionState.DISCONNECTED,
+            ProviderConnection.state.in_(REOPENS),
         )
         .values(
             state=ConnectionState.ACTIVE.value,
@@ -295,7 +371,7 @@ def _record(
         sa.update(ProviderConnection)
         .where(
             *_this(owner_id, connection_id),
-            # Every change to an active connection plans a new attempt.
+            # Every change to a scheduled connection plans a new attempt.
             ProviderConnection.next_attempt_at == seen.next_attempt_at,
         )
         .values(**values)

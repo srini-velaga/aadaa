@@ -15,6 +15,7 @@ from .errors import handle_errors
 from .holdings import router as holdings
 from .imports import router as imports
 from .overview import router as overview
+from .privacy import router as privacy
 from .transactions import router as transactions
 
 app = create_app("Finance api")
@@ -25,6 +26,7 @@ app.include_router(holdings)
 app.include_router(overview)
 app.include_router(imports)
 app.include_router(connections)
+app.include_router(privacy)
 handle_errors(app)
 
 

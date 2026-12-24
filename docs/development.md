@@ -98,6 +98,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. No app uses them yet. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
+| `make db-erase-again` | After restoring a backup, delete the owners again who had asked for it. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a

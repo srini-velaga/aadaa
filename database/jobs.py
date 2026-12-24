@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
-from financial_core.connections import ConnectionState
+from financial_core.connections import SCHEDULED
 from financial_core.jobs import (
     FINISH_WITHIN,
     START_WITHIN,
@@ -181,9 +181,9 @@ def finish_job(
 
 
 def fail_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
-    """Count a failed attempt that refresh_connection could not record itself."""
+    """Count a failed attempt that the worker could not record itself."""
     seen = load_health(conn, owner_id, connection_id)
-    if seen.state == ConnectionState.ACTIVE:
+    if seen.state in SCHEDULED:
         record_failure(conn, owner_id, connection_id, seen)
 
 

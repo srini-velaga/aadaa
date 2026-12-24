@@ -1,0 +1,69 @@
+"""Read everything that an owner can download. See ADR 0022."""
+
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Connection, select
+
+from database.ledger import lock_ledger
+from database.models import Base
+
+# Each file of the export with the table that it holds.
+FILES = {
+    "accounts": "accounts",
+    "balances": "balance_observations",
+    "bank_balance_times": "balance_snapshots",
+    "transactions": "transactions",
+    "categories_you_chose": "category_overrides",
+    "transfers_you_answered": "transfer_links",
+    "transactions_you_left_out": "left_out_transactions",
+    "transactions_not_readable": "unreadable_transactions",
+    "securities": "securities",
+    "holding_dates": "holding_snapshots",
+    "holdings": "holdings",
+    "csv_imports": "imports",
+    "bank_connections": "provider_connections",
+    "bank_accounts": "provider_accounts",
+    "confirmed_actions": "confirmations",
+}
+# Everything else must be named here with a reason, or a test fails.
+LEFT_OUT_TABLES = {
+    "owners": "Holds only the random ID of the owner.",
+    "identities": "Links the sign-in to that ID.",
+    "erasures": "An owner who asked to be deleted cannot export any more.",
+    "import_previews": "An unconfirmed upload, deleted after a day at the latest.",
+    "sync_jobs": "Technical record of background work.",
+    "job_outbox": "Technical record of background work.",
+}
+LEFT_OUT_COLUMNS = {
+    ("provider_connections", "provider"): "The private login cannot read it.",
+    ("provider_connections", "source_id"): "The provider's key to the connection.",
+    ("provider_connections", "cursor"): "The provider's position of the last sync.",
+    ("confirmations", "session_id"): "Identifies a sign-in.",
+}
+
+
+def columns_of(table: str) -> list[str]:
+    return [
+        column.name
+        for column in Base.metadata.tables[table].columns
+        if column.name != "owner_id" and (table, column.name) not in LEFT_OUT_COLUMNS
+    ]
+
+
+def load_export(
+    conn: Connection, owner_id: UUID
+) -> Iterator[tuple[str, list[str], Sequence[Mapping[Any, Any]]]]:
+    """Yield the name, the columns and the rows of each file."""
+    # Keeps transactions and the answers about them consistent across the files.
+    lock_ledger(conn, owner_id)
+    for name, table_name in FILES.items():
+        table = Base.metadata.tables[table_name]
+        columns = columns_of(table_name)
+        rows = conn.execute(
+            select(*(table.c[column] for column in columns))
+            .where(table.c.owner_id == owner_id)
+            .order_by(*table.primary_key.columns)
+        )
+        yield name, columns, rows.mappings().all()

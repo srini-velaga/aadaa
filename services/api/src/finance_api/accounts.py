@@ -27,6 +27,7 @@ from database.balances import (
     shown_balances,
 )
 from database.models import AccountRow, Observation
+from database.refresh import is_disconnected
 
 from .auth import authorized, sign_out
 from .demo import DemoAccess
@@ -209,6 +210,13 @@ def _manual(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
     return row
 
 
+def _archivable(conn: Connection, owner: UUID, account_id: UUID) -> None:
+    """Lock an account that no bank keeps up to date, so that it can be archived."""
+    row = _account(conn, owner, account_id, lock=True)
+    if row.source != "manual" and not is_disconnected(conn, owner, account_id):
+        raise HTTPException(409, "Disconnect the bank before archiving its account")
+
+
 def _saved(conn: Connection, owner: UUID, account_id: UUID, request_id: UUID) -> bool:
     """Whether this account already has the entry a request would add."""
     found = exists().where(
@@ -336,10 +344,11 @@ def rename(account_id: UUID, body: Rename, access: Access) -> Account:
 def archive(account_id: UUID, access: Access) -> Account:
     """Remove an account from current totals and keep its history.
 
-    Archiving again keeps the original time.
+    An account from a bank can be archived once that bank is disconnected. Archiving
+    again keeps the original time.
     """
     conn, owner = access
-    _manual(conn, owner, account_id)
+    _archivable(conn, owner, account_id)
     # now() is when the request began, which can precede a balance it waited for.
     archived_at = func.coalesce(AccountRow.archived_at, func.clock_timestamp())
     query = (

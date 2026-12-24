@@ -9,12 +9,13 @@ from collections.abc import Callable
 from typing import Protocol
 from uuid import UUID
 
-from financial_core.connections import ConnectionState
+from financial_core.connections import SCHEDULED, ConnectionState
 from financial_core.jobs import JobCause, JobReason, JobState
 from providers.contracts import Provider, Secret
 from sqlalchemy import Engine
 
 from database.connection import owner_transaction
+from database.erasure import erase_requested
 from database.jobs import (
     StartedJob,
     Task,
@@ -27,7 +28,7 @@ from database.jobs import (
 )
 from database.refresh import ConnectionHealth, load_health, resume_connection
 
-from .refresh import refresh_connection
+from .refresh import refresh_connection, revoke_connection
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,11 @@ def sweep(engine: Engine, queue: Queue) -> bool:
     for owner_id in owners_with_work(engine):
         try:
             with owner_transaction(engine, owner_id) as conn:
+                erased = erase_requested(conn, owner_id)
+            if erased:
+                # The record of last resort if a backup has to be restored.
+                logger.warning("Erased owner %s", owner_id)
+            with owner_transaction(engine, owner_id) as conn:
                 tasks = plan_tasks(conn, owner_id)
             for task in tasks:
                 body = {
@@ -79,7 +85,7 @@ def sweep(engine: Engine, queue: Queue) -> bool:
 
 
 def run_job(engine: Engine, access: Access, task: Task) -> None:
-    """Refresh the job's connection once and record how it went.
+    """Refresh the job's connection, or revoke it, and record how it went.
 
     A second delivery of a task does nothing. An error that is raised here means that
     the result could not be recorded. The sweep then sends another task.
@@ -111,11 +117,14 @@ def _refresh(
     seen: ConnectionHealth,
 ) -> JobReason:
     """Return the reason to record if this attempt turns out to have failed."""
+    if seen.state not in SCHEDULED:
+        # There may be no credential any more, and nothing to use it for.
+        return JobReason.PROVIDER
+    revoking = seen.state == ConnectionState.DISCONNECTING
+    attempt = revoke_connection if revoking else refresh_connection
     try:
         provider, credential = access(task.owner_id, job.connection_id)
-        refresh_connection(
-            engine, provider, task.owner_id, job.connection_id, credential
-        )
+        attempt(engine, provider, task.owner_id, job.connection_id, credential)
         return JobReason.PROVIDER
     except Exception as error:
         # The error's text could quote a transaction.
@@ -135,6 +144,15 @@ def _result(
         if health.last_success_at != seen.last_success_at:
             return JobState.SUCCEEDED, None
         return JobState.FAILED, reason
+    if seen.state == ConnectionState.DISCONNECTING:
+        if health.state == ConnectionState.DISCONNECTING:
+            return JobState.FAILED, reason
+        if health.revoked_at is not None:
+            return JobState.SUCCEEDED, None
+        return JobState.EXHAUSTED, reason
+    if health.state == ConnectionState.DISCONNECTING:
+        # The owner withdrew consent during the run. The next sweep plans the rest.
+        return JobState.BLOCKED, JobReason.DISCONNECTED
     if health.state == ConnectionState.PAUSED and seen.state == ConnectionState.ACTIVE:
         return JobState.EXHAUSTED, reason
     return JobState.BLOCKED, JobReason(health.state.value)

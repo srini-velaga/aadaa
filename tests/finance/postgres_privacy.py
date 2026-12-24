@@ -1,0 +1,767 @@
+"""Disconnecting a bank, exporting and deleting an owner. Run by make check-database.
+
+Every service uses the login that it would have when hosted, and two synthetic owners
+have a row in every table that belongs to one.
+"""
+
+import csv
+import io
+import logging
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from secrets import token_hex
+from typing import Any
+from uuid import UUID, uuid4
+from zipfile import ZipFile
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from fastapi.testclient import TestClient
+from finance_api import app
+from financial_core.accounts import Money
+from financial_core.cash_flow import TransferPair
+from financial_core.connections import RETRY_DELAYS
+from financial_core.investments import HoldingsSnapshot, Position, Security
+from financial_core.jobs import JobCause
+from financial_core.ledger import Category
+from financial_core.privacy import Action
+from postgres import admin, runtime  # noqa: F401
+from postgres_jobs import Killed, System, running_system
+from postgres_ledger import record, state
+from postgres_overview import BROKERAGE, owners  # noqa: F401
+from postgres_sync import CARD, CHECKING, CONFIG, worker  # noqa: F401
+from providers.contracts import ProviderUnavailable, Secret
+from sqlalchemy import Engine, select, text
+
+from database.balances import record_balance
+from database.connection import owner_transaction
+from database.erasure import UNTIL_REVOKED, erase_again, erase_requested
+from database.export import FILES, LEFT_OUT_COLUMNS, LEFT_OUT_TABLES, columns_of
+from database.holdings import record_holdings
+from database.imports import save_preview
+from database.jobs import add_job
+from database.ledger import answer_transfer, set_category, set_left_out
+from database.models import (
+    AccountRow,
+    Base,
+    Confirmation,
+    Erasure,
+    Identity,
+    ImportRecord,
+    Owner,
+    ProviderConnection,
+    SyncJob,
+    TransactionRow,
+    UnreadableRow,
+)
+from database.privacy import ask_to_confirm
+from database.private import private_engine
+from database.refresh import resume_connection
+
+SHOP = '=HYPERLINK("https://example.test","Refund")'
+
+
+@dataclass
+class Owners:
+    """Owner 1 has a linked bank and both services. Owner 2 must never be touched."""
+
+    system: System
+    client: TestClient
+    token: Callable[..., str]
+    ids: dict[int, UUID]
+
+    @property
+    def admin(self) -> Engine:
+        return self.system.admin
+
+    def call(
+        self,
+        user: int,
+        method: str,
+        path: str,
+        status: int,
+        code_at: float | None = None,
+        **options: Any,
+    ) -> Any:
+        """Send a request, with the time of the session's last code if there is one."""
+        methods: list[dict[str, object]] = [{"method": "otp", "timestamp": 1}]
+        if code_at is not None:
+            methods.append({"method": "totp", "timestamp": int(code_at)})
+        session = options.pop("session", 100 + user)
+        bearer = self.token(user, amr=methods, session_id=str(UUID(int=session)))
+        response = self.client.request(
+            method, path, headers={"Authorization": f"Bearer {bearer}"}, **options
+        )
+        assert response.status_code == status, response.text
+        assert "no-store" in response.headers["cache-control"]
+        kind = response.headers.get("content-type", "")
+        return response.json() if "json" in kind else response.content
+
+    def ask(self, user: int, action: str, connection: UUID | None = None) -> str:
+        body = {"action": action}
+        if connection:
+            body["connection_id"] = str(connection)
+        answer = self.call(user, "POST", "/v1/me/confirmations", 201, json=body)
+        return str(answer["id"])
+
+    def confirm(self, user: int, action: str, connection: UUID | None = None) -> Any:
+        """Ask, enter a new code, and return what a request needs to prove it."""
+        found = self.ask(user, action, connection)
+        # One code for each second is enough for Supabase, but not for a fast test.
+        self.last_code = max(getattr(self, "last_code", 0) + 1, int(time.time()))
+        return {"code_at": self.last_code, "id": found}
+
+    def disconnect(self, status: int = 202, user: int = 1) -> Any:
+        proof = self.confirm(user, "disconnect", self.system.connection)
+        return self.call(
+            user,
+            "DELETE",
+            f"/v1/connections/{self.system.connection}",
+            status,
+            code_at=proof["code_at"],
+            params={"confirmation_id": proof["id"]},
+        )
+
+    def delete(self, user: int = 1) -> None:
+        proof = self.confirm(user, "delete")
+        self.call(
+            user,
+            "DELETE",
+            "/v1/me",
+            202,
+            code_at=proof["code_at"],
+            params={"confirmation_id": proof["id"]},
+        )
+
+    def export(self, user: int = 1) -> dict[str, list[dict[str, str]]]:
+        proof = self.confirm(user, "export")
+        content = self.call(
+            user,
+            "POST",
+            "/v1/me/export",
+            200,
+            code_at=proof["code_at"],
+            json={"confirmation_id": proof["id"]},
+        )
+        with ZipFile(io.BytesIO(content)) as archive:
+            names = [n for n in archive.namelist() if n.endswith(".csv")]
+            return {
+                name.removesuffix(".csv"): list(
+                    csv.DictReader(
+                        io.StringIO(archive.read(name).decode("utf-8-sig"), newline="")
+                    )
+                )
+                for name in names
+            }
+
+    def work(self) -> None:
+        """Let the worker sweep, run what it sent, and sweep again."""
+        self.system.sweep()
+        self.system.deliver()
+        self.system.sweep()
+
+    def connection(self, user: int = 1) -> dict[str, Any]:
+        [found] = self.call(user, "GET", "/v1/connections", 200)
+        assert isinstance(found, dict)
+        return found
+
+    def due(self) -> None:
+        """Let the wait until the next attempt pass."""
+        with self.admin.begin() as conn:
+            conn.execute(
+                sa.update(ProviderConnection)
+                .where(ProviderConnection.next_attempt_at.is_not(None))
+                .values(next_attempt_at=sa.func.clock_timestamp())
+            )
+
+
+def owned(engine: Engine, owner: UUID) -> dict[str, int]:
+    """Count an owner's rows in every table, and their sign-in."""
+    with engine.connect() as conn:
+        found = {
+            t.name: conn.scalar(
+                select(sa.func.count())
+                .select_from(t)
+                .where(t.c["id" if t.name == "owners" else "owner_id"] == owner)
+            )
+            or 0
+            for t in Base.metadata.tables.values()
+        }
+        users = text("SELECT count(*) FROM auth.users WHERE id = :id")
+        found["auth.users"] = conn.scalar(users, {"id": UUID(int=owner.int - 10)}) or 0
+    return found
+
+
+def left(two: Owners, owner: UUID) -> set[str]:
+    """The tables that still hold something about the owner."""
+    return {name for name, count in owned(two.admin, owner).items() if count}
+
+
+def rows_of(engine: Engine, owner: UUID) -> dict[str, list[str]]:
+    with engine.connect() as conn:
+        return {
+            t.name: sorted(
+                repr(tuple(r))
+                for r in conn.execute(
+                    select(t).where(
+                        t.c["id" if t.name == "owners" else "owner_id"] == owner
+                    )
+                )
+            )
+            for t in Base.metadata.tables.values()
+        }
+
+
+def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
+    """Put at least one row of the owner into every table but the erasures."""
+    with owner_transaction(engine, owner) as conn:
+        out = record(conn, owner, "out", merchant=SHOP, account_id=CHECKING)
+        back = record(conn, owner, "back", "75", account_id=CARD)
+        assert set_category(conn, owner, out, Category.DINING)
+        assert set_left_out(conn, owner, out, True)
+        assert answer_transfer(conn, owner, TransferPair(out, back), True)
+        security = Security(UUID(int=901), "Synthetic fund", "SYN")
+        record_holdings(
+            conn,
+            HoldingsSnapshot(
+                owner,
+                BROKERAGE,
+                datetime(2026, 3, 1, tzinfo=UTC),
+                "USD",
+                (Position(security, Decimal("1.5"), Money(Decimal(2), "USD")),),
+                None,
+                True,
+            ),
+        )
+        save_preview(conn, owner, CHECKING, "waiting.csv", b"synthetic", {})
+        batch = uuid4()
+        conn.execute(
+            sa.insert(ImportRecord).values(
+                owner_id=owner,
+                id=batch,
+                account_id=CHECKING,
+                file_name="=1+1.csv",
+                skipped_lines=[2, 5],
+            )
+        )
+        conn.execute(
+            sa.insert(TransactionRow).values(
+                owner_id=owner,
+                id=uuid4(),
+                account_id=CHECKING,
+                source_id="imported",
+                currency="USD",
+                amount=Decimal("-1.10"),
+                posted_on=date(2026, 3, 2),
+                pending=False,
+                import_id=batch,
+            )
+        )
+        conn.execute(
+            sa.insert(UnreadableRow).values(
+                owner_id=owner,
+                connection_id=connection,
+                source_id="reward",
+                source_account_id="savings",
+            )
+        )
+        ask_to_confirm(conn, owner, UUID(int=999), Action.EXPORT)
+
+
+@pytest.fixture
+def two(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    token: Callable[..., str],
+) -> Iterator[Owners]:
+    with (
+        running_system(admin, runtime, worker, owners[2]) as other,
+        running_system(admin, runtime, worker, owners[1]) as system,
+        TestClient(app) as client,
+    ):
+        # Without this, the events for owner 1 would also reach owner 2.
+        with admin.begin() as conn:
+            conn.execute(
+                sa.update(ProviderConnection)
+                .where(ProviderConnection.owner_id == owners[2])
+                .values(source_id="bank:2")
+            )
+        for user, linked in ((1, system), (2, other)):
+            linked.plan(timedelta(0))
+            linked.sweep()
+            assert set(linked.deliver()) == {204}
+            fill(runtime, owners[user], linked.connection)
+            missing = {k for k, n in owned(admin, owners[user]).items() if not n}
+            assert missing == {"erasures"}, "Add a row of the new table to fill()"
+        yield Owners(system, client, token, owners)
+
+
+def test_disconnecting_ends_access_and_keeps_history(two: Owners) -> None:
+    system = two.system
+    before = two.call(1, "GET", "/v1/transactions", 200)
+    path = f"/v1/accounts/{CHECKING}/archive"
+    two.call(1, "POST", path, 409)
+    # A sync is already queued.
+    assert system.webhook(item="bank:1") == 204
+    synced = len(system.bank.asked)
+
+    answer = two.disconnect()
+    assert (answer["state"], answer["revocation"]) == ("disconnecting", "pending")
+    assert answer["withdrawn_at"] and not answer["last_update_failed"]
+    assert answer["action"] is None
+    with owner_transaction(system.worker_engine, two.ids[1]) as conn:
+        assert not resume_connection(conn, two.ids[1], system.connection)
+    two.work()
+    assert len(system.bank.asked) == synced, "A sync ran without consent"
+    assert system.bank.connection_status(system.credential) == "disconnected"
+    done = two.connection()
+    assert (done["state"], done["revocation"]) == ("disconnected", "confirmed")
+    assert done["next_attempt_at"] is None and not done["last_update_failed"]
+    # Late events find a connection that has ended.
+    system.webhook()
+    system.webhook("LOGIN_REPAIRED", "ITEM")
+    two.work()
+    assert two.connection() == done
+    assert len(system.bank.asked) == synced
+
+    # Repeating the request needs no code and changes nothing.
+    again = two.call(
+        1,
+        "DELETE",
+        f"/v1/connections/{system.connection}",
+        202,
+        params={"confirmation_id": str(uuid4())},
+    )
+    assert again == done
+    assert two.call(1, "GET", "/v1/transactions", 200) == before
+    # The owner decides whether the last balance still counts.
+    assert two.call(1, "POST", path, 200)["archived_at"]
+    assert two.connection(2)["state"] == "active"
+
+
+def test_a_failed_revocation_is_repeated_and_then_reported(two: Owners) -> None:
+    calls = 0
+
+    def outage(credential: Secret) -> None:
+        nonlocal calls
+        calls += 1
+        raise ProviderUnavailable
+
+    two.system.bank.disconnect = outage  # type: ignore[method-assign]
+    two.disconnect()
+    for failures in range(1, len(RETRY_DELAYS) + 1):
+        two.work()
+        assert calls == failures
+        waiting = two.connection()
+        assert (waiting["state"], waiting["revocation"]) == ("disconnecting", "pending")
+        two.due()
+    assert two.system.jobs()[-1][1:3] == ("failed", "provider")
+    two.work()
+    assert two.system.jobs()[-1][1:3] == ("exhausted", "provider")
+    ended = two.connection()
+    assert (ended["state"], ended["revocation"]) == ("disconnected", "unconfirmed")
+    two.due()
+    two.work()
+    assert calls == len(RETRY_DELAYS) + 1
+
+
+def test_a_revocation_that_is_always_killed_ends_too(two: Owners) -> None:
+    """The worker never gets to record a result."""
+
+    def die(credential: Secret) -> None:
+        raise Killed
+
+    two.system.bank.disconnect = die  # type: ignore[method-assign]
+    two.disconnect()
+    for _ in range(3):
+        two.system.sweep()
+        assert two.system.deliver() == [500]
+        two.system.later()
+    two.system.sweep()
+    assert two.system.jobs()[-1][1:3] == ("exhausted", "no_result")
+    with two.admin.connect() as conn:
+        row = conn.execute(
+            select(ProviderConnection.state, ProviderConnection.failures).where(
+                ProviderConnection.owner_id == two.ids[1]
+            )
+        ).one()
+    assert tuple(row) == ("disconnecting", 1)
+
+
+@pytest.mark.parametrize("request_", ["disconnect", "delete"])
+def test_a_sync_that_is_running_stores_nothing_after_the_request(
+    two: Owners, request_: str
+) -> None:
+    system = two.system
+    before: dict[str, list[str]] = {}
+
+    def meanwhile(call: int) -> None:
+        if not before:
+            getattr(two, request_)()
+            before.update(rows_of(two.admin, two.ids[1]))
+
+    system.bank._scenarios = {"bank": system.bank.scenario}
+    with two.admin.begin() as conn:
+        conn.execute(
+            sa.update(ProviderConnection)
+            .where(ProviderConnection.owner_id == two.ids[1])
+            .values(cursor=None)
+        )
+        conn.execute(
+            sa.delete(TransactionRow).where(
+                TransactionRow.owner_id == two.ids[1], TransactionRow.source_id == "a"
+            )
+        )
+    system.bank.before = meanwhile
+    system.webhook()
+    system.sweep()
+    assert system.deliver() == [204]
+    after = rows_of(two.admin, two.ids[1])
+    assert before["transactions"] == after["transactions"]
+    assert system.jobs()[-1][1:3] == ("blocked", "disconnected")
+    two.work()
+    assert system.bank.connection_status(system.credential) == "disconnected"
+
+
+def test_an_action_needs_its_own_new_code(two: Owners) -> None:
+    export, delete = "/v1/me/export", "/v1/me"
+    now = time.time()
+
+    def refused(confirmation: str, code_at: float | None, **options: Any) -> None:
+        body = {"confirmation_id": confirmation}
+        answer = two.call(1, "POST", export, 403, code_at, json=body, **options)
+        assert "code" in answer["detail"]
+
+    asked = two.ask(1, "export")
+    refused(asked, None)
+    # The code from signing in was entered before the request.
+    refused(asked, now - 60)
+    refused(str(uuid4()), now + 1)
+    refused(two.ask(1, "delete"), now + 1)
+    refused(two.ask(2, "export"), now + 1)
+    # Another session of the same person cannot use it.
+    with two.admin.begin() as conn:
+        conn.execute(
+            text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
+            {"sid": UUID(int=150), "id": UUID(int=1)},
+        )
+    refused(asked, now + 1, session=150)
+    # It works once, and so does the code.
+    body = {"confirmation_id": asked}
+    two.call(1, "POST", export, 200, now + 1, json=body)
+    refused(asked, now + 1)
+    refused(asked, now + 2)
+    refused(two.ask(1, "export"), now + 1)
+    # A code for the deletion does not disconnect a bank or the other way around.
+    other = two.ask(1, "disconnect", two.system.connection)
+    two.call(1, "DELETE", delete, 403, now + 3, params={"confirmation_id": other})
+    link = f"/v1/connections/{two.system.connection}"
+    wrong = two.ask(1, "delete")
+    two.call(1, "DELETE", link, 403, now + 3, params={"confirmation_id": wrong})
+    # Too late.
+    late = two.ask(1, "export")
+    with two.admin.begin() as conn:
+        conn.execute(
+            sa.update(Confirmation)
+            .where(Confirmation.id == UUID(late))
+            .values(created_at=Confirmation.created_at - timedelta(minutes=5))
+        )
+    refused(late, now + 4)
+    assert two.connection()["state"] == "active"
+    assert owned(two.admin, two.ids[1])["erasures"] == 0
+
+
+def test_only_the_owners_own_connection(two: Owners) -> None:
+    theirs = two.connection(2)["id"]
+    body = {"action": "disconnect", "connection_id": theirs}
+    two.call(1, "POST", "/v1/me/confirmations", 404, json=body)
+    params = {"confirmation_id": str(uuid4())}
+    two.call(1, "DELETE", f"/v1/connections/{theirs}", 404, time.time(), params=params)
+    for wrong in (
+        {"action": "disconnect"},
+        {"action": "export", "connection_id": theirs},
+        {"action": "other"},
+    ):
+        two.call(1, "POST", "/v1/me/confirmations", 422, json=wrong)
+
+
+def test_the_export_holds_everything_of_one_owner(two: Owners) -> None:
+    tables = {t.name for t in Base.metadata.tables.values()}
+    assert set(FILES.values()) | LEFT_OUT_TABLES.keys() == tables
+    assert not set(FILES.values()) & LEFT_OUT_TABLES.keys()
+    for table, column in LEFT_OUT_COLUMNS:
+        assert column in Base.metadata.tables[table].columns
+
+    files = two.export()
+    assert files.keys() == FILES.keys()
+    counts = owned(two.admin, two.ids[1])
+    for name, table in FILES.items():
+        assert len(files[name]) == counts[table] > 0, name
+        assert list(files[name][0]) == columns_of(table)
+    rows = {r["source_id"]: r for r in files["transactions"]}
+    assert rows["out"]["merchant"] == "'" + SHOP
+    assert rows["out"]["amount"] == "-75"
+    assert rows["imported"]["amount"] == "-1.10"
+    assert rows["imported"]["merchant"] == ""
+    assert files["csv_imports"][0]["file_name"] == "'=1+1.csv"
+    assert files["csv_imports"][0]["skipped_lines"] == "[2, 5]"
+    used = [r for r in files["confirmed_actions"] if r["used_at"]]
+    assert [r["action"] for r in used] == ["export"]
+    # Nothing in it reaches the bank or belongs to somebody else.
+    content = repr(files)
+    with two.admin.connect() as conn:
+        cursors = conn.scalars(select(ProviderConnection.cursor)).all()
+        theirs = conn.scalars(
+            select(TransactionRow.id).where(TransactionRow.owner_id == two.ids[2])
+        ).all()
+    secrets = [two.system.credential.reveal(), *cursors, *theirs, two.ids[2]]
+    assert len(secrets) > 4
+    assert not [s for s in secrets if str(s) in content]
+
+
+def test_deleting_an_owner_leaves_only_the_record(
+    two: Owners, caplog: pytest.LogCaptureFixture
+) -> None:
+    one, other = two.ids[1], two.ids[2]
+    before = rows_of(two.admin, other)
+    asked = datetime.now(UTC)
+    two.delete()
+    # Access ends at once, also for a session that is still valid at Supabase.
+    two.call(1, "GET", "/v1/accounts", 401)
+    two.call(1, "POST", "/v1/me/confirmations", 401, json={"action": "export"})
+
+    two.system.sweep()
+    assert left(two, one) == UNTIL_REVOKED | {"owners", "erasures"}
+    with caplog.at_level(logging.WARNING):
+        two.system.deliver()
+        two.system.sweep()
+    assert two.system.bank.connection_status(two.system.credential) == "disconnected"
+    assert left(two, one) == {"erasures"}
+    assert f"Erased owner {one}" in caplog.text
+    with two.admin.connect() as conn:
+        [record_] = conn.execute(select(Erasure.__table__)).all()
+    assert asked <= record_.requested_at <= record_.erased_at <= record_.completed_at
+    assert set(record_._mapping) == {
+        "owner_id",
+        "requested_at",
+        "erased_at",
+        "completed_at",
+    }
+    # The other owner's rows are the same, and they can still sign in.
+    assert rows_of(two.admin, other) == before
+    assert two.call(2, "GET", "/v1/accounts", 200)
+    two.call(1, "GET", "/v1/accounts", 401)
+    # Nothing is left to do, and late events find nothing.
+    caplog.clear()
+    two.system.webhook()
+    two.work()
+    assert rows_of(two.admin, other).keys() == before.keys()
+    assert "Erased" not in caplog.text
+
+
+def test_an_owner_without_a_bank_is_gone_after_one_sweep(two: Owners) -> None:
+    with two.admin.begin() as conn:
+        conn.execute(sa.insert(Owner).values(id=UUID(int=13)))
+        conn.execute(
+            sa.insert(Identity).values(
+                issuer=conn.scalar(select(Identity.issuer).limit(1)),
+                subject=UUID(int=3),
+                owner_id=UUID(int=13),
+            )
+        )
+        conn.execute(
+            text("INSERT INTO auth.users VALUES (:id, now())"), {"id": UUID(int=3)}
+        )
+        conn.execute(
+            text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
+            {"sid": UUID(int=103), "id": UUID(int=3)},
+        )
+    body = {
+        "request_id": str(uuid4()),
+        "name": "Cash",
+        "kind": "cash",
+        "currency": "USD",
+        "opening_balance": {"amount": "5", "as_of": "2026-03-01"},
+    }
+    two.call(3, "POST", "/v1/accounts", 201, json=body)
+    two.delete(3)
+    two.system.sweep()
+    assert left(two, UUID(int=13)) == {"erasures"}
+
+
+def test_data_goes_first_when_the_bank_is_down(two: Owners) -> None:
+    one = two.ids[1]
+
+    def outage(credential: Secret) -> None:
+        raise ProviderUnavailable
+
+    works = two.system.bank.disconnect
+    two.system.bank.disconnect = outage  # type: ignore[method-assign]
+    two.delete()
+    two.work()
+    assert left(two, one) == UNTIL_REVOKED | {"owners", "erasures"}
+    with two.admin.connect() as conn:
+        [found] = conn.execute(select(Erasure.erased_at, Erasure.completed_at)).all()
+    assert found.erased_at and not found.completed_at
+    two.system.bank.disconnect = works  # type: ignore[method-assign]
+    two.due()
+    two.work()
+    assert left(two, one) == {"erasures"}
+
+
+def test_deletion_ends_even_if_the_bank_never_answers(two: Owners) -> None:
+    def outage(credential: Secret) -> None:
+        raise ProviderUnavailable
+
+    two.system.bank.disconnect = outage  # type: ignore[method-assign]
+    two.delete()
+    for _ in range(len(RETRY_DELAYS) + 1):
+        two.work()
+        two.due()
+    assert left(two, two.ids[1]) == {"erasures"}
+
+
+def test_a_deletion_that_fails_midway_starts_again(
+    two: Owners, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two.delete()
+    before = rows_of(two.admin, two.ids[1])
+    with two.admin.begin() as conn:
+        conn.exec_driver_sql("REVOKE DELETE ON accounts FROM finance_worker")
+    assert two.system.sweep() == 503
+    assert rows_of(two.admin, two.ids[1]) == before
+    with two.admin.begin() as conn:
+        conn.exec_driver_sql("GRANT DELETE ON accounts TO finance_worker")
+    two.work()
+    assert left(two, two.ids[1]) == {"erasures"}
+
+
+def test_nobody_is_deleted_without_asking(two: Owners) -> None:
+    one, other = two.ids[1], two.ids[2]
+    before = rows_of(two.admin, other)
+    engine = two.system.worker_engine
+    with owner_transaction(engine, other) as conn:
+        assert not erase_requested(conn, other)
+        for table in (AccountRow, TransactionRow, ProviderConnection, SyncJob):
+            assert conn.execute(sa.delete(table)).rowcount == 0
+    for engine_, statement, code in (
+        # The worker can neither ask for a deletion nor delete a sign-in without one.
+        (engine, sa.insert(Erasure).values(owner_id=other), "42501"),
+        (engine, text("SELECT finance_sync.erase_login(:o)"), "P0001"),
+        # The API can ask, and not delete, look at the queue or undo a withdrawal.
+        (private_engine(), sa.delete(AccountRow), "42501"),
+        (private_engine(), sa.delete(Confirmation), "42501"),
+        (private_engine(), sa.update(Erasure).values(completed_at=None), "42501"),
+        (private_engine(), text("SELECT finance_sync.erase_login(:o)"), "42501"),
+        (private_engine(), sa.insert(Erasure).values(owner_id=one), "42501"),
+    ):
+        with (
+            pytest.raises(sa.exc.DBAPIError) as error_,
+            owner_transaction(engine_, other) as conn,
+        ):
+            named = isinstance(statement, sa.TextClause)
+            conn.execute(statement, {"o": other} if named else {})
+        assert state(error_) == code, statement
+    # Asking for one owner does not open the others.
+    two.delete()
+    two.work()
+    assert rows_of(two.admin, other) == before
+
+
+def test_the_api_cannot_undo_a_withdrawal(two: Owners) -> None:
+    two.disconnect()
+    with owner_transaction(private_engine(), two.ids[1]) as conn:
+        undone = conn.execute(
+            sa.update(ProviderConnection).values(state="active", withdrawn_at=None)
+        )
+        assert undone.rowcount == 0
+
+
+def test_a_restored_backup_is_erased_again(two: Owners) -> None:
+    one = two.ids[1]
+    two.delete()
+    two.work()
+    with two.admin.begin() as conn:
+        # The backup is older than the request, so it holds the owner and no record.
+        conn.execute(sa.delete(Erasure))
+        conn.execute(sa.insert(Owner).values(id=one))
+        record_balance_for(conn, one)
+    with pytest.raises(PermissionError):
+        erase_again(two.system.worker_engine, [one])
+    assert erase_again(two.admin, [one, uuid4()]) == 1
+    two.work()
+    assert left(two, one) == {"erasures"}
+    assert two.call(2, "GET", "/v1/accounts", 200)
+    # With nothing to repeat it asks for nobody.
+    assert erase_again(two.admin, [one]) == 0
+
+
+def record_balance_for(conn: sa.Connection, owner: UUID) -> None:
+    conn.execute(
+        sa.insert(AccountRow).values(
+            owner_id=owner,
+            id=CHECKING,
+            name="Restored",
+            kind="checking",
+            currency="USD",
+            source="manual",
+        )
+    )
+    record_balance(conn, owner, CHECKING, "USD", Decimal(1), date(2026, 3, 1))
+
+
+def test_rollback_and_upgrade(two: Owners) -> None:
+    two.disconnect()
+    before = rows_of(two.admin, two.ids[1])
+    with pytest.raises(sa.exc.IntegrityError):
+        command.downgrade(CONFIG, "0010")
+    assert rows_of(two.admin, two.ids[1]) == before
+    two.work()
+    command.downgrade(CONFIG, "0010")
+    tables = sa.inspect(two.admin).get_table_names()
+    assert not {"confirmations", "erasures"} & set(tables)
+    with (
+        pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+        owner_transaction(two.system.worker_engine, two.ids[1]) as conn,
+    ):
+        conn.execute(sa.delete(AccountRow))
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    # A deletion that did not finish cannot be forgotten.
+    with two.admin.begin() as conn:
+        conn.execute(sa.insert(Erasure).values(owner_id=two.ids[1]))
+    with pytest.raises(sa.exc.IntegrityError):
+        command.downgrade(CONFIG, "0010")
+
+
+def test_the_demo_works_without_this_revision(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from database.demo import reader_engine
+    from database.provision_demo import provision
+    from database.seed import seed
+
+    command.upgrade(CONFIG, "0010")
+    seed(admin)
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    provision()
+    with TestClient(app) as client:
+        for path in ("accounts", "overview", "transactions", "cash-flow"):
+            result = client.get(f"/v1/demo/{path}")
+            assert result.status_code == 200, result.text
+    reader_engine().dispose()
+
+
+def test_a_job_added_during_the_deletion_does_not_stop_it(two: Owners) -> None:
+    two.delete()
+    with owner_transaction(two.system.receiver_engine, two.ids[1]) as conn:
+        add_job(conn, two.ids[1], two.system.connection, JobCause.EVENT)
+    two.work()
+    assert left(two, two.ids[1]) == {"erasures"}

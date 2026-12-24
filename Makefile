@@ -124,6 +124,11 @@ check-database:
 db-worker:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_worker
 
+# After restoring a backup, deletes the owners again who had asked for it. See ADR 0022.
+.PHONY: db-erase-again
+db-erase-again:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.erasure $(OWNERS)
+
 .PHONY: db-demo check-demo test-demo
 db-demo:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo

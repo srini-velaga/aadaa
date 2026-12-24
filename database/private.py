@@ -8,6 +8,7 @@ from sqlalchemy import Connection, Engine, create_engine, select, text
 
 from database.connection import runtime_url
 from database.models import Identity
+from database.privacy import is_closing
 from database.provision_private import LOGIN
 
 
@@ -53,6 +54,9 @@ def verified_transaction(
                 AND row_security_active('public.provider_connections')
                 AND row_security_active('public.provider_accounts')
                 AND row_security_active('public.balance_snapshots')
+                AND row_security_active('public.unreadable_transactions')
+                AND row_security_active('public.confirmations')
+                AND row_security_active('public.erasures')
             FROM pg_roles r WHERE rolname = current_user
         """),
                 {"login": LOGIN},
@@ -87,4 +91,7 @@ def verified_transaction(
             text("SELECT set_config('finance.owner_id', :owner, true)"),
             {"owner": str(owner)},
         )
+        # Nobody can use an account that is being deleted, or change it any more.
+        if is_closing(conn, owner):
+            raise InactiveSession
         yield conn, owner

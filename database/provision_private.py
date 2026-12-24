@@ -44,13 +44,32 @@ def provision_private() -> None:
                 public.category_overrides, public.transfer_links, public.securities,
                 public.holding_snapshots, public.holdings, public.import_previews,
                 public.imports, public.provider_accounts, public.balance_snapshots,
-                public.left_out_transactions TO finance_private
+                public.left_out_transactions, public.unreadable_transactions,
+                public.confirmations, public.erasures TO finance_private
         """)
         # Leaves out the sync cursor and the provider's own ID.
         conn.execute("""
             GRANT SELECT (owner_id, id, state, failures, next_attempt_at,
-                last_success_at) ON public.provider_connections TO finance_private
+                last_success_at, withdrawn_at, revoked_at)
+                ON public.provider_connections TO finance_private
         """)
+        # The owner can withdraw consent, and only a new link can give it again.
+        conn.execute("""
+            GRANT UPDATE (state, failures, next_attempt_at, withdrawn_at)
+                ON public.provider_connections TO finance_private
+        """)
+        conn.execute("""
+            CREATE POLICY private_keeps_withdrawal ON public.provider_connections
+                AS RESTRICTIVE FOR UPDATE TO finance_private
+                USING (withdrawn_at IS NULL) WITH CHECK (true)
+        """)
+        # Leaving out created_at keeps the time limit under the database clock.
+        conn.execute("""
+            GRANT INSERT (owner_id, id, session_id, action, connection_id),
+                UPDATE (proven_at, used_at) ON public.confirmations TO finance_private
+        """)
+        # It can ask for the deletion. Only the worker can carry it out.
+        conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)
                 ON public.accounts TO finance_private
