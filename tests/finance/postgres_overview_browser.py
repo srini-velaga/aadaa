@@ -33,6 +33,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
     ):
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 360, "height": 800})
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
         page.goto(url)
         main = page.get_by_role("main")
         expect(main.get_by_role("heading", name="No accounts yet")).to_be_visible()
@@ -58,16 +60,55 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$3,643.32")
-        expect(headline).to_contain_text("Jan 1, 2026")
-        expect(headline).to_contain_text("3 of 4 accounts included")
-        expect(headline).to_contain_text("Vacation savings")
-        expect(headline).to_contain_text("UTC")
+        expect(headline.get_by_text("Change since Dec 31, 2024")).to_be_visible()
+        expect(headline.get_by_text("As of Jan 1, 2026")).to_be_visible()
+        summary = headline.locator("summary")
+        expect(summary).to_have_text("Partial: 3 of 4 accounts included")
+        expect(summary).to_be_visible()
+        assert summary.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
+        facts: list[str | re.Pattern[str]] = [
+            "1 account has no known balance and is left out.",
+            "Accounts: Vacation savings",
+            "Net worth is unknown in 1 period of this range.",
+            "Oldest included balance Jan 1, 2026",
+            re.compile(r"Read .*\d+:\d\d [AP]M UTC"),
+        ]
+        expect(headline.locator("details")).not_to_have_attribute("open", "")
+        for fact in facts:
+            expect(headline.get_by_text(fact)).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        summary.press("Enter")
+        for fact in facts:
+            expect(headline.get_by_text(fact)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        summary.press("Space")
+        expect(headline.locator("details[open]")).to_have_count(0)
         expect(flow).to_contain_text("$31,200.00")
-        expect(flow).to_contain_text("3 transactions are not counted")
+        flow.locator("summary").first.press("Enter")
+        expect(flow.get_by_text("3 transactions are not counted")).to_be_visible()
         expect(flow.get_by_role("slider")).to_have_count(2)
         trend = balances.get_by_role("slider")
+        figtree = re.compile("figtree", re.I)
+        for element in (
+            main.get_by_role("heading", name="Overview", exact=True),
+            headline.locator("h2"),
+            main.get_by_role("button", name="Check API"),
+            trend.locator("svg text").first,
+        ):
+            expect(element).to_have_css("font-family", figtree)
+        expect(headline.locator("h2")).to_have_css("font-weight", "600")
+        expect(headline.locator(".figure").first).to_have_css(
+            "font-variant-numeric", "tabular-nums"
+        )
+        expect(trend.locator("svg text").first).to_have_css(
+            "font-variant-numeric", "tabular-nums"
+        )
         trend.press("Home")
         trend.press("ArrowRight")
+        tip = trend.locator("strong").first
+        expect(tip).to_be_visible()
+        expect(tip).to_have_css("font-family", figtree)
+        expect(tip).to_have_css("font-variant-numeric", "tabular-nums")
         expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
         trend.press("Escape")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -85,6 +126,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         groceries.press("Enter")
         expect(page).to_have_url(url + link + "&category=groceries")
         expect(main.locator("[data-transaction-id]:visible").first).to_be_visible()
+        expect(main.get_by_role("searchbox")).to_have_css("font-family", figtree)
+        assert all(request.startswith(url + "/") for request in requests)
         assert page.evaluate("window.overviewNavigation")
 
         with demo.begin() as conn:
@@ -119,7 +162,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         update(3, (None, None, None))
         expect(headline).to_contain_text("Unavailable")
         expect(headline).not_to_contain_text("$0.00")
-        expect(headline).to_contain_text("4 accounts have no known balance")
+        expect(summary).to_have_text("Partial: 0 of 4 accounts included")
+        summary.press("Enter")
+        expect(headline.get_by_text("4 accounts have no known balance")).to_be_visible()
 
         with demo.begin() as conn:
             conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")

@@ -8,13 +8,14 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { EChartsType } from "echarts/core";
-import type { ChartRow, ChartView } from "./charts-views";
+import { TEXT, type ChartRow, type ChartView } from "./charts-views";
 
 const PAGE_STEP = 10;
 
 /** Built with textContent because names can come from user data. */
 function tooltipContent(row: ChartRow, columns: readonly string[]) {
   const root = document.createElement("div");
+  root.className = "tabular-nums";
   const title = document.createElement("div");
   title.textContent = row.label;
   root.style.cssText =
@@ -93,8 +94,9 @@ export function ChartCanvas({
     let active = true;
     let instance: EChartsType | null = null;
     let observer: ResizeObserver | null = null;
-    import("./echarts-runtime").then(
-      ({ echarts }) => {
+    // ECharts caches text widths. Wait for the face before its first measurement.
+    Promise.all([import("./echarts-runtime"), document.fonts.ready]).then(
+      ([{ echarts }]) => {
         if (!active || !host.current) return;
         const created = echarts.init(host.current, null, { renderer: "svg" });
         instance = created;
@@ -115,9 +117,11 @@ export function ChartCanvas({
 
   useEffect(() => {
     if (!chart || chart.isDisposed()) return;
+    const { fontFamily } = getComputedStyle(chart.getDom());
     chart.setOption(
       {
         ...view.option,
+        textStyle: { ...TEXT, fontFamily },
         tooltip: {
           ...view.option.tooltip,
           formatter: (params: { dataIndex: number }[]) =>

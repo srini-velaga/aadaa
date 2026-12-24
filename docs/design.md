@@ -1,12 +1,14 @@
 # Designing for aadaa
 
-Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/overview.tsx), net worth comes first, followed by its date, change and coverage. **Unknown is never zero.**
+Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/overview.tsx), show “Net worth”, the amount, “Change since” with its start date and change, then “As of” with the report date. **Unknown is never zero.**
 
 ## Words, numbers and states
 
 - **Unavailable** means a figure is missing or cannot be shown reliably. Show zero only for a known zero.
 - **Partial** means the figure covers only part of the whole. Give the count (“4 of 5 accounts included”) and explain exclusions.
 - **Stale** on Overview means an included balance predates the report day. Show the oldest included date separately from the time the data was read. A report can be both partial and stale.
+
+On net worth and cash flow, use one expandable count such as “Partial: 4 of 5 accounts included”. Unsupported currencies count as exclusions. With no known balance, show “Unavailable” for the amount and change and count zero included accounts. Keep “Stale” beside “As of” even with full coverage or a partial count. For full coverage use a neutral count without “Partial”. Open the count for the oldest included balance, read time, all warnings and affected account names. Keep “Transfers to review” visible outside it.
 
 Follow Overview and Accounts for new displays.
 
@@ -38,7 +40,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 ## Layout, type and controls
 
 - Center content with `.wrap` at 90% of available width, capped at 1,120px. The [shell](../apps/web/app/components/shell/app-shell.tsx) places navigation on the side from 1,024px and across the top below that. At 360px, check that long names wrap and amounts stay readable.
-- Today, body text and page titles use Arial with a sans-serif fallback. Overview and chart card headings use the device serif (`font-serif`). Self-hosted Figtree for text, headings and charts is planned in [RKI-78](https://linear.app/rkive15/issue/RKI-78) and has yet to ship.
+- Use self-hosted variable Figtree for body text, forms, headings and charts, including previews. Keep existing monospace text. Use semibold (600) headings and tabular digits for amounts, quantities, percentages and dates. Next.js downloads the Latin font at build time and supplies a size-adjusted fallback.
 - Group related figures in a [white card](../apps/web/app/components/charts/chart-panel.tsx) with `rounded-3xl`, a thin `border-ink/10` and `p-4 sm:p-6` to leave room for data on phones.
 - Follow [Transactions styles](../apps/web/app/components/transactions/transactions.styles.ts). Notices use `rounded-2xl px-4 py-3` with a matching status border. Inputs use `rounded-xl`, white fill and a muted border. Use full pills for buttons and badges. Give buttons action labels to distinguish them from status badges.
 - Give each target at least **44 × 44px** with `min-h-11` and enough width. Keep a visible 2px focus outline with 2px offset, inset where navigation could clip it. Today [Check API](../apps/web/app/connection.tsx) lacks that minimum and explicit outline styling. Some manual-account preview controls use smaller minimums.

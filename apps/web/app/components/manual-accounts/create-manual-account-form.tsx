@@ -232,7 +232,7 @@ export function CreateManualAccountForm({
         <div>
           <h2
             id={`${idPrefix}-heading`}
-            className="font-serif text-2xl tracking-tight text-ink sm:text-3xl"
+            className="font-semibold text-2xl tracking-tight text-ink sm:text-3xl"
           >
             Add manual account
           </h2>

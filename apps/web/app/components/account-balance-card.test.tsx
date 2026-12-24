@@ -146,7 +146,7 @@ describe("AccountBalanceCard states and accessibility", () => {
     expect(html).toContain("min-w-0");
     expect(html).toContain("flex-col");
     expect(html).toContain("sm:flex-row");
-    expect(html).toContain("font-serif");
+    expect(html).toMatch(/<p[^>]*font-semibold[^>]*>\$4,285\.50<\/p>/);
   });
 
   it("renders credit card liability, stale brokerage, and non-USD accounts clearly", () => {

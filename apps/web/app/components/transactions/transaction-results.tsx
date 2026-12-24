@@ -138,7 +138,7 @@ function TransactionSection({
   if (items.length === 0) return null;
   return (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} className="text-lg font-medium text-ink">
+      <h3 id={headingId} className="text-lg font-semibold text-ink">
         {title}
       </h3>
       {note ? <p className="mt-1 text-sm text-muted">{note}</p> : null}
@@ -238,7 +238,7 @@ export function TransactionResults({
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className="w-fit rounded-md font-serif text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+          className="w-fit rounded-md font-semibold text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
         >
           Results
         </h2>
@@ -290,7 +290,7 @@ export function TransactionResults({
         <div className="rounded-3xl border border-ink/10 bg-white p-5 sm:p-6">
           {activeFilters.length === 0 ? (
             <>
-              <h3 className="text-lg font-medium text-ink">
+              <h3 className="text-lg font-semibold text-ink">
                 No transactions yet
               </h3>
               <p className="mt-2 text-sm leading-6 text-muted">
@@ -299,7 +299,7 @@ export function TransactionResults({
             </>
           ) : (
             <>
-              <h3 className="text-lg font-medium text-ink">
+              <h3 className="text-lg font-semibold text-ink">
                 No matching transactions
               </h3>
               <p className="mt-2 text-sm leading-6 text-muted">
