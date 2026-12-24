@@ -213,8 +213,9 @@ def link_new_accounts(
         everything.add(account.source_id)
         row = stored.get(account.source_id)
         name, mask = account.name, account.mask
-        if row is None or row.retired:
-            # A place for its rows. One that was retired is compared like a new one.
+        supported = account.kind is not None and account.currency is not None
+        if row.retired if row else not supported:
+            # One that was retired is compared like a new one.
             link_account(
                 conn, owner_id, connection_id, account.source_id, None, name, mask
             )
@@ -261,6 +262,9 @@ def link_new_accounts(
         this = reported[source_id]
         # A question keeps its ID, because the owner may be answering it right now.
         question = asked.get(source_id) or uuid4()
+        described = (names[source_id], this.mask)
+        if source_id not in stored and source_id in matches.same | matches.unclear:
+            link_account(conn, owner_id, connection_id, source_id, None, *described)
         if source_id in matches.same:
             old_id = matches.same[source_id]
             continue_account(conn, owner_id, connection_id, old_id, source_id)
@@ -282,12 +286,16 @@ def link_new_accounts(
                 .on_conflict_do_update(index_elements=["owner_id", "id"], set_=facts)
             )
         else:
-            facts = {
-                "name": names[source_id],
-                "kind": this.kind.value,
-                "currency": this.currency,
-            }
-            _add_account(conn, owner_id, connection_id, source_id, question, facts)
+            _add_account(
+                conn,
+                owner_id,
+                connection_id,
+                source_id,
+                question,
+                described,
+                this.kind.value,
+                this.currency,
+            )
 
 
 def _description(
@@ -316,7 +324,9 @@ def _add_account(
     connection_id: UUID,
     source_id: str,
     account_id: UUID,
-    facts: dict[str, Any],
+    described: tuple[str, str | None],
+    kind: str,
+    currency: str,
 ) -> None:
     bank = conn.execute(
         select(ProviderConnection.provider, ProviderConnection.institution_name).where(
@@ -328,13 +338,15 @@ def _add_account(
         sa.insert(AccountRow).values(
             owner_id=owner_id,
             id=account_id,
-            **facts,
+            name=described[0],
+            kind=kind,
+            currency=currency,
             source=bank.provider,
             institution_name=(bank.institution_name or "")[:LONGEST_INSTITUTION]
             or None,
         )
     )
-    link_account(conn, owner_id, connection_id, source_id, account_id)
+    link_account(conn, owner_id, connection_id, source_id, account_id, *described)
 
 
 def _asked(owner_id: UUID, connection_id: UUID) -> tuple[sa.ColumnElement[bool], ...]:
@@ -415,8 +427,10 @@ def _close(
     )
     source = (copy.connection_id, copy.source_id)
     if same_as is None:
-        facts = {"name": copy.name, "kind": copy.kind, "currency": copy.currency}
-        _add_account(conn, owner_id, *source, copy.id, facts)
+        described = (copy.name, copy.mask)
+        _add_account(
+            conn, owner_id, *source, copy.id, described, copy.kind, copy.currency
+        )
         return
     old_source_id = conn.execute(
         select(ProviderAccountRow.source_id).where(

@@ -107,6 +107,13 @@ class Linked:
         path = f"/v1/transactions/{row.id}/category"
         self.send(1, "PUT", path, 200, {"category": category})
 
+    def leave_out(self, source_id: str) -> None:
+        [row] = [
+            r for r in rows(self.engine, TransactionRow) if r.source_id == source_id
+        ]
+        path = f"/v1/transactions/{row.id}/left-out"
+        self.send(1, "PUT", path, 200, {"left_out": True})
+
     def source_of(self, account_id: str) -> str:
         [found] = [
             row.source_id
@@ -337,6 +344,92 @@ def test_a_history_under_both_ids_counts_once(linked: Linked) -> None:
     linked.resume()
     linked.deliver()
     assert linked.spending()[0] == "12.34"
+
+
+@pytest.mark.parametrize("withdrawn", ["before", "with the change"])
+def test_an_answer_about_a_duplicate_does_not_reach_the_real_charge(
+    linked: Linked, withdrawn: str
+) -> None:
+    linked.plaid.history = [food(), food(transaction_id="duplicate")]
+    linked.link(CHECKING)
+    linked.leave_out("duplicate")
+    assert linked.spending()[0] == "12.34"
+    if withdrawn == "before":
+        linked.plaid.removed = ["duplicate"]
+        linked.update()
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [food(transaction_id="purchase-2", account_id="chk-2")]
+    linked.resume()
+    linked.deliver()
+    assert linked.spending()[0] == "12.34"
+
+
+def test_equal_charges_that_arrive_in_parts_keep_their_answers(linked: Linked) -> None:
+    linked.plaid.history = [food(), food(transaction_id="other")]
+    linked.link(CHECKING)
+    linked.leave_out("other")
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = []
+    linked.resume()
+    linked.deliver()
+    for name in ("first", "second"):
+        linked.plaid.added = [food(transaction_id=name, account_id="chk-2")]
+        linked.update()
+        assert linked.spending()[0] == "12.34"
+
+
+def test_an_account_that_kept_its_id_keeps_each_answer_in_place(linked: Linked) -> None:
+    linked.plaid.history = [food(), food(transaction_id="duplicate")]
+    linked.link(CHECKING)
+    linked.leave_out("duplicate")
+    linked.plaid.removed = ["purchase", "duplicate"]
+    linked.plaid.added = [food(transaction_id="other")]
+    linked.update()
+    assert linked.spending()[0] == "12.34"
+
+
+def test_an_answer_leaves_with_the_posted_row_and_not_the_pending_one(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    names = [f"row-{n}" for n in range(6)]
+    pending = [food(transaction_id=f"{name}-pending", pending=True) for name in names]
+    posted = [
+        food(
+            transaction_id=name,
+            amount=n + 1,
+            pending_transaction_id=f"{name}-pending",
+        )
+        for n, name in enumerate(names)
+    ]
+    linked.plaid.history = pending
+    linked.link(CHECKING)
+    linked.plaid.added = posted
+    linked.update()
+    for name in names:
+        linked.categorize(name, "transfer")
+    spent = linked.spending()[0]
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [
+        shape | {"transaction_id": f"{shape['transaction_id']}-2"} for shape in posted
+    ]
+    for shape in linked.plaid.history:
+        shape |= {"account_id": "chk-2", "pending_transaction_id": None}
+    linked.resume()
+    linked.deliver()
+    assert linked.spending()[0] == spent
+    assert set(current(admin)) == {f"{name}-2" for name in names}
+
+
+def test_sharing_another_account_fetches_nothing_again(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    linked.link(CHECKING)
+    linked.report(CHECKING, CARD)
+    assert len(linked.resume()["accounts"]) == 2
+    [connection] = rows(admin, ProviderConnection)
+    assert connection.cursor
 
 
 def test_equal_rows_keep_their_own_answers(

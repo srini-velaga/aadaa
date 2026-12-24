@@ -1,6 +1,7 @@
 """Store provider connections, and each sync together with its cursor. See ADR 0016."""
 
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -321,15 +322,12 @@ def save_sync(
         missing_rows, missing_gaps = _missing(
             list(live.values()), saved_gaps, rows, gaps, accounts
         )
-        for source_id in missing_rows:
-            for account_id in copies[source_id]:
-                remove_transaction(conn, owner_id, account_id, source_id)
+        _hide(conn, owner_id, [r for r in live.values() if r.source_id in missing_rows])
         closed |= missing_gaps
     after = _stored_rows(conn, owner_id, connection_id)
     open_gaps = {g.source_id: g for g in saved_gaps if g.source_id not in closed} | gaps
     old_rows, old_gaps = _outdated(after, open_gaps, accounts)
-    for old_row in old_rows:
-        remove_transaction(conn, owner_id, old_row.account_id, old_row.source_id)
+    _hide(conn, owner_id, old_rows)
     closed |= old_gaps - gaps.keys()
     counted = {r.id for r in after if r.removed_at is None} - {r.id for r in old_rows}
     _keep_answers(
@@ -343,6 +341,13 @@ def save_sync(
         gaps=gaps.values(),
     )
     return True
+
+
+def _hide(conn: Connection, owner_id: UUID, rows: Iterable[Row[Any]]) -> None:
+    # A pending row whose posted one goes first would count for a moment, and keep the
+    # owner's answers.
+    for row in sorted(rows, key=lambda row: not row.pending):
+        remove_transaction(conn, owner_id, row.account_id, row.source_id)
 
 
 def _record(
@@ -477,12 +482,18 @@ def _keep_answers(
     counted: Collection[UUID],
     accounts: Mapping[str, Row[Any]],
 ) -> None:
-    """Pass the owner's answers on when a transaction comes back under another ID.
+    """Pass the owner's answers on when an account's history comes under another ID.
 
-    A provider that gives an account a new ID can do the same to its transactions. Rows
-    of one account with the same facts are interchangeable, so any of them will do.
+    Its transactions can get new IDs as well. Each new row is paired with a hidden one
+    of the same facts, the last that counted first. Without an answer, that one still
+    takes the pair, so an answer about a duplicate does not reach the real charge.
     """
-    new = [row for row in stored if row.id in counted and row.id not in before]
+    moved = {account_id: n for account_id, n in _link_numbers(accounts).items() if n}
+    new = [
+        row
+        for row in stored
+        if row.account_id in moved and row.id in counted and row.id not in before
+    ]
     if not new:
         return
     answered = answered_transactions(conn, owner_id)
@@ -490,20 +501,30 @@ def _keep_answers(
     for row in new:
         if row.id not in answered:
             added.setdefault(_facts(row), []).append(row.source_id)
-    current = _link_numbers(accounts)
-    hidden = [
-        row
+
+    def last_counted(row: Row[Any]) -> tuple[bool, float, bool]:
+        if row.id in before:
+            return True, 0, row.id not in answered
+        return False, row.removed_at.timestamp(), row.id not in answered
+
+    # Rows of the new history that an earlier sync has paired already.
+    paired = Counter(
+        _facts(row)
         for row in stored
-        if row.id in answered
-        and row.id not in counted
-        # Hidden just now, or perhaps by a change of the account's ID.
-        and (row.id in before or current[row.account_id])
-    ]
-    for old in sorted(hidden, key=lambda row: row.id not in before):
-        if new_ids := added.get(_facts(old)):
-            renumber_transaction(
-                conn, owner_id, old.account_id, old.source_id, new_ids.pop(0)
-            )
+        if row.link_number == moved.get(row.account_id)
+        and row.id in counted
+        and row.id in before
+    )
+    hidden = [r for r in stored if r.account_id in moved and r.id not in counted]
+    for old in sorted(hidden, key=last_counted, reverse=True):
+        if old.link_number < moved[old.account_id] and paired[_facts(old)]:
+            paired[_facts(old)] -= 1
+        elif new_ids := added.get(_facts(old)):
+            new_id = new_ids.pop(0)
+            if old.id in answered:
+                renumber_transaction(
+                    conn, owner_id, old.account_id, old.source_id, new_id
+                )
 
 
 def _facts(row: Row[Any]) -> tuple[Any, ...]:

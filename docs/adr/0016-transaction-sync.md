@@ -70,10 +70,11 @@ the connection. 0006 lists which rows stay. Rows that did not return are hidden,
 deleted, and come back with the owner's answers if the provider lists them again. Rows from
 a [CSV import](0014-csv-imports.md) are never touched.
 
-In any sync, a transaction can come back under a new ID. If this sync hides a row with an
-answer from the owner and a new one without an answer has the same account, date, amount,
-merchant and status, the answer moves to the new row. For an account that got a new ID, this
-also covers rows that an earlier sync hid.
+When an account goes on under a new ID, its transactions can get new IDs as well. Each new
+one is paired with a hidden row of the same account, date, amount, merchant and status, and
+takes the owner's answer from it. The row that counted last comes first, even without an
+answer. So if the owner left a duplicate out and the bank later withdrew it, the real charge
+still counts.
 
 ## Pending charges that never post
 
@@ -105,7 +106,7 @@ The two policies keep it away from rows that came from a CSV import:
 GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
 GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
-    pending, merchant, provider_category, removed_at, current)
+    pending, merchant, provider_category, removed_at, current, link_number)
     ON public.transactions TO finance_worker;
 CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
     FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
