@@ -8,6 +8,7 @@ import {
   sharesOfTotal,
   UNAVAILABLE,
 } from "../charts/charts-format";
+import { formatTransactionDate } from "../transactions/transactions.format";
 import type { InvestmentsData, InvestmentsProps } from "./investments.types";
 
 export type { InvestmentsData, InvestmentsProps } from "./investments.types";
@@ -74,12 +75,18 @@ function Holdings({ data }: { data: InvestmentsData }) {
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
           {data.accountAsOf && (
             <p>
-              Account value as of <time>{data.accountAsOf}</time>
+              Account value as of{" "}
+              <time dateTime={data.accountAsOf}>
+                {formatTransactionDate(data.accountAsOf)}
+              </time>
             </p>
           )}
           {data.holdingsAsOf && (
             <p>
-              Positions and cash as of <time>{data.holdingsAsOf}</time>
+              Positions and cash as of{" "}
+              <time dateTime={data.holdingsAsOf}>
+                {formatTransactionDate(data.holdingsAsOf)}
+              </time>
             </p>
           )}
           <p>Currency: {data.currency}</p>
