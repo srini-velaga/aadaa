@@ -1,18 +1,41 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import Overview from "./(shell)/page";
+import Overview from "./(shell)/(overview)/page";
+import LoadingOverview from "./(shell)/(overview)/loading";
+import LoadingAccounts from "./(shell)/accounts/loading";
+import LoadingInvestments from "./(shell)/investments/loading";
+import LoadingTransactions from "./(shell)/transactions/loading";
 import pkg from "../package.json";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows both loading states without inventing balances", () => {
+it.each([
+  [LoadingOverview, "Overview", "net worth"],
+  [LoadingAccounts, "Accounts", "accounts"],
+  [LoadingInvestments, "Investments", "investments"],
+  [LoadingTransactions, "Transactions", "transactions"],
+] as const)(
+  "leaves loading announcements to the page for %s",
+  (Placeholder, title, section) => {
+    const html = renderToStaticMarkup(<Placeholder />);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+    expect(html).toContain(`Loading ${section}…`);
+    expect(html).not.toMatch(/role="status"[^>]*>Loading|<main/);
+  },
+);
+
+it("shows all three loading states without inventing balances", () => {
   vi.stubGlobal("fetch", async () => Response.json(null));
   const html = renderToStaticMarkup(<Overview />);
   expect(html).toContain("Overview");
   expect(html).toContain("Check API");
-  expect(html).toContain("Loading net worth");
+  expect(html).toContain('class="landscape"');
+  expect(html).toMatch(/<h2[^>]*>Net worth<\/h2>/);
+  expect(html.match(/Loading net worth…/g)).toHaveLength(1);
+  expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(3);
+  expect(html).not.toContain("Unavailable");
   expect(html).toContain("Loading cash flow");
   expect(html).not.toMatch(/local/i);
   expect(html).not.toMatch(/\$\d/);

@@ -55,12 +55,16 @@ function Coverage({
       {report.warnings.map((warning) => (
         <p key={warning.code} className="text-warning">
           {warning.message}
-          {accounts && warning.account_ids.length > 0 && (
-            <span className="block">
-              Accounts:{" "}
-              {warning.account_ids
-                .map((id) => accountName(id, accounts))
-                .join(", ")}
+          {warning.account_ids.length > 0 && (
+            <span className="block min-h-lh">
+              {accounts && (
+                <>
+                  Accounts:{" "}
+                  {warning.account_ids
+                    .map((id) => accountName(id, accounts))
+                    .join(", ")}
+                </>
+              )}
             </span>
           )}
         </p>
@@ -81,7 +85,7 @@ function Figure({
   const content = (
     <>
       <span className="block text-sm">{label}</span>
-      <span className="block text-2xl font-medium tabular-nums">
+      <span className="figure block text-2xl font-medium tabular-nums">
         {money(amount)}
       </span>
     </>
@@ -95,12 +99,70 @@ function Figure({
   );
 }
 
-export function Balances({
+export function NetWorthFrame({ children }: { children: ReactNode }) {
+  return <div className="grid w-full max-w-lg p-4 sm:p-8">{children}</div>;
+}
+
+export function NetWorthCard({
   report,
   accounts,
-  children,
-}: Props<Schema["Overview"]> & { children?: ReactNode }) {
+  announce = true,
+}: {
+  report?: Schema["Overview"];
+  accounts: TransactionAccountOption[] | null;
+  announce?: boolean;
+}) {
+  return (
+    <div className="scene">
+      <NetWorthFrame>
+        <div className={card + " space-y-3"}>
+          <h2 className="font-serif text-2xl">Net worth</h2>
+          <p className="min-h-lh text-4xl font-medium tracking-tight tabular-nums sm:text-5xl">
+            {report && (
+              <span className="figure">{money(report.net_worth)}</span>
+            )}
+          </p>
+          {report ? (
+            <BalanceDetails report={report} accounts={accounts} />
+          ) : (
+            <p role={announce ? "status" : undefined}>Loading net worth…</p>
+          )}
+        </div>
+      </NetWorthFrame>
+    </div>
+  );
+}
+
+function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
   const { change, day, oldest_balance } = report;
+  return (
+    <div className="figure space-y-3">
+      <p>
+        As of <time dateTime={day}>{date(day)}</time>
+      </p>
+      <p>
+        Change since {date(change.since)} ·{" "}
+        <strong>
+          {change.amount === null
+            ? UNAVAILABLE
+            : signed(change.amount, money(change.amount))}
+          {change.percent !== null && ` (${signed(change.percent)}%)`}
+        </strong>
+      </p>
+      {oldest_balance && (
+        <p className="text-sm">
+          {oldest_balance < day && (
+            <strong className="text-warning">Stale · </strong>
+          )}
+          Oldest included balance {date(oldest_balance)}
+        </p>
+      )}
+      <Coverage report={report} accounts={accounts} />
+    </div>
+  );
+}
+
+export function Balances({ report, accounts }: Props<Schema["Overview"]>) {
   const trend = useMemo(
     () => ({
       currency: report.currency,
@@ -117,39 +179,8 @@ export function Balances({
     );
   }
   return (
-    <section aria-label="Balances" className="space-y-4">
-      <div className="scene relative isolate overflow-hidden rounded-3xl bg-soft">
-        {children}
-        <div className="relative w-full max-w-lg p-4 sm:p-8">
-          <div className={card + " space-y-3"}>
-            <h2 className="font-serif text-2xl">Net worth</h2>
-            <p className="text-4xl font-medium tracking-tight tabular-nums sm:text-5xl">
-              {money(report.net_worth)}
-            </p>
-            <p>
-              As of <time dateTime={day}>{date(day)}</time>
-            </p>
-            <p>
-              Change since {date(change.since)} ·{" "}
-              <strong>
-                {change.amount === null
-                  ? UNAVAILABLE
-                  : signed(change.amount, money(change.amount))}
-                {change.percent !== null && ` (${signed(change.percent)}%)`}
-              </strong>
-            </p>
-            {oldest_balance && (
-              <p className="text-sm">
-                {oldest_balance < day && (
-                  <strong className="text-warning">Stale · </strong>
-                )}
-                Oldest included balance {date(oldest_balance)}
-              </p>
-            )}
-            <Coverage report={report} accounts={accounts} />
-          </div>
-        </div>
-      </div>
+    <section aria-label="Balances" className="contents">
+      <NetWorthCard report={report} accounts={accounts} />
       <NetWorthChart state="ready" title="Net worth trend" data={trend} />
       <div className={card + " grid grid-cols-2 gap-4"}>
         <Figure label="Assets" amount={report.assets} />

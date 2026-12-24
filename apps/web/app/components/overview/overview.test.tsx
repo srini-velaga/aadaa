@@ -4,7 +4,7 @@ import {
   renderToReadableStream,
 } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import Overview from "../../(shell)/page";
+import Overview from "../../(shell)/(overview)/page";
 import { Balances, CashFlow } from "./overview";
 
 afterEach(() => {
@@ -216,6 +216,10 @@ it.each([
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain("Try again: " + name);
+    expect(html).toContain('class="landscape"');
+    if (name === "Net worth") {
+      expect(html).not.toMatch(/Loading net worth|>Net worth<\/h2>/);
+    }
     expect(html).toContain(visible);
     expect(html).not.toContain(absent);
     expect(timeout.mock.calls).toEqual([[10000], [10000], [10000]]);
