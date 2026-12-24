@@ -197,13 +197,8 @@ def _saved(conn: Connection, owner: UUID, account_id: UUID, request_id: UUID) ->
     return bool(conn.scalar(select(found)))
 
 
-def _invalid(place: str, field: str, message: str, value: str) -> Exception:
-    error = {
-        "type": "value_error",
-        "loc": (place, field),
-        "msg": message,
-        "input": value,
-    }
+def _invalid(place: str, field: str, message: str) -> Exception:
+    error = {"type": "value_error", "loc": (place, field), "msg": message}
     return RequestValidationError([error])
 
 
@@ -329,12 +324,7 @@ def add_balance(account_id: UUID, body: NewBalance, access: Access) -> Balance:
     conn, owner = access
     account = _manual(conn, owner, account_id)
     if body.currency != account.currency:
-        raise _invalid(
-            "body",
-            "currency",
-            f"This account uses {account.currency}",
-            body.currency,
-        )
+        raise _invalid("body", "currency", f"This account uses {account.currency}")
     # A retry of an entry saved before archiving still returns that entry.
     if account.archived_at is not None and not _saved(
         conn, owner, account_id, body.request_id
@@ -356,12 +346,7 @@ def history(
     conn, owner = access
     _account(conn, owner, account_id)
     if start is not None and end is not None and end < start:
-        raise _invalid(
-            "query",
-            "end",
-            "The end date cannot be before the start date",
-            end.isoformat(),
-        )
+        raise _invalid("query", "end", "The end date cannot be before the start date")
     query = shown_balances(owner).where(Observation.account_id == account_id)
     if start is not None:
         query = query.where(Observation.as_of >= start)
