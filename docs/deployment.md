@@ -206,3 +206,45 @@ the private login and sign-in settings from
 [ADR 0015](adr/0015-browser-sign-in.md), and the same removal of Supabase's API
 roles. `deploy-api.sh` passes only demo settings today. This work, with staging and
 automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
+
+### Invite someone
+
+Until they set up an authenticator, anyone who can read their email could do it first.
+So arrange a time, create their user in Supabase, and stay in touch until they see
+**You are signed in**. Ask them to add a backup authenticator too. Then check in the SQL
+editor that the account has only the authenticators they just added:
+
+```sql
+SELECT u.email, f.friendly_name, f.factor_type, f.status, f.created_at
+FROM auth.users u LEFT JOIN auth.mfa_factors f ON f.user_id = u.id
+WHERE u.id = 'USER_ID';
+```
+
+Only then map them to an owner, as in ADR 0004. Without that mapping a session opens no
+data.
+
+### Reset a lost authenticator
+
+Only for someone who has no backup. A person with a backup signs in with it and
+removes the lost one. The reasons are in [ADR 0020](adr/0020-authenticator-setup.md).
+
+1. Phone or video call them, using contact details you had before the request. Never
+   act on an email or message alone, because whoever has their mailbox can send one.
+2. Check that it is them and that only they can read their email. If not, stop. After
+   the reset, their mailbox is the only protection until they finish step 5.
+3. Copy their user ID from **Authentication → Users**. Run the query above and check that
+   the email is theirs. Then run this with the same ID. It removes their authenticators
+   and signs them out everywhere:
+
+   ```sql
+   BEGIN;
+   DELETE FROM auth.mfa_factors WHERE user_id = 'USER_ID';
+   DELETE FROM auth.sessions WHERE user_id = 'USER_ID';
+   COMMIT;
+   ```
+
+4. Run the query again. It should show their email and no authenticator.
+5. Stay on the call while they sign in, set up a new authenticator and add a backup.
+   Run the query once more and check that it lists only those two.
+
+These steps have not been tried on a real project yet.

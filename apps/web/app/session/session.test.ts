@@ -203,22 +203,400 @@ it("keeps the session at the first level after a wrong authenticator code", asyn
   });
 });
 
-it("stays signed out when the account has no authenticator", async () => {
-  answers["/auth/v1/user"] = () =>
-    Response.json({
-      ...tokens("aal1").user,
-      factors: [{ ...FACTOR, status: "unverified" }],
+const SECRET = "JBSWY3DPEHPK3PXP";
+const URI = `otpauth://totp/aadaa:${EMAIL}?secret=${SECRET}&issuer=aadaa`;
+
+/** Keeps factors like Supabase does, for one account. */
+function keepFactors(factors: object[] = []) {
+  let list = factors as { id: string; status: string }[];
+  const add = (body: string) => {
+    const id = `new-${list.length + 1}`;
+    const { friendly_name } = JSON.parse(body);
+    if (
+      list.some(
+        (f) => "friendly_name" in f && f.friendly_name === friendly_name,
+      )
+    )
+      return fail(422, "mfa_factor_name_conflict");
+    list = [
+      ...list,
+      { ...FACTOR, id, friendly_name, status: "unverified" },
+    ] as typeof list;
+    answers[`/auth/v1/factors/${id}/challenge`] = () =>
+      Response.json({ id: "challenge", type: "totp", expires_at: 1 });
+    answers[`/auth/v1/factors/${id}/verify`] = () => {
+      if (JSON.parse(calls.at(-1)!.body).code !== "135791")
+        return fail(422, "mfa_verification_failed");
+      list = list
+        .map((f) => (f.id === id ? { ...f, status: "verified" } : f))
+        .filter((f) => f.status === "verified");
+      return Response.json(tokens("aal2"));
+    };
+    answers[`/auth/v1/factors/${id}`] = () => {
+      list = list.filter((f) => f.id !== id);
+      return Response.json({ id });
+    };
+    return Response.json({
+      id,
+      type: "totp",
+      friendly_name,
+      totp: { qr_code: '<svg id="a#b"/>', secret: SECRET, uri: URI },
     });
-  const { session, storage } = await open();
-  await session.signIn({ email: EMAIL });
-  await session.verifyEmail("246810");
+  };
+  answers["/auth/v1/user"] = () =>
+    Response.json({ ...tokens("aal1").user, factors: list });
+  answers["/auth/v1/factors"] = () => add(calls.at(-1)!.body);
+  answers["/auth/v1/factors/factor-1"] = () => {
+    list = list.filter((f) => f.id !== "factor-1");
+    return Response.json({ id: "factor-1" });
+  };
+  answers["/auth/v1/logout"] = () => new Response(null, { status: 204 });
+  return {
+    ids: () => list.map((f) => f.id),
+    clear: () => (list = []),
+  };
+}
+
+async function settingUp() {
+  const opened = await open();
+  await opened.session.signIn({ email: EMAIL });
+  await opened.session.verifyEmail("246810");
+  return opened;
+}
+
+it("sets up an authenticator during a first sign-in", async () => {
+  const factors = keepFactors();
+  const { session } = await settingUp();
   expect(session.getSnapshot()).toMatchObject({
-    flow: { step: "signed_out" },
+    flow: { step: "authenticator_setup", email: EMAIL, setup: null },
     sessionId: null,
-    error: { message: expect.stringContaining("authenticator") },
+    error: null,
   });
+  // Nothing is created until the person asks for it.
+  expect(paths()).not.toContain("/auth/v1/factors");
+
+  await session.startSetup();
+  expect(session.getSnapshot().flow).toMatchObject({
+    step: "authenticator_setup",
+    setup: {
+      secret: SECRET,
+      uri: URI,
+      // An unescaped # would cut the picture off.
+      qrCode: `data:image/svg+xml,${encodeURIComponent('<svg id="a#b"/>')}`,
+    },
+  });
+  await expect(
+    session.call((api, options) => api.GET("/v1/accounts", options)),
+  ).rejects.toThrow();
+
+  await session.confirmSetup("000000");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "authenticator_setup", codeStatus: "invalid" },
+    sessionId: null,
+  });
+  await session.confirmSetup("135791");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "authenticated", user: { email: EMAIL } },
+    sessionId: "session-1",
+  });
+  expect(factors.ids()).toEqual(["new-1"]);
+});
+
+it("never offers setup when the account already has an authenticator", async () => {
+  keepFactors([FACTOR]);
+  const { session } = await settingUp();
+  expect(session.getSnapshot().flow?.step).toBe("mfa_challenge");
+  await session.startSetup();
+  await session.confirmSetup("135791");
+  expect(session.getSnapshot().flow?.step).toBe("mfa_challenge");
+  expect(paths()).not.toContain("/auth/v1/factors");
+});
+
+it("starts setup again after an unfinished one", async () => {
+  const factors = keepFactors([
+    { ...FACTOR, status: "unverified", friendly_name: "Authenticator 1" },
+  ]);
+  const { session } = await settingUp();
+  await session.startSetup();
+  expect(session.getSnapshot().error).toBeNull();
+  expect(factors.ids()).toEqual(["new-1"]);
+});
+
+it("shows a new code when Supabase dropped the unfinished setup", async () => {
+  const factors = keepFactors();
+  const { session } = await settingUp();
+  await session.startSetup();
+  factors.clear();
+  await session.confirmSetup("135791");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "authenticator_setup", setup: { secret: SECRET } },
+    sessionId: null,
+    error: { message: expect.stringContaining("new code") },
+  });
+});
+
+it("asks for a code when another tab finished the setup first", async () => {
+  keepFactors();
+  const { session } = await settingUp();
+  await session.startSetup();
+  keepFactors([FACTOR]);
+  await session.confirmSetup("135791");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "mfa_challenge" },
+    sessionId: null,
+  });
+});
+
+it("forgets the setup key on leaving, and never stores or logs it", async () => {
+  const written: unknown[] = [];
+  for (const level of ["debug", "info", "log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation((...args) => {
+      written.push(...args);
+    });
+  keepFactors();
+  const { session, storage } = await settingUp();
+  await session.startSetup();
+  answers["/auth/v1/factors/new-1/challenge"] = () =>
+    fail(503, "unexpected_failure");
+  await session.confirmSetup("135791");
+  expect(session.getSnapshot().error?.canRetry).toBe(true);
+  expect([...storage.items.values()].join()).not.toContain(SECRET);
+  for (const { request } of calls) {
+    expect(request.cache).toBe("no-store");
+    expect(request.url).not.toContain(SECRET);
+  }
+  await session.back();
+  expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
   expect(storage.items.size).toBe(0);
   expect(paths()).toContain("/api/private/v1/auth/sign-out");
+  expect(written.map(String).join()).not.toContain(SECRET);
+});
+
+it("starts over when the session ends during setup", async () => {
+  keepFactors();
+  const { session, storage } = await settingUp();
+  await session.startSetup();
+  answers["/auth/v1/user"] = () => fail(403, "session_not_found");
+  await session.confirmSetup("135791");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "session_expired" },
+  });
+  expect(storage.items.size).toBe(0);
+});
+
+it("adds a backup authenticator only after a current code", async () => {
+  const factors = keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  answers["/auth/v1/factors/factor-1/verify"] = () =>
+    fail(422, "mfa_verification_failed");
+  const refused = await session.authenticators.add("000000");
+  expect(refused).toEqual({
+    problem: expect.stringContaining("did not match"),
+  });
+  expect(paths()).not.toContain("/auth/v1/factors");
+
+  answers["/auth/v1/factors/factor-1/verify"] = () =>
+    Response.json(tokens("aal2"));
+  const added = await session.authenticators.add("135791");
+  expect(added).toMatchObject({ value: { id: "new-2", secret: SECRET } });
+  expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
+
+  expect(await session.authenticators.confirm("new-2", "000000")).toEqual({
+    problem: expect.stringContaining("did not match"),
+  });
+  expect(await session.authenticators.confirm("new-2", "135791")).toEqual({
+    value: true,
+  });
+  expect(await session.authenticators.list()).toMatchObject({
+    value: [{ id: "factor-1" }, { id: "new-2" }],
+  });
+  expect(factors.ids()).toHaveLength(2);
+  expect(session.getSnapshot().sessionId).toBe("session-1");
+});
+
+it("removes a lost authenticator with a code from the one that stays", async () => {
+  const factors = keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  const alone = await session.authenticators.remove("factor-1", "135791");
+  expect(alone).toEqual({ problem: expect.stringContaining("another") });
+  expect(factors.ids()).toEqual(["factor-1"]);
+
+  await session.authenticators.add("135791");
+  await session.authenticators.confirm("new-2", "135791");
+  calls = [];
+  const wrong = await session.authenticators.remove("factor-1", "000000");
+  expect(wrong).toEqual({ problem: expect.stringContaining("keeping") });
+  expect(paths()).not.toContain("/auth/v1/factors/factor-1/verify");
+  expect(factors.ids()).toHaveLength(2);
+
+  // The lost device is signed out first. If that fails, nothing is removed, so
+  // the page still offers to try again.
+  for (const [status, reason] of [
+    [503, "unexpected_failure"],
+    [403, "bad_jwt"],
+  ] as const) {
+    answers["/auth/v1/logout"] = () => fail(status, reason);
+    expect(await session.authenticators.remove("factor-1", "135791")).toEqual({
+      problem: expect.stringContaining("nothing was removed"),
+    });
+    expect(factors.ids()).toHaveLength(2);
+  }
+  answers["/auth/v1/logout"] = () => new Response(null, { status: 204 });
+  expect(await session.authenticators.remove("factor-1", "135791")).toEqual({
+    value: true,
+  });
+  expect(factors.ids()).toEqual(["new-2"]);
+  const logout = calls.find(({ path }) => path === "/auth/v1/logout");
+  expect(new URL(logout!.request.url).search).toBe("?scope=others");
+  expect(session.getSnapshot().sessionId).toBe("session-1");
+});
+
+it("can finish a removal whose answer was lost", async () => {
+  const factors = keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  await session.authenticators.add("135791");
+  await session.authenticators.confirm("new-2", "135791");
+  const remove = answers["/auth/v1/factors/factor-1"];
+  answers["/auth/v1/factors/factor-1"] = async () => {
+    await remove();
+    return fail(503, "unexpected_failure");
+  };
+  calls = [];
+  expect(
+    await session.authenticators.remove("factor-1", "135791"),
+  ).toHaveProperty("problem");
+  expect(paths()).toContain("/auth/v1/logout");
+  expect(await session.authenticators.remove("factor-1", "135791")).toEqual({
+    value: true,
+  });
+  expect(factors.ids()).toEqual(["new-2"]);
+});
+
+it("drops a cancelled backup, but never a confirmed one", async () => {
+  const factors = keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  await session.authenticators.add("135791");
+  expect(await session.authenticators.list()).toMatchObject({
+    value: [{ id: "factor-1" }],
+  });
+  const drop = answers["/auth/v1/factors/new-2"];
+  answers["/auth/v1/factors/new-2"] = () => fail(503, "unexpected_failure");
+  expect(await session.authenticators.cancel("new-2")).toEqual({
+    problem: expect.stringContaining("still works"),
+  });
+  answers["/auth/v1/factors/new-2"] = drop;
+  expect(await session.authenticators.cancel("new-2")).toEqual({ value: true });
+  expect(factors.ids()).toEqual(["factor-1"]);
+  await session.authenticators.cancel("factor-1");
+  expect(factors.ids()).toEqual(["factor-1"]);
+});
+
+it("keeps a backup that is accepted while the person leaves the page", async () => {
+  const factors = keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  await session.authenticators.add("135791");
+  const verify = answers["/auth/v1/factors/new-2/verify"];
+  let release = () => {};
+  answers["/auth/v1/factors/new-2/verify"] = async () => {
+    await new Promise<void>((resolve) => (release = resolve));
+    // The delay must not change which request the answer reads.
+    calls.push(calls.find(({ path }) => path.endsWith("new-2/verify"))!);
+    return verify();
+  };
+  const confirming = session.authenticators.confirm("new-2", "135791");
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/auth/v1/factors/new-2/verify"),
+  );
+  const cancelling = session.authenticators.cancel("new-2");
+  // Long enough for an unordered cancel to have looked at the factors.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  release();
+  expect(await confirming).toEqual({ value: true });
+  await cancelling;
+  expect(factors.ids()).toEqual(["factor-1", "new-2"]);
+});
+
+it("never confirms an unfinished authenticator during a normal sign-in", async () => {
+  keepFactors([{ ...FACTOR, id: "planted", status: "unverified" }, FACTOR]);
+  const { session } = await settingUp();
+  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  expect(session.getSnapshot().flow?.step).toBe("authenticated");
+  expect(paths().join()).not.toContain("planted");
+});
+
+it("hides the setup key when the person leaves the page", async () => {
+  keepFactors();
+  const { session } = await settingUp();
+  await session.startSetup();
+  session.hideSetup();
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "authenticator_setup", setup: null },
+  });
+
+  // Leaving while the code is being checked must not bring it back, and an
+  // accepted code still counts.
+  await session.startSetup();
+  const confirming = session.confirmSetup("135791");
+  session.hideSetup();
+  await confirming;
+  expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
+  await session.startSetup();
+  expect(session.getSnapshot().flow?.step).toBe("authenticated");
+});
+
+it("clears a setup key from an old page that the browser brings back", async () => {
+  const page = new EventTarget();
+  vi.stubGlobal("window", page);
+  keepFactors();
+  const { session, storage } = await settingUp();
+  await session.startSetup();
+  page.dispatchEvent(new Event("pageshow"));
+  expect(session.getSnapshot().flow?.step).toBe("authenticator_setup");
+  storage.items.clear();
+  page.dispatchEvent(new Event("pageshow"));
+  expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
+});
+
+it("tells a limit apart from a wrong code", async () => {
+  keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  answers["/auth/v1/factors/factor-1/verify"] = () =>
+    fail(429, "over_request_rate_limit");
+  expect(await session.authenticators.add("135791")).toEqual({
+    problem: expect.stringContaining("Too many attempts"),
+  });
+});
+
+it("drops a new setup key that arrives after signing out", async () => {
+  keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  const enroll = answers["/auth/v1/factors"];
+  let release = () => {};
+  answers["/auth/v1/factors"] = async () => {
+    const response = await enroll();
+    await new Promise<void>((resolve) => (release = resolve));
+    return response;
+  };
+  const adding = session.authenticators.add("135791");
+  await vi.waitFor(() => expect(paths()).toContain("/auth/v1/factors"));
+  await session.signOut();
+  release();
+  expect(await adding).toEqual({ problem: expect.any(String) });
+});
+
+it("changes no authenticator once the session has ended", async () => {
+  keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  await session.signOut();
+  calls = [];
+  for (const attempt of [
+    session.authenticators.list(),
+    session.authenticators.add("135791"),
+    session.authenticators.confirm("factor-1", "135791"),
+    session.authenticators.remove("factor-1", "135791"),
+  ])
+    expect(await attempt).toHaveProperty("problem");
+  expect(calls).toEqual([]);
 });
 
 it("sends the API only the access token, never the refresh token", async () => {

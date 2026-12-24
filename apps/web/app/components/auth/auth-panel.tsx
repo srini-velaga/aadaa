@@ -20,9 +20,11 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Smartphone,
 } from "lucide-react";
 import { LIVE_COPY, PREVIEW_COPY } from "./auth.copy";
-import { EmailCodeForm } from "./email-code-form";
+import { AuthenticatorSetupForm } from "./authenticator-setup";
+import { CodeForm } from "./code-form";
 import { DEMO_EMAIL, DEMO_MFA_CODE, DEMO_RECOVERY_CODE } from "./auth.fixtures";
 import type {
   AuthErrorState,
@@ -34,6 +36,7 @@ import type {
 import {
   maskEmailForDisplay,
   normalizeMfaInput,
+  validateEmailCode,
   validateMfaCode,
   validateSignInIdentifier,
 } from "./auth.validation";
@@ -65,7 +68,9 @@ function emptySubscribe() {
 }
 
 function getStepIndex(step: AuthFlowState["step"]): number {
-  return FLOW_STEPS.findIndex((item) => item.id === step);
+  // A first sign-in sets up MFA in place of the challenge.
+  const shown = step === "authenticator_setup" ? "mfa_challenge" : step;
+  return FLOW_STEPS.findIndex((item) => item.id === shown);
 }
 
 function getInlineStatusAnnouncement(
@@ -156,6 +161,8 @@ export function AuthPanel({
   onResendVerification,
   onConfirmVerification,
   onVerifyEmailCode,
+  onStartSetup,
+  onConfirmSetup,
   onVerifyMfa,
   onMfaCodeChange,
   onSwitchMfaMethod,
@@ -609,7 +616,11 @@ export function AuthPanel({
           </div>
 
           {live ? (
-            <EmailCodeForm
+            <CodeForm
+              label="Code from the email"
+              legend="Emailed code"
+              submit="Continue"
+              validate={validateEmailCode}
               disabled={!isHydrated || isBusy}
               onSubmit={(code) => void onVerifyEmailCode?.(code)}
             />
@@ -665,6 +676,58 @@ export function AuthPanel({
               </button>
             </div>
           </fieldset>
+        </div>
+      ) : null}
+
+      {state.step === "authenticator_setup" ? (
+        <div>
+          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-ink/10 bg-mint text-ink">
+            <Smartphone size={20} aria-hidden="true" />
+          </div>
+          <h2
+            id={headingId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+          >
+            Set up your authenticator app
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted">
+            Each time you sign in, aadaa asks for a code from an app that only
+            you have. Any authenticator app works, such as Google Authenticator,
+            1Password or Apple Passwords.
+          </p>
+          {state.setup ? (
+            <AuthenticatorSetupForm
+              key={state.setup.id}
+              setup={state.setup}
+              disabled={isBusy}
+              refusal={
+                state.codeStatus === "invalid"
+                  ? `That code did not match. ${copy.mfa.invalid}`
+                  : null
+              }
+              onSubmit={(code) => void onConfirmSetup?.(code)}
+            />
+          ) : (
+            <button
+              type="button"
+              disabled={!isHydrated || isBusy}
+              onClick={() => void onStartSetup?.()}
+              className="mt-6 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+            >
+              Show my QR code
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onBackToSignIn?.()}
+            className="mt-3 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:border-dashed disabled:text-ink/65"
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            Back to sign in
+          </button>
         </div>
       ) : null}
 
@@ -906,6 +969,20 @@ export function AuthPanel({
               </div>
             </fieldset>
           </form>
+
+          {live ? (
+            <details className="mt-4 border-t border-ink/10 pt-2 text-sm text-muted">
+              <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-lg font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                Lost your authenticator?
+              </summary>
+              <p className="leading-6">
+                If you added a backup, enter a code from it here. Then remove
+                the lost one after you sign in. If you have no backup, contact
+                the person who invited you. They will check it is you and reset
+                it. An email can’t do this.
+              </p>
+            </details>
+          ) : null}
         </div>
       ) : null}
 

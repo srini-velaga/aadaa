@@ -12,6 +12,22 @@ export interface AuthPreviewUser {
   workspaceLabel?: string;
 }
 
+/** What an authenticator app needs. Shown once, and never stored. */
+export interface AuthenticatorSetup {
+  id: string;
+  /** An SVG image as a data address. */
+  qrCode: string;
+  secret: string;
+  uri: string;
+}
+
+export interface Authenticator {
+  id: string;
+  name: string;
+  /** ISO time. */
+  addedAt: string;
+}
+
 export type AuthFlowState =
   | {
       step: "signed_out";
@@ -32,6 +48,14 @@ export type AuthFlowState =
       expiresAtLabel?: string;
     }
   | {
+      /** Live only. The account has no authenticator app yet. */
+      step: "authenticator_setup";
+      email: string;
+      /** Null until the person asks for it. */
+      setup: AuthenticatorSetup | null;
+      codeStatus: "active" | "invalid";
+    }
+  | {
       step: "authenticated";
       user: AuthPreviewUser;
       verifiedAtLabel?: string;
@@ -42,6 +66,7 @@ export type AuthPendingAction =
   | "signing_in"
   | "resending_verification"
   | "confirming_verification"
+  | "starting_setup"
   | "verifying_mfa"
   | "refreshing_challenge"
   | "signing_out"
@@ -72,6 +97,8 @@ export interface AuthPanelCallbacks {
   /** Preview only. The live panel asks for the emailed code instead. */
   onConfirmVerification?: () => void | Promise<void>;
   onVerifyEmailCode?: (code: string) => void | Promise<void>;
+  onStartSetup?: () => void | Promise<void>;
+  onConfirmSetup?: (code: string) => void | Promise<void>;
   onVerifyMfa?: (input: AuthMfaInput) => void | Promise<void>;
   onMfaCodeChange?: (code: string) => void;
   onSwitchMfaMethod?: (method: MfaMethod) => void;

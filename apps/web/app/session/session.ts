@@ -6,6 +6,8 @@ import {
 } from "@supabase/auth-js";
 import { createApiClient } from "@finance/api-client";
 import type {
+  Authenticator,
+  AuthenticatorSetup,
   AuthErrorState,
   AuthFlowState,
   AuthMfaInput,
@@ -24,6 +26,13 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 
 /** A failure with wording of its own. */
 class SessionProblem extends Error {}
+
+/** Either what was asked for, or what to tell the person. */
+export type Outcome<T> =
+  { value: T; problem?: undefined } | { value?: undefined; problem: string };
+
+const NO_MATCH =
+  "That code did not match. Check your authenticator app and try again.";
 
 function unwrap<R extends { data: unknown; error: unknown }>(result: R) {
   if (result.error) throw result.error;
@@ -103,6 +112,9 @@ export function createSession(
   let ended = new AbortController();
   // Whether the stored session came from this sign-in's email code.
   let emailVerified = false;
+  // The session behind what is on screen, at either level.
+  let shownId: string | null = null;
+  let lastChange: Promise<unknown> = Promise.resolve();
 
   const wasStored = storage.getItem(KEY) !== null;
   // auth-js sends whole sessions to every tab that uses the same key, so each
@@ -149,6 +161,7 @@ export function createSession(
     ended.abort();
     ended = new AbortController();
     emailVerified = false;
+    shownId = null;
     storage.removeItem(KEY);
   }
 
@@ -194,6 +207,7 @@ export function createSession(
     if (!session) return { flow: signedOut(), sessionId: null };
     const { aal, session_id } = claims(session.access_token);
     const email = session.user.email ?? "";
+    shownId = session_id ?? null;
     if (aal === "aal2" && session_id)
       return {
         flow: { step: "authenticated", user: { email } },
@@ -210,19 +224,76 @@ export function createSession(
         },
         sessionId: null,
       };
-    clear();
-    // Without MFA this session opens nothing, so a failure here is harmless.
-    void ending(session)().catch(() => {});
+    // Supabase refuses to add one here if the account already has one.
     return {
-      flow: signedOut(),
-      sessionId: null,
-      error: {
-        kind: "transient",
-        message:
-          "This account has no authenticator app set up, so it cannot open private data yet.",
-        canRetry: false,
+      flow: {
+        step: "authenticator_setup",
+        email,
+        setup: null,
+        codeStatus: "active",
       },
+      sessionId: null,
     };
+  }
+
+  /** Asks Supabase for a new authenticator. It counts only once confirmed. */
+  async function enroll(): Promise<AuthenticatorSetup> {
+    const { all } = unwrap(await auth.mfa.listFactors());
+    const names = new Set<string | undefined>();
+    for (const { id: factorId, status, friendly_name } of all)
+      // An unfinished one can't be shown again, and would keep its name.
+      if (status === "verified") names.add(friendly_name);
+      else unwrap(await auth.mfa.unenroll({ factorId }));
+    let number = 1;
+    while (names.has(`Authenticator ${number}`)) number += 1;
+    const { id, totp } = unwrap(
+      await auth.mfa.enroll({
+        factorType: "totp",
+        issuer: "aadaa",
+        friendlyName: `Authenticator ${number}`,
+      }),
+    );
+    const svg = totp.qr_code.slice(totp.qr_code.indexOf("<"));
+    return {
+      id,
+      qrCode: `data:image/svg+xml,${encodeURIComponent(svg)}`,
+      secret: totp.secret,
+      uri: totp.uri,
+    };
+  }
+
+  /** Whether the code belongs to one of these authenticators. */
+  async function matches(code: string, factors: { id: string }[]) {
+    for (const { id: factorId } of factors) {
+      const { error } = await auth.mfa.challengeAndVerify({ factorId, code });
+      if (!error) return true;
+      if (error.code !== "mfa_verification_failed") throw error;
+    }
+    return false;
+  }
+
+  /**
+   * Runs a change to the authenticators for the session on screen. One at a time,
+   * so that cancelling can't delete a backup that is just being accepted.
+   */
+  function manage<T>(work: () => Promise<T>): Promise<Outcome<T>> {
+    const { sessionId } = snapshot;
+    const check = () => {
+      if (!sessionId || sessionId !== snapshot.sessionId)
+        throw new SessionProblem("Your session ended. Sign in again.");
+    };
+    const change = lastChange.then(async (): Promise<Outcome<T>> => {
+      try {
+        check();
+        const value = await work();
+        check();
+        return { value };
+      } catch (error) {
+        return { problem: describe(error).message };
+      }
+    });
+    lastChange = change;
+    return change;
   }
 
   /**
@@ -274,8 +345,7 @@ export function createSession(
   }
 
   auth.onAuthStateChange((event) => {
-    const open = snapshot.sessionId || snapshot.flow?.step === "mfa_challenge";
-    if (event === "SIGNED_OUT" && open) forget("session_expired");
+    if (event === "SIGNED_OUT" && shownId) forget("session_expired");
   });
 
   function endWithOtherTab(id: unknown) {
@@ -284,9 +354,9 @@ export function createSession(
   channel?.addEventListener("message", ({ data }) => endWithOtherTab(data));
   if (typeof window !== "undefined")
     window.addEventListener("pageshow", () => {
-      // The browser can bring back an old page with private data still on it.
-      if (snapshot.sessionId && snapshot.sessionId !== storedId())
-        forget("session_expired");
+      // The browser can bring back an old page with private data or a setup
+      // key still on it.
+      if (shownId && shownId !== storedId()) forget("session_expired");
     });
 
   async function start() {
@@ -386,16 +456,141 @@ export function createSession(
       emit({ flow: { ...flow, challengeStatus: "active" } });
       await run("verifying_mfa", async () => {
         const { totp } = unwrap(await auth.mfa.listFactors());
-        for (const { id: factorId } of totp) {
-          const { error } = await auth.mfa.challengeAndVerify({
-            factorId,
-            code,
-          });
-          if (!error) return resume();
-          if (error.code !== "mfa_verification_failed") throw error;
-        }
+        if (await matches(code, totp)) return resume();
         return { flow: { ...flow, challengeStatus: "invalid" } };
       });
+    },
+
+    /** Shows a new QR code and key, replacing any from an unfinished setup. */
+    async startSetup() {
+      const { flow } = snapshot;
+      if (flow?.step !== "authenticator_setup") return;
+      await run("starting_setup", async () => {
+        const { totp } = unwrap(await auth.mfa.listFactors());
+        if (totp.length) return resume();
+        return {
+          flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+        };
+      });
+    },
+
+    /** For leaving the page. Pages share this session, so the key would stay. */
+    hideSetup() {
+      const { flow } = snapshot;
+      if (flow?.step !== "authenticator_setup") return;
+      generation += 1;
+      retryAction = null;
+      emit({
+        flow: { ...flow, setup: null, codeStatus: "active" },
+        pendingAction: null,
+        error: null,
+      });
+    },
+
+    async confirmSetup(code: string) {
+      const { flow } = snapshot;
+      if (flow?.step !== "authenticator_setup" || !flow.setup) return;
+      const { id } = flow.setup;
+      emit({ flow: { ...flow, codeStatus: "active" } });
+      await run("verifying_mfa", async () => {
+        const { all, totp } = unwrap(await auth.mfa.listFactors());
+        // Another tab may have finished first. Then this is a normal sign-in.
+        if (totp.length) return resume();
+        if (!all.some((factor) => factor.id === id))
+          return {
+            flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+            error: {
+              kind: "expired_challenge",
+              message:
+                "That setup is no longer valid. Remove it from your app and scan the new code.",
+              canRetry: false,
+            },
+          };
+        if (await matches(code, [{ id }])) return resume();
+        return { flow: { ...flow, codeStatus: "invalid" } };
+      });
+    },
+
+    /**
+     * The authenticators of a signed-in person. Adding and removing need a code
+     * from one they have now, so an unattended screen is not enough.
+     */
+    authenticators: {
+      list: () =>
+        manage(async (): Promise<Authenticator[]> => {
+          const { totp } = unwrap(await auth.mfa.listFactors());
+          return totp.map(({ id, friendly_name, created_at }) => ({
+            id,
+            name: friendly_name || "Authenticator",
+            addedAt: created_at,
+          }));
+        }),
+
+      add: (code: string) =>
+        manage(async () => {
+          const { totp } = unwrap(await auth.mfa.listFactors());
+          if (!(await matches(code, totp))) throw new SessionProblem(NO_MATCH);
+          return enroll();
+        }),
+
+      confirm: (id: string, code: string) =>
+        manage(async () => {
+          const { all } = unwrap(await auth.mfa.listFactors());
+          if (!all.some((factor) => factor.id === id))
+            throw new SessionProblem(
+              "That setup is no longer valid. Remove it from your app and start again.",
+            );
+          if (!(await matches(code, [{ id }])))
+            throw new SessionProblem(NO_MATCH);
+          return true;
+        }),
+
+      /** An unfinished one still works for whoever saw its key, so drop it. */
+      cancel: (id: string) =>
+        manage(async () => {
+          const { data, error } = await auth.mfa.listFactors();
+          const pending = data?.all.some(
+            (factor) => factor.id === id && factor.status === "unverified",
+          );
+          const failed =
+            error ??
+            (pending && (await auth.mfa.unenroll({ factorId: id })).error);
+          if (failed)
+            throw new SessionProblem(
+              "This setup could not be cancelled, so its key still works. Try again.",
+            );
+          return true;
+        }),
+
+      remove: (id: string, code: string) =>
+        manage(async () => {
+          const { totp } = unwrap(await auth.mfa.listFactors());
+          const kept = totp.filter((factor) => factor.id !== id);
+          if (!kept.length)
+            throw new SessionProblem(
+              "Add another authenticator before you remove this one.",
+            );
+          if (!(await matches(code, kept)))
+            throw new SessionProblem(
+              "That code did not match. Use the authenticator you are keeping.",
+            );
+          // Whoever has the lost device may be signed in on it. End that first,
+          // because without the authenticator the page would offer no way to.
+          // auth.signOut would report success even when Supabase refuses.
+          const { session } = unwrap(await auth.getSession());
+          const { error } = await auth.admin.signOut(
+            session?.access_token ?? "",
+            "others",
+          );
+          if (error)
+            throw new SessionProblem(
+              "Your other devices could not be signed out, so nothing was removed. Try again in a moment.",
+            );
+          // Already gone if the answer to an earlier try was lost.
+          if (kept.length < totp.length)
+            unwrap(await auth.mfa.unenroll({ factorId: id }));
+          return true;
+        }),
     },
 
     /** After the email step there is a session, so leaving must end it. */
