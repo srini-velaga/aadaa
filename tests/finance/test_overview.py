@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pytest
 from financial_core.accounts import Account, AccountType, Money
+from financial_core.cash_flow import TransferDecision, TransferPair
 from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import (
     DatedBalance,
@@ -368,6 +369,33 @@ def test_months_with_unsaved_transactions_are_partial() -> None:
     # A bank can send a placeholder for a date.
     for day in (date.min, date.max):
         assert partial(gap((CHECKING, day))) == ([False, False, False], 0)
+
+
+def test_unsaved_changes_reach_the_transfers_that_the_owner_accepted() -> None:
+    rows = [
+        row("-10", month, account_id=account_id, category=Category.DINING)
+        for month in (JAN, FEB, MAR)
+        for account_id in (CHECKING, CARD)
+    ]
+    sent = row("-100", date(2026, 1, 15))
+    received = row("100", date(2026, 3, 15), account_id=CARD)
+    other = row("-100", date(2026, 2, 15))
+    accounts = [account(CHECKING), account(CARD)]
+    rows += [sent, received, other]
+
+    def partial(months: list[date], *accepted: TransferPair) -> tuple[list[bool], int]:
+        decisions = [TransferDecision(pair, True) for pair in accepted]
+        gap = Unsaved(frozenset({(CHECKING, sent.posted_on)}), frozenset({sent.id}))
+        found = monthly_cash_flow(
+            OWNER, accounts, rows, decisions, months, date(2026, 5, 1), [gap]
+        )
+        return [month.partial for month in found.months], len(found.unsaved)
+
+    pair = TransferPair(sent.id, received.id)
+    assert partial([MAR], pair) == ([True], 1)
+    assert partial([MAR]) == ([False], 0)
+    # Two acceptances compete for one row. Without the first, the second applies.
+    assert partial([FEB], pair, TransferPair(other.id, received.id)) == ([True], 1)
 
 
 def test_accounts_without_transactions_are_listed() -> None:

@@ -63,7 +63,8 @@ not a gap, so it does not make a month partial.
 A bank transaction that [could not be saved](0016-transaction-sync.md#gaps) makes its
 month partial, and so does an older version of it that is still counted. So does the
 other side of its transfer, which can be up to six days away
-([0007](0007-cash-flow-and-transfers.md)) and counts as spending or income without it.
+([0007](0007-cash-flow-and-transfers.md)) and counts as spending or income without it. A
+transfer that the owner accepted can be any time away, and is followed too.
 With several transfers of the same amount within days of each other, it could also decide
 a match up to 18 days away. We accept that risk, because marking so far would make one gap
 flag up to three months.

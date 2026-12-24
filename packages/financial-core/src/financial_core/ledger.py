@@ -74,3 +74,5 @@ class Unsaved:
     """
 
     places: frozenset[tuple[UUID | None, date | None]]
+    # The IDs of its older versions that are still stored.
+    stored: frozenset[UUID] = frozenset()

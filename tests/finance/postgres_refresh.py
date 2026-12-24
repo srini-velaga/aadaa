@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from finance_api import app
 from finance_worker.refresh import refresh_connection
 from financial_core.accounts import AccountType, Money, usd_net_worth
+from financial_core.cash_flow import TransferPair
 from financial_core.connections import (
     REFRESH_EVERY,
     RETRY_DELAYS,
@@ -61,11 +62,13 @@ from database.balances import accounts_on, shown_balances
 from database.connection import owner_transaction
 from database.demo import DEMO, reader_engine
 from database.history import seed_history
+from database.ledger import answer_transfer
 from database.models import (
     BalanceSnapshot,
     Observation,
     ProviderAccountRow,
     ProviderConnection,
+    TransactionRow,
 )
 from database.provision_demo import provision
 from database.refresh import (
@@ -883,6 +886,23 @@ def test_the_api_says_which_transactions_could_not_be_saved(
     assert warning["account_ids"] == [str(OLD_CHECKING)]
     assert unsaved(end="2026-02-01") == [(str(OLD_CHECKING), 1)]
     assert unsaved() == [(str(OLD_CHECKING), 1), (None, 1)]
+
+    # The owner accepted it as a transfer that arrived in April.
+    april = {"start": "2026-04", "end": "2026-05"}
+    assert "unsaved_transactions" not in codes(get(1, "/v1/cash-flow", **april))
+    with admin.begin() as conn:
+        day = date(2026, 4, 15)
+        arrived = record(conn, owner, "in", "10", posted_on=day, account_id=OLD_CARD)
+        sent = conn.scalar(
+            sa.select(TransactionRow.id).where(
+                TransactionRow.owner_id == owner,
+                TransactionRow.source_id == f"{OLD_CHECKING.int}-1",
+            )
+        )
+        assert sent and answer_transfer(conn, owner, TransferPair(sent, arrived), True)
+    found = get(1, "/v1/cash-flow", **april)
+    assert "unsaved_transactions" in codes(found)
+    assert found["months"][0]["partial"]
 
 
 @pytest.mark.parametrize("closes", [True, False])

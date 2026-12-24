@@ -435,14 +435,15 @@ def unsaved_transactions(
     for row in gaps:
         known = row.posted_on is not None and earliest <= row.posted_on <= latest
         account_id = accounts[row.connection_id, row.source_account_id]
-        found[row.connection_id, row.source_id] = _with_places(
-            None, {(account_id, row.posted_on if known else None)}
+        found[row.connection_id, row.source_id] = Unsaved(
+            frozenset({(account_id, row.posted_on if known else None)})
         )
     # Match the older versions here. Right after a first sync, the database has no
     # statistics for this owner and would compare every gap with every row.
     connections = {row.account_id: row.connection_id for row in links}
     stored = conn.execute(
         select(
+            TransactionRow.id,
             TransactionRow.source_id,
             TransactionRow.account_id,
             TransactionRow.posted_on,
@@ -455,14 +456,14 @@ def unsaved_transactions(
     for older in stored:
         key = (connections.get(older.account_id), older.source_id)
         if key in found:
-            found[key] = _with_places(found[key], {(older.account_id, older.posted_on)})
+            place = (older.account_id, older.posted_on)
+            version = Unsaved(frozenset({place}), frozenset({older.id}))
+            found[key] = _merged(found[key], version)
     return found
 
 
-def _with_places(
-    known: Unsaved | None, places: Collection[tuple[UUID | None, date | None]]
-) -> Unsaved:
-    return Unsaved(frozenset(places) | (known.places if known else frozenset()))
+def _merged(one: Unsaved, other: Unsaved) -> Unsaved:
+    return Unsaved(one.places | other.places, one.stored | other.stored)
 
 
 def load_ledger_and_gaps(
@@ -477,7 +478,7 @@ def load_ledger_and_gaps(
     gaps = unsaved_transactions(conn, owner_id)
     rows, decisions = load_ledger(conn, owner_id)
     for key, gap in unsaved_transactions(conn, owner_id).items():
-        gaps[key] = _with_places(gaps.get(key), gap.places)
+        gaps[key] = _merged(gaps.get(key, gap), gap)
     return rows, decisions, list(gaps.values())
 
 
