@@ -383,7 +383,7 @@ describe("manual account UI accessibility and rendering", () => {
     expect(collapsedHtml).not.toContain("aria-controls=");
   });
 
-  it("renders the workspace and preview page in Folio styling without computing net worth totals", () => {
+  it("renders the workspace and preview page in aadaa styling without computing net worth totals", () => {
     const workspaceHtml = renderToStaticMarkup(
       <ManualAccountsWorkspace
         accounts={[
@@ -402,7 +402,7 @@ describe("manual account UI accessibility and rendering", () => {
     expect(workspaceHtml).not.toMatch(/Net worth/i);
 
     const previewHtml = renderToStaticMarkup(<ManualAccountsPreviewPage />);
-    expect(previewHtml).toContain("Folio");
+    expect(previewHtml).toContain("aadaa");
     expect(previewHtml).toContain("Synthetic preview");
     expect(previewHtml).toContain("Manual accounts");
     expect(previewHtml).toContain("Simulate slow save");

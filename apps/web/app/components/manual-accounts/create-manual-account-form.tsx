@@ -41,11 +41,11 @@ export interface CreateManualAccountFormProps {
 }
 
 const INPUT_CLASS =
-  "mt-1.5 block w-full rounded-xl border border-[#163e34]/20 bg-white px-3.5 py-2.5 text-sm text-[#163e34] placeholder:text-[#496359]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:cursor-not-allowed disabled:bg-[#f3f2ed] disabled:opacity-65 aria-[invalid=true]:border-[#b9382c] aria-[invalid=true]:bg-[#fff8f7]";
+  "mt-1.5 block w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
 
-const LABEL_CLASS = "block text-sm font-medium text-[#163e34]";
-const HINT_CLASS = "mt-1 text-xs leading-5 text-[#496359]";
-const ERROR_CLASS = "mt-1.5 text-xs font-medium text-[#8f251b]";
+const LABEL_CLASS = "block text-sm font-medium text-ink";
+const HINT_CLASS = "mt-1 text-xs leading-5 text-muted";
+const ERROR_CLASS = "mt-1.5 text-xs font-medium text-error";
 
 function buildDescribedBy(
   ...ids: (string | undefined | false)[]
@@ -226,17 +226,17 @@ export function CreateManualAccountForm({
   return (
     <section
       aria-labelledby={`${idPrefix}-heading`}
-      className="min-w-0 rounded-3xl border border-[#163e34]/12 bg-[#e7eee3] p-6 [overflow-wrap:anywhere] sm:p-7"
+      className="min-w-0 rounded-3xl border border-ink/12 bg-soft p-6 [overflow-wrap:anywhere] sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2
             id={`${idPrefix}-heading`}
-            className="font-serif text-2xl tracking-tight text-[#163e34] sm:text-3xl"
+            className="font-serif text-2xl tracking-tight text-ink sm:text-3xl"
           >
             Add manual account
           </h2>
-          <p className="mt-1.5 text-sm leading-6 text-[#38544b]">
+          <p className="mt-1.5 text-sm leading-6 text-muted">
             Record an asset or debt with an explicit currency. Leave opening
             balance blank to mark it missing instead of zero.
           </p>
@@ -246,7 +246,7 @@ export function CreateManualAccountForm({
       {formError ? (
         <div
           role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#c94a3d]/50 bg-[#fdf2f0] px-4 py-3 text-sm text-[#8f251b]"
+          className="mt-5 flex items-start gap-2.5 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
         >
           <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden />
           <span>{formError}</span>
@@ -257,11 +257,11 @@ export function CreateManualAccountForm({
         <div
           role="status"
           aria-live="polite"
-          className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#346957]/30 bg-white px-4 py-3 text-sm text-[#163e34]"
+          className="mt-5 flex items-start gap-2.5 rounded-2xl border border-action bg-white px-4 py-3 text-sm text-ink"
         >
           <CheckCircle2
             size={17}
-            className="mt-0.5 shrink-0 text-[#346957]"
+            className="mt-0.5 shrink-0 text-action"
             aria-hidden
           />
           <span>{statusMessage}</span>
@@ -298,10 +298,10 @@ export function CreateManualAccountForm({
                   <label
                     key={option.value}
                     htmlFor={radioId}
-                    className={`flex cursor-pointer flex-col rounded-2xl border px-3.5 py-2.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#163e34] ${
+                    className={`flex cursor-pointer flex-col rounded-2xl border px-3.5 py-2.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink ${
                       selected
-                        ? "border-[#163e34] bg-[#163e34] text-[#fafaf7]"
-                        : "border-[#163e34]/20 bg-white text-[#163e34] hover:bg-[#f4f7f2]"
+                        ? "border-ink bg-action text-ivory"
+                        : "border-muted bg-white text-ink hover:bg-soft"
                     }`}
                   >
                     <input
@@ -316,7 +316,7 @@ export function CreateManualAccountForm({
                     <span className="text-sm font-medium">{option.label}</span>
                     <span
                       className={`mt-0.5 text-xs ${
-                        selected ? "text-[#e6eee4]" : "text-[#496359]"
+                        selected ? "text-ivory" : "text-muted"
                       }`}
                     >
                       {option.hint}
@@ -335,7 +335,7 @@ export function CreateManualAccountForm({
           <div>
             <label htmlFor={nameId} className={LABEL_CLASS}>
               Account name{" "}
-              <span className="text-[#8f251b]" aria-hidden="true">
+              <span className="text-error" aria-hidden="true">
                 *
               </span>
             </label>
@@ -400,7 +400,7 @@ export function CreateManualAccountForm({
             <div>
               <label htmlFor={currencyId} className={LABEL_CLASS}>
                 Currency{" "}
-                <span className="text-[#8f251b]" aria-hidden="true">
+                <span className="text-error" aria-hidden="true">
                   *
                 </span>
               </label>
@@ -439,7 +439,7 @@ export function CreateManualAccountForm({
           <div>
             <label htmlFor={institutionId} className={LABEL_CLASS}>
               Institution or label{" "}
-              <span className="font-normal text-[#496359]">(optional)</span>
+              <span className="font-normal text-muted">(optional)</span>
             </label>
             <input
               id={institutionId}
@@ -463,21 +463,21 @@ export function CreateManualAccountForm({
             ) : null}
           </div>
 
-          <div className="rounded-2xl border border-[#163e34]/12 bg-white/80 p-4">
+          <div className="rounded-2xl border border-ink/12 bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#163e34]">
+              <h3 className="text-sm font-semibold text-ink">
                 Opening balance{" "}
-                <span className="font-normal text-[#496359]">(optional)</span>
+                <span className="font-normal text-muted">(optional)</span>
               </h3>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                   trimmedAmount === ""
-                    ? "bg-[#f2ece1] text-[#6d4c21]"
+                    ? "bg-ivory text-warning"
                     : previewIsZero
-                      ? "bg-[#e6eee4] text-[#163e34]"
+                      ? "bg-mint text-ink"
                       : hasValidPreviewAmount
-                        ? "bg-[#163e34]/10 text-[#163e34]"
-                        : "bg-[#fdf2f0] text-[#8f251b]"
+                        ? "bg-soft text-ink"
+                        : "bg-danger text-error"
                 }`}
               >
                 {trimmedAmount === ""
@@ -553,7 +553,7 @@ export function CreateManualAccountForm({
             <div className="mt-3.5">
               <label htmlFor={noteId} className={LABEL_CLASS}>
                 Snapshot note{" "}
-                <span className="font-normal text-[#496359]">(optional)</span>
+                <span className="font-normal text-muted">(optional)</span>
               </label>
               <input
                 id={noteId}
@@ -577,7 +577,7 @@ export function CreateManualAccountForm({
               ) : null}
             </div>
 
-            <p className="mt-3 text-xs leading-5 text-[#496359]">
+            <p className="mt-3 text-xs leading-5 text-muted">
               Amounts are kept as exact decimal strings without sign conversion.
               Sign rules and totals are handled by the domain layer.
             </p>
@@ -587,7 +587,7 @@ export function CreateManualAccountForm({
         <button
           type="submit"
           disabled={busy}
-          className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#163e34] px-5 py-2.5 text-sm font-medium text-[#fafaf7] transition-colors hover:bg-[#1f5346] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
         >
           <Plus size={16} aria-hidden />
           {busy ? "Saving account…" : "Add manual account"}

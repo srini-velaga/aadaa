@@ -15,7 +15,7 @@ export interface MonetaryAmount {
 }
 
 interface AccountBalanceCardSharedProps {
-  /** Visual card surface aligned with Folio palette. */
+  /** Visual card surface aligned with aadaa palette. */
   surface?: CardSurface;
   /** Heading element used for the card title to match surrounding hierarchy. */
   headingLevel?: HeadingLevel;

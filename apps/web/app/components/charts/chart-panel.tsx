@@ -8,7 +8,7 @@ import type { ChartView } from "./charts-views";
 import type { ChartCoverage, ChartProps } from "./charts.types";
 
 const NOTICE_CLASS =
-  "mt-4 text-sm leading-6 [overflow-wrap:anywhere] text-[#38544b]";
+  "mt-4 text-sm leading-6 [overflow-wrap:anywhere] text-muted";
 
 function coverageStatements(coverage: ChartCoverage | undefined): string[] {
   if (!coverage) return [];
@@ -33,22 +33,22 @@ function ChartTable({
   open: boolean;
 }) {
   return (
-    <details open={open} className="mt-4 border-t border-black/10 pt-3">
-      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[#163e34]">
+    <details open={open} className="mt-4 border-t border-ink/10 pt-3">
+      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ink">
         View {title.toLocaleLowerCase("en-US")} as a table
       </summary>
       <div
         role="region"
         aria-label={`${title} table`}
         tabIndex={0}
-        className="max-h-96 overflow-auto rounded-md focus-visible:outline-2 focus-visible:outline-[#163e34]"
+        className="max-h-96 overflow-auto rounded-md focus-visible:outline-2 focus-visible:outline-ink"
       >
         <table className="w-full border-collapse text-left text-sm">
-          <caption className="py-2 text-left text-[#496359]">
+          <caption className="py-2 text-left text-muted">
             {title}, exact values in {currency.trim().toUpperCase()}
           </caption>
           <thead>
-            <tr className="border-b border-black/20">
+            <tr className="border-b border-muted">
               <th scope="col" className="py-2 pr-4 font-semibold">
                 {view.rowHeading}
               </th>
@@ -65,7 +65,7 @@ function ChartTable({
           </thead>
           <tbody>
             {view.rows.map((row) => (
-              <tr key={row.key} className="border-b border-black/10">
+              <tr key={row.key} className="border-b border-ink/10">
                 <th scope="row" className="py-2 pr-4 font-normal">
                   {row.label}
                 </th>
@@ -115,7 +115,7 @@ export function ChartPanel<
     return (
       <article
         aria-labelledby={`${id}-title`}
-        className={`w-full min-w-0 rounded-3xl border border-black/10 bg-white p-4 text-[#163e34] sm:p-6 ${props.className ?? ""}`}
+        className={`w-full min-w-0 rounded-3xl border border-ink/10 bg-white p-4 text-ink sm:p-6 ${props.className ?? ""}`}
       >
         <Heading
           id={`${id}-title`}
@@ -124,7 +124,7 @@ export function ChartPanel<
           {title}
         </Heading>
         {props.subtitle ? (
-          <p className="mt-1 text-sm [overflow-wrap:anywhere] text-[#496359]">
+          <p className="mt-1 text-sm [overflow-wrap:anywhere] text-muted">
             {props.subtitle}
           </p>
         ) : null}
@@ -136,10 +136,10 @@ export function ChartPanel<
   if (props.state === "loading") {
     return shell(
       <div role="status" aria-busy="true" className="mt-4">
-        <p className="text-sm text-[#38544b]">Loading chart…</p>
+        <p className="text-sm text-muted">Loading chart…</p>
         <div
           aria-hidden="true"
-          className="mt-3 h-64 rounded-xl bg-[#e6eee4] motion-safe:animate-pulse"
+          className="mt-3 h-64 rounded-xl bg-ink/10 motion-safe:animate-pulse"
         />
       </div>,
     );
@@ -158,7 +158,7 @@ export function ChartPanel<
           <button
             type="button"
             onClick={failed.onRetry}
-            className="mt-3 min-h-11 rounded-full border border-[#163e34] px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
+            className="mt-3 min-h-11 rounded-full border border-ink px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Try again
           </button>
@@ -187,7 +187,7 @@ export function ChartPanel<
     <>
       <div
         id={`${id}-coverage`}
-        className="mt-2 space-y-1 text-sm leading-6 [overflow-wrap:anywhere] text-[#38544b]"
+        className="mt-2 space-y-1 text-sm leading-6 [overflow-wrap:anywhere] text-muted"
       >
         {statements.length > 0 ? <p>{statements.join(" ")}</p> : null}
         {asOf ? (
@@ -204,7 +204,7 @@ export function ChartPanel<
             describedBy={`${id}-coverage ${id}-hint`}
             onError={() => setFailedView(view)}
           />
-          <p id={`${id}-hint`} className="mt-2 text-xs text-[#496359]">
+          <p id={`${id}-hint`} className="mt-2 text-xs text-muted">
             Point at the chart, or focus it and use the arrow keys, to read each
             value.
           </p>

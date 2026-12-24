@@ -105,11 +105,11 @@ export function TransactionsPreviewClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end gap-3 rounded-3xl border border-dashed border-[#163e34]/25 p-4 sm:px-6">
+      <div className="flex flex-wrap items-end gap-3 rounded-3xl border border-dashed border-muted p-4 sm:px-6">
         <div className="min-w-0 flex-1 basis-56">
           <label
             htmlFor="preview-scenario"
-            className="block text-sm font-medium text-[#163e34]"
+            className="block text-sm font-medium text-ink"
           >
             Preview scenario
           </label>
@@ -117,7 +117,7 @@ export function TransactionsPreviewClient() {
             id="preview-scenario"
             value={session.scenario}
             onChange={(event) => start(event.target.value as Scenario)}
-            className="mt-1.5 block min-h-11 w-full min-w-0 rounded-xl border border-[#163e34]/20 bg-white px-3.5 py-2.5 text-sm text-[#163e34] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
+            className="mt-1.5 block min-h-11 w-full min-w-0 rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {Object.entries(SCENARIOS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -129,7 +129,7 @@ export function TransactionsPreviewClient() {
         <button
           type="button"
           onClick={() => start(session.scenario)}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[#163e34]/20 bg-white px-4 py-2 text-sm font-medium text-[#163e34] transition-colors hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
+          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <RotateCcw size={16} aria-hidden />
           Reset

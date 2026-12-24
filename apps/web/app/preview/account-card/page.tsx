@@ -1,4 +1,5 @@
-import { Layers, Monitor } from "lucide-react";
+import { Monitor } from "lucide-react";
+import { Wordmark } from "../../components/wordmark";
 import { AccountBalanceCard } from "../../components/account-balance-card";
 import {
   syntheticBrokerageAccount,
@@ -13,21 +14,20 @@ import {
 } from "../../components/account-balance-card.fixtures";
 
 export const metadata = {
-  title: "Account Balance Card Preview · Folio",
+  title: "Account Balance Card Preview · aadaa",
   description:
-    "Standalone synthetic fixture preview for the Folio AccountBalanceCard component.",
+    "Standalone synthetic fixture preview for the aadaa AccountBalanceCard component.",
 };
 
 export default function AccountCardPreviewPage() {
   return (
     <>
-      <header className="border-b border-black/10">
+      <header className="border-b border-ink/10">
         <div className="wrap flex items-center justify-between py-5">
-          <div className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            <Layers aria-hidden="true" />
-            Folio
+          <div className="flex min-w-0 items-center">
+            <Wordmark />
           </div>
-          <span className="flex items-center gap-2 rounded-full bg-[#e6eee4] px-3 py-1.5 text-sm">
+          <span className="flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm">
             <Monitor size={15} aria-hidden="true" />
             Synthetic preview
           </span>
@@ -39,7 +39,7 @@ export default function AccountCardPreviewPage() {
           <h1 className="font-serif text-3xl tracking-tight sm:text-5xl">
             Account balance card
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#38544b] sm:text-base">
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted sm:text-base">
             Isolated component preview using synthetic fixtures only. No API
             requests or database queries are made on this page.
           </p>
@@ -48,7 +48,7 @@ export default function AccountCardPreviewPage() {
         <section aria-labelledby="populated-heading" className="space-y-4">
           <h2
             id="populated-heading"
-            className="text-xl font-medium tracking-tight text-[#163e34]"
+            className="text-xl font-medium tracking-tight text-ink"
           >
             Populated
           </h2>
@@ -67,7 +67,7 @@ export default function AccountCardPreviewPage() {
         <section aria-labelledby="states-heading" className="space-y-4">
           <h2
             id="states-heading"
-            className="text-xl font-medium tracking-tight text-[#163e34]"
+            className="text-xl font-medium tracking-tight text-ink"
           >
             Loading, empty and unavailable
           </h2>

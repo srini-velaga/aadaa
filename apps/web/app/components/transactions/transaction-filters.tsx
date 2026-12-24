@@ -118,7 +118,7 @@ export function TransactionFiltersForm({
         event.preventDefault();
         onSubmit();
       }}
-      className="rounded-3xl border border-black/10 bg-white p-4 sm:p-6"
+      className="rounded-3xl border border-ink/10 bg-white p-4 sm:p-6"
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="min-w-0">
@@ -240,7 +240,7 @@ export function TransactionFiltersForm({
         <p
           id={dateErrorId}
           role={dateProblem === "reversed" ? "alert" : "status"}
-          className="mt-3 text-sm font-medium text-[#8f251b]"
+          className="mt-3 text-sm font-medium text-error"
         >
           {dateProblem === "reversed"
             ? "The start date is after the end date."

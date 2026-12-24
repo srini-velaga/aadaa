@@ -23,18 +23,18 @@ import type {
 } from "./account-balance-card.types";
 
 const SURFACE_CLASSES: Record<CardSurface, string> = {
-  sage: "bg-[#e7eee3] border-black/10",
-  paper: "bg-white border-black/10",
+  sage: "bg-soft border-ink/10",
+  paper: "bg-white border-ink/10",
 };
 
 const ICON_CHIP_CLASSES: Record<CardSurface, string> = {
-  sage: "bg-white/80 border-black/5",
-  paper: "bg-[#e6eee4] border-black/5",
+  sage: "bg-white border-ink/5",
+  paper: "bg-mint border-ink/5",
 };
 
 const BADGE_CLASSES: Record<CardSurface, string> = {
-  sage: "bg-white/80 border-black/10 text-[#163e34]",
-  paper: "bg-[#e6eee4] border-black/5 text-[#163e34]",
+  sage: "bg-white border-ink/10 text-ink",
+  paper: "bg-mint border-ink/5 text-ink",
 };
 
 function AccountTypeIcon({ accountType }: { accountType: AccountType }) {
@@ -66,7 +66,7 @@ function AccountMeta({
   }
 
   return (
-    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-[#496359]">
+    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-muted">
       {institutionName ? (
         <span className="break-words">{institutionName}</span>
       ) : null}
@@ -87,7 +87,7 @@ function joinClasses(...classes: Array<string | undefined | false>): string {
 }
 
 /**
- * Reusable, prop-driven account balance card following the Folio visual design.
+ * Reusable, prop-driven account balance card following the aadaa visual design.
  * Intentionally independent of data fetching and API clients.
  */
 export function AccountBalanceCard(props: AccountBalanceCardProps) {
@@ -98,7 +98,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
   const timeZone = props.timeZone ?? "UTC";
 
   const cardShellClass = joinClasses(
-    "flex h-full w-full min-w-0 flex-col rounded-3xl border p-5 text-[#163e34] sm:p-6",
+    "flex h-full w-full min-w-0 flex-col rounded-3xl border p-5 text-ink sm:p-6",
     SURFACE_CLASSES[surface],
     props.className,
   );
@@ -119,23 +119,23 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
           className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
         >
           <div className="flex min-w-0 items-start gap-3">
-            <div className="h-10 w-10 shrink-0 rounded-2xl bg-[#cfe0cc] motion-safe:animate-pulse" />
+            <div className="h-10 w-10 shrink-0 rounded-2xl bg-ink/10 motion-safe:animate-pulse" />
             <div className="min-w-0 flex-1 space-y-2 pt-0.5">
-              <div className="h-5 w-40 max-w-full rounded-full bg-[#cfe0cc] motion-safe:animate-pulse" />
-              <div className="h-3.5 w-28 max-w-full rounded-full bg-[#d8e6d5] motion-safe:animate-pulse" />
+              <div className="h-5 w-40 max-w-full rounded-full bg-ink/10 motion-safe:animate-pulse" />
+              <div className="h-3.5 w-28 max-w-full rounded-full bg-ink/10 motion-safe:animate-pulse" />
             </div>
           </div>
-          <div className="h-6 w-20 shrink-0 rounded-full bg-[#d8e6d5] motion-safe:animate-pulse" />
+          <div className="h-6 w-20 shrink-0 rounded-full bg-ink/10 motion-safe:animate-pulse" />
         </div>
 
         <div aria-hidden="true" className="mt-6 space-y-2.5">
-          <div className="h-3.5 w-24 rounded-full bg-[#d8e6d5] motion-safe:animate-pulse" />
-          <div className="h-10 w-44 max-w-full rounded-xl bg-[#cfe0cc] motion-safe:animate-pulse" />
+          <div className="h-3.5 w-24 rounded-full bg-ink/10 motion-safe:animate-pulse" />
+          <div className="h-10 w-44 max-w-full rounded-xl bg-ink/10 motion-safe:animate-pulse" />
         </div>
 
         <div aria-hidden="true" className="mt-auto pt-5">
-          <div className="border-t border-black/10 pt-4">
-            <div className="h-3.5 w-48 max-w-full rounded-full bg-[#d8e6d5] motion-safe:animate-pulse" />
+          <div className="border-t border-ink/10 pt-4">
+            <div className="h-3.5 w-48 max-w-full rounded-full bg-ink/10 motion-safe:animate-pulse" />
           </div>
         </div>
       </article>
@@ -153,7 +153,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <div
             className={joinClasses(
-              "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border text-[#163e34]",
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border text-ink",
               ICON_CHIP_CLASSES[surface],
             )}
           >
@@ -162,11 +162,11 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
           <div className="min-w-0">
             <Heading
               id={headingId}
-              className="font-serif text-2xl tracking-tight text-[#163e34] sm:text-3xl"
+              className="font-serif text-2xl tracking-tight text-ink sm:text-3xl"
             >
               {title}
             </Heading>
-            <p className="mt-2 max-w-md text-sm leading-6 text-[#38544b]">
+            <p className="mt-2 max-w-md text-sm leading-6 text-muted">
               {description}
             </p>
           </div>
@@ -192,19 +192,19 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
       <article
         aria-labelledby={headingId}
         className={joinClasses(
-          "flex h-full w-full min-w-0 flex-col rounded-3xl border border-[#d6a25e]/60 bg-[#faf7f0] p-5 text-[#163e34] sm:p-6",
+          "flex h-full w-full min-w-0 flex-col rounded-3xl border border-warning bg-caution p-5 text-ink sm:p-6",
           props.className,
         )}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#d6a25e]/50 bg-[#fff1df] text-[#163e34]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-warning bg-caution text-ink">
               <AlertCircle size={18} aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <Heading
                 id={headingId}
-                className="break-words text-lg font-semibold leading-snug tracking-tight text-[#163e34]"
+                className="break-words text-lg font-semibold leading-snug tracking-tight text-ink"
               >
                 {title}
               </Heading>
@@ -217,30 +217,30 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
 
           <div className="flex flex-wrap items-center gap-2">
             {accountTypeLabel ? (
-              <span className="inline-flex shrink-0 items-center rounded-full border border-black/10 bg-white px-3 py-1 text-xs font-medium text-[#163e34]">
+              <span className="inline-flex shrink-0 items-center rounded-full border border-ink/10 bg-white px-3 py-1 text-xs font-medium text-ink">
                 {accountTypeLabel}
               </span>
             ) : null}
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#d6a25e]/70 bg-[#fff1df] px-3 py-1 text-xs font-medium text-[#163e34]">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning bg-caution px-3 py-1 text-xs font-medium text-ink">
               Unavailable
             </span>
           </div>
         </div>
 
         <div className="mt-5">
-          <p className="font-serif text-2xl tracking-tight text-[#163e34] sm:text-3xl">
+          <p className="font-serif text-2xl tracking-tight text-ink sm:text-3xl">
             Balance unavailable
           </p>
           <p
             role="status"
-            className="mt-2 max-w-prose text-sm leading-6 text-[#38544b]"
+            className="mt-2 max-w-prose text-sm leading-6 text-muted"
           >
             {reason}
           </p>
         </div>
 
         <div className="mt-auto pt-5">
-          <div className="flex flex-wrap items-center gap-2 border-t border-black/10 pt-4 text-xs text-[#496359] sm:text-sm">
+          <div className="flex flex-wrap items-center gap-2 border-t border-ink/10 pt-4 text-xs text-muted sm:text-sm">
             <Clock size={14} aria-hidden="true" className="shrink-0" />
             {lastUpdated ? (
               <span>
@@ -280,7 +280,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
         <div className="flex min-w-0 items-start gap-3">
           <div
             className={joinClasses(
-              "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border text-[#163e34]",
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border text-ink",
               ICON_CHIP_CLASSES[surface],
             )}
           >
@@ -289,7 +289,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
           <div className="min-w-0">
             <Heading
               id={headingId}
-              className="break-words text-lg font-semibold leading-snug tracking-tight text-[#163e34]"
+              className="break-words text-lg font-semibold leading-snug tracking-tight text-ink"
             >
               {props.accountName}
             </Heading>
@@ -311,37 +311,37 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
       </div>
 
       <div className="mt-6">
-        <p className="text-xs font-medium uppercase tracking-wide text-[#496359]">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted">
           {balanceLabel}
         </p>
 
         {formattedBalance ? (
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <p className="break-words font-serif text-3xl leading-tight tracking-tight text-[#163e34] tabular-nums sm:text-4xl">
+            <p className="break-words font-serif text-3xl leading-tight tracking-tight text-ink tabular-nums sm:text-4xl">
               {formattedBalance}
             </p>
-            <span className="text-xs font-medium uppercase tracking-wide text-[#496359]">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">
               {normalizedCurrency}
             </span>
           </div>
         ) : (
           <p
             role="status"
-            className="mt-1.5 font-serif text-2xl tracking-tight text-[#163e34] sm:text-3xl"
+            className="mt-1.5 font-serif text-2xl tracking-tight text-ink sm:text-3xl"
           >
             Balance unavailable
           </p>
         )}
 
         {formattedBalance && formattedAvailable ? (
-          <p className="mt-1.5 text-sm text-[#38544b] tabular-nums">
+          <p className="mt-1.5 text-sm text-muted tabular-nums">
             Available: {formattedAvailable}
           </p>
         ) : null}
       </div>
 
       <div className="mt-auto pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-4 text-xs text-[#496359] sm:text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 pt-4 text-xs text-muted sm:text-sm">
           <div className="flex min-w-0 items-center gap-1.5">
             <Clock size={14} aria-hidden="true" className="shrink-0" />
             {lastUpdated ? (
@@ -357,10 +357,8 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
           {isStale || props.statusNote ? (
             <span
               className={joinClasses(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium text-[#163e34]",
-                isStale
-                  ? "border-[#d6a25e]/70 bg-[#fff1df]"
-                  : BADGE_CLASSES[surface],
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium text-ink",
+                isStale ? "border-warning bg-caution" : BADGE_CLASSES[surface],
               )}
             >
               {isStale ? (

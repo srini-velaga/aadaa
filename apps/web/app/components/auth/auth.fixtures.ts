@@ -10,7 +10,7 @@ import type {
  */
 export const DEMO_EMAIL = "alex.mercer@example.test";
 export const DEMO_MFA_CODE = "246810";
-export const DEMO_RECOVERY_CODE = "FOLIO-2468-1097";
+export const DEMO_RECOVERY_CODE = "DEMOX-2468-1097";
 
 export const syntheticPreviewUser: AuthPreviewUser = {
   displayName: "Alex Mercer",

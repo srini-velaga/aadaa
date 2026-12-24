@@ -63,9 +63,9 @@ describe("authentication UI validation helpers", () => {
       ok: true,
       value: DEMO_RECOVERY_CODE,
     });
-    expect(validateMfaCode("  folio-2468-1097 ", "recovery_code")).toEqual({
+    expect(validateMfaCode("  demox-2468-1097 ", "recovery_code")).toEqual({
       ok: true,
-      value: "FOLIO-2468-1097",
+      value: "DEMOX-2468-1097",
     });
     expect(validateMfaCode("", "recovery_code").ok).toBe(false);
     expect(validateMfaCode("bad", "recovery_code").ok).toBe(false);
@@ -89,7 +89,7 @@ describe("authentication UI state coverage and accessibility", () => {
       />,
     );
 
-    expect(html).toContain("Sign in to Folio");
+    expect(html).toContain("Sign in to aadaa");
     expect(html).toContain("Synthetic preview only");
     expect(html).toContain("Do not enter real credentials");
     expect(html).toContain('autoComplete="off"');
@@ -108,7 +108,7 @@ describe("authentication UI state coverage and accessibility", () => {
 
     expect(html).toContain("You have signed out");
     expect(html).toContain("preview session has ended");
-    expect(html).toContain("Sign in to Folio");
+    expect(html).toContain("Sign in to aadaa");
     expect(html).toContain('role="status"');
   });
 
@@ -300,9 +300,9 @@ describe("authentication UI state coverage and accessibility", () => {
     expect(dialogHtml).toContain("ends this preview session");
   });
 
-  it("renders the standalone Folio preview page with synthetic banner and controls", () => {
+  it("renders the standalone aadaa preview page with synthetic banner and controls", () => {
     const html = renderToStaticMarkup(<AuthPreviewPage />);
-    expect(html).toContain("Folio");
+    expect(html).toContain("aadaa");
     expect(html).toContain("Synthetic preview");
     expect(html).toContain("Authentication");
     expect(html).toContain("Simulate slow response");

@@ -36,8 +36,8 @@ export interface TransactionDetailProps {
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-xs text-[#496359]">{term}</dt>
-      <dd className="mt-0.5 text-sm text-[#163e34]">{children}</dd>
+      <dt className="text-xs text-muted">{term}</dt>
+      <dd className="mt-0.5 text-sm text-ink">{children}</dd>
     </div>
   );
 }
@@ -91,7 +91,7 @@ export function TransactionDetail({
           event.currentTarget.close();
         }
       }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-[#fafaf7] text-[#163e34] [overflow-wrap:anywhere] backdrop:bg-[#163e34]/40 sm:max-w-md"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-ivory text-ink [overflow-wrap:anywhere] backdrop:bg-ink/40 sm:max-w-md"
     >
       <div className="min-h-full p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
@@ -114,13 +114,13 @@ export function TransactionDetail({
           <TransactionAmount transaction={transaction} />
         </p>
         {exclusion ? (
-          <div className="mt-4 rounded-2xl bg-[#e6eee4] px-4 py-3 text-sm leading-6">
+          <div className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm leading-6">
             <p className="font-medium">Not counted</p>
             <p>{exclusion}</p>
           </div>
         ) : null}
 
-        <dl className="mt-6 grid grid-cols-1 gap-4 border-y border-black/10 py-5">
+        <dl className="mt-6 grid grid-cols-1 gap-4 border-y border-ink/10 py-5">
           <Fact term="Date">
             <time dateTime={transaction.date}>
               {formatTransactionDate(transaction.date)}
@@ -169,7 +169,7 @@ export function TransactionDetail({
               </option>
             ))}
           </select>
-          <p id={`${id}-help`} className="mt-2 text-sm text-[#496359]">
+          <p id={`${id}-help`} className="mt-2 text-sm text-muted">
             Your choice is kept separately. The original category does not
             change.
           </p>
@@ -186,7 +186,7 @@ export function TransactionDetail({
           >
             {saving ? "Saving…" : "Save category"}
           </button>
-          <p role="status" className="mt-3 text-sm text-[#163e34]">
+          <p role="status" className="mt-3 text-sm text-ink">
             {save?.status === "saved" &&
             choice === (transaction.categoryOverride ?? "")
               ? save.message
