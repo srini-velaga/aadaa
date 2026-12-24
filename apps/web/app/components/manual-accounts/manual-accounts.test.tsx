@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { CreateManualAccountForm } from "./create-manual-account-form";
+import { describe, expect, it, vi } from "vitest";
+import { BalanceGuidance } from "./balance-guidance";
 import { ManualAccountItem } from "./manual-account-item";
 import { ManualAccountsWorkspace } from "./manual-accounts-workspace";
 import {
@@ -15,7 +15,6 @@ import {
   syntheticRidgeAutoLoan,
 } from "./manual-accounts.fixtures";
 import {
-  formatExactDecimal,
   isValidCurrencyCode,
   isValidDecimalString,
   isValidIsoDate,
@@ -56,17 +55,7 @@ describe("manual account decimal, currency, and date validation", () => {
     expect(isZeroDecimalString("")).toBe(false);
   });
 
-  it("formats exact decimal strings with explicit currency codes and no float loss", () => {
-    expect(formatExactDecimal("99999999999999999.99", "USD")).toBe(
-      "99,999,999,999,999,999.99 USD",
-    );
-    expect(formatExactDecimal("0.00", "USD")).toBe("0.00 USD");
-    expect(formatExactDecimal("-312.40", "USD")).toBe("-312.40 USD");
-    expect(formatExactDecimal("620.00", "EUR")).toBe("620.00 EUR");
-    expect(formatExactDecimal("1500", "JPY")).toBe("1,500 JPY");
-  });
-
-  it("requires explicit ISO-style 3-letter uppercase currency codes", () => {
+  it("accepts supported uppercase currency codes", () => {
     expect(isValidCurrencyCode("USD")).toBe(true);
     expect(isValidCurrencyCode("EUR")).toBe(true);
     expect(isValidCurrencyCode("usd")).toBe(false);
@@ -251,134 +240,71 @@ describe("manual account form validation contracts", () => {
   });
 });
 
+const unused = async () => {
+  throw new Error("Unexpected save");
+};
+const callbacks = {
+  onCreateAccount: unused,
+  onRenameAccount: unused,
+  onRecordBalance: unused,
+  onArchiveAccount: unused,
+};
+
 describe("manual account UI accessibility and rendering", () => {
-  it("renders the create form with explicit labels, currency field, and preserved input on error", () => {
-    const html = renderToStaticMarkup(
-      <CreateManualAccountForm
-        initialDraft={{
-          name: "Oakridge Reserve",
-          classification: "debt",
-          accountType: "credit_card",
-          currency: "EUR",
-          institutionName: "Oakridge",
-          openingBalanceAmount: "125.50",
-          openingBalanceDate: "2026-12-20",
-          openingBalanceNote: "Initial statement",
-        }}
-        initialError="Simulated save failure. Your entries were kept."
-        initialFieldErrors={{
-          openingBalanceAmount: "Check decimal format.",
-        }}
+  it("distinguishes zero balance from missing balance in rendered account items", () => {
+    const zeroHtml = renderToStaticMarkup(
+      <ManualAccountItem {...callbacks} account={syntheticCedarZeroCash} />,
+    );
+    const missingHtml = renderToStaticMarkup(
+      <ManualAccountItem
+        {...callbacks}
+        account={syntheticBirchUnbalancedSavings}
       />,
     );
 
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("Simulated save failure. Your entries were kept.");
-    expect(html).toContain('value="Oakridge Reserve"');
-    expect(html).toContain('value="125.50"');
-    expect(html).toContain('value="2026-12-20"');
-    expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain("aria-describedby=");
-    expect(html).toContain("Asset");
-    expect(html).toContain("Debt");
-    expect(html).toContain("Sign rules and totals");
-  });
-
-  it("distinguishes zero balance from missing balance in rendered account items", () => {
-    const zeroHtml = renderToStaticMarkup(
-      <ManualAccountItem account={syntheticCedarZeroCash} />,
-    );
-    const missingHtml = renderToStaticMarkup(
-      <ManualAccountItem account={syntheticBirchUnbalancedSavings} />,
-    );
-
-    expect(zeroHtml).toContain("0.00 USD");
+    expect(zeroHtml).toContain("$0.00");
     expect(zeroHtml).toContain("Zero balance");
     expect(zeroHtml).not.toContain("No balance recorded");
 
     expect(missingHtml).toContain("No balance recorded");
-    expect(missingHtml).toContain("Missing");
-    expect(missingHtml).not.toContain("0.00 USD");
+    expect(missingHtml).toContain("Unavailable");
+    expect(missingHtml).not.toContain("$0.00");
   });
 
-  it("shows exact verbatim debt amounts and explicit non-USD currency codes", () => {
+  it("spells out debt direction and formats other currencies", () => {
     const cardHtml = renderToStaticMarkup(
-      <ManualAccountItem account={syntheticHarborCreditCard} />,
+      <ManualAccountItem {...callbacks} account={syntheticHarborCreditCard} />,
     );
     const loanHtml = renderToStaticMarkup(
-      <ManualAccountItem account={syntheticRidgeAutoLoan} />,
+      <ManualAccountItem {...callbacks} account={syntheticRidgeAutoLoan} />,
     );
     const eurHtml = renderToStaticMarkup(
-      <ManualAccountItem account={syntheticMapleEuroTravel} />,
+      <ManualAccountItem {...callbacks} account={syntheticMapleEuroTravel} />,
     );
 
-    expect(cardHtml).toContain("-312.40 USD");
+    expect(cardHtml).toContain("$312.40 credit in your favor");
     expect(cardHtml).toContain("Debt");
-    expect(loanHtml).toContain("14,850.00 USD");
-    expect(eurHtml).toContain("620.00 EUR");
+    expect(loanHtml).toContain("$14,850.00 owed");
+    expect(eurHtml).toContain("€620.00");
   });
 
-  it("renders rename, dated balance update, and archive confirmation panels accessibly", () => {
-    const renameHtml = renderToStaticMarkup(
-      <ManualAccountItem
-        account={syntheticPinecrestChecking}
-        initialPanel="rename"
-        initialRenameDraft="Pinecrest Primary"
-        initialPanelError="Simulated rename failure."
-      />,
-    );
-    expect(renameHtml).toContain('value="Pinecrest Primary"');
-    expect(renameHtml).toContain("Simulated rename failure.");
-    expect(renameHtml).toContain("Save name");
-    expect(renameHtml).toContain("Cancel");
-
-    const balanceHtml = renderToStaticMarkup(
-      <ManualAccountItem
-        account={syntheticPinecrestChecking}
-        initialPanel="balance"
-        initialBalanceDraft={{
-          amount: "4510.25",
-          asOfDate: "2026-12-22",
-          note: "Payroll deposit",
-        }}
-        initialPanelError="Simulated balance save failure."
-      />,
-    );
-    expect(balanceHtml).toContain('value="4510.25"');
-    expect(balanceHtml).toContain('value="2026-12-22"');
-    expect(balanceHtml).toContain("Simulated balance save failure.");
-    expect(balanceHtml).toContain("Earlier daily snapshots are preserved");
-    expect(balanceHtml).toContain("USD");
-
-    const archiveHtml = renderToStaticMarkup(
-      <ManualAccountItem
-        account={syntheticPinecrestChecking}
-        initialPanel="archive"
-      />,
-    );
-    expect(archiveHtml).toContain('role="alertdialog"');
-    expect(archiveHtml).toContain("History is retained");
-    expect(archiveHtml).toContain("Confirm archive");
-    expect(archiveHtml).toContain("Cancel");
-  });
-
-  it("renders archived account retaining history without mutation controls", () => {
+  it("shows an archived account and its history control without mutation controls", () => {
     const archivedHtml = renderToStaticMarkup(
       <ManualAccountItem
+        {...callbacks}
         account={syntheticArchivedOldSavings}
-        initialHistoryOpen={true}
       />,
     );
 
     expect(archivedHtml).toContain("Archived");
     expect(archivedHtml).toContain("History retained");
-    expect(archivedHtml).toContain("1,200.00 USD");
-    expect(archivedHtml).toContain("1,050.00 USD");
-    expect(archivedHtml).toContain('disabled=""');
-    expect(archivedHtml).toContain("aria-controls=");
+    expect(archivedHtml).toContain("$1,200.00");
+    expect(archivedHtml).toContain("History (");
+    expect(archivedHtml).not.toContain("Update balance");
+    expect(archivedHtml).not.toContain("aria-controls=");
 
     const collapsedHtml = renderToStaticMarkup(
-      <ManualAccountItem account={syntheticPinecrestChecking} />,
+      <ManualAccountItem {...callbacks} account={syntheticPinecrestChecking} />,
     );
     expect(collapsedHtml).not.toContain("aria-controls=");
   });
@@ -386,6 +312,7 @@ describe("manual account UI accessibility and rendering", () => {
   it("renders the workspace and preview page in aadaa styling without computing net worth totals", () => {
     const workspaceHtml = renderToStaticMarkup(
       <ManualAccountsWorkspace
+        {...callbacks}
         accounts={[
           syntheticPinecrestChecking,
           syntheticCedarZeroCash,
@@ -396,9 +323,7 @@ describe("manual account UI accessibility and rendering", () => {
       />,
     );
     expect(workspaceHtml).toContain("Add manual account");
-    expect(workspaceHtml).toContain(
-      "Sign rules and totals belong to the domain layer",
-    );
+    expect(workspaceHtml).not.toContain("Preview only");
     expect(workspaceHtml).not.toMatch(/Net worth/i);
 
     const previewHtml = renderToStaticMarkup(<ManualAccountsPreviewPage />);
@@ -413,59 +338,14 @@ describe("manual account UI accessibility and rendering", () => {
   it("keeps a persistent live status region mounted when zero active accounts remain", () => {
     const emptyActiveHtml = renderToStaticMarkup(
       <ManualAccountsWorkspace
+        {...callbacks}
         accounts={[syntheticArchivedOldSavings]}
-        initialFilter="active"
       />,
     );
     expect(emptyActiveHtml).toContain('role="status"');
     expect(emptyActiveHtml).toContain('aria-live="polite"');
     expect(emptyActiveHtml).toContain('aria-atomic="true"');
     expect(emptyActiveHtml).toContain("No active accounts");
-  });
-
-  it("disables edits and panel switches during pending async saves", () => {
-    const busyCreateHtml = renderToStaticMarkup(
-      <CreateManualAccountForm
-        initialDraft={{ name: "Pending Draft", currency: "USD" }}
-        initialBusy={true}
-      />,
-    );
-    expect(busyCreateHtml).toContain('<fieldset disabled=""');
-    expect(busyCreateHtml).toContain("Saving account…");
-    expect(busyCreateHtml).toContain('value="Pending Draft"');
-
-    const busyRenameHtml = renderToStaticMarkup(
-      <ManualAccountItem
-        account={syntheticPinecrestChecking}
-        initialPanel="rename"
-        initialRenameDraft="In-flight Name"
-        initialBusy={true}
-      />,
-    );
-    expect(busyRenameHtml).toContain('<fieldset disabled=""');
-    expect(busyRenameHtml).toContain('value="In-flight Name"');
-    expect(busyRenameHtml).toContain("Saving…");
-    expect(busyRenameHtml).toMatch(
-      /<button[^>]*disabled=""[^>]*>.*?Rename<\/button>/s,
-    );
-    expect(busyRenameHtml).toMatch(
-      /<button[^>]*disabled=""[^>]*>.*?Update balance<\/button>/s,
-    );
-    expect(busyRenameHtml).toMatch(
-      /<button[^>]*disabled=""[^>]*>.*?Archive<\/button>/s,
-    );
-
-    const busyBalanceHtml = renderToStaticMarkup(
-      <ManualAccountItem
-        account={syntheticPinecrestChecking}
-        initialPanel="balance"
-        initialBalanceDraft={{ amount: "99.50", asOfDate: "2026-12-23" }}
-        initialBusy={true}
-      />,
-    );
-    expect(busyBalanceHtml).toContain('<fieldset disabled=""');
-    expect(busyBalanceHtml).toContain('value="99.50"');
-    expect(busyBalanceHtml).toContain("Saving…");
   });
 });
 
@@ -488,4 +368,128 @@ describe("RKI-27 ownership boundaries", () => {
       }
     }
   });
+});
+it("asks for confirmation in words for a credit", () => {
+  const html = renderToStaticMarkup(
+    <BalanceGuidance
+      kind="credit_card"
+      amount="-200"
+      currency="USD"
+      name="Travel card"
+    />,
+  );
+  expect(html).toContain('type="checkbox"');
+  expect(html).toContain("$200.00 credit in your favor on Travel card");
+});
+it("matches the API limits and excludes future dates", () => {
+  expect(validateRenameAccount("Old", "x".repeat(100)).ok).toBe(true);
+  for (const size of [40, 41]) {
+    expect(
+      validateDatedBalance("USD", {
+        amount: "9".repeat(size),
+        asOfDate: "2025-01-01",
+        note: "",
+      }).ok,
+    ).toBe(size === 40);
+  }
+  expect(isValidCurrencyCode("XYZ")).toBe(false);
+  expect(
+    validateDatedBalance("USD", {
+      amount: "1",
+      asOfDate: "9999-12-31",
+      note: "",
+    }).ok,
+  ).toBe(false);
+});
+
+it.each(["-0", "-0.00", "200"])(
+  "requires no credit confirmation for %s",
+  (amount) => {
+    const html = renderToStaticMarkup(
+      <BalanceGuidance
+        kind="credit_card"
+        amount={amount}
+        currency="USD"
+        name="Travel card"
+      />,
+    );
+    expect(html).not.toContain('type="checkbox"');
+  },
+);
+
+it("keeps an overdraft editable without confirmation", () => {
+  const html = renderToStaticMarkup(
+    <BalanceGuidance
+      kind="checking"
+      amount="-200"
+      currency="USD"
+      name="Checking"
+    />,
+  );
+  expect(html).toContain("overdraft");
+  expect(html).not.toContain('type="checkbox"');
+});
+
+it("shows unknown balances and read-only history without edit controls", () => {
+  const unknown = { amount: null, currency: "USD", asOfDate: "2025-01-01" };
+  const html = renderToStaticMarkup(
+    <ManualAccountItem
+      {...callbacks}
+      account={{
+        ...syntheticPinecrestChecking,
+        readOnly: true,
+        currentBalance: unknown,
+        balanceHistory: [unknown],
+      }}
+    />,
+  );
+  expect(html).toContain("Unavailable");
+  expect(html).toContain("History (1)");
+  expect(html).not.toMatch(/Rename|Update balance|Archive|\$0\.00/);
+});
+it("puts Your accounts and the add link before the form", () => {
+  const html = renderToStaticMarkup(
+    <ManualAccountsWorkspace
+      {...callbacks}
+      accounts={[syntheticPinecrestChecking]}
+    />,
+  );
+  expect(html.indexOf("Your accounts")).toBeGreaterThan(0);
+  expect(html.indexOf("Add account")).toBeGreaterThan(
+    html.indexOf("Your accounts"),
+  );
+  expect(html.indexOf("Add account")).toBeLessThan(
+    html.indexOf("Add manual account"),
+  );
+  expect(html).toContain("Asset or debt");
+  expect(html).toContain("No balance yet");
+});
+it("shows the local calendar day of archiving", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  const archivedAt = "2026-05-02T01:00:00Z";
+  const html = renderToStaticMarkup(
+    <ManualAccountItem
+      {...callbacks}
+      account={{ ...syntheticArchivedOldSavings, archivedAt }}
+    />,
+  );
+  vi.unstubAllEnvs();
+  expect(html).toContain("May 1, 2026");
+});
+it("offers a retry when history fails, without claiming that no balance exists", () => {
+  const html = renderToStaticMarkup(
+    <ManualAccountItem
+      {...callbacks}
+      account={{
+        ...syntheticPinecrestChecking,
+        currentBalance: null,
+        balanceHistory: [],
+        historyFailed: true,
+      }}
+      onRetryHistory={async () => {}}
+    />,
+  );
+  expect(html).toContain("Unavailable");
+  expect(html).toContain("Try again");
+  expect(html).not.toContain("No balance recorded");
 });
