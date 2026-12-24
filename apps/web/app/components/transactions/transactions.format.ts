@@ -39,11 +39,11 @@ export function formatTransactionDate(isoDate: string): string {
 
 export function accountName(
   accountId: string,
-  accounts: readonly TransactionAccountOption[],
+  accounts: readonly TransactionAccountOption[] | null,
 ): string {
   return (
-    accounts.find((account) => account.id === accountId)?.name ??
-    "Unknown account"
+    accounts?.find((account) => account.id === accountId)?.name ??
+    (accounts === null ? "Account name unavailable" : "Unknown account")
   );
 }
 
@@ -61,18 +61,26 @@ export function categoryLabel(
 /** Explains why a transaction is left out of income and spending. Empty when it counts. */
 export function describeExclusion(
   transaction: TransactionRecord,
-  accounts: readonly TransactionAccountOption[],
+  accounts: readonly TransactionAccountOption[] | null,
 ): string {
   const { exclusion } = transaction;
   if (!exclusion) return "";
-  const counterpart = accounts.find(
+  const counterpart = accounts?.find(
     (account) => account.id === exclusion.counterpartAccountId,
   )?.name;
   const direction = { in: "from", out: "to", none: "with" }[
     amountDirection(transaction.amount) ?? "none"
   ];
 
+  if (exclusion.kind === "pending")
+    return "Not final yet, so it is left out until it posts.";
+  if (exclusion.kind === "unsupported_currency")
+    return "This transaction is left out because its currency is not supported.";
+  if (exclusion.kind === "uncategorized")
+    return "This transaction is left out until it has a category.";
   if (exclusion.kind === "card_payment") {
+    if (!exclusion.counterpartAccountId)
+      return "Card payment. No matching transaction is known.";
     const payment = counterpart
       ? `Card payment ${direction} ${counterpart}.`
       : "Card payment.";

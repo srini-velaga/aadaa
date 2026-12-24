@@ -12,7 +12,12 @@ export interface TransactionCategoryOption {
 
 /** Why the finance rules leave a transaction out of income and spending. */
 export interface TransactionExclusion {
-  kind: "internal_transfer" | "card_payment";
+  kind:
+    | "internal_transfer"
+    | "card_payment"
+    | "pending"
+    | "unsupported_currency"
+    | "uncategorized";
   /** The other owned account, or null when only one side is known. */
   counterpartAccountId: string | null;
 }
@@ -20,9 +25,7 @@ export interface TransactionExclusion {
 export interface TransactionRecord {
   id: string;
   accountId: string;
-  merchant: string;
-  /** Statement text as the source reported it. */
-  description: string;
+  merchant: string | null;
   /** Exact signed decimal string. Inflows positive, outflows negative. Never a JS number. */
   amount: string;
   /** ISO 4217 currency code of the account. */
