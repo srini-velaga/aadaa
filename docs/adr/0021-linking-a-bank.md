@@ -137,7 +137,11 @@ warning with that name, beside the one about transactions that could not be save
 
 An answer also asks for an update, which runs once the connection works. If only one of the
 old accounts was left for another question, that one is settled too. A later resume drops a
-question that Plaid's list has settled, and the next sync then closes the gaps that it left.
+question that Plaid's list has settled.
+
+**An account without a place that Plaid no longer lists**, because its question was dropped or
+the ledger cannot hold it, leaves no warning behind. The next sync fetches everything and
+closes its gaps.
 
 **An answer is final, so the screen must ask the owner to confirm it.** After a wrong
 "another account" the same money counts twice, and after a wrong "the same account" two
@@ -296,6 +300,10 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   account. The old one keeps its last balance, with the warning for old balances.
 - **A new ID before the owner resumes.** The connection retries for about a week and only then
   asks the owner to act. Nothing counts twice meanwhile, but balances get old.
+- **Gaps that close early.** If a waiting account gets yet another ID, its gaps close with the
+  first sync, although the history under the last ID may still be on its way. As after a
+  first link, nothing says so meanwhile. A sync that was fetching everything while the
+  account was dropped can also bring its gaps back, until everything is fetched again.
 - **No screen asks the question yet.** Until one does, an owner sees the warning and cannot
   answer.
 - **Investments** have no warning yet about an account that waits for an answer.

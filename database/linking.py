@@ -255,11 +255,17 @@ def link_new_accounts(
                 PossibleCopy.owner_id == owner_id, PossibleCopy.id == asked[source_id]
             )
         )
-        if source_id not in everything:
-            # If it comes back, it must not be left out without a question.
-            _update_link(conn, owner_id, connection_id, source_id, retired=True)
-            # A whole history closes the gaps that it left.
-            start_over(conn, owner_id, connection_id)
+    ended = [
+        source_id
+        for source_id, row in stored.items()
+        if row.account_id is None and not row.retired and source_id not in everything
+    ]
+    for source_id in ended:
+        # If it comes back, it must not be left out without a question.
+        _update_link(conn, owner_id, connection_id, source_id, retired=True)
+    if ended:
+        # A whole history closes the gaps that they left.
+        start_over(conn, owner_id, connection_id)
     for source_id in new:
         this = reported[source_id]
         # A question keeps its ID, because the owner may be answering it right now.

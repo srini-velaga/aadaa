@@ -68,6 +68,9 @@ whatever did not return, including pending items. There are two exceptions:
 - A stored row that returns as unreadable stays next to its marker. Any other
   stored row that stays keeps its marker too.
 
+Neither holds for a marker of an account that the ledger never held and that the provider no
+longer lists ([0021](0021-linking-a-bank.md)). It goes unless its transaction returned.
+
 A marker with no readable date is treated as pending. If it was really an old
 posted row that was never readable, recovery drops the marker and the gap is no
 longer reported.

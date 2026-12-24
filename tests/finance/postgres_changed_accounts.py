@@ -241,6 +241,32 @@ def test_transactions_of_a_dropped_question_are_not_missing_for_ever(
     assert linked.unsaved() == []
 
 
+@pytest.mark.parametrize(
+    "before",
+    [
+        # The ledger cannot hold this one.
+        [WALLET],
+        # A question that was dropped before its account was gone.
+        [RENAMED, RENAMED | {"balances": {"current": 1, "iso_currency_code": None}}],
+    ],
+)
+def test_an_account_without_a_place_is_not_missing_once_it_is_gone(
+    linked: Linked, before: list[dict[str, Any]]
+) -> None:
+    linked.link(CHECKING, CARD)
+    for shape in before:
+        linked.report(CARD, shape)
+        linked.plaid.history = [food(account_id=shape["account_id"])]
+        linked.resume()
+        linked.sync_again()
+        assert linked.unsaved()
+    linked.report(CARD)
+    linked.plaid.history = [food(transaction_id="card", account_id="card")]
+    linked.resume()
+    linked.deliver()
+    assert linked.unsaved() == []
+
+
 @pytest.mark.parametrize("first_part", [[], ["purchase"]])
 def test_history_that_arrives_in_parts_counts_once(
     admin: Engine,  # noqa: F811

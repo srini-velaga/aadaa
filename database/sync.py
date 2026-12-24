@@ -421,7 +421,7 @@ def _missing(
     def is_closed(gap: Row[Any]) -> bool:
         account = accounts[gap.source_account_id]
         if account.retired and account.id is None:
-            # Its question was dropped, so no history will ever come under this ID.
+            # It never had a place, and the provider no longer lists it.
             return gap.source_id not in returned
         return gap.source_id not in kept and is_missing(
             gap.source_id, place(gap.source_account_id), gap.posted_on
