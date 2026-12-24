@@ -56,6 +56,29 @@ export function formatExactAmount(
   }
 }
 
+/**
+ * Rounds an exact decimal string, to the currency's usual digits unless told
+ * otherwise. An amount that would read as zero keeps its digits.
+ */
+export function roundAmount(
+  amount: string,
+  currency: string,
+  digits?: number,
+): string {
+  if (!isValidDecimalString(amount) || !isSupportedCurrency(currency)) {
+    return amount;
+  }
+  const usual = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.trim().toUpperCase(),
+  }).resolvedOptions().maximumFractionDigits;
+  const rounded = new Intl.NumberFormat("en-US", {
+    useGrouping: false,
+    maximumFractionDigits: digits ?? usual,
+  }).format(amount.trim() as Intl.StringNumericLiteral);
+  return /[1-9]/.test(rounded) ? rounded : amount;
+}
+
 /** Prints a unitless decimal string, such as a quantity, with every digit. */
 export function formatExactQuantity(
   quantity: string | undefined,

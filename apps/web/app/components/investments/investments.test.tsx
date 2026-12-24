@@ -32,12 +32,12 @@ describe("Investments", () => {
   it("keeps unpriced quantities exact and excludes sold positions from both views", () => {
     const text = content(render());
     expect(text).toContain(
-      "Cedar Bond Unpriced. No price was reported. Quantity 0.1234567890123456789 Price Unavailable Value Unavailable Share Unavailable",
+      "Cedar Bond Unpriced. There is no price we can use. Quantity 0.1234567890123456789 Price Unavailable Value Unavailable Share Unavailable",
     );
     expect(text).not.toContain("Sold Fund");
   });
 
-  it("preserves large amounts and sub-cent price digits", () => {
+  it("preserves every digit before the cents and sub-cent price digits", () => {
     const amount = "9007199254740993.123456789";
     const text = content(
       render({
@@ -54,10 +54,45 @@ describe("Investments", () => {
         cash: "0",
       }),
     );
-    const exact = "$9,007,199,254,740,993.123456789";
-    expect(text).toContain(`Reported account value ${exact}`);
-    expect(text).toContain(`Price ${exact}`);
-    expect(text).toContain(`Value ${exact} Share 100.0%`);
+    const whole = "$9,007,199,254,740,993";
+    expect(text).toContain(`Reported account value ${whole}.123456789`);
+    expect(text).toContain(`Price ${whole}.123457`);
+    expect(text).toContain(`Value ${whole}.12 Share 100.0%`);
+  });
+
+  it("rounds values that were worked out from a price", () => {
+    const position = (
+      id: string,
+      quantity: string,
+      each: string,
+      all: string,
+    ) => ({
+      ...data.positions[0],
+      security_id: id,
+      quantity,
+      price: { amount: each, currency: "USD" },
+      value: { amount: all, currency: "USD" },
+    });
+    const text = content(
+      render({
+        ...data,
+        accountValue: "1306.29",
+        positions: [
+          position("a", "3", "3.333333333333", "9.999999999999"),
+          position("b", "10.5", "123.456", "1296.2880"),
+        ],
+        cash: null,
+      }),
+    );
+    expect(text).toContain("Price $3.333333 Value $10.00 Share");
+    expect(text).toContain("Price $123.456 Value $1,296.29 Share");
+    expect(text).toContain("Valued holdings cover 100.0%");
+    expect(text).not.toContain("9.99");
+    // Something that is worth a little never reads as nothing.
+    const little = position("c", "1", "0.00000012", "0.00000012");
+    expect(content(render({ ...data, positions: [little] }))).toContain(
+      "Price $0.00000012 Value $0.00000012 Share",
+    );
   });
 
   it("does not substitute the valued total when the account value is unknown", () => {

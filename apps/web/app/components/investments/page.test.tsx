@@ -139,3 +139,13 @@ it("reads only demo investments and isolates a failed account", async () => {
     "/v1/demo/accounts/c/holdings",
   ]);
 });
+
+it("dates holdings by the day in New York, like the account value", async () => {
+  const holdings = { as_of: "2025-12-24T01:30:00Z", cash: null, positions: [] };
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(
+      request.url.endsWith("/accounts") ? [fund] : { ...report, holdings },
+    ),
+  );
+  expect(await page()).toContain("Positions and cash as of 2025-12-23");
+});

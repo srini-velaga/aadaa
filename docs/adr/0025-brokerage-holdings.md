@@ -3,7 +3,8 @@
 Proposed for [RKI-89](https://linear.app/rkive15/issue/RKI-89). A refresh also fetches
 what investment accounts hold, once the owner has agreed. It saves complete snapshots as
 in [0010](0010-holdings-storage.md), and nothing adds them to an account's value. This
-works with Plaid's Sandbox only, and no screen uses it yet.
+works with Plaid's Sandbox only. The Investments page shows saved holdings, but no screen
+offers the consent yet.
 
 ## Agreeing to share investments
 
@@ -115,12 +116,18 @@ Plaid's answer has no time, so the snapshot gets the time of the last update fro
 but not change or delete a stored snapshot. Deleting an owner works as in
 [0022](0022-export-and-deletion.md), whose export includes the new columns.
 
-Run this for logins created before 0013, and again after a downgrade and upgrade:
+Run this for a private login created before 0013, and again after a downgrade and upgrade:
 
 ```sql
 GRANT SELECT (holdings_state, holdings_failures, holdings_success_at),
     UPDATE (holdings_state, holdings_failures)
     ON public.provider_connections TO finance_private;
+```
+
+And for the worker's login, if there is one. Run it apart from the first, because one
+missing login undoes everything that is sent together:
+
+```sql
 GRANT SELECT, UPDATE (holdings_state, holdings_failures, holdings_success_at)
     ON public.provider_connections TO finance_worker;
 GRANT SELECT (scopes) ON public.bank_consents TO finance_worker;
