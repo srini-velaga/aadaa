@@ -304,6 +304,44 @@ def test_a_failed_choice_is_reported_after_closing(page: Page) -> None:
     expect(alert).to_have_count(0)
 
 
+def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
+    scenario(page, "Leaving out loses its response once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
+    page.keyboard.press("Escape")
+    alert = page.get_by_role("alert").filter(has_text="leave out or bring back")
+    expect(alert).to_have_count(1)
+
+    # The source did save it. Asking to try again would now bring it back.
+    page.get_by_role("searchbox", name="Search").fill("willow")
+    row = page.get_by_role("listitem").filter(has_text="Left out")
+    expect(row).to_have_count(1)
+    expect(alert).to_have_count(0)
+    row.get_by_role("button").click()
+    expect(dialog.get_by_role("button", name="Bring back")).to_be_visible()
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+
+
+def test_review_keeps_a_change_saved_after_the_failed_one(page: Page) -> None:
+    scenario(page, "Leaving out fails once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    page.get_by_label("Your category").select_option("travel")
+    page.get_by_role("button", name="Save category").click()
+    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
+    page.keyboard.press("Escape")
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    summary(page, "Showing all 5 transactions.")
+    page.get_by_role("button", name="Review").click()
+    expect(page.get_by_label("Your category")).to_have_value("travel")
+
+
 def test_a_new_choice_is_not_described_as_saved(page: Page) -> None:
     rows(page).first.click()
     status = page.locator("dialog form").get_by_role("status")

@@ -21,6 +21,7 @@ const SCENARIOS = {
   saveFails: "Category save fails once",
   saveUnconfirmed: "Category save loses its response once",
   leaveOutFails: "Leaving out fails once",
+  leaveOutUnconfirmed: "Leaving out loses its response once",
 } as const;
 
 type Scenario = keyof typeof SCENARIOS;
@@ -95,7 +96,12 @@ function createCallbacks(
         failuresLeft -= 1;
         return { ok: false, error: "Your choice was not saved. Try again." };
       }
-      return source.updateLeftOut(input);
+      const result = source.updateLeftOut(input);
+      if (scenario === "leaveOutUnconfirmed" && failuresLeft > 0) {
+        failuresLeft -= 1;
+        throw new Error("Simulated lost response");
+      }
+      return result;
     },
   };
 }

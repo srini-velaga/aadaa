@@ -57,6 +57,26 @@ export const initialExplorerState: ExplorerState = {
   savedChanges: [],
 };
 
+function withChanges(
+  transaction: TransactionRecord,
+  changes: readonly SavedChange[],
+): TransactionRecord {
+  return changes
+    .filter(({ transactionId }) => transactionId === transaction.id)
+    .reduce((row, { change }) => ({ ...row, ...change }), transaction);
+}
+
+/** The newest known version of a transaction, which may have left the list since. */
+export function latestVersion(
+  { items, savedChanges }: ExplorerState,
+  transaction: TransactionRecord,
+): TransactionRecord {
+  return (
+    items.find(({ id }) => id === transaction.id) ??
+    withChanges(transaction, savedChanges)
+  );
+}
+
 function mergeById<T>(
   current: readonly T[],
   incoming: readonly T[],
@@ -94,9 +114,7 @@ export function explorerReducer(
         (saved) => action.requestId <= saved.throughRequestId,
       );
       const incoming = action.page.items.map((item) =>
-        newer
-          .filter((saved) => saved.transactionId === item.id)
-          .reduce((row, { change }) => ({ ...row, ...change }), item),
+        withChanges(item, newer),
       );
       return {
         ...state,
