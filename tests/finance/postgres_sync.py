@@ -1,0 +1,696 @@
+"""Bank transaction sync against PostgreSQL. Run by make check-database."""
+
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from secrets import token_hex
+from uuid import UUID, uuid4
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config
+from finance_worker.sync import sync_connection
+from financial_core.accounts import Money
+from financial_core.cash_flow import CashFlow, cash_flow
+from financial_core.ledger import Category, Transaction
+from postgres import add_account, admin, runtime  # noqa: F401
+from providers.contracts import (
+    ConnectionClosed,
+    CursorRejected,
+    ProviderTransaction,
+    ProviderUnavailable,
+    ReauthRequired,
+    Secret,
+    SyncRestartRequired,
+    TransactionPage,
+    UnreadableTransaction,
+    Unsupported,
+)
+from providers.fixtures import BROKERAGE, EVERYDAY, Delta, Scenario
+from providers.mock import MockProvider
+from sqlalchemy import Engine, select
+
+from database.balances import accounts_on
+from database.connection import maintenance_url, owner_transaction
+from database.demo import DEMO
+from database.ledger import load_ledger, set_category
+from database.models import (
+    Base,
+    ImportRecord,
+    ProviderAccountRow,
+    ProviderConnection,
+    TransactionRow,
+    UnreadableRow,
+)
+from database.seed import SECOND
+from database.sync import UnknownAccount, add_connection, link_account, load_cursor
+
+CHECKING, SAVINGS, CARD = UUID(int=801), UUID(int=802), UUID(int=803)
+ACCOUNTS = {"checking": CHECKING, "savings": SAVINGS, "card": CARD}
+CONFIG = Config("database/alembic.ini")
+# Everything a sync needs. Keep the list in ADR 0016 equal to this one.
+GRANTS = """
+GRANT SELECT ON public.accounts, public.provider_accounts TO worker;
+GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO worker;
+GRANT SELECT, INSERT, UPDATE ON public.transactions TO worker;
+GRANT SELECT, INSERT, DELETE ON public.category_overrides,
+    public.transfer_links TO worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions TO worker;
+"""
+
+
+@pytest.fixture
+def worker(admin: Engine, runtime: Engine) -> Iterator[Engine]:  # noqa: F811
+    """A login that can only do what a sync needs."""
+    password = token_hex(16)
+    with admin.begin() as conn:
+        conn.exec_driver_sql(
+            f"CREATE ROLE worker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}'"
+        )
+        conn.exec_driver_sql(GRANTS)
+    engine = sa.create_engine(
+        maintenance_url().set(username="worker", password=password),
+        poolclass=sa.NullPool,
+    )
+    yield engine
+    engine.dispose()
+
+
+class Bank(MockProvider):
+    """The mock with a hook before each page. It records the cursors asked for."""
+
+    def __init__(self, *syncs: Sequence[Delta], name: str = "bank") -> None:
+        self.scenario = replace(
+            EVERYDAY, name=name, syncs=tuple(tuple(pages) for pages in syncs)
+        )
+        super().__init__([self.scenario])
+        self.asked: list[str | None] = []
+        self.before: Callable[[int], None] = lambda call: None
+
+    def sync_transactions(
+        self, credential: Secret, cursor: str | None
+    ) -> TransactionPage | Unsupported:
+        self.asked.append(cursor)
+        self.before(len(self.asked))
+        return super().sync_transactions(credential, cursor)
+
+
+def row(
+    id: str,
+    amount: str = "-10.10",
+    day: int | None = 10,
+    account: str = "checking",
+    currency: str = "USD",
+    replaces: str | None = None,
+) -> ProviderTransaction:
+    """A day of None is pending."""
+    return ProviderTransaction(
+        id=id,
+        account_id=account,
+        amount=Money(Decimal(amount), currency),
+        description=id.upper(),
+        authorized_on=date(2026, 11, 9),
+        posted_on=date(2026, 11, day) if day else None,
+        pending_id=replaces,
+        category="shopping",
+    )
+
+
+def connect(
+    engine: Engine,
+    scenario: Scenario,
+    provider: MockProvider,
+    owner: UUID = DEMO,
+    accounts: dict[str, UUID | None] | None = None,
+) -> tuple[UUID, Secret]:
+    link = provider.complete_link(provider.public_token(scenario))
+    with owner_transaction(engine, owner) as conn:
+        for account in ACCOUNTS.values():
+            add_account(conn, owner, account.int, kind="checking", source="mock")
+        connection = add_connection(conn, owner, "mock", link.connection.id)
+        for source_id, target in (ACCOUNTS if accounts is None else accounts).items():
+            link_account(conn, owner, connection, source_id, target)
+    return connection, link.credential
+
+
+def ledger(engine: Engine, owner: UUID = DEMO) -> dict[str, Transaction]:
+    """The owner's current rows by the provider's ID, without the seeded year."""
+    with owner_transaction(engine, owner) as conn:
+        names = {
+            r.id: r.source_id
+            for r in conn.execute(select(TransactionRow.id, TransactionRow.source_id))
+        }
+        rows, _ = load_ledger(conn, owner)
+        return {names[r.id]: r for r in rows if r.account_id in ACCOUNTS.values()}
+
+
+def totals(engine: Engine) -> CashFlow:
+    with owner_transaction(engine, DEMO) as conn:
+        rows, decisions = load_ledger(conn, DEMO)
+        return cash_flow(
+            DEMO, accounts_on(conn, DEMO, date(2026, 12, 1)), rows, decisions
+        )
+
+
+def gaps(engine: Engine, owner: UUID = DEMO) -> dict[str, tuple[str, date | None]]:
+    with owner_transaction(engine, owner) as conn:
+        return {
+            r.source_id: (r.source_account_id, r.posted_on)
+            for r in conn.execute(select(UnreadableRow.__table__))
+        }
+
+
+def cursor_of(engine: Engine, connection: UUID, owner: UUID = DEMO) -> str | None:
+    with owner_transaction(engine, owner) as conn:
+        return load_cursor(conn, owner, connection)
+
+
+def stored(engine: Engine) -> dict[str, list[tuple[object, ...]]]:
+    """Everything stored, apart from the time at which a row was withdrawn."""
+    with engine.connect() as conn:
+        return {
+            t.name: sorted(
+                (
+                    tuple(
+                        value is not None if key == "removed_at" else value
+                        for key, value in r._mapping.items()
+                    )
+                    for r in conn.execute(select(t))
+                ),
+                key=repr,
+            )
+            for t in Base.metadata.tables.values()
+        }
+
+
+def rewind(engine: Engine, connection: UUID, cursor: str | None) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            sa.update(ProviderConnection)
+            .where(ProviderConnection.id == connection)
+            .values(cursor=cursor)
+        )
+
+
+def test_each_sync_and_its_replay(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    provider = MockProvider()
+    connection, credential = connect(runtime, EVERYDAY, provider)
+
+    def sync() -> None:
+        assert sync_connection(worker, provider, DEMO, connection, credential) is None
+
+    starts: list[str | None] = [None]
+    expected: list[dict[str, str]] = [
+        {
+            "payroll": "2400.00",
+            "grocery": "-75.00",
+            "coffee-pending": "-4.75",
+            "fuel-hold": "-100.00",
+        },
+        {
+            "payroll": "2400.00",
+            "grocery": "-75.00",
+            "coffee-posted": "-5.25",
+            "fuel-hold": "-100.00",
+        },
+        {"payroll": "2400.00", "grocery": "-74.30", "coffee-posted": "-5.25"},
+    ]
+    for step, amounts in enumerate(expected):
+        sync()
+        rows = ledger(runtime)
+        assert {k: r.amount.amount for k, r in rows.items()} == {
+            k: Decimal(v) for k, v in amounts.items()
+        }
+        assert gaps(runtime) == {"token-reward": ("savings", date(2026, 11, 4))}
+        if step == 0:
+            with owner_transaction(runtime, DEMO) as conn:
+                pending = rows["coffee-pending"]
+                assert pending.pending and pending.posted_on == date(2026, 11, 5)
+                assert set_category(conn, DEMO, pending.id, Category.DINING)
+        else:
+            # The owner's category moved to the posted charge.
+            assert rows["coffee-posted"].user_category == Category.DINING
+        # A batch that is delivered again changes nothing at all.
+        before, flow = stored(admin), totals(runtime)
+        rewind(admin, connection, starts[-1])
+        sync()
+        assert (stored(admin), totals(runtime)) == (before, flow)
+        starts.append(cursor_of(runtime, connection))
+    assert len(set(starts)) == len(starts)
+    # Replaying the first two syncs in a row ends in the same place too.
+    rewind(admin, connection, starts[1])
+    sync()
+    sync()
+    assert stored(admin) == before
+    # With nothing new, the cursor and the ledger stay as they are.
+    sync()
+    assert stored(admin) == before
+    assert rows["payroll"].merchant == "PAYROLL"
+    assert rows["payroll"].provider_category == Category.INCOME
+    assert rows["grocery"].merchant == "Corner Grocery"
+    assert rows["grocery"].provider_category is None
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_a_change_during_paging_restarts_from_the_saved_cursor(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+    first: bool,
+) -> None:
+    history = () if first else ((Delta(added=(row("old"),)),),)
+    before = Bank(*history, (Delta(added=(row("withdrawn"),)), Delta()))
+    after = Bank(*history, (Delta(added=(row("kept"),)), Delta(added=(row("second"),))))
+    connection, credential = connect(runtime, before.scenario, before)
+    if not first:
+        sync_connection(worker, before, DEMO, connection, credential)
+        before.asked.clear()
+    start = cursor_of(runtime, connection)
+    assert (start is None) == first
+
+    def mutate(call: int) -> None:
+        if call == 2:
+            before._scenarios = after._scenarios
+            raise SyncRestartRequired
+
+    before.before = mutate
+    sync_connection(worker, before, DEMO, connection, credential)
+    assert before.asked[0] == before.asked[2] == start
+    assert before.asked[1] == before.asked[3] != start
+    assert ledger(runtime).keys() == {"kept", "second"} | (set() if first else {"old"})
+
+
+def test_endless_changes_store_nothing(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    bank = Bank((Delta(added=(row("a"),)), Delta(added=(row("b"),))))
+    connection, credential = connect(runtime, bank.scenario, bank)
+    before = stored(admin)
+
+    def mutate(call: int) -> None:
+        if call % 2 == 0:
+            raise SyncRestartRequired
+
+    bank.before = mutate
+    with pytest.raises(SyncRestartRequired):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert len(bank.asked) == 6 and stored(admin) == before
+
+
+def test_a_failure_stores_neither_rows_nor_cursor(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    # The second ID is too long to store, after the first row has been written.
+    bank = Bank((Delta(added=(row("a"), row("x" * 256))),))
+    connection, credential = connect(runtime, bank.scenario, bank)
+    before = stored(admin)
+    with pytest.raises(sa.exc.IntegrityError):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert stored(admin) == before
+    # The same holds for an outage between two pages.
+    bank = Bank((Delta(added=(row("a"),)), Delta(added=(row("b"),))))
+
+    def fail(call: int) -> None:
+        if call == 2:
+            raise ProviderUnavailable
+
+    bank.before = fail
+    with pytest.raises(ProviderUnavailable):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert stored(admin) == before
+    # The next attempt loses nothing.
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert ledger(runtime).keys() == {"a", "b"}
+
+
+def test_overlapping_syncs_cannot_undo_each_other(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    hold = row("hold", day=None)
+    slow = Bank(
+        (Delta(added=(hold,)),), (Delta(removed=("hold",)),), (Delta(),), name="same"
+    )
+    connection, credential = connect(runtime, slow.scenario, slow)
+    fast = Bank(*(slow.scenario.syncs or ()), name="same")
+
+    def overtake(call: int) -> None:
+        # Two whole syncs commit while the first page is on its way.
+        if call == 1:
+            for _ in range(2):
+                sync_connection(worker, fast, DEMO, connection, credential)
+            assert not ledger(runtime)
+
+    slow.before = overtake
+    sync_connection(worker, slow, DEMO, connection, credential)
+    # The late page is dropped, and the sync goes on from the newer cursor.
+    assert not ledger(runtime)
+    assert slow.asked == [None, "mock-cursor:same:1:2"]
+
+
+def test_order_of_changes_within_one_sync(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    def unreadable(id: str) -> UnreadableTransaction:
+        return UnreadableTransaction(id, "checking", date(2026, 11, 10))
+
+    bank = Bank(
+        (
+            Delta(
+                added=(row("gone"), row("broken"), row("back"), row("lost")),
+                unreadable=(unreadable("fixed"), unreadable("dropped")),
+            ),
+        ),
+        (
+            Delta(
+                added=(row("brief"),),
+                modified=(row("fixed"), row("gone", "-11")),
+                removed=("back", "lost", "never-seen"),
+            ),
+            Delta(
+                added=(row("back", "-12"),),
+                removed=("gone", "brief", "dropped"),
+                unreadable=(unreadable("broken"), unreadable("lost")),
+            ),
+        ),
+    )
+    connection, credential = connect(runtime, bank.scenario, bank)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert gaps(runtime).keys() == {"fixed", "dropped"}
+    sync_connection(worker, bank, DEMO, connection, credential)
+    # An unreadable change keeps the version that could still be read.
+    assert {k: str(r.amount.amount) for k, r in ledger(runtime).items()} == {
+        "fixed": "-10.10",
+        "broken": "-10.10",
+        "back": "-12",
+    }
+    assert gaps(runtime).keys() == {"broken", "lost"}
+
+
+def test_recovery_from_a_rejected_cursor(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    def unreadable(id: str, day: int | None) -> UnreadableTransaction:
+        posted_on = date(2026, 11, day) if day else None
+        return UnreadableTransaction(id, "checking", posted_on)
+
+    bank = Bank(
+        (
+            Delta(
+                added=(
+                    row("ancient", day=1),
+                    row("missing", day=12),
+                    row("kept", day=12),
+                    row("hold", day=None),
+                    row("early-hold", day=None, account="savings"),
+                    row("tip", day=None),
+                    row("now-broken", day=12),
+                    row("quiet", day=20, account="savings"),
+                    row("quiet-card", day=20, account="card"),
+                ),
+                unreadable=(
+                    unreadable("ancient-gap", 2),
+                    unreadable("missing-gap", 12),
+                    unreadable("undated-gap", None),
+                    unreadable("fixed-gap", 12),
+                ),
+            ),
+        ),
+    )
+    connection, credential = connect(runtime, bank.scenario, bank)
+    # An imported file in the same account did not come from this connection.
+    batch = uuid4()
+    with owner_transaction(runtime, DEMO) as conn:
+        conn.execute(
+            sa.insert(ImportRecord).values(
+                owner_id=DEMO,
+                id=batch,
+                account_id=CHECKING,
+                file_name="synthetic.csv",
+                skipped_lines=[],
+            )
+        )
+        conn.execute(
+            sa.insert(TransactionRow).values(
+                owner_id=DEMO,
+                id=uuid4(),
+                account_id=CHECKING,
+                source_id="imported",
+                currency="USD",
+                amount=Decimal(-1),
+                posted_on=date(2026, 11, 15),
+                pending=False,
+                import_id=batch,
+            )
+        )
+    sync_connection(worker, bank, DEMO, connection, credential)
+    tip = ledger(runtime)["tip"]
+    with owner_transaction(runtime, DEMO) as conn:
+        assert set_category(conn, DEMO, tip.id, Category.DINING)
+    history = Delta(
+        added=(
+            row("oldest", day=5),
+            row("kept", "-13", day=12),
+            row("tip-posted", "-12", day=12, replaces="tip"),
+            row("fixed-gap", day=12),
+            row("card-hold", day=None, account="card"),
+        ),
+        unreadable=(unreadable("now-broken", 12), unreadable("new-gap", 13)),
+    )
+    # Its cursors start again, so the saved one is unknown to it.
+    later = Bank((history,), name="bank")
+    rewind(admin, connection, "mock-cursor:expired")
+    before = stored(admin)
+
+    def fail(call: int) -> None:
+        if call == 2:
+            raise ProviderUnavailable
+
+    later.before = fail
+    with pytest.raises(ProviderUnavailable):
+        sync_connection(worker, later, DEMO, connection, credential)
+    assert stored(admin) == before
+    later.asked.clear()
+    later.before = lambda call: None
+    for _ in range(2):
+        sync_connection(worker, later, DEMO, connection, credential)
+        assert later.asked[:2] == ["mock-cursor:expired", None]
+        rows = ledger(runtime)
+        assert rows.keys() == {
+            "ancient",  # Older than the history that came back.
+            "oldest",
+            "kept",
+            "tip-posted",
+            "fixed-gap",
+            "now-broken",
+            "quiet",  # Nothing posted came back for these two accounts.
+            "quiet-card",
+            "card-hold",
+            "imported",
+        }
+        assert rows["kept"].amount.amount == -13
+        assert rows["tip-posted"].user_category == Category.DINING
+        assert gaps(runtime).keys() == {"ancient-gap", "now-broken", "new-gap"}
+        rewind(admin, connection, "mock-cursor:expired")
+        later.asked.clear()
+
+
+def test_a_first_sync_that_is_rejected_does_not_loop(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    bank = Bank(())
+    connection, credential = connect(runtime, bank.scenario, bank)
+
+    def reject(call: int) -> None:
+        raise CursorRejected
+
+    bank.before = reject
+    with pytest.raises(CursorRejected):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert bank.asked == [None]
+
+
+def test_accounts_that_the_ledger_cannot_hold(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    bank = Bank(
+        (
+            Delta(
+                added=(
+                    row("card", account="card"),
+                    row("euro", currency="EUR"),
+                    row("euro-hold", currency="EUR", day=None),
+                    row("a"),
+                )
+            ),
+        ),
+        (Delta(added=(row("b"), row("new", account="savings"))),),
+    )
+    connection, credential = connect(
+        runtime, bank.scenario, bank, accounts={"checking": CHECKING, "card": None}
+    )
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert ledger(runtime).keys() == {"a"}
+    known = {
+        "euro": ("checking", date(2026, 11, 10)),
+        "euro-hold": ("checking", None),
+    }
+    assert gaps(runtime) == known | {"card": ("card", date(2026, 11, 10))}
+    # An account that nobody has linked yet stops the sync before it moves on.
+    before = stored(admin)
+    with pytest.raises(UnknownAccount):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert stored(admin) == before
+    with owner_transaction(runtime, DEMO) as conn:
+        link_account(conn, DEMO, connection, "savings", SAVINGS)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert ledger(runtime).keys() == {"a", "b", "new"}
+    # Once the card has an account, its history is fetched again.
+    with owner_transaction(runtime, DEMO) as conn:
+        link_account(conn, DEMO, connection, "card", CARD)
+        link_account(conn, DEMO, connection, "savings", SAVINGS)
+        assert load_cursor(conn, DEMO, connection) is None
+    for _ in range(2):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert ledger(runtime).keys() == {"a", "b", "new", "card"}
+    assert gaps(runtime) == known
+    # A link never moves to another account, which would leave its rows behind.
+    for wrong in (SAVINGS, None):
+        with (
+            pytest.raises(ValueError, match="already linked"),
+            owner_transaction(runtime, DEMO) as conn,
+        ):
+            link_account(conn, DEMO, connection, "card", wrong)
+
+
+def test_a_row_that_moves_between_accounts_counts_once(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    bank = Bank(
+        (Delta(added=(row("a"),)),), (Delta(modified=(row("a", account="card"),)),)
+    )
+    connection, credential = connect(runtime, bank.scenario, bank)
+    for account in (CHECKING, CARD):
+        sync_connection(worker, bank, DEMO, connection, credential)
+        assert {k: r.account_id for k, r in ledger(runtime).items()} == {"a": account}
+
+
+def test_connections_without_transactions_or_access(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    provider = MockProvider()
+    connection, credential = connect(runtime, BROKERAGE, provider, accounts={})
+    before = stored(admin)
+    result = sync_connection(worker, provider, DEMO, connection, credential)
+    assert isinstance(result, Unsupported)
+    provider.expire_login(credential)
+    with pytest.raises(ReauthRequired):
+        sync_connection(worker, provider, DEMO, connection, credential)
+    provider.disconnect(credential)
+    with pytest.raises(ConnectionClosed):
+        sync_connection(worker, provider, DEMO, connection, credential)
+    assert stored(admin) == before
+
+
+def test_a_provider_that_repeats_a_cursor_does_not_loop(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    from providers.contracts import ProviderError
+
+    class Stuck(Bank):
+        def sync_transactions(
+            self, credential: Secret, cursor: str | None
+        ) -> TransactionPage | Unsupported:
+            assert len(self.asked) < 5
+            self.asked.append(cursor)
+            return TransactionPage((), (), (), "same", has_more=True)
+
+    bank = Stuck(())
+    connection, credential = connect(runtime, bank.scenario, bank)
+    with pytest.raises(ProviderError):
+        sync_connection(worker, bank, DEMO, connection, credential)
+
+
+def test_two_owners_never_share_a_connection(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    # Both owners have the same account IDs and the same provider IDs.
+    provider = MockProvider()
+    connections = {
+        owner: connect(runtime, EVERYDAY, provider, owner) for owner in (DEMO, SECOND)
+    }
+    connection, credential = connections[DEMO]
+    sync_connection(worker, provider, DEMO, connection, credential)
+    assert not ledger(runtime, SECOND) and not gaps(runtime, SECOND)
+    assert cursor_of(runtime, connections[SECOND][0], SECOND) is None
+    before = stored(admin)
+    # Another owner's connection does not exist, whatever its ID.
+    with pytest.raises(sa.exc.NoResultFound):
+        sync_connection(worker, provider, SECOND, connection, credential)
+    with (
+        pytest.raises(sa.exc.IntegrityError),
+        owner_transaction(runtime, SECOND) as conn,
+    ):
+        link_account(conn, SECOND, connection, "checking", None)
+    models = (ProviderConnection, ProviderAccountRow, UnreadableRow)
+    with owner_transaction(runtime, SECOND) as conn:
+        for model in models:
+            assert DEMO not in set(conn.scalars(select(model.owner_id)))
+            deleted = sa.delete(model).where(model.owner_id == DEMO)
+            assert not conn.execute(deleted).rowcount
+    with runtime.connect() as conn:
+        assert not any(conn.execute(select(m.owner_id)).all() for m in models)
+    assert stored(admin) == before
+
+
+def test_linking_the_same_connection_twice(runtime: Engine) -> None:  # noqa: F811
+    provider = MockProvider()
+    connection, _ = connect(runtime, EVERYDAY, provider)
+    with owner_transaction(runtime, DEMO) as conn:
+        assert add_connection(conn, DEMO, "mock", "everyday:1") == connection
+        other = add_connection(conn, DEMO, "mock", "everyday:2")
+        assert other != connection
+    # One account cannot collect the rows of two connections.
+    with (
+        pytest.raises(sa.exc.IntegrityError),
+        owner_transaction(runtime, DEMO) as conn,
+    ):
+        link_account(conn, DEMO, other, "checking", CHECKING)
+
+
+def test_rollback_keeps_stored_connections(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+) -> None:
+    connect(runtime, EVERYDAY, MockProvider())
+    with pytest.raises(sa.exc.IntegrityError):
+        command.downgrade(CONFIG, "0006")
+    with admin.begin() as conn:
+        assert conn.scalar(select(sa.func.count()).select_from(ProviderConnection)) == 1
+        conn.execute(sa.delete(ProviderAccountRow))
+        conn.execute(sa.delete(ProviderConnection))
+    command.downgrade(CONFIG, "0006")
+    assert "provider_connections" not in sa.inspect(admin).get_table_names()
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
