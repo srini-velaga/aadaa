@@ -891,7 +891,7 @@ export interface components {
             action: ("reconnect" | "retry") | null;
             /**
              * Holdings
-             * @description How the last update of investments went. It never sets last_update_failed. Not shared: the owner has not agreed yet, so offer it. Waiting: agreed, and not fetched yet. Failed: at least one account was not saved, keeps any earlier holdings and is tried again. That includes an account that the institution no longer lists. Unsupported: the institution shares none, or it was not approved there.
+             * @description How the last update of investments went. It never sets last_update_failed. Not shared: the owner has not agreed yet, so offer it. Waiting: agreed, and not fetched yet. Failed: at least one account was not saved, keeps any earlier holdings and is tried again. That includes an account that had holdings and is no longer listed. Unsupported: the institution shares none, or it was not approved there.
              * @enum {string}
              */
             holdings: "not_shared" | "waiting" | "updated" | "failed" | "unsupported";

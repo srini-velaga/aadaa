@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 
 import httpx
 import pytest
@@ -122,15 +123,18 @@ def test_holdings_get_the_minute_that_plaid_can_need() -> None:
     assert waits == {"/item/get": 10, "/investments/holdings/get": 90}
 
 
-def test_a_slow_request_is_not_repeated_at_once() -> None:
+@pytest.mark.parametrize("status", [503, None])
+def test_a_slow_request_is_not_repeated_at_once(status: int | None) -> None:
     """Three long waits in each round could outlast the worker's time."""
     calls = 0
 
     def answer(request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        raise httpx.ReadTimeout("slow")
+        if status is None:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(status)
 
-    with pytest.raises(OSError):
+    with nullcontext() if status else pytest.raises(OSError):
         transport(answer).post("/investments/holdings/get", {})
     assert calls == 1

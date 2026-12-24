@@ -22,7 +22,11 @@ from database.holdings import (
     investment_accounts,
     save_reading,
 )
-from database.refresh import record_holdings_state, shares_holdings
+from database.refresh import (
+    ConnectionHealth,
+    record_holdings_state,
+    shares_holdings,
+)
 from database.sync import ConsentWithdrawn
 
 logger = logging.getLogger(__name__)
@@ -34,6 +38,7 @@ def refresh_holdings(
     owner_id: UUID,
     connection_id: UUID,
     credential: Secret,
+    seen: ConnectionHealth,
 ) -> None:
     """Try once and record how it went, if the owner agreed to share investments.
 
@@ -63,7 +68,7 @@ def refresh_holdings(
         else:
             state = HoldingsState.UNSUPPORTED
     with owner_transaction(engine, owner_id) as conn:
-        record_holdings_state(conn, owner_id, connection_id, state)
+        record_holdings_state(conn, owner_id, connection_id, seen, state)
 
 
 def _save(

@@ -56,6 +56,7 @@ from database.refresh import withdraw_consent
 
 linking = import_module("finance_api.linking")
 CONNECTIONS = "/v1/connections"
+HOLDINGS = "/investments/holdings/get"
 SECRET = "synthetic-plaid-secret"
 WEBHOOK = "https://hooks.example/webhooks/plaid"
 CHECKING = {"account_id": "chk", "name": "Everyday Checking", "mask": "0001"}
@@ -184,7 +185,7 @@ class FakePlaid:
             return self.refuse(item.error)
         if path == "/accounts/get":
             return self.reply(accounts=item.accounts)
-        if path == "/investments/holdings/get":
+        if path == HOLDINGS:
             if "investments" not in item.consented:
                 return self.refuse("ADDITIONAL_CONSENT_REQUIRED")
             item.products.add("investments")
@@ -1046,7 +1047,7 @@ def test_an_existing_connection_gains_investments(
     deliver()
     [listed] = send(1, "GET", CONNECTIONS, 200)
     assert (listed["holdings"], listed["holdings_updated_at"]) == ("not_shared", None)
-    assert "/investments/holdings/get" not in plaid.paths()
+    assert HOLDINGS not in plaid.paths()
     kept = [rows(admin, m) for m in (AccountRow, ProviderAccountRow)]
     assets = send(1, "GET", "/v1/overview", 200)["assets"]
 
@@ -1057,7 +1058,7 @@ def test_an_existing_connection_gains_investments(
     # Agreeing is not enough. The owner still has to finish at the bank.
     make_due(admin)
     deliver()
-    assert "/investments/holdings/get" not in plaid.paths()
+    assert HOLDINGS not in plaid.paths()
     item.consented.add("investments")
     url = f"{CONNECTIONS}/{linked['id']}/investments"
     shared = send(1, "POST", url, 200, {"consent_id": consent})
@@ -1096,7 +1097,7 @@ def test_investments_that_the_bank_was_not_asked_for_are_reported(
     send(1, "POST", url, 200, {"consent_id": consent})
     make_due(admin)
     deliver()
-    assert "/investments/holdings/get" in plaid.paths()
+    assert HOLDINGS in plaid.paths()
     [listed] = send(1, "GET", CONNECTIONS, 200)
     assert (listed["state"], listed["last_update_failed"]) == ("active", False)
     assert listed["holdings"] == "unsupported" and listed["last_success_at"]
@@ -1173,3 +1174,40 @@ def test_investments_wait_for_a_sign_in_that_the_bank_still_wants(
     assert listed["holdings"] == "not_shared"
     version = send(1, "GET", f"{CONNECTIONS}/consent/investments", 200)["version"]
     send(1, "POST", f"{url}/link-token", 409, {"consent_version": version})
+
+
+def test_an_older_update_does_not_hide_a_newer_one(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    linked = link(send, plaid, BROKERAGE, CHECKING)
+    url = f"{CONNECTIONS}/{linked['id']}/investments"
+    item = plaid.item()
+    item.consented.add("investments")
+    item.holdings = [holding("usd", 10.5, 1.0)]
+    plaid.down = {HOLDINGS}
+    send(1, "POST", url, 200, {"consent_id": ask_to_share(send, linked["id"])})
+    make_due(admin)
+    deliver()
+    assert send(1, "GET", CONNECTIONS, 200)[0]["holdings"] == "failed"
+    seen: list[str] = []
+
+    def overtake(path: str) -> None:
+        """The owner agrees again, and a whole update passes the one at work."""
+        if path == HOLDINGS and not seen:
+            consent = ask_to_share(send, linked["id"])
+            shared = send(1, "POST", url, 200, {"consent_id": consent})
+            seen.append(shared["holdings"])
+            plaid.down = set()
+            deliver()
+            seen.append(send(1, "GET", CONNECTIONS, 200)[0]["holdings"])
+            plaid.down = {HOLDINGS}
+
+    plaid.before = overtake
+    make_due(admin)
+    deliver()
+    assert seen == ["waiting", "updated"]
+    [stored] = rows(admin, ProviderConnection)
+    assert (stored.holdings_state, stored.holdings_failures) == ("updated", 0)

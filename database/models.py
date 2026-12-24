@@ -307,7 +307,7 @@ class ProviderConnection(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # The last attempt to fetch holdings, which never counts in state or failures. Null
-    # before the first one. See ADR 0025.
+    # until the first one after the owner agreed. See ADR 0025.
     holdings_state: Mapped[str | None]
     holdings_failures: Mapped[int] = mapped_column(server_default="0")
     holdings_success_at: Mapped[datetime | None] = mapped_column(

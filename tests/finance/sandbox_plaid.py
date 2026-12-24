@@ -26,6 +26,7 @@ from finance_api.linking import (
 from postgres import admin  # noqa: F401
 from postgres_linking import (  # noqa: F401
     CONNECTIONS,
+    HOLDINGS,
     Send,
     ask_to_share,
     deliver,
@@ -61,7 +62,6 @@ from database.private import private_engine
 BANK = "ins_109508"
 # It refuses products that nobody approved there. The Sandbox has a pretend copy.
 ROBINHOOD = "ins_54"
-HOLDINGS = "/investments/holdings/get"
 NAME, VALUE = "Synthetic Brokerage", Decimal("10000")
 READY_WITHIN = 120
 

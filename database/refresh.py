@@ -342,7 +342,11 @@ def await_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> Non
 
 
 def record_holdings_state(
-    conn: Connection, owner_id: UUID, connection_id: UUID, state: HoldingsState
+    conn: Connection,
+    owner_id: UUID,
+    connection_id: UUID,
+    seen: ConnectionHealth,
+    state: HoldingsState,
 ) -> None:
     """Record it apart from the connection's own state, which stays as it is.
 
@@ -357,11 +361,7 @@ def record_holdings_state(
         )
     elif state == HoldingsState.UPDATED:
         values["holdings_success_at"] = func.clock_timestamp()
-    conn.execute(
-        sa.update(ProviderConnection)
-        .where(*_this(owner_id, connection_id))
-        .values(**values)
-    )
+    _record(conn, owner_id, connection_id, seen, **values)
 
 
 def withdraw_consent(

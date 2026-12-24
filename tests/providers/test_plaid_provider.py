@@ -935,6 +935,9 @@ def test_a_value_of_zero_beside_a_real_price_is_not_believed(
         found = held(holder, *rows)
         assert (found.price, found.value) == (None, None)
         assert found.quantity == 400 * len(rows)
+    for quantity in (-400, 0.01):
+        found = held(holder, zero | {"quantity": quantity})
+        assert (found.price, found.value) == (None, None)
 
 
 def test_a_currency_that_is_not_supported_has_no_price(

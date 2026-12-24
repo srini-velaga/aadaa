@@ -85,7 +85,7 @@ class BankConnection(BaseModel):
                 "failed. Not shared: the owner has not agreed yet, so offer it. "
                 "Waiting: agreed, and not fetched yet. Failed: at least one account "
                 "was not saved, keeps any earlier holdings and is tried again. That "
-                "includes an account that the institution no longer lists. "
+                "includes an account that had holdings and is no longer listed. "
                 "Unsupported: the institution shares none, or it was not approved "
                 "there."
             )

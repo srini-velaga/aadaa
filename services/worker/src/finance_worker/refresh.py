@@ -53,7 +53,7 @@ def refresh_connection(
     if seen.state != ConnectionState.ACTIVE:
         return seen
     try:
-        _refresh(engine, provider, owner_id, connection_id, credential)
+        _refresh(engine, provider, owner_id, connection_id, credential, seen)
     except Exception as error:
         with owner_transaction(engine, owner_id) as conn:
             if isinstance(error, ReauthRequired):
@@ -107,6 +107,7 @@ def _refresh(
     owner_id: UUID,
     connection_id: UUID,
     credential: Secret,
+    seen: ConnectionHealth,
 ) -> None:
     # Balances come first and commit alone. A sync that fails must not hold them back.
     balances = provider.fetch_balances(credential)
@@ -118,6 +119,6 @@ def _refresh(
         with owner_transaction(engine, owner_id) as conn:
             unlinked = save_balances(conn, owner_id, connection_id, readings)
     sync_connection(engine, provider, owner_id, connection_id, credential)
-    refresh_holdings(engine, provider, owner_id, connection_id, credential)
+    refresh_holdings(engine, provider, owner_id, connection_id, credential, seen)
     if unlinked:
         raise UnknownAccount
