@@ -24,6 +24,7 @@ from database.balances import RequestConflict, record_balance, shown_balances
 from database.models import AccountRow, Observation
 
 from .auth import authorized, sign_out
+from .demo import DemoAccess
 
 router = APIRouter(
     prefix="/v1",
@@ -32,6 +33,9 @@ router = APIRouter(
         403: {"description": "MFA required"},
         503: {"description": "Service unavailable"},
     },
+)
+demo_router = APIRouter(
+    prefix="/v1/demo", responses={503: {"description": "Unavailable"}}
 )
 router.add_api_route("/auth/sign-out", sign_out, methods=["POST"], status_code=204)
 
@@ -234,12 +238,21 @@ def _balance(row: Row[Any]) -> Balance:
     )
 
 
+def _accounts(conn: Connection, owner: UUID) -> list[Account]:
+    query = select(*fields).where(AccountRow.owner_id == owner).order_by(AccountRow.id)
+    return [Account.model_validate(row) for row in conn.execute(query).mappings()]
+
+
 @router.get("/accounts")
 def accounts(access: Access) -> list[Account]:
     """List every account, including archived ones."""
-    conn, owner = access
-    query = select(*fields).where(AccountRow.owner_id == owner).order_by(AccountRow.id)
-    return [Account.model_validate(row) for row in conn.execute(query).mappings()]
+    return _accounts(*access)
+
+
+@demo_router.get("/accounts")
+def demo_accounts(access: DemoAccess) -> list[Account]:
+    """List the synthetic owner's accounts. No sign-in, and nothing to save."""
+    return _accounts(*access)
 
 
 @router.post("/accounts", status_code=201, responses=CONFLICT)
