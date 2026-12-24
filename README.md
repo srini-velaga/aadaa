@@ -4,6 +4,8 @@ A read-only personal finance tracker, still in development. It runs entirely on
 your computer with made-up data. You don't need a cloud account, a bank login or
 any API keys.
 
+To see what it does and how it was built, read the [case study](docs/case-study.md).
+
 ## Prerequisites
 
 These steps are for macOS with [Homebrew](https://brew.sh). Do them once.

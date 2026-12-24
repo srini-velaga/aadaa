@@ -1,0 +1,102 @@
+# aadaa case study
+
+Srinivas Velaga, December 24, 2026
+
+aadaa is a view-only personal finance web app for US accounts, so it can't move money. It shows net worth, spending and investments, and it says so when a number is incomplete. The demo is live with made-up data and needs no sign-in: [aadaa-seven.vercel.app](https://aadaa-seven.vercel.app). The code is in [this repository](https://github.com/srini-velaga/aadaa).
+
+## The problem
+
+Adding up bank data naively gives wrong answers. A card payment looks like spending even though the purchases were already counted. A missing balance looks like zero. A pending charge comes back later under a new ID and gets counted twice.
+
+In the demo's sample year, adding up every outflow gives $44,352.85. The app counts $29,719.04 as spending. The difference is transfers between the owner's own accounts, card payments, pending charges and refunds. The app's job is to get the second number, and to show why a row wasn't counted.
+
+I always needed a place where I can dive deep into my personal finances: my spending patterns, current savings, debt and custom alerts. I checked multiple sites that offer similar services, but none fully met my expectations, and most were restricted in one way or another. This was a good time to start the application I had long wanted.
+
+## A two-minute walkthrough
+
+1. **Open the [overview](https://aadaa-seven.vercel.app).** Net worth is $21,429.52, marked "Partial: 4 of 5 accounts included". One sample account has no known balance, so it is left out. It is not treated as zero.
+2. **Look at the net worth trend.** August 2025 is a shaded gap because a balance that is normally known is missing that month. The chart does not draw a line through it.
+3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts) and compare the two savings accounts.** Emergency savings shows $0.00, a known balance. Vacation savings shows "Unavailable", because its balance is unknown. Use the browser's back button to return to the overview.
+4. **Select Dining under "Transactions by category".** The transaction list opens with the same dates and category, so a category total can be traced to its rows.
+5. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** It says "Not counted" and gives the reason: the purchases on the card are already counted.
+6. **Open [Investments](https://aadaa-seven.vercel.app/investments).** One holding has no price. It is listed as unavailable, and the page says that valued holdings cover 91.5% of the account.
+
+![Overview page: net worth $21,429.52, marked Partial: 4 of 5 accounts included, and a net worth trend with a shaded gap for August 2025](case-study/overview.png)
+
+*The overview says the total is partial, and the trend leaves a gap for the month it can't know.*
+
+![Transactions page: pending charges and card payments marked Not counted, each with a reason](case-study/transactions.png)
+
+*Pending charges and card payments are marked "Not counted", each with its reason.*
+
+## Architecture
+
+One repository holds three separately built parts: the web app, the API and a background worker. The main money calculations live in a plain Python package that the services share, so they can be tested without a server or a database.
+
+![Diagram of the demo. A visitor's browser gets pages from the Next.js web app on Vercel. The web app calls the FastAPI service on Cloud Run, which holds the main money calculations in a plain Python package. The API reads PostgreSQL on Supabase through a read-only login. Not in the hosted demo, but built and tested: private endpoints, bank connection through Plaid's test environment, and a background worker. Not proven yet: real bank connections and real users.](case-study/architecture.svg)
+
+*What runs in the demo, and what doesn't.*
+
+The demo API gets one database login, which can read and not write. It receives no sign-in settings and no login for private data. ([Hosting decision](adr/0012-hosting.md), [deploy script](../infrastructure/deploy-api.sh))
+
+## Three decisions that shaped it
+
+**Unknown is never zero.** A missing balance, price or month stays unknown from the database to the screen, and every total says which accounts it covers. The cost is more work on every page: each one needs a partial state, and a chart can have gaps. ([Money and ownership](adr/0002-money-and-ownership.md), [overview rules](adr/0011-overview-and-coverage.md))
+
+**The database enforces who owns what.** PostgreSQL row-level security filters everything the API reads and writes by owner, and foreign keys include the owner. The API refuses to run a query under a login that could bypass this. If application code forgets a filter, the database still returns nothing from another owner. The cost is that every query must run in a transaction that sets the owner first. ([Decision record](adr/0002-money-and-ownership.md))
+
+**Transfers are matched only when there is one possible answer.** Two rows pair automatically only if the amounts are exact opposites, the dates are close, the categories fit and no other row could match. Unclear pairs go to the owner for review. The cost is that a payment to a card the app doesn't track is left out of spending, so the app has to show it beside the total. ([Decision record](adr/0007-cash-flow-and-transfers.md))
+
+## Failure recovery: the charge that changes its ID
+
+When a pending charge posts, the bank data provider can send it as a new row with a new ID. Updates can also arrive twice, out of order, or be withdrawn. If you had already recategorized the pending charge, or told the app that it isn't a transfer, that answer has to follow the charge to its new ID.
+
+The first version handled the simple case. Code review then found ways to break it before it merged:
+
+- Two syncs, each replacing one side of the same transfer, could run at once and lose the owner's answer.
+- Replaying the oldest row in a chain of replacements counted the charge twice.
+- When the provider corrected which row had been replaced, the wrongly hidden row stayed hidden.
+
+The fix was to stop reacting to each event. After every write, the app looks at all known versions of that charge and works out which one is current, using only what the provider last said about each. The owner's answers then move to that version. A lock per owner makes ledger writes take turns, because a transfer spans two accounts. ([Decision record](adr/0009-ledger-storage.md), [code](../database/ledger.py), [pull request with the findings](https://github.com/srini-velaga/aadaa/pull/2))
+
+The tests replay each of these cases against a real PostgreSQL database. To see that the lock matters, make `lock_ledger` return immediately and run `.venv/bin/python -m pytest tests/finance/postgres_ledger.py -k concurrent`. It fails, because the owner's answer is left attached to a row that has been replaced.
+
+This has been proven with synthetic data only. No real bank is connected yet.
+
+## Measured results
+
+Measured on December 24, 2026. The commands assume a clone set up with the [README](../README.md). The browser tests also need `.venv/bin/playwright install chromium --only-shell`.
+
+| What | Result | How to repeat it |
+| --- | --- | --- |
+| Spending in the sample year | $29,719.04, against $44,352.85 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
+| Automated tests | 1,711 passed on commit `3abd67c`: 880 Python, 303 against PostgreSQL, 418 web and 110 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
+| Database outage | API and worker stay up, report "not ready", and recover without a restart | `make build-api build-worker smoke-services` |
+| Full check of the main branch | Median 7.0 minutes over the first 43 successful runs. It takes longer as tests are added: 10.9 minutes for commit `3abd67c` | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |
+| Live overview page, HTML only | Median 438 ms over 20 requests, down from 745 ms that morning | `curl -s -o /dev/null -w '%{time_total}\n' https://aadaa-seven.vercel.app/` |
+| Live overview API | Median 271 ms over 20 requests, down from 664 ms. A health check with no database takes 103 ms | The same command with `/v1/demo/overview` and `/health` on the API address |
+
+**What made it faster.** That morning, even an endpoint with one small query took about half a second, against a tenth of a second with no database. The API was opening a new database connection for every request. It now shares a small pool of connections, and each transaction still sets its own owner. ([Pull request](https://github.com/srini-velaga/aadaa/pull/25), with its own separate timings) The page itself also changed that day, so the pool may not explain all of the page's gain.
+
+The live timings came from cloud machines in the US and include opening the connection to the site.
+
+## How it was built
+
+AI agents wrote much of this code, and the history shows it. Of the first 72 commits on main, 57 name Claude as co-author. OpenAI's Codex wrote the first versions of the demo's overview, accounts, transactions and investments pages.
+
+The work was split into small tickets, usually with one pull request each. Before merging, the automated checks had to pass, and an AI reviewer had to have no blocking finding open. Codex did most of the reviews. When its usage limit was used up or close, separate Claude agents reviewed instead.
+
+Codex left 17 findings on 10 of the first 48 pull requests in this repository, and all 17 were fixed.
+
+One of those findings would have mattered in production: the command that rolls back the local database could have run against the hosted one. It now always targets the local machine. ([Pull request](https://github.com/srini-velaga/aadaa/pull/13))
+
+I let the AI agents do the work. I decided which stack to use, and I suggested changes based on the user experience instead of diving through the code.
+
+## What it does not do yet
+
+- **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, but its server side has only run in Plaid's free test environment, and its screens only against a stand-in.
+- **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has not run on a hosted site yet.
+- **No custom alerts.** They are one of the reasons for building the app, and they are still to come.
+- **The demo is view only.** Its Settings page is empty and categories can't be edited.
+- **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging and a rehearsed rollback are still to do. Nightly backups and a restore are built, but have not run on a hosted database.
+- **It runs on free hosting.** The database can pause after a quiet week and has to be resumed by hand.

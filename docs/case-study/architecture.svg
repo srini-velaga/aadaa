@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 544" width="760" height="544" role="img" aria-labelledby="title" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">The demo has one read-only path from browser to database</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#a3a29b"/>
+    </marker>
+  </defs>
+  <rect width="760" height="544" rx="8" fill="#ffffff"/>
+  <text x="24" y="30" font-size="15" fill="#1a1a19" font-weight="600">The demo has one read-only path from browser to database</text>
+  <path d="M244 96V144" stroke="#a3a29b" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M244 216V264" stroke="#a3a29b" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M244 400V448" stroke="#a3a29b" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M464 332H496" stroke="#a3a29b" stroke-width="1.25" stroke-dasharray="4 4"/>
+  <rect x="24" y="52" width="440" height="44" rx="8" fill="none" stroke="#a3a29b" stroke-width="1.25"/>
+  <text x="40" y="79" font-size="13" fill="#1a1a19" font-weight="600">Visitor in a browser</text>
+  <text x="256" y="124" font-size="11.5" fill="#5c5b57">pages rendered on the server</text>
+  <rect x="24" y="144" width="440" height="72" rx="8" fill="none" stroke="#a3a29b" stroke-width="1.25"/>
+  <text x="40" y="168" font-size="13" fill="#1a1a19" font-weight="600">Web app: Next.js on Vercel</text>
+  <text x="40" y="186" font-size="11.5" fill="#5c5b57">Holds no database password.</text>
+  <text x="40" y="202" font-size="11.5" fill="#5c5b57">Knows only the address of the API.</text>
+  <text x="256" y="244" font-size="11.5" fill="#5c5b57">TypeScript client generated from the API</text>
+  <rect x="24" y="264" width="440" height="136" rx="8" fill="none" stroke="#a3a29b" stroke-width="1.25"/>
+  <text x="40" y="288" font-size="13" fill="#1a1a19" font-weight="600">API: FastAPI in a container on Cloud Run</text>
+  <text x="40" y="306" font-size="11.5" fill="#5c5b57">Chooses the sample owner itself, never from the request.</text>
+  <rect x="40" y="322" width="408" height="62" rx="8" fill="#e4eefa" stroke="#2a78d6" stroke-width="2"/>
+  <text x="56" y="346" font-size="13" fill="#1a1a19" font-weight="600">Financial core: plain Python</text>
+  <text x="56" y="366" font-size="11.5" fill="#1a1a19">Money calculations, with no web, database or bank code.</text>
+  <text x="256" y="428" font-size="11.5" fill="#5c5b57">read-only login, verified TLS</text>
+  <rect x="24" y="448" width="440" height="72" rx="8" fill="none" stroke="#a3a29b" stroke-width="1.25"/>
+  <text x="40" y="472" font-size="13" fill="#1a1a19" font-weight="600">Database: PostgreSQL on Supabase</text>
+  <text x="40" y="490" font-size="11.5" fill="#5c5b57">Row-level security limits every query to one owner.</text>
+  <text x="40" y="506" font-size="11.5" fill="#5c5b57">Exact decimals, never floating point.</text>
+  <rect x="496" y="144" width="240" height="376" rx="8" fill="none" stroke="#a3a29b" stroke-width="1.25" stroke-dasharray="4 4"/>
+  <text x="512" y="172" font-size="13" fill="#1a1a19" font-weight="600">Not in the hosted demo</text>
+  <text x="512" y="208" font-size="11.5" fill="#1a1a19" font-weight="600">Built and tested</text>
+  <text x="512" y="228" font-size="11.5" fill="#5c5b57">Private endpoints with verified</text>
+  <text x="512" y="244" font-size="11.5" fill="#5c5b57">sessions and a second factor</text>
+  <text x="512" y="268" font-size="11.5" fill="#5c5b57">Bank connection through Plaid,</text>
+  <text x="512" y="284" font-size="11.5" fill="#5c5b57">in its test environment only</text>
+  <text x="512" y="308" font-size="11.5" fill="#5c5b57">Background worker for bank updates</text>
+  <text x="512" y="372" font-size="11.5" fill="#1a1a19" font-weight="600">Not proven yet</text>
+  <text x="512" y="392" font-size="11.5" fill="#5c5b57">Real bank connections</text>
+  <text x="512" y="416" font-size="11.5" fill="#5c5b57">Real users</text>
+</svg>
