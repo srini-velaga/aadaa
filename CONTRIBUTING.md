@@ -2,13 +2,29 @@
 
 Create a branch such as `feature/RKI-2-bootstrap` from the latest main. Push that branch, open a PR with the Linear issue and checks, and merge through GitHub only.
 
+## Review and merge
+
+Codex reviews every PR on GitHub, using the code review rules in [AGENTS.md](AGENTS.md). It starts when a PR opens or leaves draft. It does not start on new pushes, so comment `@codex review` after the last fix.
+
+Merge a PR only when all of these are true:
+
+- Codex completed a review of the final commit. Its summary comment on the PR shows the commit.
+- No Codex finding is open. Fix each finding, or reply on the PR with why it does not apply.
+- **Verify affected targets** passed on the final commit, and the branch is up to date with main.
+
+A failed, missing or usage-limited review does not count as clean. Ask the owner how to proceed. Do not replace it with another review without their agreement.
+
+Ask the owner before merging a PR that changes a money rule or the scope, weakens owner isolation or sign-in, could lose data, or needs a paid service, a deployment, credentials or a GitHub setting.
+
+This repository continues [personal-finance-platform](https://github.com/srini-velaga/personal-finance-platform), which holds the original PRs 1 to 25. PR numbers in commit messages up to RKI-39 refer to that repository.
+
 ## Server enforcement
 
 The JSON in this repo does nothing until installed. An administrator can use GitHub Settings → Rules → Rulesets to import `.github/default-branch.json` if no equivalent rule exists. Alternatively, run this once from the repository root with an authenticated GitHub CLI.
 
 ```sh
-gh api --method POST repos/srini-velaga/personal-finance-platform/rulesets --input .github/default-branch.json
-gh api repos/srini-velaga/personal-finance-platform/rules/branches/main --jq '.[].type'
+gh api --method POST repos/srini-velaga/aadaa/rulesets --input .github/default-branch.json
+gh api repos/srini-velaga/aadaa/rules/branches/main --jq '.[].type'
 ```
 
 Confirm the active rules include pull_request, deletion and non_fast_forward. The ruleset tracks the default branch with no bypass actors. Zero required approvals lets a solo maintainer merge their own PR. Private repositories require a supported GitHub plan.
