@@ -81,7 +81,8 @@ list. To bring the rows back, import the file again.
 Run `make db-expire-imports` once a day in any environment with real users, so that a file is
 gone within 48 hours even if its owner never returns. **Nothing schedules it yet**, because no
 such environment exists. It needs an administrator that can see every owner and fails for any
-other login. Database backups keep a file for as long as the backups themselves are kept.
+other login. The nightly copy leaves these files
+out ([0024](0024-backups.md)).
 
 We considered keeping no file and sending it again to confirm. Then the server could not
 tell whether the confirmed file is the one that was previewed.

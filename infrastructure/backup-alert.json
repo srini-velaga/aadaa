@@ -1,0 +1,26 @@
+{
+  "displayName": "aadaa backup is missing",
+  "combiner": "OR",
+  "notificationChannels": ["CHANNEL"],
+  "alertStrategy": {
+    "notificationPrompts": ["OPENED", "CLOSED"],
+    "notificationChannelStrategy": [
+      { "notificationChannelNames": ["CHANNEL"], "renotifyInterval": "86400s" }
+    ]
+  },
+  "conditions": [
+    {
+      "displayName": "No backup has succeeded for 25 hours",
+      "conditionPrometheusQueryLanguage": {
+        "query": "(sum(increase({\"run.googleapis.com/job/completed_execution_count\", monitored_resource=\"cloud_run_job\", job_name=\"aadaa-backup\", result=\"succeeded\"}[25h])) or vector(0)) < 0.5",
+        "duration": "0s",
+        "evaluationInterval": "600s",
+        "disableMetricValidation": true
+      }
+    }
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "The nightly backup of aadaa failed or did not run. Older copies are deleted after about five days, so look at it today. The steps are under \"When the email arrives\" in docs/backups.md."
+  }
+}

@@ -17,8 +17,10 @@ Nothing here updates by itself. A merge to main changes only the demo.
 Expected: USD 0 a month, checked on 2026-12-24.
 
 - **Supabase Free** allows two active projects. The demo and this one use both.
-- **Google** counts its free limits across both projects. This one adds two secret
-  versions to the demo's two, out of [six free](https://cloud.google.com/secret-manager/pricing).
+- **Google** counts its free limits across both projects. This one adds three
+  secret versions to the demo's two, out of
+  [six free](https://cloud.google.com/secret-manager/pricing). An old version counts until
+  it is destroyed.
   Old API images are deleted, because more than 0.5 GB costs about USD 0.10 per GB.
 - **[Resend](https://resend.com/pricing)** sends 100 emails a day for free. Without a
   domain of your own it
@@ -34,6 +36,8 @@ demo.
 | --- | --- |
 | Supabase database password | Your password manager and `.env.private` on your computer |
 | Private login password | `.env.private`, and Secret Manager as `private-db-password` |
+| Backup login password | Secret Manager as `backup-db-password`, and `.env.private` only during the setup |
+| Private key of the backups | Your password manager and a second place. Never Google Cloud |
 | Resend API key | Supabase's email settings only |
 | Supabase secret key, for the check in step 5 | `.env.private`. Delete the key after the check |
 
@@ -227,6 +231,11 @@ python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
 3. Open `/preview/charts` on the website. It must answer 404.
 4. Try going back once, as below.
 
+## 6. Nightly backup
+
+Supabase's free plan makes no backups. Follow [Backups](backups.md) before any real data
+goes in.
+
 ## Going back
 
 - **API:** as in the deployment guide's [Rollback](deployment.md#rollback), with
@@ -244,4 +253,5 @@ python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
   stops the API. The data stays in Supabase.
 
 If Supabase [pauses the project](deployment.md#if-supabase-pauses-the-demo), resume it the
-same way as the demo. Unlike the demo, its data cannot be generated again.
+same way as the demo. Unlike the demo, its data cannot be generated again, so restore
+it from a [backup](backups.md#restore-for-real) if it is lost.

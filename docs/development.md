@@ -118,6 +118,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
+| `make backup-key`, `make db-backup`, `make db-restore`, `make db-reconnect` | Set up and restore the encrypted [backups](backups.md) of the private environment |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a

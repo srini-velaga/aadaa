@@ -74,6 +74,9 @@ jobs:
         run: |
           make check-worker build-worker
           sh scripts/smoke-services.sh worker
+      - name: Verify backup image
+        if: steps.targets.outputs.api == 'true' || steps.targets.outputs.worker == 'true'
+        run: make build-backup
       - name: Verify local startup, outage recovery and shutdown
         if: steps.targets.outputs.stack == 'true'
         run: make check-dev
