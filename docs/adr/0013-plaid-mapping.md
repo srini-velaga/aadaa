@@ -64,14 +64,14 @@ cursor is the only value in it that changes.
 
 See [0025](0025-brokerage-holdings.md) for holdings. Investment activity is not fetched.
 
-## To confirm in Sandbox
+## Confirmed in Sandbox
 
-The documentation leaves these open. `make check-plaid-sandbox` checks them, and has not
-run yet:
+The documentation leaves these open. `make check-plaid-sandbox` confirmed them on
+2026-12-24:
 
-- the error for a bad cursor
-- that a removed Item answers `ITEM_NOT_FOUND`, as documented
-- that a sync from a saved cursor fails once the sign-in has expired. Other
+- a bad cursor answers `INVALID_FIELD`
+- a removed Item answers `ITEM_NOT_FOUND`, as documented
+- a sync from a saved cursor fails once the sign-in has expired. Other
   fetches ask `/item/get` first. This one does not, because that endpoint allows
   [15 requests a minute per
   connection](https://plaid.com/docs/errors/rate-limit-exceeded/) and a long

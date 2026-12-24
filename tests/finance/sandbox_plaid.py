@@ -1,7 +1,7 @@
 """Link a pretend bank in Plaid's free Sandbox. Run by make check-plaid-sandbox.
 
 Everything but Plaid runs locally, and every Item that this creates is removed again.
-Keys, tokens and account data are never printed. See docs/adr/0021-linking-a-bank.md.
+Keys and tokens are never printed. See docs/adr/0021-linking-a-bank.md.
 """
 
 import json
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from secrets import token_bytes
+from traceback import extract_tb
 from typing import Any
 from uuid import UUID
 
@@ -60,7 +61,7 @@ from database.private import private_engine
 
 # First Platypus Bank, which exists only in the Sandbox.
 BANK = "ins_109508"
-# It refuses products that nobody approved there. The Sandbox has a pretend copy.
+# The real one refuses products that nobody approved. The pretend copy may not.
 ROBINHOOD = "ins_54"
 NAME, VALUE = "Synthetic Brokerage", Decimal("10000")
 READY_WITHIN = 120
@@ -139,6 +140,19 @@ class Report:
 
     def note(self, what: str) -> None:
         print(f"  note     {what}")
+
+    def attempt(self, step: Callable[[], None]) -> None:
+        """Go on after a step that stops early, too."""
+        try:
+            step()
+        except (Exception, pytest.fail.Exception) as error:
+            frames = extract_tb(error.__traceback__)
+            here = [f.lineno for f in frames if f.filename == __file__]
+            # Only these are our own words. A database error quotes the whole row.
+            ours = isinstance(error, AssertionError | pytest.fail.Exception)
+            name = type(error).__name__
+            why = (str(error).splitlines() or [name])[0] if ours else name
+            self.check(f"It stopped at line {here[-1]}: {why}", False)
 
 
 @pytest.fixture
@@ -247,7 +261,8 @@ def check_brokerage(
     connection_id = UUID(connection["id"])
     with admin.connect() as conn:
         opened = load_credential(conn, bank.keys, owner, connection_id)
-    wait_for_transactions(bank, Secret(opened))
+    credential = Secret(opened)
+    wait_for_transactions(bank, credential)
 
     def update() -> Any:
         make_due(admin)
@@ -279,6 +294,11 @@ def check_brokerage(
             break
         time.sleep(10)
     report.check(f"Holdings are saved ({saved})", saved == "updated")
+    if saved != "updated":
+        found = answer(lambda: bank.provider.fetch_positions(credential))
+        report.note(f"Asking Plaid for them directly gives {found}")
+        status = plaid.ask("/item/get", access_token=opened).get("status") or {}
+        report.note(f"Plaid's last updates of them: {status.get('investments')}")
     accounts = [r.id for r in rows(admin, AccountRow) if r.name == NAME]
     report.check("Its account keeps the name we gave it", len(accounts) == 1)
     for account_id in accounts:
@@ -287,6 +307,7 @@ def check_brokerage(
         amount = value and value["amount"]
         report.check(f"The account's value is {amount}", Decimal(amount or 0) == VALUE)
         if held is None:
+            report.check("The account shows its holdings", False)
             continue
         for position in held["positions"]:
             cost = position["price"] and position["price"]["amount"]
@@ -314,21 +335,18 @@ def check_robinhood(plaid: Recorder, bank: Bank, report: Report) -> None:
     token = json.loads(made.body)["public_token"]
     link = bank.provider.complete_link(Secret(token))
     wait_for_transactions(bank, link.credential)
-    try:
-        answer = type(bank.provider.fetch_positions(link.credential)).__name__
-    except ProviderError as error:
-        answer = type(error).__name__
-    report.note(f"Without approval, Robinhood's holdings give {answer}")
+    found = answer(lambda: bank.provider.fetch_positions(link.credential))
+    report.note(f"Without approval, Robinhood's holdings give {found}")
     bank.provider.start_link(UUID(int=1), link.credential, Capability.POSITIONS)
     report.check("A link token opens to add investments at Robinhood", True)
 
 
-def refusal(call: Callable[[], object]) -> str:
+def answer(call: Callable[[], object]) -> str:
+    """Name what the adapter returned or raised, without any data."""
     try:
-        call()
+        return type(call()).__name__
     except ProviderError as error:
         return type(error).__name__
-    return "no error"
 
 
 def wait_for_transactions(bank: Bank, credential: Secret) -> float:
@@ -406,14 +424,14 @@ def test_plaid_sandbox(
     print("Sharing investments")
     ask_to_share(send, connection["id"], token=None)
     report.check("A link token opens to add investments", True)
-    found = refusal(lambda: bank.provider.fetch_positions(credential))
+    found = answer(lambda: bank.provider.fetch_positions(credential))
     report.note(f"Asking for them before they are approved gives {found}")
 
     print("An expired sign-in")
-    found = refusal(lambda: bank.provider.sync_transactions(credential, "not-a-cursor"))
+    found = answer(lambda: bank.provider.sync_transactions(credential, "not-a-cursor"))
     report.check(f"A bad cursor is recognized ({found})", found == "CursorRejected")
     plaid.ask("/sandbox/item/reset_login", access_token=opened)
-    found = refusal(lambda: bank.provider.sync_transactions(credential, stored.cursor))
+    found = answer(lambda: bank.provider.sync_transactions(credential, stored.cursor))
     report.note(f"A sync alone, after the sign-in expired, gives {found}")
     accounts = rows(admin, AccountRow)
     make_due(admin)
@@ -433,8 +451,11 @@ def test_plaid_sandbox(
     report.check("It is shown as disconnected", state(admin) == "disconnected")
 
     print("A pretend brokerage")
-    check_brokerage(admin, owners[1], plaid, bank, send, deliver, report)
-    check_robinhood(plaid, bank, report)
+    report.attempt(
+        lambda: check_brokerage(admin, owners[1], plaid, bank, send, deliver, report)
+    )
+    print("A pretend Robinhood")
+    report.attempt(lambda: check_robinhood(plaid, bank, report))
 
     if report.failed:
         pytest.fail("Not as expected: " + "; ".join(report.failed), pytrace=False)

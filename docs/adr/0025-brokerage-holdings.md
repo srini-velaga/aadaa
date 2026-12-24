@@ -38,7 +38,9 @@ here, and the text needs a legal review before real users.
 
 **The worker never asks Plaid for holdings without this consent.** The first request adds
 the Investments product to the connection, which Plaid
-[bills monthly](https://plaid.com/docs/account/billing/) outside the Sandbox.
+[bills monthly](https://plaid.com/docs/account/billing/) outside the Sandbox. The worker
+must not rely on Plaid to refuse: on 2026-12-24 the Sandbox gave the holdings of a pretend
+bank that was linked without them.
 
 ## What one refresh does
 
@@ -139,7 +141,8 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
 ## Not covered yet
 
 - **Checked against a stand-in only.** `make check-plaid-sandbox` takes a pretend
-  brokerage through the whole path, and has not run yet. Nobody can approve investments in
+  brokerage through the whole path. Its first run, on 2026-12-24, stopped before that part
+  because of a mistake in the check itself. Nobody can approve investments in
   Link without a browser, so the last step of update mode needs a check by hand, and so
   does Robinhood itself.
 - **Investment activity, tax lots and returns** are not fetched.

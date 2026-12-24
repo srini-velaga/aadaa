@@ -96,7 +96,8 @@ Fill in the client ID and the **Sandbox** secret from
 [Plaid's dashboard](https://dashboard.plaid.com/developers/keys). Git ignores the file.
 Then run `make check-plaid-sandbox` with Docker running. It uses its own database, never
 prints a key or token, and removes the pretend connections at the end. It covers a bank and a
-brokerage, but not Plaid's sign-in window or webhooks. See
+brokerage, but not Plaid's sign-in window or webhooks. `make check-database` runs the same
+steps against a stand-in, which finds mistakes in the check before anyone needs keys. See
 [ADR 0021](adr/0021-linking-a-bank.md) and [ADR 0025](adr/0025-brokerage-holdings.md).
 
 ### The web app without Python or a database
