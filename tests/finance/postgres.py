@@ -8,7 +8,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from secrets import token_hex
 from typing import Callable
@@ -18,9 +18,16 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from financial_core.accounts import AccountType, Money, usd_net_worth
 from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import Engine, select, text
 
+from database.balances import (
+    RequestConflict,
+    accounts_on,
+    record_balance,
+    shown_balances,
+)
 from database.connection import local_url, owner_transaction
 from database.demo import DEMO, reader_engine
 from database.models import AccountRow, Base, Observation, Owner
@@ -152,9 +159,8 @@ def test_private_sessions(
     from database.provision_private import provision_private
 
     config = Config("database/alembic.ini")
-    command.upgrade(config, "0001")
-    seed(admin)
     command.upgrade(config, "head")
+    seed(admin)
     command.downgrade(config, "0001")
     assert "identities" not in sa.inspect(admin).get_table_names()
     command.upgrade(config, "head")
@@ -212,6 +218,59 @@ def test_private_sessions(
             .values(name="forbidden")
             .returning(AccountRow.id)
         ).all()
+    # Private entries are append-only and stay with their owner.
+    for i in (1, 2):
+        with verified_transaction(engine, issuer, UUID(int=i), UUID(int=100 + i)) as (
+            conn,
+            owner,
+        ):
+            day = date(2026, 3, 1)
+            add_account(conn, owner, 4)
+            record_balance(
+                conn, owner, UUID(int=4), "USD", Decimal(i), day, None, UUID(int=9)
+            )
+            assert set(conn.scalars(select(Observation.owner_id))) == {owner}
+            archive = sa.update(AccountRow).values(archived_at=sa.func.now())
+            mine = archive.where(AccountRow.id == UUID(int=4))
+            assert conn.execute(mine).rowcount == 1
+            conn.execute(sa.update(AccountRow).values(archived_at=None))
+    for forbidden in (
+        sa.update(Observation).values(amount=0),
+        sa.delete(Observation),
+        sa.insert(Observation).values(
+            owner_id=UUID(int=11),
+            account_id=UUID(int=4),
+            currency="USD",
+            as_of=date(2026, 3, 1),
+            observed_at=OBSERVED.replace(year=2999),
+        ),
+        sa.update(AccountRow).values(currency="EUR"),
+        sa.delete(AccountRow),
+    ):
+        with (
+            pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+            verified_transaction(engine, issuer, UUID(int=1), UUID(int=101)) as (
+                conn,
+                _,
+            ),
+        ):
+            conn.execute(forbidden)
+    # Refuse to serve if any private table loses its row security.
+    for table in ("accounts", "identities", "balance_observations"):
+        with admin.begin() as conn:
+            conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
+        with (
+            pytest.raises(PermissionError),
+            verified_transaction(engine, issuer, UUID(int=1), UUID(int=101)),
+        ):
+            pytest.fail(f"served without row security on {table}")
+        with admin.begin() as conn:
+            conn.exec_driver_sql(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+    with admin.begin() as conn:
+        conn.execute(
+            sa.delete(Observation).where(Observation.account_id == UUID(int=4))
+        )
+        conn.execute(sa.delete(AccountRow).where(AccountRow.id == UUID(int=4)))
 
     def headers(i: int) -> dict[str, str]:
         return {"Authorization": "Bearer " + token(i)}
@@ -355,6 +414,7 @@ def test_writes(runtime: Engine) -> None:
         account_id=UUID(int=101),
         currency="USD",
         observed_at=OBSERVED.replace(year=2027),
+        as_of=date(2027, 1, 1),
         amount=Decimal("1.23456789123456789"),
     )
     with owner_transaction(runtime, DEMO) as conn:
@@ -369,6 +429,9 @@ def test_writes(runtime: Engine) -> None:
         ({"account_id": UUID(int=201), "currency": "EUR"}, "23503"),
         ({"currency": "EUR"}, "23503"),
         ({"amount": Decimal("NaN")}, "23514"),
+        ({"note": ""}, "23514"),
+        ({"note": "x" * 241}, "23514"),
+        ({"as_of": None}, "23502"),
     ]
     for changes, state in invalid:
         with (
@@ -416,6 +479,268 @@ def test_account_insert_scope_and_currency(runtime: Engine) -> None:
         conn.execute(account)
 
 
+ASSETS = "checking savings cash investment other_asset".split()
+DEBTS = "credit_card loan mortgage other_debt".split()
+
+
+def add_account(conn: sa.Connection, owner: UUID, i: int, **values: object) -> None:
+    conn.execute(
+        sa.insert(AccountRow).values(
+            **{
+                "owner_id": owner,
+                "id": UUID(int=i),
+                "name": f"Synthetic manual {i}",
+                "kind": "cash",
+                "currency": "USD",
+                "source": "manual",
+                **values,
+            }
+        )
+    )
+
+
+def test_manual_account_types(runtime: Engine) -> None:
+    day = date(2026, 3, 1)
+    for owner in (DEMO, SECOND):
+        with owner_transaction(runtime, owner) as conn:
+            conn.execute(sa.delete(Observation))
+            conn.execute(sa.delete(AccountRow))
+            for i, kind in enumerate(ASSETS + DEBTS, start=1):
+                add_account(conn, owner, i, kind=kind, institution_name="Synthetic")
+                record_balance(conn, owner, UUID(int=i), "USD", Decimal(100), day)
+            found = accounts_on(conn, owner, day)
+            assert {a.kind for a in found} == set(AccountType)
+            # Five assets of 100 less four debts of 100, each counted once.
+            assert usd_net_worth(owner, found).total == Money(Decimal(100), "USD")
+    for changes in ({"kind": "pension"}, {"institution_name": "x" * 81}):
+        with (
+            pytest.raises(sa.exc.IntegrityError),
+            owner_transaction(runtime, DEMO) as conn,
+        ):
+            add_account(conn, DEMO, 50, **changes)
+
+
+def test_corrections_and_retries(runtime: Engine) -> None:
+    account = UUID(int=900)
+    first, second = date(2026, 3, 1), date(2026, 3, 2)
+    request = UUID(int=7000)
+
+    def shown(conn: sa.Connection, owner: UUID) -> list[tuple[date, Decimal | None]]:
+        rows = conn.execute(
+            shown_balances(owner).where(Observation.account_id == account)
+        )
+        return [(row.as_of, row.amount) for row in rows]
+
+    for owner in (DEMO, SECOND):
+        with owner_transaction(runtime, owner) as conn:
+            add_account(conn, owner, account.int)
+
+            def record(
+                amount: str | None,
+                day: date,
+                note: str | None = None,
+                request_id: UUID | None = None,
+                *,
+                conn: sa.Connection = conn,
+                owner: UUID = owner,
+            ) -> datetime:
+                value = Decimal(amount) if amount is not None else None
+                entered: datetime = record_balance(
+                    conn, owner, account, "USD", value, day, note, request_id
+                ).observed_at
+                return entered
+
+            before = datetime.now(UTC) - timedelta(minutes=5)
+            saved = record("100.00", first, "opening", request)
+            assert before < saved < datetime.now(UTC) + timedelta(minutes=5)
+            record("300", second)
+            # Backdated correction: entered last, but an earlier day.
+            corrected = record("150.00", first, "typo")
+            assert corrected > saved
+            assert shown(conn, owner) == [
+                (second, Decimal(300)),
+                (first, Decimal(150)),
+            ]
+            # A late retry returns the original without undoing the correction.
+            assert record("100.0", first, "opening", request) == saved
+            assert shown(conn, owner)[1] == (first, Decimal(150))
+            entries = conn.execute(
+                select(Observation.amount, Observation.note)
+                .where(Observation.account_id == account, Observation.as_of == first)
+                .order_by(Observation.observed_at)
+            ).all()
+            assert [tuple(e) for e in entries] == [
+                (Decimal(100), "opening"),
+                (Decimal(150), "typo"),
+            ]
+            for amount, day, note in (
+                ("999", first, "opening"),
+                (None, first, "opening"),
+                ("100", second, "opening"),
+                ("100", first, "other"),
+            ):
+                with pytest.raises(RequestConflict):
+                    record(amount, day, note, request)
+            assert [
+                a.balance
+                for day in (date(2026, 2, 28), first, second)
+                for a in accounts_on(conn, owner, day)
+                if a.id == account
+            ] == [None, Decimal(150), Decimal(300)]
+            # An unknown correction stays unknown instead of reviving old values.
+            record(None, second)
+            assert shown(conn, owner)[0] == (second, None)
+    # One owner cannot reuse, see or be blocked by another owner's request ID.
+    with owner_transaction(runtime, DEMO) as conn:
+        assert set(conn.scalars(select(Observation.owner_id))) == {DEMO}
+        assert not conn.execute(shown_balances(SECOND)).all()
+        assert not accounts_on(conn, SECOND, second)
+    with (
+        pytest.raises(sa.exc.ProgrammingError),
+        owner_transaction(runtime, DEMO) as conn,
+    ):
+        record_balance(conn, SECOND, account, "USD", Decimal(1), first)
+
+
+def test_concurrent_retry(admin: Engine, runtime: Engine) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    account, day, request = UUID(int=101), date(2026, 3, 1), UUID(int=7001)
+    engine = sa.create_engine(runtime.url, pool_size=4)
+
+    def save(_: int) -> datetime:
+        with owner_transaction(engine, DEMO) as conn:
+            row = record_balance(
+                conn, DEMO, account, "USD", Decimal(5), day, None, request
+            )
+            conn.execute(text("SELECT pg_sleep(0.2)"))
+            entered: datetime = row.observed_at
+            return entered
+
+    with ThreadPoolExecutor(4) as pool:
+        assert len(set(pool.map(save, range(4)))) == 1
+    engine.dispose()
+    with admin.connect() as conn:
+        query = select(sa.func.count()).where(Observation.request_id == request)
+        assert conn.scalar(query) == 1
+
+
+def test_archive_keeps_history(runtime: Engine) -> None:
+    day = OBSERVED.date()
+    card = UUID(int=103)
+    with owner_transaction(runtime, DEMO) as conn:
+        before = usd_net_worth(DEMO, accounts_on(conn, DEMO, day))
+        assert before.total == Money(Decimal("3643.32"), "USD")
+        assert not conn.execute(
+            sa.update(AccountRow)
+            .where(AccountRow.owner_id == SECOND)
+            .values(archived_at=sa.func.now(), institution_name="wrong")
+            .returning(AccountRow.id)
+        ).all()
+        conn.execute(
+            sa.update(AccountRow)
+            .where(AccountRow.id == card)
+            .values(archived_at=sa.func.now())
+        )
+        after = usd_net_worth(DEMO, accounts_on(conn, DEMO, day))
+        assert after.total == Money(Decimal("4285.50"), "USD")
+        history = shown_balances(DEMO).where(Observation.account_id == card)
+        assert [r.amount for r in conn.execute(history)] == [Decimal("642.18")]
+    with owner_transaction(runtime, SECOND) as conn:
+        assert not conn.scalars(
+            select(AccountRow.id).where(AccountRow.archived_at.is_not(None))
+        ).all()
+
+
+def test_balance_migration(admin: Engine) -> None:
+    config = Config("database/alembic.ini")
+    command.upgrade(config, "0002")
+    accounts = sa.table(
+        "accounts",
+        *map(sa.column, ("owner_id", "id", "name", "kind", "currency", "source")),
+    )
+    balances = sa.table(
+        "balance_observations",
+        *map(
+            sa.column, ("owner_id", "account_id", "observed_at", "currency", "amount")
+        ),
+    )
+    # 23:30 on the 1st in New York is already the 2nd in UTC.
+    instant = datetime.fromisoformat("2026-01-01T23:30:00-05:00")
+    with admin.begin() as conn:
+        for owner in (DEMO, SECOND):
+            conn.execute(sa.insert(Owner).values(id=owner))
+            conn.execute(
+                sa.insert(accounts).values(
+                    owner_id=owner,
+                    id=UUID(int=1),
+                    name="Synthetic",
+                    kind="savings",
+                    currency="USD",
+                    source="synthetic",
+                )
+            )
+            conn.execute(
+                sa.insert(balances).values(
+                    owner_id=owner,
+                    account_id=UUID(int=1),
+                    observed_at=instant,
+                    currency="USD",
+                    amount=Decimal("12.340"),
+                )
+            )
+
+    def snapshot() -> list[tuple[object, ...]]:
+        with admin.connect() as conn:
+            return [
+                tuple(r)
+                for r in conn.execute(select(balances).order_by(balances.c.owner_id))
+            ]
+
+    original = snapshot()
+    # A migration login that owns the tables is still subject to forced RLS.
+    with admin.begin() as conn:
+        conn.exec_driver_sql("CREATE ROLE migrator NOSUPERUSER NOBYPASSRLS")
+        conn.exec_driver_sql("GRANT ALL ON SCHEMA public TO migrator")
+        for table in sa.inspect(conn).get_table_names():
+            conn.exec_driver_sql(f"ALTER TABLE {table} OWNER TO migrator")
+        conn.exec_driver_sql("ALTER ROLE postgres SET role = migrator")
+    fresh = sa.create_engine(local_url(), poolclass=sa.NullPool)
+    with fresh.connect() as conn:
+        assert conn.scalar(text("SELECT current_user")) == "migrator"
+    for revision in ("0003", "0002", "0003"):
+        (command.downgrade if revision == "0002" else command.upgrade)(config, revision)
+        assert snapshot() == original
+    with admin.begin() as conn:
+        assert set(conn.scalars(select(Observation.as_of))) == {date(2026, 1, 2)}
+    # Stop a downgrade that would revive, misdate or drop what was entered.
+    for table, change in (
+        ("accounts", "kind = 'loan'"),
+        ("accounts", "archived_at = now()"),
+        ("accounts", "institution_name = 'Synthetic'"),
+        ("balance_observations", "as_of = as_of - 1"),
+        ("balance_observations", "note = 'typo'"),
+    ):
+        with admin.begin() as conn:
+            conn.exec_driver_sql(
+                f"UPDATE {table} SET {change} WHERE owner_id = '{SECOND}'"
+            )
+        with pytest.raises(sa.exc.IntegrityError):
+            command.downgrade(config, "0002")
+        with admin.begin() as conn:
+            if table == "accounts":
+                conn.exec_driver_sql(
+                    "UPDATE accounts SET kind = 'savings', archived_at = NULL, "
+                    "institution_name = NULL"
+                )
+            else:
+                conn.exec_driver_sql(
+                    "UPDATE balance_observations SET as_of = '2026-01-02', note = NULL"
+                )
+    command.downgrade(config, "0002")
+    assert snapshot() == original
+
+
 @pytest.fixture
 def demo(admin: Engine, monkeypatch: pytest.MonkeyPatch) -> Engine:
     command.upgrade(Config("database/alembic.ini"), "head")
@@ -455,8 +780,22 @@ def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
                 currency="USD",
                 amount=Decimal("999.99"),
                 observed_at=OBSERVED.replace(year=2027),
+                as_of=date(2027, 1, 1),
             )
         )
+        # Neither a later entry for an earlier day nor an earlier entry for the
+        # same day may replace the current balance.
+        for entered, day in ((1, -1), (-1, 0)):
+            conn.execute(
+                sa.insert(Observation).values(
+                    owner_id=DEMO,
+                    account_id=UUID(int=101),
+                    currency="USD",
+                    amount=Decimal("1.00"),
+                    observed_at=OBSERVED + timedelta(hours=entered),
+                    as_of=OBSERVED.date() + timedelta(days=day),
+                )
+            )
 
     async def exercise() -> None:
         async with httpx.AsyncClient(
@@ -552,6 +891,7 @@ def test_browser_demo(demo: Engine) -> None:
                         currency="USD",
                         amount=amount,
                         observed_at=OBSERVED + timedelta(days=days),
+                        as_of=OBSERVED.date() + timedelta(days=days),
                     )
                 )
             page.reload()
