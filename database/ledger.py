@@ -295,7 +295,17 @@ def load_ledger(
     # leave an answer pointing at a row that the first read did not return.
     found = conn.execute(
         select(
-            *TransactionRow.__table__.columns,
+            # Name them. The hosted demo can run without the newest migration.
+            TransactionRow.owner_id,
+            TransactionRow.id,
+            TransactionRow.account_id,
+            TransactionRow.currency,
+            TransactionRow.amount,
+            TransactionRow.posted_on,
+            TransactionRow.pending,
+            TransactionRow.merchant,
+            TransactionRow.provider_category,
+            TransactionRow.current,
             CategoryOverride.category.label("user_category"),
             TransferLink.inflow_id,
             TransferLink.accepted,
