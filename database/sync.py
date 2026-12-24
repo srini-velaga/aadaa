@@ -330,9 +330,7 @@ def save_sync(
     _hide(conn, owner_id, old_rows)
     closed |= old_gaps - gaps.keys()
     counted = {r.id for r in after if r.removed_at is None} - {r.id for r in old_rows}
-    _keep_answers(
-        conn, owner_id, {r.id for r in live.values()}, after, counted, accounts
-    )
+    _keep_answers(conn, owner_id, stored, after, counted, accounts)
     _save_gaps(
         conn,
         owner_id,
@@ -477,7 +475,7 @@ def _link_numbers(accounts: Mapping[str, Row[Any]]) -> dict[UUID, int]:
 def _keep_answers(
     conn: Connection,
     owner_id: UUID,
-    before: Collection[UUID],
+    earlier: Sequence[Row[Any]],
     stored: Sequence[Row[Any]],
     counted: Collection[UUID],
     accounts: Mapping[str, Row[Any]],
@@ -486,8 +484,10 @@ def _keep_answers(
 
     Its transactions can get new IDs as well. Each new row is paired with a hidden one
     of the same facts, the last that counted first. Without an answer, that one still
-    takes the pair, so an answer about a duplicate does not reach the real charge.
+    takes the pair, so an answer about a duplicate does not reach the real charge. For
+    the same reason, a row that comes back under its own ID can pair with itself.
     """
+    before = {row.id for row in earlier if row.removed_at is None}
     moved = {account_id: n for account_id, n in _link_numbers(accounts).items() if n}
     new = [
         row
@@ -516,8 +516,13 @@ def _keep_answers(
         and row.id in before
     )
     hidden = [r for r in stored if r.account_id in moved and r.id not in counted]
+    back = {row.id for row in new}
+    hidden += [row for row in earlier if row.id in back]
     for old in sorted(hidden, key=last_counted, reverse=True):
-        if old.link_number < moved[old.account_id] and paired[_facts(old)]:
+        if old.id in back:
+            if old.source_id in added.get(_facts(old), ()):
+                added[_facts(old)].remove(old.source_id)
+        elif old.link_number < moved[old.account_id] and paired[_facts(old)]:
             paired[_facts(old)] -= 1
         elif new_ids := added.get(_facts(old)):
             new_id = new_ids.pop(0)

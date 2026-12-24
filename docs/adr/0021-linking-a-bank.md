@@ -250,6 +250,11 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
 - **Old and new ID in one list.** We expect Plaid to list only one. If a retired ID appears
   beside its successor, we take them for two accounts after all and add it. A transaction
   that arrives late under the old ID is not counted when the new history covers its day.
+- **Equal charges after a new ID.** Nothing stored tells apart two charges with the same date,
+  amount and merchant. If the owner left one of them out and their new versions arrive in
+  separate syncs, a charge can count that should not, or the other way round. This needs a
+  duplicate that the bank withdrew, or transaction IDs that change at another time than the
+  account's. The owner can correct it on the transaction.
 - **An account whose ID, type, name and number all change at once.** It is added as another
   account. The old one keeps its last balance, with the warning for old balances.
 - **A new ID before the owner resumes.** The connection retries for about a week and only then

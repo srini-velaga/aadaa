@@ -378,6 +378,30 @@ def test_equal_charges_that_arrive_in_parts_keep_their_answers(linked: Linked) -
         assert linked.spending()[0] == "12.34"
 
 
+def test_a_charge_that_returns_does_not_take_the_answer_of_a_duplicate(
+    linked: Linked,
+) -> None:
+    """The account gets a new ID here, and its transactions keep theirs."""
+    other = food(transaction_id="other", account_id="chk-2", amount=5)
+    linked.plaid.history = [
+        food(),
+        food(transaction_id="duplicate"),
+        other | {"account_id": "chk"},
+    ]
+    linked.link(CHECKING)
+    linked.leave_out("duplicate")
+    linked.plaid.removed = ["duplicate"]
+    linked.update()
+    assert linked.spending()[0] == "17.34"
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [other]
+    linked.resume()
+    linked.deliver()
+    linked.plaid.added = [food(account_id="chk-2")]
+    linked.update()
+    assert linked.spending()[0] == "17.34"
+
+
 def test_an_account_that_kept_its_id_keeps_each_answer_in_place(linked: Linked) -> None:
     linked.plaid.history = [food(), food(transaction_id="duplicate")]
     linked.link(CHECKING)
