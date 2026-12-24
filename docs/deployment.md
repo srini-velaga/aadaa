@@ -133,7 +133,7 @@ Add no database setting here. Every push to main then updates the site.
 
 ## Check it
 
-- The overview shows **$4,285.50** for the checking account.
+- The overview shows net worth and cash flow.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
 

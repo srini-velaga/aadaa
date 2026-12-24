@@ -40,7 +40,7 @@ to be healthy, then starts the web app, API and worker on loopback.
 | http://127.0.0.1:3000 | Web app |
 | http://127.0.0.1:8000/readyz | API readiness |
 | http://127.0.0.1:8001/readyz | Worker readiness |
-| http://127.0.0.1:8000/v1/demo/checking | The demo account that the overview shows |
+| http://127.0.0.1:8000/v1/demo/overview | Demo net worth, change and history |
 
 | Command | Effect |
 | --- | --- |
@@ -78,8 +78,8 @@ web server's environment to override http://127.0.0.1:8000.
 
 Run `pnpm install --frozen-lockfile` and `make build-web`, then
 `pnpm --filter @finance/web start --hostname 127.0.0.1`. The build uses the
-committed TypeScript client. The overview shows **Balance unavailable** without
-the API.
+committed TypeScript client. Without the API, the overview shows
+**Net worth could not be loaded.**
 
 ## Database
 
