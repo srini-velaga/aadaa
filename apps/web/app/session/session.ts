@@ -457,9 +457,26 @@ export function createSession(
     async startSetup() {
       const { flow } = snapshot;
       if (flow?.step !== "authenticator_setup") return;
-      await run("starting_setup", async () => ({
-        flow: { ...flow, setup: await enroll(), codeStatus: "active" },
-      }));
+      await run("starting_setup", async () => {
+        const { totp } = unwrap(await auth.mfa.listFactors());
+        if (totp.length) return resume();
+        return {
+          flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+        };
+      });
+    },
+
+    /** For leaving the page. Pages share this session, so the key would stay. */
+    hideSetup() {
+      const { flow } = snapshot;
+      if (flow?.step !== "authenticator_setup") return;
+      generation += 1;
+      retryAction = null;
+      emit({
+        flow: { ...flow, setup: null, codeStatus: "active" },
+        pendingAction: null,
+        error: null,
+      });
     },
 
     async confirmSetup(code: string) {
@@ -520,6 +537,15 @@ export function createSession(
           return true;
         }),
 
+      /** An unfinished one still works for whoever saw its key, so drop it. */
+      cancel: (id: string) =>
+        manage(async () => {
+          const { all } = unwrap(await auth.mfa.listFactors());
+          if (all.some((f) => f.id === id && f.status === "unverified"))
+            unwrap(await auth.mfa.unenroll({ factorId: id }));
+          return true;
+        }),
+
       remove: (id: string, code: string) =>
         manage(async () => {
           const { totp } = unwrap(await auth.mfa.listFactors());
@@ -532,10 +558,8 @@ export function createSession(
             throw new SessionProblem(
               "That code did not match. Use the authenticator you are keeping.",
             );
-          // Already gone when an earlier try failed after this point.
-          if (kept.length < totp.length)
-            unwrap(await auth.mfa.unenroll({ factorId: id }));
-          // Whoever has the lost device may be signed in on it.
+          // Whoever has the lost device may be signed in on it. End that first,
+          // because without the authenticator the page would offer no way to.
           // auth.signOut would report success even when Supabase refuses.
           const { session } = unwrap(await auth.getSession());
           const { error } = await auth.admin.signOut(
@@ -544,8 +568,11 @@ export function createSession(
           );
           if (error)
             throw new SessionProblem(
-              "It was removed, but other devices may still be signed in. Try again to sign them out.",
+              "Your other devices could not be signed out, so nothing was removed. Try again in a moment.",
             );
+          // Already gone if the answer to an earlier try was lost.
+          if (kept.length < totp.length)
+            unwrap(await auth.mfa.unenroll({ factorId: id }));
           return true;
         }),
     },

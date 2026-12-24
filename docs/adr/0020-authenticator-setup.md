@@ -20,14 +20,16 @@ reset an authenticator, and the MFA screen says who to contact.
 
 **Changes need a fresh code.** Adding a backup needs a code from a current
 authenticator. Removing one needs a code from the one that stays, which proves that the
-person can still sign in. Removing one also signs out every other device, because a lost
-device may still be signed in. The page enforces the fresh code, not Supabase, so this
+person can still sign in. Removing one first signs out every other device, because a lost
+device may still be signed in. If that fails, nothing is removed and the person can try
+again. The page enforces the fresh code, not Supabase, so this
 protects an unattended screen and not a stolen token.
 
 **The setup key stays in memory.** It is shown only when asked for. It is never stored,
 logged or sent to our server, and it goes when the person confirms, leaves or reloads.
 Supabase creates it and its responses are requested with `no-store`. An unfinished setup
-cannot be shown again, so starting again replaces it.
+cannot be shown again, so starting again replaces it. Cancelling a backup deletes it,
+because Supabase would let anyone with that key and an email code confirm it.
 
 ## Alternatives
 
@@ -42,6 +44,12 @@ cannot be shown again, so starting again replaces it.
 First-time setup trusts the mailbox, for a new person and after a reset. The guide
 therefore has the owner stay in touch until setup is done, and give a new person access
 to data only afterwards.
+
+Closing the tab during a backup's setup leaves it unfinished at Supabase until the next
+accepted code. Someone who saw that key and can read the mailbox could confirm it.
+
+A duplicated tab shares one refresh token. Adding or removing an authenticator replaces
+it, so Supabase will probably end the session in both tabs when the other one refreshes.
 
 ## Check on a real project
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { AuthPanel } from "../components/auth/auth-panel";
 import { Authenticators } from "../components/auth/authenticators";
@@ -9,6 +10,7 @@ import { useSession } from "../session/use-session";
 
 export function SignInClient({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
+  useEffect(() => () => session?.hideSetup(), [session]);
   if (!snapshot.flow || !session)
     return <SessionStatus error={snapshot.error} />;
   return (

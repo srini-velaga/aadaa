@@ -11,6 +11,7 @@ export function CodeForm({
   submit,
   validate,
   disabled,
+  focusFirst = false,
   refusal = null,
   onSubmit,
 }: {
@@ -19,6 +20,8 @@ export function CodeForm({
   submit: string;
   validate: (code: string) => AuthFieldValidationResult;
   disabled: boolean;
+  /** For a form that replaces the button that opened it. */
+  focusFirst?: boolean;
   /** Why the last code was not accepted. */
   refusal?: string | null;
   onSubmit: (code: string) => void;
@@ -28,6 +31,10 @@ export function CodeForm({
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
   const problem = invalid ?? refusal;
+
+  useEffect(() => {
+    if (focusFirst) inputRef.current?.focus();
+  }, [focusFirst]);
 
   useEffect(() => {
     if (refusal && !disabled) inputRef.current?.focus();

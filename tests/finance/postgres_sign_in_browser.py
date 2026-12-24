@@ -87,6 +87,21 @@ class PretendAuth:
         factors = self.factors[user]
         return {"id": str(UUID(int=user)), "email": email, "factors": factors}
 
+    def end(self, user: int, which: Callable[[str, str], bool]) -> None:
+        for access, (owner, session, aal) in list(self.sessions.items()):
+            if owner == user and which(session, aal):
+                del self.sessions[access]
+        kept = [UUID(session) for _, session, _ in self.sessions.values()]
+        kept += [UUID(int=101), UUID(int=102)]
+        with self.admin.begin() as conn:
+            conn.execute(
+                text(
+                    "DELETE FROM auth.sessions "
+                    "WHERE user_id = :user AND id <> ALL(:kept)"
+                ),
+                {"user": UUID(int=user), "kept": kept},
+            )
+
     def change_factors(
         self, method: str, path: str, access: str, body: dict[str, Any]
     ) -> tuple[int, Any]:
@@ -120,6 +135,8 @@ class PretendAuth:
         assert path.endswith("/verify"), path
         if body["code"] != self.codes[factor["id"]]:
             return 422, {"error_code": "mfa_verification_failed", "msg": "Invalid"}
+        # An accepted code ends every session that has only the email step.
+        self.end(user, lambda s, level: s != session and level == "aal1")
         factor["status"] = "verified"
         factors[:] = [f for f in factors if f["status"] == "verified"]
         return 200, self.session(user, "aal2", session)
@@ -151,15 +168,8 @@ class PretendAuth:
             return self.change_factors(method, path, access, body)
         assert path in ("/logout?scope=local", "/logout?scope=others"), path
         if self.logout_status == 204:
-            same = "=" if path.endswith("local") else "<>"
-            with self.admin.begin() as conn:
-                conn.execute(
-                    text(
-                        "DELETE FROM auth.sessions "
-                        f"WHERE user_id = :user AND id {same} :id"
-                    ),
-                    {"id": session, "user": UUID(int=user)},
-                )
+            local = path.endswith("local")
+            self.end(user, lambda s, _: (s == session) == local)
         return self.logout_status, {}
 
 
@@ -425,6 +435,15 @@ def test_browser_authenticator_setup_backup_and_reset(
         assert SETUP_KEY not in page.evaluate("JSON.stringify({...sessionStorage})")
         assert SETUP_KEY not in page.evaluate("JSON.stringify({...localStorage})")
 
+        # Leaving the page hides the key, also when coming back.
+        page.get_by_role("link", name="Back to aadaa").click()
+        page.wait_for_url(url + "/transactions")
+        page.go_back()
+        expect(heading).to_be_visible()
+        expect(page.get_by_text(SETUP_KEY)).to_have_count(0)
+        page.get_by_role("button", name="Show my QR code").click()
+        expect(page.get_by_text(SETUP_KEY)).to_be_visible()
+
         # A reload drops the key, and an unfinished setup can start again.
         page.reload()
         expect(heading).to_be_visible()
@@ -452,6 +471,17 @@ def test_browser_authenticator_setup_backup_and_reset(
         page.keyboard.press("Enter")
         expect(code).to_be_visible()
         fits("backup")
+
+        # Cancelling drops the unfinished one, so its key is worth nothing.
+        page.get_by_role("button", name="Cancel").click()
+        expect(page.get_by_role("heading", name="Authenticator apps")).to_be_focused()
+        expect(page.get_by_text(SETUP_KEY)).to_have_count(0)
+        page.get_by_role("button", name="Add a backup").click()
+        expect(current).to_be_focused()
+        assert pretend.factors[1] == [first]
+        current.fill(pretend.codes[first["id"]])
+        page.keyboard.press("Enter")
+        expect(code).to_be_visible()
         second = pretend.factors[1][1]
         code.fill(pretend.codes[second["id"]])
         page.keyboard.press("Enter")
@@ -474,10 +504,18 @@ def test_browser_authenticator_setup_backup_and_reset(
         page.get_by_role("button", name="Verify code").click()
         page.get_by_role("button", name=f"Remove {first['friendly_name']}").click()
         keep = page.get_by_label("Code from the one you are keeping")
+        expect(keep).to_be_focused()
         keep.fill(pretend.codes[first["id"]])
         page.keyboard.press("Enter")
         expect(page.locator("main [role=alert]")).to_contain_text("you are keeping")
         fits("remove")
+        # If the lost device can't be signed out, the page keeps offering to.
+        pretend.logout_status = 500
+        keep.fill(pretend.codes[second["id"]])
+        page.keyboard.press("Enter")
+        expect(page.locator("main [role=alert]")).to_contain_text("nothing was removed")
+        assert len(pretend.factors[1]) == 2
+        pretend.logout_status = 204
         keep.fill(pretend.codes[second["id"]])
         page.keyboard.press("Enter")
         expect(page.get_by_text("Authenticator 1 was removed")).to_be_visible()

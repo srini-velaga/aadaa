@@ -52,6 +52,14 @@ export function Authenticators({
     void load();
   }, [load]);
 
+  // Runs on confirming, cancelling, signing out and leaving the page. It does
+  // nothing to a confirmed one or without a session.
+  const setupId = task?.kind === "setup" ? task.setup.id : null;
+  useEffect(() => {
+    if (!setupId) return;
+    return () => void actions.cancel(setupId);
+  }, [actions, setupId]);
+
   function begin(next: Task | null) {
     setTask(next);
     setRefusal(null);
@@ -80,6 +88,7 @@ export function Authenticators({
   const code = {
     validate: validateAuthenticatorCode,
     disabled: busy,
+    focusFirst: true,
     refusal,
   };
 
@@ -100,13 +109,15 @@ export function Authenticators({
       <p
         role="status"
         className={
-          notice || !(list || loadProblem)
+          !busy && (notice || !(list || loadProblem))
             ? "mt-3 text-sm leading-6 text-muted"
             : "sr-only"
         }
       >
-        {notice ??
-          (list || loadProblem ? "" : "Loading your authenticator apps…")}
+        {busy
+          ? "Checking the code…"
+          : (notice ??
+            (list || loadProblem ? "" : "Loading your authenticator apps…"))}
       </p>
 
       {loadProblem ? (
