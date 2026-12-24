@@ -82,10 +82,11 @@ AMOUNT = re.compile(
     r"(?P<sign>[-+]?)(?P<dollar>\$?)(?P<late>[-+]?)"
     r"(?P<whole>[0-9]{1,3}(?:,[0-9]{3})+|[0-9]*)(?:\.(?P<minor>[0-9]+))?"
 )
-# An amount such as 2,500.00 without quotes, which CSV reads as two values.
+# An amount such as 2,500.00 without quotes, which CSV reads as two values. Whatever
+# follows the cents still counts, and so does a short suffix such as CR or a sign.
 SPLIT_AMOUNT = re.compile(
-    r"\(?[-+\u2212]?\$?[-+\u2212]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?"
-    r" ?(?:[-)\u2212]|[A-Z]{2,3})?(?:,|$)"
+    r"\(?[-+\u2212]?\$?[-+\u2212]?[0-9]{1,3}(?:,[0-9]{3})+"
+    r"(?:\.[0-9]|[^\w,]*(?:[A-Za-z]{2,3}[^\w,]*)?(?:,|$))"
 )
 
 
@@ -134,8 +135,8 @@ def parse_csv(
             ",".join(cell.strip() for cell in cells[amount_at:])
         ):
             reasons.append(
-                "The amount may be cut off at a comma. Quote it in the file, or write "
-                "it with cents and without commas"
+                "The amount may be cut off at a comma. Quote it if it was 2,500.00, or "
+                "write 2.00 if it was 2"
             )
         else:
             day = _date(cells[date_at], mapping.date_format, latest)

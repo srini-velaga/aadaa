@@ -38,9 +38,10 @@ values. Two kinds of damage can look like a good row:
   usable row that spans lines needs the owner's choice. A quote that never closes, or that
   joins the column names to a row, rejects the whole file, because rows would be lost.
 - **An amount such as `2,500.00` without quotes** reads as 2. A whole number of up to three
-  digits is rejected when the next value has three digits before its decimal point. Write
-  such amounts with cents or in quotes. A spare comma at the end of a row is accepted only
-  when every complete row has it.
+  digits is rejected when the next value starts with exactly three digits and then ends, or
+  has cents or a short suffix such as `CR`. In the file, quote the amount if it was 2,500.00,
+  or write 2.00 if it was 2. A spare comma at the end of a row is accepted only when every
+  complete row has it.
 
 Files with separate debit and credit columns, other separators or lines above the column
 names are not supported.
