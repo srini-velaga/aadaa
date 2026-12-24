@@ -54,7 +54,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         page.keyboard.press("Escape")
 
         checking = [r for r in ordered if r.account_id.int == 101]
-        name = "Synthetic checking 101"
+        name = "Main checking"
         row = page.locator("li").filter(
             has=page.locator(f'[data-transaction-id="{checking[0].id}"]')
         )

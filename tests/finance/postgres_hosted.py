@@ -5,6 +5,7 @@ access to every new table.
 """
 
 from secrets import token_hex
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -14,11 +15,13 @@ from postgres import admin  # noqa: F401
 from sqlalchemy import Engine
 
 from database.connection import maintenance_url
-from database.demo import checking, reader_engine
+from database.demo import DEMO, checking, reader_engine
 from database.history import seed_history
-from database.portfolio import seed_portfolio
+from database.models import AccountRow, Base
+from database.portfolio import BROKERAGE, seed_portfolio
 from database.provision_demo import provision
-from database.seed import seed
+from database.rename_samples import rename_samples
+from database.seed import ACCOUNTS, seed
 
 API_ROLES = ("anon", "authenticated", "service_role")
 PRIVILEGED = sa.text("""
@@ -63,4 +66,68 @@ def test_demo_setup_without_a_superuser(
         conn.exec_driver_sql("CREATE TABLE later (id int)")
         assert not conn.execute(PRIVILEGED, {"roles": list(API_ROLES)}).all()
     account = checking(reader_engine())
-    assert account is not None and account.name == "Synthetic checking 101"
+    assert account is not None and account.name == "Main checking"
+
+
+def test_old_sample_names_become_readable(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run as a login that row security restricts, like a hosted administrator."""
+    password = token_hex(16)
+    with admin.begin() as conn:
+        conn.exec_driver_sql(f"CREATE ROLE hosted LOGIN PASSWORD '{password}'")
+        conn.exec_driver_sql("ALTER SCHEMA public OWNER TO hosted")
+    monkeypatch.setenv("POSTGRES_USER", "hosted")
+    monkeypatch.setenv("POSTGRES_PASSWORD", password)
+    command.upgrade(Config("database/alembic.ini"), "head")
+    hosted = sa.create_engine(maintenance_url(), poolclass=sa.NullPool)
+    seed(hosted)
+    seed_history(hosted)
+    seed_portfolio(hosted)
+
+    def everything() -> dict[str, list[str]]:
+        with admin.connect() as conn:
+            return {
+                t.name: sorted(repr(tuple(r)) for r in conn.execute(sa.select(t)))
+                for t in Base.metadata.tables.values()
+            }
+
+    readable = everything()
+    assert rename_samples(hosted) == 0
+    kinds = {a.id: f"{a.kind.value} {a.id.int}" for a in ACCOUNTS}
+    kinds[BROKERAGE] = "brokerage 105"
+    with admin.begin() as conn:
+        for account_id, kind in kinds.items():
+            conn.execute(
+                sa.update(AccountRow)
+                .where(AccountRow.id == account_id)
+                .values(name=f"Synthetic {kind}")
+            )
+        conn.exec_driver_sql(
+            "UPDATE transactions SET merchant = 'Synthetic ' || lower(merchant)"
+        )
+        conn.exec_driver_sql("UPDATE securities SET name = 'Synthetic ' || lower(name)")
+        # Two rows that the seed did not write keep their names.
+        for i, source in ((900, "manual"), (901, "synthetic")):
+            conn.execute(
+                sa.insert(AccountRow).values(
+                    owner_id=DEMO,
+                    id=UUID(int=i),
+                    name="Synthetic checking 101",
+                    kind="checking",
+                    currency="USD",
+                    source=source,
+                )
+            )
+    assert rename_samples(hosted) == 7 + 254 + 4
+    assert rename_samples(hosted) == 0
+    with admin.begin() as conn:
+        kept = conn.execute(
+            sa.delete(AccountRow)
+            .where(AccountRow.id.in_([UUID(int=900), UUID(int=901)]))
+            .returning(AccountRow.name)
+        ).scalars()
+        assert set(kept) == {"Synthetic checking 101"}
+    # Amounts, dates and IDs are the ones a new database gets.
+    assert everything() == readable

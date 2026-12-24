@@ -87,6 +87,7 @@ committed TypeScript client. Without the API, the overview shows
 | --- | --- |
 | `make db-migrate` | Upgrade to the latest revision |
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
+| `make db-rename-samples` | Give rows from an older seed their readable names. It leaves names you changed alone |
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 

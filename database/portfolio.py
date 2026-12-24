@@ -21,11 +21,13 @@ from database.models import AccountRow, Observation
 from database.seed import OBSERVED
 
 BROKERAGE = UUID(int=105)
+BROKERAGE_NAME = "Brokerage"
 
 
 def _security(name: str, symbol: str | None) -> Security:
-    name = f"Synthetic {name}"
-    return Security(uuid5(NAMESPACE_URL, f"{BROKERAGE}/{name}"), name, symbol)
+    # Stored rows have this ID, so its text must not change with the name.
+    key = uuid5(NAMESPACE_URL, f"{BROKERAGE}/Synthetic {name}")
+    return Security(key, name.capitalize(), symbol)
 
 
 STOCKS = _security("total market fund", "SYNTM")
@@ -114,7 +116,7 @@ def seed_portfolio(engine: Engine) -> None:
             .values(
                 owner_id=DEMO,
                 id=BROKERAGE,
-                name=f"Synthetic brokerage {BROKERAGE.int}",
+                name=BROKERAGE_NAME,
                 kind=AccountType.INVESTMENT.value,
                 currency="USD",
                 source="synthetic",
