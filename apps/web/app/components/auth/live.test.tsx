@@ -15,6 +15,23 @@ const steps: Record<string, AuthFlowState> = {
     sentAtLabel: "9:15 AM",
     resendCount: 1,
   },
+  setupIntro: {
+    step: "authenticator_setup",
+    email,
+    setup: null,
+    codeStatus: "active",
+  },
+  setup: {
+    step: "authenticator_setup",
+    email,
+    setup: {
+      id: "factor-1",
+      qrCode: "data:image/svg+xml,%3Csvg%2F%3E",
+      secret: "JBSWY3DPEHPK3PXP",
+      uri: "otpauth://totp/aadaa?secret=JBSWY3DPEHPK3PXP",
+    },
+    codeStatus: "invalid",
+  },
   mfa: {
     step: "mfa_challenge",
     email,
@@ -53,6 +70,25 @@ it("asks for the emailed code without saying whether the account exists", () => 
   expect(html).toContain("al••••@example.test");
   expect(html).toContain("Send a new code");
   expect(html).toMatch(/<label[^>]*>Code from the email<\/label>/);
+});
+
+it("shows the setup key only after the person asks for it", () => {
+  const intro = render(steps.setupIntro);
+  expect(intro).toContain("Show my QR code");
+  expect(intro).not.toContain("<img");
+  const html = render(steps.setup);
+  expect(html).toContain('src="data:image/svg+xml,%3Csvg%2F%3E"');
+  expect(html).toContain('href="otpauth://totp/aadaa?secret=');
+  // Copying the key must not pick up spaces.
+  expect(html.replace(/<[^>]*>/g, "")).toContain("JBSWY3DPEHPK3PXP");
+  expect(html).toContain("did not match");
+  expect(html).toContain("6-digit code from the app");
+});
+
+it("says how to get back in without an authenticator", () => {
+  const html = render(steps.mfa);
+  expect(html).toContain("Lost your authenticator?");
+  expect(html).toContain("contact the person who invited you");
 });
 
 it("prefers a message from the server's answer after signing out", () => {
