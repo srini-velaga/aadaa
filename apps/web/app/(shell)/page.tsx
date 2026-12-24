@@ -1,5 +1,6 @@
-import { loadChecking } from "../checking";
-import { AccountBalanceCard } from "../components/account-balance-card";
+import { Reports } from "../components/overview/reports";
+import { loadOverview, loadCashFlow } from "../overview";
+import { loadAccounts } from "../transactions";
 import { PageTitle } from "../components/shell";
 import { Connection } from "../connection";
 
@@ -40,20 +41,22 @@ function Landscape() {
     </svg>
   );
 }
-export default async function Overview() {
-  const checking = await loadChecking();
+export default function Overview() {
   return (
     <>
-      <PageTitle>Overview</PageTitle>
-      <section className="scene relative isolate overflow-hidden rounded-3xl bg-soft">
-        <Landscape />
-        <div className="relative w-full max-w-lg p-4 sm:p-8">
-          <AccountBalanceCard {...checking} surface="paper" />
-        </div>
-      </section>
-      <footer className="flex flex-wrap items-center justify-between gap-4 py-6">
-        <p className="text-sm text-muted">Synthetic data only</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <PageTitle>Overview</PageTitle>
         <Connection />
+      </div>
+      <Reports
+        balances={loadOverview()}
+        flow={loadCashFlow()}
+        accounts={loadAccounts()}
+      >
+        <Landscape />
+      </Reports>
+      <footer className="py-6">
+        <p className="text-sm text-muted">Synthetic data only</p>
       </footer>
     </>
   );

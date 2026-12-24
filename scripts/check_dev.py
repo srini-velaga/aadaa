@@ -66,7 +66,10 @@ def wait_for(path: str) -> None:
         try:
             with urlopen(f"http://127.0.0.1:{path}", timeout=5) as response:
                 if path.endswith("/"):
-                    assert b"Balance unavailable" in response.read()
+                    # React can separate the report name and message with a comment.
+                    assert b"Net worth could not be loaded." in response.read().replace(
+                        b"<!-- -->", b""
+                    )
                 return
         except URLError, TimeoutError, ConnectionError:
             if time.monotonic() >= deadline:

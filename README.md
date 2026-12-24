@@ -52,8 +52,7 @@ make db-up db-migrate db-demo db-seed
 make dev
 ```
 
-Open http://127.0.0.1:3000. The overview should show a checking account with
-**$4,285.50 USD**.
+Open http://127.0.0.1:3000. The overview should show net worth and cash flow.
 
 Press Ctrl-C to stop the app, then run `make down` to stop the database. Your
 data is kept. Next time, you only need Docker Desktop running and `make dev`.
@@ -66,7 +65,7 @@ data is kept. Next time, you only need Docker Desktop running and `make dev`.
 | `make doctor` shows `FAIL` for Docker | Open Docker Desktop and wait until it says it is running. |
 | `Cannot use 127.0.0.1:3000` or another port | Stop the program using that port, or change the port in `.env`. |
 | `role "finance_demo_reader" already exists` | The database is already set up. Run `make db-seed`, then `make dev`. |
-| The overview shows **Balance unavailable** or a login fails | `.env` no longer matches the database. [Start again with an empty database](docs/development.md#start-again-with-an-empty-database). |
+| The overview shows **Net worth could not be loaded.** or a login fails | Check that the API is running and `.env` matches the database. If needed, [start again with an empty database](docs/development.md#start-again-with-an-empty-database). |
 
 ## Learn more
 
