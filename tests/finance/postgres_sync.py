@@ -13,7 +13,12 @@ from alembic import command
 from alembic.config import Config
 from finance_worker.sync import sync_connection
 from financial_core.accounts import Money
-from financial_core.cash_flow import CashFlow, cash_flow
+from financial_core.cash_flow import (
+    CashFlow,
+    TransferDecision,
+    TransferPair,
+    cash_flow,
+)
 from financial_core.ledger import Category, Transaction
 from postgres import add_account, admin, runtime  # noqa: F401
 from providers.contracts import (
@@ -37,7 +42,7 @@ from sqlalchemy import Engine, select
 from database.balances import accounts_on
 from database.connection import maintenance_url, owner_transaction
 from database.demo import DEMO
-from database.ledger import load_ledger, set_category
+from database.ledger import answer_transfer, load_ledger, set_category
 from database.models import (
     Base,
     ImportRecord,
@@ -688,6 +693,40 @@ def test_a_row_that_moves_between_accounts_counts_once(
                 assert set_category(conn, DEMO, rows["a"].id, Category.DINING)
     # The owner's answers follow the provider's ID.
     assert rows["a"].user_category == Category.DINING
+
+
+def test_a_pending_row_that_moves_and_posts_in_one_sync(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    bank = Bank(
+        (
+            Delta(
+                added=(row("hold", day=None), row("back", "10.10", account="savings"))
+            ),
+        ),
+        (
+            Delta(
+                added=(row("posted", account="card", replaces="hold"),),
+                modified=(row("hold", day=None, account="card"),),
+            ),
+        ),
+    )
+    connection, credential = connect(runtime, bank.scenario, bank)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    rows = ledger(runtime)
+    with owner_transaction(runtime, DEMO) as conn:
+        assert set_category(conn, DEMO, rows["hold"].id, Category.DINING)
+        pair = TransferPair(rows["hold"].id, rows["back"].id)
+        assert answer_transfer(conn, DEMO, pair, False)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    rows = ledger(runtime)
+    assert rows.keys() == {"posted", "back"}
+    assert rows["posted"].user_category == Category.DINING
+    with owner_transaction(runtime, DEMO) as conn:
+        [decision] = load_ledger(conn, DEMO)[1]
+    moved = TransferPair(rows["posted"].id, rows["back"].id)
+    assert decision == TransferDecision(moved, False)
 
 
 def test_connections_without_transactions_or_access(

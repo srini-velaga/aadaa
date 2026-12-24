@@ -95,6 +95,32 @@ def remove_transaction(
     _settle(conn, owner_id, account_id, source_id)
 
 
+def move_transaction(
+    conn: Connection,
+    owner_id: UUID,
+    source_id: str,
+    old_account_id: UUID,
+    new_account_id: UUID,
+) -> None:
+    """Hide the old copy of a row that its source moved to another account.
+
+    Record the row in the new account first. The owner's answers go with it, or to
+    the row that has already replaced it there.
+    """
+    lock_ledger(conn, owner_id)
+    copies = conn.execute(
+        select(TransactionRow.account_id, TransactionRow.id).where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.account_id.in_((old_account_id, new_account_id)),
+            TransactionRow.source_id == source_id,
+        )
+    )
+    ids = {row.account_id: row.id for row in copies}
+    _move_answers(conn, owner_id, ids[old_account_id], ids[new_account_id])
+    remove_transaction(conn, owner_id, old_account_id, source_id)
+    _settle(conn, owner_id, new_account_id, source_id)
+
+
 def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) -> None:
     """Decide which versions of one charge are current and give them its answers.
 
@@ -150,7 +176,7 @@ def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) 
     # With no current version the answers stay put until one appears.
     if current:
         for old_id in hidden:
-            move_answers(conn, owner_id, old_id, current[0])
+            _move_answers(conn, owner_id, old_id, current[0])
 
 
 def set_category(
@@ -242,7 +268,7 @@ def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
     return set(found) == set(transaction_ids)
 
 
-def move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:
+def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:
     """Move answers between versions of a row. One the target already has wins."""
     category = conn.scalar(
         sa.delete(CategoryOverride)

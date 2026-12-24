@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from database.ledger import (
     lock_ledger,
-    move_answers,
+    move_transaction,
     record_transaction,
     remove_transaction,
 )
@@ -194,11 +194,12 @@ def save_sync(
         withdrawn |= missing_rows
         closed |= missing_gaps
 
-    saved = {
-        row.source_id: record_transaction(
+    targets = {id: accounts[row.source_account_id].id for id, row in rows.items()}
+    for row in rows.values():
+        record_transaction(
             conn,
             owner_id=owner_id,
-            account_id=accounts[row.source_account_id].id,
+            account_id=targets[row.source_id],
             source_id=row.source_id,
             currency=row.amount.currency,
             amount=row.amount.amount,
@@ -208,15 +209,12 @@ def save_sync(
             provider_category=row.category,
             predecessor_source_id=row.predecessor_source_id,
         )
-        for row in rows.values()
-    }
     # Removals come last, so that answers have already moved to a replacement.
     for old in stored:
-        new_id = saved.get(old.source_id, old.id)
-        if new_id != old.id:
-            # The provider moved the row to another account, which gives it a new ID.
-            move_answers(conn, owner_id, old.id, new_id)
-        if new_id != old.id or old.source_id in withdrawn:
+        target = targets.get(old.source_id, old.account_id)
+        if target != old.account_id:
+            move_transaction(conn, owner_id, old.source_id, old.account_id, target)
+        elif old.source_id in withdrawn:
             remove_transaction(conn, owner_id, old.account_id, old.source_id)
     _save_gaps(
         conn,
@@ -337,7 +335,6 @@ def _stored_rows(
     """Load the connection's rows that the provider has not withdrawn."""
     return conn.execute(
         select(
-            TransactionRow.id,
             TransactionRow.source_id,
             TransactionRow.account_id,
             TransactionRow.posted_on,

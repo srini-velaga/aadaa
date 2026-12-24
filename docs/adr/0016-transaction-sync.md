@@ -49,6 +49,10 @@ for every account when it links a connection.
 Giving an account to one that had none clears the cursor, so that the next sync fetches the
 history that was skipped. A link never moves from one account to another.
 
+If the provider moves a transaction to another account, the old copy is hidden and the
+owner's answers go with it. A posted row in one account does not take over the answers of a
+pending row that was only ever reported in another account.
+
 ## Gaps
 
 `unreadable_transactions` lists what exists at the provider but could not be stored,
