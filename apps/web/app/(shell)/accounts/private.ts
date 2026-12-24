@@ -103,6 +103,10 @@ export function privateSource(session: Session, update: Update) {
     string,
     { id: string; details: string; earlier?: boolean }
   >();
+  // Counts the start and end of each balance save, so that a history read which
+  // overlapped one is not shown as current.
+  const saves = new Map<string, number>();
+  const countSave = (id: string) => saves.set(id, (saves.get(id) ?? 0) + 1);
   function checkSession() {
     if (!ownerSession || ownerSession !== session.getSnapshot().sessionId)
       throw new DOMException("Session changed", "AbortError");
@@ -247,13 +251,16 @@ export function privateSource(session: Session, update: Update) {
           details: serialized,
           earlier,
         });
-        const result = await session.call((api, options) =>
-          api.POST("/v1/accounts/{account_id}/balances", {
-            ...options,
-            params: params(accountId),
-            body: { ...body, request_id },
-          }),
-        );
+        countSave(accountId);
+        const result = await session
+          .call((api, options) =>
+            api.POST("/v1/accounts/{account_id}/balances", {
+              ...options,
+              params: params(accountId),
+              body: { ...body, request_id },
+            }),
+          )
+          .finally(() => countSave(accountId));
         if (result.data) pending.delete(accountId);
         else if (result.response.status === 422) {
           // A rejection only rules out this attempt, not an earlier lost reply.
@@ -319,8 +326,9 @@ export function privateSource(session: Session, update: Update) {
       );
     },
     async onRetryHistory(id: string) {
+      const before = saves.get(id);
       const balances = await history(id).catch(() => null);
-      if (balances)
+      if (balances && saves.get(id) === before)
         update((rows) =>
           rows.map((row) =>
             row.id === id && row.historyFailed ? { ...row, ...balances } : row,

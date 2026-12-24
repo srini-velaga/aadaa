@@ -298,6 +298,35 @@ it("keeps an uncertain create through a rejected change", async () => {
   expect(s.POST).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  ["saved", async () => ok(entry)],
+  ["uncertain", () => Promise.reject(new Error())],
+])(
+  "ignores a slow history retry that overlapped a %s balance",
+  async (_, reply) => {
+    const s = source();
+    s.GET.mockResolvedValueOnce(ok([account])).mockResolvedValueOnce(
+      failed(503),
+    );
+    await s.load();
+    const slow = Promise.withResolvers<unknown>();
+    s.GET.mockReturnValueOnce(slow.promise as never);
+    const retry = s.onRetryHistory(account.id);
+    s.POST.mockImplementationOnce(reply);
+    s.GET.mockResolvedValue(failed(503));
+    await s.onRecordBalance(balance);
+    slow.resolve(ok([{ ...entry, amount: "1" }]));
+    await retry;
+    expect(s.rows()[0]).toMatchObject({
+      historyFailed: true,
+      currentBalance: null,
+    });
+    s.GET.mockResolvedValue(ok([entry]));
+    await s.onRetryHistory(account.id);
+    expect(s.rows()[0].historyFailed).toBe(false);
+  },
+);
+
 it("loads accounts in name order", async () => {
   const s = source();
   s.GET.mockResolvedValueOnce(
