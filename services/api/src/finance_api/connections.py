@@ -12,6 +12,7 @@ from financial_core.privacy import Action
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row
 
+from database.linking import possible_copies
 from database.refresh import connections, linked_balances, withdraw_consent
 
 from .accounts import NOT_FOUND, Access
@@ -39,6 +40,19 @@ class LinkedAccount(BaseModel):
             "True when that is longer ago than an account of this type should be. The "
             "balance still counts in every total, so show its age."
         )
+    )
+
+
+class PossibleCopy(BaseModel):
+    """An account that the bank lists as new and that the owner may have already."""
+
+    id: UUID
+    name: str | None
+    mask: str | None = Field(description="The last digits of its number.")
+    kind: AccountType
+    currency: str
+    may_be: list[UUID] = Field(
+        description="The accounts it may be. The bank no longer lists these."
     )
 
 
@@ -79,6 +93,12 @@ class BankConnection(BaseModel):
         )
     )
     accounts: list[LinkedAccount] = Field(description="Without archived accounts.")
+    possible_copies: list[PossibleCopy] = Field(
+        description=(
+            "Accounts that count in no total, because the bank may have given an "
+            "account that is already here a new ID. Ask the owner about each one."
+        )
+    )
 
 
 def _revocation(
@@ -123,6 +143,9 @@ def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
                 stale=_is_stale(row, now),
             )
         )
+    asked: dict[UUID, list[PossibleCopy]] = defaultdict(list)
+    for row in possible_copies(conn, owner):
+        asked[row.connection_id].append(PossibleCopy.model_validate(dict(row._mapping)))
     return [
         BankConnection(
             id=row.id,
@@ -136,6 +159,7 @@ def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
             withdrawn_at=row.withdrawn_at,
             revocation=_revocation(row),
             accounts=linked[row.id],
+            possible_copies=asked[row.id],
         )
         for row in conn.execute(connections(owner))
     ]

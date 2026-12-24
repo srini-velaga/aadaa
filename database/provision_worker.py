@@ -129,6 +129,7 @@ ERASABLE = (
     "imports",
     "job_outbox",
     "owners",
+    "possible_copies",
     "provider_accounts",
     "provider_connections",
     "securities",

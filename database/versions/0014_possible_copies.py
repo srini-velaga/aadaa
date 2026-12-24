@@ -1,0 +1,47 @@
+"""Store accounts that may be copies of one the owner has, until they decide."""
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects.postgresql import ARRAY
+
+revision = "0014"
+down_revision = "0012"
+
+
+def upgrade() -> None:
+    op.create_table(
+        "possible_copies",
+        sa.Column("owner_id", sa.Uuid(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("connection_id", sa.Uuid(), nullable=False),
+        sa.Column("source_id", sa.String(), nullable=False),
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("currency", sa.String(), nullable=False),
+        sa.Column("may_be", ARRAY(sa.Uuid()), nullable=False),
+        sa.PrimaryKeyConstraint("owner_id", "id"),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id", "source_id"],
+            [
+                "provider_accounts.owner_id",
+                "provider_accounts.connection_id",
+                "provider_accounts.source_id",
+            ],
+        ),
+        sa.UniqueConstraint(
+            "owner_id", "connection_id", "source_id", name="one_question_per_account"
+        ),
+        sa.CheckConstraint("cardinality(may_be) > 0", name="names_an_account"),
+    )
+    owner = "NULLIF(current_setting('finance.owner_id', true), '')::uuid"
+    op.execute("ALTER TABLE possible_copies ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE possible_copies FORCE ROW LEVEL SECURITY")
+    op.execute(
+        "CREATE POLICY owner_only ON possible_copies "
+        f"USING (owner_id = {owner}) WITH CHECK (owner_id = {owner})"
+    )
+
+
+def downgrade() -> None:
+    # The accounts stay known and uncounted, and the next resume after an upgrade asks
+    # again.
+    op.drop_table("possible_copies")

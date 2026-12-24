@@ -375,7 +375,8 @@ class BankConsent(Base):
 class ProviderAccountRow(Base):
     """Which account holds a provider account's rows.
 
-    Null when the ledger cannot hold them, for example in another currency."""
+    Null when the ledger cannot hold them, for example in another currency, when it may
+    be a copy of an account, or when the provider gave the account a new ID."""
 
     __tablename__ = "provider_accounts"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -394,6 +395,37 @@ class ProviderAccountRow(Base):
             ["owner_id", "account_id"], ["accounts.owner_id", "accounts.id"]
         ),
         sa.UniqueConstraint("owner_id", "account_id", name="one_source_per_account"),
+    )
+
+
+class PossibleCopy(Base):
+    """A provider account that may be one of the owner's accounts under a new ID.
+
+    It counts nowhere until the owner decides. The row goes when they have. If it is
+    another account, that account gets this row's ID. See ADR 0021."""
+
+    __tablename__ = "possible_copies"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID]
+    source_id: Mapped[str]
+    kind: Mapped[str]
+    currency: Mapped[str]
+    # The accounts that the provider no longer reports under their old IDs.
+    may_be: Mapped[list[UUID]] = mapped_column(ARRAY(sa.Uuid()))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id", "source_id"],
+            [
+                "provider_accounts.owner_id",
+                "provider_accounts.connection_id",
+                "provider_accounts.source_id",
+            ],
+        ),
+        sa.UniqueConstraint(
+            "owner_id", "connection_id", "source_id", name="one_question_per_account"
+        ),
+        sa.CheckConstraint("cardinality(may_be) > 0", name="names_an_account"),
     )
 
 

@@ -49,21 +49,32 @@ def provision_private() -> None:
                 public.holding_snapshots, public.holdings, public.import_previews,
                 public.imports, public.provider_accounts, public.balance_snapshots,
                 public.left_out_transactions, public.unreadable_transactions,
-                public.confirmations, public.erasures TO finance_private
+                public.confirmations, public.erasures, public.possible_copies
+                TO finance_private
         """)
-        # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. Leaves out
-        # the sync cursor.
+        # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. It cannot
+        # read the sync cursor, only clear it.
         conn.execute("""
             GRANT SELECT (owner_id, id, provider, source_id, institution_id,
                 institution_name, state, failures, next_attempt_at, last_success_at,
                 withdrawn_at, revoked_at),
                 INSERT (owner_id, id, provider, source_id, institution_id,
                     institution_name),
-                UPDATE (state, failures, next_attempt_at, withdrawn_at)
+                UPDATE (state, failures, next_attempt_at, withdrawn_at, cursor)
                 ON public.provider_connections TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT ON public.provider_accounts TO finance_private
+            GRANT INSERT, UPDATE (account_id)
+                ON public.provider_accounts TO finance_private
+        """)
+        # An account can continue under a new ID from the provider, ADR 0021.
+        conn.execute("""
+            GRANT UPDATE (source_account_id)
+                ON public.unreadable_transactions TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT, DELETE, UPDATE (kind, currency, may_be)
+                ON public.possible_copies TO finance_private
         """)
         conn.execute("""
             GRANT SELECT, INSERT (owner_id, connection_id, key_id, sealed)

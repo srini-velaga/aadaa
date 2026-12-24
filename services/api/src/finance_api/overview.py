@@ -21,10 +21,11 @@ from financial_core.overview import (
     next_month,
 )
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
-from sqlalchemy import Connection
+from sqlalchemy import Connection, Row
 
 from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
+from database.linking import possible_copies
 
 from .accounts import Access, Day, _invalid, today
 from .connections import stale_balances
@@ -104,6 +105,7 @@ class DataWarning(BaseModel):
     code: Literal[
         "missing_balances",
         "stale_balances",
+        "possible_copies",
         "missing_transactions",
         "unsupported_currency",
         "unknown_periods",
@@ -265,6 +267,16 @@ def _unsupported(account_ids: Collection[UUID]) -> list[DataWarning]:
     )
 
 
+def _possible_copies(copies: Collection[Row[Any]]) -> list[DataWarning]:
+    return _warn(
+        "possible_copies",
+        copies,
+        "{} account is left out because it may be a copy of one you already have.",
+        "{} accounts are left out because they may be copies of ones you already have.",
+        account_ids=dict.fromkeys(i for copy in copies for i in copy.may_be),
+    )
+
+
 def _coverage(
     included: Collection[UUID],
     unavailable: Collection[UUID],
@@ -350,6 +362,7 @@ def _overview(
     owner: UUID,
     query: OverviewRange,
     stale: Mapping[UUID, date] | None = None,
+    copies: Collection[Row[Any]] = (),
 ) -> Overview:
     """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
@@ -402,6 +415,7 @@ def _overview(
                 "count.",
                 account_ids=outdated,
             ),
+            *_possible_copies(copies),
             *_unsupported(now.unsupported),
             *_warn(
                 "unknown_periods",
@@ -449,7 +463,12 @@ def _months(query: CashFlowRange, rows: list[Transaction]) -> list[date]:
 
 
 def _cash_flow(
-    conn: Connection, owner: UUID, query: CashFlowRange, *, left_out: bool = True
+    conn: Connection,
+    owner: UUID,
+    query: CashFlowRange,
+    copies: Collection[Row[Any]] = (),
+    *,
+    left_out: bool = True,
 ) -> CashFlow:
     as_of = datetime.now(UTC)
     ledger, decisions = load_ledger(conn, owner, left_out=left_out)
@@ -520,6 +539,7 @@ def _cash_flow(
                 "{} accounts have no transactions in this range.",
                 account_ids=report.unavailable,
             ),
+            *_possible_copies(copies),
             *_unsupported(report.unsupported),
             *_warn(
                 "unknown_periods",
@@ -580,13 +600,13 @@ def _cash_flow(
 @router.get("/overview", responses=SIGN_IN)
 def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
     """Read net worth, its change and its history, with what they leave out."""
-    return _overview(*access, query, stale_balances(*access))
+    return _overview(*access, query, stale_balances(*access), possible_copies(*access))
 
 
 @router.get("/cash-flow", responses=SIGN_IN)
 def cash_flow(access: Access, query: Annotated[CashFlowRange, Query()]) -> CashFlow:
     """Read income and spending by month and category, with what they leave out."""
-    return _cash_flow(*access, query)
+    return _cash_flow(*access, query, possible_copies(*access))
 
 
 @router.get("/demo/overview")

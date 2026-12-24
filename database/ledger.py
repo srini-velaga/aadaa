@@ -112,18 +112,42 @@ def move_transaction(
     Record the row in the new account first. The owner's answers go with it, or to
     the row that has already replaced it there.
     """
+    old, new = (old_account_id, source_id), (new_account_id, source_id)
+    _replace(conn, owner_id, old, new)
+
+
+def renumber_transaction(
+    conn: Connection,
+    owner_id: UUID,
+    account_id: UUID,
+    old_source_id: str,
+    new_source_id: str,
+) -> None:
+    """Hide a row that its source now lists under another ID, and keep its answers.
+
+    Record the row under the new ID first.
+    """
+    old, new = (account_id, old_source_id), (account_id, new_source_id)
+    _replace(conn, owner_id, old, new)
+
+
+def _replace(
+    conn: Connection, owner_id: UUID, old: tuple[UUID, str], new: tuple[UUID, str]
+) -> None:
     lock_ledger(conn, owner_id)
-    copies = conn.execute(
-        select(TransactionRow.account_id, TransactionRow.id).where(
-            TransactionRow.owner_id == owner_id,
-            TransactionRow.account_id.in_((old_account_id, new_account_id)),
-            TransactionRow.source_id == source_id,
-        )
+    old_id, new_id = (
+        conn.execute(
+            select(TransactionRow.id).where(
+                TransactionRow.owner_id == owner_id,
+                TransactionRow.account_id == account_id,
+                TransactionRow.source_id == source_id,
+            )
+        ).scalar_one()
+        for account_id, source_id in (old, new)
     )
-    ids = {row.account_id: row.id for row in copies}
-    _move_answers(conn, owner_id, ids[old_account_id], ids[new_account_id])
-    remove_transaction(conn, owner_id, old_account_id, source_id)
-    _settle(conn, owner_id, new_account_id, source_id)
+    _move_answers(conn, owner_id, old_id, new_id)
+    remove_transaction(conn, owner_id, *old)
+    _settle(conn, owner_id, *new)
 
 
 def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) -> None:

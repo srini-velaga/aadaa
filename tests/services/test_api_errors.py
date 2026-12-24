@@ -1,6 +1,7 @@
 """Rejected requests explain what is wrong without repeating what was sent."""
 
 import logging
+import re
 from collections.abc import Callable, Iterator
 from importlib import import_module
 from typing import Annotated, Any, Literal
@@ -30,7 +31,8 @@ def body_fields() -> Iterator[tuple[str, str, list[str]]]:
                 body = operation["requestBody"]["content"]["application/json"]
                 name = body["schema"]["$ref"].rsplit("/", 1)[1]
                 fields = SCHEMA["components"]["schemas"][name]["properties"]
-                url = path.format(account_id=ID, transaction_id=ID, import_id=ID)
+                # Every variable in a path is an ID.
+                url = re.sub(r"\{\w+\}", ID, path)
                 yield method.upper(), url, list(fields)
 
 

@@ -44,11 +44,13 @@ for every account when it links a connection.
 | Provider account | Effect on its transactions |
 | --- | --- |
 | Linked to an account | Stored |
-| Linked to none, because its type or currency is not supported | Kept as gaps |
+| Linked to none, because its type or currency is not supported, or it may be a copy | Kept as gaps |
 | Not linked at all, such as one opened later | The sync stops with `UnknownAccount` and stores nothing. Link the account and sync again |
 
 Giving an account to one that had none clears the cursor, so that the next sync fetches the
-history that was skipped. A link never moves from one account to another.
+history that was skipped. A link never moves from one account to another. An account can
+continue under a new ID from the provider, though, and [0021](0021-linking-a-bank.md) says
+when.
 
 If the provider moves a transaction to another account, the old copy is hidden and the
 owner's answers go with it. A posted row in one account does not take over the answers of a
@@ -66,6 +68,11 @@ A sync without a cursor returns the whole history, so it also replaces what is s
 the connection. 0006 lists which rows stay. Rows that did not return are hidden, not
 deleted, and come back with the owner's answers if the provider lists them again. Rows from
 a [CSV import](0014-csv-imports.md) are never touched.
+
+A provider may list the same transaction under a new ID. If a stored row did not return and
+a new one has the same account, date, amount, merchant and status, the owner's answers move
+to the new row. When several rows are equal, this happens only if as many are new as are
+gone.
 
 ## Pending charges that never post
 

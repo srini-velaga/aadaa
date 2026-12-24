@@ -148,6 +148,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0014 | Open questions about accounts that may be copies. The accounts stay out of the totals | Never |
 | 0012 | When consent was withdrawn, confirmed actions and the record of deletions | A bank is still disconnecting, or any deletion is recorded |
 | 0011 | Bank names, consents, sealed bank tokens and the jobs that owners started | Any token or consent is stored |
 | 0010 | Which transactions the owner left out of their totals. The transactions stay | Any is left out |
@@ -171,8 +172,9 @@ only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only),
 [ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins),
 [ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins),
-and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 (private and worker logins). For 0012,
-create the logins again as described in [ADR 0022](adr/0022-export-and-deletion.md). After
+and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 and 0014 (private and
+worker logins). For 0012, create the logins again as described in
+[ADR 0022](adr/0022-export-and-deletion.md). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

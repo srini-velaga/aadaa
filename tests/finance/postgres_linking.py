@@ -74,6 +74,18 @@ def account(shape: dict[str, Any]) -> dict[str, Any]:
     return {"type": "depository", "subtype": "checking", "balances": balances} | shape
 
 
+def purchase(**changes: Any) -> dict[str, Any]:
+    return {
+        "transaction_id": "purchase",
+        "account_id": "chk",
+        "amount": 12.34,
+        "iso_currency_code": "USD",
+        "name": "Corner Grocery",
+        "date": "2026-12-19",
+        "pending": False,
+    } | changes
+
+
 @dataclass
 class Item:
     id: str
@@ -92,6 +104,8 @@ class FakePlaid:
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     # Whether a public token can be exchanged again, for the same Item.
     reusable: bool = False
+    # Every transaction there is. A sync with a cursor finds nothing new.
+    history: list[dict[str, Any]] = field(default_factory=lambda: [purchase()])
     # Endpoints that are down.
     down: set[str] = field(default_factory=set)
     before: Callable[[str], None] = lambda path: None
@@ -162,17 +176,8 @@ class FakePlaid:
         if path == "/accounts/get":
             return self.reply(accounts=item.accounts)
         assert path == "/transactions/sync"
-        purchase = {
-            "transaction_id": "purchase",
-            "account_id": "chk",
-            "amount": 12.34,
-            "iso_currency_code": "USD",
-            "name": "Corner Grocery",
-            "date": "2026-12-19",
-            "pending": False,
-        }
         return self.reply(
-            added=[] if body.get("cursor") else [purchase],
+            added=[] if body.get("cursor") else self.history,
             modified=[],
             removed=[],
             next_cursor="cursor-1",

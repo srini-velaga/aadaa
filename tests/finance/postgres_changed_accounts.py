@@ -1,0 +1,353 @@
+"""An account that Plaid lists under a new ID. Run by make check-database.
+
+It must never count twice, and nothing uncertain may be decided for the owner.
+"""
+
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from postgres import admin  # noqa: F401
+from postgres_linking import (  # noqa: F401
+    CARD,
+    CHECKING,
+    CONNECTIONS,
+    WALLET,
+    FakePlaid,
+    Send,
+    account,
+    bank,
+    deliver,
+    keys,
+    link,
+    make_due,
+    plaid,
+    purchase,
+    rows,
+    send,
+    set_state,
+    state,
+)
+from postgres_overview import codes, owners  # noqa: F401
+from postgres_sync import CONFIG
+from sqlalchemy import Engine
+
+from database.models import (
+    AccountRow,
+    CategoryOverride,
+    PossibleCopy,
+    ProviderAccountRow,
+    ProviderConnection,
+    SyncJob,
+    TransactionRow,
+    UnreadableRow,
+)
+
+RENAMED = CHECKING | {"account_id": "chk-2", "name": "Main Checking"}
+SAME_ACCOUNT = CHECKING | {"account_id": "chk-2"}
+
+
+class Linked:
+    """Owner 1's bank, linked and synced once."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        send: Send,  # noqa: F811
+        plaid: FakePlaid,  # noqa: F811
+        deliver: Callable[[], None],  # noqa: F811
+    ) -> None:
+        self.engine, self.send, self.plaid = engine, send, plaid
+        self.deliver = deliver
+        self.url = ""
+
+    def link(self, *shapes: dict[str, Any]) -> list[str]:
+        connection = link(self.send, self.plaid, *shapes)
+        self.url = f"{CONNECTIONS}/{connection['id']}"
+        self.deliver()
+        assert state(self.engine) == "active"
+        return self.accounts()
+
+    def report(self, *shapes: dict[str, Any]) -> None:
+        """Let Plaid list these accounts from now on."""
+        self.plaid.item().accounts = [account(shape) for shape in shapes]
+
+    def resume(self) -> Any:
+        return self.send(1, "POST", f"{self.url}/resume", 200)
+
+    def answer(self, copy: str, same_as: str | None, status: int = 200) -> Any:
+        url = f"{self.url}/possible-copies/{copy}"
+        return self.send(1, "POST", url, status, {"same_as": same_as})
+
+    def accounts(self) -> list[str]:
+        """The linked accounts by the ID that Plaid gives them."""
+        [connection] = self.send(1, "GET", CONNECTIONS, 200)
+        return [found["account_id"] for found in connection["accounts"]]
+
+    def total(self) -> tuple[str, list[str]]:
+        report = self.send(1, "GET", "/v1/overview", 200)
+        return report["net_worth"], codes(report)
+
+    def spending(self) -> tuple[str | None, list[str]]:
+        report = self.send(1, "GET", "/v1/cash-flow", 200)
+        return report["total"]["spending"], codes(report)
+
+    def source_of(self, account_id: str) -> str:
+        [found] = [
+            row.source_id
+            for row in rows(self.engine, ProviderAccountRow)
+            if row.account_id == UUID(account_id)
+        ]
+        return str(found)
+
+
+@pytest.fixture
+def linked(
+    admin: Engine,  # noqa: F811
+    send: Send,  # noqa: F811
+    plaid: FakePlaid,  # noqa: F811
+    deliver: Callable[[], None],  # noqa: F811
+) -> Linked:
+    # The fixture's other accounts have no balance and no transactions.
+    plaid.history = [food()]
+    return Linked(admin, send, plaid, deliver)
+
+
+def food(**changes: Any) -> dict[str, Any]:
+    return purchase(personal_finance_category={"primary": "FOOD_AND_DRINK"}, **changes)
+
+
+def current(engine: Engine) -> dict[str, UUID]:
+    return {
+        r.source_id: r.account_id for r in rows(engine, TransactionRow) if r.current
+    }
+
+
+def test_a_changed_id_keeps_the_account_and_its_history(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    linked.plaid.history = [
+        food(),
+        food(transaction_id="early", date="2025-02-01", amount=5),
+        food(transaction_id="foreign", iso_currency_code="EUR"),
+    ]
+    before = linked.link(CHECKING, CARD)
+    totals, spent = linked.total(), linked.spending()
+    assert spent[0] == "12.34"
+    [row] = [r for r in rows(admin, TransactionRow) if r.source_id == "purchase"]
+    linked.send(
+        1, "PUT", f"/v1/transactions/{row.id}/category", 200, {"category": "shopping"}
+    )
+
+    # Plaid may give the transactions new IDs as well, and offer fewer of them.
+    linked.report(SAME_ACCOUNT, CARD)
+    linked.plaid.history = [
+        food(transaction_id="purchase-2", account_id="chk-2"),
+        food(transaction_id="foreign-2", account_id="chk-2", iso_currency_code="EUR"),
+    ]
+    make_due(admin)
+    with admin.begin() as conn:
+        conn.execute(sa.update(ProviderConnection).values(cursor=None))
+    linked.deliver()
+    assert (linked.total()[0], linked.spending()[0]) == (totals[0], spent[0])
+
+    resumed = linked.resume()
+    assert resumed["possible_copies"] == []
+    linked.deliver()
+    assert linked.accounts() == before
+    assert (linked.total(), linked.spending()) == (totals, spent)
+    checking = UUID(next(a for a in before if linked.source_of(a) == "chk-2"))
+    assert current(admin) == {"purchase-2": checking, "early": checking}
+    # The owner's answer went along, and the account has one gap as before.
+    [now] = [r for r in rows(admin, TransactionRow) if r.source_id == "purchase-2"]
+    [chosen] = rows(admin, CategoryOverride)
+    assert (chosen.transaction_id, chosen.category) == (now.id, "shopping")
+    [gap] = rows(admin, UnreadableRow)
+    assert (gap.source_id, gap.source_account_id) == ("foreign-2", "chk-2")
+    [connection] = rows(admin, ProviderConnection)
+    assert connection.failures == 0 and connection.state == "active"
+
+    # Plaid can also go back to the first ID.
+    linked.report(CHECKING, CARD)
+    linked.plaid.history = [food()]
+    assert linked.resume()["possible_copies"] == []
+    linked.deliver()
+    assert linked.accounts() == before and linked.total() == totals
+    assert linked.spending() == spent
+
+
+def test_an_unclear_match_counts_nowhere_until_the_owner_answers(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    [first] = linked.link(CHECKING)
+    total, spent = linked.total()[0], linked.spending()[0]
+    linked.report(RENAMED)
+    linked.plaid.history = [food(transaction_id="purchase-2", account_id="chk-2")]
+    [copy] = linked.resume()["possible_copies"]
+    assert copy.pop("id")
+    assert copy == {
+        "name": "Main Checking",
+        "mask": "0001",
+        "kind": "checking",
+        "currency": "USD",
+        "may_be": [first],
+    }
+    # Asking again keeps the question, and syncs go on.
+    question = rows(admin, PossibleCopy)
+    linked.resume()
+    assert rows(admin, PossibleCopy) == question
+    linked.deliver()
+    assert state(admin) == "active" and linked.accounts() == [first]
+    for report, amount in ((linked.total(), total), (linked.spending(), spent)):
+        assert report[0] == amount and "possible_copies" in report[1]
+
+    [id_] = [str(q.id) for q in question]
+    done = linked.answer(id_, first)
+    assert done["possible_copies"] == []
+    assert [a["account_id"] for a in done["accounts"]] == [first]
+    linked.deliver()
+    assert (linked.total()[0], linked.spending()[0]) == (total, spent)
+    assert "possible_copies" not in linked.total()[1] + linked.spending()[1]
+    assert current(admin) == {"purchase-2": UUID(first)}
+    assert linked.source_of(first) == "chk-2"
+    linked.answer(id_, first, 404)
+
+
+def test_an_account_that_the_owner_calls_separate_counts_from_then_on(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    [first] = linked.link(CHECKING)
+    linked.report(RENAMED)
+    linked.plaid.history = [food(transaction_id="other", account_id="chk-2")]
+    [copy] = linked.resume()["possible_copies"]
+    linked.deliver()
+    jobs = len(rows(admin, SyncJob))
+    linked.answer(copy["id"], None)
+    assert len(rows(admin, SyncJob)) == jobs + 1
+    linked.deliver()
+    assert set(linked.accounts()) == {first, copy["id"]}
+    assert linked.total()[0] == "21.0" and linked.spending()[0] == "24.68"
+    # It is not asked again.
+    assert linked.resume()["possible_copies"] == []
+    [added] = [r for r in rows(admin, AccountRow) if str(r.id) == copy["id"]]
+    assert (added.name, added.kind, added.source) == (
+        "Main Checking",
+        "checking",
+        "plaid",
+    )
+
+
+def test_accounts_that_look_alike_stay_apart(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    """The same name and digits twice, as some banks do."""
+    twin = CHECKING | {"account_id": "twin"}
+    before = linked.link(CHECKING, twin)
+    assert len(before) == 2
+    assert linked.resume()["possible_copies"] == [] and linked.accounts() == before
+
+    linked.report(twin, SAME_ACCOUNT)
+    [copy] = linked.resume()["possible_copies"]
+    [gone] = copy["may_be"]
+    assert linked.source_of(gone) == "chk"
+
+    # Both changed, so either new one could be either old one.
+    linked.report(SAME_ACCOUNT, CHECKING | {"account_id": "twin-2"})
+    asked = linked.resume()["possible_copies"]
+    assert [sorted(c["may_be"]) for c in asked] == [sorted(before)] * 2
+    one, other = asked
+    # The first answer leaves one account for the second question.
+    [left] = linked.answer(one["id"], before[0])["possible_copies"]
+    assert (left["id"], left["may_be"]) == (other["id"], [before[1]])
+    linked.answer(other["id"], before[0], 422)
+    linked.answer(other["id"], before[1])
+    assert linked.accounts() == before
+    assert len(rows(admin, AccountRow)) == len(before) + 6
+
+
+def test_the_last_candidate_settles_the_other_question(linked: Linked) -> None:
+    [first] = linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT, CHECKING | {"account_id": "chk-3"})
+    one, other = linked.resume()["possible_copies"]
+    done = linked.answer(one["id"], first)
+    # Only one of them can continue the old account.
+    assert done["possible_copies"] == []
+    assert {a["account_id"] for a in done["accounts"]} == {first, other["id"]}
+
+
+def test_another_account_at_the_same_bank_is_added(linked: Linked) -> None:
+    [first] = linked.link(CHECKING)
+    savings = {"account_id": "sav", "name": "Savings", "mask": "0002"}
+    linked.report(savings | {"subtype": "savings"}, WALLET)
+    resumed = linked.resume()
+    assert resumed["possible_copies"] == [] and len(resumed["accounts"]) == 2
+    assert linked.source_of(first) == "chk"
+
+
+def test_a_question_ends_when_plaid_settles_it(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    [first] = linked.link(CHECKING)
+    linked.report(RENAMED)
+    [copy] = linked.resume()["possible_copies"]
+    # The old ID is back beside the new one, so they are two accounts.
+    linked.report(CHECKING, RENAMED)
+    resumed = linked.resume()
+    assert resumed["possible_copies"] == []
+    assert {a["account_id"] for a in resumed["accounts"]} == {first, copy["id"]}
+
+    linked.report(CHECKING | {"account_id": "chk-4", "mask": None})
+    assert len(linked.resume()["possible_copies"]) == 1
+    # The account in question is gone.
+    linked.report(CHECKING, RENAMED)
+    assert linked.resume()["possible_copies"] == []
+    assert not rows(admin, PossibleCopy)
+
+
+def test_questions_are_private_and_need_a_real_answer(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    [first] = linked.link(CHECKING)
+    linked.report(RENAMED)
+    [copy] = linked.resume()["possible_copies"]
+    url = f"{linked.url}/possible-copies/{copy['id']}"
+    linked.send(2, "POST", url, 404, {"same_as": None})
+    linked.send(1, "POST", url, 422, {})
+    linked.send(1, "POST", url, 422, {"same_as": str(UUID(int=1))})
+    assert len(rows(admin, PossibleCopy)) == 1
+
+    # Nothing is asked about a bank that is no longer connected.
+    set_state(admin, "disconnected")
+    [connection] = linked.send(1, "GET", CONNECTIONS, 200)
+    assert connection["possible_copies"] == []
+    assert "possible_copies" not in linked.total()[1]
+    linked.send(1, "POST", url, 404, {"same_as": first})
+
+
+def test_rollback_forgets_the_question_and_the_next_resume_asks_again(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    linked.link(CHECKING)
+    linked.report(RENAMED)
+    linked.resume()
+    command.downgrade(CONFIG, "0012")
+    assert "possible_copies" not in sa.inspect(admin).get_table_names()
+    assert len(rows(admin, ProviderAccountRow)) == 2
+    command.upgrade(CONFIG, "head")
+    with admin.begin() as conn:
+        # As ADR 0021 says for a login from before this revision.
+        conn.exec_driver_sql(
+            "GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be) "
+            "ON public.possible_copies TO finance_private"
+        )
+    assert len(linked.resume()["possible_copies"]) == 1

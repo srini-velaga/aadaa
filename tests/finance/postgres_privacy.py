@@ -63,6 +63,7 @@ from database.models import (
     Identity,
     ImportRecord,
     Owner,
+    PossibleCopy,
     ProviderConnection,
     SyncJob,
     TransactionRow,
@@ -285,6 +286,17 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
                 connection_id=connection,
                 source_id="reward",
                 source_account_id="savings",
+            )
+        )
+        conn.execute(
+            sa.insert(PossibleCopy).values(
+                owner_id=owner,
+                id=uuid4(),
+                connection_id=connection,
+                source_id="savings",
+                kind="savings",
+                currency="USD",
+                may_be=[CHECKING],
             )
         )
         ask_to_confirm(conn, owner, UUID(int=999), Action.EXPORT)

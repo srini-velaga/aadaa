@@ -17,6 +17,7 @@ from database.ledger import (
     move_transaction,
     record_transaction,
     remove_transaction,
+    renumber_transaction,
 )
 from database.models import (
     AccountRow,
@@ -193,6 +194,40 @@ def link_account(
         )
 
 
+def continue_account(
+    conn: Connection,
+    owner_id: UUID,
+    connection_id: UUID,
+    old_source_id: str,
+    new_source_id: str,
+) -> None:
+    """Keep an account whose provider now reports it under another ID.
+
+    Both IDs must be known, and no account may be linked to the new one. The next sync
+    fetches the whole history, which replaces what came under the old ID.
+    """
+    lock_ledger(conn, owner_id)
+    old_link = (
+        ProviderAccountRow.owner_id == owner_id,
+        ProviderAccountRow.connection_id == connection_id,
+        ProviderAccountRow.source_id == old_source_id,
+    )
+    account_id = conn.execute(
+        select(ProviderAccountRow.account_id).where(*old_link)
+    ).scalar_one()
+    conn.execute(sa.update(ProviderAccountRow).where(*old_link).values(account_id=None))
+    link_account(conn, owner_id, connection_id, new_source_id, account_id)
+    conn.execute(
+        sa.update(UnreadableRow)
+        .where(
+            UnreadableRow.owner_id == owner_id,
+            UnreadableRow.connection_id == connection_id,
+            UnreadableRow.source_account_id == old_source_id,
+        )
+        .values(source_account_id=new_source_id)
+    )
+
+
 def load_cursor(conn: Connection, owner_id: UUID, connection_id: UUID) -> str | None:
     """Return where the next sync starts. Fails if the owner has no such connection."""
     return conn.execute(
@@ -273,6 +308,9 @@ def save_sync(
     if changes.full:
         existing = [row for row in stored if row.removed_at is None]
         missing_rows, missing_gaps = _missing(existing, saved_gaps, rows, gaps)
+        new_ids = _new_ids(stored, missing_rows, rows, accounts)
+        for (account_id, source_id), new_id in new_ids.items():
+            renumber_transaction(conn, owner_id, account_id, source_id, new_id)
         for source_id in missing_rows:
             for account_id in copies[source_id]:
                 remove_transaction(conn, owner_id, account_id, source_id)
@@ -344,6 +382,43 @@ def _missing(
     }
 
 
+def _new_ids(
+    stored: Sequence[Row[Any]],
+    missing: Collection[str],
+    rows: Mapping[str, SourceTransaction],
+    accounts: Mapping[str, Row[Any]],
+) -> dict[tuple[UUID, str], str]:
+    """Pair rows that a full history dropped with equal ones that it lists as new.
+
+    A provider that gives an account another ID can do the same to its transactions.
+    Equal rows are interchangeable, so only their number has to agree. A row may also
+    have been withdrawn shortly before the new one appeared.
+    """
+    lost: dict[tuple[Any, ...], list[str]] = {}
+    withdrawn: dict[tuple[Any, ...], list[str]] = {}
+    for old in stored:
+        facts = (old.account_id, old.posted_on, old.pending, old.amount, old.merchant)
+        if old.removed_at is not None:
+            withdrawn.setdefault(facts, []).append(old.source_id)
+        elif old.source_id in missing:
+            lost.setdefault(facts, []).append(old.source_id)
+    known = {old.source_id for old in stored}
+    added: dict[tuple[Any, ...], list[str]] = {}
+    for source_id, row in rows.items():
+        if source_id not in known:
+            account_id = accounts[row.source_account_id].id
+            amount = row.amount.amount
+            facts = (account_id, row.posted_on, row.pending, amount, row.merchant)
+            added.setdefault(facts, []).append(source_id)
+    pairs = {}
+    for facts, new_ids in added.items():
+        old_ids = lost.get(facts) or withdrawn.get(facts) or []
+        if len(old_ids) == len(new_ids):
+            for old_id, new_id in zip(old_ids, new_ids, strict=True):
+                pairs[(facts[0], old_id)] = new_id
+    return pairs
+
+
 def _posted_on(row: Row[Any]) -> date | None:
     return None if row.pending else row.posted_on
 
@@ -379,6 +454,8 @@ def _stored_rows(
             TransactionRow.account_id,
             TransactionRow.posted_on,
             TransactionRow.pending,
+            TransactionRow.amount,
+            TransactionRow.merchant,
             TransactionRow.removed_at,
             ProviderAccountRow.source_id.label("source_account_id"),
         )

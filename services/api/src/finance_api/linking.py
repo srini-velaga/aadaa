@@ -43,8 +43,10 @@ from database.linking import (
     find_duplicate,
     link_new_accounts,
     load_consent,
+    possible_copies,
     record_consent,
     release_consent,
+    settle_possible_copy,
     use_consent,
 )
 from database.private import private_engine
@@ -330,7 +332,8 @@ def start_repair(connection_id: UUID, claims: MfaClaims, bank: Configured) -> Li
 def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConnection:
     """Update a repaired or paused connection again, if the bank lets us in.
 
-    Accounts keep their IDs. An account that the owner shared since is added.
+    Accounts keep their IDs. An account that the owner shared since is added, unless it
+    may be one that is already here. Then it is in possible_copies.
     """
     _, credential = _credential(claims, bank, connection_id)
     with _explained(), _noting_the_end(claims, connection_id):
@@ -344,6 +347,44 @@ def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConn
         if not resume_connection(conn, owner, connection_id):
             raise HTTPException(409, "Access ended. Link the bank as new")
         link_new_accounts(conn, owner, connection_id, map(_source, accounts))
+        return _connection(conn, owner, connection_id)
+
+
+class CopyAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    same_as: UUID | None = Field(
+        description=(
+            "The account from may_be that this is, which then goes on with its "
+            "history. Null if it is another account, which is then added."
+        )
+    )
+
+
+@router.post(
+    "/{connection_id}/possible-copies/{copy_id}",
+    responses={
+        **NOT_FOUND,
+        422: {"description": "Invalid request, or not one of the accounts it may be"},
+    },
+)
+def answer_possible_copy(
+    connection_id: UUID, copy_id: UUID, body: CopyAnswer, claims: MfaClaims
+) -> BankConnection:
+    """Say whether an account is one that is already here, and update the connection.
+
+    The answer is final. A question that was answered or settled is not found.
+    """
+    with private_transaction(claims) as (conn, owner):
+        lock_ledger(conn, owner)
+        for copy in possible_copies(conn, owner):
+            if (copy.connection_id, copy.id) == (connection_id, copy_id):
+                break
+        else:
+            raise HTTPException(404, "Question not found")
+        if body.same_as is not None and body.same_as not in copy.may_be:
+            raise HTTPException(422, "Choose one of the accounts it may be")
+        add_job(conn, owner, connection_id, JobCause.OWNER)
+        settle_possible_copy(conn, owner, copy, body.same_as)
         return _connection(conn, owner, connection_id)
 
 
