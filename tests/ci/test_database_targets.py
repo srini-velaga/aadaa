@@ -16,7 +16,7 @@ def test_rollback_never_leaves_this_computer(
 ) -> None:
     monkeypatch.delenv("POSTGRES_HOST", raising=False)
     (tmp_path / ".env").write_text("POSTGRES_HOST=db.example\n")
-    show = 'ALEMBIC=sh -c "echo host=$$POSTGRES_HOST"'
+    show = "ALEMBIC=sh -c 'echo host=$$POSTGRES_HOST'"
     output = subprocess.check_output(
         ["make", "-s", "-f", str(MAKEFILE), target, show], cwd=tmp_path, text=True
     )
