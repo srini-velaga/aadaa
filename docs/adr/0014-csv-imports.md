@@ -35,11 +35,12 @@ A row that does not fit is returned with its line number and reasons, without it
 values. Two kinds of damage can look like a good row:
 
 - **A stray quote joins several lines.** Every row therefore names its last line, and a
-  usable row that spans lines needs the owner's choice. A quote that never closes rejects
-  the whole file, because skipping that row would lose every row after it.
+  usable row that spans lines needs the owner's choice. A quote that never closes, or that
+  joins the column names to a row, rejects the whole file, because rows would be lost.
 - **An amount such as `2,500.00` without quotes** reads as 2. A whole number of up to three
-  digits, followed by a value of exactly three digits, is rejected. A spare comma at the end
-  is accepted only when every row has it.
+  digits is rejected when the next value has three digits before its decimal point. Write
+  such amounts with cents or in quotes. A spare comma at the end of a row is accepted only
+  when every complete row has it.
 
 Files with separate debit and credit columns, other separators or lines above the column
 names are not supported.
@@ -47,8 +48,8 @@ names are not supported.
 ## Nothing is dropped or added silently
 
 Every rejected line must be skipped by name. Every possible duplicate and every row that
-spans several lines must be kept or skipped. Confirming checks this again while it holds the ledger lock, so a row that became
-a duplicate after the preview is refused with 409.
+spans several lines must be kept or skipped. Confirming checks this again while it holds
+the ledger lock, so a row that became a duplicate after the preview is refused with 409.
 
 A row is a possible duplicate when the account already has a transaction with its date and
 amount, even with another merchant name, or when an earlier line of the file has the same

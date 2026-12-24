@@ -84,7 +84,8 @@ AMOUNT = re.compile(
 )
 # An amount such as 2,500.00 without quotes, which CSV reads as two values.
 SPLIT_AMOUNT = re.compile(
-    r"\(?[-+]?\$?[-+]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?\)?(?:,|$)"
+    r"\(?[-+\u2212]?\$?[-+\u2212]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?"
+    r" ?(?:[-)\u2212]|[A-Z]{2,3})?(?:,|$)"
 )
 
 
@@ -102,9 +103,11 @@ def parse_csv(
         raise InvalidFile("content", "The file must be CSV text encoded as UTF-8")
 
     reader = _records(text)
-    _, _, header = next(reader, (0, 0, None))
+    first, last, header = next(reader, (0, 0, None))
     if header is None:
         raise InvalidFile("content", "The file must start with a row of column names")
+    if first != last:
+        raise InvalidFile("content", "A quote joins the column names to the next line")
     date_at, amount_at, merchant_at = _columns(header, mapping)
 
     records = list(islice(reader, MAX_ROWS + 1))
@@ -115,7 +118,7 @@ def parse_csv(
     # Some banks end every row with a spare comma. In some rows only, an extra value
     # more likely means that an unquoted comma moved the others along.
     widths = {len(cells) for _, _, cells in records if cells is not None}
-    spare_allowed = len(widths) == 1
+    spare_allowed = len({width for width in widths if width >= len(header)}) == 1
 
     rows: list[ImportRow] = []
     rejected: list[RejectedRow] = []

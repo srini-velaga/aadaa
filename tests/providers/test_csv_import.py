@@ -203,6 +203,9 @@ def test_a_spare_comma_must_end_every_row() -> None:
     mixed = parse("03/01/2026,Shop,1", "03/02/2026,Shop,2,")
     assert [r.line for r in mixed.rows] == [2]
     assert [r.line for r in mixed.rejected] == [3]
+    # A closing line with fewer values does not count against the others.
+    footer = parse("03/01/2026,Shop,1,", "03/02/2026,Shop,2,", "Total")
+    assert len(footer.rows) == 2 and [r.line for r in footer.rejected] == [4]
 
 
 @pytest.mark.parametrize(
@@ -216,6 +219,9 @@ def test_a_spare_comma_must_end_every_row() -> None:
         # Without the memo the row even has the right number of cells.
         "03/01/2026,Rent,-2,500.00",
         "03/01/2026,Rent,-2,500",
+        "03/01/2026,Rent,\u22122,500.00,",
+        "03/01/2026,Rent,2,500.00-",
+        "03/01/2026,Rent,2,500.00 CR",
     ],
 )
 def test_an_amount_split_by_its_own_comma_is_rejected(row: str) -> None:
@@ -230,6 +236,7 @@ def test_a_number_beside_the_amount_is_not_a_split_amount() -> None:
         "03/01/2026,Shop,-2,-500.00",
         "03/01/2026,Shop,-2,50",
         "03/01/2026,Shop,-2.0,500",
+        "03/01/2026,Shop,-2,500 Synthetic Street",
         '03/01/2026,Shop,"-2,500.00",500.00',
     )
     assert len(parse_wide(*rows).rows) == len(rows)
@@ -262,6 +269,9 @@ def test_unusable_files() -> None:
     assert "line 3" in rejects(unclosed.encode())[1]
     # Even when it takes in more text than Python's csv module reads by default.
     assert "line 2" in rejects((head + '03/01/2026,"' + row * 9_000).encode())[1]
+    # A stray quote in the column names takes in the rows below it.
+    joined = 'Date,Description,Amount,"Memo\n' + row + '03/02/2026,Shop,2,x"\n' + row
+    assert rejects(joined.encode())[0] == "content"
     assert rejects(b'"Date"x,Description,Amount\n')[0] == "content"
     parse_csv((head + row * MAX_ROWS).encode(), MAPPING, "USD", LATEST)
     assert rejects((head + row * (MAX_ROWS + 1)).encode())[0] == "content"
