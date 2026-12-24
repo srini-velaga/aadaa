@@ -21,6 +21,8 @@ it("shows both loading states without inventing balances", () => {
 it("requires review of new runtime dependencies to keep data behind the API", () => {
   expect(Object.keys(pkg.dependencies).sort()).toEqual([
     "@finance/api-client",
+    // Sign-in only. The wider supabase-js package could also query the database.
+    "@supabase/auth-js",
     "echarts",
     "lucide-react",
     "next",

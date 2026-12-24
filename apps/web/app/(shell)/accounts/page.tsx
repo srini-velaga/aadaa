@@ -1,5 +1,8 @@
-import { Landmark } from "lucide-react";
-import { EmptyState, PageTitle } from "../../components/shell";
+import { loadAccounts } from "../../accounts";
+import { Accounts } from "../../components/accounts/accounts";
+import { PageTitle } from "../../components/shell";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Accounts · aadaa",
@@ -10,10 +13,7 @@ export default function AccountsPage() {
   return (
     <>
       <PageTitle>Accounts</PageTitle>
-      <EmptyState icon={Landmark} title="No account list yet">
-        The account list is not available yet. For now, check the overview for
-        the demo account.
-      </EmptyState>
+      <Accounts accounts={loadAccounts()} />
     </>
   );
 }

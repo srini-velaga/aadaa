@@ -192,6 +192,7 @@ are set up. Supabase Pro never pauses.
 Create new Supabase, Google Cloud and Vercel projects and repeat the same steps
 without `db-seed` and `db-demo`. Never reuse a demo project or password. It also needs
 the private login and sign-in settings from
-[ADR 0004](adr/0004-verified-sessions.md), and the same removal of Supabase's API
+[ADR 0004](adr/0004-verified-sessions.md) and
+[ADR 0015](adr/0015-browser-sign-in.md), and the same removal of Supabase's API
 roles. `deploy-api.sh` passes only demo settings today. This work, with staging and
 automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).

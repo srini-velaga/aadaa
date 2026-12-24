@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { PageTitle } from "../../components/shell";
+import { signInConfig } from "../../session/config";
 import { loadAccounts } from "../../transactions";
+import { PrivateTransactions } from "./private-transactions";
 import { TransactionsClient } from "./transactions-client";
 
 export const metadata = {
@@ -13,6 +15,14 @@ async function Transactions() {
 }
 
 export default function TransactionsPage() {
+  const config = signInConfig();
+  if (config)
+    return (
+      <>
+        <PageTitle>Transactions</PageTitle>
+        <PrivateTransactions config={config} />
+      </>
+    );
   return (
     <>
       <PageTitle>Transactions</PageTitle>
