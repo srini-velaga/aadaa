@@ -41,7 +41,8 @@ def provision_private() -> None:
         conn.execute("""
             GRANT SELECT ON finance_auth.active_session, public.identities,
                 public.accounts, public.balance_observations, public.transactions,
-                public.category_overrides, public.transfer_links TO finance_private
+                public.category_overrides, public.transfer_links, public.securities,
+                public.holding_snapshots, public.holdings TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)

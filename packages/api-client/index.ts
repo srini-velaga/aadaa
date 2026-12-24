@@ -130,6 +130,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/accounts/{account_id}/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Holdings
+         * @description Read an investment account's latest holdings. Other accounts return 404.
+         */
+        get: operations["holdings_v1_accounts__account_id__holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sign-out": {
         parameters: {
             query?: never;
@@ -190,11 +210,45 @@ export interface components {
              */
             source: string;
         };
+        /** AccountHoldings */
+        AccountHoldings: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** @description The latest total the brokerage reported, the only figure that belongs in net worth. Null when none was ever saved. Its date can differ from the date of the holdings. */
+            account_value: components["schemas"]["AccountValue"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Null when never fully reported, which is not the same as empty. */
+            holdings: components["schemas"]["ReportedHoldings"] | null;
+        };
         /**
          * AccountType
          * @enum {string}
          */
         AccountType: "checking" | "savings" | "cash" | "investment" | "other_asset" | "credit_card" | "loan" | "mortgage" | "other_debt";
+        /** AccountValue */
+        AccountValue: {
+            /**
+             * Amount
+             * @description Null means unknown, never zero.
+             */
+            amount: string | null;
+            /**
+             * As Of
+             * Format: date
+             * @description Calendar date the value applies to.
+             */
+            as_of: string;
+            /**
+             * Observed At
+             * Format: date-time
+             * @description When this entry was saved.
+             */
+            observed_at: string;
+        };
         /** Balance */
         Balance: {
             /**
@@ -229,6 +283,54 @@ export interface components {
             currency: string;
             /** Name */
             name: string;
+        };
+        /** HeldCash */
+        HeldCash: {
+            /**
+             * Amount
+             * @description In the account currency. Negative is owed.
+             */
+            amount: string;
+            /**
+             * Share
+             * @description Decimal string rounded to six places. Part of the valued holdings, not of the account value. Null when their total is zero or negative. Negative for a short position or margin debt, so others can exceed 1.
+             */
+            share: string | null;
+        };
+        /** HeldPosition */
+        HeldPosition: {
+            /** Name */
+            name: string;
+            /** @description Per single unit. Null when unknown. */
+            price: components["schemas"]["Price"] | null;
+            /**
+             * Quantity
+             * @description Exact decimal string. Negative when short.
+             */
+            quantity: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /**
+             * Share
+             * @description Decimal string rounded to six places. Part of the valued holdings, not of the account value. Null when their total is zero or negative. Negative for a short position or margin debt, so others can exceed 1.
+             */
+            share: string | null;
+            /**
+             * Status
+             * @description Only valued positions have a share. An unsupported one is priced in a currency other than the account's, and no exchange rate is assumed.
+             * @enum {string}
+             */
+            status: "valued" | "unpriced" | "unsupported";
+            /**
+             * Symbol
+             * @description Only a label. It can be reused.
+             */
+            symbol: string | null;
+            /** @description Null when there is no price, never zero. */
+            value: components["schemas"]["Price"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -298,10 +400,40 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** Price */
+        Price: {
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+        };
         /** Rename */
         Rename: {
             /** Name */
             name: string;
+        };
+        /** ReportedHoldings */
+        ReportedHoldings: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When the holdings were true.
+             */
+            as_of: string;
+            /** @description Null when it was not reported. */
+            cash: components["schemas"]["HeldCash"] | null;
+            /**
+             * Coverage
+             * @description valued divided by the account value, rounded to six places. Show it wherever shares are shown. Above 1 means that the two disagree. Null when the account value is missing, zero or negative, or valued is negative.
+             */
+            coverage: string | null;
+            /** Positions */
+            positions: components["schemas"]["HeldPosition"][];
+            /**
+             * Valued
+             * @description Cash and valued positions together, in the account currency. This explains the account value. Never add it to that value or use it instead.
+             */
+            valued: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -780,6 +912,65 @@ export interface operations {
             };
             /** @description Not editable, or request ID already used */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    holdings_v1_accounts__account_id__holdings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldings"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

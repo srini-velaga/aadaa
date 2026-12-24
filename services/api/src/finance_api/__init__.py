@@ -11,9 +11,11 @@ from database.demo import checking, reader_engine
 
 from .accounts import router
 from .errors import handle_errors
+from .holdings import router as holdings_router
 
 app = create_app("Finance api")
 app.include_router(router)
+app.include_router(holdings_router)
 handle_errors(app)
 
 

@@ -62,7 +62,9 @@ def seed(engine: Engine) -> None:
 
 if __name__ == "__main__":
     from database.history import seed_history
+    from database.portfolio import seed_portfolio
 
     engine = create_engine(local_url())
     seed(engine)
     seed_history(engine)
+    seed_portfolio(engine)
