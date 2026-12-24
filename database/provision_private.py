@@ -40,7 +40,8 @@ def provision_private() -> None:
         conn.execute("GRANT USAGE ON SCHEMA finance_auth TO finance_private")
         conn.execute("""
             GRANT SELECT ON finance_auth.active_session, public.identities,
-                public.accounts, public.balance_observations TO finance_private
+                public.accounts, public.balance_observations, public.transactions,
+                public.category_overrides, public.transfer_links TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)
@@ -51,6 +52,15 @@ def provision_private() -> None:
         conn.execute("""
             GRANT INSERT (owner_id, account_id, currency, amount, as_of, note,
                 request_id) ON public.balance_observations TO finance_private
+        """)
+        # The owner's answers live beside the imported facts, which stay read-only.
+        conn.execute("""
+            GRANT INSERT, DELETE, UPDATE (category)
+                ON public.category_overrides TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT, DELETE, UPDATE (accepted)
+                ON public.transfer_links TO finance_private
         """)
 
 

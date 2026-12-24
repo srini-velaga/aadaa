@@ -27,7 +27,10 @@ def provision() -> None:
             sql.SQL("ALTER ROLE {} PASSWORD {}").format(role, sql.Literal(password))
         )
         conn.execute(
-            sql.SQL("GRANT SELECT ON accounts, balance_observations TO {}").format(role)
+            sql.SQL(
+                "GRANT SELECT ON accounts, balance_observations, transactions, "
+                "category_overrides, transfer_links TO {}"
+            ).format(role)
         )
 
 
