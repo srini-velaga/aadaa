@@ -129,7 +129,7 @@ transactions are kept as gaps ([0016](0016-transaction-sync.md)). The old accoun
 counting with its last balance. The owner chose this on 2026-12-24 over counting both:
 totals can miss money for a while, but never count it twice. `possible_copies` in
 `GET /v1/connections` lists the questions, and the overview and the cash flow carry a
-warning with that name.
+warning with that name, beside the one about transactions that could not be saved.
 
 - **The same account:** it keeps its ID, name, history and the owner's answers, and goes on
   under the new ID.
@@ -137,7 +137,7 @@ warning with that name.
 
 An answer also asks for an update, which runs once the connection works. If only one of the
 old accounts was left for another question, that one is settled too. A later resume drops a
-question that Plaid's list has settled.
+question that Plaid's list has settled, and the next sync then closes the gaps that it left.
 
 **An answer is final, so the screen must ask the owner to confirm it.** After a wrong
 "another account" the same money counts twice, and after a wrong "the same account" two
@@ -157,7 +157,8 @@ replaces, and a shorter one could count a row twice if the bank changed its date
 leaving the account frozen. Resuming then goes through the same comparison.
 
 If access ends while a question is open, the question and its warning go, and the account
-stays out of the totals like any other that was never added.
+stays out of the totals like any other that was never added. The warning about transactions
+that could not be saved stays, because they are still missing.
 
 ## The screens
 
@@ -295,6 +296,8 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   account. The old one keeps its last balance, with the warning for old balances.
 - **A new ID before the owner resumes.** The connection retries for about a week and only then
   asks the owner to act. Nothing counts twice meanwhile, but balances get old.
+- **No screen asks the question yet.** Until one does, an owner sees the warning and cannot
+  answer.
 - **Investments** have no warning yet about an account that waits for an answer.
 - **Accounts opened later.** Resuming adds an account that the owner shared since, but the
   repair does not ask Plaid to show the choice of accounts again.

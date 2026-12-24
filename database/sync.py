@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.cash_flow import TransferDecision
-from financial_core.connections import ConnectionState
 from financial_core.ledger import Category, Transaction, Unsaved
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
@@ -27,7 +26,6 @@ from database.ledger import (
 )
 from database.models import (
     AccountRow,
-    PossibleCopy,
     ProviderAccountRow,
     ProviderConnection,
     TransactionRow,
@@ -197,14 +195,19 @@ def link_account(
             .where(*this_link)
             .values(account_id=account_id, retired=False)
         )
-        conn.execute(
-            sa.update(ProviderConnection)
-            .where(
-                ProviderConnection.owner_id == owner_id,
-                ProviderConnection.id == connection_id,
-            )
-            .values(cursor=None)
+        start_over(conn, owner_id, connection_id)
+
+
+def start_over(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Let the next sync fetch the whole history."""
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.id == connection_id,
         )
+        .values(cursor=None)
+    )
 
 
 def continue_account(
@@ -414,12 +417,17 @@ def _missing(
         if is_missing(r.source_id, r.account_id, _posted_on(r))
     }
     kept = {r.source_id for r in stored} - lost
-    return lost, {
-        g.source_id
-        for g in saved_gaps
-        if g.source_id not in kept
-        and is_missing(g.source_id, place(g.source_account_id), g.posted_on)
-    }
+
+    def is_closed(gap: Row[Any]) -> bool:
+        account = accounts[gap.source_account_id]
+        if account.retired and account.id is None:
+            # Its question was dropped, so no history will ever come under this ID.
+            return gap.source_id not in returned
+        return gap.source_id not in kept and is_missing(
+            gap.source_id, place(gap.source_account_id), gap.posted_on
+        )
+
+    return lost, {gap.source_id for gap in saved_gaps if is_closed(gap)}
 
 
 def _outdated(
@@ -616,9 +624,6 @@ def unsaved_transactions(
 ) -> dict[tuple[UUID, str], Unsaved]:
     """Load the gaps of every connection, archived accounts included.
 
-    Those of an account that waits for the owner's answer about a possible copy are left
-    out, because the question itself says that its transactions do not count yet.
-
     The keys are only for comparing two reads. They hold the provider's own IDs, so
     never return or log them.
     """
@@ -628,20 +633,7 @@ def unsaved_transactions(
             UnreadableRow.source_id,
             UnreadableRow.source_account_id,
             UnreadableRow.posted_on,
-        ).where(
-            UnreadableRow.owner_id == owner_id,
-            ~sa.exists(PossibleCopy.id).where(
-                PossibleCopy.owner_id == UnreadableRow.owner_id,
-                PossibleCopy.connection_id == UnreadableRow.connection_id,
-                PossibleCopy.source_id == UnreadableRow.source_account_id,
-                # Nothing is asked about a connection that has ended.
-                ProviderConnection.owner_id == PossibleCopy.owner_id,
-                ProviderConnection.id == PossibleCopy.connection_id,
-                ProviderConnection.state.not_in(
-                    (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
-                ),
-            ),
-        )
+        ).where(UnreadableRow.owner_id == owner_id)
     ).all()
     if not gaps:
         return {}

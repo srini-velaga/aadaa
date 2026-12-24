@@ -64,8 +64,7 @@ including a row in another currency than its account. A stored version of the ro
 An account with a gap is incomplete and must be shown that way. The signed-in API returns
 only counts, never the provider's IDs. When an older version of the row is still stored in
 another account, both accounts count it. The transactions of an account that waits for the
-owner's answer are gaps too, but only the question about it says so
-([0021](0021-linking-a-bank.md)).
+owner's answer are gaps too ([0021](0021-linking-a-bank.md)).
 
 | Endpoint | Says |
 | --- | --- |

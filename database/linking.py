@@ -22,7 +22,7 @@ from database.models import (
     ProviderConnection,
 )
 from database.refresh import REOPENS
-from database.sync import continue_account, link_account
+from database.sync import continue_account, link_account, start_over
 
 # accounts.institution_name holds no more.
 LONGEST_INSTITUTION = 80
@@ -258,6 +258,8 @@ def link_new_accounts(
         if source_id not in everything:
             # If it comes back, it must not be left out without a question.
             _update_link(conn, owner_id, connection_id, source_id, retired=True)
+            # A whole history closes the gaps that it left.
+            start_over(conn, owner_id, connection_id)
     for source_id in new:
         this = reported[source_id]
         # A question keeps its ID, because the owner may be answering it right now.

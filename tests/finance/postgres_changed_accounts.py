@@ -4,7 +4,7 @@ It must never count twice, and nothing uncertain may be decided for the owner.
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -100,6 +100,16 @@ class Linked:
         make_due(self.engine)
         self.deliver()
 
+    def sync_again(self) -> None:
+        """Let the next update fetch the whole history."""
+        with self.engine.begin() as conn:
+            conn.execute(sa.update(ProviderConnection).values(cursor=None))
+        self.update()
+
+    def unsaved(self) -> list[dict[str, Any]]:
+        found = self.send(1, "GET", "/v1/transactions", 200)["unsaved"]
+        return cast(list[dict[str, Any]], found)
+
     def categorize(self, source_id: str, category: str) -> None:
         [row] = [
             r for r in rows(self.engine, TransactionRow) if r.source_id == source_id
@@ -165,9 +175,7 @@ def test_a_changed_id_keeps_the_account_and_its_history(
         food(transaction_id="purchase-2", account_id="chk-2"),
         food(transaction_id="foreign-2", account_id="chk-2", iso_currency_code="EUR"),
     ]
-    with admin.begin() as conn:
-        conn.execute(sa.update(ProviderConnection).values(cursor=None))
-    linked.update()
+    linked.sync_again()
     assert (linked.total()[0], linked.spending()[0]) == (totals[0], spent[0])
 
     resumed = linked.resume()
@@ -198,44 +206,39 @@ def test_a_changed_id_keeps_the_account_and_its_history(
     assert linked.spending() == spent
 
 
-def test_transactions_that_wait_for_an_answer_are_not_called_broken(
-    admin: Engine,  # noqa: F811
+@pytest.mark.parametrize(
+    "then",
+    [
+        (CHECKING, CARD),
+        (SAME_ACCOUNT | {"account_id": "chk-3"}, CARD),
+        (CARD,),
+    ],
+)
+def test_transactions_of_a_dropped_question_are_not_missing_for_ever(
     linked: Linked,
+    then: tuple[dict[str, Any], ...],
 ) -> None:
-    """The question says why they are left out. The old account is complete."""
-    linked.link(CHECKING)
-    linked.report(RENAMED)
+    linked.plaid.history = [food(), food(transaction_id="early", date="2026-01-05")]
+    linked.link(CHECKING, CARD)
+    linked.report(RENAMED, CARD)
+    linked.plaid.history = [food(account_id="chk-2")]
+    assert linked.resume()["possible_copies"]
+    linked.sync_again()
+    # The question says why, and the totals are marked as incomplete meanwhile.
+    for found in (linked.total()[1], linked.spending()[1]):
+        assert {"possible_copies", "unsaved_transactions"} <= set(found)
+    assert linked.unsaved()
+
+    linked.report(*then)
     linked.plaid.history = [
-        food(account_id="chk-2"),
-        food(transaction_id="new", account_id="chk-2"),
-        food(transaction_id="eur", account_id="chk-2", iso_currency_code="EUR"),
+        food(transaction_id=shape["account_id"], account_id=shape["account_id"])
+        for shape in then
     ]
-    [copy] = linked.resume()["possible_copies"]
-    with admin.begin() as conn:
-        conn.execute(sa.update(ProviderConnection).values(cursor=None))
-    linked.update()
-    assert len(rows(admin, UnreadableRow)) == 3
-
-    def unsaved() -> tuple[bool, ...]:
-        accounts = linked.send(1, "GET", "/v1/accounts", 200)
-        found = linked.send(1, "GET", "/v1/transactions", 200)["unsaved"]
-        codes = linked.total()[1], linked.spending()[1]
-        return (
-            any(account["unsaved_transactions"] for account in accounts),
-            bool(found),
-            *("unsaved_transactions" in found for found in codes),
-        )
-
-    assert unsaved() == (False,) * 4
-    assert "possible_copies" in linked.total()[1]
-    # Once access has ended nobody is asked, so they are missing like any others.
-    set_state(admin, "disconnected")
-    assert unsaved() == (True,) * 4
-    set_state(admin, "active")
-    linked.answer(copy["id"], None)
+    assert linked.resume()["possible_copies"] == []
     linked.deliver()
-    # Only the one in another currency is left.
-    assert len(rows(admin, UnreadableRow)) == 1 and unsaved() == (True,) * 4
+    for found in (linked.total()[1], linked.spending()[1]):
+        assert not {"possible_copies", "unsaved_transactions"} & set(found)
+    assert linked.unsaved() == []
 
 
 @pytest.mark.parametrize("first_part", [[], ["purchase"]])
