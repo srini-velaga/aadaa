@@ -35,14 +35,16 @@ import type {
 const TYPING_DELAY_MS = 300;
 
 export interface TransactionExplorerProps {
-  accounts: readonly TransactionAccountOption[];
+  accounts: readonly TransactionAccountOption[] | null;
   categories: readonly TransactionCategoryOption[];
   /** The signal aborts when newer filters replace the request or the explorer unmounts. */
   onLoadPage: (
     query: TransactionQuery,
     signal: AbortSignal,
   ) => Promise<LoadTransactionsResult>;
-  onUpdateCategory: (
+  initialFilters?: TransactionFilters;
+  onFiltersChange?: (filters: TransactionFilters) => void;
+  onUpdateCategory?: (
     input: UpdateCategoryInput,
   ) => Promise<UpdateCategoryResult>;
 }
@@ -52,9 +54,11 @@ export function TransactionExplorer({
   accounts,
   categories,
   onLoadPage,
+  initialFilters = EMPTY_TRANSACTION_FILTERS,
+  onFiltersChange,
   onUpdateCategory,
 }: TransactionExplorerProps) {
-  const [draft, setDraft] = useState(EMPTY_TRANSACTION_FILTERS);
+  const [draft, setDraft] = useState(initialFilters);
   const [settledDateProblem, setSettledDateProblem] =
     useState<DateProblem | null>(null);
   const [dateFieldsKey, setDateFieldsKey] = useState(0);
@@ -114,19 +118,22 @@ export function TransactionExplorer({
   );
 
   useEffect(() => {
-    void request(EMPTY_TRANSACTION_FILTERS, null);
+    void request(initialFilters, null);
     return () => {
       abortRef.current?.abort();
       clearTimeout(typingTimerRef.current);
     };
-  }, [request]);
+  }, [request, initialFilters]);
 
   function applyFilters(next: TransactionFilters) {
     clearTimeout(typingTimerRef.current);
     setSettledDateProblem(findDateProblem(next));
     const { applied } = stateRef.current;
     const resolved = resolveFilters(next, applied);
-    if (!sameFilters(resolved, applied)) void request(resolved, null);
+    if (!sameFilters(resolved, applied)) {
+      onFiltersChange?.(resolved);
+      void request(resolved, null);
+    }
   }
 
   function changeFilters(change: Partial<TransactionFilters>) {
@@ -159,7 +166,7 @@ export function TransactionExplorer({
     categoryOverride: string | null,
   ) {
     const { id } = transaction;
-    if (saves[id]?.status === "saving") return;
+    if (!onUpdateCategory || saves[id]?.status === "saving") return;
     const record = (status: CategorySaveStatus) =>
       setSaves((previous) => ({
         ...previous,
@@ -252,7 +259,7 @@ export function TransactionExplorer({
         >
           <AlertCircle size={18} className="shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
-            The category for {save.transaction.merchant} (
+            The category for {save.transaction.merchant ?? "Unknown merchant"} (
             {formatTransactionDate(save.transaction.date)},{" "}
             <TransactionAmount transaction={save.transaction} />) may not have
             been saved.
@@ -307,8 +314,11 @@ export function TransactionExplorer({
           accounts={accounts}
           categories={categories}
           save={saves[selected.id]}
-          onSave={(categoryOverride) =>
-            void saveCategory(selected, categoryOverride)
+          onSave={
+            onUpdateCategory
+              ? (categoryOverride) =>
+                  void saveCategory(selected, categoryOverride)
+              : undefined
           }
           onClose={() => setSelected(null)}
         />

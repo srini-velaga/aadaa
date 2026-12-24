@@ -39,10 +39,7 @@ function matches(
 ): boolean {
   const search = filters.search.trim().toLowerCase();
   return (
-    (!search ||
-      `${transaction.merchant}\n${transaction.description}`
-        .toLowerCase()
-        .includes(search)) &&
+    (transaction.merchant ?? "").toLowerCase().includes(search) &&
     (!filters.accountId || transaction.accountId === filters.accountId) &&
     (!filters.dateFrom || transaction.date >= filters.dateFrom) &&
     (!filters.dateTo || transaction.date <= filters.dateTo) &&

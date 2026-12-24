@@ -4,7 +4,7 @@ import type {
   TransactionFilters,
   TransactionRecord,
 } from "./transactions.types";
-import { formatTransactionDate } from "./transactions.format";
+import { accountName, formatTransactionDate } from "./transactions.format";
 
 export const UNCATEGORIZED_FILTER = "uncategorized";
 
@@ -92,7 +92,7 @@ export interface ActiveFilter {
 
 export function describeActiveFilters(
   filters: TransactionFilters,
-  accounts: readonly TransactionAccountOption[],
+  accounts: readonly TransactionAccountOption[] | null,
   categories: readonly TransactionCategoryOption[],
 ): ActiveFilter[] {
   const active: ActiveFilter[] = [];
@@ -108,9 +108,7 @@ export function describeActiveFilters(
   if (filters.accountId) {
     active.push({
       name: "account",
-      value:
-        accounts.find((account) => account.id === filters.accountId)?.name ??
-        "Unknown account",
+      value: accountName(filters.accountId, accounts),
       cleared: { accountId: "" },
       folded: false,
     });

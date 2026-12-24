@@ -29,7 +29,7 @@ import type {
 } from "./transactions.types";
 
 interface Labels {
-  accounts: readonly TransactionAccountOption[];
+  accounts: readonly TransactionAccountOption[] | null;
   categories: readonly TransactionCategoryOption[];
 }
 
@@ -93,7 +93,7 @@ function TransactionRow({
           }}
           className="min-w-0 cursor-pointer text-left text-base font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
         >
-          {transaction.merchant}
+          {transaction.merchant ?? "Unknown merchant"}
         </button>
         <p
           id={`${id}-amount`}

@@ -1,0 +1,121 @@
+"""Transactions through Next.js and the local demo API."""
+
+import os
+import sys
+from datetime import timedelta
+
+from playwright.sync_api import expect, sync_playwright
+from postgres import admin, demo, server, web_server  # noqa: F401
+from sqlalchemy import Engine
+
+from database.history import seed_history, transactions
+from database.seed import seed
+
+
+def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    with (
+        server(api, dict(os.environ)) as api_url,
+        web_server(api_url) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        direct = []
+        page.on("request", lambda r: direct.append(r.url) if "/v1/" in r.url else None)
+        route = url + "/transactions"
+        page.goto(route)
+        expect(page.get_by_text("No transactions yet")).to_be_visible()
+        seed(demo)
+        seed_history(demo)
+        page.reload()
+        rows = page.locator("[data-transaction-id]")
+        ordered = sorted(
+            transactions(), key=lambda r: (r.pending, r.posted_on, r.id), reverse=True
+        )
+        expected = [str(row.id) for row in ordered]
+        assert len(expected) > 50
+        more = page.get_by_role("button", name="Load more", exact=True)
+        for offset in range(0, len(expected), 50):
+            if offset:
+                more.click()
+            prefix = expected[: offset + 50]
+            expect(rows).to_have_count(len(prefix))
+            assert (
+                rows.evaluate_all("els => els.map(e => e.dataset.transactionId)")
+                == prefix
+            )
+            expect(page).to_have_url(route)
+        expect(more).to_have_count(0)
+        rows.first.click()
+        detail = page.get_by_role("dialog")
+        expect(detail).to_contain_text("Category edits are not available yet")
+        expect(detail.get_by_role("combobox")).to_have_count(0)
+        page.keyboard.press("Escape")
+
+        checking = [r for r in ordered if r.account_id.int == 101]
+        name = "Synthetic checking 101"
+        row = page.locator("li").filter(
+            has=page.locator(f'[data-transaction-id="{checking[0].id}"]')
+        )
+        expect(row).to_contain_text(name)
+        page.get_by_label("Account", exact=True).select_option(label=name)
+        expect(page).to_have_url(route + f"?account_id={checking[0].account_id}")
+        expect(rows).to_have_count(len(checking[:50]))
+        assert rows.evaluate_all("els => els.map(e => e.dataset.transactionId)") == [
+            str(r.id) for r in checking[:50]
+        ]
+
+        day = ordered[0].posted_on
+        day_link = route + f"?start={day}&end={day + timedelta(days=1)}"
+        page.goto(day_link + "&cursor=ignored&status=invalid")
+        expect(page).to_have_url(day_link)
+        expect(page.get_by_label("To", exact=True)).to_have_value(str(day))
+        expect(rows).to_have_count(sum(row.posted_on == day for row in ordered))
+
+        link = route + "?status=pending&search=cafe"
+        page.goto(link)
+        expect(rows).to_have_count(1)
+        search = page.get_by_role("searchbox")
+        page.get_by_role("navigation", name="Main").get_by_role(
+            "link", name="Transactions"
+        ).click()
+        expect(page).to_have_url(route)
+        expect(search).to_have_value("")
+        expect(page.get_by_label("Status", exact=True)).to_have_value("")
+        expect(rows).to_have_count(50)
+        page.go_back()
+        expect(page).to_have_url(link)
+        expect(rows).to_have_count(1)
+        search.fill("no such merchant")
+        expect(page.get_by_text("No matching transactions")).to_be_visible()
+        empty = route + "?status=pending&search=no+such+merchant"
+        expect(page).to_have_url(empty)
+        expect(search).to_be_focused()
+        page.reload()
+        expect(search).to_have_value("no such merchant")
+        expect(page.get_by_text("No matching transactions")).to_be_visible()
+        page.go_back()
+        expect(search).to_have_value("cafe")
+        expect(page.get_by_label("Status", exact=True)).to_have_value("pending")
+        expect(rows).to_have_count(1)
+        page.go_forward()
+        expect(page.get_by_text("No matching transactions")).to_be_visible()
+
+        page.goto(route + "?account_id=00000000-0000-0000-0000-000000000000")
+        alert = page.get_by_role("region", name="Results").get_by_role("alert")
+        expect(alert).to_contain_text("Account not found")
+        expect(page.get_by_text("No matching transactions")).to_have_count(0)
+        page.get_by_role("button", name="Clear filters").click()
+        expect(page).to_have_url(route)
+        expect(rows).to_have_count(50)
+        with demo.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")
+        page.reload()
+        expect(alert).to_contain_text("Transactions could not be loaded")
+        with demo.begin() as conn:
+            conn.exec_driver_sql("GRANT SELECT ON accounts TO finance_demo_reader")
+        page.get_by_role("button", name="Try again").click()
+        expect(rows).to_have_count(50)
+        assert not direct
+        browser.close()

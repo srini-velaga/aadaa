@@ -25,11 +25,11 @@ import type {
 
 export interface TransactionDetailProps {
   transaction: TransactionRecord;
-  accounts: readonly TransactionAccountOption[];
+  accounts: readonly TransactionAccountOption[] | null;
   categories: readonly TransactionCategoryOption[];
   /** Progress of this transaction's latest save, which can outlive the dialog. */
   save?: CategorySaveStatus;
-  onSave: (categoryOverride: string | null) => void;
+  onSave?: (categoryOverride: string | null) => void;
   onClose: () => void;
 }
 
@@ -99,7 +99,7 @@ export function TransactionDetail({
             id={`${id}-title`}
             className="min-w-0 font-serif text-2xl tracking-tight"
           >
-            {transaction.merchant}
+            {transaction.merchant ?? "Unknown merchant"}
           </h2>
           <button
             type="button"
@@ -132,67 +132,81 @@ export function TransactionDetail({
           <Fact term="Account">
             {accountName(transaction.accountId, accounts)}
           </Fact>
-          <Fact term="Statement text">{transaction.description}</Fact>
           <Fact term="Original category">
             {categoryLabel(transaction.providerCategory, categories)}
           </Fact>
+          {!onSave && transaction.categoryOverride ? (
+            <Fact term="Your category">
+              {categoryLabel(transaction.categoryOverride, categories)}
+            </Fact>
+          ) : null}
         </dl>
 
-        <form
-          className="mt-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!saving) onSave(choice || null);
-          }}
-        >
-          <label htmlFor={`${id}-category`} className={LABEL_CLASS}>
-            Your category
-          </label>
-          <select
-            id={`${id}-category`}
-            value={choice}
-            disabled={saving}
-            aria-describedby={`${id}-help`}
-            onChange={(event) => setChoice(event.target.value)}
-            className={INPUT_CLASS}
+        {onSave ? (
+          <form
+            className="mt-6"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!saving) onSave(choice || null);
+            }}
           >
-            <option value="">
-              Use original (
-              {categoryLabel(transaction.providerCategory, categories)})
-            </option>
-            {choiceIsListed ? null : (
-              <option value={choice}>Unknown category</option>
-            )}
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.label}
+            <label htmlFor={`${id}-category`} className={LABEL_CLASS}>
+              Your category
+            </label>
+            <select
+              id={`${id}-category`}
+              value={choice}
+              disabled={saving}
+              aria-describedby={`${id}-help`}
+              onChange={(event) => setChoice(event.target.value)}
+              className={INPUT_CLASS}
+            >
+              <option value="">
+                Use original (
+                {categoryLabel(transaction.providerCategory, categories)})
               </option>
-            ))}
-          </select>
-          <p id={`${id}-help`} className="mt-2 text-sm text-muted">
-            Your choice is kept separately. The original category does not
-            change.
-          </p>
-          {save?.status === "failed" ? (
-            <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
-              <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden />
-              {save.error}
+              {choiceIsListed ? null : (
+                <option value={choice}>Unknown category</option>
+              )}
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.label}
+                </option>
+              ))}
+            </select>
+            <p id={`${id}-help`} className="mt-2 text-sm text-muted">
+              Your choice is kept separately. The original category does not
+              change.
             </p>
-          ) : null}
-          <button
-            type="submit"
-            aria-disabled={saving}
-            className={`${PRIMARY_BUTTON_CLASS} mt-4`}
-          >
-            {saving ? "Saving…" : "Save category"}
-          </button>
-          <p role="status" className="mt-3 text-sm text-ink">
-            {save?.status === "saved" &&
-            choice === (transaction.categoryOverride ?? "")
-              ? save.message
-              : ""}
+            {save?.status === "failed" ? (
+              <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
+                <AlertCircle
+                  size={18}
+                  className="mt-0.5 shrink-0"
+                  aria-hidden
+                />
+                {save.error}
+              </p>
+            ) : null}
+            <button
+              type="submit"
+              aria-disabled={saving}
+              className={`${PRIMARY_BUTTON_CLASS} mt-4`}
+            >
+              {saving ? "Saving…" : "Save category"}
+            </button>
+            <p role="status" className="mt-3 text-sm text-ink">
+              {save?.status === "saved" &&
+              choice === (transaction.categoryOverride ?? "")
+                ? save.message
+                : ""}
+            </p>
+          </form>
+        ) : (
+          <p className="mt-6 text-sm text-muted">
+            Category edits are not available yet.
           </p>
-        </form>
+        )}
       </div>
     </dialog>
   );
