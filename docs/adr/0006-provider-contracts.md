@@ -69,7 +69,8 @@ whatever did not return, including pending items. There are two exceptions:
   stored row that stays keeps its marker too.
 
 Neither holds for a marker of an account that the ledger never held and that the provider no
-longer lists ([0021](0021-linking-a-bank.md)). It goes unless its transaction returned.
+longer lists ([0021](0021-linking-a-bank.md)). It goes unless its transaction returned. What
+an account has from an earlier ID stays until the new history covers its day, as 0021 says.
 
 A marker with no readable date is treated as pending. If it was really an old
 posted row that was never readable, recovery drops the marker and the gap is no

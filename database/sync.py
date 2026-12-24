@@ -384,7 +384,12 @@ def _missing(
     gaps: Mapping[str, Gap],
     accounts: Mapping[str, Row[Any]],
 ) -> tuple[set[str], set[str]]:
-    """Find the stored IDs that a full history no longer has. See ADR 0006."""
+    """Find the stored IDs that a full history no longer has. See ADR 0006.
+
+    What an account has from an earlier ID is left to _outdated, because this history
+    can be the first part of a new one.
+    """
+    current = _link_numbers(accounts)
 
     def place(source_account_id: str) -> UUID | str:
         # An account can have had several IDs. One that we do not hold has only its own.
@@ -414,15 +419,16 @@ def _missing(
     lost = {
         r.source_id
         for r in stored
-        if is_missing(r.source_id, r.account_id, _posted_on(r))
+        if r.link_number == current[r.account_id]
+        and is_missing(r.source_id, r.account_id, _posted_on(r))
     }
     kept = {r.source_id for r in stored} - lost
 
     def is_closed(gap: Row[Any]) -> bool:
         account = accounts[gap.source_account_id]
-        if account.retired and account.id is None:
-            # It never had a place, and the provider no longer lists it.
-            return gap.source_id not in returned
+        if account.retired:
+            # Without a place, no later history can cover it.
+            return account.id is None and gap.source_id not in returned
         return gap.source_id not in kept and is_missing(
             gap.source_id, place(gap.source_account_id), gap.posted_on
         )
@@ -499,6 +505,7 @@ def _keep_answers(
     takes the pair, so an answer about a duplicate does not reach the real charge. For
     the same reason, a row that comes back under its own ID can pair with itself.
     """
+    removed_at = {row.id: row.removed_at for row in earlier}
     before = {row.id for row in earlier if row.removed_at is None}
     moved = {account_id: n for account_id, n in _link_numbers(accounts).items() if n}
     new = [
@@ -517,7 +524,7 @@ def _keep_answers(
     def last_counted(row: Row[Any]) -> tuple[bool, float, bool]:
         if row.id in before:
             return True, 0, row.id not in answered
-        return False, row.removed_at.timestamp(), row.id not in answered
+        return False, removed_at[row.id].timestamp(), row.id not in answered
 
     # Rows of the new history that an earlier sync has paired already.
     paired = Counter(
@@ -527,12 +534,12 @@ def _keep_answers(
         and row.id in counted
         and row.id in before
     )
-    # One that this sync added and hid at once never counted, and has no answer.
-    known = {row.id for row in earlier}
+    # One that this sync added and hid at once never counted, and has no answer. One
+    # that it listed again and hid keeps its earlier time.
     hidden = [
         row
         for row in stored
-        if row.account_id in moved and row.id in known and row.id not in counted
+        if row.account_id in moved and row.id in removed_at and row.id not in counted
     ]
     back = {row.id for row in new}
     hidden += [row for row in earlier if row.id in back]

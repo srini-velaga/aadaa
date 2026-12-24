@@ -375,21 +375,28 @@ def test_an_id_that_returns_replaces_its_history_in_parts(
     assert set(current(admin)) == {"new-3", "middle-3", "early-3"}
 
 
-def test_one_late_row_does_not_hide_older_history(linked: Linked) -> None:
+@pytest.mark.parametrize("first", ["new", "late"])
+def test_one_early_row_does_not_hide_later_history(linked: Linked, first: str) -> None:
     linked.plaid.history = [
         food(transaction_id="october", date="2026-10-20", amount=200),
         food(transaction_id="september", date="2026-09-05", amount=100),
     ]
     linked.link(CHECKING)
     linked.report(SAME_ACCOUNT)
-    linked.plaid.history = [food(transaction_id="new", account_id="chk-2")]
+    new = [
+        food(transaction_id="new", account_id="chk-2"),
+        food(transaction_id="late", account_id="chk-2", date="2026-09-01", amount=1),
+    ]
+    linked.plaid.history = [row for row in new if row["transaction_id"] == first]
+    linked.plaid.added = [row for row in new if row["transaction_id"] != first]
     linked.resume()
     linked.deliver()
-    linked.plaid.added = [
-        food(transaction_id="late", account_id="chk-2", date="2026-09-01", amount=1)
-    ]
     linked.update()
     # September is covered now. October is not, and nothing else has it.
+    assert linked.spending()[0] == "213.34"
+    # The same when everything is fetched again.
+    linked.plaid.history = new
+    linked.sync_again()
     assert linked.spending()[0] == "213.34"
 
 
@@ -426,6 +433,16 @@ def test_a_history_under_both_ids_counts_once(
     [now] = [r for r in rows(admin, TransactionRow) if r.source_id == "purchase-2"]
     [chosen] = rows(admin, CategoryOverride)
     assert (chosen.transaction_id, chosen.category) == (now.id, "shopping")
+
+    # Plaid lists the hidden ones again, beside a new one.
+    more = food(transaction_id="next", account_id="chk-2", amount=1)
+    linked.plaid.history.append(more)
+    linked.sync_again()
+    assert state(admin) == "active"
+    assert current(admin).keys() == {"purchase-2", "next"}
+    assert linked.spending()[0] == "13.34"
+    [chosen] = rows(admin, CategoryOverride)
+    assert chosen.transaction_id == now.id
 
 
 @pytest.mark.parametrize("withdrawn", ["before", "with the change"])
