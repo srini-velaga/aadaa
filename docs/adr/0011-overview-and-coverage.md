@@ -60,6 +60,21 @@ the months that began before the UTC day it was archived.
 A row that [the owner left out](0019-leaving-transactions-out.md) is their own choice and
 not a gap, so it does not make a month partial.
 
+A bank transaction that [could not be saved](0016-transaction-sync.md#gaps) makes its
+month partial, and so does an older version of it that is still counted. So does the
+other side of its transfer, which can be up to six days away
+([0007](0007-cash-flow-and-transfers.md)) and counts as spending or income without it. A
+transfer that the owner accepted can be any time away, and is followed too.
+With several transfers of the same amount within days of each other, it could also decide
+a match up to 18 days away. We accept that risk, because marking so far would make one gap
+flag up to three months.
+
+Without a date, or with one before 1900 or in the future, it could belong to any month in
+which its account was open. Net worth adds up balances, which the bank reports separately,
+so its amounts are not affected. A total that includes such an account is still marked as
+partial, because RKI-80 asks that none looks complete. The demo does not read these gaps,
+because its database can be older.
+
 Every row left out is returned with its reason, next to matched transfers and the
 pairs waiting for review. Saved transfer answers that no longer fit are listed in a
 warning.

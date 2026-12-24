@@ -29,8 +29,9 @@ export interface NetWorthPoint {
   period: string;
   amount: ChartAmount;
   /**
-   * True when the amount leaves out at least one account, false when it is
-   * complete. When omitted, the chart's own coverage decides.
+   * True when the amount leaves out an account, or includes one with transactions
+   * that could not be saved. False when it is complete. When omitted, the chart's
+   * own coverage decides.
    */
   partial?: boolean;
 }

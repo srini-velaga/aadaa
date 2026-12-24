@@ -6,7 +6,8 @@ from uuid import UUID
 
 import pytest
 from financial_core.accounts import Account, AccountType, Money
-from financial_core.ledger import Category, Transaction
+from financial_core.cash_flow import TransferDecision, TransferPair
+from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import (
     DatedBalance,
     DayTotals,
@@ -325,6 +326,76 @@ def test_archiving_later_keeps_earlier_gaps() -> None:
     assert report(datetime(2026, 4, 1, tzinfo=UTC)) == [False, True, True]
     assert report(datetime(2026, 3, 1, tzinfo=UTC)) == [False, True, False]
     assert report(datetime(2026, 2, 1, tzinfo=UTC)) == [False, False, False]
+
+
+def test_months_with_unsaved_transactions_are_partial() -> None:
+    rows = [row("-10", month) for month in (JAN, FEB, MAR)]
+    rows += [row("-10", month, account_id=CARD) for month in (JAN, FEB)]
+    # The card was archived before March, so nothing of it is expected then.
+    archived = datetime(2026, 2, 20, tzinfo=UTC)
+    accounts = [account(CHECKING), account(CARD, archived)]
+
+    def partial(*unsaved: Unsaved) -> tuple[list[bool], int]:
+        found = monthly_cash_flow(
+            OWNER, accounts, rows, (), [JAN, FEB, MAR], date(2026, 5, 1), unsaved
+        )
+        return [month.partial for month in found.months], len(found.unsaved)
+
+    def gap(*places: tuple[UUID | None, date | None]) -> Unsaved:
+        return Unsaved(frozenset(places))
+
+    before, after = date(2025, 12, 25), date(2026, 4, 7)
+    assert partial() == ([False, False, False], 0)
+    assert partial(gap((CHECKING, date(2026, 2, 20)))) == ([False, True, False], 1)
+    assert partial(gap((CHECKING, before)), gap((None, after))) == (
+        [False, False, False],
+        0,
+    )
+    # The other side of its transfer can be six days away, and is counted without it.
+    assert partial(gap((CHECKING, date(2026, 2, 6)))) == ([True, True, False], 1)
+    assert partial(gap((CHECKING, date(2026, 1, 26)))) == ([True, True, False], 1)
+    assert partial(gap((CHECKING, date(2025, 12, 26)))) == ([True, False, False], 1)
+    # An older version is still counted, so its month may be wrong as well.
+    moved = gap((CHECKING, date(2026, 3, 15)), (CARD, date(2026, 1, 15)))
+    assert partial(moved) == ([True, False, True], 1)
+    # Without a date, it can belong to any month in which its account was open.
+    assert partial(gap((CHECKING, None))) == ([True, True, True], 1)
+    assert partial(gap((None, None))) == ([True, True, True], 1)
+    assert partial(gap((CARD, None))) == ([True, True, False], 1)
+    # The card's last transaction could be a transfer that arrives in March.
+    late = [account(CHECKING), account(CARD, datetime(2026, 2, 27, tzinfo=UTC))]
+    accounts[:] = late
+    assert partial(gap((CARD, None))) == ([True, True, True], 1)
+    # A bank can send a placeholder for a date.
+    for day in (date.min, date.max):
+        assert partial(gap((CHECKING, day))) == ([False, False, False], 0)
+
+
+def test_unsaved_changes_reach_the_transfers_that_the_owner_accepted() -> None:
+    rows = [
+        row("-10", month, account_id=account_id, category=Category.DINING)
+        for month in (JAN, FEB, MAR)
+        for account_id in (CHECKING, CARD)
+    ]
+    sent = row("-100", date(2026, 1, 15))
+    received = row("100", date(2026, 3, 15), account_id=CARD)
+    other = row("-100", date(2026, 2, 15))
+    accounts = [account(CHECKING), account(CARD)]
+    rows += [sent, received, other]
+
+    def partial(months: list[date], *accepted: TransferPair) -> tuple[list[bool], int]:
+        decisions = [TransferDecision(pair, True) for pair in accepted]
+        gap = Unsaved(frozenset({(CHECKING, sent.posted_on)}), frozenset({sent.id}))
+        found = monthly_cash_flow(
+            OWNER, accounts, rows, decisions, months, date(2026, 5, 1), [gap]
+        )
+        return [month.partial for month in found.months], len(found.unsaved)
+
+    pair = TransferPair(sent.id, received.id)
+    assert partial([MAR], pair) == ([True], 1)
+    assert partial([MAR]) == ([False], 0)
+    # Two acceptances compete for one row. Without the first, the second applies.
+    assert partial([FEB], pair, TransferPair(other.id, received.id)) == ([True], 1)
 
 
 def test_accounts_without_transactions_are_listed() -> None:

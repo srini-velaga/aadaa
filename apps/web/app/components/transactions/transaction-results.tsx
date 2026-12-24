@@ -16,6 +16,7 @@ import {
   exclusionLabel,
   formatTransactionAmount,
   formatTransactionDate,
+  unsavedTransactions,
 } from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
@@ -180,6 +181,7 @@ function summarize(state: ExplorerState): string {
   if (state.phase === "failed") return "Transactions did not load.";
   if (state.more === "loading") return "Loading more transactions…";
   const count = state.items.length;
+  const missing = state.coverageGaps.length > 0;
   if (count === 0) {
     return state.nextCursor === null
       ? "Showing 0 transactions."
@@ -187,7 +189,9 @@ function summarize(state: ExplorerState): string {
   }
   const shown = `${count} ${count === 1 ? "transaction" : "transactions"}`;
   return state.nextCursor === null
-    ? `Showing all ${shown}.`
+    ? missing
+      ? `Showing ${shown}. Some may be missing.`
+      : `Showing all ${shown}.`
     : `Showing ${shown}. More are available.`;
 }
 
@@ -274,10 +278,10 @@ export function TransactionResults({
             <ul>
               {state.coverageGaps.map((gap) => (
                 <li key={gap.accountId}>
-                  {accountName(gap.accountId, accounts)}:{" "}
-                  {gap.lastUpdatedDate
-                    ? `last updated ${formatTransactionDate(gap.lastUpdatedDate)}`
-                    : "last update unknown"}
+                  {gap.accountId === null
+                    ? "An account that was not added here"
+                    : accountName(gap.accountId, accounts)}
+                  : {unsavedTransactions(gap.count)}
                 </li>
               ))}
             </ul>
@@ -295,7 +299,9 @@ export function TransactionResults({
                 No transactions yet
               </h3>
               <p className="mt-2 text-sm leading-6 text-muted">
-                Transactions appear here once an account has activity.
+                {state.coverageGaps.length > 0
+                  ? "None of the transactions from your bank could be saved."
+                  : "Transactions appear here once an account has activity."}
               </p>
             </>
           ) : (
