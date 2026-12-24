@@ -360,6 +360,8 @@ class BankConsent(Base):
     granted_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
     )
+    # When a request began to finish the sign-in. Null when none is at work.
+    claimed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # When the owner disconnected the bank. See ADR 0022.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (

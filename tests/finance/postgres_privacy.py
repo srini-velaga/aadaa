@@ -6,7 +6,7 @@ have a row in every table that belongs to one.
 
 import csv
 import io
-import logging
+import os
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -39,13 +39,18 @@ from providers.contracts import ProviderUnavailable, Secret
 from sqlalchemy import Engine, select, text
 
 from database.balances import record_balance
-from database.connection import owner_transaction
+from database.connection import owner_transaction, service_engine
 from database.credentials import KeyRing, store_credential
-from database.erasure import UNTIL_REVOKED, erase_again, erase_requested
+from database.erasure import (
+    UNTIL_REVOKED,
+    erase_again,
+    erase_requested,
+    withdraw_again,
+)
 from database.export import FILES, LEFT_OUT_COLUMNS, LEFT_OUT_TABLES, columns_of
 from database.holdings import record_holdings
 from database.imports import save_preview
-from database.jobs import add_job
+from database.jobs import add_job, owners_with_work
 from database.ledger import answer_transfer, set_category, set_left_out
 from database.linking import record_consent, use_consent
 from database.models import (
@@ -63,10 +68,17 @@ from database.models import (
     TransactionRow,
     UnreadableRow,
 )
-from database.privacy import ask_to_confirm
+from database.privacy import ask_to_confirm, request_erasure
 from database.private import private_engine
-from database.refresh import resume_connection
+from database.provision_private import provision_private
+from database.provision_worker import WORKER, provision_worker
+from database.refresh import record_revoked, resume_connection
 
+LOGINS_AGAIN = """
+DROP SCHEMA finance_sync, finance_auth CASCADE;
+DROP OWNED BY finance_worker, finance_webhooks, finance_private;
+DROP ROLE finance_worker, finance_webhooks, finance_private;
+"""
 SHOP = '=HYPERLINK("https://example.test","Refund")'
 
 
@@ -306,6 +318,7 @@ def two(
                 secret = linked.credential.reveal()
                 store_credential(conn, keys, owners[user], linked.connection, secret)
             linked.access = stored_access(worker, linked.bank, keys)
+        for user, linked in ((1, system), (2, other)):
             linked.plan(timedelta(0))
             linked.sweep()
             assert set(linked.deliver()) == {204}
@@ -411,13 +424,14 @@ def test_a_revocation_that_is_always_killed_ends_too(two: Owners) -> None:
 
 
 @pytest.mark.parametrize("request_", ["disconnect", "delete"])
+@pytest.mark.parametrize("moment", ["balances", "transactions"])
 def test_a_sync_that_is_running_stores_nothing_after_the_request(
-    two: Owners, request_: str
+    two: Owners, request_: str, moment: str
 ) -> None:
     system = two.system
     before: dict[str, list[str]] = {}
 
-    def meanwhile(call: int) -> None:
+    def meanwhile(call: int = 0) -> None:
         if not before:
             getattr(two, request_)()
             before.update(rows_of(two.admin, two.ids[1]))
@@ -434,12 +448,23 @@ def test_a_sync_that_is_running_stores_nothing_after_the_request(
                 TransactionRow.owner_id == two.ids[1], TransactionRow.source_id == "a"
             )
         )
+    read = system.bank.fetch_balances
+    system.bank.report(datetime.now(UTC), checking="999", savings="999", card="999")
+
+    def fetch_balances(credential: Secret) -> Any:
+        if moment == "balances":
+            meanwhile()
+        return read(credential)
+
+    system.bank.fetch_balances = fetch_balances  # type: ignore[method-assign]
     system.bank.before = meanwhile
     system.webhook()
     system.sweep()
     assert system.deliver() == [204]
     after = rows_of(two.admin, two.ids[1])
-    assert before["transactions"] == after["transactions"]
+    for table in ("transactions", "balance_observations", "balance_snapshots"):
+        assert before[table] == after[table]
+    assert ("999" in repr(after["balance_observations"])) == (moment != "balances")
     assert system.jobs()[-1][1:3] == ("blocked", "disconnected")
     two.work()
     assert system.bank.connection_status(system.credential) == "disconnected"
@@ -464,8 +489,8 @@ def test_an_action_needs_its_own_new_code(two: Owners) -> None:
     # Another session of the same person cannot use it.
     with two.admin.begin() as conn:
         conn.execute(
-            text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
-            {"sid": UUID(int=150), "id": UUID(int=1)},
+            text("INSERT INTO auth.sessions VALUES (:sid, :id, NULL, now(), :f)"),
+            {"sid": UUID(int=150), "id": UUID(int=1), "f": UUID(int=201)},
         )
     refused(asked, now + 1, session=150)
     # It works once, and so does the code.
@@ -490,6 +515,34 @@ def test_an_action_needs_its_own_new_code(two: Owners) -> None:
         )
     refused(late, now + 4)
     assert two.connection()["state"] == "active"
+    assert owned(two.admin, two.ids[1])["erasures"] == 0
+
+
+def test_a_stolen_session_cannot_add_its_own_authenticator(two: Owners) -> None:
+    """Supabase lets any full session add one, and then accepts its codes."""
+    added, mine = UUID(int=299), UUID(int=201)
+
+    def use(factor: UUID | None) -> None:
+        with two.admin.begin() as conn:
+            conn.execute(
+                text("UPDATE auth.sessions SET factor_id = :f WHERE user_id = :id"),
+                {"f": factor, "id": UUID(int=1)},
+            )
+
+    with two.admin.begin() as conn:
+        conn.execute(
+            text("INSERT INTO auth.mfa_factors VALUES (:f, :id, clock_timestamp())"),
+            {"f": added, "id": UUID(int=1)},
+        )
+    # The second is another person's, and the last one was removed.
+    for factor in (added, UUID(int=202), UUID(int=298), None):
+        use(factor)
+        proof = two.confirm(1, "delete")
+        params = {"confirmation_id": proof["id"]}
+        answer = two.call(1, "DELETE", "/v1/me", 403, proof["code_at"], params=params)
+        assert "Sign in again" in answer["detail"]
+    use(mine)
+    two.export()
     assert owned(two.admin, two.ids[1])["erasures"] == 0
 
 
@@ -554,12 +607,12 @@ def test_deleting_an_owner_leaves_only_the_record(
 
     two.system.sweep()
     assert left(two, one) == UNTIL_REVOKED | {"owners", "erasures"}
-    with caplog.at_level(logging.WARNING):
-        two.system.deliver()
-        two.system.sweep()
+    assert f"Erased owner {one}" in caplog.text
+    two.system.deliver()
+    two.system.sweep()
     assert two.system.bank.connection_status(two.system.credential) == "disconnected"
     assert left(two, one) == {"erasures"}
-    assert f"Erased owner {one}" in caplog.text
+    assert caplog.text.count("Erased") == 1 and "still be open" not in caplog.text
     with two.admin.connect() as conn:
         [record_] = conn.execute(select(Erasure.__table__)).all()
     assert asked <= record_.requested_at <= record_.erased_at <= record_.completed_at
@@ -577,7 +630,7 @@ def test_deleting_an_owner_leaves_only_the_record(
     caplog.clear()
     two.system.webhook()
     two.work()
-    assert rows_of(two.admin, other).keys() == before.keys()
+    assert rows_of(two.admin, other) == before
     assert "Erased" not in caplog.text
 
 
@@ -595,7 +648,11 @@ def test_an_owner_without_a_bank_is_gone_after_one_sweep(two: Owners) -> None:
             text("INSERT INTO auth.users VALUES (:id, now())"), {"id": UUID(int=3)}
         )
         conn.execute(
-            text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
+            text("INSERT INTO auth.mfa_factors VALUES (:id, :id, '2026-01-01')"),
+            {"id": UUID(int=3)},
+        )
+        conn.execute(
+            text("INSERT INTO auth.sessions VALUES (:sid, :id, NULL, now(), :id)"),
             {"sid": UUID(int=103), "id": UUID(int=3)},
         )
     body = {
@@ -631,7 +688,9 @@ def test_data_goes_first_when_the_bank_is_down(two: Owners) -> None:
     assert left(two, one) == {"erasures"}
 
 
-def test_deletion_ends_even_if_the_bank_never_answers(two: Owners) -> None:
+def test_deletion_ends_even_if_the_bank_never_answers(
+    two: Owners, caplog: pytest.LogCaptureFixture
+) -> None:
     def outage(credential: Secret) -> None:
         raise ProviderUnavailable
 
@@ -641,17 +700,68 @@ def test_deletion_ends_even_if_the_bank_never_answers(two: Owners) -> None:
         two.work()
         two.due()
     assert left(two, two.ids[1]) == {"erasures"}
+    # An administrator can still end it at Plaid.
+    assert "Item bank:1 may still be open" in caplog.text
+
+
+def test_a_job_that_runs_is_not_deleted_under_it(two: Owners) -> None:
+    """The bank has confirmed, and the worker is about to record the result."""
+    revoke = two.system.bank.disconnect
+
+    def disconnect(credential: Secret) -> None:
+        revoke(credential)
+        with owner_transaction(two.system.worker_engine, two.ids[1]) as conn:
+            record_revoked(conn, two.ids[1], two.system.connection)
+        two.system.sweep()
+        assert "sync_jobs" in left(two, two.ids[1])
+
+    two.system.bank.disconnect = disconnect  # type: ignore[method-assign]
+    two.delete()
+    two.system.sweep()
+    assert two.system.deliver() == [204]
+    two.system.sweep()
+    assert left(two, two.ids[1]) == {"erasures"}
+
+
+def test_deletions_do_not_wait_for_the_queue_or_for_each_other(two: Owners) -> None:
+    two.system.google.down = True
+    two.delete(1)
+    two.delete(2)
+    assert two.system.sweep() == 503
+    for owner in (two.ids[1], two.ids[2]):
+        assert left(two, owner) == UNTIL_REVOKED | {"owners", "erasures"}
+    two.system.google.down = False
+
+
+def test_access_ends_even_if_the_data_cannot_be_deleted(two: Owners) -> None:
+    two.delete()
+    erase = "EXECUTE ON FUNCTION finance_sync.erase_login(uuid)"
+    with two.admin.begin() as conn:
+        conn.exec_driver_sql(f"REVOKE {erase} FROM finance_worker")
+    assert two.system.sweep() == 503
+    assert two.system.deliver() == [204]
+    assert two.system.bank.connection_status(two.system.credential) == "disconnected"
+    with two.admin.begin() as conn:
+        conn.exec_driver_sql(f"GRANT {erase} TO finance_worker")
+    two.system.sweep()
+    assert left(two, two.ids[1]) == {"erasures"}
 
 
 def test_a_deletion_that_fails_midway_starts_again(
     two: Owners, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two.delete()
-    before = rows_of(two.admin, two.ids[1])
+
+    def data() -> dict[str, list[str]]:
+        # The end of the bank's access is planned all the same.
+        found = rows_of(two.admin, two.ids[1])
+        return {name: r for name, r in found.items() if name not in UNTIL_REVOKED}
+
+    before = data()
     with two.admin.begin() as conn:
         conn.exec_driver_sql("REVOKE DELETE ON accounts FROM finance_worker")
     assert two.system.sweep() == 503
-    assert rows_of(two.admin, two.ids[1]) == before
+    assert data() == before
     with two.admin.begin() as conn:
         conn.exec_driver_sql("GRANT DELETE ON accounts TO finance_worker")
     two.work()
@@ -728,6 +838,44 @@ def test_a_restored_backup_is_erased_again(two: Owners) -> None:
     assert erase_again(two.admin, [one]) == 0
 
 
+def test_a_restored_backup_does_not_undo_a_disconnect(
+    two: Owners, caplog: pytest.LogCaptureFixture
+) -> None:
+    connection = two.system.connection
+    with two.admin.connect() as conn:
+        [saved] = conn.execute(
+            select(ConnectionCredential.__table__).where(
+                ConnectionCredential.connection_id == connection
+            )
+        ).all()
+    two.disconnect()
+    two.work()
+    assert f"Consent withdrawn for connection {connection}" in caplog.text
+    # The backup is older than the request.
+    with two.admin.begin() as conn:
+        conn.execute(
+            sa.update(ProviderConnection)
+            .where(ProviderConnection.id == connection)
+            .values(
+                state="active",
+                withdrawn_at=None,
+                revoked_at=None,
+                next_attempt_at=sa.func.clock_timestamp(),
+            )
+        )
+        conn.execute(sa.insert(ConnectionCredential).values(**saved._mapping))
+    synced = len(two.system.bank.asked)
+    with pytest.raises(PermissionError):
+        withdraw_again(two.system.worker_engine, [connection])
+    assert withdraw_again(two.admin, [connection, uuid4()]) == 1
+    two.work()
+    ended = two.connection()
+    assert (ended["state"], ended["revocation"]) == ("disconnected", "confirmed")
+    assert len(two.system.bank.asked) == synced
+    assert owned(two.admin, two.ids[1])["connection_credentials"] == 0
+    assert two.connection(2)["state"] == "active"
+
+
 def record_balance_for(conn: sa.Connection, owner: UUID) -> None:
     conn.execute(
         sa.insert(AccountRow).values(
@@ -757,8 +905,26 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         owner_transaction(two.system.worker_engine, two.ids[1]) as conn,
     ):
         conn.execute(sa.delete(AccountRow))
+    # The older worker keeps finding its work, and other owners can sync.
+    assert two.ids[2] not in owners_with_work(two.system.worker_engine)
+    two.due()
+    assert two.ids[2] in owners_with_work(two.system.worker_engine)
     command.upgrade(CONFIG, "head")
     command.check(CONFIG)
+    # As ADR 0022 says, both logins are created again.
+    with two.admin.begin() as conn:
+        conn.exec_driver_sql(LOGINS_AGAIN)
+    provision_worker()
+    provision_private()
+    private_engine().dispose()
+    with owner_transaction(private_engine(), two.ids[2]) as conn:
+        request_erasure(conn, two.ids[2])
+    engine = service_engine(WORKER, os.environ["WORKER_DB_PASSWORD"])
+    with owner_transaction(engine, two.ids[2]) as conn:
+        assert erase_requested(conn, two.ids[2])
+    engine.dispose()
+    with two.admin.begin() as conn:
+        conn.execute(sa.delete(Erasure))
     # A deletion that did not finish cannot be forgotten.
     with two.admin.begin() as conn:
         conn.execute(sa.insert(Erasure).values(owner_id=two.ids[1]))

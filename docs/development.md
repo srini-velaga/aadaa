@@ -115,7 +115,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
-| `make db-erase-again` | After restoring a backup, delete the owners again who had asked for it. See [ADR 0022](adr/0022-export-and-deletion.md) |
+| `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a
@@ -171,8 +171,8 @@ only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only),
 [ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins),
 [ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins),
-[ADR 0021](adr/0021-linking-a-bank.md) for 0011 (private and worker logins) and
-[ADR 0022](adr/0022-export-and-deletion.md) for 0012 (private and worker logins). After
+and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 (private and worker logins). For 0012,
+create the logins again as described in [ADR 0022](adr/0022-export-and-deletion.md). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

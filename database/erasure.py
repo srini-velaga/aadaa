@@ -1,6 +1,7 @@
 """Delete everything about the owners who asked for it. See ADR 0022."""
 
-import sys
+import logging
+from argparse import ArgumentParser
 from collections.abc import Iterable
 from uuid import UUID
 
@@ -12,6 +13,8 @@ from sqlalchemy import Connection, Engine, create_engine, func, select, text
 from database.connection import maintenance_url
 from database.models import Base, Erasure, Owner, ProviderConnection, SyncJob
 from database.refresh import withdraw_consent
+
+logger = logging.getLogger(__name__)
 
 # What the worker still needs to end access at the bank.
 UNTIL_REVOKED = {
@@ -25,19 +28,19 @@ NOT_HERE = {"erasures", "identities"}
 
 
 def erase_requested(conn: Connection, owner_id: UUID) -> bool:
-    """Delete what can go now, if the owner asked for it. True once nothing is left.
+    """Delete what can go now, if the owner asked for it. True the first time.
 
     Data and the sign-in go first. A bank connection stays until the bank has confirmed
-    the end of access or the retries are used up. Repeat it until it returns True.
+    the end of access or the retries are used up. Repeat it until the owner is gone.
     """
     asked = conn.execute(
-        select(Erasure.owner_id)
+        select(Erasure.erased_at)
         .where(Erasure.owner_id == owner_id, Erasure.completed_at.is_(None))
         .with_for_update()
     ).one_or_none()
     if asked is None:
         return False
-    # Repeated, because a sign-in at a bank can end just after the owner asked.
+    # Repeated, in case a link was stored just after the owner asked.
     withdraw_consent(conn, owner_id)
     _delete(conn, owner_id, _owned() - UNTIL_REVOKED)
     conn.execute(text("SELECT finance_sync.erase_login(:owner)"), {"owner": owner_id})
@@ -46,8 +49,17 @@ def erase_requested(conn: Connection, owner_id: UUID) -> bool:
         .where(Erasure.owner_id == owner_id)
         .values(erased_at=func.coalesce(Erasure.erased_at, func.clock_timestamp()))
     )
+    first = asked.erased_at is None
     if conn.scalar(select(_revoking(owner_id) | _running(owner_id))):
-        return False
+        return first
+    for source_id in conn.scalars(
+        select(ProviderConnection.source_id).where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.revoked_at.is_(None),
+        )
+    ):
+        # Nothing else leads back to it. An administrator can end the access.
+        logger.error("Plaid Item %s may still be open after a deletion", source_id)
     _delete(conn, owner_id, UNTIL_REVOKED)
     conn.execute(sa.delete(Owner).where(Owner.id == owner_id))
     conn.execute(
@@ -55,7 +67,7 @@ def erase_requested(conn: Connection, owner_id: UUID) -> bool:
         .where(Erasure.owner_id == owner_id)
         .values(completed_at=func.clock_timestamp())
     )
-    return True
+    return first
 
 
 def _owned() -> set[str]:
@@ -89,13 +101,7 @@ def erase_again(engine: Engine, owner_ids: Iterable[UUID]) -> int:
     The worker does the rest. Returns how many of them exist.
     """
     with engine.begin() as conn:
-        if not conn.scalar(
-            text(
-                "SELECT rolsuper OR rolbypassrls "
-                "FROM pg_roles WHERE rolname = current_user"
-            )
-        ):
-            raise PermissionError("Use an administrator that can see every owner")
+        _require_administrator(conn)
         # The backup can also hold a record that says the deletion was finished.
         found = conn.scalars(
             select(Owner.id).where(
@@ -112,8 +118,39 @@ def erase_again(engine: Engine, owner_ids: Iterable[UUID]) -> int:
         return len(found)
 
 
+def withdraw_again(engine: Engine, connection_ids: Iterable[UUID]) -> int:
+    """Withdraw consent again for connections that a restored backup reopened.
+
+    The worker ends the access. Returns how many of them exist.
+    """
+    with engine.begin() as conn:
+        _require_administrator(conn)
+        found = conn.execute(
+            select(ProviderConnection.owner_id, ProviderConnection.id).where(
+                ProviderConnection.id.in_(list(connection_ids))
+            )
+        ).all()
+        for row in found:
+            withdraw_consent(conn, row.owner_id, row.id)
+        return len(found)
+
+
+def _require_administrator(conn: Connection) -> None:
+    able = "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+    if not conn.scalar(text(able)):
+        raise PermissionError("Use an administrator that can see every owner")
+
+
+def main() -> None:
+    parser = ArgumentParser(description="Repeat requests after restoring a backup.")
+    parser.add_argument("--owners", nargs="*", type=UUID, default=[])
+    parser.add_argument("--connections", nargs="*", type=UUID, default=[])
+    given = parser.parse_args()
+    engine = create_engine(maintenance_url())
+    print(f"Asked again for {erase_again(engine, given.owners)} owners.")
+    count = withdraw_again(engine, given.connections)
+    print(f"Withdrew consent again for {count} connections.")
+
+
 if __name__ == "__main__":
-    count = erase_again(
-        create_engine(maintenance_url()), [UUID(value) for value in sys.argv[1:]]
-    )
-    print(f"Asked again for {count} owners.")
+    main()

@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.privacy import CONFIRM_WITHIN, Action
-from sqlalchemy import Connection, Row, func, select
+from sqlalchemy import Connection, Row, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
@@ -39,6 +39,15 @@ def ask_to_confirm(
             (Confirmation.created_at + CONFIRM_WITHIN).label("expires_at"),
         )
     ).one()
+
+
+def has_older_authenticator(conn: Connection) -> bool:
+    """Whether the authenticator that this session used last is older than the session.
+
+    Someone who only holds a stolen session could add one of their own to it.
+    """
+    query = text("SELECT has_older_factor FROM finance_auth.active_session")
+    return bool(conn.scalar(query))
 
 
 def use_confirmation(

@@ -124,10 +124,10 @@ check-database:
 db-worker:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_worker
 
-# After restoring a backup, deletes the owners again who had asked for it. See ADR 0022.
-.PHONY: db-erase-again
-db-erase-again:
-	uv run --no-sync --env-file $(ENV_FILE) python -m database.erasure $(OWNERS)
+# After restoring a backup, repeats the deletions and disconnects that it undid. See ADR 0022.
+.PHONY: db-after-restore
+db-after-restore:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.erasure --owners $(OWNERS) --connections $(CONNECTIONS)
 
 # Links a pretend bank in Plaid's free Sandbox. Needs Docker and .env.plaid. See ADR 0021.
 .PHONY: check-plaid-sandbox

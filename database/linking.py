@@ -2,11 +2,13 @@
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.accounts import AccountType
+from financial_core.connections import ConnectionState
 from sqlalchemy import Connection, Row, select
 
 from database.ledger import lock_ledger
@@ -20,6 +22,9 @@ from database.sync import link_account
 
 # accounts.institution_name holds no more.
 LONGEST_INSTITUTION = 80
+# Longer than a request takes, even when the provider answers slowly. If one is slower
+# still, another may finish the same sign-in, and use_consent lets only one of them win.
+CLAIM_ENDS = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -47,22 +52,59 @@ def record_consent(
     return consent_id
 
 
-def lock_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> Row[Any] | None:
-    """Load a consent. Requests that use the same one take turns."""
+def load_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> Row[Any] | None:
     return conn.execute(
-        select(BankConsent.connection_id)
-        .where(BankConsent.owner_id == owner_id, BankConsent.id == consent_id)
-        .with_for_update()
+        select(BankConsent.connection_id, BankConsent.version).where(
+            BankConsent.owner_id == owner_id, BankConsent.id == consent_id
+        )
     ).one_or_none()
+
+
+def claim_consent(
+    conn: Connection, owner_id: UUID, consent_id: UUID
+) -> datetime | None:
+    """Let one request at a time finish a sign-in, without a lock while it waits.
+
+    Return the claim, or None while another request holds one.
+    """
+    now = sa.func.clock_timestamp()
+    claimed_at = BankConsent.claimed_at
+    return conn.scalar(
+        _update_unused(owner_id, consent_id)
+        .where(sa.or_(claimed_at.is_(None), claimed_at < now - CLAIM_ENDS))
+        .values(claimed_at=now)
+        .returning(claimed_at)
+    )
+
+
+def release_consent(
+    conn: Connection, owner_id: UUID, consent_id: UUID, claim: datetime
+) -> None:
+    conn.execute(
+        _update_unused(owner_id, consent_id)
+        .where(BankConsent.claimed_at == claim)
+        .values(claimed_at=None)
+    )
 
 
 def use_consent(
     conn: Connection, owner_id: UUID, consent_id: UUID, connection_id: UUID
-) -> None:
+) -> bool:
+    """Return False if the consent already led to another connection."""
     conn.execute(
-        sa.update(BankConsent)
-        .where(BankConsent.owner_id == owner_id, BankConsent.id == consent_id)
-        .values(connection_id=connection_id)
+        _update_unused(owner_id, consent_id).values(
+            connection_id=connection_id, claimed_at=None
+        )
+    )
+    consent = load_consent(conn, owner_id, consent_id)
+    return consent is not None and consent.connection_id == connection_id
+
+
+def _update_unused(owner_id: UUID, consent_id: UUID) -> sa.Update:
+    return sa.update(BankConsent).where(
+        BankConsent.owner_id == owner_id,
+        BankConsent.id == consent_id,
+        BankConsent.connection_id.is_(None),
     )
 
 
@@ -74,8 +116,8 @@ def find_duplicate(
 ) -> Row[Any] | None:
     """Find a connection that seems to hold one of these accounts, by name and mask.
 
-    A name or mask that is not known could be any, so it counts as equal. An account
-    that the owner archived after disconnecting its bank counts nowhere any more.
+    A name or mask that is not known could be any, so it counts as equal. After a bank
+    is disconnected, only accounts that still count in the owner's totals matter.
     """
     stored = conn.execute(
         select(
@@ -102,6 +144,12 @@ def find_duplicate(
             ProviderConnection.owner_id == owner_id,
             ProviderConnection.institution_id == institution_id,
             AccountRow.archived_at.is_(None),
+            sa.or_(
+                AccountRow.id.is_not(None),
+                ProviderConnection.state.not_in(
+                    (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
+                ),
+            ),
         )
         .order_by(ProviderConnection.id)
     )

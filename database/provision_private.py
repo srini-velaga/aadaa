@@ -29,7 +29,11 @@ def provision_private() -> None:
         conn.execute("CREATE SCHEMA finance_auth")
         conn.execute("""
             CREATE VIEW finance_auth.active_session WITH (security_barrier=true) AS
-            SELECT s.id, s.user_id
+            SELECT s.id, s.user_id, EXISTS (
+                SELECT FROM auth.mfa_factors f
+                WHERE f.id = s.factor_id AND f.user_id = s.user_id
+                    AND f.created_at < s.created_at
+            ) AS has_older_factor
             FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id
             WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
               AND u.id = nullif(current_setting('finance.subject', true), '')::uuid
@@ -68,7 +72,7 @@ def provision_private() -> None:
         # Leaving out granted_at keeps the time of a consent under the database clock.
         conn.execute("""
             GRANT SELECT, INSERT (owner_id, id, provider, version, scopes),
-                UPDATE (connection_id, withdrawn_at)
+                UPDATE (connection_id, claimed_at, withdrawn_at)
                 ON public.bank_consents TO finance_private
         """)
         conn.execute("""

@@ -8,7 +8,7 @@ small record, and the background worker carries it out.
 | --- | --- | --- |
 | Stop sharing one bank | `DELETE /v1/connections/{id}` | No more syncs from this moment. Accounts and history stay |
 | Take their data with them | `POST /v1/me/export` | A ZIP file of CSV files. We keep no copy |
-| Leave | `DELETE /v1/me` | Access ends at once. All data is gone within minutes |
+| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week |
 
 ## A new code for each action
 
@@ -19,14 +19,20 @@ open. We chose five minutes and no reuse:
 2. The browser verifies a new authenticator code with Supabase and gets a new token.
 3. The action is called with that token and the confirmation's ID.
 
-The token's `amr` claim says when the session last entered a code. Supabase
-[moves that time forward](https://github.com/supabase/auth/blob/master/internal/models/amr.go)
-at each verification and keeps it when a token is only refreshed. The code must have been
-entered after step 1, in the same session, so the one from signing in never counts. A
-confirmation and a code each work once. A used confirmation stays as the audit record.
+The token's `amr` claim says when the session last entered a code. Supabase [moves that
+time forward](https://github.com/supabase/auth/blob/master/internal/models/amr.go) at each
+verification and keeps it when a token is only refreshed. The code must have been entered
+after step 1, in the same session, so an earlier one does not count. A confirmation and a
+code each work once. A used confirmation stays as the audit record.
 
 Supabase reports whole seconds, so a code entered in the same second as step 1, just
 before it, would count.
+
+**The authenticator must be older than the session.** Supabase lets any full session add
+one and then accepts its codes, so whoever stole a session could confirm a deletion with
+their own app. Supabase stores which authenticator a session used last, and the API
+refuses one that was added after that session began. Its owner signs in again, which needs
+the email code. A thief who also reads the email is not stopped by this.
 
 ## Disconnecting
 
@@ -80,32 +86,37 @@ each request gets 401, even with a valid Supabase session. The next sweep of the
    the week of retries is over. Without them we could not ask the bank to end access
 3. deletes those, the jobs and the owner, and marks the record as complete.
 
-A failure at any point changes nothing, and the next sweep starts again. If someone asks
-for the deletion while they are linking a bank, the request waits for that link and then
-ends it like the others.
+A failure at any point changes nothing, and the next sweep starts again. It does not hold
+up other owners or the end of access at the bank. If someone asks for the deletion while
+they are linking a bank, that link either counts as one of the connections above or is
+refused and removed at Plaid.
 
 ### What is left
 
 | What | For how long |
 | --- | --- |
-| `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. The ID leads to nothing |
-| One log line with the same ID | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
+| `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. Nothing here leads from the ID to a person |
+| Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
 | Database backups | Until they expire, [7 days](https://supabase.com/docs/guides/platform/backups) on Supabase Pro. The Free plan makes none |
 | Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
+| What Plaid keeps under [its own rules](https://plaid.com/legal/#end-user-privacy-policy). It knows our random ID, which we send when a bank is linked | Plaid decides |
 | Requests in the host's logs, which can hold a search text | Until those logs expire |
 
 Say in the app that backups keep a copy for up to 7 days.
 
 ### After restoring a backup
 
-A backup can bring back someone who was deleted after it was made. Before people can sign
-in again:
+A backup can bring back someone who was deleted after it was made, and reopen a bank that
+was disconnected. Stop the worker and keep people signed out until this is done:
 
-1. Take the IDs from `erasures` in the database that is being replaced. If it is lost,
-   take them from the worker's log lines that start with `Erased owner`.
-2. Run `make db-erase-again ENV_FILE=... OWNERS="ID ID"`. It also finds requests inside
-   the backup that were not finished.
-3. Start the worker and check that every row in `erasures` has `completed_at`.
+1. In the database that is being replaced, note every `owner_id` in `erasures`, and the
+   `id` in `provider_connections` where `withdrawn_at` is set. If it is lost, take them
+   from the worker's log lines `Erased owner` and `Consent withdrawn for connection`.
+   They miss requests from the last minutes.
+2. Run `make db-after-restore ENV_FILE=... OWNERS="ID ID" CONNECTIONS="ID ID"`. It also
+   finds deletions inside the backup that were not finished.
+3. Start the worker. Check that every row in `erasures` has `completed_at` and that no
+   connection is `disconnecting`.
 
 ## Access
 
@@ -123,18 +134,27 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
 - **Screens.** They need a warning that a deletion cannot be undone, and should offer the
   export first.
 - **A run against real Supabase and Plaid.** Check there that a new code moves the time in
-  `amr`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
-  and that Plaid accepts a repeated `/item/remove`.
+  `amr` and sets `factor_id` in `auth.sessions`, that deleting a row of `auth.users` also
+  deletes its sessions and authenticators, and that Plaid accepts a repeated
+  `/item/remove`.
 
 ## Rollout and rollback
 
 Apply 0012 before deploying this code where people sign in or a sync runs. Private
 requests return 503 until then. The demo does not use these tables, so the hosted demo can
-stay at an older revision. No environment has the private or worker login yet. For one that
-does, an administrator runs the statements marked 0022 in `database.provision_worker` and
-the ones for these tables in `database.provision_private`.
+stay at an older revision. No environment has the private or worker login yet. If one
+does, or after rolling 0012 back and applying it again, an administrator removes the
+logins with the statements below. Then run `make db-worker` and
+`database.provision_private` to create them again.
+
+```sql
+DROP SCHEMA finance_sync, finance_auth CASCADE;
+DROP OWNED BY finance_worker, finance_webhooks, finance_private;
+DROP ROLE finance_worker, finance_webhooks, finance_private;
+```
 
 To roll back, stop the worker, run `make db-rollback` at 0012, then revert the change and
 run `make setup`. The downgrade stops without changes while a bank is still disconnecting
 or any deletion is recorded, because the older code would sync that bank again and forget
-the deletion. It loses the times of withdrawal and the audit record of confirmed actions.
+the deletion. The older worker keeps working with its login. The downgrade loses the times
+of withdrawal and the audit record of confirmed actions.

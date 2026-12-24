@@ -10,7 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection
 
 from database.export import load_export
-from database.privacy import ask_to_confirm, request_erasure, use_confirmation
+from database.privacy import (
+    ask_to_confirm,
+    has_older_authenticator,
+    request_erasure,
+    use_confirmation,
+)
 from database.refresh import owns_connection
 
 from .accounts import NOT_FOUND, Access
@@ -62,6 +67,10 @@ def require_new_code(
     action: Action,
     connection_id: UUID | None = None,
 ) -> None:
+    if claims.code_at is not None and not has_older_authenticator(conn):
+        raise HTTPException(
+            403, "This authenticator was added after signing in. Sign in again first"
+        )
     if claims.code_at is None or not use_confirmation(
         conn,
         owner,
@@ -82,7 +91,8 @@ def confirmation(
 
     Then ask for a new authenticator code, verify it with Supabase, and call the action
     with the new access token. A code that was entered before this request does not
-    count, and each code allows one action.
+    count, and each code allows one action. An authenticator that was added in this
+    session counts only after signing in again.
     """
     conn, owner = access
     if body.connection_id and not owns_connection(conn, owner, body.connection_id):
@@ -120,7 +130,8 @@ def delete(confirmation_id: ConfirmationId, access: Access, claims: Verified) ->
     """Delete the owner and all their data. This cannot be undone.
 
     Every later request gets 401. The data is gone within minutes, once the background
-    worker has run.
+    worker has run. A bank connection can stay for up to about a week, until the bank
+    has confirmed the end of access.
     """
     conn, owner = access
     require_new_code(conn, owner, claims, confirmation_id, Action.DELETE)

@@ -66,7 +66,7 @@ login. Never point demo credentials at a private database.
 For a separate local Auth-compatible database, apply the latest revision and run
 `uv run --no-sync --env-file .env python -m database.provision_private`
 once as a local administrator with a distinct PRIVATE_DB_PASSWORD. The
-provisioner requires auth.users and auth.sessions. An administrator assigns
+provisioner requires auth.users, auth.sessions and auth.mfa_factors. An administrator assigns
 each invited (issuer, subject UUID) to a unique non-demo owner in identities.
 No automatic enrollment. Keep provisioning credentials out of the API.
 Only the backend may set transaction-local identity and owner settings.

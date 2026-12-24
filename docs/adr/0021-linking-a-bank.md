@@ -26,21 +26,25 @@ All need a full sign-in ([0004](0004-verified-sessions.md)).
 | `POST /v1/connections/{id}/resume` | Updates a repaired or paused connection again |
 
 **The page never gets the bank's token.** It gets a link token, which opens one sign-in,
-and passes on a public token, which works once and for 30 minutes. It must keep both in
-memory only. Bank tokens are never logged or returned, and tests check that.
+and passes on a public token, which the API can exchange for 30 minutes. It must keep both
+in memory only. Bank tokens are never logged or returned, and tests check that.
 
 **The first sync cannot get lost.** The connection, its sealed token, its accounts and a
 job with its outbox entry ([0018](0018-bank-events-and-jobs.md)) are stored in one
-transaction. If that fails, the API removes the new Item at Plaid. If the removal fails
-too, it logs the Item's ID, because nothing else leads back to it.
+transaction. If that fails, the API looks whether the Item was stored after all, and
+removes it at Plaid if not. If it cannot look or remove, it logs the Item's ID, because
+nothing else leads back to it.
 
-**A repeated request links once.** Finishing locks the consent until the end, so a second
-request waits and gets the same answer. The price is one database connection held during
-Plaid's answers, normally a few seconds. The other endpoints hold none.
+**A repeated request links once.** A request claims the consent before it asks Plaid.
+Another one with the same consent gets a 409 until the first is done, and then the same
+connection. A claim ends after five minutes, in case the API was killed. No transaction is
+open while Plaid answers, so slow banks do not block other owners.
 
 **Resuming asks Plaid first.** It works only if the bank lets us in again, whatever the
-page says. Plaid's `LOGIN_REPAIRED` event also reopens a connection, in case the page was
-closed too early.
+page says. If the page is closed after a repair but before it calls resume, the connection
+still asks for a sign-in, and Plaid sends no event for this. **Reconnect should therefore
+call resume first,** and open Link only when that answers 409. Plaid's `LOGIN_REPAIRED`
+event covers repairs made in another app.
 
 ## Consent
 
@@ -58,7 +62,8 @@ version, `2026-12-24`, covers accounts, balances and transactions:
 > aadaa can only read. It cannot move money or change anything at your bank.
 
 A change to this text needs a new version, and the old text stays here. A consent without
-a connection means that the owner agreed but did not finish.
+a connection means that the owner agreed but did not finish. It cannot be used once the
+version has changed.
 
 **Before real users,** the text needs a legal review.
 [0022](0022-export-and-deletion.md) covers how an owner disconnects.
@@ -68,8 +73,9 @@ a connection means that the owner agreed but did not finish.
 Only transactions. That includes accounts and cached balances, and it has to come first,
 because Plaid cannot extend the history later.
 
-Investments and loans are asked for on demand, through an update of the same connection
-with the owner's added consent. Asking for them at first would show owners a longer list
+Investments and loans are asked for on demand, through an
+[update of the same connection](https://plaid.com/docs/link/update-mode/) with the
+owner's added consent. That includes Robinhood. Asking for them at first would show owners a longer list
 to agree to, and Plaid bills some products for every connection. The cost is that Plaid
 hides institutions without transactions, so an owner who has only a brokerage account
 cannot link it yet.
@@ -82,8 +88,10 @@ the name and last digits of each account, as
 connection that exists. A name or number that is missing counts as equal.
 
 It checks twice: what the page reports, before the exchange, and what Plaid reports,
-after it. A duplicate found late is removed at Plaid. The owner can still go ahead with
-`link_duplicate`, for example for two accounts that only look alike.
+after it. The owner can still go ahead with `link_duplicate`, for example for two accounts
+that only look alike. A duplicate found late is removed at Plaid and its sign-in is used
+up. The answer then says `start_again`, and the next request needs `link_duplicate` from
+the start.
 
 ## Protecting the tokens
 
@@ -98,7 +106,7 @@ each use, for about USD 0.06 a month plus USD 0.03 for 10,000 uses. Look at this
 before real banks. `key_id` on each row allows a gradual move.
 
 **Keep a copy of the key in your password manager.** Without it, every bank has to be
-linked again, and the old access can only be ended in Plaid's dashboard or at the bank.
+linked again, and nothing here can end the old access.
 
 To change the key, deploy the API and the worker twice: first with `old:…,new:…`, so that
 both can open what the new key seals, then with `new:…,old:…`, so that it is used. Keep
@@ -120,7 +128,8 @@ GRANT SELECT (owner_id, id, provider, source_id, institution_id, institution_nam
 GRANT INSERT ON public.provider_accounts TO finance_private;
 GRANT SELECT, INSERT (owner_id, connection_id, key_id, sealed)
     ON public.connection_credentials TO finance_private;
-GRANT SELECT, INSERT (owner_id, id, provider, version, scopes), UPDATE (connection_id)
+GRANT SELECT, INSERT (owner_id, id, provider, version, scopes),
+    UPDATE (connection_id, claimed_at)
     ON public.bank_consents TO finance_private;
 GRANT INSERT (owner_id, id, connection_id, cause) ON public.sync_jobs TO finance_private;
 GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_private;
@@ -158,6 +167,14 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
+- **An account that gets a new ID.** Plaid can
+  [do this](https://plaid.com/docs/api/accounts/), for example when the bank renames the
+  account. Resuming then adds it as a second account, and the old one keeps its last
+  balance, so the money counts twice until the owner archives one. This needs a fix before
+  real banks.
+- **An Item that nobody knows.** If the API is killed between the exchange and the save, or
+  Plaid's answer to the exchange is lost, the Item stays at Plaid and nothing here can end its
+  access. The owner sees that the sign-in expired and starts again.
 - **Plaid's trial limits.** `TRIAL_CONNECTION_LIMIT` and similar errors answer 503 like an
   outage.
 - **A pending charge that posts** can lose its link to the pending one, if Plaid sends two

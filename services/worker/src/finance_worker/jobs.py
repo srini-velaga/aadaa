@@ -54,14 +54,11 @@ def sweep(engine: Engine, queue: Queue) -> bool:
     Stopping at any point is safe. A task that was sent but not marked is sent again
     under the same name, and the worker ignores a second delivery.
     """
-    complete = True
-    for owner_id in owners_with_work(engine):
+    owners = owners_with_work(engine)
+    # Deleting needs neither the queue nor a bank, so it does not wait for them.
+    complete = all([_erase(engine, owner_id) for owner_id in owners])
+    for owner_id in owners:
         try:
-            with owner_transaction(engine, owner_id) as conn:
-                erased = erase_requested(conn, owner_id)
-            if erased:
-                # The record of last resort if a backup has to be restored.
-                logger.warning("Erased owner %s", owner_id)
             with owner_transaction(engine, owner_id) as conn:
                 tasks = plan_tasks(conn, owner_id)
             for task in tasks:
@@ -82,6 +79,20 @@ def sweep(engine: Engine, queue: Queue) -> bool:
             logger.error("Could not plan an owner's tasks: %s", type(error).__name__)
             complete = False
     return complete
+
+
+def _erase(engine: Engine, owner_id: UUID) -> bool:
+    """Delete an owner who asked for it. False if that failed."""
+    try:
+        with owner_transaction(engine, owner_id) as conn:
+            erased = erase_requested(conn, owner_id)
+    except Exception as error:
+        logger.error("Could not erase owner %s: %s", owner_id, type(error).__name__)
+        return False
+    if erased:
+        # The record of last resort if a backup has to be restored.
+        logger.warning("Erased owner %s", owner_id)
+    return True
 
 
 def run_job(engine: Engine, access: Access, task: Task) -> None:
@@ -121,6 +132,9 @@ def _refresh(
         # There may be no credential any more, and nothing to use it for.
         return JobReason.PROVIDER
     revoking = seen.state == ConnectionState.DISCONNECTING
+    if revoking:
+        # Also for restoring a backup, like the owners that were erased.
+        logger.warning("Consent withdrawn for connection %s", job.connection_id)
     attempt = revoke_connection if revoking else refresh_connection
     try:
         provider, credential = access(task.owner_id, job.connection_id)

@@ -50,6 +50,7 @@ class Recorder:
 
     transport: Transport = field(repr=False)
     tokens: list[str] = field(default_factory=list, repr=False)
+    items: frozenset[str] = frozenset()
     removed: set[str] = field(default_factory=set, repr=False)
     unused: set[str] = field(default_factory=set, repr=False)
 
@@ -67,6 +68,7 @@ class Recorder:
         elif path == "/item/public_token/exchange":
             self.unused.discard(str(body["public_token"]))
             self.tokens.append(payload["access_token"])
+            self.items |= {payload["item_id"]}
         elif path == "/item/remove":
             self.removed.add(str(body["access_token"]))
         return reply
@@ -192,6 +194,11 @@ def test_plaid_sandbox(
     again = send(1, "POST", CONNECTIONS, 201, body)
     report.check("A repeated request returns the same bank", again == connection)
     report.note(f"{len(connection['accounts'])} accounts can be counted")
+    items = plaid.items
+    reply = plaid.post("/item/public_token/exchange", {"public_token": public_token})
+    same_item = reply.status == 200 and plaid.items == items
+    found = "gives the same Item" if same_item else f"answers {reply.status}"
+    report.note(f"Exchanging a public token twice {found}")
 
     print("Reading the account data")
     with admin.connect() as conn:
@@ -220,7 +227,8 @@ def test_plaid_sandbox(
     wrong = [{"name": "Not the real name", "mask": "0"}]
     warned = send(1, "POST", CONNECTIONS, 409, finished(send, second, accounts=wrong))
     same = warned["connection_id"] == connection["id"]
-    report.check("Plaid's own account names are compared as well", same)
+    again_needed = same and warned["start_again"]
+    report.check("Plaid's own account names are compared as well", again_needed)
     gone = bank.provider.connection_status(Secret(plaid.tokens[-1]))
     report.check("The unwanted second Item is removed", gone == "disconnected")
 

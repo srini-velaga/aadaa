@@ -312,17 +312,9 @@ def withdraw_consent(
 
     Withdrawing again changes nothing. Any planned refresh becomes the revocation.
     """
-    # A sign-in at a bank that is just being stored holds its consent. Waiting for it
-    # here first means that the connection it adds is found below. Linking and syncing
-    # take these locks in the same order: consent, ledger, connection.
-    of = () if connection_id is None else (BankConsent.connection_id == connection_id,)
-    conn.execute(
-        sa.update(BankConsent)
-        .where(
-            BankConsent.owner_id == owner_id, BankConsent.withdrawn_at.is_(None), *of
-        )
-        .values(withdrawn_at=func.clock_timestamp())
-    )
+    # Linking and syncing take their locks in this order too: ledger, connection,
+    # consent. A link that is just being stored is therefore found below, and a later
+    # one finds its consent withdrawn.
     lock_ledger(conn, owner_id)
     this = () if connection_id is None else (ProviderConnection.id == connection_id,)
     conn.execute(
@@ -338,6 +330,14 @@ def withdraw_consent(
             next_attempt_at=func.clock_timestamp(),
             withdrawn_at=func.clock_timestamp(),
         )
+    )
+    of = () if connection_id is None else (BankConsent.connection_id == connection_id,)
+    conn.execute(
+        sa.update(BankConsent)
+        .where(
+            BankConsent.owner_id == owner_id, BankConsent.withdrawn_at.is_(None), *of
+        )
+        .values(withdrawn_at=func.clock_timestamp())
     )
 
 

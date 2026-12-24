@@ -6,7 +6,7 @@ one sign-in, and hands back a public token, which is exchanged here once.
 
 import logging
 from collections.abc import Collection, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import cache
 from typing import Annotated, Any
@@ -19,6 +19,7 @@ from financial_core.connections import ConnectionState
 from financial_core.jobs import JobCause
 from providers.contracts import (
     ConnectionClosed,
+    Link,
     LinkRejected,
     Provider,
     ProviderAccount,
@@ -33,12 +34,15 @@ from sqlalchemy import Connection
 
 from database.credentials import KeyRing, Unreadable, load_credential, store_credential
 from database.jobs import add_job
+from database.ledger import lock_ledger
 from database.linking import (
     SourceAccount,
+    claim_consent,
     find_duplicate,
     link_new_accounts,
-    lock_consent,
+    load_consent,
     record_consent,
+    release_consent,
     use_consent,
 )
 from database.refresh import end_connection, resume_connection
@@ -155,22 +159,24 @@ class FinishedLink(BaseModel):
     )
 
 
-class DuplicateBank(BaseModel):
+class LinkRefused(BaseModel):
     detail: str
-    connection_id: UUID = Field(
-        description="The existing connection. Offer to reconnect it if it is broken."
+    connection_id: UUID | None = Field(
+        None,
+        description=(
+            "The existing connection, if the bank seems to be linked already. Offer to "
+            "reconnect it if it is broken, or to go on with link_duplicate."
+        ),
+    )
+    start_again: bool = Field(
+        False,
+        description="True if this sign-in is used up, so going on needs a new one.",
     )
 
 
-class _Duplicate(Exception):
-    def __init__(self, connection_id: UUID, institution: str | None) -> None:
-        self.answer = DuplicateBank(
-            detail=(
-                f"{institution or 'This bank'} seems to be linked already. Linking it "
-                "again would count the same accounts twice."
-            ),
-            connection_id=connection_id,
-        )
+class _Refused(Exception):
+    def __init__(self, detail: str, **more: Any) -> None:
+        self.answer = LinkRefused(detail=detail, **more)
 
 
 @contextmanager
@@ -215,8 +221,10 @@ def start_link(body: NewLink, claims: MfaClaims, bank: Configured) -> StartedLin
     status_code=201,
     responses={
         **NOT_FOUND,
-        409: {"model": DuplicateBank, "description": "It seems to be linked already"},
-        422: {"description": "Invalid request, or the bank sign-in expired"},
+        409: {"model": LinkRefused, "description": "The bank was not linked"},
+        422: {
+            "description": "Invalid request, other terms, or the bank sign-in expired"
+        },
     },
     response_model=BankConnection,
 )
@@ -227,57 +235,87 @@ def finish_link(
 
     Sending the same consent again returns the same connection.
     """
-    reported = [(a.name, a.mask and a.mask[-4:]) for a in body.accounts]
-    new: Secret | None = None
-    source_id = ""
     try:
-        with _explained(), private_transaction(claims) as (conn, owner):
-            # Held until the end, so that a repeated request waits for this one.
-            consent = lock_consent(conn, owner, body.consent_id)
-            if consent is None:
-                raise HTTPException(404, "Consent not found")
-            if consent.connection_id is not None:
-                return _connection(conn, owner, consent.connection_id)
-            if not body.link_duplicate:
-                _refuse_duplicate(conn, owner, body.institution_id, reported)
-            link = bank.provider.complete_link(Secret(body.public_token))
-            source_id = link.connection.id
+        return _finish(body, claims, bank)
+    except _Refused as refusal:
+        return JSONResponse(refusal.answer.model_dump(mode="json"), 409)
+
+
+def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
+    # No transaction is open while Plaid answers, which can take a minute.
+    with private_transaction(claims) as (conn, owner):
+        consent = load_consent(conn, owner, body.consent_id)
+        if consent is None:
+            raise HTTPException(404, "Consent not found")
+        if consent.connection_id is not None:
+            return _connection(conn, owner, consent.connection_id)
+        if consent.version != TERMS.version:
+            raise HTTPException(422, "Agree to the current terms first")
+        claim = claim_consent(conn, owner, body.consent_id)
+        if claim is None:
+            raise _Refused("This bank is still being linked. Try again in a minute")
+        if not body.link_duplicate:
+            reported = [(a.name, a.mask and a.mask[-4:]) for a in body.accounts]
+            _refuse_duplicate(conn, owner, body.institution_id, reported)
+    try:
+        with _explained():
+            try:
+                link = bank.provider.complete_link(Secret(body.public_token))
+                return _store(body, claims, bank, link)
+            except ReauthRequired, ConnectionClosed:
+                raise _Refused(
+                    "The bank asked for another sign-in. Start again", start_again=True
+                ) from None
+    except BaseException:
+        with suppress(HTTPException), private_transaction(claims) as (conn, owner):
+            release_consent(conn, owner, body.consent_id, claim)
+        raise
+
+
+def _store(
+    body: FinishedLink, claims: Claims, bank: Bank, link: Link
+) -> BankConnection:
+    """Save the new connection with its first job, or end the access again."""
+    source_id = link.connection.id
+    institution = link.connection.institution_id
+    try:
+        accounts = bank.provider.fetch_accounts(link.credential)
+        with private_transaction(claims) as (conn, owner):
+            # Sign-ins that finish together take turns, so the second sees the first.
+            lock_ledger(conn, owner)
             connection_id = find_connection(conn, owner, PROVIDER, source_id)
             if connection_id is None:
-                new = link.credential
-                accounts = bank.provider.fetch_accounts(new)
                 if not body.link_duplicate:
                     # The page may have reported other accounts than Plaid does.
                     actual = [(a.name, a.mask) for a in accounts]
-                    institution = link.connection.institution_id
-                    _refuse_duplicate(conn, owner, institution, actual)
+                    _refuse_duplicate(conn, owner, institution, actual, used_up=True)
                 connection_id = add_connection(
                     conn,
                     owner,
                     PROVIDER,
                     source_id,
-                    link.connection.institution_id,
+                    institution,
                     link.connection.institution_name,
                 )
-                store_credential(conn, bank.keys, owner, connection_id, new.reveal())
+                token = link.credential.reveal()
+                store_credential(conn, bank.keys, owner, connection_id, token)
                 link_new_accounts(conn, owner, connection_id, map(_source, accounts))
                 add_job(conn, owner, connection_id, JobCause.OWNER)
-            use_consent(conn, owner, body.consent_id, connection_id)
+            if not use_consent(conn, owner, body.consent_id, connection_id):
+                raise _Refused("This sign-in was finished already", start_again=True)
             result = _connection(conn, owner, connection_id)
+        return result
     except BaseException as error:
-        if new is not None:
-            _remove(bank.provider, new, source_id)
-        if isinstance(error, _Duplicate):
-            return JSONResponse(error.answer.model_dump(mode="json"), 409)
+        _remove_unless_stored(claims, bank, link, error)
         raise
-    return result
 
 
 @router.post("/{connection_id}/link-token", responses=NOT_FOUND | ENDED)
 def start_repair(connection_id: UUID, claims: MfaClaims, bank: Configured) -> LinkToken:
     """Open the bank's sign-in again for a connection that is already linked.
 
-    Call resume when Link reports success. There is no public token to send.
+    Try resume first, and call this if it answers 409: the owner may have finished an
+    earlier repair. Call resume again when Link reports success.
     """
     owner, credential = _credential(claims, bank, connection_id)
     with _explained(), _noting_the_end(claims, connection_id):
@@ -296,10 +334,13 @@ def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConn
         # Fails while the bank still asks for a sign-in, whatever the page says.
         accounts = bank.provider.fetch_accounts(credential)
     with private_transaction(claims) as (conn, owner):
+        # A sync locks the ledger before the connection, and a sweep the job. Another
+        # order could deadlock.
+        lock_ledger(conn, owner)
+        add_job(conn, owner, connection_id, JobCause.OWNER)
         if not resume_connection(conn, owner, connection_id):
             raise HTTPException(409, "Access ended. Link the bank as new")
         link_new_accounts(conn, owner, connection_id, map(_source, accounts))
-        add_job(conn, owner, connection_id, JobCause.OWNER)
         return _connection(conn, owner, connection_id)
 
 
@@ -343,10 +384,16 @@ def _refuse_duplicate(
     owner: UUID,
     institution_id: str,
     accounts: Collection[tuple[str | None, str | None]],
+    used_up: bool = False,
 ) -> None:
     found = find_duplicate(conn, owner, institution_id, accounts)
     if found is not None:
-        raise _Duplicate(found.id, found.institution_name)
+        raise _Refused(
+            f"{found.institution_name or 'This bank'} seems to be linked already. "
+            "Linking it again would count the same accounts twice.",
+            connection_id=found.id,
+            start_again=used_up,
+        )
 
 
 def _source(account: ProviderAccount) -> SourceAccount:
@@ -360,9 +407,25 @@ def _source(account: ProviderAccount) -> SourceAccount:
     )
 
 
-def _remove(provider: Provider, credential: Secret, source_id: str) -> None:
-    """Close a new connection that was not saved, so that none is left unknown."""
+def _remove_unless_stored(
+    claims: Claims, bank: Bank, link: Link, error: BaseException
+) -> None:
+    """End the access of a sign-in that failed, so that none is left unknown.
+
+    A commit can fail after it worked, and another request may have stored the same
+    Item. Removing it then would break a connection that the owner has.
+    """
+    source_id = link.connection.id
+    commit_failed = isinstance(error, HTTPException) and error.status_code == 503
     try:
-        provider.disconnect(credential)
-    except ProviderError:
-        logger.error("Plaid Item %s was linked but not removed", source_id)
+        try:
+            with private_transaction(claims) as (conn, owner):
+                if find_connection(conn, owner, PROVIDER, source_id) is not None:
+                    return
+        except HTTPException as closed:
+            # After signing out or deleting the account nobody can look any more.
+            if closed.status_code != 401 or commit_failed:
+                raise
+        bank.provider.disconnect(link.credential)
+    except HTTPException, ProviderError:
+        logger.error("Plaid Item %s was linked but may not be stored", source_id)

@@ -9,6 +9,26 @@ down_revision = "0011"
 STATES = "'active', 'paused', 'reauth_required', 'disconnected'"
 
 
+# What database.provision_worker created before this revision.
+OWNERS_WITH_WORK = """
+    CREATE OR REPLACE FUNCTION finance_sync.owners_with_work() RETURNS SETOF uuid
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+        AS $f$
+            SELECT c.owner_id FROM public.provider_connections c
+            WHERE c.next_attempt_at <= clock_timestamp() AND NOT EXISTS (
+                SELECT FROM public.sync_jobs j
+                WHERE j.owner_id = c.owner_id AND j.connection_id = c.id
+                    AND j.expected_by IS NOT NULL
+            )
+            UNION
+            SELECT o.owner_id FROM public.job_outbox o WHERE o.dispatched_at IS NULL
+            UNION
+            SELECT j.owner_id FROM public.sync_jobs j
+            WHERE j.expected_by <= clock_timestamp()
+        $f$;
+"""
+
+
 def _limit_states(states: str, scheduled: str, name: str) -> None:
     op.create_check_constraint(
         "connection_state", "provider_connections", f"state IN ({states})"
@@ -102,9 +122,16 @@ def downgrade() -> None:
     )
     op.create_check_constraint("downgrade_empty", "erasures", "false")
     op.drop_constraint("downgrade_empty", "provider_connections", type_="check")
-    # provision_worker adds policies that read the table of erasures.
-    op.execute("""
+    # provision_worker adds functions and policies that read the table of erasures.
+    # The older worker still needs the first function.
+    op.execute(f"""
         DO $$ DECLARE found record; BEGIN
+            IF to_regprocedure('finance_sync.owners_with_work()') IS NOT NULL THEN
+                {OWNERS_WITH_WORK}
+            END IF;
+            IF to_regprocedure('finance_sync.erase_login(uuid)') IS NOT NULL THEN
+                DROP FUNCTION finance_sync.erase_login(uuid);
+            END IF;
             FOR found IN SELECT tablename FROM pg_policies
                 WHERE schemaname = 'public' AND policyname = 'worker_erases'
             LOOP

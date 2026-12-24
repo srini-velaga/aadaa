@@ -6,8 +6,11 @@ Requests pass through the real adapter and HTTP client. Run by make check-databa
 import json
 import logging
 import os
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
+from importlib import import_module
 from itertools import count
 from secrets import token_bytes, token_hex
 from threading import Thread
@@ -30,10 +33,11 @@ from postgres_overview import owners  # noqa: F401
 from postgres_sync import CONFIG
 from providers.plaid import PlaidProvider
 from providers.plaid_http import SANDBOX, HttpTransport
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, text
 
 from database.connection import owner_transaction, service_engine
-from database.credentials import KeyRing
+from database.credentials import KeyRing, store_credential
+from database.ledger import lock_ledger
 from database.models import (
     AccountRow,
     BankConsent,
@@ -50,6 +54,7 @@ from database.private import private_engine
 from database.provision_worker import WORKER, provision_worker
 from database.refresh import withdraw_consent
 
+linking = import_module("finance_api.linking")
 CONNECTIONS = "/v1/connections"
 SECRET = "synthetic-plaid-secret"
 WEBHOOK = "https://hooks.example/webhooks/plaid"
@@ -85,6 +90,8 @@ class FakePlaid:
     # Sign-ins that the owner finished and nobody has exchanged yet.
     waiting: dict[str, Item] = field(default_factory=dict)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    # Whether a public token can be exchanged again, for the same Item.
+    reusable: bool = False
     # Endpoints that are down.
     down: set[str] = field(default_factory=set)
     before: Callable[[str], None] = lambda path: None
@@ -119,10 +126,12 @@ class FakePlaid:
         if path in self.down:
             return httpx.Response(503)
         if path == "/item/public_token/exchange":
-            item = self.waiting.pop(body["public_token"], None)
+            item = self.waiting.get(body["public_token"])
             if item is None:
                 return self.refuse("INVALID_PUBLIC_TOKEN")
-            token = f"access-sandbox-{token_hex(8)}"
+            if not self.reusable:
+                del self.waiting[body["public_token"]]
+            token = f"access-sandbox-{item.id}"
             self.items[token] = item
             return self.reply(access_token=token, item_id=item.id)
         if path == "/link/token/create" and "access_token" not in body:
@@ -213,9 +222,12 @@ def send(
     ) -> Any:
         headers = {"Authorization": "Bearer " + token(user)}
         result = client.request(method, path, headers=headers, json=body)
-        assert result.status_code == status, result.text
+        # Never show an answer that may hold a token. The Sandbox check uses this too.
+        shown = result.text if result.status_code >= 400 else "(answer not shown)"
+        assert result.status_code == status, shown
         assert "no-store" in result.headers["cache-control"]
-        assert "access-sandbox" not in result.text
+        leaked = "access-sandbox" in result.text
+        assert not leaked
         return result.json()
 
     return request
@@ -319,22 +331,71 @@ def test_a_repeated_or_overlapping_request_links_once(
     plaid: FakePlaid,
 ) -> None:
     body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
-    second: list[Any] = []
-    overlapping = Thread(
-        target=lambda: second.append(send(1, "POST", CONNECTIONS, 201, body))
-    )
 
     def overlap(path: str) -> None:
         if path == "/item/public_token/exchange":
             plaid.before = lambda path: None
-            overlapping.start()
+            # It neither exchanges the token nor waits for the first request.
+            refused = send(1, "POST", CONNECTIONS, 409, body)
+            assert (refused["connection_id"], refused["start_again"]) == (None, False)
+            # Nothing is locked meanwhile, for this owner or another.
+            with private_engine().connect():
+                assert private_engine().pool.checkedout() == 1  # type: ignore[attr-defined]
 
     plaid.before = overlap
     first = send(1, "POST", CONNECTIONS, 201, body)
-    overlapping.join()
-    assert second == [first] == [send(1, "POST", CONNECTIONS, 201, body)]
+    assert first == send(1, "POST", CONNECTIONS, 201, body)
     assert plaid.paths().count("/item/public_token/exchange") == 1
     assert len(rows(admin, ProviderConnection)) == len(rows(admin, SyncJob)) == 1
+
+
+def test_a_link_that_was_cut_off_can_be_finished_later(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def claimed(minutes: int) -> None:
+        since = sa.func.clock_timestamp() - timedelta(minutes=minutes)
+        with admin.begin() as conn:
+            conn.execute(sa.update(BankConsent).values(claimed_at=since))
+
+    claimed(1)
+    send(1, "POST", CONNECTIONS, 409, body)
+    claimed(10)
+    send(1, "POST", CONNECTIONS, 201, body)
+
+
+def test_two_sign_ins_at_one_bank_that_finish_together_still_warn(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    one, two = (plaid.sign_in(CHECKING) | {"consent_id": agree(send)} for _ in range(2))
+    finished: list[Any] = []
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            finished.append(send(1, "POST", CONNECTIONS, 201, two))
+
+    plaid.before = overlap
+    warning = send(1, "POST", CONNECTIONS, 409, one)
+    assert warning["connection_id"] == finished[0]["id"]
+    assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
+
+
+def test_terms_that_changed_must_be_agreed_to_again(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    with admin.begin() as conn:
+        conn.execute(sa.update(BankConsent).values(version="2020-01-01"))
+    send(1, "POST", CONNECTIONS, 422, body)
+    assert "/item/public_token/exchange" not in plaid.paths()
 
 
 def test_linking_the_same_bank_again_warns_first(
@@ -358,6 +419,7 @@ def test_linking_the_same_bank_again_warns_first(
     send(1, "POST", CONNECTIONS, 201, other_bank | {"consent_id": agree(send)})
 
     # The owner may still go ahead with the same sign-in.
+    assert warning["start_again"] is False
     second = send(1, "POST", CONNECTIONS, 201, again | {"link_duplicate": True})
     assert second["id"] != first["id"]
 
@@ -379,7 +441,8 @@ def test_a_duplicate_that_the_page_did_not_report_is_removed(
     body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
     wrong = {"accounts": [{"name": "Something else", "mask": "9999"}]}
     warning = send(1, "POST", CONNECTIONS, 409, body | wrong)
-    assert warning["connection_id"] == first["id"]
+    # The sign-in is used up, so the page has to start a new one.
+    assert (warning["connection_id"], warning["start_again"]) == (first["id"], True)
     assert plaid.items == before, "The new Item must not stay at Plaid"
     assert len(rows(admin, ConnectionCredential)) == 1
 
@@ -408,6 +471,137 @@ def test_a_sign_in_that_cannot_be_saved_is_removed(
     # Without a stored token, the Item's ID is the only way to find it again.
     assert ("item-1" in caplog.text) == removal_fails
     assert "access-sandbox" not in caplog.text
+
+
+def test_a_lost_database_connection_leaves_no_item_behind(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def cut(path: str) -> None:
+        if path == "/accounts/get":
+            with admin.begin() as conn:
+                conn.exec_driver_sql(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE usename = 'finance_private'"
+                )
+
+    plaid.before = cut
+    send(1, "POST", CONNECTIONS, 503, body)
+    assert not plaid.items and not rows(admin, ProviderConnection)
+
+
+def test_an_item_that_may_be_stored_is_kept(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def cut(path: str) -> None:
+        if path == "/accounts/get":
+            with admin.begin() as conn:
+                conn.exec_driver_sql("ALTER ROLE finance_private NOLOGIN")
+                conn.exec_driver_sql(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE usename = 'finance_private'"
+                )
+
+    plaid.before = cut
+    send(1, "POST", CONNECTIONS, 503, body)
+    assert plaid.items and "item-1" in caplog.text
+
+
+@pytest.mark.parametrize("same_consent", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_requests_with_the_same_public_token_share_one_connection(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    same_consent: bool,
+    fails: bool,
+) -> None:
+    """Plaid does not say whether it exchanges a token twice, so assume that it can."""
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first if same_consent else first | {"consent_id": agree(send)}
+    finished: list[Any] = []
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            late = sa.func.clock_timestamp() - timedelta(minutes=10)
+            with admin.begin() as conn:
+                conn.execute(sa.update(BankConsent).values(claimed_at=late))
+            finished.append(send(1, "POST", CONNECTIONS, 201, second))
+            if fails:
+                plaid.down = {"/accounts/get"}
+
+    plaid.before = overlap
+    answer = send(1, "POST", CONNECTIONS, 503 if fails else 201, first)
+    assert fails or answer == finished[0]
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.source_id == plaid.item().id
+
+
+def test_only_its_own_claim_is_released(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def take_over(path: str) -> None:
+        with admin.begin() as conn:
+            now = sa.func.clock_timestamp()
+            conn.execute(sa.update(BankConsent).values(claimed_at=now))
+
+    plaid.before = take_over
+    plaid.down = {"/item/public_token/exchange"}
+    send(1, "POST", CONNECTIONS, 503, body)
+    [consent] = rows(admin, BankConsent)
+    assert consent.claimed_at is not None
+
+
+def test_a_bank_that_asks_again_at_once_needs_a_new_sign_in(
+    send: Send, plaid: FakePlaid
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def expire(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.item().error = "ITEM_LOGIN_REQUIRED"
+
+    plaid.before = expire
+    refused = send(1, "POST", CONNECTIONS, 409, body)
+    assert (refused["connection_id"], refused["start_again"]) == (None, True)
+    assert not plaid.items
+
+
+def test_resuming_waits_for_a_sync_that_is_saving(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    owners: dict[int, UUID],  # noqa: F811
+) -> None:
+    """Both take the owner's ledger first and the connection second."""
+    connection = link(send, plaid)
+    results: list[Any] = []
+    url = f"{CONNECTIONS}/{connection['id']}/resume"
+    resuming = Thread(target=lambda: results.append(send(1, "POST", url, 200)))
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    with admin.begin() as saving:
+        lock_ledger(saving, owners[1])
+        resuming.start()
+        with admin.connect() as other:
+            while not other.scalar(waiting):
+                time.sleep(0.05)
+        saving.execute(sa.update(ProviderConnection).values(cursor="synthetic"))
+    resuming.join()
+    assert results
 
 
 def test_failures_at_plaid_are_explained(send: Send, plaid: FakePlaid) -> None:
@@ -610,7 +804,8 @@ def test_a_disconnected_bank_loses_its_token_and_can_be_linked_again(
     plaid: FakePlaid,
     deliver: Callable[[], None],
 ) -> None:
-    first = link(send, plaid, CHECKING)
+    # The wallet has a type that no account here can have, so it cannot be archived.
+    first = link(send, plaid, CHECKING, WALLET)
     other = link(send, plaid, CARD, user=2)
     deliver()
     disconnect(admin, first["id"])
@@ -631,35 +826,65 @@ def test_a_disconnected_bank_loses_its_token_and_can_be_linked_again(
     assert str(kept.connection_id) == other["id"] and len(plaid.items) == 1
 
     # Its last balance still counts, so linking it again would count it twice.
-    again = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    again = plaid.sign_in(CHECKING, WALLET) | {"consent_id": agree(send)}
     assert send(1, "POST", CONNECTIONS, 409, again)["connection_id"] == first["id"]
     [account_] = first["accounts"]
     send(1, "POST", f"/v1/accounts/{account_['account_id']}/archive", 200)
     assert send(1, "POST", CONNECTIONS, 201, again)["id"] != first["id"]
 
 
-def test_a_sign_in_that_ends_during_a_deletion_is_closed_too(
+@pytest.mark.parametrize("leaving", ["delete", "sign out"])
+@pytest.mark.parametrize("moment", ["/item/public_token/exchange", "/accounts/get"])
+def test_a_sign_in_that_outlives_the_session_is_closed(
     admin: Engine,  # noqa: F811
     send: Send,
     plaid: FakePlaid,
+    owners: dict[int, UUID],  # noqa: F811
+    leaving: str,
+    moment: str,
+) -> None:
+    """Nobody can store it any more, so its access must not stay open."""
+
+    def meanwhile(path: str) -> None:
+        if path != moment:
+            return
+        if leaving == "delete":
+            with owner_transaction(private_engine(), owners[1]) as conn:
+                request_erasure(conn, owners[1])
+        else:
+            with admin.begin() as conn:
+                conn.execute(text("DELETE FROM auth.sessions"))
+
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    plaid.before = meanwhile
+    send(1, "POST", CONNECTIONS, 401, body)
+    assert "/item/remove" in plaid.paths() and not plaid.items
+    assert not rows(admin, ProviderConnection)
+
+
+def test_a_link_that_is_being_stored_is_found_by_a_deletion(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    owners: dict[int, UUID],  # noqa: F811
     deliver: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The deletion waits for it, and then ends its access like any other."""
     deleting: list[Thread] = []
 
     def delete() -> None:
-        owner = UUID(int=11)
-        with owner_transaction(private_engine(), owner) as conn:
-            request_erasure(conn, owner)
+        with owner_transaction(private_engine(), owners[1]) as conn:
+            request_erasure(conn, owners[1])
 
-    def meanwhile(path: str) -> None:
-        if path == "/item/public_token/exchange" and not deleting:
-            deleting.append(Thread(target=delete))
-            deleting[0].start()
-            deleting[0].join(0.5)
-            assert deleting[0].is_alive()
+    def store(*args: Any) -> None:
+        store_credential(*args)
+        deleting.append(Thread(target=delete))
+        deleting[0].start()
+        deleting[0].join(0.5)
+        assert deleting[0].is_alive()
 
-    plaid.before = meanwhile
+    monkeypatch.setattr(linking, "store_credential", store)
     link(send, plaid)
     deleting[0].join()
     [added] = rows(admin, ProviderConnection)
