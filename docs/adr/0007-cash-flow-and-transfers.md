@@ -1,0 +1,87 @@
+# 0007 · Cash flow, transfers and one-sided payments
+
+Proposed for [RKI-35](https://linear.app/rkive15/issue/RKI-35), the calculation
+part of [RKI-16](https://linear.app/rkive15/issue/RKI-16). Money and ownership
+rules come from [0002](0002-money-and-ownership.md).
+
+## Totals
+
+Owner inflows are positive and outflows negative in every account, including
+cards. A category decides what a posted USD row means.
+
+| Category | Inflow | Outflow |
+| --- | --- | --- |
+| Income | Adds to income | Reverses income |
+| Transfer, card payment | Left out | Left out |
+| Any spending category | Refund, reduces spending | Adds to spending |
+| None | Left out, unclassified | Adds to spending |
+
+A $75 purchase and its $75 card payment give $75 of spending. A $20 refund
+makes it $55. A refund counts on the day it posts, so a period can have
+negative spending.
+
+An uncategorized inflow could be income, a refund or a card payment, so it is
+never guessed. An uncategorized outflow is treated as spending unless it might
+be half of a transfer waiting for review.
+
+Pending rows and other currencies never enter the totals. Their IDs are
+returned with the result, as are unclassified and one-sided rows. A zero total
+does not prove that an account covered the period. An owner's
+category always wins over the provider's, including after recategorization.
+
+## Matching
+
+Two rows can pair automatically only when all of these hold:
+
+- both are posted, in different accounts of the same owner
+- the amounts are exactly opposite in the same currency
+- the inflow posted at most six calendar days after the outflow, which covers
+  three business days across a holiday weekend, or at most three days before it
+- both have a transfer or card payment category, and if either says card
+  payment then the money arrived on a card
+- neither row has another partner that meets the same conditions
+
+Rival partners are returned for review, with no closest-date tie-break. Pairs
+also go to review when only one row has a transfer category, when a card payment
+appears to arrive somewhere other than a card, or when an uncategorized outflow
+meets an inflow that is uncategorized or marked as income. Once a row is matched, its other possible pairs are dropped. An
+owner's own income or spending category rules a row out.
+
+A row with a provider income or spending category still counts while its pair is
+in review. Callers must show review pairs beside the totals.
+
+A decision accepts or rejects one pair. Reversing a match, automatic or not,
+means storing a rejection, so the next calculation does not match it again.
+Removing the decision restores the automatic result. The original rows never
+change. An accepted pair overrides categories and dates but its rows must still
+be exact opposites.
+
+A decision is reported as unapplied, and the rules above decide again, when one
+of its rows is missing or pending or when the two are no longer exact opposites.
+Other edits to the rows keep the decision. This includes rejections, so a provider row
+that returns under a new ID can match again. Storage must carry decisions over
+to replacement IDs. If two acceptances claim the same row, neither applies.
+Both are reported and returned for review, and their rows never match
+automatically until the owner withdraws one. A late row can cause this, so it
+must not break the totals.
+
+## One-sided card payments
+
+A card payment without its other row is left out of spending and returned as
+one-sided. The same applies to a one-sided transfer.
+
+The missing row may simply not have synced yet, or the card may not be tracked.
+Counting the payment would count every purchase twice as soon as the card's own
+rows arrive. The cost is that spending on an untracked card is understated, so
+callers must show one-sided rows beside the total. An owner who does not track
+the card can give the payment a spending category, which then counts it.
+
+## Limits
+
+Transfers with a fee or currency conversion have unequal rows and stay
+one-sided. Equal transfers repeated within the date window go to review. A
+weekly transfer matches when it arrives on the same day or up to three days
+later. Splitting loan and mortgage payments into principal and interest is not
+covered. Callers pass only current rows, without those the provider removed.
+Persistence and its constraints belong to
+[RKI-42](https://linear.app/rkive15/issue/RKI-42).
