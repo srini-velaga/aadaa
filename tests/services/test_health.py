@@ -17,7 +17,9 @@ def test_health(service: str, error: Exception) -> None:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
             probe = AsyncMock(side_effect=[error, None])
             with patch("service_runtime.probe_database", probe):
-                assert (await c.get("/healthz")).status_code == 200
+                # Cloud Run keeps some paths ending in z for itself.
+                for path in ("/health", "/healthz"):
+                    assert (await c.get(path)).json() == {"status": "ok"}
                 probe.assert_not_called()
                 failed = await c.get("/readyz")
                 assert failed.status_code == 503

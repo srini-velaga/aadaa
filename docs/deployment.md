@@ -1,0 +1,175 @@
+# Deployment guide
+
+How to put the demo online with made-up data. **Nothing here has been run against
+real accounts yet.** The reasons behind the setup are in
+[ADR 0012](adr/0012-hosting.md).
+
+```text
+Browser → Vercel (web app) → Cloud Run (API) → Supabase (PostgreSQL)
+```
+
+## Cost
+
+Expected: USD 0 a month. Limits checked on 2026-12-24.
+
+| Service | Free allowance | If you go over |
+| --- | --- | --- |
+| [Vercel Hobby](https://vercel.com/docs/plans/hobby) | 1 million requests, 100 GB | The site pauses. No bill |
+| [Cloud Run](https://cloud.google.com/run/pricing) | 2 million requests, 180,000 vCPU-seconds | Billed to your card |
+| [Artifact Registry](https://cloud.google.com/artifact-registry/pricing) | 0.5 GB of images | About USD 0.10 per GB |
+| [Supabase Free](https://supabase.com/pricing) | 500 MB, 5 GB of traffic, 2 active projects | Restricted. No bill |
+
+Google needs a card. The API is limited to one instance, so even constant traffic all
+month would cost roughly USD 60 plus network traffic. A budget alert sends email and
+does not stop spending.
+
+Hobby is for personal, non-commercial use. Check Vercel's
+[terms](https://vercel.com/legal/terms) again before inviting real users.
+
+## Secrets
+
+Never put a password in chat, a commit, an issue or a Vercel setting.
+
+| Secret | Where it goes |
+| --- | --- |
+| Supabase database password | Your password manager and `.env.demo` on your computer |
+| Demo login password | `.env.demo`, and Secret Manager as `demo-db-password` |
+| Supabase CA certificate (public) | A file on your computer, and Secret Manager as `supabase-ca` |
+
+Git ignores `.env.demo`.
+
+## 1. Supabase
+
+1. Create a project named `aadaa-demo` in East US (North Virginia). Let Supabase
+   generate the database password and save it.
+2. If the form offers **Automatically expose new tables**, clear it.
+3. Open the **Data API** integration and turn **Enable Data API** off.
+4. In **Database Settings → SSL Configuration**, turn on **Enforce SSL on incoming
+   connections** and download the certificate.
+5. Select **Connect** and copy the **Session pooler** host and user. The user looks
+   like `postgres.abcdefghijkl`. The part after the dot is the project ref.
+
+Use the session pooler on port 5432. The direct address needs IPv6 on the free plan.
+
+## 2. Tables, sample data and the demo login
+
+Run this on your computer from a clone where `make setup` has worked. Generate the
+demo password with `openssl rand -hex 24`. Create `.env.demo`:
+
+```sh
+POSTGRES_HOST=aws-0-us-east-1.pooler.supabase.com
+POSTGRES_PORT=5432
+POSTGRES_DB=postgres
+POSTGRES_USER=postgres.PROJECT_REF
+POSTGRES_PASSWORD=
+DEMO_DB_PASSWORD=
+PGSSLMODE=verify-full
+PGSSLROOTCERT=/full/path/to/prod-ca-2021.crt
+```
+
+Then run:
+
+```sh
+chmod 600 .env.demo
+make db-migrate db-seed db-demo ENV_FILE=.env.demo
+```
+
+`db-demo` creates the read-only login and removes the access that Supabase's API
+roles get by default. It refuses to run twice. To change the password later, run
+`ALTER ROLE finance_demo_reader PASSWORD '…'` as the administrator and add a new
+version of the secret.
+
+## 3. Google Cloud
+
+In the [console](https://console.cloud.google.com), create a billing account and a
+project, then add a USD 5
+[budget alert](https://docs.cloud.google.com/billing/docs/how-to/budgets). Project IDs
+are unique across Google, so yours may differ from `aadaa-demo`.
+
+Open Cloud Shell, upload the certificate with its **Upload** menu, and run this once.
+Paste the demo password when it waits. It will not appear on screen.
+
+```sh
+PROJECT=aadaa-demo REGION=us-east1
+gcloud config set project "$PROJECT"
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+    secretmanager.googleapis.com
+gcloud artifacts repositories create aadaa --repository-format docker \
+    --location "$REGION"
+gcloud iam service-accounts create aadaa-api
+gcloud secrets create supabase-ca --data-file "$HOME/prod-ca-2021.crt"
+read -rs PASSWORD
+printf %s "$PASSWORD" | gcloud secrets create demo-db-password --data-file -
+unset PASSWORD
+for secret in supabase-ca demo-db-password; do
+    gcloud secrets add-iam-policy-binding "$secret" \
+        --member "serviceAccount:aadaa-api@$PROJECT.iam.gserviceaccount.com" \
+        --role roles/secretmanager.secretAccessor
+done
+git clone https://github.com/srini-velaga/aadaa.git
+```
+
+Deploy now, and again after each API change:
+
+```sh
+cd aadaa && git pull
+sh infrastructure/deploy-api.sh "$PROJECT" POOLER_HOST PROJECT_REF
+```
+
+The script builds the image, deploys it, checks `/health` and reads the demo account.
+It ends with the address for Vercel. Use `/health` and not `/healthz` from outside,
+because Cloud Run [reserves some paths ending in z](https://docs.cloud.google.com/run/docs/known-issues).
+
+## 4. Vercel
+
+1. Import the GitHub repository and set **Root Directory** to `apps/web`.
+2. Add these environment variables for Production and Preview:
+   - `API_BASE_URL`: the address the script printed.
+   - `ENABLE_EXPERIMENTAL_COREPACK`: `1`, so that Vercel uses the pinned pnpm.
+3. Deploy. In **Settings → Build and Deployment**, set **Node.js Version** to 24.x and
+   redeploy.
+
+Add no database setting here. Every push to main then updates the site.
+
+## Check it
+
+- The overview shows **$4,285.50** for the checking account.
+- `API_ADDRESS/v1/accounts` returns 401.
+- `API_ADDRESS/v1/demo/overview` returns data.
+
+## If Supabase pauses the demo
+
+A free project [can pause](https://supabase.com/docs/guides/platform/free-project-pausing)
+after seven days with little activity. The site stays up and shows its balances as
+unavailable. Supabase emails you about a week before, and again when it pauses.
+
+**To recover:** open the project in the Supabase dashboard and select **Resume
+project**. The data and settings come back, and nothing needs deploying again. You
+have one year to do this. If it was removed, repeat steps 1 and 2 with a new project,
+because all of its data is generated.
+
+**To avoid it for free:** when the warning arrives, open the project in the dashboard
+or use the demo a few times. Supabase says a few requests a day are usually enough,
+without a guarantee. Its pages do not say whether scheduled requests count, so none
+are set up. Supabase Pro never pauses.
+
+## Rollback
+
+- **API:** list versions with
+  `gcloud run revisions list --service aadaa-api --region us-east1`, then run
+  `gcloud run services update-traffic aadaa-api --region us-east1 --to-revisions NAME=100`.
+  Before the next deployment run the same command with `--to-latest`.
+- **Web:** use **Instant Rollback** on the Vercel project.
+- **Database:** `make db-rollback` always acts on the local database. Fix the demo with
+  a new migration, or create it again from step 1.
+- **Take the API offline:**
+  `gcloud run services delete aadaa-api --region us-east1`.
+
+## A later environment for real users
+
+Create new Supabase, Google Cloud and Vercel projects and repeat the same steps
+without `db-seed` and `db-demo`. Never reuse a demo project or password. It also needs
+the private login and sign-in settings from
+[ADR 0004](adr/0004-verified-sessions.md), and the same removal of Supabase's API
+roles. `deploy-api.sh` passes only demo settings today. This work, with staging and
+automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).

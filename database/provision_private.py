@@ -5,7 +5,7 @@ import os
 import psycopg
 from psycopg import sql
 
-from database.connection import local_url
+from database.connection import maintenance_url
 
 LOGIN = "finance_private"
 
@@ -17,7 +17,7 @@ def provision_private() -> None:
         os.getenv("DEMO_DB_PASSWORD"),
     ):
         raise ValueError("Provide a separate private password")
-    url = local_url().set(drivername="postgresql")
+    url = maintenance_url().set(drivername="postgresql")
     with psycopg.connect(url.render_as_string(hide_password=False)) as conn:
         conn.execute("CREATE ROLE finance_private LOGIN NOSUPERUSER NOBYPASSRLS")
         conn.execute(
