@@ -19,8 +19,12 @@ the public environment needs new projects but no rebuild.
   missing setting stops the app and never weakens the connection.
 - Supabase's own API roles lose access to our tables, and its Data API stays off.
   Only our API reads the database.
-- The API runs at most one instance with 10 requests at a time. That bounds the bill
-  and stays under the 15 connections that Supabase Free allows its pooler.
+- The API runs at most one instance with 10 requests at a time, which bounds the bill.
+  Opening a connection takes about half a second, so an instance keeps up to five and
+  reuses them ([RKI-63](https://linear.app/rkive15/issue/RKI-63)). Two instances can
+  overlap during a deployment, which stays under the 15 connections that Supabase Free
+  allows its pooler. The owner is set for one transaction only, so a reused connection
+  carries none over.
 
 ## Alternatives and consequences
 
