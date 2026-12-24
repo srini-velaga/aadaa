@@ -42,7 +42,8 @@ def provision_private() -> None:
             GRANT SELECT ON finance_auth.active_session, public.identities,
                 public.accounts, public.balance_observations, public.transactions,
                 public.category_overrides, public.transfer_links, public.securities,
-                public.holding_snapshots, public.holdings TO finance_private
+                public.holding_snapshots, public.holdings, public.import_previews,
+                public.imports TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)
@@ -62,6 +63,30 @@ def provision_private() -> None:
         conn.execute("""
             GRANT INSERT, DELETE, UPDATE (accepted)
                 ON public.transfer_links TO finance_private
+        """)
+        # Leaving out expires_at keeps the deadline of a raw file under the database.
+        conn.execute("""
+            GRANT DELETE, INSERT (owner_id, id, account_id, file_name, content, mapping)
+                ON public.import_previews TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, id, account_id, file_name, skipped_lines),
+                UPDATE (undone_at) ON public.imports TO finance_private
+        """)
+        # An import adds rows and an undo hides them. The policies keep this login
+        # away from every row that did not come from an import.
+        conn.execute("""
+            GRANT INSERT (owner_id, id, account_id, source_id, currency, amount,
+                posted_on, pending, merchant, import_id),
+                UPDATE (removed_at, current) ON public.transactions TO finance_private
+        """)
+        conn.execute("""
+            CREATE POLICY private_adds_imports ON public.transactions AS RESTRICTIVE
+                FOR INSERT TO finance_private WITH CHECK (import_id IS NOT NULL)
+        """)
+        conn.execute("""
+            CREATE POLICY private_hides_imports ON public.transactions AS RESTRICTIVE
+                FOR UPDATE TO finance_private USING (import_id IS NOT NULL)
         """)
 
 

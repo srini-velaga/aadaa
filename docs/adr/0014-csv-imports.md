@@ -1,0 +1,127 @@
+# 0014 · CSV imports with preview and undo
+
+Proposed for [RKI-55](https://linear.app/rkive15/issue/RKI-55), the storage and API
+part of [RKI-17](https://linear.app/rkive15/issue/RKI-17). Imported rows join the
+ledger from [0009](0009-ledger-storage.md) and follow its signs.
+
+## Three steps
+
+| Request | Effect |
+| --- | --- |
+| `POST /v1/imports/preview` | Checks a file and keeps it. Returns usable rows, rejected rows and possible duplicates. Adds no transaction |
+| `POST /v1/imports/{id}/confirm` | Adds the chosen rows as one batch, all or none, and deletes the file |
+| `DELETE /v1/imports/{id}` | Cancels a preview, or undoes a confirmed batch |
+
+`GET /v1/imports` lists confirmed batches, so that an old one can still be undone. An
+import goes into one manual account that is not archived. Balances do not change,
+because the owner enters those separately.
+
+## What a file must look like
+
+UTF-8 text separated by commas, at most 1,000,000 bytes and 5,000 rows, with column
+names in its first row. The owner names the date, amount and merchant columns, each of
+which must appear exactly once, and chooses two things that a file cannot tell us:
+
+- **The date format:** `YYYY-MM-DD`, `MM/DD/YYYY` or `MM/DD/YY`. Day-first dates are
+  left out because the app is for US accounts, and `03/04/2026` would be ambiguous.
+- **The sign:** whether a plain number is money in or money out. Card files often list
+  purchases as positive. The preview returns both totals, so that a wrong choice shows.
+
+Amounts can have a sign, brackets for negatives, a dollar sign and thousands commas. An
+amount with more decimals than its currency uses is rejected and never rounded, because
+`1.234` could mean 1,234. Zero, future dates and dates before 1900 are rejected too.
+
+A row that does not fit is returned with its line number and reasons, without its
+values. Two kinds of damage can look like a good row:
+
+- **A stray quote joins several lines.** Every row therefore names its last line, and a
+  usable row that spans lines needs the owner's choice. A quote that never closes, or that
+  joins the column names to a row, rejects the whole file, because rows would be lost.
+- **An amount such as `2,500.00` without quotes** reads as 2. A whole number of up to three
+  digits is rejected when the next value starts with exactly three digits and then ends, or
+  has cents or a short suffix such as `CR`. In the file, quote the amount if it was 2,500.00,
+  or write 2.00 if it was 2. A spare comma at the end of a row is accepted only when every
+  complete row has it.
+
+Files with separate debit and credit columns, other separators or lines above the column
+names are not supported.
+
+## Nothing is dropped or added silently
+
+Every rejected line must be skipped by name. Every possible duplicate and every row that
+spans several lines must be kept or skipped. Confirming checks this again while it holds
+the ledger lock, so a row that became a duplicate after the preview is refused with 409.
+
+A row is a possible duplicate when the account already has a transaction with its date and
+amount, even with another merchant name, or when an earlier line of the file has the same
+date, amount and merchant. One stored transaction flags one row only. With one coffee
+stored and two in the file, the second is reported as repeating a line of the file, which is
+usually a real purchase. Transactions that differ by a day are not flagged.
+
+## Repeats and undo
+
+The preview's ID becomes the batch ID, and each row's `source_id` is that ID with its line
+number. Confirming again returns the same batch, or 409 if the skipped lines differ or the
+batch was undone.
+
+Undo sets `removed_at` on the rows of one batch, as 0009 does for withdrawn rows. It deletes
+the owner's categories and transfer answers for them, because the rows never return and an
+answer without its row would be reported as unapplied forever. An undone batch stays in the
+list. To bring the rows back, import the file again.
+
+## How long the uploaded file is kept
+
+| Event | The raw file |
+| --- | --- |
+| Confirmed or cancelled | Deleted in the same step |
+| Another preview for the same account | Replaced |
+| 24 hours pass | Unusable at once. Deleted by the owner's next preview or by `make db-expire-imports`, whichever comes first |
+
+Run `make db-expire-imports` once a day in any environment with real users, so that a file is
+gone within 48 hours even if its owner never returns. **Nothing schedules it yet**, because no
+such environment exists. It needs an administrator that can see every owner and fails for any
+other login. Database backups keep a file for as long as the backups themselves are kept.
+
+We considered keeping no file and sending it again to confirm. Then the server could not
+tell whether the confirmed file is the one that was previewed.
+
+## Access
+
+`import_previews` and `imports` force row-level security, and their foreign keys include the
+owner. A transaction's key to its batch also includes the account.
+
+The private login could not write transactions before. It can now add rows and change
+whether they count, but only rows that belong to an import: two policies refuse every
+other row, and it cannot change an amount, date or merchant. The database would also let it
+add a row to a batch that is already confirmed, or clear `undone_at`. Only the API prevents
+those, within the owner's own imports. The demo login has no access
+to either table.
+
+## Rollout and rollback
+
+Apply 0006 before deploying this code where people sign in. Private requests return 503 until
+its tables exist. The demo endpoints do not use it, so a demo database can stay at 0005.
+
+An administrator must run this for a private login provisioned before 0006, and again after a
+downgrade and upgrade:
+
+```sql
+GRANT SELECT ON public.import_previews, public.imports TO finance_private;
+GRANT DELETE, INSERT (owner_id, id, account_id, file_name, content, mapping)
+    ON public.import_previews TO finance_private;
+GRANT INSERT (owner_id, id, account_id, file_name, skipped_lines),
+    UPDATE (undone_at) ON public.imports TO finance_private;
+CREATE POLICY private_adds_imports ON public.transactions AS RESTRICTIVE
+    FOR INSERT TO finance_private WITH CHECK (import_id IS NOT NULL);
+CREATE POLICY private_hides_imports ON public.transactions AS RESTRICTIVE
+    FOR UPDATE TO finance_private USING (import_id IS NOT NULL);
+GRANT INSERT (owner_id, id, account_id, source_id, currency, amount, posted_on,
+    pending, merchant, import_id), UPDATE (removed_at, current)
+    ON public.transactions TO finance_private;
+```
+
+To roll back, stop writes, run `make db-rollback` at 0006, then revert the change and run
+`make setup`. The downgrade stops without changes while any batch is stored, because its
+rows could never be undone again. Remove the batches and their transactions first. It deletes
+files waiting for confirmation and takes back the private login's access to write
+transactions.

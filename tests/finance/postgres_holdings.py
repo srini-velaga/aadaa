@@ -310,7 +310,6 @@ def test_holdings_migration(admin: Engine) -> None:  # noqa: F811
     with admin.connect() as conn:
         before = conn.execute(select(AccountRow)).all()
     command.upgrade(CONFIG, "0005")
-    command.check(CONFIG)
     added = {model.__tablename__ for model in TABLES}
     assert set(sa.inspect(admin).get_table_names()) == tables | added
     with admin.connect() as conn:
