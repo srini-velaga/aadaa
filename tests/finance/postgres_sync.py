@@ -40,7 +40,7 @@ from providers.mock import MockProvider
 from sqlalchemy import Engine, select
 
 from database.balances import accounts_on
-from database.connection import maintenance_url, owner_transaction
+from database.connection import owner_transaction, service_engine
 from database.demo import DEMO
 from database.ledger import answer_transfer, load_ledger, set_category
 from database.models import (
@@ -51,6 +51,7 @@ from database.models import (
     TransactionRow,
     UnreadableRow,
 )
+from database.provision_worker import WORKER, provision_worker
 from database.seed import SECOND
 from database.sync import (
     Gap,
@@ -66,38 +67,20 @@ from database.sync import (
 CHECKING, SAVINGS, CARD = UUID(int=801), UUID(int=802), UUID(int=803)
 ACCOUNTS = {"checking": CHECKING, "savings": SAVINGS, "card": CARD}
 CONFIG = Config("database/alembic.ini")
-# Everything a sync needs. Keep the list in ADR 0016 equal to this one.
-GRANTS = """
-GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
-GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
-GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
-    pending, merchant, provider_category, removed_at, current)
-    ON public.transactions TO finance_worker;
-CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
-    FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
-CREATE POLICY worker_changes_synced ON public.transactions AS RESTRICTIVE
-    FOR UPDATE TO finance_worker USING (import_id IS NULL);
-GRANT SELECT, INSERT, DELETE ON public.category_overrides,
-    public.transfer_links TO finance_worker;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
-    TO finance_worker;
-"""
 
 
 @pytest.fixture
-def worker(admin: Engine, runtime: Engine) -> Iterator[Engine]:  # noqa: F811
-    """A login that can only do what a sync needs."""
+def worker(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Engine]:
+    """The login that the hosted worker uses."""
     password = token_hex(16)
-    with admin.begin() as conn:
-        conn.exec_driver_sql(
-            "CREATE ROLE finance_worker LOGIN NOSUPERUSER NOBYPASSRLS "
-            f"PASSWORD '{password}'"
-        )
-        conn.exec_driver_sql(GRANTS)
-    engine = sa.create_engine(
-        maintenance_url().set(username="finance_worker", password=password),
-        poolclass=sa.NullPool,
-    )
+    monkeypatch.setenv("WORKER_DB_PASSWORD", password)
+    monkeypatch.setenv("WEBHOOK_DB_PASSWORD", token_hex(16))
+    provision_worker()
+    engine = service_engine(WORKER, password)
     yield engine
     engine.dispose()
 

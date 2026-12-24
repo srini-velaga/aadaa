@@ -77,23 +77,12 @@ from database.refresh import (
 from database.seed import SECOND, seed
 from database.sync import add_connection, link_account
 
-# What a refresh needs besides the sync's own access. Keep ADR 0017 equal to this.
-GRANTS = """
-GRANT UPDATE (state, failures, next_attempt_at, last_success_at)
-    ON public.provider_connections TO finance_worker;
-GRANT SELECT, INSERT (owner_id, account_id, currency, amount, as_of, note,
-    request_id) ON public.balance_observations TO finance_worker;
-GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
-    ON public.balance_snapshots TO finance_worker;
-"""
 MORNING = datetime(2026, 3, 5, 14, tzinfo=UTC)
 FIFTH = date(2026, 3, 5)
 
 
 @pytest.fixture
-def refresher(admin: Engine, worker: Engine) -> Engine:  # noqa: F811
-    with admin.begin() as conn:
-        conn.exec_driver_sql(GRANTS)
+def refresher(worker: Engine) -> Engine:  # noqa: F811
     return worker
 
 

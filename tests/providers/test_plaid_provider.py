@@ -45,10 +45,11 @@ from providers.contracts import (
     UnreadableTransaction,
     Unsupported,
 )
-from providers.plaid import PlaidProvider, Reply
+from providers.plaid import PlaidProvider, Reply, WebhookKey
 
 # https://plaid.com/docs/errors/
 ERROR_TYPES = {
+    "INVALID_WEBHOOK_VERIFICATION_KEY_ID": "INVALID_INPUT",
     "ACCESS_NOT_GRANTED": "ITEM_ERROR",
     "ADDITIONAL_CONSENT_REQUIRED": "INVALID_INPUT",
     "INSTITUTION_DOWN": "INSTITUTION_ERROR",
@@ -881,3 +882,35 @@ def test_an_outage_while_linking_is_not_a_bad_sign_in(harness: PlaidHarness) -> 
 
 def test_replies_stay_out_of_reprs() -> None:
     assert DETAIL not in repr(rejected("INVALID_FIELD"))
+
+
+def test_a_webhook_key_is_looked_up_by_its_id(harness: PlaidHarness) -> None:
+    path = "/webhook_verification_key/get"
+    jwk = {"kid": "key-1", "kty": "EC", "crv": "P-256", "x": "x", "y": "y"}
+    provider = harness.provider
+    for expired_at in (None, 1560466150):
+        key = jwk | {"expired_at": expired_at}
+        harness.plaid.queued[path] = [reply({"key": key, "request_id": "synthetic"})]
+        assert provider.webhook_key("key-1") == WebhookKey(key, expired_at)
+    assert harness.plaid.requests[-1] == (path, {"key_id": "key-1"})
+    harness.plaid.queued[path] = [rejected("INVALID_WEBHOOK_VERIFICATION_KEY_ID")]
+    assert provider.webhook_key("key-2") is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Wrong API keys must not make a genuine webhook look forged.
+        rejected("INVALID_API_KEYS"),
+        rejected("INTERNAL_SERVER_ERROR", 500),
+        reply({"request_id": "synthetic"}),
+        reply({"key": {"expired_at": "soon"}}),
+        OSError(),
+    ],
+)
+def test_a_failed_key_lookup_is_not_an_unknown_key(
+    harness: PlaidHarness, answer: Reply | OSError
+) -> None:
+    harness.plaid.queued["/webhook_verification_key/get"] = [answer]
+    with pytest.raises(ProviderError):
+        harness.provider.webhook_key("key-1")

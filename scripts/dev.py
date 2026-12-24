@@ -18,6 +18,13 @@ PORTS = {
     "api": int(os.getenv("API_PORT", "8000")),
     "worker": int(os.getenv("WORKER_PORT", "8001")),
 }
+# The one app that receives each database login. The webhook receiver does not run here.
+LOGINS = {
+    "DEMO_DB_": "api",
+    "PRIVATE_DB_": "api",
+    "WORKER_DB_": "worker",
+    "WEBHOOK_DB_": "receiver",
+}
 DB_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
 COMPOSE = [
     "docker",
@@ -64,13 +71,8 @@ def start_database() -> None:
 
 def launch(name: str) -> subprocess.Popen[bytes]:
     port = str(PORTS[name])
-    env = dict(os.environ)
-    if name != "api":
-        env = {
-            k: v
-            for k, v in env.items()
-            if not k.startswith(("DEMO_DB_", "PRIVATE_DB_"))
-        }
+    others = tuple(prefix for prefix, app in LOGINS.items() if app != name)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(others)}
     if name == "web":
         env = {k: v for k, v in env.items() if not k.startswith("POSTGRES_")}
         env.setdefault("API_BASE_URL", f"http://{HOST}:{PORTS['api']}")

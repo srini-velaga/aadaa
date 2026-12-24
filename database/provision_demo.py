@@ -12,6 +12,20 @@ from database.demo import READER
 API_ROLES = ("anon", "authenticated", "service_role")
 
 
+def close_api_roles(conn: psycopg.Connection) -> None:
+    """Take away what Supabase grants its own roles on every table."""
+    for name in API_ROLES:
+        if not conn.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)
+        ).fetchone():
+            continue
+        for statement in (
+            "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM {}",
+        ):
+            conn.execute(sql.SQL(statement).format(sql.Identifier(name)))
+
+
 def provision() -> None:
     password = os.environ.get("DEMO_DB_PASSWORD")
     if not password or password == os.environ["POSTGRES_PASSWORD"]:
@@ -32,17 +46,7 @@ def provision() -> None:
                 "holdings TO {}"
             ).format(role)
         )
-        for name in API_ROLES:
-            if not conn.execute(
-                "SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)
-            ).fetchone():
-                continue
-            for statement in (
-                "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
-                "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-                "REVOKE ALL ON TABLES FROM {}",
-            ):
-                conn.execute(sql.SQL(statement).format(sql.Identifier(name)))
+        close_api_roles(conn)
 
 
 if __name__ == "__main__":

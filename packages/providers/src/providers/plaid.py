@@ -23,6 +23,7 @@ from providers.contracts import (
     ConnectionClosed,
     ConnectionStatus,
     CursorRejected,
+    EventKind,
     Link,
     LinkRejected,
     PositionReport,
@@ -30,6 +31,7 @@ from providers.contracts import (
     ProviderAccountType,
     ProviderBalance,
     ProviderError,
+    ProviderEvent,
     ProviderTransaction,
     ProviderUnavailable,
     ReauthRequired,
@@ -67,6 +69,18 @@ class _InvalidField(ProviderError):
     """Plaid refused a value in the request."""
 
 
+class _UnknownKey(ProviderError):
+    """Plaid has no such webhook key in this environment."""
+
+
+@dataclass(frozen=True)
+class WebhookKey:
+    """A public key, so it is not a Secret."""
+
+    jwk: Payload
+    expired_at: int | None
+
+
 # https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN is left out, because it can
 # also mean that the API keys belong to another Plaid environment.
 _ERRORS: Mapping[str, type[ProviderError]] = {
@@ -92,6 +106,16 @@ _ERRORS: Mapping[str, type[ProviderError]] = {
     "PRODUCTS_NOT_SUPPORTED": _NotOffered,
     "PRODUCT_NOT_ENABLED": _NotOffered,
     "INVALID_FIELD": _InvalidField,
+    "INVALID_WEBHOOK_VERIFICATION_KEY_ID": _UnknownKey,
+}
+
+# https://plaid.com/docs/api/items/#webhooks and the transactions page. Other events
+# are ignored, such as those for /transactions/get, which Plaid sends as well.
+_EVENTS: Mapping[tuple[str | None, str | None], EventKind] = {
+    ("TRANSACTIONS", "SYNC_UPDATES_AVAILABLE"): EventKind.CHANGED,
+    ("ITEM", "ERROR"): EventKind.CHANGED,
+    ("ITEM", "USER_PERMISSION_REVOKED"): EventKind.CHANGED,
+    ("ITEM", "LOGIN_REPAIRED"): EventKind.REPAIRED,
 }
 
 _DEPOSITS: Mapping[str | None, ProviderAccountType] = {
@@ -236,6 +260,18 @@ class PlaidProvider:
             raise CursorRejected from None
         return _page(page)
 
+    def webhook_key(self, key_id: str) -> WebhookKey | None:
+        """Look up the key that signed a webhook. None if Plaid does not have it."""
+        try:
+            reply = self._post("/webhook_verification_key/get", {"key_id": key_id})
+        except _UnknownKey:
+            return None
+        key = _object(reply, "key")
+        expired_at = key.get("expired_at")
+        if expired_at is not None and type(expired_at) is not int:
+            raise ProviderError
+        return WebhookKey(key, expired_at)
+
     def _accounts(self, credential: Secret) -> list[Payload]:
         body = {"access_token": credential.reveal()}
         return _objects(self._post("/accounts/get", body), "accounts")
@@ -264,6 +300,21 @@ class PlaidProvider:
         if reply.status == 429 or reply.status >= 500:
             raise ProviderUnavailable
         raise _error(payload or {})
+
+
+def webhook_event(body: bytes) -> ProviderEvent | None:
+    """Read a verified webhook. None if it does not call for any work."""
+    payload = _parse(body) or {}
+    kind = _EVENTS.get(
+        (
+            _optional_text(payload, "webhook_type"),
+            _optional_text(payload, "webhook_code"),
+        )
+    )
+    connection_id = _optional_text(payload, "item_id")
+    if kind is None or connection_id is None:
+        return None
+    return ProviderEvent(connection_id, kind)
 
 
 def _parse(body: bytes) -> Payload | None:

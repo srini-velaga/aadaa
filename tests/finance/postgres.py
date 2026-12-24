@@ -109,7 +109,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "transactions, category_overrides, transfer_links, securities, "
             "holding_snapshots, holdings, import_previews, imports, "
             "provider_connections, provider_accounts, unreadable_transactions, "
-            "balance_snapshots TO app"
+            "balance_snapshots, sync_jobs, job_outbox TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),

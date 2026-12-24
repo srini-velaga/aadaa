@@ -20,6 +20,7 @@ from database.history import seed_history
 from database.models import AccountRow, Base
 from database.portfolio import BROKERAGE, seed_portfolio
 from database.provision_demo import provision
+from database.provision_worker import provision_worker
 from database.rename_samples import rename_samples
 from database.seed import ACCOUNTS, seed
 
@@ -67,6 +68,33 @@ def test_demo_setup_without_a_superuser(
         assert not conn.execute(PRIVILEGED, {"roles": list(API_ROLES)}).all()
     account = checking(reader_engine())
     assert account is not None and account.name == "Main checking"
+
+
+def test_worker_setup_without_a_superuser(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    password = token_hex(16)
+    with admin.begin() as conn:
+        conn.exec_driver_sql(
+            f"CREATE ROLE hosted LOGIN CREATEROLE BYPASSRLS PASSWORD '{password}'"
+        )
+        conn.exec_driver_sql("ALTER SCHEMA public OWNER TO hosted")
+        conn.exec_driver_sql("GRANT CREATE ON DATABASE postgres TO hosted")
+        for role in API_ROLES:
+            conn.exec_driver_sql(f"CREATE ROLE {role}")
+            conn.exec_driver_sql(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE hosted IN SCHEMA public "
+                f"GRANT ALL ON TABLES TO {role}"
+            )
+    monkeypatch.setenv("POSTGRES_USER", "hosted")
+    monkeypatch.setenv("POSTGRES_PASSWORD", password)
+    monkeypatch.setenv("WORKER_DB_PASSWORD", token_hex(16))
+    monkeypatch.setenv("WEBHOOK_DB_PASSWORD", token_hex(16))
+    command.upgrade(Config("database/alembic.ini"), "head")
+    provision_worker()
+    with admin.connect() as conn:
+        assert not conn.execute(PRIVILEGED, {"roles": list(API_ROLES)}).all()
 
 
 def test_old_sample_names_become_readable(

@@ -1,0 +1,116 @@
+"""Create the logins of the private sync worker and of the webhook receiver.
+
+The reasons for each grant are in ADRs 0016, 0017 and 0018.
+"""
+
+import os
+
+import psycopg
+from psycopg import sql
+
+from database.connection import maintenance_url
+from database.provision_demo import close_api_roles
+
+WORKER = "finance_worker"
+RECEIVER = "finance_webhooks"
+OTHER_PASSWORDS = ("POSTGRES_PASSWORD", "DEMO_DB_PASSWORD", "PRIVATE_DB_PASSWORD")
+
+# The only reads that span owners. They return IDs and nothing else.
+LOOKUPS = """
+CREATE SCHEMA finance_sync;
+CREATE FUNCTION finance_sync.route(provider text, source_id text)
+    RETURNS TABLE (owner_id uuid, connection_id uuid)
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+    AS $$
+        SELECT c.owner_id, c.id FROM public.provider_connections c
+        WHERE c.provider = $1 AND c.source_id = $2
+    $$;
+CREATE FUNCTION finance_sync.owners_with_work() RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+    AS $$
+        SELECT c.owner_id FROM public.provider_connections c
+        WHERE c.next_attempt_at <= clock_timestamp() AND NOT EXISTS (
+            SELECT FROM public.sync_jobs j
+            WHERE j.owner_id = c.owner_id AND j.connection_id = c.id
+                AND j.expected_by IS NOT NULL
+        )
+        UNION
+        SELECT o.owner_id FROM public.job_outbox o WHERE o.dispatched_at IS NULL
+        UNION
+        SELECT j.owner_id FROM public.sync_jobs j
+        WHERE j.expected_by <= clock_timestamp()
+    $$;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA finance_sync FROM PUBLIC;
+"""
+
+GRANTS = """
+-- Transaction sync, ADR 0016.
+GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
+GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
+GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
+    pending, merchant, provider_category, removed_at, current)
+    ON public.transactions TO finance_worker;
+CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
+    FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
+CREATE POLICY worker_changes_synced ON public.transactions AS RESTRICTIVE
+    FOR UPDATE TO finance_worker USING (import_id IS NULL);
+GRANT SELECT, INSERT, DELETE ON public.category_overrides,
+    public.transfer_links TO finance_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
+    TO finance_worker;
+-- Balance snapshots and connection state, ADR 0017.
+GRANT UPDATE (state, failures, next_attempt_at, last_success_at)
+    ON public.provider_connections TO finance_worker;
+GRANT SELECT, INSERT (owner_id, account_id, currency, amount, as_of, note,
+    request_id) ON public.balance_observations TO finance_worker;
+GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
+    ON public.balance_snapshots TO finance_worker;
+-- Jobs, ADR 0018.
+GRANT SELECT, INSERT (owner_id, id, connection_id, cause),
+    UPDATE (state, reason, attempt, started_at, finished_at, expected_by)
+    ON public.sync_jobs TO finance_worker;
+GRANT SELECT, INSERT (owner_id, job_id, number), UPDATE (dispatched_at)
+    ON public.job_outbox TO finance_worker;
+GRANT USAGE ON SCHEMA finance_sync TO finance_worker, finance_webhooks;
+GRANT EXECUTE ON FUNCTION finance_sync.owners_with_work() TO finance_worker;
+-- The receiver answers the public internet, so it can only add jobs.
+GRANT EXECUTE ON FUNCTION finance_sync.route(text, text) TO finance_webhooks;
+GRANT INSERT (owner_id, id, connection_id, cause)
+    ON public.sync_jobs TO finance_webhooks;
+GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_webhooks;
+"""
+
+
+def provision_worker() -> None:
+    passwords = {
+        WORKER: os.environ["WORKER_DB_PASSWORD"],
+        RECEIVER: os.environ["WEBHOOK_DB_PASSWORD"],
+    }
+    chosen = [*passwords.values(), *(os.getenv(name) for name in OTHER_PASSWORDS)]
+    known = [password for password in chosen if password]
+    if not all(passwords.values()) or len(known) != len(set(known)):
+        raise ValueError("Give each login its own password")
+    url = maintenance_url().set(drivername="postgresql")
+    with psycopg.connect(url.render_as_string(hide_password=False)) as conn:
+        # The lookups run as their creator. Without this right they would find
+        # nothing, and events would be lost without an error.
+        able = conn.execute("""
+            SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user
+        """).fetchone()
+        if able != (True,):
+            raise PermissionError("Use an administrator that bypasses row security")
+        conn.execute(LOOKUPS)
+        for login, password in passwords.items():
+            role = sql.Identifier(login)
+            conn.execute(
+                sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS").format(role)
+            )
+            conn.execute(
+                sql.SQL("ALTER ROLE {} PASSWORD {}").format(role, sql.Literal(password))
+            )
+        conn.execute(GRANTS)
+        close_api_roles(conn)
+
+
+if __name__ == "__main__":
+    provision_worker()
