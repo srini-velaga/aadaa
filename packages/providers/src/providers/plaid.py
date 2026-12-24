@@ -1,10 +1,12 @@
 """Plaid's responses mapped to the provider contracts.
 
 Nothing here opens a connection or holds API keys. The caller supplies a
-Transport. See docs/adr/0013-plaid-mapping.md for the choices made below.
+Transport, such as the one in providers.plaid_http. See docs/adr/0013-plaid-mapping.md
+for the choices made below.
 """
 
 import json
+import logging
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -43,6 +45,8 @@ from providers.contracts import (
 )
 
 type Payload = dict[str, Any]
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -158,8 +162,10 @@ _PRIMARY: Mapping[str | None, Category] = {
 
 
 class PlaidProvider:
-    def __init__(self, transport: Transport) -> None:
+    def __init__(self, transport: Transport, webhook_url: str | None = None) -> None:
+        """Without a webhook address, Plaid sends no events for new connections."""
         self._transport = transport
+        self._webhook_url = webhook_url
 
     def start_link(self, owner_id: UUID, existing: Secret | None = None) -> Secret:
         body: dict[str, object] = {
@@ -174,6 +180,8 @@ class PlaidProvider:
                 "products": ["transactions"],
                 "transactions": {"days_requested": 730},
             }
+            if self._webhook_url is not None:
+                body["webhook"] = self._webhook_url
         else:
             body["access_token"] = existing.reveal()
         return Secret(_text(self._post("/link/token/create", body), "link_token"))
@@ -196,8 +204,12 @@ class PlaidProvider:
         except ProviderError:
             # The caller never gets this credential, so remove the Item and ask for
             # a new sign-in. Exchanging the same public token again cannot help.
-            with suppress(ProviderError):
+            try:
                 self.disconnect(credential)
+            except ProviderError:
+                # Nothing is stored, so only this ID leads back to the Item.
+                item_id = _optional_text(exchanged, "item_id")
+                logger.error("Plaid Item %s was linked but not removed", item_id)
             raise LinkRejected from None
         return Link(connection, credential)
 

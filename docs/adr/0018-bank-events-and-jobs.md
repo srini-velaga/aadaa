@@ -2,8 +2,9 @@
 
 Proposed for [RKI-10](https://linear.app/rkive15/issue/RKI-10). Plaid tells us when
 something changed, and a private worker then runs the refresh from
-[0017](0017-balance-snapshots.md). Nothing here is deployed. Only tests build the two
-apps, with generated keys, the mock provider and a stand-in for Cloud Tasks.
+[0017](0017-balance-snapshots.md). Nothing here is deployed. Tests build the two apps with
+generated keys, the mock provider and a stand-in for Cloud Tasks.
+[0021](0021-linking-a-bank.md) builds them with Plaid.
 
 ```text
 Plaid → receiver (public) → job and outbox entry in PostgreSQL
@@ -107,7 +108,8 @@ be asked for one owner, so each has a function that runs with the administrator'
 | `finance_sync.route` | Receiver | The owner and connection IDs for one provider ID |
 | `finance_sync.owners_with_work` | Worker | The IDs of owners with something to send |
 
-They return IDs only, and no other login can call them. The migration does not create
+They return IDs only, and no other login can call them. The second one also returns owners
+who [asked to be deleted](0022-export-and-deletion.md). The migration does not create
 them, so the demo database never has them.
 
 ## Hosting settings

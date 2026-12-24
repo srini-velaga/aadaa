@@ -9,6 +9,7 @@ from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.connections import ConnectionState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import Category
+from financial_core.privacy import Action
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -282,14 +283,18 @@ class LeftOutTransaction(Base):
 class ProviderConnection(Base):
     """An owner's sign-in at one institution, with the position of its last sync.
 
-    A null cursor means that the next sync fetches everything. Only an active
-    connection has a next attempt. Write with database.sync and database.refresh."""
+    A null cursor means that the next sync fetches everything. Only a connection that
+    is active or disconnecting has a next attempt. Write with database.sync and
+    database.refresh."""
 
     __tablename__ = "provider_connections"
     owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
     id: Mapped[UUID] = mapped_column(primary_key=True)
     provider: Mapped[str]
     source_id: Mapped[str]
+    # Null only for a connection that was stored before 0011.
+    institution_id: Mapped[str | None]
+    institution_name: Mapped[str | None]
     cursor: Mapped[str | None]
     state: Mapped[str] = mapped_column(server_default=ConnectionState.ACTIVE.value)
     # Failed attempts since the last one that succeeded.
@@ -298,6 +303,9 @@ class ProviderConnection(Base):
         sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
     )
     last_success_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # When the owner withdrew consent, and when the provider confirmed it.
+    withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.UniqueConstraint(
             "owner_id", "provider", "source_id", name="connection_source"
@@ -307,10 +315,60 @@ class ProviderConnection(Base):
             name="connection_state",
         ),
         sa.CheckConstraint(
-            "(state = 'active') = (next_attempt_at IS NOT NULL)",
-            name="only_active_is_scheduled",
+            "(state IN ('active', 'disconnecting')) = (next_attempt_at IS NOT NULL)",
+            name="only_open_is_scheduled",
         ),
         sa.CheckConstraint("failures >= 0", name="failure_count"),
+    )
+
+
+class ConnectionCredential(Base):
+    """The provider's token for a connection, encrypted. See ADR 0021.
+
+    Only database.credentials reads or writes it."""
+
+    __tablename__ = "connection_credentials"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Names the key that sealed it, and is not a secret.
+    key_id: Mapped[str]
+    sealed: Mapped[bytes]
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
+    )
+
+
+class BankConsent(Base):
+    """What an owner agreed to before signing in at an institution.
+
+    It names no connection until that sign-in succeeds. The terms behind a version
+    are in finance_api.linking and ADR 0021."""
+
+    __tablename__ = "bank_consents"
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID | None]
+    provider: Mapped[str]
+    version: Mapped[str]
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(sa.String()))
+    granted_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # When a request began to finish the sign-in. Null when none is at work.
+    claimed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # When the owner disconnected the bank. See ADR 0022.
+    withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
     )
 
 
@@ -324,6 +382,9 @@ class ProviderAccountRow(Base):
     connection_id: Mapped[UUID] = mapped_column(primary_key=True)
     source_id: Mapped[str] = mapped_column(primary_key=True)
     account_id: Mapped[UUID | None]
+    # What the provider called it when it was linked, to recognize a duplicate.
+    name: Mapped[str | None]
+    mask: Mapped[str | None]
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "connection_id"],
@@ -442,6 +503,62 @@ class OutboxTask(Base):
             postgresql_where=sa.text("dispatched_at IS NULL"),
         ),
     )
+
+
+class Confirmation(Base):
+    """A sensitive action that the owner asked for, and the code that allowed it.
+
+    A used one is the record that the action happened. Write with database.privacy."""
+
+    __tablename__ = "confirmations"
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    session_id: Mapped[UUID]
+    action: Mapped[str]
+    connection_id: Mapped[UUID | None]
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # When Supabase accepted the code. One code can allow one action only.
+    proven_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
+        sa.UniqueConstraint(
+            "owner_id", "session_id", "proven_at", name="one_action_per_code"
+        ),
+        sa.CheckConstraint(
+            sa.column("action").in_([a.value for a in Action]), name="confirmed_action"
+        ),
+        sa.CheckConstraint(
+            "(action = 'disconnect') = (connection_id IS NOT NULL)",
+            name="disconnect_names_a_connection",
+        ),
+        sa.CheckConstraint(
+            "(used_at IS NULL) = (proven_at IS NULL)", name="used_with_a_code"
+        ),
+    )
+
+
+class Erasure(Base):
+    """An owner who asked to be deleted. It stays after everything else is gone.
+
+    The ID is random and leads to nothing then, so there is no foreign key. It shows
+    which owners to erase again after a backup is restored. Write with
+    database.privacy and database.erasure."""
+
+    __tablename__ = "erasures"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # When all financial data and the sign-in were deleted.
+    erased_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # When the last bank connection was gone too.
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
 class SecurityRow(Base):

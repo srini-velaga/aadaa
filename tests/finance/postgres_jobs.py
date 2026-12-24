@@ -11,6 +11,7 @@ import os
 import time
 from base64 import b64decode
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from secrets import token_hex
@@ -33,7 +34,13 @@ from financial_core.connections import RETRY_DELAYS, ConnectionState
 from financial_core.jobs import TASK_LIMIT, JobCause
 from postgres import admin, runtime  # noqa: F401
 from postgres_refresh import Branch, health
-from postgres_sync import CONFIG, connect, ledger, worker  # noqa: F401
+from postgres_sync import (
+    CONFIG,
+    assert_nothing_to_delete,
+    connect,
+    ledger,
+    worker,  # noqa: F401
+)
 from providers.contracts import Provider, ProviderUnavailable, Secret
 from providers.plaid import WebhookKey
 from sqlalchemy import Engine, select
@@ -175,8 +182,20 @@ class System:
 
 @pytest.fixture
 def system(admin: Engine, runtime: Engine, worker: Engine) -> Iterator[System]:  # noqa: F811
+    with running_system(admin, runtime, worker, DEMO) as found:
+        yield found
+
+
+@contextmanager
+def running_system(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,  # noqa: F811
+    owner: UUID,
+) -> Iterator[System]:
+    """Start both services for one owner with a linked bank."""
     bank = Branch()
-    connection, credential = connect(runtime, bank.scenario, bank)
+    connection, credential = connect(runtime, bank.scenario, bank, owner)
     with admin.begin() as conn:
         conn.execute(sa.update(ProviderConnection).values(provider="plaid"))
     google = Google()
@@ -681,8 +700,6 @@ def test_the_receiver_can_only_add_jobs(system: System) -> None:
 def test_the_worker_cannot_remove_or_rewrite_the_record(system: System) -> None:
     system.webhook()
     forbidden: list[sa.Executable] = [
-        sa.delete(SyncJob),
-        sa.delete(OutboxTask),
         sa.update(SyncJob).values(created_at=sa.func.now()),
         sa.update(SyncJob).values(cause="scheduled"),
         sa.text("SELECT * FROM finance_sync.route('plaid', 'bank:1')"),
@@ -693,6 +710,7 @@ def test_the_worker_cannot_remove_or_rewrite_the_record(system: System) -> None:
             owner_transaction(system.worker_engine, DEMO) as conn,
         ):
             conn.execute(statement)
+    assert_nothing_to_delete(system.worker_engine, OutboxTask, SyncJob)
 
 
 def test_no_other_login_can_use_the_lookups(

@@ -51,9 +51,8 @@ session and intended action and consume the proof once. Deny or re-challenge
 when proof is missing or stale. This is a design decision only. RKI-5 adds
 neither endpoint nor a freshness check to routine requests.
 
-**Open product decision.** The spec does not set a maximum proof age or
-authorize a grace period for reusing a challenge. Decide the timeout before
-implementing these operations. Until then, assume no reuse. Factor management
+**Decided in [0022](0022-export-and-deletion.md).** Each of these actions, and
+disconnecting a bank, needs a new code within five minutes. No code is reused. Factor management
 is outside these API contracts and this issue.
 
 ## Local verification and provisioning
@@ -67,7 +66,7 @@ login. Never point demo credentials at a private database.
 For a separate local Auth-compatible database, apply the latest revision and run
 `uv run --no-sync --env-file .env python -m database.provision_private`
 once as a local administrator with a distinct PRIVATE_DB_PASSWORD. The
-provisioner requires auth.users and auth.sessions. An administrator assigns
+provisioner requires auth.users, auth.sessions and auth.mfa_factors. An administrator assigns
 each invited (issuer, subject UUID) to a unique non-demo owner in identities.
 No automatic enrollment. Keep provisioning credentials out of the API.
 Only the backend may set transaction-local identity and owner settings.

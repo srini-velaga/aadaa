@@ -29,7 +29,11 @@ def provision_private() -> None:
         conn.execute("CREATE SCHEMA finance_auth")
         conn.execute("""
             CREATE VIEW finance_auth.active_session WITH (security_barrier=true) AS
-            SELECT s.id, s.user_id
+            SELECT s.id, s.user_id, EXISTS (
+                SELECT FROM auth.mfa_factors f
+                WHERE f.id = s.factor_id AND f.user_id = s.user_id
+                    AND f.created_at < s.created_at
+            ) AS has_older_factor
             FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id
             WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
               AND u.id = nullif(current_setting('finance.subject', true), '')::uuid
@@ -44,13 +48,57 @@ def provision_private() -> None:
                 public.category_overrides, public.transfer_links, public.securities,
                 public.holding_snapshots, public.holdings, public.import_previews,
                 public.imports, public.provider_accounts, public.balance_snapshots,
-                public.left_out_transactions TO finance_private
+                public.left_out_transactions, public.unreadable_transactions,
+                public.confirmations, public.erasures TO finance_private
         """)
-        # Leaves out the sync cursor and the provider's own ID.
+        # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. Leaves out
+        # the sync cursor.
         conn.execute("""
-            GRANT SELECT (owner_id, id, state, failures, next_attempt_at,
-                last_success_at) ON public.provider_connections TO finance_private
+            GRANT SELECT (owner_id, id, provider, source_id, institution_id,
+                institution_name, state, failures, next_attempt_at, last_success_at,
+                withdrawn_at, revoked_at),
+                INSERT (owner_id, id, provider, source_id, institution_id,
+                    institution_name),
+                UPDATE (state, failures, next_attempt_at, withdrawn_at)
+                ON public.provider_connections TO finance_private
         """)
+        conn.execute("""
+            GRANT INSERT ON public.provider_accounts TO finance_private
+        """)
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, connection_id, key_id, sealed)
+                ON public.connection_credentials TO finance_private
+        """)
+        # Leaving out granted_at keeps the time of a consent under the database clock.
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, id, provider, version, scopes),
+                UPDATE (connection_id, claimed_at, withdrawn_at)
+                ON public.bank_consents TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, id, connection_id, cause)
+                ON public.sync_jobs TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, job_id, number)
+                ON public.job_outbox TO finance_private
+        """)
+        # The owner can withdraw consent, and only a new link can give it again.
+        for table in ("provider_connections", "bank_consents"):
+            conn.execute(
+                sql.SQL("""
+                    CREATE POLICY private_keeps_withdrawal ON public.{}
+                        AS RESTRICTIVE FOR UPDATE TO finance_private
+                        USING (withdrawn_at IS NULL) WITH CHECK (true)
+                """).format(sql.Identifier(table))
+            )
+        # Leaving out created_at keeps the time limit under the database clock.
+        conn.execute("""
+            GRANT INSERT (owner_id, id, session_id, action, connection_id),
+                UPDATE (proven_at, used_at) ON public.confirmations TO finance_private
+        """)
+        # It can ask for the deletion. Only the worker can carry it out.
+        conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)
                 ON public.accounts TO finance_private

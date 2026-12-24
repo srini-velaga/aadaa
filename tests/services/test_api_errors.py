@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
 app = import_module("finance_api").app
-authorized = import_module("finance_api.auth").authorized
+auth = import_module("finance_api.auth")
+configured_bank = import_module("finance_api.linking").configured_bank
 handle_errors = import_module("finance_api.errors").handle_errors
 
 ID = str(UUID(int=1))
@@ -40,10 +41,17 @@ RENAME = "/v1/accounts/" + ID
 
 @pytest.fixture
 def database() -> Iterator[Mock]:
+    """Pass the sign-in checks, and record any use of the database or the bank."""
     conn = Mock()
-    app.dependency_overrides[authorized] = lambda: (conn, UUID(int=11))
+    app.dependency_overrides[auth.verify] = lambda: auth.Claims(
+        "synthetic", UUID(int=1), UUID(int=101), "aal2", None
+    )
+    app.dependency_overrides[auth.authorized] = lambda: (conn, UUID(int=11))
+    # Endpoints that call the bank open their own transactions instead.
+    app.dependency_overrides[auth.require_mfa] = lambda: conn.claims
+    app.dependency_overrides[configured_bank] = lambda: conn.bank
     yield conn
-    del app.dependency_overrides[authorized]
+    app.dependency_overrides.clear()
 
 
 def send(method: str, path: str, body: bytes, **headers: str) -> Any:
@@ -74,6 +82,10 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("PUT", f"/v1/transactions/{ID}/left-out") in ENDPOINTS
     assert ("POST", "/v1/imports/preview") in ENDPOINTS
     assert ("POST", f"/v1/imports/{ID}/confirm") in ENDPOINTS
+    assert ("POST", "/v1/me/confirmations") in ENDPOINTS
+    assert ("POST", "/v1/me/export") in ENDPOINTS
+    assert ("POST", "/v1/connections") in ENDPOINTS
+    assert ("POST", "/v1/connections/link-token") in ENDPOINTS
 
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])

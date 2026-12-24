@@ -571,6 +571,7 @@ name = "personal-finance-platform"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "financial-core" },
     { name = "psycopg", extra = ["binary"] },
     { name = "sqlalchemy" },
@@ -588,6 +589,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=51,<52" },
     { name = "financial-core", editable = "packages/financial-core" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "sqlalchemy", specifier = ">=2.0,<2.1" },
@@ -637,10 +639,14 @@ version = "0.1.0"
 source = { editable = "packages/providers" }
 dependencies = [
     { name = "financial-core" },
+    { name = "httpx" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "financial-core", editable = "packages/financial-core" }]
+requires-dist = [
+    { name = "financial-core", editable = "packages/financial-core" },
+    { name = "httpx", specifier = ">=0.28,<1" },
+]
 
 [[package]]
 name = "psycopg"

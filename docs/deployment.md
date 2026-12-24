@@ -37,8 +37,18 @@ Never put a password in chat, a commit, an issue or a Vercel setting.
 | Supabase database password | Your password manager and `.env.demo` on your computer |
 | Demo login password | `.env.demo`, and Secret Manager as `demo-db-password` |
 | Supabase CA certificate (public) | A file on your computer, and Secret Manager as `supabase-ca` |
+| Plaid Sandbox client ID and secret | `.env.plaid` on your computer. The demo never needs them |
 
-Git ignores `.env.demo`.
+Git ignores `.env.demo` and `.env.plaid`.
+
+A later environment for real users also needs these, in its own Secret Manager and for
+the API and the worker only. See [ADR 0021](adr/0021-linking-a-bank.md) before the first
+one is used.
+
+| Secret | Where it goes |
+| --- | --- |
+| Plaid client ID and secret | Your password manager, and Secret Manager as `plaid-client-id` and `plaid-secret`. The webhook receiver needs them too |
+| Key that seals bank tokens | Make it with `openssl rand -base64 32`. Your password manager, and Secret Manager as `bank-token-keys`, written as `NAME:KEY`. If it is lost, every bank must be linked again |
 
 ## 1. Supabase
 
@@ -194,8 +204,9 @@ without `db-seed` and `db-demo`. Never reuse a demo project or password. It also
 the private login and sign-in settings from
 [ADR 0004](adr/0004-verified-sessions.md) and
 [ADR 0015](adr/0015-browser-sign-in.md), and the same removal of Supabase's API
-roles. `deploy-api.sh` passes only demo settings today. This work, with staging and
-automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
+roles. Deleting an account needs the worker to run, and every restored backup needs the
+steps in [ADR 0022](adr/0022-export-and-deletion.md). `deploy-api.sh` passes only demo
+settings today. This work, with staging and automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
 
 ### Invite someone
 
