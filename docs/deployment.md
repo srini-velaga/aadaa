@@ -142,6 +142,10 @@ It ends with the address for Vercel. Use `/health` from outside. Cloud Run answe
    redeploy. [vercel.json](../apps/web/vercel.json) keeps the functions in Cleveland
    (`cle1`), near the API.
 
+Under **Environment Variables**, keep **Enable access to System Environment Variables**
+selected. The build uses Vercel's `VERCEL` variable to hide the `/preview` pages. If you
+change this setting, redeploy.
+
 Add no database setting here. Every push to main then updates the site.
 
 ## Check it
@@ -149,6 +153,7 @@ Add no database setting here. Every push to main then updates the site.
 - The overview shows net worth and cash flow, and **Check API** says it is online.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
+- `/preview/charts` on the site returns 404.
 
 ## If Supabase pauses the demo
 
