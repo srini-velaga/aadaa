@@ -44,7 +44,7 @@ database that none of our logins can use yet. `make db-after-restore` from 0022 
 before creating the logins, so someone who deleted their account is never let back in.
 
 **One alert covers a failure and a job that never ran:** no success within 25 hours. It
-emails the owner and names the job and the time, never data. Setting it up before the
+emails the owner every day until it is solved, and names the job and the time, never data. Setting it up before the
 first copy proves that the email arrives.
 
 **An empty database is an error.** Otherwise empty copies would replace the good ones
@@ -111,5 +111,6 @@ Google plans to
 ## Rollback
 
 There is no migration. To stop the backups, delete the Cloud Scheduler job and the alert.
-The copies expire by themselves. To remove the login, use the loop in
+The copies expire by themselves. To remove the login, run
+`DROP SCHEMA finance_backup CASCADE;` and then the loop in
 [Backups](../backups.md#set-the-damaged-tables-aside) with its name only.

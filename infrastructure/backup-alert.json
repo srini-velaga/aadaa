@@ -1,6 +1,13 @@
 {
   "displayName": "aadaa backup is missing",
   "combiner": "OR",
+  "notificationChannels": ["CHANNEL"],
+  "alertStrategy": {
+    "notificationPrompts": ["OPENED", "CLOSED"],
+    "notificationChannelStrategy": [
+      { "notificationChannelNames": ["CHANNEL"], "renotifyInterval": "86400s" }
+    ]
+  },
   "conditions": [
     {
       "displayName": "No backup has succeeded for 25 hours",

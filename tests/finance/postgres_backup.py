@@ -349,5 +349,9 @@ def test_people_return_in_a_new_project(
     with hosted.connect() as conn:
         found = set(conn.execute(sa.select(Identity.__table__)).all())
     assert found == {(NEW, back, people[1]), (ISSUER, UUID(int=2), people[2])}
+    with pytest.raises(ValueError, match="already has accounts"):
+        restore.reconnect(hosted, copy, back)
+    with hosted.begin() as conn:
+        conn.execute(sa.delete(Identity).where(Identity.subject == back))
     with pytest.raises(ValueError, match="old sign-in"):
         restore.reconnect(hosted, copy, back)

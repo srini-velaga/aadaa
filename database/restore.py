@@ -140,6 +140,9 @@ def reconnect(engine: Engine, copy: Copy, subject: UUID) -> None:
             print(f"  {line}")
         if input("Did they just add all of these? Type yes: ") != "yes":
             sys.exit("Nothing changed.")
+        taken = sa.select(Identity.owner_id).where(Identity.subject == subject)
+        if conn.scalar(taken):
+            raise ValueError("This user already has accounts, so nothing changed")
         moved = conn.execute(
             sa.update(Identity)
             .where(

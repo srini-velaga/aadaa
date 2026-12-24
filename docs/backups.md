@@ -20,9 +20,10 @@ computer, also with Supabase's own database image.
 Do this once, after step 5 of [Private environment](private-environment.md) and before any
 real data. An empty database is refused, so one person must already have access.
 
-**1. The key.** On your computer:
+**1. The key.** On your computer, in the clone that holds `.env.private`:
 
 ```sh
+git pull && make setup
 make backup-key
 ```
 
@@ -71,28 +72,41 @@ gcloud storage ls -l "gs://$CLOUDSDK_CORE_PROJECT-backups"
 unset CLOUDSDK_CORE_PROJECT
 ```
 
-A second email should say that the problem is over.
+A second email must now say that the problem is over. If it does not come within an hour,
+the alert cannot see your copies, and a real failure would look the same. Stop and fix
+that first.
 
 **5. A rehearsal,** as below.
 
-Run `deploy-backup.sh` again after a change to `database/backup.py`. Keep
-`BACKUP_PUBLIC_KEY` the same, or note which key opens which copy.
+Run `deploy-backup.sh` again to change the email address, and after a change to
+`database/backup.py` or the alert. Keep the public key the same, or note which key opens
+which copy.
+
+## Download a copy
+
+In Cloud Shell, list the copies and choose one. The time in each name is UTC.
+
+```sh
+gcloud storage ls "gs://YOUR_PRIVATE_PROJECT-backups"
+cd ~ && gcloud storage cp "gs://YOUR_PRIVATE_PROJECT-backups/FILE" .
+cloudshell download FILE
+```
+
+When the file is on your computer, delete the one in Cloud Shell, which would stay there:
+
+```sh
+rm ~/FILE
+```
 
 ## Rehearse a restore
 
 Do this before the first real data goes in, and again every few months. It uses a
 throwaway database on your computer and touches nothing online. Docker must be running.
 
-Download the newest copy. In Cloud Shell:
+[Download the newest copy](#download-a-copy). Then, in the clone on your computer:
 
 ```sh
-gcloud storage ls "gs://YOUR_PRIVATE_PROJECT-backups"
-gcloud storage cp "gs://YOUR_PRIVATE_PROJECT-backups/FILE" . && cloudshell download FILE
-```
-
-Then, in the clone on your computer:
-
-```sh
+git pull && make setup
 docker run --rm -d --name aadaa-rehearsal -e POSTGRES_PASSWORD=rehearsal \
     -p 127.0.0.1:55432:5432 postgres:17-alpine
 printf '%s\n' POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=55432 POSTGRES_DB=postgres \
@@ -107,7 +121,6 @@ ADR 0024. Then remove everything, because the copy holds real data:
 ```sh
 docker stop aadaa-rehearsal
 rm .env.rehearsal ~/Downloads/FILE
-rm FILE  # In Cloud Shell
 ```
 
 ## When the email arrives
@@ -144,12 +157,16 @@ data is wrong. Use a new one if the project is gone.
 
    Pause every other job that Cloud Scheduler lists for this project too, so that the bank
    worker does not run.
-2. **Download a copy** from before the damage, as in the rehearsal.
+2. **[Download a copy](#download-a-copy)** from before the damage. On your computer, run
+   `git pull && make setup`.
 3. **Make room.** In the same project, run the SQL under
-   [Set the damaged tables aside](#set-the-damaged-tables-aside). For a new project, follow
-   step 1 of [Private environment](private-environment.md) and put its address and
-   password into `.env.private`. The free plan allows two active projects, so pause the
-   broken one first.
+   [Set the damaged tables aside](#set-the-damaged-tables-aside).
+
+   For a new project, first save what [Repeat deletions](#repeat-deletions) prints in the
+   old one, with `public` in place of `damaged`. Then pause the old project, because the
+   free plan allows only two active ones. Follow step 1 of
+   [Private environment](private-environment.md) and put the new address and password into
+   `.env.private`.
 4. **Load the copy.** `make db-restore ENV_FILE=.env.private COPY="$HOME/Downloads/FILE"`. It
    loads everything or nothing, and compares every table with the copy.
 5. **Delete again what was deleted since.** This has to come before step 6, because until
@@ -160,8 +177,13 @@ data is wrong. Use a new one if the project is gone.
    make db-after-restore ENV_FILE=.env.private OWNERS="ID ID" CONNECTIONS="ID ID"
    ```
 
-   If the old database is gone, take the IDs from the worker's log, as in
-   [ADR 0022](adr/0022-export-and-deletion.md#after-restoring-a-backup).
+   If the old database cannot be reached any more, take the IDs from the worker's log.
+   It misses requests from the last minutes:
+
+   ```sh
+   gcloud logging read '"Erased owner" OR "Consent withdrawn for connection"' \
+       --freshness 8d --project YOUR_PRIVATE_PROJECT
+   ```
 6. **Create the logins again.** Put a new `BACKUP_DB_PASSWORD` into `.env.private` and
    keep the other passwords. Leave out `db-worker` if bank updates were never set up.
 
@@ -181,6 +203,15 @@ data is wrong. Use a new one if the project is gone.
    The job uses it from its next run. Destroy the old version with
    `gcloud secrets versions destroy`, because Google counts it too.
 
+   In the same project, also restart the API. Its open connections still belong to the
+   login that was removed:
+
+   ```sh
+   gcloud run services update aadaa-api --region us-east5 \
+       --update-env-vars "RESTARTED=$(date +%s)" --project YOUR_PRIVATE_PROJECT
+   ```
+
+   Do the same for every other service that Cloud Run lists for this project.
 7. **Only in a new project:** deploy the API, the website, the worker and the backup again
    with the new address. Then, for one person at a time, create their user, stay in touch
    while they sign in and set up an authenticator, and run:
@@ -194,9 +225,13 @@ data is wrong. Use a new one if the project is gone.
 8. **Check it.** Sign in, and compare a few balances with what you know. Resume the paused
    jobs, make a copy, and check that every row in `erasures` has a `completed_at` once the
    worker has run.
-9. **Clean up within seven days.** The set-aside tables and the downloaded copy still
-   hold what people deleted. Run `DROP SCHEMA damaged CASCADE;` and delete the file.
+9. **Clean up within seven days.** The set-aside tables, the old project and the
+   downloaded copy still hold what people deleted. In the same project, run
+   `DROP SCHEMA damaged CASCADE;`. Delete the old project if you made a new one. Then
+   delete the file. In a new project, everyone has to reconnect before that, because later
+   copies cannot name the email address of someone who has not.
 
+Someone who was invited after the copy has to be invited again, and their entries are lost.
 A bank that was linked after the copy is not in it. Linking it again uses another of
 Plaid's ten free connections, and the old access stays open until Plaid ends it.
 

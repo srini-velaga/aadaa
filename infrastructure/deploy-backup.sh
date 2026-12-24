@@ -70,15 +70,20 @@ gc run jobs deploy aadaa-backup --region "$region" --image "$image" \
 
 channel=$(gc beta monitoring channels list --filter 'displayName="aadaa backup"' \
     --format 'value(name)')
-if [ -z "$channel" ]; then
+if [ -n "$channel" ]; then
+    gc beta monitoring channels update "$channel" \
+        --update-channel-labels "email_address=$email"
+else
     channel=$(gc beta monitoring channels create --display-name "aadaa backup" \
         --type email --channel-labels "email_address=$email" --format 'value(name)')
 fi
 policy=$(gc monitoring policies list --filter 'displayName="aadaa backup is missing"' \
     --format 'value(name)')
-if [ -z "$policy" ]; then
-    gc monitoring policies create --notification-channels "$channel" \
-        --policy-from-file infrastructure/backup-alert.json
+alert=$(sed "s|CHANNEL|$channel|" infrastructure/backup-alert.json)
+if [ -n "$policy" ]; then
+    gc monitoring policies update "$policy" --policy "$alert"
+else
+    gc monitoring policies create --policy "$alert"
 fi
 
 # The timer can start the job and nothing else.

@@ -204,8 +204,9 @@ def test_backup_job_cannot_open_or_remove_a_copy(tmp_path: Path) -> None:
     assert "aadaa-backup-timer@" in invoker
     (timer,) = lines(log, "scheduler jobs create")
     assert "/jobs/aadaa-backup:run" in timer and "aadaa-backup-timer@" in timer
-    (alert,) = lines(log, "monitoring policies create")
-    assert "--notification-channels channel-1" in alert
+    assert lines(log, "monitoring policies create")
+    assert "email_address=me@x.test" in log
+    assert '"notificationChannels": ["channel-1"]' in log and "CHANNEL" not in log
     # The alert has to come first, so that it is seen to work before it is needed.
     assert "jobs execute" not in log
 
@@ -219,6 +220,10 @@ def test_backup_setup_can_be_repeated(tmp_path: Path) -> None:
     assert code == 0
     assert " create " not in log
     assert lines(log, "run jobs deploy")
+    # A corrected address and a changed alert arrive too.
+    (channel,) = lines(log, "beta monitoring channels update")
+    assert "found" in channel and "email_address=me@x.test" in channel
+    assert lines(log, "monitoring policies update")
     # A bucket that was made by hand gets the same rules.
     (bucket,) = lines(log, "storage buckets update")
     assert "--clear-soft-delete --no-versioning" in bucket
@@ -245,6 +250,10 @@ def test_a_missing_backup_is_noticed_within_hours() -> None:
     assert 'job_name="aadaa-backup"' in query
     # Without this, a job that never ran would raise nothing.
     assert "or vector(0)" in query
+    strategy = policy["alertStrategy"]
+    assert strategy["notificationPrompts"] == ["OPENED", "CLOSED"]
+    (repeat,) = strategy["notificationChannelStrategy"]
+    assert repeat["renotifyInterval"] == "86400s"
 
 
 def test_no_copy_outlives_the_promise_of_seven_days(tmp_path: Path) -> None:
