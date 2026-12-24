@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 from financial_core.accounts import Account, AccountType, Money
-from financial_core.ledger import Category, Transaction
+from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import (
     DatedBalance,
     DayTotals,
@@ -329,19 +329,34 @@ def test_archiving_later_keeps_earlier_gaps() -> None:
 
 def test_months_with_unsaved_transactions_are_partial() -> None:
     rows = [row("-10", month) for month in (JAN, FEB, MAR)]
-    months = [JAN, FEB, MAR]
+    rows += [row("-10", month, account_id=CARD) for month in (JAN, FEB)]
+    # The card was archived before March, so nothing of it is expected then.
+    archived = datetime(2026, 2, 20, tzinfo=UTC)
+    accounts = [account(CHECKING), account(CARD, archived)]
 
-    def partial(*unsaved: date | None) -> list[bool]:
+    def partial(*unsaved: Unsaved) -> tuple[list[bool], int]:
         found = monthly_cash_flow(
-            OWNER, [account(CHECKING)], rows, (), months, date(2026, 5, 1), unsaved
+            OWNER, accounts, rows, (), [JAN, FEB, MAR], date(2026, 5, 1), unsaved
         )
-        return [month.partial for month in found.months]
+        return [month.partial for month in found.months], len(found.unsaved)
 
-    assert partial() == [False, False, False]
-    assert partial(date(2026, 2, 28)) == [False, True, False]
-    assert partial(date(2025, 12, 31), date(2026, 4, 1)) == [False, False, False]
-    # Without a date, it can belong to any month.
-    assert partial(None) == [True, True, True]
+    def gap(*places: tuple[UUID | None, date | None]) -> Unsaved:
+        return Unsaved(frozenset(places))
+
+    before, after = date(2025, 12, 31), date(2026, 4, 1)
+    assert partial() == ([False, False, False], 0)
+    assert partial(gap((CHECKING, date(2026, 2, 28)))) == ([False, True, False], 1)
+    assert partial(gap((CHECKING, before)), gap((None, after))) == (
+        [False, False, False],
+        0,
+    )
+    # An older version is still counted, so its month may be wrong as well.
+    moved = gap((CHECKING, FEB), (CARD, date(2026, 1, 31)))
+    assert partial(moved) == ([True, True, False], 1)
+    # Without a date, it can belong to any month in which its account was open.
+    assert partial(gap((CHECKING, None))) == ([True, True, True], 1)
+    assert partial(gap((None, None))) == ([True, True, True], 1)
+    assert partial(gap((CARD, None))) == ([True, True, False], 1)
 
 
 def test_accounts_without_transactions_are_listed() -> None:

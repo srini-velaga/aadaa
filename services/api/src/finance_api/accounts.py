@@ -282,9 +282,11 @@ def _accounts(conn: Connection, owner: UUID) -> Sequence[Row[Any]]:
 
 
 def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
-    unsaved: Counter[UUID | None] = Counter()
-    for gap in unsaved_transactions(conn, owner):
-        unsaved[gap.account_id] += gap.count
+    unsaved = Counter(
+        account_id
+        for gap in unsaved_transactions(conn, owner).values()
+        for account_id in {account_id for account_id, _ in gap.places}
+    )
     return [
         Account(**row._mapping, unsaved_transactions=unsaved[row.id]) for row in rows
     ]

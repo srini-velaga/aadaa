@@ -8,11 +8,13 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.accounts import Money
-from financial_core.ledger import Category
+from financial_core.cash_flow import TransferDecision
+from financial_core.ledger import Category, Transaction, Unsaved
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.ledger import (
+    load_ledger,
     lock_ledger,
     move_transaction,
     record_transaction,
@@ -399,26 +401,43 @@ def _stored_rows(
     ).all()
 
 
-@dataclass(frozen=True)
-class Unsaved:
-    """How many of an account's transactions with one date could not be stored."""
+def unsaved_transactions(
+    conn: Connection, owner_id: UUID
+) -> dict[tuple[UUID, str], Unsaved]:
+    """Load the gaps of every connection, archived accounts included.
 
-    account_id: UUID | None  # None when the ledger cannot hold the account either.
-    posted_on: date | None
-    count: int
-
-
-def unsaved_transactions(conn: Connection, owner_id: UUID) -> list[Unsaved]:
-    """Count the gaps of every connection, archived accounts included.
-
-    Read them before the ledger. A sync that ends in between can then only report a
-    gap that it has just closed, and never hide one.
+    The keys are only for comparing two reads. They hold the provider's own IDs, so
+    never return or log them.
     """
+    stored = (
+        select(
+            ProviderAccountRow.connection_id,
+            TransactionRow.source_id,
+            TransactionRow.account_id,
+            TransactionRow.posted_on,
+        )
+        .join(
+            ProviderAccountRow,
+            sa.and_(
+                ProviderAccountRow.owner_id == TransactionRow.owner_id,
+                ProviderAccountRow.account_id == TransactionRow.account_id,
+            ),
+        )
+        .where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.current,
+            TransactionRow.import_id.is_(None),
+        )
+        .subquery()
+    )
     rows = conn.execute(
         select(
+            UnreadableRow.connection_id,
+            UnreadableRow.source_id,
             ProviderAccountRow.account_id,
             UnreadableRow.posted_on,
-            sa.func.count().label("count"),
+            stored.c.account_id.label("older_account_id"),
+            stored.c.posted_on.label("older_posted_on"),
         )
         .join(
             ProviderAccountRow,
@@ -428,11 +447,45 @@ def unsaved_transactions(conn: Connection, owner_id: UUID) -> list[Unsaved]:
                 ProviderAccountRow.source_id == UnreadableRow.source_account_id,
             ),
         )
+        .outerjoin(
+            stored,
+            sa.and_(
+                stored.c.connection_id == UnreadableRow.connection_id,
+                stored.c.source_id == UnreadableRow.source_id,
+            ),
+        )
         .where(UnreadableRow.owner_id == owner_id)
-        .group_by(ProviderAccountRow.account_id, UnreadableRow.posted_on)
-        .order_by(ProviderAccountRow.account_id, UnreadableRow.posted_on)
     )
-    return [Unsaved(*row) for row in rows]
+    found: dict[tuple[UUID, str], Unsaved] = {}
+    for row in rows:
+        places = {(row.account_id, row.posted_on)}
+        if row.older_account_id is not None:
+            places.add((row.older_account_id, row.older_posted_on))
+        key = (row.connection_id, row.source_id)
+        found[key] = _with_places(found.get(key), places)
+    return found
+
+
+def _with_places(
+    known: Unsaved | None, places: Collection[tuple[UUID | None, date | None]]
+) -> Unsaved:
+    return Unsaved(frozenset(places) | (known.places if known else frozenset()))
+
+
+def load_ledger_and_gaps(
+    conn: Connection, owner_id: UUID
+) -> tuple[list[Transaction], list[TransferDecision], list[Unsaved]]:
+    """Load the ledger with everything that may be missing from it.
+
+    A sync can commit at any time. One that ends before the ledger is read can add a
+    gap, and one that ends after it can close a gap whose row was not read. So look
+    for gaps on both sides. For a moment this can list a gap that was just closed.
+    """
+    gaps = unsaved_transactions(conn, owner_id)
+    rows, decisions = load_ledger(conn, owner_id)
+    for key, gap in unsaved_transactions(conn, owner_id).items():
+        gaps[key] = _with_places(gaps.get(key), gap.places)
+    return rows, decisions, list(gaps.values())
 
 
 def _saved_gaps(

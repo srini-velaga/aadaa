@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
+from financial_core.cash_flow import TransferDecision
 from financial_core.exclusions import Exclusion, ExclusionKind, exclusions
 from financial_core.ledger import Category, Transaction
 from pydantic import (
@@ -26,7 +27,7 @@ from sqlalchemy import Connection
 
 from database.balances import accounts_on
 from database.ledger import load_ledger, set_category, set_left_out
-from database.sync import Unsaved, unsaved_transactions
+from database.sync import load_ledger_and_gaps
 
 from .accounts import NOT_FOUND, Access, Day
 from .demo import DemoAccess
@@ -112,10 +113,9 @@ class Filters(BaseModel):
             and (self.cursor is None or Position.of(row) < self.cursor)
         )
 
-    def could_match(self, gap: Unsaved) -> bool:
-        """Only its account and perhaps its date are known."""
-        day = gap.posted_on
-        return (self.account_id is None or gap.account_id == self.account_id) and (
+    def could_match(self, account_id: UUID | None, day: date | None) -> bool:
+        """Whether something that could not be saved may belong in the results."""
+        return (self.account_id is None or account_id == self.account_id) and (
             day is None
             or (
                 (self.start is None or day >= self.start)
@@ -174,9 +174,9 @@ class UnsavedTransactions(BaseModel):
 class OwnTransactionPage(TransactionPage):
     unsaved: list[UnsavedTransactions] = Field(
         description=(
-            "Bank transactions that could not be saved, so the list is partial. Every "
-            "page has them all. Only the account and date filters apply to them, "
-            "because nothing else about them is known."
+            "Bank transactions that could not be saved, so the list is partial. One "
+            "whose older version is in another account counts in both. Every page has "
+            "them all. Only the account and date filters apply to them."
         )
     )
 
@@ -195,16 +195,18 @@ class LeftOutChoice(BaseModel):
     )
 
 
-def _ledger(
-    conn: Connection, owner: UUID, *, left_out: bool = True
-) -> tuple[list[Transaction], set[UUID], dict[UUID, Exclusion]]:
-    # Why a row is excluded can depend on any other row, so load the whole ledger
+def _reasons(
+    conn: Connection,
+    owner: UUID,
+    rows: list[Transaction],
+    decisions: list[TransferDecision],
+) -> tuple[set[UUID], dict[UUID, Exclusion]]:
+    # Why a row is excluded can depend on any other row, so pass the whole ledger
     # and not only a page. Accounts come second: one added in between is harmless,
     # but a row whose account is missing is not.
-    rows, decisions = load_ledger(conn, owner, left_out=left_out)
     accounts = accounts_on(conn, owner, datetime.now(UTC).date())
     reasons = exclusions(owner, accounts, rows, decisions)
-    return rows, {account.id for account in accounts}, reasons
+    return {account.id for account in accounts}, reasons
 
 
 def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
@@ -224,9 +226,13 @@ def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
 
 
 def _page(
-    conn: Connection, owner: UUID, filters: Filters, *, left_out: bool = True
+    conn: Connection,
+    owner: UUID,
+    filters: Filters,
+    rows: list[Transaction],
+    decisions: list[TransferDecision],
 ) -> TransactionPage:
-    rows, accounts, reasons = _ledger(conn, owner, left_out=left_out)
+    accounts, reasons = _reasons(conn, owner, rows, decisions)
     if filters.account_id is not None and filters.account_id not in accounts:
         raise HTTPException(404, "Account not found")
     found = sorted(filter(filters.match, rows), key=Position.of, reverse=True)
@@ -242,7 +248,8 @@ def _page(
 def _saved(conn: Connection, owner: UUID, row_id: UUID, saved: bool) -> TransactionItem:
     if not saved:
         raise HTTPException(404, "Transaction not found")
-    rows, _, reasons = _ledger(conn, owner)
+    rows, decisions = load_ledger(conn, owner)
+    _, reasons = _reasons(conn, owner, rows, decisions)
     [row] = (row for row in rows if row.id == row_id)
     return _item(row, reasons)
 
@@ -252,16 +259,23 @@ def transactions(
     access: Access, filters: Annotated[Filters, Query()]
 ) -> OwnTransactionPage:
     """List pending transactions, then posted ones, each with the newest first."""
-    unsaved: Counter[UUID | None] = Counter()
-    for gap in filter(filters.could_match, unsaved_transactions(*access)):
-        unsaved[gap.account_id] += gap.count
-    page = _page(*access, filters)
+    rows, decisions, gaps = load_ledger_and_gaps(*access)
+    page = _page(*access, filters, rows, decisions)
+    unsaved = Counter(
+        account_id
+        for gap in gaps
+        for account_id in {
+            place[0] for place in gap.places if filters.could_match(*place)
+        }
+    )
     return OwnTransactionPage(
         items=page.items,
         next_cursor=page.next_cursor,
         unsaved=[
             UnsavedTransactions(account_id=account_id, count=count)
-            for account_id, count in unsaved.items()
+            for account_id, count in sorted(
+                unsaved.items(), key=lambda item: (item[0] is None, str(item[0]))
+            )
         ],
     )
 
@@ -301,4 +315,5 @@ def demo_transactions(
     access: DemoAccess, filters: Annotated[Filters, Query()]
 ) -> TransactionPage:
     """List the synthetic owner's transactions. No sign-in, and nothing to save."""
-    return _page(*access, filters, left_out=False)
+    rows, decisions = load_ledger(*access, left_out=False)
+    return _page(*access, filters, rows, decisions)

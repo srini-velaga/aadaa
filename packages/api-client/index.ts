@@ -1397,7 +1397,7 @@ export interface components {
             day: string;
             /**
              * Partial
-             * @description True when at least one account is left out.
+             * @description True when an account is left out, or an included one has bank transactions that could not be saved.
              */
             partial: boolean;
             /**
@@ -1583,7 +1583,7 @@ export interface components {
             next_cursor: string | null;
             /**
              * Unsaved
-             * @description Bank transactions that could not be saved, so the list is partial. Every page has them all. Only the account and date filters apply to them, because nothing else about them is known.
+             * @description Bank transactions that could not be saved, so the list is partial. One whose older version is in another account counts in both. Every page has them all. Only the account and date filters apply to them.
              */
             unsaved: components["schemas"]["UnsavedTransactions"][];
         };

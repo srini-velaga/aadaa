@@ -56,6 +56,7 @@ from providers.fixtures import BROKERAGE, Delta
 from providers.mock import MockProvider
 from sqlalchemy import Engine, select
 
+import database.ledger
 from database.balances import accounts_on, shown_balances
 from database.connection import owner_transaction
 from database.demo import DEMO, reader_engine
@@ -830,6 +831,7 @@ def test_the_api_says_which_transactions_could_not_be_saved(
         if w["code"] == "unsaved_transactions"
     ]
     assert warning["account_ids"] == [str(OLD_CHECKING)]
+    assert all(p["partial"] for p in get(1, "/v1/overview")["history"][-1:])
 
     # Only the months that can be missing something are partial.
     report(checking, ("source", february))
@@ -855,6 +857,54 @@ def test_the_api_says_which_transactions_could_not_be_saved(
     report(checking)
     assert cash_flow(**whole) == ([False, False], None)
     assert unsaved() == []
+
+    # January still counts the older version of a row that moved to another account.
+    with admin.begin() as conn:
+        start = load_cursor(conn, owner, checking)
+        moved = Gap(f"{OLD_CHECKING.int}-1", "other", february)
+        changes = SyncChanges("next", False, [SourcePage([], [moved], [])])
+        assert save_sync(conn, owner, checking, start, changes)
+    partial, warning = cash_flow(**whole)
+    assert partial == [True, True]
+    assert warning["account_ids"] == [str(OLD_CHECKING)]
+    assert unsaved(end="2026-02-01") == [(str(OLD_CHECKING), 1)]
+    assert unsaved() == [(str(OLD_CHECKING), 1), (None, 1)]
+
+
+@pytest.mark.parametrize("closes", [True, False])
+def test_a_sync_during_a_read_never_hides_what_could_not_be_saved(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    get: Call,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    closes: bool,
+) -> None:
+    connection = link(admin, owners[1], OLD_CHECKING, datetime.now(UTC))
+    gap = Gap("gap", "source", date(2026, 1, 20))
+
+    def sync(gaps: list[Gap], removed: list[str]) -> None:
+        with admin.begin() as conn:
+            start = load_cursor(conn, owners[1], connection)
+            changes = SyncChanges("next", False, [SourcePage([], gaps, removed)])
+            assert save_sync(conn, owners[1], connection, start, changes)
+
+    if closes:
+        sync([gap], [])
+    real = database.ledger.load_ledger
+
+    def interrupted(*args: Any, **kwargs: Any) -> Any:
+        """The sync commits just before or just after the ledger is read."""
+        if not closes:
+            sync([gap], [])
+        found = real(*args, **kwargs)
+        if closes:
+            sync([], ["gap"])
+        return found
+
+    monkeypatch.setattr("database.sync.load_ledger", interrupted)
+    assert get(1, "/v1/transactions")["unsaved"] == [
+        {"account_id": str(OLD_CHECKING), "count": 1}
+    ]
 
 
 def test_a_manual_account_never_receives_a_reading(

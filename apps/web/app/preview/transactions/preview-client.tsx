@@ -15,7 +15,7 @@ const SCENARIOS = {
   slow: "Slow responses",
   loading: "Still loading",
   empty: "Nothing recorded",
-  partial: "One account out of date",
+  partial: "Some could not be saved",
   failed: "First load fails once",
   moreFails: "Load more fails once",
   saveFails: "Category save fails once",

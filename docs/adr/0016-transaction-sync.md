@@ -59,7 +59,8 @@ pending row that was only ever reported in another account.
 `unreadable_transactions` lists what exists at the provider but could not be stored,
 including a row in another currency than its account. A stored version of the row stays.
 An account with a gap is incomplete and must be shown that way. The signed-in API returns
-only counts, never the provider's IDs:
+only counts, never the provider's IDs. When an older version of the row is still stored in
+another account, both accounts count it.
 
 | Endpoint | Says |
 | --- | --- |

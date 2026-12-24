@@ -10,8 +10,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from financial_core.accounts import Account, Money
-from financial_core.cash_flow import TransferPair
-from financial_core.ledger import Category, Transaction
+from financial_core.cash_flow import TransferDecision, TransferPair
+from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import (
     DatedBalance,
     DayTotals,
@@ -25,7 +25,7 @@ from sqlalchemy import Connection
 
 from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
-from database.sync import Unsaved, unsaved_transactions
+from database.sync import load_ledger_and_gaps, unsaved_transactions
 
 from .accounts import Access, Day, _invalid, today
 from .connections import stale_balances
@@ -146,7 +146,12 @@ class NetWorthPoint(BaseModel):
     period: str = Field(description="YYYY-MM for months and YYYY-MM-DD for days.")
     day: date = Field(description="The day this total applies to.")
     amount: Amount
-    partial: bool = Field(description="True when at least one account is left out.")
+    partial: bool = Field(
+        description=(
+            "True when an account is left out, or an included one has bank "
+            "transactions that could not be saved."
+        )
+    )
 
 
 class Overview(Report):
@@ -352,7 +357,7 @@ def _overview(
     owner: UUID,
     query: OverviewRange,
     stale: Mapping[UUID, date] | None = None,
-    unsaved: Iterable[Unsaved] = (),
+    unsaved: Collection[Unsaved] = (),
 ) -> Overview:
     """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
@@ -376,21 +381,16 @@ def _overview(
         for account_id, last in (stale or {}).items()
         if account_id in now.included and last <= now.day
     ]
-    incomplete = sorted(
-        now.included
-        & {
-            gap.account_id
-            for gap in unsaved
-            if gap.posted_on is None or gap.posted_on <= now.day
-        }
-    )
+    # Balances do not depend on transactions, but no total may look complete then.
+    gaps = {account_id for gap in unsaved for account_id, _ in gap.places}
+    incomplete = sorted(now.included & gaps)
     change = net_worth_change(before, now)
     history = [
         NetWorthPoint(
             period=period,
             day=total.day,
             amount=_text(total.trend),
-            partial=total.partial,
+            partial=total.partial or not total.included.isdisjoint(gaps),
         )
         for period, total in zip(periods, totals, strict=True)
     ]
@@ -455,7 +455,7 @@ def _months(
     end = query.end
     if end is None:
         dates = [row.posted_on for row in rows]
-        dates += [gap.posted_on for gap in unsaved if gap.posted_on]
+        dates += [day for gap in unsaved for _, day in gap.places if day]
         latest = min(max(dates, default=datetime.now(UTC).date()), today())
         end = next_month(max(latest, query.start or EARLIEST))
     if end > next_month(today()):
@@ -475,28 +475,15 @@ def _cash_flow(
     conn: Connection,
     owner: UUID,
     query: CashFlowRange,
+    ledger: list[Transaction],
+    decisions: list[TransferDecision],
     unsaved: Collection[Unsaved] = (),
-    *,
-    left_out: bool = True,
 ) -> CashFlow:
     as_of = datetime.now(UTC)
-    ledger, decisions = load_ledger(conn, owner, left_out=left_out)
     accounts = accounts_on(conn, owner, today())
     months = _months(query, ledger, unsaved)
-    finish = next_month(months[-1])
-    missing = [
-        gap
-        for gap in unsaved
-        if gap.posted_on is None or months[0] <= gap.posted_on < finish
-    ]
     report = monthly_cash_flow(
-        owner,
-        accounts,
-        ledger,
-        decisions,
-        months,
-        as_of.date(),
-        [gap.posted_on for gap in missing],
+        owner, accounts, ledger, decisions, months, as_of.date(), unsaved
     )
     rows = {row.id: row for row in ledger}
     period = report.period
@@ -537,6 +524,7 @@ def _cash_flow(
     uncounted = [row.id for row in excluded if row.reason != "left_out_by_owner"]
 
     review = transfers(period.transfers.review)
+    finish = next_month(months[-1])
     ignored = [
         row_id
         for answer in period.transfers.unapplied
@@ -563,13 +551,18 @@ def _cash_flow(
             ),
             *_warn(
                 "unsaved_transactions",
-                range(sum(gap.count for gap in missing)),
+                report.unsaved,
                 "{} bank transaction could not be saved, so these totals may be "
                 "incomplete.",
                 "{} bank transactions could not be saved, so these totals may be "
                 "incomplete.",
-                account_ids=dict.fromkeys(
-                    gap.account_id for gap in missing if gap.account_id
+                account_ids=sorted(
+                    {
+                        account_id
+                        for gap in report.unsaved
+                        for account_id, _ in gap.places
+                        if account_id
+                    }
                 ),
             ),
             *_unsupported(report.unsupported),
@@ -632,14 +625,15 @@ def _cash_flow(
 @router.get("/overview", responses=SIGN_IN)
 def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
     """Read net worth, its change and its history, with what they leave out."""
-    unsaved = unsaved_transactions(*access)
+    unsaved = unsaved_transactions(*access).values()
     return _overview(*access, query, stale_balances(*access), unsaved)
 
 
 @router.get("/cash-flow", responses=SIGN_IN)
 def cash_flow(access: Access, query: Annotated[CashFlowRange, Query()]) -> CashFlow:
     """Read income and spending by month and category, with what they leave out."""
-    return _cash_flow(*access, query, unsaved_transactions(*access))
+    ledger, decisions, unsaved = load_ledger_and_gaps(*access)
+    return _cash_flow(*access, query, ledger, decisions, unsaved)
 
 
 @router.get("/demo/overview")
@@ -655,4 +649,5 @@ def demo_cash_flow(
     access: DemoAccess, query: Annotated[CashFlowRange, Query()]
 ) -> CashFlow:
     """The cash flow of the synthetic owner. No sign-in is needed."""
-    return _cash_flow(*access, query, left_out=False)
+    ledger, decisions = load_ledger(*access, left_out=False)
+    return _cash_flow(*access, query, ledger, decisions)

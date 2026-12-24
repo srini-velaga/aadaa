@@ -16,7 +16,7 @@ from uuid import UUID
 
 from financial_core.accounts import Account, Money, NetWorth, usd_net_worth
 from financial_core.cash_flow import CashFlow, TransferDecision, cash_flows
-from financial_core.ledger import Transaction
+from financial_core.ledger import Transaction, Unsaved
 
 
 @dataclass(frozen=True)
@@ -175,6 +175,8 @@ class CashFlowReport:
     included: tuple[UUID, ...]
     unavailable: tuple[UUID, ...]
     unsupported: tuple[UUID, ...]
+    # What could not be stored, with only the places that these months include.
+    unsaved: tuple[Unsaved, ...]
 
 
 def next_month(day: date) -> date:
@@ -188,14 +190,14 @@ def monthly_cash_flow(
     decisions: Iterable[TransferDecision],
     months: Sequence[date],
     today: date,
-    unsaved: Iterable[date | None] = (),
+    unsaved: Iterable[Unsaved] = (),
 ) -> CashFlowReport:
     """Report consecutive months, each given as its first day.
 
     Pass the whole ledger. An account covers the months from its first posted row
-    to its last, because nothing shows that it reported outside them. Unsaved has the
-    date of each transaction that is known to be missing from the ledger. One without
-    a date could belong to any month.
+    to its last, because nothing shows that it reported outside them. A transaction
+    that could not be stored makes its month partial. Without a date, it could belong
+    to any month in which its account is expected.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")
@@ -219,8 +221,7 @@ def monthly_cash_flow(
     unavailable: list[UUID] = []
     unsupported: list[UUID] = []
     uncovered: set[date] = set()
-    for day in unsaved:
-        uncovered.update(months if day is None else [day.replace(day=1)])
+    open_in: dict[UUID | None, list[date]] = {None: list(months)}
     for account in accounts:
         seen = posted.get(account.id)
         covered = [m for m in months if seen and min(seen) <= m <= max(seen)]
@@ -229,6 +230,7 @@ def monthly_cash_flow(
         expected = [
             m for m in months if not archived or m < archived.astimezone(UTC).date()
         ]
+        open_in[account.id] = expected
         if not expected and not covered:
             continue
         if account.currency != "USD":
@@ -241,6 +243,17 @@ def monthly_cash_flow(
             uncovered.update(expected)
         else:
             uncovered.update(set(expected) - set(covered))
+
+    missing: list[Unsaved] = []
+    for gap in unsaved:
+        places = set()
+        for account_id, day in gap.places:
+            touched = open_in[account_id] if day is None else [day.replace(day=1)]
+            if not set(touched).isdisjoint(months):
+                uncovered.update(touched)
+                places.add((account_id, day))
+        if places:
+            missing.append(Unsaved(frozenset(places)))
 
     return CashFlowReport(
         months=tuple(
@@ -265,4 +278,5 @@ def monthly_cash_flow(
         included=tuple(included),
         unavailable=tuple(unavailable),
         unsupported=tuple(unsupported),
+        unsaved=tuple(missing),
     )

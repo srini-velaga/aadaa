@@ -118,7 +118,12 @@ export function explorerReducer(
           ...Object.fromEntries(incoming.map((item) => [item.id, item])),
         },
         nextCursor: action.page.nextCursor,
-        coverageGaps: action.page.coverageGaps,
+        // A gap that closed meanwhile can still be missing from the earlier pages.
+        coverageGaps: mergeById(
+          state.coverageGaps,
+          action.page.coverageGaps,
+          (gap) => gap.accountId ?? "",
+        ),
         more: "idle",
         moreError: "",
       };

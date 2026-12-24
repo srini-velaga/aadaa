@@ -224,6 +224,9 @@ describe("transaction list", () => {
       expect(html).toContain(
         "An account that is not supported yet: 1 bank transaction could not be saved",
       );
+      // The status must not claim that the list is complete.
+      expect(html).not.toContain("Showing all");
+      expect(html).not.toContain("once an account has activity");
     }
   });
 
