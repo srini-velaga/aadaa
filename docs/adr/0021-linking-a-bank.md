@@ -25,6 +25,7 @@ All need a full sign-in ([0004](0004-verified-sessions.md)).
 | `POST /v1/connections` | Exchanges the public token, once for each consent |
 | `POST /v1/connections/{id}/link-token` | Opens the sign-in again, to repair a connection |
 | `POST /v1/connections/{id}/resume` | Updates a repaired or paused connection again |
+| `POST /v1/connections/{id}/possible-copies/{copy}` | Says whether an account is one that is already here |
 
 **The page never gets the bank's token.** It gets a link token, which opens one sign-in,
 and passes on a public token, which the API can exchange for 30 minutes. It must keep both
@@ -100,6 +101,69 @@ One gap is left: if the same sign-in is sent twice under two consents, one reque
 and the other stores the bank just while the first removes it at Plaid, the stored
 connection no longer works. The owner then disconnects it and links the bank again.
 
+## An account that gets a new ID
+
+Plaid [gives an account a new ID](https://plaid.com/docs/api/accounts/) when it cannot tell
+that it is the same one, for example after the bank renamed it. The next sync then finds an
+unknown account and stops. Resuming the connection compares every new ID with the accounts
+that Plaid no longer lists for this connection:
+
+| Compared with one that is gone | What happens |
+| --- | --- |
+| Name, last digits, type and currency are known and equal, and no other account looks the same | It is the same account and goes on under the new ID |
+| The type, the name or the last digits are equal | We cannot know, so the owner is asked |
+| None of these, or the currency differs, or one is a debt and the other is not | It is another account and is added |
+
+Plaid's most common reason for a new ID is a new name, so most changes lead to a question.
+We chose that over matching by last digits alone, because some banks give all accounts of a
+member the same digits, and two different accounts must never be merged. An owner who shares
+another account of the same type instead of the first one is asked too.
+
+One risk is left: if an owner stops sharing one account and in the same step shares another
+with the same name, digits, type and currency, the second goes on as the first. Plaid gives
+us nothing to tell this from a new ID, except at Chase, PNC and US Bank, where
+`persistent_account_id` could. We left that out until real banks show how often it matters.
+
+**The question.** Until the owner answers, the new account counts in no total and its
+transactions are kept as gaps ([0016](0016-transaction-sync.md)). The old account keeps
+counting with its last balance. The owner chose this on 2026-12-24 over counting both:
+totals can miss money for a while, but never count it twice. `possible_copies` in
+`GET /v1/connections` lists the questions, and the overview and the cash flow carry a
+warning with that name, beside the one about transactions that could not be saved.
+
+- **The same account:** it keeps its ID, name, history and the owner's answers, and goes on
+  under the new ID.
+- **Another account:** it is added and counts from then on. The old one stays.
+
+An answer also asks for an update, which runs once the connection works. If only one of the
+old accounts was left for another question, that one is settled too. A later resume drops a
+question that Plaid's list has settled.
+
+**An account without a place that Plaid no longer lists**, because its question was dropped or
+the ledger cannot hold it, leaves no warning behind. The next sync fetches everything and
+closes its gaps.
+
+**An answer is final, so the screen must ask the owner to confirm it.** After a wrong
+"another account" the same money counts twice, and after a wrong "the same account" two
+histories are mixed. Nothing here can undo that yet. Disconnecting the bank and archiving
+the old account corrects the balances, but not the income and spending of past months.
+
+**The history.** Either way the next sync fetches everything again. For an account that goes
+on, Plaid may send its history in parts and with new transaction IDs. Each time an account
+goes on, its `link_number` goes up by one, and each transaction keeps the number under which
+it was last listed. After every sync, a row with an older number is hidden if a posted row
+with the current number has the same date or one up to 31 days before it. So history that has
+not arrived yet, or that Plaid no longer offers, keeps counting, and history that has arrived
+counts once. The 31 days are our choice: a longer time could hide months that nothing
+replaces, and a shorter one could count a row twice if the bank changed its date.
+
+**An old ID that comes back** makes updates fail until the connection is resumed, instead of
+leaving the account frozen. Resuming then goes through the same comparison.
+
+If access ends while a question is open, the question and its warning go, and the account
+stays out of the totals like any other that was never added. The warning about transactions
+that could not be saved stays, because they are still missing.
+
 ## The screens
 
 They are in `apps/web/app/(shell)/accounts`, for signed-in owners only. `banks.ts` holds the
@@ -174,14 +238,30 @@ GRANT INSERT (owner_id, id, connection_id, cause) ON public.sync_jobs TO finance
 GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_private;
 ```
 
-And for the worker's login:
+And this for one created before 0014:
+
+```sql
+GRANT UPDATE (cursor) ON public.provider_connections TO finance_private;
+GRANT UPDATE (account_id, retired, link_number, name, mask)
+    ON public.provider_accounts TO finance_private;
+GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be)
+    ON public.possible_copies TO finance_private;
+```
+
+And for the worker's login, the first statement for 0011 and the others for 0014:
 
 ```sql
 GRANT SELECT ON public.connection_credentials TO finance_worker;
+GRANT UPDATE (link_number) ON public.transactions TO finance_worker;
+GRANT SELECT (owner_id), DELETE ON public.possible_copies TO finance_worker;
+CREATE POLICY worker_erases ON public.possible_copies AS RESTRICTIVE
+    FOR DELETE TO finance_worker USING (EXISTS (
+        SELECT FROM public.erasures e WHERE e.owner_id = possible_copies.owner_id));
 ```
 
 The private login can read sealed tokens, because a repair needs them, but it cannot
-change or delete one. It cannot read jobs or the sync cursor.
+change or delete one. It cannot read jobs or the sync cursor. It can set
+the cursor, and does so only to clear it, so that the next sync fetches everything.
 
 ## Running it
 
@@ -208,11 +288,25 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
-- **An account that gets a new ID.** Plaid can
-  [do this](https://plaid.com/docs/api/accounts/), for example when the bank renames the
-  account. Resuming then adds it as a second account, and the old one keeps its last
-  balance, so the money counts twice until the owner archives one. This needs a fix before
-  real banks.
+- **Old and new ID in one list.** We expect Plaid to list only one. If a retired ID appears
+  beside its successor, we take them for two accounts after all and add it. A transaction
+  that arrives late under the old ID is not counted when the new history covers its day.
+- **Equal charges after a new ID.** Nothing stored tells apart two charges with the same date,
+  amount and merchant. If the owner left one of them out and their new versions arrive in
+  separate syncs, a charge can count that should not, or the other way round. This needs a
+  duplicate that the bank withdrew, or transaction IDs that change at another time than the
+  account's. The owner can correct it on the transaction.
+- **An account whose ID, type, name and number all change at once.** It is added as another
+  account. The old one keeps its last balance, with the warning for old balances.
+- **A new ID before the owner resumes.** The connection retries for about a week and only then
+  asks the owner to act. Nothing counts twice meanwhile, but balances get old.
+- **Gaps that close early.** If a waiting account gets yet another ID, its gaps close with the
+  first sync, although the history under the last ID may still be on its way. As after a
+  first link, nothing says so meanwhile. A sync that was fetching everything while the
+  account was dropped can also bring its gaps back, until everything is fetched again.
+- **No screen asks the question yet.** Until one does, an owner sees the warning and cannot
+  answer.
+- **Investments** have no warning yet about an account that waits for an answer.
 - **Accounts opened later.** Resuming adds an account that the owner shared since, but the
   repair does not ask Plaid to show the choice of accounts again.
 - **Webhooks in the Sandbox.** Whether Plaid signs a repeated event again
@@ -230,6 +324,10 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   whether Plaid does that.
 
 ## Rollout and rollback
+
+Apply 0014 and run its statements before deploying the code that matches accounts. Rolling
+it back forgets the open questions. Their accounts stay out of the totals, and the next
+resume after an upgrade asks again.
 
 Apply 0011 and run the statements above before deploying this code where people sign in.
 Private requests return 503 until then. The demo does not use these tables, so the hosted

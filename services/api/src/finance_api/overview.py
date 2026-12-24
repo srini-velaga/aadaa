@@ -21,10 +21,11 @@ from financial_core.overview import (
     next_month,
 )
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
-from sqlalchemy import Connection
+from sqlalchemy import Connection, Row
 
 from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
+from database.linking import possible_copies
 from database.sync import load_ledger_and_gaps, unsaved_transactions
 
 from .accounts import Access, Day, _invalid, today
@@ -105,6 +106,7 @@ class DataWarning(BaseModel):
     code: Literal[
         "missing_balances",
         "stale_balances",
+        "possible_copies",
         "missing_transactions",
         "unsaved_transactions",
         "unsupported_currency",
@@ -272,6 +274,16 @@ def _unsupported(account_ids: Collection[UUID]) -> list[DataWarning]:
     )
 
 
+def _possible_copies(copies: Collection[Row[Any]]) -> list[DataWarning]:
+    return _warn(
+        "possible_copies",
+        copies,
+        "{} account is left out because it may be a copy of one you already have.",
+        "{} accounts are left out because they may be copies of ones you already have.",
+        account_ids=dict.fromkeys(i for copy in copies for i in copy.may_be),
+    )
+
+
 def _coverage(
     included: Collection[UUID],
     unavailable: Collection[UUID],
@@ -358,6 +370,7 @@ def _overview(
     query: OverviewRange,
     stale: Mapping[UUID, date] | None = None,
     unsaved: Collection[Unsaved] = (),
+    copies: Collection[Row[Any]] = (),
 ) -> Overview:
     """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
@@ -422,6 +435,7 @@ def _overview(
                 "balances come from the bank and are included.",
                 account_ids=incomplete,
             ),
+            *_possible_copies(copies),
             *_unsupported(now.unsupported),
             *_warn(
                 "unknown_periods",
@@ -478,6 +492,7 @@ def _cash_flow(
     ledger: list[Transaction],
     decisions: list[TransferDecision],
     unsaved: Collection[Unsaved] = (),
+    copies: Collection[Row[Any]] = (),
 ) -> CashFlow:
     as_of = datetime.now(UTC)
     accounts = accounts_on(conn, owner, today())
@@ -572,6 +587,7 @@ def _cash_flow(
                 "incomplete.",
                 account_ids=sorted(incomplete),
             ),
+            *_possible_copies(copies),
             *_unsupported(report.unsupported),
             *_warn(
                 "unknown_periods",
@@ -633,14 +649,16 @@ def _cash_flow(
 def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
     """Read net worth, its change and its history, with what they leave out."""
     unsaved = unsaved_transactions(*access).values()
-    return _overview(*access, query, stale_balances(*access), unsaved)
+    copies = possible_copies(*access)
+    return _overview(*access, query, stale_balances(*access), unsaved, copies)
 
 
 @router.get("/cash-flow", responses=SIGN_IN)
 def cash_flow(access: Access, query: Annotated[CashFlowRange, Query()]) -> CashFlow:
     """Read income and spending by month and category, with what they leave out."""
     ledger, decisions, unsaved = load_ledger_and_gaps(*access)
-    return _cash_flow(*access, query, ledger, decisions, unsaved)
+    copies = possible_copies(*access)
+    return _cash_flow(*access, query, ledger, decisions, unsaved, copies)
 
 
 @router.get("/demo/overview")

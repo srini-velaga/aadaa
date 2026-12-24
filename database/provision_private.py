@@ -50,10 +50,11 @@ def provision_private() -> None:
                 public.holding_snapshots, public.holdings, public.import_previews,
                 public.imports, public.provider_accounts, public.balance_snapshots,
                 public.left_out_transactions, public.unreadable_transactions,
-                public.confirmations, public.erasures TO finance_private
+                public.confirmations, public.erasures, public.possible_copies
+                TO finance_private
         """)
-        # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. Leaves out
-        # the sync cursor.
+        # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. It cannot
+        # read the sync cursor. It sets it only to clear it.
         conn.execute("""
             GRANT SELECT (owner_id, id, provider, source_id, institution_id,
                 institution_name, state, failures, next_attempt_at, last_success_at,
@@ -61,12 +62,17 @@ def provision_private() -> None:
                 holdings_success_at),
                 INSERT (owner_id, id, provider, source_id, institution_id,
                     institution_name),
-                UPDATE (state, failures, next_attempt_at, withdrawn_at,
+                UPDATE (state, failures, next_attempt_at, withdrawn_at, cursor,
                     holdings_state, holdings_failures)
                 ON public.provider_connections TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT ON public.provider_accounts TO finance_private
+            GRANT INSERT, UPDATE (account_id, retired, link_number, name, mask)
+                ON public.provider_accounts TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT, DELETE, UPDATE (kind, currency, may_be)
+                ON public.possible_copies TO finance_private
         """)
         conn.execute("""
             GRANT SELECT, INSERT (owner_id, connection_id, key_id, sealed)

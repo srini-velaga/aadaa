@@ -16,6 +16,7 @@ const bank: BankView = {
   holdings: "not_shared",
   holdings_updated_at: null,
   accounts: [],
+  possible_copies: [],
   updating: false,
 };
 

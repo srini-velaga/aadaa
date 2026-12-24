@@ -32,6 +32,7 @@ def record_transaction(
     merchant: str | None,
     provider_category: Category | None,
     predecessor_source_id: str | None = None,
+    link_number: int = 0,
 ) -> UUID:
     """Store the source's latest version of a row and return its stable ID.
 
@@ -55,6 +56,11 @@ def record_transaction(
         "provider_category": provider_category,
         "removed_at": None,
     }
+    # Only an account that went on under another ID has a number.
+    added, kept = {}, {}
+    if link_number:
+        added["link_number"] = link_number
+        kept["link_number"] = sa.func.greatest(TransactionRow.link_number, link_number)
     row_id: UUID = conn.execute(
         insert(TransactionRow)
         .values(
@@ -64,11 +70,13 @@ def record_transaction(
             source_id=source_id,
             predecessor_source_id=predecessor_source_id,
             **facts,
+            **added,
         )
         .on_conflict_do_update(
             constraint="transaction_source",
             set_={
                 **facts,
+                **kept,
                 # A later edit may leave the predecessor out. Keep the known one.
                 "predecessor_source_id": predecessor_source_id or known_predecessor,
             },
@@ -112,18 +120,42 @@ def move_transaction(
     Record the row in the new account first. The owner's answers go with it, or to
     the row that has already replaced it there.
     """
+    old, new = (old_account_id, source_id), (new_account_id, source_id)
+    _replace(conn, owner_id, old, new)
+
+
+def renumber_transaction(
+    conn: Connection,
+    owner_id: UUID,
+    account_id: UUID,
+    old_source_id: str,
+    new_source_id: str,
+) -> None:
+    """Hide a row that its source now lists under another ID, and keep its answers.
+
+    Record the row under the new ID first.
+    """
+    old, new = (account_id, old_source_id), (account_id, new_source_id)
+    _replace(conn, owner_id, old, new)
+
+
+def _replace(
+    conn: Connection, owner_id: UUID, old: tuple[UUID, str], new: tuple[UUID, str]
+) -> None:
     lock_ledger(conn, owner_id)
-    copies = conn.execute(
-        select(TransactionRow.account_id, TransactionRow.id).where(
-            TransactionRow.owner_id == owner_id,
-            TransactionRow.account_id.in_((old_account_id, new_account_id)),
-            TransactionRow.source_id == source_id,
-        )
+    old_id, new_id = (
+        conn.execute(
+            select(TransactionRow.id).where(
+                TransactionRow.owner_id == owner_id,
+                TransactionRow.account_id == account_id,
+                TransactionRow.source_id == source_id,
+            )
+        ).scalar_one()
+        for account_id, source_id in (old, new)
     )
-    ids = {row.account_id: row.id for row in copies}
-    _move_answers(conn, owner_id, ids[old_account_id], ids[new_account_id])
-    remove_transaction(conn, owner_id, old_account_id, source_id)
-    _settle(conn, owner_id, new_account_id, source_id)
+    _move_answers(conn, owner_id, old_id, new_id)
+    remove_transaction(conn, owner_id, *old)
+    _settle(conn, owner_id, *new)
 
 
 def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) -> None:
@@ -294,6 +326,18 @@ def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
         )
     )
     return set(found) == set(transaction_ids)
+
+
+def answered_transactions(conn: Connection, owner_id: UUID) -> set[UUID]:
+    """Every row that holds an answer of the owner, also a hidden one."""
+    held = (
+        (CategoryOverride.owner_id, CategoryOverride.transaction_id),
+        (LeftOutTransaction.owner_id, LeftOutTransaction.transaction_id),
+        (TransferLink.owner_id, TransferLink.outflow_id),
+        (TransferLink.owner_id, TransferLink.inflow_id),
+    )
+    rows = (select(row_id).where(owner == owner_id) for owner, row_id in held)
+    return set(conn.scalars(sa.union(*rows)))
 
 
 def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:

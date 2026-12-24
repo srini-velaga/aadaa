@@ -41,7 +41,9 @@ def safe_cell(value: Any) -> str:
         return format(value, "f")
     if isinstance(value, date | datetime):
         return value.isoformat()
-    text = json.dumps(value) if isinstance(value, dict | list) else str(value)
+    # IDs in a list are written as text.
+    nested = isinstance(value, dict | list)
+    text = json.dumps(value, default=str) if nested else str(value)
     # Some programs ignore spaces before a formula.
     risky = text.startswith(FORMULA_STARTS) or text.lstrip().startswith(FORMULA_STARTS)
     text = INNER_CELL.sub(r"\1'", text)

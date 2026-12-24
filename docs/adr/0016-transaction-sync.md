@@ -44,11 +44,14 @@ for every account when it links a connection.
 | Provider account | Effect on its transactions |
 | --- | --- |
 | Linked to an account | Stored |
-| Linked to none, because its type or currency is not supported | Kept as gaps |
+| Linked to none, because its type or currency is not supported, or it may be a copy | Kept as gaps |
 | Not linked at all, such as one opened later | The sync stops with `UnknownAccount` and stores nothing. Link the account and sync again |
 
 Giving an account to one that had none clears the cursor, so that the next sync fetches the
-history that was skipped. A link never moves from one account to another.
+history that was skipped. A link never moves from one account to another. An account can
+continue under a new ID from the provider, though, and [0021](0021-linking-a-bank.md) says
+when. Its old ID is then retired. If the provider lists that one again, the update counts as
+failed, as with an ID that is not linked at all.
 
 If the provider moves a transaction to another account, the old copy is hidden and the
 owner's answers go with it. A posted row in one account does not take over the answers of a
@@ -60,7 +63,8 @@ pending row that was only ever reported in another account.
 including a row in another currency than its account. A stored version of the row stays.
 An account with a gap is incomplete and must be shown that way. The signed-in API returns
 only counts, never the provider's IDs. When an older version of the row is still stored in
-another account, both accounts count it.
+another account, both accounts count it. The transactions of an account that waits for the
+owner's answer are gaps too ([0021](0021-linking-a-bank.md)).
 
 | Endpoint | Says |
 | --- | --- |
@@ -74,6 +78,12 @@ A sync without a cursor returns the whole history, so it also replaces what is s
 the connection. 0006 lists which rows stay. Rows that did not return are hidden, not
 deleted, and come back with the owner's answers if the provider lists them again. Rows from
 a [CSV import](0014-csv-imports.md) are never touched.
+
+When an account goes on under a new ID, its transactions can get new IDs as well. Each new
+one is paired with a hidden row of the same account, date, amount, merchant and status, and
+takes the owner's answer from it. The row that counted last comes first, even without an
+answer. So if the owner left a duplicate out and the bank later withdrew it, the real charge
+still counts.
 
 ## Pending charges that never post
 
@@ -107,7 +117,7 @@ The two policies keep it away from rows that came from a CSV import:
 GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
 GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
-    pending, merchant, provider_category, removed_at, current)
+    pending, merchant, provider_category, removed_at, current, link_number)
     ON public.transactions TO finance_worker;
 CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
     FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);

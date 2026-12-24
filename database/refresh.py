@@ -166,7 +166,9 @@ def linked_balances(owner_id: UUID) -> Select[Any]:
         )
         .outerjoin(last, last.c.account_id == ProviderAccountRow.account_id)
         .where(
-            ProviderAccountRow.owner_id == owner_id, AccountRow.archived_at.is_(None)
+            ProviderAccountRow.owner_id == owner_id,
+            ~ProviderAccountRow.retired,
+            AccountRow.archived_at.is_(None),
         )
         .order_by(ProviderAccountRow.account_id)
     )

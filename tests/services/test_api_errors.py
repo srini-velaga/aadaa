@@ -31,7 +31,8 @@ def body_fields() -> Iterator[tuple[str, str, list[str]]]:
                 body = operation["requestBody"]["content"]["application/json"]
                 name = body["schema"]["$ref"].rsplit("/", 1)[1]
                 fields = SCHEMA["components"]["schemas"][name]["properties"]
-                url = re.sub(r"\{\w+_id\}", ID, path)
+                # Every variable in a path is an ID.
+                url = re.sub(r"\{\w+\}", ID, path)
                 yield method.upper(), url, list(fields)
 
 
