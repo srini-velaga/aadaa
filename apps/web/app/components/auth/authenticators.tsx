@@ -44,7 +44,8 @@ export function Authenticators({
 
   const load = useCallback(async () => {
     const { value, problem } = await actions.list();
-    if (value) setList(value);
+    // After a change that cannot be read back, the old list may be wrong.
+    setList(value ?? null);
     setLoadProblem(problem ?? null);
   }, [actions]);
 

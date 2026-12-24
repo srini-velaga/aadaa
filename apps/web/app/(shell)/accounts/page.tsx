@@ -1,6 +1,8 @@
 import { loadAccounts } from "../../accounts";
 import { Accounts } from "../../components/accounts/accounts";
 import { PageTitle } from "../../components/shell";
+import { signInConfig } from "../../session/config";
+import { PrivateAccounts } from "./private-accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +12,15 @@ export const metadata = {
 };
 
 export default function AccountsPage() {
+  const config = signInConfig();
   return (
     <>
       <PageTitle>Accounts</PageTitle>
-      <Accounts accounts={loadAccounts()} />
+      {config ? (
+        <PrivateAccounts config={config} />
+      ) : (
+        <Accounts accounts={loadAccounts()} />
+      )}
     </>
   );
 }

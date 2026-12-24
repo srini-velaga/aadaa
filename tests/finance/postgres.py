@@ -1537,10 +1537,10 @@ def test_browser_manual_preview_races() -> None:
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
         expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "Could not save rename for Cedar Travel Envelope"
+            "The rename for Cedar Travel Envelope needs attention"
         )
         expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
         page.get_by_role("button", name="Active (6)").click()
@@ -1561,10 +1561,10 @@ def test_browser_manual_preview_races() -> None:
         )
         expect(card.get_by_role("status")).to_contain_text("Recorded 123.45 USD")
         expect(accounts_region).not_to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         expect(accounts_region).to_contain_text(
-            "Could not save rename for Cedar Travel Envelope"
+            "The rename for Cedar Travel Envelope needs attention"
         )
 
         # Retrying Cedar rename clears the remaining stale warning completely.
@@ -1573,7 +1573,7 @@ def test_browser_manual_preview_races() -> None:
         expect(cedar_renamed.get_by_role("status")).to_contain_text(
             "Renamed account to Cedar Pending Rename"
         )
-        expect(accounts_region).not_to_contain_text("Could not save")
+        expect(accounts_region).not_to_contain_text("needs attention")
 
         # 3b. Canceling drafts clears only that warning; unrelated warnings remain.
         page.get_by_role("button", name="Reset fixtures").click()
@@ -1591,21 +1591,21 @@ def test_browser_manual_preview_races() -> None:
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
         expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "Could not save rename for Cedar Travel Envelope"
+            "The rename for Cedar Travel Envelope needs attention"
         )
         page.get_by_role("button", name="Active (6)").click()
         card.get_by_role("button", name="Cancel").click()
         expect(accounts_region).not_to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         expect(accounts_region).to_contain_text(
-            "Could not save rename for Cedar Travel Envelope"
+            "The rename for Cedar Travel Envelope needs attention"
         )
         cedar.get_by_label("New account name").press("Escape")
-        expect(accounts_region).not_to_contain_text("Could not save")
+        expect(accounts_region).not_to_contain_text("needs attention")
 
         # 3c. Archiving clears obsolete warnings for that account; others remain.
         page.get_by_label("Simulate slow save").check()
@@ -1620,7 +1620,7 @@ def test_browser_manual_preview_races() -> None:
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
         expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         page.get_by_role("button", name="Active (6)").click()
         page.get_by_label("Simulate save failure").uncheck()
@@ -1628,17 +1628,17 @@ def test_browser_manual_preview_races() -> None:
         card.get_by_role("button", name="Archive", exact=True).click()
         card.get_by_role("button", name="Confirm archive").click()
         expect(accounts_region).not_to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         expect(accounts_region).to_contain_text(
-            "Could not save rename for Cedar Travel Envelope"
+            "The rename for Cedar Travel Envelope needs attention"
         )
         page.get_by_role("button", name="Archived (2)").click()
         expect(accounts_region).not_to_contain_text(
-            "Could not save balance update for Pinecrest Household Checking"
+            "The balance update for Pinecrest Household Checking needs attention"
         )
         expect(accounts_region).to_contain_text(
-            "Could not save rename for Cedar Travel Envelope"
+            "The rename for Cedar Travel Envelope needs attention"
         )
 
         # 4. Same-tick duplicate submissions for all 4 operations dispatch 1 timer each.
