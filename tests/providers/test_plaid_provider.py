@@ -868,7 +868,9 @@ def test_an_update_during_the_request_is_read_again(
             None,
             None,
         ),
-        ({"quantity": 4, "institution_price": 2.5, "institution_value": 0}, "0", "0"),
+        ({"quantity": 4, "institution_price": 2.5, "institution_value": 0}, None, "0"),
+        ({"quantity": 4, "institution_price": 0, "institution_value": 0}, "0", "0"),
+        ({"quantity": 4, "institution_price": None, "institution_value": 0}, "0", "0"),
     ],
 )
 def test_a_price_is_for_one_unit_and_explains_the_value(
@@ -882,12 +884,28 @@ def test_a_price_is_for_one_unit_and_explains_the_value(
     assert found.value == (value and usd(value))
 
 
-def test_a_bond_without_a_value_has_no_price(
-    holder: tuple[PlaidHarness, Secret],
+@pytest.mark.parametrize(
+    ("kind", "price"),
+    [
+        ("equity", "98.5"),
+        ("etf", "98.5"),
+        ("mutual fund", "98.5"),
+        ("cash", "98.5"),
+        ("fixed income", None),
+        ("derivative", None),
+        ("loan", None),
+        ("not listed yet", None),
+        (None, None),
+    ],
+)
+def test_a_price_alone_counts_only_where_it_is_for_one_unit(
+    holder: tuple[PlaidHarness, Secret], kind: str | None, price: str | None
 ) -> None:
-    """Nothing says whether the price is for 1 or for 100 of face value."""
-    bond = {"security_id": "secBond", "institution_price": 98.5}
-    assert held(holder, bond | {"institution_value": None}).price is None
+    """Otherwise it could be for 100 of face value, and count a hundred times."""
+    assert holder[0].plaid.holdings
+    holder[0].plaid.holdings["securities"][0] |= {"type": kind}
+    found = held(holder, {"institution_price": 98.5, "institution_value": None})
+    assert found.price == (price and usd(price))
 
 
 def test_rows_of_one_security_are_added_up(
@@ -941,14 +959,31 @@ def test_security_types(
     assert held(holder, {}).security.kind == expected
 
 
-def test_a_holding_without_details_is_still_listed(
+def test_an_account_with_an_undescribed_security_is_incomplete(
     holder: tuple[PlaidHarness, Secret],
 ) -> None:
-    found = held(holder, {"security_id": "secOther"})
-    assert found.security == Security(
-        "secOther", "Unnamed security", SecurityType.OTHER
-    )
-    assert found.value == usd("5002")
+    """It could be cash, and saving it would replace the name that we know."""
+    harness, credential = holder
+    assert harness.plaid.holdings
+    row = harness.plaid.holdings["holdings"][0]
+    harness.plaid.holdings["holdings"] = [
+        row,
+        row | {"security_id": "secOther"},
+        row | {"account_id": "cDw8retireV6c"},
+    ]
+    report = supported(harness.provider.fetch_positions(credential))
+    complete = {s.account_id: s.complete for s in report.snapshots}
+    assert complete["cDw8taxableT4a"] is False and complete["cDw8retireV6c"] is True
+
+
+def test_a_security_without_a_name_is_still_listed(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    assert holder[0].plaid.holdings
+    holder[0].plaid.holdings["securities"][0] |= {"name": None}
+    assert held(holder, {}).security.name == "SYNX"
+    holder[0].plaid.holdings["securities"][0] |= {"ticker_symbol": None}
+    assert held(holder, {}).security.name == "Unnamed security"
 
 
 def test_cash_is_counted_in_its_own_currency(

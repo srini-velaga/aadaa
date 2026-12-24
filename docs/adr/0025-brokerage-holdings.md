@@ -52,11 +52,17 @@ real one.
 | `not_shared` | The owner has not agreed, or has disconnected |
 | `waiting` | Agreed, and not fetched yet |
 | `updated` | Every account that shares holdings was saved |
-| `failed` | At least one account keeps its earlier holdings |
+| `failed` | At least one account was not saved, and keeps its earlier holdings if it had any |
 | `unsupported` | The institution shares none, or the owner did not approve it there |
 
+An account that had holdings and is missing from the answer also counts as failed, whatever
+the reason. If it was closed, the owner can archive it, and then it no longer counts.
+
 After a failure the connection is refreshed again after 15 minutes, 1 hour, 4 hours and
-then every 12 hours as usual. `HOLDINGS: DEFAULT_UPDATE` events start a refresh too
+then every 12 hours as usual. Extra attempts, such as those that events start, use up none
+of these. The first request can take
+[a minute or longer](https://plaid.com/docs/link/initializing-products/), so this one waits
+up to 90 seconds. `HOLDINGS: DEFAULT_UPDATE` events start a refresh too
 ([0018](0018-bank-events-and-jobs.md)).
 
 If balances or transactions fail, the holdings wait for the next attempt with them.
@@ -67,6 +73,8 @@ Earlier holdings are replaced only by a complete list. These count as failed and
 nothing:
 
 - an answer that is cut off, or that names an account it does not describe
+- a holding of a security that the answer does not describe. It could be cash, and saving it
+  would replace the name that we know
 - an account without holdings although it has a value, if it had holdings before. If it
   never had any, it is `unsupported`
 - a holding without a quantity
@@ -84,13 +92,17 @@ Plaid's answer has no time, so the snapshot gets the time of the last update fro
 - **Several rows of one security** in an account are added up.
 - **The price is for one unit.** Some rows quote it otherwise, such as bonds per 100 of
   face value. If quantity times price differs from Plaid's value by a cent or more, the
-  unit price is the value divided by the quantity. A bond without a value has no price.
+  unit price is the value divided by the quantity, rounded to 12 places. Three units worth
+  10 therefore come back as 9.999999999999, so **round amounts to the currency before you
+  show them.** Without a value, only stocks, funds and cash keep their price, because
+  nothing shows what any other price is for. A value of 0 beside a real price is no value.
 - **Cash** in the account's currency becomes the snapshot's cash. If no row reports cash, it
   is unknown and not zero. Cash in another currency is a position, and so is a money market
   fund, although Plaid files it under cash.
 - **No price** gives `unpriced`, and another currency gives `unsupported`
   ([0008](0008-holdings-and-allocation.md)). Both stay listed. Neither is converted or
-  counted in coverage.
+  counted in coverage. A currency that the ledger does not know, such as SEK or a coin, is
+  dropped with its amounts, so that holding is `unpriced`.
 
 ## Access
 
@@ -119,6 +131,8 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
   Link without a browser, so the last step of update mode needs a check by hand, and so
   does Robinhood itself.
 - **Investment activity, tax lots and returns** are not fetched.
+- **Which bank a consent is for** is stored once the page finishes, not when the owner
+  agrees. A page that mixes up two of the owner's banks would share the wrong one.
 - **Stopping only the investments.** An owner can disconnect the whole bank.
 - **A corporate action** can give a security a new ID at Plaid. It then appears as one
   security that left and another that came.
@@ -132,6 +146,9 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
 
 Apply 0013 and run the statements above before deploying this code where people sign in or
 a sync runs. The demo does not use the new columns and can stay at an older revision.
+
+If a later release changes how prices are worked out, connections show `failed` until Plaid's
+next update, because a stored instant cannot change its contents.
 
 To roll back, revert the code first, so that the worker stops asking for holdings. Then run
 `make db-rollback` at 0013, which forgets only how the last updates went. Holdings and

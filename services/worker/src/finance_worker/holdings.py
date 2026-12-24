@@ -16,7 +16,12 @@ from providers.contracts import (
 from sqlalchemy import Engine
 
 from database.connection import owner_transaction
-from database.holdings import HoldingsReading, SourceHolding, save_reading
+from database.holdings import (
+    HoldingsReading,
+    SourceHolding,
+    investment_accounts,
+    save_reading,
+)
 from database.refresh import record_holdings_state, shares_holdings
 from database.sync import ConsentWithdrawn
 
@@ -44,6 +49,11 @@ def refresh_holdings(
     except Exception as error:
         _log(connection_id, error)
     else:
+        # Nobody may notice otherwise that an account dropped out of the answer.
+        with owner_transaction(engine, owner_id) as conn:
+            missing = investment_accounts(conn, owner_id, connection_id)
+        missing -= {reading.source_account_id for reading in readings}
+        readings += map(HoldingsReading, sorted(missing))
         found = {
             _save(engine, owner_id, connection_id, reading) for reading in readings
         }

@@ -54,6 +54,14 @@ class HoldingsReading:
     complete: bool = False
 
 
+def investment_accounts(
+    conn: Connection, owner_id: UUID, connection_id: UUID
+) -> set[str]:
+    """Return the provider's IDs of the accounts that can have holdings."""
+    linked = linked_accounts(conn, owner_id, connection_id)
+    return {id for id, row in linked.items() if row.kind == AccountType.INVESTMENT}
+
+
 def save_reading(
     conn: Connection, owner_id: UUID, connection_id: UUID, reading: HoldingsReading
 ) -> HoldingsState:
@@ -68,9 +76,12 @@ def save_reading(
     if account.kind != AccountType.INVESTMENT:
         return HoldingsState.UNSUPPORTED  # It has no account here, or no holdings.
     if reading.as_of is None:
-        # An account that had holdings before does not lose them without a word.
-        known = load_holdings(conn, owner_id, account.id) is not None
-        return HoldingsState.FAILED if known else HoldingsState.UNSUPPORTED
+        # An account does not lose its holdings without a word, unless it is archived.
+        known = load_holdings(conn, owner_id, account.id)
+        keeps = known and (known.positions or (known.cash and known.cash.amount))
+        if keeps and account.archived_at is None:
+            return HoldingsState.FAILED
+        return HoldingsState.UNSUPPORTED
     if not reading.complete or any(h.quantity is None for h in reading.holdings):
         return HoldingsState.FAILED
     provider = conn.execute(

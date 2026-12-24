@@ -13,6 +13,9 @@ import httpx
 from providers.plaid import PlaidProvider, Reply
 
 SANDBOX = "https://sandbox.plaid.com"
+# The first request makes Plaid prepare the holdings, which can take a minute or longer:
+# https://plaid.com/docs/link/initializing-products/
+SLOW: Mapping[str, float] = {"/investments/holdings/get": 90}
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,12 @@ class HttpTransport:
     def _send(self, path: str, body: Mapping[str, object]) -> Reply:
         headers = {"PLAID-CLIENT-ID": self.client_id, "PLAID-SECRET": self.secret}
         try:
-            response = self.client.post(self.host + path, json=body, headers=headers)
+            response = self.client.post(
+                self.host + path,
+                json=body,
+                headers=headers,
+                timeout=SLOW.get(path, httpx.USE_CLIENT_DEFAULT),
+            )
         except httpx.HTTPError:
             raise OSError("Plaid could not be reached") from None
         return Reply(response.status_code, response.content)

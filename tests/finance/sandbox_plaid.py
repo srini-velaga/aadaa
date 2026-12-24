@@ -61,6 +61,7 @@ from database.private import private_engine
 BANK = "ins_109508"
 # It refuses products that nobody approved there. The Sandbox has a pretend copy.
 ROBINHOOD = "ins_54"
+HOLDINGS = "/investments/holdings/get"
 NAME, VALUE = "Synthetic Brokerage", Decimal("10000")
 READY_WITHIN = 120
 
@@ -177,7 +178,7 @@ def finished(send: Send, public_token: str, **changes: object) -> dict[str, obje
 
 
 def pretend_brokerage() -> str:
-    """One account whose three holdings and cash add up to its value.
+    """A brokerage account whose holdings and cash add up to its value.
 
     The shape is at https://plaid.com/docs/sandbox/user-custom/.
     """
@@ -204,7 +205,24 @@ def pretend_brokerage() -> str:
         "meta": {"name": NAME},
         "holdings": holdings,
     }
-    return json.dumps({"override_accounts": [brokerage]})
+    # Plaid wants an account for each product, and an investment account has no
+    # transactions of the kind that we ask for.
+    checking = {
+        "type": "depository",
+        "subtype": "checking",
+        "starting_balance": 100,
+        "meta": {"name": "Synthetic Checking"},
+        "transactions": [
+            {
+                "date_transacted": today,
+                "date_posted": today,
+                "amount": 1.5,
+                "description": "Synthetic Grocery",
+                "currency": "USD",
+            }
+        ],
+    }
+    return json.dumps({"override_accounts": [checking, brokerage]})
 
 
 def check_brokerage(
@@ -217,6 +235,7 @@ def check_brokerage(
     report: Report,
 ) -> None:
     """Take a pretend brokerage through the whole path."""
+    earlier = plaid.paths.count(HOLDINGS)
     public_token = plaid.sign_in(
         "investments",
         override_username="user_custom",
@@ -238,7 +257,7 @@ def check_brokerage(
 
     found = update()
     report.check("The brokerage is linked and updated", not found["last_update_failed"])
-    asked = "/investments/holdings/get" in plaid.paths
+    asked = plaid.paths.count(HOLDINGS) - earlier
     unasked = found["holdings"] == "not_shared" and not asked
     report.check("Holdings are not asked for before the owner agrees", unasked)
     # Its investments were set up with the sign-in, as Plaid's pretend data requires,
@@ -253,8 +272,12 @@ def check_brokerage(
         )
     url = f"{CONNECTIONS}/{connection['id']}/investments"
     send(1, "POST", url, 200, {"consent_id": str(consent)})
-    found = update()
-    saved = found["holdings"]
+    # Plaid may still be preparing them.
+    for _ in range(5):
+        saved = update()["holdings"]
+        if saved == "updated":
+            break
+        time.sleep(10)
     report.check(f"Holdings are saved ({saved})", saved == "updated")
     accounts = [r.id for r in rows(admin, AccountRow) if r.name == NAME]
     report.check("Its account keeps the name we gave it", len(accounts) == 1)
@@ -269,7 +292,7 @@ def check_brokerage(
             cost = position["price"] and position["price"]["amount"]
             report.note(f"{position['quantity']} of {position['name']} at {cost}")
         report.note(f"Cash {held['cash'] and held['cash']['amount']}")
-        full = Decimal(held["valued"]) == VALUE
+        full = Decimal(held["valued"] or 0) == VALUE
         report.check(f"Positions and cash add up to {held['valued']}", full)
         report.check(f"Coverage is {held['coverage']}", held["coverage"] == "1.000000")
     securities, stored = set(rows(admin, SecurityRow)), len(rows(admin, HoldingRow))

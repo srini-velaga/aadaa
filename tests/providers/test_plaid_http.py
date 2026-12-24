@@ -106,3 +106,17 @@ def test_only_complete_sandbox_settings_are_accepted(
     with pytest.raises(ValueError) as error:
         plaid_from_env()
     assert SECRET not in str(error.value)
+
+
+def test_holdings_get_the_minute_that_plaid_can_need() -> None:
+    waits: dict[str, float] = {}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, content=b"{}")
+
+    client = httpx.Client(transport=httpx.MockTransport(answer), timeout=10)
+    plaid = HttpTransport(SANDBOX, "synthetic-client", SECRET, client)
+    for path in ("/item/get", "/investments/holdings/get"):
+        plaid.post(path, {})
+    assert waits == {"/item/get": 10, "/investments/holdings/get": 90}

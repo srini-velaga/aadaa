@@ -335,10 +335,17 @@ def shares_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> bo
 def record_holdings_state(
     conn: Connection, owner_id: UUID, connection_id: UUID, state: HoldingsState
 ) -> None:
-    """Record it apart from the connection's own state, which stays as it is."""
+    """Record it apart from the connection's own state, which stays as it is.
+
+    As in record_failure, an extra attempt before the planned one uses up no retry.
+    """
     values: dict[str, Any] = {"holdings_state": state.value, "holdings_failures": 0}
     if state == HoldingsState.FAILED:
-        values["holdings_failures"] = ProviderConnection.holdings_failures + 1
+        failures = ProviderConnection.holdings_failures
+        early = ProviderConnection.next_attempt_at > func.clock_timestamp()
+        values["holdings_failures"] = sa.case(
+            (sa.and_(failures > 0, early), failures), else_=failures + 1
+        )
     elif state == HoldingsState.UPDATED:
         values["holdings_success_at"] = func.clock_timestamp()
     conn.execute(

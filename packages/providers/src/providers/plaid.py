@@ -146,6 +146,8 @@ _SECURITIES: Mapping[str | None, SecurityType] = {
     "mutual fund": SecurityType.FUND,
 }
 
+_PRICED_PER_UNIT = (SecurityType.CASH, SecurityType.EQUITY, SecurityType.FUND)
+
 # https://plaid.com/documents/pfc-taxonomy-all.csv, version 2. The detailed code
 # is looked up first. Codes that are absent from both tables stay uncategorized.
 _DETAILED: Mapping[str | None, Category] = {
@@ -544,7 +546,9 @@ def _positions(payload: Payload, as_of: datetime) -> PositionReport:
             _position(security_id, securities.get(security_id, {}), rows)
             for security_id, rows in held[id].items()
         )
-        snapshots.append(PositionSnapshot(id, as_of, True, positions))
+        # An undescribed one could be cash, and its known name must not be lost.
+        complete = held[id].keys() <= securities.keys()
+        snapshots.append(PositionSnapshot(id, as_of, complete, positions))
     return PositionReport(tuple(snapshots), tuple(unsupported))
 
 
@@ -593,13 +597,16 @@ def _unit_price(
     Many bonds are quoted for 100 of face value, and some prices are rounded. The
     value then decides. None if there is no price that fits.
     """
+    if price is not None and price.amount < 0:
+        price = None
     if value is None or not quantity:
-        # Nothing shows what a bond's price is for.
-        unclear = kind == SecurityType.BOND
-        return None if unclear or price is None or price.amount < 0 else price
-    if price is not None and price.amount >= 0:
+        # Nothing shows what the price of anything else is for.
+        return price if kind in _PRICED_PER_UNIT else None
+    if price is not None:
         if abs(quantity * price.amount - value.amount) < Decimal("0.01"):
             return price
+        if not value.amount:
+            return None  # It is worth something, so this is no value at all.
     unit = value.amount / quantity
     return None if unit < 0 else Money(round(unit, 12), value.currency)
 

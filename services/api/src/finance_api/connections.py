@@ -84,13 +84,14 @@ class BankConnection(BaseModel):
                 "How the last update of investments went. It never sets last_update_"
                 "failed. Not shared: the owner has not agreed yet, so offer it. "
                 "Waiting: agreed, and not fetched yet. Failed: at least one account "
-                "keeps its earlier holdings, and we try again. Unsupported: the "
-                "institution shares none, or it was not approved there."
+                "was not saved, keeps any earlier holdings and is tried again. If it "
+                "was closed, the owner can archive it. Unsupported: the institution "
+                "shares none, or it was not approved there."
             )
         )
     )
     holdings_updated_at: datetime | None = Field(
-        description="When holdings were last saved in full."
+        description="When every account that shares holdings was last saved."
     )
     accounts: list[LinkedAccount] = Field(description="Without archived accounts.")
 

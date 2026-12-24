@@ -26,6 +26,7 @@ from postgres_sync import (
     worker,  # noqa: F401
 )
 from providers.contracts import (
+    Capability,
     ConnectionClosed,
     Position,
     PositionReport,
@@ -46,6 +47,7 @@ from database.demo import DEMO
 from database.holdings import load_holdings
 from database.linking import record_consent, use_consent
 from database.models import (
+    AccountRow,
     BalanceSnapshot,
     HoldingRow,
     HoldingSnapshotRow,
@@ -89,6 +91,7 @@ class Broker(MockProvider):
         self.before: Callable[[], None] = lambda: None
         self.error: Exception | None = None
         self.unsupported: tuple[str, ...] = ()
+        self.shares = True
         self.snapshots: dict[str, PositionSnapshot] = {}
         self.report(NOON, held(INDEX, "20", "250.10"), held(DOLLARS, "500"))
 
@@ -107,6 +110,8 @@ class Broker(MockProvider):
         self.before()
         if self.error:
             raise self.error
+        if not self.shares:
+            return Unsupported(Capability.POSITIONS)
         return PositionReport(tuple(self.snapshots.values()), self.unsupported)
 
 
@@ -312,9 +317,14 @@ def test_a_failure_holds_back_neither_balances_nor_transactions(
 def test_missing_holdings_are_fetched_again_sooner(refresh: Refresher) -> None:
     refresh.broker.error = ProviderUnavailable()
     for number, delay in enumerate((0.25, 1, 4, 12, 12), 1):
-        assert refresh().holdings_failures == number
+        # Extra attempts, such as those for webhooks, do not use up the short waits.
+        for _ in range(2):
+            assert refresh().holdings_failures == number
         planned = wait(refresh.runtime, refresh.connection)
         assert close_to(planned, timedelta(hours=delay)), planned
+        with refresh.admin.begin() as conn:
+            now = sa.func.clock_timestamp()
+            conn.execute(sa.update(ProviderConnection).values(next_attempt_at=now))
     refresh.broker.error = None
     found = refresh()
     assert (found.holdings_state, found.holdings_failures) == ("updated", 0)
@@ -340,6 +350,45 @@ def test_an_institution_that_shares_none_is_not_a_failure(refresh: Refresher) ->
     assert (found.holdings_state, found.holdings_failures) == ("unsupported", 0)
     assert found.holdings_success_at is None and refresh.holdings() is None
     assert close_to(wait(refresh.runtime, refresh.connection), REFRESH_EVERY)
+
+
+@pytest.mark.parametrize("answer", ["another account", "no account", "unsupported"])
+def test_an_account_that_drops_out_keeps_its_holdings(
+    refresh: Refresher, answer: str
+) -> None:
+    refresh()
+    before = refresh.holdings()
+    refresh.broker.snapshots = {}
+    if answer == "another account":
+        refresh.broker.report(NOON, held(ABROAD, "3"), account="joint")
+    refresh.broker.shares = answer != "unsupported"
+    assert refresh().holdings_state == "failed"
+    assert refresh.holdings() == before
+    assert (refresh.holdings(JOINT) is not None) == (answer == "another account")
+    # The owner archives an account that was closed. It holds nothing back then.
+    with refresh.admin.begin() as conn:
+        conn.execute(
+            sa.update(AccountRow)
+            .where(AccountRow.owner_id == DEMO, AccountRow.id == TAXABLE)
+            .values(archived_at=sa.func.clock_timestamp())
+        )
+    expected = "updated" if answer == "another account" else "unsupported"
+    assert refresh().holdings_state == expected
+    assert refresh.holdings() == before
+
+
+def test_an_account_that_was_empty_has_nothing_to_lose(refresh: Refresher) -> None:
+    refresh.broker.report(NOON)
+    assert refresh().holdings_state == "updated"
+    # It has a value now, and the institution does not list what it is.
+    refresh.broker.snapshots, refresh.broker.unsupported = {}, ("taxable",)
+    assert refresh().holdings_state == "unsupported"
+    # Cash alone is something to lose.
+    refresh.broker.unsupported = ()
+    refresh.broker.report(NOON + timedelta(days=1), held(DOLLARS, "5"))
+    refresh()
+    refresh.broker.snapshots, refresh.broker.unsupported = {}, ("taxable",)
+    assert refresh().holdings_state == "failed"
 
 
 def test_nothing_is_saved_once_the_owner_disconnects(refresh: Refresher) -> None:
