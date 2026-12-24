@@ -71,9 +71,12 @@ export function CreateManualAccountForm({
   const [formError, setFormError] = useState<string | null>(initialError);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(initialBusy);
+  const [focusInvalidSeq, setFocusInvalidSeq] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const draftRef = useRef(draft);
   const isMountedRef = useRef(true);
   const submitSeqRef = useRef(0);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -85,6 +88,13 @@ export function CreateManualAccountForm({
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (focusInvalidSeq === 0) return;
+    formRef.current
+      ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      ?.focus();
+  }, [focusInvalidSeq]);
 
   const typeOptions = getAccountTypeOptions(draft.classification);
   const trimmedAmount = draft.openingBalanceAmount.trim();
@@ -98,7 +108,7 @@ export function CreateManualAccountForm({
     key: K,
     value: CreateManualAccountDraft[K],
   ) {
-    if (busy) return;
+    if (busy || submittingRef.current) return;
     setDraft((prev) => ({ ...prev, [key]: value }));
     setFieldErrors((prev) => {
       if (!(key in prev)) return prev;
@@ -110,7 +120,7 @@ export function CreateManualAccountForm({
   }
 
   function handleClassificationChange(classification: AccountClassification) {
-    if (busy) return;
+    if (busy || submittingRef.current) return;
     const allowed = getAccountTypeOptions(classification);
     const keepType = allowed.some((opt) => opt.value === draft.accountType);
     setDraft((prev) => ({
@@ -129,7 +139,7 @@ export function CreateManualAccountForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || submittingRef.current) return;
 
     setFormError(null);
     setStatusMessage(null);
@@ -137,6 +147,7 @@ export function CreateManualAccountForm({
     const validation = validateCreateAccount(draft);
     if (!validation.ok) {
       setFieldErrors(validation.errors);
+      setFocusInvalidSeq((prev) => prev + 1);
       setFormError("Please fix the highlighted fields and try again.");
       return;
     }
@@ -151,6 +162,7 @@ export function CreateManualAccountForm({
 
     const submittedSeq = ++submitSeqRef.current;
     const submittedDraft = draft;
+    submittingRef.current = true;
     setBusy(true);
     try {
       const result = await onCreateAccount(validation.value);
@@ -187,6 +199,7 @@ export function CreateManualAccountForm({
           : "Could not save this account. Your entries were kept.",
       );
     } finally {
+      submittingRef.current = false;
       if (isMountedRef.current) {
         setBusy(false);
       }
@@ -213,7 +226,7 @@ export function CreateManualAccountForm({
   return (
     <section
       aria-labelledby={`${idPrefix}-heading`}
-      className="rounded-3xl border border-[#163e34]/12 bg-[#e7eee3] p-6 sm:p-7"
+      className="min-w-0 rounded-3xl border border-[#163e34]/12 bg-[#e7eee3] p-6 [overflow-wrap:anywhere] sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -255,7 +268,12 @@ export function CreateManualAccountForm({
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        noValidate
+        className="mt-6 space-y-5"
+      >
         <fieldset disabled={busy} className="space-y-5">
           <fieldset>
             <legend className={LABEL_CLASS}>Classification</legend>
@@ -323,6 +341,7 @@ export function CreateManualAccountForm({
             </label>
             <input
               id={nameId}
+              required
               type="text"
               value={draft.name}
               onChange={(event) => updateField("name", event.target.value)}
@@ -387,6 +406,7 @@ export function CreateManualAccountForm({
               </label>
               <select
                 id={currencyId}
+                required
                 value={draft.currency}
                 onChange={(event) =>
                   updateField("currency", event.target.value)

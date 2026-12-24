@@ -1,8 +1,14 @@
 """Explicitly run by make check-database, always against a fresh local container."""
 
+import os
+import re
+import socket
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
+from datetime import timedelta
 from decimal import Decimal
 from secrets import token_hex
 from typing import Callable
@@ -12,6 +18,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import Engine, select, text
 
 from database.connection import local_url, owner_transaction
@@ -477,36 +484,28 @@ def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(exercise())
 
 
-def test_browser_demo(demo: Engine) -> None:
-    import os
-    import socket
-    import sys
-    from contextlib import contextmanager
-    from datetime import timedelta
+@contextmanager
+def server(cmd: list[str], env: dict[str, str]) -> Iterator[str]:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with subprocess.Popen([*cmd, "--port", str(port)], env=env) as proc:
+        try:
+            for _ in range(100):
+                if proc.poll() is not None:
+                    pytest.fail(f"{cmd[0]} exited before serving")
+                with socket.socket() as probe:
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(0.1)
+            else:
+                pytest.fail(f"{cmd[0]} failed to start")
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            proc.terminate()
 
-    from playwright.sync_api import expect, sync_playwright
 
-    @contextmanager
-    def server(cmd: list[str], env: dict[str, str]) -> Iterator[str]:
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        with subprocess.Popen([*cmd, "--port", str(port)], env=env) as proc:
-            try:
-                for _ in range(100):
-                    if proc.poll() is not None:
-                        pytest.fail(f"{cmd[0]} exited before serving")
-                    with socket.socket() as probe:
-                        if probe.connect_ex(("127.0.0.1", port)) == 0:
-                            break
-                    time.sleep(0.1)
-                else:
-                    pytest.fail(f"{cmd[0]} failed to start")
-                yield f"http://127.0.0.1:{port}"
-            finally:
-                proc.terminate()
-
-    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+def web_server(api_url: str) -> AbstractContextManager[str]:
     web = [
         "node",
         "apps/web/node_modules/next/dist/bin/next",
@@ -520,9 +519,14 @@ def test_browser_demo(demo: Engine) -> None:
         for k, v in os.environ.items()
         if not k.startswith(("POSTGRES_", "DEMO_DB_", "PRIVATE_DB_"))
     }
+    return server(web, {**env, "API_BASE_URL": api_url})
+
+
+def test_browser_demo(demo: Engine) -> None:
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
     with (
         server(api, dict(os.environ)) as api_url,
-        server(web, {**env, "API_BASE_URL": api_url}) as url,
+        web_server(api_url) as url,
         sync_playwright() as playwright,
     ):
         browser = playwright.chromium.launch()
@@ -568,4 +572,457 @@ def test_browser_demo(demo: Engine) -> None:
             page.get_by_text("The local demo could not be reached.", exact=False)
         ).to_be_visible()
         expect(page.locator("time")).to_have_count(0)
+        browser.close()
+
+
+def test_browser_manual_preview() -> None:
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    with web_server("http://127.0.0.1:1") as url, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 320, "height": 800})
+        page.on(
+            "console",
+            lambda msg: (
+                console_errors.append(msg.text) if msg.type == "error" else None
+            ),
+        )
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+        page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
+
+        card = page.get_by_role("article", name="Pinecrest Household Checking")
+        active = page.get_by_role("button", name="Active (6)")
+        expect(active).to_be_visible()
+
+        # Blank create submit focuses the first invalid required field.
+        page.get_by_role("button", name="Add manual account").click()
+        name = page.get_by_role("textbox", name="Account name", exact=True)
+        expect(name).to_be_focused()
+        expect(name).to_have_attribute("required", "")
+        expect(name).to_have_attribute("aria-invalid", "true")
+
+        # History toggle must not point aria-controls at an unmounted panel.
+        history = card.get_by_role("button", name="History")
+        expect(history).not_to_have_attribute("aria-controls", re.compile(r".+"))
+
+        # Slow archive invalidated by Reset fixtures must leave 6 active accounts.
+        page.clock.install()
+        page.get_by_label("Simulate slow save").check()
+        archive = card.get_by_role("button", name="Archive", exact=True)
+        archive.press("Enter")
+        confirm = card.get_by_role("button", name="Confirm archive")
+        confirm.press("Enter")
+        expect(archive).to_be_disabled()
+        page.get_by_role("button", name="Reset fixtures").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(active).to_be_visible()
+        expect(card).to_be_visible()
+
+        # Slow create invalidated by Reset fixtures must not add a ghost account.
+        page.get_by_label("Simulate slow save").check()
+        name.fill("Slow Ghost Account")
+        page.get_by_role("combobox", name="Currency").select_option("USD")
+        page.get_by_role("button", name="Add manual account").click()
+        expect(page.get_by_role("button", name="Saving account…")).to_be_disabled()
+        page.get_by_role("button", name="Reset fixtures").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(active).to_be_visible()
+        expect(page.get_by_role("article", name="Slow Ghost Account")).to_have_count(0)
+
+        # Overlong balance note must display an inline field error and receive focus.
+        card.get_by_role("button", name="Update balance").press("Enter")
+        amount = card.get_by_placeholder("0.00")
+        expect(amount).to_be_focused()
+        amount.fill("0.00")
+        note = card.get_by_label("Note")
+        note.fill("x" * 241)
+        save = card.get_by_role("button", name="Save balance update")
+        save.click()
+        expect(note).to_have_attribute("aria-invalid", "true")
+        expect(note).to_have_accessible_description(
+            "Note must be 240 characters or fewer."
+        )
+        expect(note).to_be_focused()
+        expect(amount).to_have_value("0.00")
+
+        # Fixing to 240 chars clears the error; failure preserves input; save persists.
+        note.fill("x" * 240)
+        expect(note).not_to_have_attribute("aria-invalid", "true")
+        page.get_by_label("Simulate save failure").check()
+        save.click()
+        expect(card.get_by_role("alert")).to_contain_text("Simulated save failure")
+        expect(note).to_have_value("x" * 240)
+        page.get_by_label("Simulate save failure").uncheck()
+        save.click()
+        history.click()
+        expect(history).to_have_attribute("aria-controls", re.compile(r".+"))
+        expect(card.get_by_role("list").get_by_text("x" * 240)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        # Keyboard archive moves focus to Active (5) and retains snapshot history.
+        archive.press("Enter")
+        confirm.press("Enter")
+        expect(page.get_by_role("button", name="Active (5)")).to_be_focused()
+        expect(page.get_by_role("status")).to_contain_text("archived")
+        page.get_by_role("button", name="Archived (2)").click()
+        # History stays open across filter switches since the card remains mounted.
+        expect(card.get_by_role("button", name="History")).to_have_attribute(
+            "aria-expanded", "true"
+        )
+        expect(card.get_by_role("list").get_by_text("x" * 240)).to_be_visible()
+
+        # Max-length account name wraps without horizontal overflow at 320px and 1280px.
+        page.get_by_role("button", name="Active (5)").click()
+        name.fill("A" * 80)
+        page.get_by_role("combobox", name="Currency").select_option("USD")
+        page.get_by_role("button", name="Add manual account").click()
+        created = page.get_by_role("article", name="A" * 80)
+        expect(created.get_by_text("No balance recorded")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        assert console_errors == []
+        assert page_errors == []
+        browser.close()
+
+
+def test_browser_manual_preview_races() -> None:
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    with web_server("http://127.0.0.1:1") as url, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on(
+            "console",
+            lambda msg: (
+                console_errors.append(msg.text) if msg.type == "error" else None
+            ),
+        )
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+        page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
+
+        # 1. Immediate (same-task, slow save OFF) reset races for all 4 operations.
+        # Create + immediate reset
+        page.get_by_role("textbox", name="Account name", exact=True).fill(
+            "Same Task Ghost"
+        )
+        page.get_by_role("combobox", name="Currency").select_option("USD")
+        page.evaluate(
+            """() => {
+                const form = document.querySelector("section form");
+                const reset = [...document.querySelectorAll("button")]
+                    .find((b) => b.textContent?.includes("Reset fixtures"));
+                form.requestSubmit();
+                reset.click();
+            }"""
+        )
+        page.wait_for_timeout(100)
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(page.get_by_role("article", name="Same Task Ghost")).to_have_count(0)
+
+        # Archive + immediate reset
+        card = page.get_by_role("article", name="Pinecrest Household Checking")
+        card.get_by_role("button", name="Archive", exact=True).click()
+        page.evaluate(
+            """() => {
+                const article = [...document.querySelectorAll("article")].find(
+                    (a) => a.textContent?.includes("Pinecrest Household Checking"),
+                );
+                const confirm = [...article.querySelectorAll("button")].find(
+                    (b) => b.textContent?.includes("Confirm archive"),
+                );
+                const reset = [...document.querySelectorAll("button")].find(
+                    (b) => b.textContent?.includes("Reset fixtures"),
+                );
+                confirm.click();
+                reset.click();
+            }"""
+        )
+        page.wait_for_timeout(100)
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(card).to_be_visible()
+
+        # Rename + immediate reset
+        card.get_by_role("button", name="Rename").click()
+        card.get_by_label("New account name").fill("Same Task Rename")
+        page.evaluate(
+            """() => {
+                const article = [...document.querySelectorAll("article")].find(
+                    (a) => a.textContent?.includes("Pinecrest Household Checking"),
+                );
+                const form = article.querySelector("form");
+                const reset = [...document.querySelectorAll("button")].find(
+                    (b) => b.textContent?.includes("Reset fixtures"),
+                );
+                form.requestSubmit();
+                reset.click();
+            }"""
+        )
+        page.wait_for_timeout(100)
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(page.get_by_role("article", name="Same Task Rename")).to_have_count(0)
+        expect(card).to_be_visible()
+
+        # Balance update + immediate reset
+        card.get_by_role("button", name="Update balance").click()
+        card.get_by_placeholder("0.00").fill("777.77")
+        card.get_by_label("Note").fill("same-task-note")
+        page.evaluate(
+            """() => {
+                const article = [...document.querySelectorAll("article")].find(
+                    (a) => a.textContent?.includes("Pinecrest Household Checking"),
+                );
+                const form = article.querySelector("form");
+                const reset = [...document.querySelectorAll("button")].find(
+                    (b) => b.textContent?.includes("Reset fixtures"),
+                );
+                form.requestSubmit();
+                reset.click();
+            }"""
+        )
+        page.wait_for_timeout(100)
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(card.get_by_role("button", name="History")).to_contain_text(
+            "History (3)"
+        )
+
+        # 2. Delayed (slow save ON) reset / unmount races for all 4 operations.
+        page.clock.install()
+        name = page.get_by_role("textbox", name="Account name", exact=True)
+        page.get_by_label("Simulate slow save").check()
+        card.get_by_role("button", name="Rename").click()
+        card.get_by_label("New account name").fill("Slow Ghost Rename")
+        card.get_by_role("button", name="Save name").click()
+        page.get_by_role("button", name="Reset fixtures").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(page.get_by_role("article", name="Slow Ghost Rename")).to_have_count(0)
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+
+        page.get_by_label("Simulate slow save").check()
+        card.get_by_role("button", name="Update balance").click()
+        card.get_by_placeholder("0.00").fill("888.88")
+        card.get_by_label("Note").fill("slow-ghost-note")
+        card.get_by_role("button", name="Save balance update").click()
+        page.get_by_role("button", name="Reset fixtures").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(card.get_by_role("button", name="History")).to_contain_text(
+            "History (3)"
+        )
+
+        # 3. Draft & error preserved across filter changes during failed slow save.
+        accounts_region = page.get_by_role("region", name="Accounts")
+        cedar = page.get_by_role("article", name="Cedar Travel Envelope")
+        page.get_by_label("Simulate slow save").check()
+        page.get_by_label("Simulate save failure").check()
+        card.get_by_role("button", name="Update balance").click()
+        card.get_by_placeholder("0.00").fill("123.45")
+        card.get_by_label("Note").fill("kept-across-filter")
+        card.get_by_role("button", name="Save balance update").click()
+        cedar.get_by_role("button", name="Rename").click()
+        cedar.get_by_label("New account name").fill("Cedar Pending Rename")
+        cedar.get_by_role("button", name="Save name").click()
+        page.get_by_role("button", name="Archived (1)").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(accounts_region.get_by_role("alert")).to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        expect(accounts_region.get_by_role("alert")).to_contain_text(
+            "Could not save rename for Cedar Travel Envelope"
+        )
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        page.get_by_role("button", name="Active (6)").click()
+        expect(card.get_by_placeholder("0.00")).to_have_value("123.45")
+        expect(card.get_by_label("Note")).to_have_value("kept-across-filter")
+        expect(card.get_by_role("alert")).to_contain_text("Simulated save failure")
+        expect(cedar.get_by_label("New account name")).to_have_value(
+            "Cedar Pending Rename"
+        )
+        expect(cedar.get_by_role("alert")).to_contain_text("Simulated save failure")
+
+        # Retrying Pinecrest balance clears only its warning; Cedar rename stays.
+        page.get_by_label("Simulate save failure").uncheck()
+        page.get_by_label("Simulate slow save").uncheck()
+        card.get_by_role("button", name="Save balance update").click()
+        expect(card.get_by_role("button", name="History")).to_contain_text(
+            "History (4)"
+        )
+        expect(card.get_by_role("status")).to_contain_text("Recorded 123.45 USD")
+        expect(accounts_region).not_to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        expect(accounts_region).to_contain_text(
+            "Could not save rename for Cedar Travel Envelope"
+        )
+
+        # Retrying Cedar rename clears the remaining stale warning completely.
+        cedar.get_by_role("button", name="Save name").click()
+        cedar_renamed = page.get_by_role("article", name="Cedar Pending Rename")
+        expect(cedar_renamed.get_by_role("status")).to_contain_text(
+            "Renamed account to Cedar Pending Rename"
+        )
+        expect(accounts_region).not_to_contain_text("Could not save")
+
+        # 3b. Canceling drafts clears only that warning; unrelated warnings remain.
+        page.get_by_role("button", name="Reset fixtures").click()
+        card = page.get_by_role("article", name="Pinecrest Household Checking")
+        cedar = page.get_by_role("article", name="Cedar Travel Envelope")
+        page.get_by_label("Simulate slow save").check()
+        page.get_by_label("Simulate save failure").check()
+        card.get_by_role("button", name="Update balance").click()
+        card.get_by_placeholder("0.00").fill("222.22")
+        card.get_by_role("button", name="Save balance update").click()
+        cedar.get_by_role("button", name="Rename").click()
+        cedar.get_by_label("New account name").fill("Cedar Canceled Rename")
+        cedar.get_by_role("button", name="Save name").click()
+        page.get_by_role("button", name="Archived (1)").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(accounts_region.get_by_role("alert")).to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        expect(accounts_region.get_by_role("alert")).to_contain_text(
+            "Could not save rename for Cedar Travel Envelope"
+        )
+        page.get_by_role("button", name="Active (6)").click()
+        card.get_by_role("button", name="Cancel").click()
+        expect(accounts_region).not_to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        expect(accounts_region).to_contain_text(
+            "Could not save rename for Cedar Travel Envelope"
+        )
+        cedar.get_by_label("New account name").press("Escape")
+        expect(accounts_region).not_to_contain_text("Could not save")
+
+        # 3c. Archiving clears obsolete warnings for that account; others remain.
+        page.get_by_label("Simulate slow save").check()
+        page.get_by_label("Simulate save failure").check()
+        card.get_by_role("button", name="Update balance").click()
+        card.get_by_placeholder("0.00").fill("333.33")
+        card.get_by_role("button", name="Save balance update").click()
+        cedar.get_by_role("button", name="Rename").click()
+        cedar.get_by_label("New account name").fill("Cedar Kept Warning")
+        cedar.get_by_role("button", name="Save name").click()
+        page.get_by_role("button", name="Archived (1)").click()
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(accounts_region.get_by_role("alert")).to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        page.get_by_role("button", name="Active (6)").click()
+        page.get_by_label("Simulate save failure").uncheck()
+        page.get_by_label("Simulate slow save").uncheck()
+        card.get_by_role("button", name="Archive", exact=True).click()
+        card.get_by_role("button", name="Confirm archive").click()
+        expect(accounts_region).not_to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        expect(accounts_region).to_contain_text(
+            "Could not save rename for Cedar Travel Envelope"
+        )
+        page.get_by_role("button", name="Archived (2)").click()
+        expect(accounts_region).not_to_contain_text(
+            "Could not save balance update for Pinecrest Household Checking"
+        )
+        expect(accounts_region).to_contain_text(
+            "Could not save rename for Cedar Travel Envelope"
+        )
+
+        # 4. Same-tick duplicate submissions for all 4 operations dispatch 1 timer each.
+        page.get_by_role("button", name="Reset fixtures").click()
+        page.evaluate(
+            """() => {
+                window.__slowTimers = 0;
+                const orig = window.setTimeout;
+                window.setTimeout = (fn, ms, ...args) => {
+                    if (ms >= 1000) window.__slowTimers += 1;
+                    return orig.call(window, fn, ms, ...args);
+                };
+            }"""
+        )
+
+        # Create x2 same-tick
+        page.get_by_label("Simulate slow save").check()
+        name.fill("Single Create Only")
+        page.get_by_role("combobox", name="Currency").select_option("USD")
+        page.evaluate(
+            """() => {
+                window.__slowTimers = 0;
+                const form = document.querySelector("section form");
+                form.requestSubmit();
+                form.requestSubmit();
+            }"""
+        )
+        assert page.evaluate("window.__slowTimers") == 1
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(page.get_by_role("article", name="Single Create Only")).to_have_count(1)
+
+        # Rename x2 same-tick
+        card.get_by_role("button", name="Rename").click()
+        card.get_by_label("New account name").fill("Single Rename Only")
+        page.evaluate(
+            """() => {
+                window.__slowTimers = 0;
+                const article = [...document.querySelectorAll("article")].find(
+                    (a) => a.textContent?.includes("Pinecrest Household Checking"),
+                );
+                const form = article.querySelector("form");
+                form.requestSubmit();
+                form.requestSubmit();
+            }"""
+        )
+        assert page.evaluate("window.__slowTimers") == 1
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        renamed = page.get_by_role("article", name="Single Rename Only")
+        expect(renamed).to_have_count(1)
+
+        # Balance update x2 same-tick
+        renamed.get_by_role("button", name="Update balance").click()
+        renamed.get_by_placeholder("0.00").fill("50.00")
+        page.evaluate(
+            """() => {
+                window.__slowTimers = 0;
+                const article = [...document.querySelectorAll("article")]
+                    .find((a) => a.textContent?.includes("Single Rename Only"));
+                const form = article.querySelector("form");
+                form.requestSubmit();
+                form.requestSubmit();
+            }"""
+        )
+        assert page.evaluate("window.__slowTimers") == 1
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(renamed.get_by_role("button", name="History")).to_contain_text(
+            "History (4)"
+        )
+
+        # Archive x2 same-tick
+        renamed.get_by_role("button", name="Archive", exact=True).click()
+        page.evaluate(
+            """() => {
+                window.__slowTimers = 0;
+                const article = [...document.querySelectorAll("article")]
+                    .find((a) => a.textContent?.includes("Single Rename Only"));
+                const confirm = [...article.querySelectorAll("button")]
+                    .find((b) => b.textContent?.includes("Confirm archive"));
+                confirm.click();
+                confirm.click();
+            }"""
+        )
+        assert page.evaluate("window.__slowTimers") == 1
+        page.clock.fast_forward(2000)
+        page.clock.run_for(100)
+        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(page.get_by_role("button", name="Archived (2)")).to_be_visible()
+
+        assert console_errors == []
+        assert page_errors == []
         browser.close()

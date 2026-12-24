@@ -35,19 +35,22 @@ export function ManualAccountsPreviewClient() {
   const [simulateFailure, setSimulateFailure] = useState(false);
   const [simulateDelay, setSimulateDelay] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
+  const resetGenerationRef = useRef(0);
+  const simulateDelayRef = useRef(false);
+  const simulateFailureRef = useRef(false);
   const nextIdRef = useRef(1);
-
-  async function maybeDelay() {
-    if (simulateDelay) {
-      await wait(SIMULATED_DELAY_MS);
-    }
-  }
 
   async function handleCreateAccount(
     input: CreateManualAccountInput,
   ): Promise<ManualAccountActionResult> {
-    await maybeDelay();
-    if (simulateFailure) {
+    const startedGeneration = resetGenerationRef.current;
+    if (simulateDelayRef.current) {
+      await wait(SIMULATED_DELAY_MS);
+    }
+    if (resetGenerationRef.current !== startedGeneration) {
+      return { ok: false, error: "Preview reset." };
+    }
+    if (simulateFailureRef.current) {
       return {
         ok: false,
         error:
@@ -83,8 +86,14 @@ export function ManualAccountsPreviewClient() {
   async function handleRenameAccount(
     input: RenameManualAccountInput,
   ): Promise<ManualAccountActionResult> {
-    await maybeDelay();
-    if (simulateFailure) {
+    const startedGeneration = resetGenerationRef.current;
+    if (simulateDelayRef.current) {
+      await wait(SIMULATED_DELAY_MS);
+    }
+    if (resetGenerationRef.current !== startedGeneration) {
+      return { ok: false, error: "Preview reset." };
+    }
+    if (simulateFailureRef.current) {
       return {
         ok: false,
         error:
@@ -108,8 +117,14 @@ export function ManualAccountsPreviewClient() {
   async function handleRecordBalance(
     input: RecordDatedBalanceInput,
   ): Promise<ManualAccountActionResult> {
-    await maybeDelay();
-    if (simulateFailure) {
+    const startedGeneration = resetGenerationRef.current;
+    if (simulateDelayRef.current) {
+      await wait(SIMULATED_DELAY_MS);
+    }
+    if (resetGenerationRef.current !== startedGeneration) {
+      return { ok: false, error: "Preview reset." };
+    }
+    if (simulateFailureRef.current) {
       return {
         ok: false,
         error:
@@ -148,8 +163,14 @@ export function ManualAccountsPreviewClient() {
   async function handleArchiveAccount(
     input: ArchiveManualAccountInput,
   ): Promise<ManualAccountActionResult> {
-    await maybeDelay();
-    if (simulateFailure) {
+    const startedGeneration = resetGenerationRef.current;
+    if (simulateDelayRef.current) {
+      await wait(SIMULATED_DELAY_MS);
+    }
+    if (resetGenerationRef.current !== startedGeneration) {
+      return { ok: false, error: "Preview reset." };
+    }
+    if (simulateFailureRef.current) {
       return {
         ok: false,
         error:
@@ -171,10 +192,13 @@ export function ManualAccountsPreviewClient() {
   }
 
   function handleReset() {
+    resetGenerationRef.current += 1;
+    simulateFailureRef.current = false;
+    simulateDelayRef.current = false;
     setAccounts([...syntheticManualAccounts]);
     setSimulateFailure(false);
     setSimulateDelay(false);
-    setResetVersion((prev) => prev + 1);
+    setResetVersion(resetGenerationRef.current);
     nextIdRef.current = 1;
   }
 
@@ -198,7 +222,11 @@ export function ManualAccountsPreviewClient() {
             <input
               type="checkbox"
               checked={simulateDelay}
-              onChange={(event) => setSimulateDelay(event.target.checked)}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                simulateDelayRef.current = checked;
+                setSimulateDelay(checked);
+              }}
               className="h-4 w-4 accent-[#163e34]"
             />
             Simulate slow save
@@ -208,7 +236,11 @@ export function ManualAccountsPreviewClient() {
             <input
               type="checkbox"
               checked={simulateFailure}
-              onChange={(event) => setSimulateFailure(event.target.checked)}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                simulateFailureRef.current = checked;
+                setSimulateFailure(checked);
+              }}
               className="h-4 w-4 accent-[#8a4b10]"
             />
             Simulate save failure

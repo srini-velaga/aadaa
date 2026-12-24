@@ -48,6 +48,7 @@ export interface ManualAccountItemProps {
   onArchiveAccount?: (
     input: ArchiveManualAccountInput,
   ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
+  onCancelPanel?: (panel: Exclude<AccountActionPanel, "none">) => void;
   initialPanel?: AccountActionPanel;
   initialRenameDraft?: string;
   initialBalanceDraft?: Partial<DatedBalanceDraft>;
@@ -68,6 +69,7 @@ export function ManualAccountItem({
   onRenameAccount,
   onRecordBalance,
   onArchiveAccount,
+  onCancelPanel,
   initialPanel = "none",
   initialRenameDraft,
   initialBalanceDraft,
@@ -96,20 +98,25 @@ export function ManualAccountItem({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(initialBusy);
+  const [focusInvalidSeq, setFocusInvalidSeq] = useState(0);
 
   const renameTriggerRef = useRef<HTMLButtonElement>(null);
   const balanceTriggerRef = useRef<HTMLButtonElement>(null);
   const archiveTriggerRef = useRef<HTMLButtonElement>(null);
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const renameFormRef = useRef<HTMLFormElement>(null);
+  const balanceFormRef = useRef<HTMLFormElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const balanceAmountInputRef = useRef<HTMLInputElement>(null);
   const archiveCancelRef = useRef<HTMLButtonElement>(null);
   const restoreFocusTargetRef = useRef<AccountActionPanel | "history" | null>(
     null,
   );
+  const invalidPanelRef = useRef<"rename" | "balance" | null>(null);
   const shouldFocusPanelRef = useRef(false);
   const isMountedRef = useRef(true);
   const operationIdRef = useRef(0);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -117,6 +124,21 @@ export function ManualAccountItem({
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (focusInvalidSeq === 0) return;
+    const target = invalidPanelRef.current;
+    invalidPanelRef.current = null;
+    if (target === "rename" && activePanel === "rename") {
+      renameFormRef.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+    } else if (target === "balance" && activePanel === "balance") {
+      balanceFormRef.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+    }
+  }, [focusInvalidSeq, activePanel]);
 
   useEffect(() => {
     if (!shouldFocusPanelRef.current) return;
@@ -139,8 +161,11 @@ export function ManualAccountItem({
   }, [activePanel]);
 
   function openPanel(panel: Exclude<AccountActionPanel, "none">) {
-    if (isArchived || busy) return;
+    if (isArchived || busy || inFlightRef.current) return;
     operationIdRef.current += 1;
+    if (activePanel !== "none" && activePanel !== panel) {
+      onCancelPanel?.(activePanel);
+    }
     setPanelError(null);
     setFieldErrors({});
     setStatusMessage(null);
@@ -161,8 +186,12 @@ export function ManualAccountItem({
   function closePanel(
     restoreFocus: boolean,
     explicitTarget?: AccountActionPanel | "history",
+    reason: "cancel" | "complete" = "cancel",
   ) {
     operationIdRef.current += 1;
+    if (reason === "cancel" && activePanel !== "none") {
+      onCancelPanel?.(activePanel);
+    }
     if (restoreFocus && (explicitTarget || activePanel !== "none")) {
       restoreFocusTargetRef.current = explicitTarget ?? activePanel;
       shouldFocusPanelRef.current = true;
@@ -173,7 +202,7 @@ export function ManualAccountItem({
   }
 
   function handlePanelKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape" && !busy) {
+    if (event.key === "Escape" && !busy && !inFlightRef.current) {
       event.preventDefault();
       closePanel(true);
     }
@@ -181,12 +210,14 @@ export function ManualAccountItem({
 
   async function handleRenameSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || inFlightRef.current) return;
 
     setPanelError(null);
     const validation = validateRenameAccount(account.name, renameDraft);
     if (!validation.ok) {
       setFieldErrors(validation.errors);
+      invalidPanelRef.current = "rename";
+      setFocusInvalidSeq((prev) => prev + 1);
       setPanelError("Please fix the account name and try again.");
       return;
     }
@@ -199,6 +230,7 @@ export function ManualAccountItem({
     }
 
     const submittedOpId = ++operationIdRef.current;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const result = await onRenameAccount({
@@ -215,7 +247,7 @@ export function ManualAccountItem({
       setStatusMessage(result.message ?? `Renamed to ${validation.value}.`);
       // Do not close or reset if the user switched panels or started a newer draft.
       if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "rename");
+        closePanel(true, "rename", "complete");
       }
     } catch (error) {
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
@@ -227,6 +259,7 @@ export function ManualAccountItem({
           : "Could not rename account. Your input was kept.",
       );
     } finally {
+      inFlightRef.current = false;
       if (isMountedRef.current) {
         setBusy(false);
       }
@@ -235,12 +268,14 @@ export function ManualAccountItem({
 
   async function handleBalanceSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || inFlightRef.current) return;
 
     setPanelError(null);
     const validation = validateDatedBalance(account.currency, balanceDraft);
     if (!validation.ok) {
       setFieldErrors(validation.errors);
+      invalidPanelRef.current = "balance";
+      setFocusInvalidSeq((prev) => prev + 1);
       setPanelError("Please fix the highlighted fields and try again.");
       return;
     }
@@ -255,6 +290,7 @@ export function ManualAccountItem({
     }
 
     const submittedOpId = ++operationIdRef.current;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const result = await onRecordBalance({
@@ -273,7 +309,7 @@ export function ManualAccountItem({
           `Recorded ${formatExactDecimal(validation.value.amount, validation.value.currency)} for ${formatSnapshotDate(validation.value.asOfDate)}.`,
       );
       if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "balance");
+        closePanel(true, "balance", "complete");
       }
     } catch (error) {
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
@@ -285,6 +321,7 @@ export function ManualAccountItem({
           : "Could not record balance update. Your entries were kept.",
       );
     } finally {
+      inFlightRef.current = false;
       if (isMountedRef.current) {
         setBusy(false);
       }
@@ -292,7 +329,7 @@ export function ManualAccountItem({
   }
 
   async function handleArchiveConfirm() {
-    if (busy) return;
+    if (busy || inFlightRef.current) return;
     setPanelError(null);
 
     if (!onArchiveAccount) {
@@ -302,6 +339,7 @@ export function ManualAccountItem({
     }
 
     const submittedOpId = ++operationIdRef.current;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const result = await onArchiveAccount({ accountId: account.id });
@@ -316,7 +354,7 @@ export function ManualAccountItem({
       );
       // If the card stays mounted (e.g. All filter), focus the surviving History button.
       if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "history");
+        closePanel(true, "history", "complete");
       }
     } catch (error) {
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
@@ -328,6 +366,7 @@ export function ManualAccountItem({
           : "Could not archive account. No changes were saved.",
       );
     } finally {
+      inFlightRef.current = false;
       if (isMountedRef.current) {
         setBusy(false);
       }
@@ -351,6 +390,7 @@ export function ManualAccountItem({
   const balanceDateId = `${idPrefix}-balance-date`;
   const balanceDateErrorId = `${idPrefix}-balance-date-error`;
   const balanceNoteId = `${idPrefix}-balance-note`;
+  const balanceNoteErrorId = `${idPrefix}-balance-note-error`;
   const archiveTitleId = `${idPrefix}-archive-title`;
   const archiveDescId = `${idPrefix}-archive-desc`;
   const historyPanelId = `${idPrefix}-history`;
@@ -358,7 +398,7 @@ export function ManualAccountItem({
   return (
     <article
       aria-labelledby={headingId}
-      className={`rounded-3xl border p-5 transition-colors sm:p-6 ${
+      className={`min-w-0 rounded-3xl border p-5 transition-colors [overflow-wrap:anywhere] sm:p-6 ${
         isArchived
           ? "border-[#163e34]/12 bg-[#f3f2ed]"
           : "border-black/10 bg-white"
@@ -402,7 +442,7 @@ export function ManualAccountItem({
           ) : null}
         </div>
 
-        <div className="sm:text-right">
+        <div className="min-w-0 sm:text-right">
           {currentBalance === null ? (
             <div>
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -512,7 +552,7 @@ export function ManualAccountItem({
           ref={historyTriggerRef}
           type="button"
           aria-expanded={historyOpen}
-          aria-controls={historyPanelId}
+          aria-controls={historyOpen ? historyPanelId : undefined}
           onClick={() => setHistoryOpen((prev) => !prev)}
           className="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#38544b] transition-colors hover:bg-[#e6eee4]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
         >
@@ -528,6 +568,7 @@ export function ManualAccountItem({
 
       {activePanel === "rename" ? (
         <form
+          ref={renameFormRef}
           onSubmit={handleRenameSubmit}
           onKeyDown={handlePanelKeyDown}
           noValidate
@@ -552,6 +593,7 @@ export function ManualAccountItem({
             <input
               ref={renameInputRef}
               id={renameInputId}
+              required
               type="text"
               value={renameDraft}
               onChange={(event) => {
@@ -591,6 +633,7 @@ export function ManualAccountItem({
 
       {activePanel === "balance" ? (
         <form
+          ref={balanceFormRef}
           onSubmit={handleBalanceSubmit}
           onKeyDown={handlePanelKeyDown}
           noValidate
@@ -628,6 +671,7 @@ export function ManualAccountItem({
                 <input
                   ref={balanceAmountInputRef}
                   id={balanceAmountId}
+                  required
                   type="text"
                   inputMode="decimal"
                   value={balanceDraft.amount}
@@ -674,6 +718,7 @@ export function ManualAccountItem({
                 </label>
                 <input
                   id={balanceDateId}
+                  required
                   type="date"
                   value={balanceDraft.asOfDate}
                   onChange={(event) => {
@@ -714,16 +759,30 @@ export function ManualAccountItem({
                 id={balanceNoteId}
                 type="text"
                 value={balanceDraft.note}
-                onChange={(event) =>
+                onChange={(event) => {
                   setBalanceDraft((prev) => ({
                     ...prev,
                     note: event.target.value,
-                  }))
+                  }));
+                  setFieldErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.note;
+                    return next;
+                  });
+                }}
+                aria-invalid={Boolean(fieldErrors.note)}
+                aria-describedby={
+                  fieldErrors.note ? balanceNoteErrorId : undefined
                 }
                 placeholder="e.g. Monthly statement correction"
                 autoComplete="off"
                 className={INPUT_CLASS}
               />
+              {fieldErrors.note ? (
+                <p id={balanceNoteErrorId} role="alert" className={ERROR_CLASS}>
+                  {fieldErrors.note}
+                </p>
+              ) : null}
             </div>
           </fieldset>
 
