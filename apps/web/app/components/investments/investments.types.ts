@@ -1,23 +1,12 @@
-import type { ChartCoverage } from "../charts/charts.types";
-
-export interface Position {
-  id: string;
-  name: string;
-  currency: string;
-  quantity: string;
-  price: string | null;
-  priceAsOf: string | null;
-  value: string | null;
-}
+import type { components } from "@finance/api-client";
 
 export interface InvestmentsData {
   currency: string;
   accountValue: string | null;
   accountAsOf: string | null;
-  holdingsAsOf: string;
+  holdingsAsOf: string | null;
   cash: string | null;
-  positions: readonly Position[];
-  coverage?: ChartCoverage;
+  positions: readonly components["schemas"]["HeldPosition"][];
 }
 
 export type InvestmentsProps =

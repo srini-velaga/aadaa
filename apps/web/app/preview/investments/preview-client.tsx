@@ -41,6 +41,7 @@ export function InvestmentsPreviewClient() {
           ))}
         </select>
       </div>
+      <h2 className="sr-only">Synthetic investment account</h2>
       <Investments {...scenarios[scenario]} />
     </div>
   );
