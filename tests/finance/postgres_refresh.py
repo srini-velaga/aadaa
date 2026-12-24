@@ -840,6 +840,13 @@ def test_the_api_says_which_transactions_could_not_be_saved(
     assert warning["message"].startswith("1 bank transaction ")
     january_only = get(1, "/v1/cash-flow", start="2026-01", end="2026-02")
     assert "unsaved_transactions" not in codes(january_only)
+    # An account with nothing but unsaved transactions in a range does have some.
+    for day, silent in ((date(2026, 3, 31), True), (date(2026, 4, 9), False)):
+        report(checking, ("source", day))
+        april = get(1, "/v1/cash-flow", start="2026-04", end="2026-05")
+        [none] = [w for w in april["warnings"] if w["code"] == "missing_transactions"]
+        assert (str(OLD_CHECKING) in none["account_ids"]) == silent
+        assert "unsaved_transactions" in codes(april)
     # Without a date it can belong anywhere, also in a filtered list.
     report(checking, ("source", None))
     assert cash_flow(**whole)[0] == [True, True]

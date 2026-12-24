@@ -361,6 +361,13 @@ def test_months_with_unsaved_transactions_are_partial() -> None:
     assert partial(gap((CHECKING, None))) == ([True, True, True], 1)
     assert partial(gap((None, None))) == ([True, True, True], 1)
     assert partial(gap((CARD, None))) == ([True, True, False], 1)
+    # The card's last transaction could be a transfer that arrives in March.
+    late = [account(CHECKING), account(CARD, datetime(2026, 2, 27, tzinfo=UTC))]
+    accounts[:] = late
+    assert partial(gap((CARD, None))) == ([True, True, True], 1)
+    # A bank can send a placeholder for a date.
+    for day in (date.min, date.max):
+        assert partial(gap((CHECKING, day))) == ([False, False, False], 0)
 
 
 def test_accounts_without_transactions_are_listed() -> None:

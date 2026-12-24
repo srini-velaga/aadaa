@@ -491,8 +491,15 @@ def _cash_flow(
         for account_id, _ in gap.places
         if account_id
     }
-    # An account whose transactions could not be saved does have some.
-    silent = [i for i in report.unavailable if i not in incomplete]
+    finish = next_month(months[-1])
+    # An account whose transactions in the range could not be saved does have some.
+    unsaved_here = {
+        account_id
+        for gap in report.unsaved
+        for account_id, day in gap.places
+        if day is None or months[0] <= day < finish
+    }
+    silent = [i for i in report.unavailable if i not in unsaved_here]
     rows = {row.id: row for row in ledger}
     period = report.period
 
@@ -532,7 +539,6 @@ def _cash_flow(
     uncounted = [row.id for row in excluded if row.reason != "left_out_by_owner"]
 
     review = transfers(period.transfers.review)
-    finish = next_month(months[-1])
     ignored = [
         row_id
         for answer in period.transfers.unapplied

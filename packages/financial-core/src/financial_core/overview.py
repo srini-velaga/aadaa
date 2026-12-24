@@ -202,8 +202,8 @@ def monthly_cash_flow(
     Pass the whole ledger. An account covers the months from its first posted row
     to its last, because nothing shows that it reported outside them. A transaction
     that could not be stored makes every month partial in which it or the other side
-    of its transfer can be. Without a date, it could belong to any month in which its
-    account is expected.
+    of its transfer can be. Without a date, it could belong to any month before its
+    account was archived.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")
@@ -227,16 +227,17 @@ def monthly_cash_flow(
     unavailable: list[UUID] = []
     unsupported: list[UUID] = []
     uncovered: set[date] = set()
-    open_in: dict[UUID | None, list[date]] = {None: list(months)}
+    last_open: dict[UUID | None, date] = {}
     for account in accounts:
         seen = posted.get(account.id)
         covered = [m for m in months if seen and min(seen) <= m <= max(seen)]
         archived = account.archived_at
+        if archived:
+            last_open[account.id] = archived.astimezone(UTC).date()
         # Archiving later does not complete the months before it.
         expected = [
             m for m in months if not archived or m < archived.astimezone(UTC).date()
         ]
-        open_in[account.id] = expected
         if not expected and not covered:
             continue
         if account.currency != "USD":
@@ -254,16 +255,17 @@ def monthly_cash_flow(
     for gap in unsaved:
         places = set()
         for account_id, day in gap.places:
-            # It may also be the other side of a transfer that is counted as spending.
-            touched = (
-                open_in[account_id]
-                if day is None
-                else [
-                    near.replace(day=1)
-                    for near in (day - MATCH_WINDOW, day, day + MATCH_WINDOW)
-                ]
-            )
-            if not set(touched).isdisjoint(months):
+            # It may also be the other side of a transfer in a month close by.
+            touched = [
+                month
+                for month, finish in periods
+                if (
+                    month - MATCH_WINDOW <= last_open.get(account_id, end)
+                    if day is None
+                    else month - MATCH_WINDOW <= day < finish + MATCH_WINDOW
+                )
+            ]
+            if touched:
                 uncovered.update(touched)
                 places.add((account_id, day))
         if places:
