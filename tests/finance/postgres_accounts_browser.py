@@ -53,7 +53,7 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
             page.reload(wait_until="networkidle")
             retry = main.get_by_role("button", name="Try again: Accounts", exact=True)
             expect(retry).to_be_visible()
-            main.focus()
+            main.get_by_role("link", name="How it was built").focus()
             page.keyboard.press("Tab")
             expect(retry).to_be_focused()
         finally:

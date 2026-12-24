@@ -157,8 +157,9 @@ It ends with the address for Vercel. Use `/health` from outside. Cloud Run answe
    (`cle1`), near the API.
 
 Under **Environment Variables**, keep **Enable access to System Environment Variables**
-selected. The build uses Vercel's `VERCEL` variable to hide the `/preview` pages. If you
-change this setting, redeploy.
+selected. The build uses Vercel's `VERCEL` variable to hide the `/preview` pages, and a
+shared link needs the site's address to show its image. If you change this setting,
+redeploy.
 
 Add no database setting here. Every push to main then updates the site. Other branches
 are not built, because each preview counts toward Hobby's

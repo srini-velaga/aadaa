@@ -136,7 +136,9 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/settings", wait_until="networkidle")
     skip = page.get_by_role("link", name="Skip to main content")
+    built = page.get_by_role("main").get_by_role("link", name="How it was built")
     expect(skip).not_to_be_in_viewport()
+    assert box(built)["height"] >= 44
 
     page.keyboard.press("Tab")
     expect(skip).to_be_focused()
@@ -147,12 +149,16 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
         expect(link).to_be_focused()
         assert link.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
     page.keyboard.press("Tab")
+    expect(built).to_be_focused()
+    page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Check API")).to_be_focused()
 
     skip.focus()
     page.keyboard.press("Enter")
     expect(page.get_by_role("main")).to_be_focused()
     expect(skip).not_to_be_in_viewport()
+    page.keyboard.press("Tab")
+    expect(built).to_be_focused()
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Check API")).to_be_focused()
 
@@ -164,7 +170,8 @@ def test_check_api_on_settings(page: Page, width: int) -> None:
     button = page.get_by_role("button", name="Check API")
     assert box(button)["height"] >= 44
 
-    for _ in range(len(ROUTES) + 2):
+    # The skip link, the navigation, the introduction link, then the button.
+    for _ in range(len(ROUTES) + 3):
         page.keyboard.press("Tab")
     expect(button).to_be_focused()
     outline = """e => {
