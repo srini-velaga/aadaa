@@ -154,16 +154,39 @@ make db-seed
 make db-seed
 ```
 
-The [seed](database/seed.py) inserts two owners and six dated balances.
-Repeated runs preserve existing rows. The demo checking account (UUID integer
-101 for owner 1) has USD 4285.50 at 2026-01-01 12:00 UTC. Use the timestamp
-to select the latest observation, including when its amount is null.
+The [seed](database/seed.py) inserts two owners and six accounts, each with a
+balance dated 2026-01-01. It then adds a [year of history](database/history.py)
+for owner 1: 254 transactions in 2025 and month-end balances for three accounts.
+The history has income, spending, refunds, transfers, card payments and three
+pending rows. The savings balance (account 102) is unknown on 2025-08-31.
+Repeated runs preserve existing rows, including your changes to them.
 
-**Rollback deletes data.** On a disposable database at revision 0001,
-`make db-rollback` drops observations, accounts and owners. Run
-`make db-migrate db-seed` to recreate the examples, or `make db-down`
-to stop the local database. See [ADR 0002](docs/adr/0002-money-and-ownership.md)
-before connecting an application. Compose credentials are for maintenance.
+The demo checking account (UUID integer 101 for owner 1) has USD 4285.50 at
+2026-01-01 12:00 UTC. To find a current balance, take the latest `as_of` date on
+or before the requested day, then the latest `observed_at` among the entries for
+that date. A null amount means unknown, so never fall back to an older entry.
+`database.balances` applies this rule. See
+[ADR 0005](docs/adr/0005-manual-balance-entries.md).
+
+**Rollback deletes data.** Run `make db-rollback` on a disposable database only.
+Each run goes back one revision from the current one.
+
+| From | Removes | Stops without changes when |
+| --- | --- | --- |
+| 0004 | All transactions | Any category override or transfer link is stored |
+| 0003 | Institution names, archive state, notes, balance dates and request IDs | It would lose any of these, apart from request IDs, or an account uses a type added in 0003 |
+| 0002 | The mapping from sign-in identities to owners | Never |
+| 0001 | Balances, accounts and owners | Never |
+
+After 0004 is rolled back, the accounts and all balance entries remain, including
+the seeded month-end ones. Run `make db-migrate db-seed` to recreate the examples,
+or `make db-down` to stop the local database. A login provisioned before a
+revision needs the grants in that revision's decision record, and so does any
+login after a rollback and new migration. See
+[ADR 0002](docs/adr/0002-money-and-ownership.md),
+[ADR 0005](docs/adr/0005-manual-balance-entries.md) and
+[ADR 0009](docs/adr/0009-ledger-storage.md) before connecting an application.
+Compose credentials are for maintenance.
 
 ## Local checking demo
 

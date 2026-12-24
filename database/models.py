@@ -6,6 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
+from financial_core.ledger import Category
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -71,6 +72,86 @@ class Observation(Base):
         ),
         sa.CheckConstraint("char_length(note) BETWEEN 1 AND 240", name="note_length"),
         sa.UniqueConstraint("owner_id", "request_id", name="balance_request"),
+    )
+
+
+class TransactionRow(Base):
+    """What the source reported. Inflows are positive in every account, and
+    removed_at hides a row that the source withdrew or replaced."""
+
+    __tablename__ = "transactions"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID]
+    source_id: Mapped[str]
+    predecessor_source_id: Mapped[str | None]
+    currency: Mapped[str]
+    amount: Mapped[Decimal] = mapped_column(sa.Numeric())
+    posted_on: Mapped[date]
+    pending: Mapped[bool]
+    merchant: Mapped[str | None]
+    provider_category: Mapped[str | None]
+    removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id", "currency"],
+            ["accounts.owner_id", "accounts.id", "accounts.currency"],
+        ),
+        sa.UniqueConstraint(
+            "owner_id", "account_id", "source_id", name="transaction_source"
+        ),
+        sa.CheckConstraint(
+            "amount > '-Infinity'::numeric AND amount < 'Infinity'::numeric",
+            name="finite_transaction_amount",
+        ),
+        sa.CheckConstraint(
+            "char_length(source_id) BETWEEN 1 AND 255", name="source_id_length"
+        ),
+        sa.CheckConstraint(
+            "predecessor_source_id <> source_id", name="predecessor_differs"
+        ),
+        sa.CheckConstraint(
+            sa.column("provider_category").in_([c.value for c in Category]),
+            name="provider_category",
+        ),
+        sa.Index("transactions_newest", "owner_id", "posted_on", "id"),
+    )
+
+
+class CategoryOverride(Base):
+    """The owner's own category, kept apart so that a sync cannot replace it."""
+
+    __tablename__ = "category_overrides"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    category: Mapped[str]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"], ["transactions.owner_id", "transactions.id"]
+        ),
+        sa.CheckConstraint(
+            sa.column("category").in_([c.value for c in Category]),
+            name="override_category",
+        ),
+    )
+
+
+class TransferLink(Base):
+    """The owner's answer for one pair. A rejection reverses a match."""
+
+    __tablename__ = "transfer_links"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    outflow_id: Mapped[UUID] = mapped_column(primary_key=True)
+    inflow_id: Mapped[UUID] = mapped_column(primary_key=True)
+    accepted: Mapped[bool]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "outflow_id"], ["transactions.owner_id", "transactions.id"]
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "inflow_id"], ["transactions.owner_id", "transactions.id"]
+        ),
+        sa.CheckConstraint("outflow_id <> inflow_id", name="two_transactions"),
     )
 
 

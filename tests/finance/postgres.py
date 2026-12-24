@@ -106,8 +106,8 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         )
         conn.exec_driver_sql("GRANT SELECT ON owners, identities TO app")
         conn.exec_driver_sql(
-            "GRANT SELECT, INSERT, UPDATE, DELETE "
-            "ON accounts, balance_observations TO app"
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, balance_observations, "
+            "transactions, category_overrides, transfer_links TO app"
         )
     engine = sa.create_engine(
         local_url().set(username="app", password=password), pool_size=1, max_overflow=0
@@ -256,7 +256,14 @@ def test_private_sessions(
         ):
             conn.execute(forbidden)
     # Refuse to serve if any private table loses its row security.
-    for table in ("accounts", "identities", "balance_observations"):
+    for table in (
+        "accounts",
+        "identities",
+        "balance_observations",
+        "transactions",
+        "category_overrides",
+        "transfer_links",
+    ):
         with admin.begin() as conn:
             conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
         with (
