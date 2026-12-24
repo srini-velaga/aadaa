@@ -1,0 +1,239 @@
+"""Exporting and deleting in Settings, through Next.js and the private API."""
+
+import io
+import re
+from collections.abc import Callable
+from zipfile import ZipFile
+
+import pytest
+from playwright.sync_api import Page, Route, expect, sync_playwright
+from postgres import admin  # noqa: F401
+from postgres_sign_in_browser import (  # noqa: F401
+    MFA_CODE,
+    USERS,
+    PretendAuth,
+    auth,
+    email_code,
+    running,
+    sign_in,
+)
+from sqlalchemy import Engine, select
+
+from database.models import Erasure, Identity
+
+CODE = "New code from your authenticator app"
+
+
+def open_settings(page: Page, url: str, email: str) -> None:
+    page.goto(url + "/sign-in")
+    sign_in(page, email)
+    page.goto(url + "/settings")
+
+
+def end_session(page: Page) -> None:
+    """Do what another tab with the same session does when it signs out."""
+    page.evaluate("""() => {
+        const { access_token } = JSON.parse(sessionStorage["aadaa-session"]);
+        const payload = access_token.split(".")[1];
+        const { session_id } = JSON.parse(
+            atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+        new BroadcastChannel("aadaa-session-ended").postMessage(session_id);
+    }""")
+
+
+def press_until(page: Page, done: Callable[[], bool]) -> None:
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        if done():
+            return
+    pytest.fail("The keyboard did not reach it")
+
+
+def test_browser_export_and_deletion(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+
+    def asked_to_be_deleted() -> list[int]:
+        query = select(Identity.subject).join(
+            Erasure, Erasure.owner_id == Identity.owner_id
+        )
+        with admin.connect() as conn:
+            return sorted(subject.int for subject in conn.scalars(query))
+
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        first, second = USERS
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        main = page.get_by_role("main")
+        code = main.get_by_label(CODE)
+        alert = main.get_by_role("alert")
+        page.goto(url + "/settings")
+        expect(main).to_contain_text("Sign in to see your settings.")
+        expect(main.get_by_role("button")).to_have_count(0)
+
+        open_settings(page, url, first)
+        start = main.get_by_role("button", name="Download my data")
+        start.click()
+        expect(code).to_be_focused()
+        main.get_by_role("button", name="Cancel").click()
+        expect(main.get_by_role("heading", name="Download your data")).to_be_focused()
+        start.click()
+        page.keyboard.type("000000")
+        page.keyboard.press("Enter")
+        expect(alert).to_contain_text("did not match")
+        expect(code).to_be_focused()
+        code.fill(MFA_CODE)
+        with page.expect_download() as download:
+            page.keyboard.press("Enter")
+        expect(main.get_by_role("status").first).to_contain_text("has started")
+        name = download.value.suggested_filename
+        assert re.fullmatch(r"aadaa-export-\d{4}-\d\d-\d\d\.zip", name)
+        with ZipFile(io.BytesIO(download.value.path().read_bytes())) as archive:
+            rows = archive.read("transactions.csv").decode()
+        assert "Synthetic shop of owner 1" in rows
+        assert "owner 2" not in rows
+
+        # With the keyboard alone, and not before the box is ticked.
+        delete = main.get_by_role("button", name="Delete everything", exact=True)
+        for_good = main.get_by_role("button", name="Delete everything for good")
+        delete.click()
+        expect(main.get_by_role("heading", name="What is erased")).to_be_focused()
+        expect(main).to_contain_text("keep a copy for up to 7 days")
+        expect(code).to_be_disabled()
+        expect(for_good).to_be_disabled()
+        box = main.get_by_role("checkbox")
+        press_until(page, lambda: box.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Space")
+        press_until(page, lambda: code.evaluate("el => el === document.activeElement"))
+        page.keyboard.type("000000")
+        page.keyboard.press("Enter")
+        expect(alert).to_contain_text("did not match")
+        box.focus()
+        page.keyboard.press("Space")
+        page.keyboard.press("Space")
+        expect(box).to_be_focused()
+        expect(box).to_be_checked()
+        assert asked_to_be_deleted() == []
+        assert page.evaluate("document.documentElement.scrollWidth") <= 360
+
+        # Codes are told apart by the second, and nobody has two in one second.
+        page.wait_for_timeout(1100)
+        code.fill(MFA_CODE)
+        # Someone who opens another page before the answer still learns the outcome.
+        held: list[Route] = []
+        page.route("**/api/private/v1/me?*", held.append, times=1)
+        with page.expect_request("**/api/private/v1/me?*"):
+            page.keyboard.press("Enter")
+        page.get_by_role("link", name="Investments").click()
+        expect(main.get_by_role("heading", name="Investments").first).to_be_visible()
+        held[0].continue_()
+        done = main.get_by_role("heading", name="Your data is being deleted")
+        expect(done).to_be_focused()
+        expect(main.get_by_role("button")).to_have_count(0)
+        expect(page.get_by_role("link", name="Sign in", exact=True)).to_be_visible()
+        assert page.evaluate("sessionStorage.length") == 0
+        assert asked_to_be_deleted() == [1]
+
+        # Someone who comes back before the answer sees that the request is on its way.
+        # Trouble with the next try must not hide that it may have started.
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        main = page.get_by_role("main")
+        open_settings(page, url, second)
+
+        def fail(route: Route) -> None:
+            route.fulfill(status=503)
+
+        def lose_reply(route: Route) -> None:
+            assert route.fetch().status == 202
+            route.abort()
+
+        def open_deletion() -> None:
+            main.get_by_role("button", name="Delete everything", exact=True).click()
+            main.get_by_role("checkbox").check()
+
+        def try_to_delete() -> None:
+            main.get_by_label(CODE).fill(MFA_CODE)
+            page.keyboard.press("Enter")
+
+        def come_back_while_waiting() -> None:
+            page.get_by_role("link", name="Investments").click()
+            title = main.get_by_role("heading", name="Investments").first
+            expect(title).to_be_visible()
+            page.get_by_role("link", name="Settings").click()
+            expect(main).to_contain_text("asking for the deletion")
+            expect(main.get_by_role("button").last).to_be_disabled()
+
+        held.clear()
+        page.route("**/api/private/v1/me/confirmations", held.append, times=1)
+        open_deletion()
+        with page.expect_request("**/api/private/v1/me/confirmations"):
+            try_to_delete()
+        come_back_while_waiting()
+        fail(held.pop())
+        expect(main).to_contain_text("Nothing was deleted")
+        page.route("**/api/private/v1/me?*", held.append, times=1)
+        open_deletion()
+        with page.expect_request("**/api/private/v1/me?*"):
+            try_to_delete()
+        come_back_while_waiting()
+
+        # The session ends before the answer, as it does when another tab signs out.
+        end_session(page)
+        waiting = main.get_by_role("heading", name="Waiting for an answer")
+        unsure = main.get_by_role("heading", name="We could not confirm the deletion")
+        expect(waiting).to_be_focused()
+        waiting.blur()
+        fail(held.pop())
+        expect(unsure).to_be_focused()
+
+        # Whoever signs in next is neither told about it nor moved to another page.
+        main.get_by_role("link", name="sign in").click()
+        sign_in(page, second)
+        page.go_back()
+        page.route("**/api/private/v1/me?*", held.append, times=1)
+        open_deletion()
+        with page.expect_request("**/api/private/v1/me?*"):
+            try_to_delete()
+        end_session(page)
+        page.get_by_role("link", name="Sign in", exact=True).click()
+        email_code(page, second)
+        mfa = page.get_by_label("6-digit authenticator code")
+        expect(mfa).to_be_visible()
+        with page.expect_response("**/api/private/v1/me?*"):
+            held.pop().fulfill(status=202)
+        page.wait_for_timeout(500)
+        expect(mfa).to_be_visible()
+        mfa.fill(MFA_CODE)
+        page.get_by_role("button", name="Verify code").click()
+        signed_in = page.get_by_role("heading", name="You are signed in")
+        expect(signed_in).to_be_focused()
+        page.goto(url + "/settings")
+
+        page.route("**/api/private/v1/me?*", fail, times=1)
+        open_deletion()
+        try_to_delete()
+        warning = main.get_by_role("alert").filter(has_text="could not confirm")
+        expect(warning).to_be_visible()
+        page.route("**/api/private/v1/me/confirmations", held.append, times=1)
+        with page.expect_request("**/api/private/v1/me/confirmations"):
+            try_to_delete()
+        expect(main).to_contain_text("asking for the deletion")
+        expect(warning).to_be_visible()
+        fail(held.pop())
+        expect(main).to_contain_text("not available right now")
+        expect(warning).to_be_visible()
+
+        # The request arrives, but its answer never does. A phone must show that beside
+        # the button.
+        page.route("**/api/private/v1/me?*", lose_reply, times=1)
+        try_to_delete()
+        expect(warning).to_be_focused()
+        expect(warning).to_be_in_viewport()
+        assert asked_to_be_deleted() == [1, 2]
+        page.wait_for_timeout(1100)
+        try_to_delete()
+        expect(unsure).to_be_focused()
+        expect(main).to_contain_text("the deletion has started")

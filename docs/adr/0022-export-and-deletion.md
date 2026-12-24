@@ -137,8 +137,14 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
 
 ## Not included
 
-- **Screens.** They need a warning that a deletion cannot be undone, and should offer the
-  export first.
+- **A button to disconnect one bank.** It belongs with the other bank screens. Settings
+  has the export and the deletion. One submitted code runs all three steps, so nobody has
+  to hurry. It cannot show when a deletion is finished, because the sign-in is gone by
+  then. If the answer to a deletion is lost, it says that it does not know, but only until
+  the page is reloaded.
+- **Very large exports.** The web app waits 10 seconds for an answer. Building the file
+  took 6 seconds for 100,000 made-up transactions, so a much longer history would need
+  another way.
 - **A run against real Supabase and Plaid.** Check there that a new code moves the time in
   `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
   `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
