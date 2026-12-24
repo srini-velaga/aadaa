@@ -194,8 +194,8 @@ Run `make check-private ENV_FILE=.env.private`. It makes two test users and prov
 real services that sign-ups are off, an email code alone opens nothing, neither user can
 see or change the other's account, and a reset or sign-out ends a session at once. Then it
 deletes them. It never reads or changes other accounts. If it is interrupted, fails or
-names a test user that is left, delete the `delivered+aadaa-…` users in Supabase. Afterwards, delete the secret key in Supabase and
-its line in the file.
+names a test user that is left, delete the `delivered+aadaa-…` users in Supabase.
+Afterwards, delete the secret key in Supabase and its line in the file.
 
 **That nothing is shared.** In Cloud Shell:
 
