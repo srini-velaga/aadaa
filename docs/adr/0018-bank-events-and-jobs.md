@@ -30,7 +30,13 @@ the order of events does not matter. Events that arrive before a job starts shar
 repeating a webhook causes at most one more refresh, which changes nothing.
 
 Anyone can send a webhook that names an unknown key. Lookups are therefore limited to 10
-a minute, and known keys are kept for a day.
+a minute. A known key is looked up again after a day. If that fails, it stays in use for
+up to a week.
+
+**Known limit:** a new instance knows no key yet. Someone who keeps sending unknown keys
+can use up its lookups, and Plaid's webhooks then get a 503. No forged event is accepted,
+and the refresh every 12 hours still finds what changed. Only a lost `LOGIN_REPAIRED`
+needs the owner, who has to reconnect.
 
 **The receiver is an app of its own**, not a route in the public API. The demo cannot
 expose it through a wrong setting, and the service that answers the internet holds no
@@ -73,6 +79,7 @@ is hours old anyway.
 | --- | --- | --- |
 | The provider is down | 11 attempts in about a week, from [0017](0017-balance-snapshots.md): after 15 minutes, 1, 4 and 12 hours, then daily for 6 days | `exhausted`, and the connection is paused |
 | The run is killed, or its task is lost | 3 tasks for a job (`TASK_LIMIT`) | `exhausted` with `no_result`. It counts as one failed attempt of the connection |
+| Our own code or database fails | Counts as a failed attempt. If even that cannot be stored, the job stays open and uses its 3 tasks | As above |
 | The queue is down | No limit. Every sweep tries again | |
 
 **This is our recommendation for the ticket's open question, and the owner still has to
@@ -115,6 +122,8 @@ For the ticket that deploys this. All are needed to keep the worker private.
 - The worker's own account needs `roles/cloudtasks.enqueuer` on the queue and
   `roles/iam.serviceAccountUser` on the invoker account. The receiver's account needs
   neither.
+- Give neither service the administrator's database password. Set `POSTGRES_USER` and
+  `POSTGRES_PASSWORD` to the service's own login, because the public `/readyz` uses them.
 - Set the worker's timeout to 10 minutes (`RUN_LIMIT`), which must stay below
   `FINISH_WITHIN`. Limit the queue to a few attempts within an hour.
 - Sweep every 5 minutes. That stays in the free allowance of
@@ -127,6 +136,9 @@ For the ticket that deploys this. All are needed to keep the worker private.
   Plaid's transport, whose `PlaidProvider.webhook_key` is the key lookup, and the function
   that finds a connection's credential. Its connections must use the provider name
   `plaid`, and it must set the webhook address when linking.
+- **RKI-9** should also check in Sandbox whether Plaid signs a repeated webhook again.
+  Its documentation does not say. If it keeps the old time, repeats after five minutes are
+  refused as too old, and the next planned refresh has to find the change.
 - **RKI-14** can alert on `exhausted` jobs and on sweeps that answer 503. Jobs are never
   deleted, about two a day for each connection plus its events.
 - `PENDING_DISCONNECT` and `NEW_ACCOUNTS_AVAILABLE` need the owner to act, so they are

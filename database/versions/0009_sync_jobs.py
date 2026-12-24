@@ -79,6 +79,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["owner_id", "job_id"], ["sync_jobs.owner_id", "sync_jobs.id"]
         ),
+        sa.CheckConstraint("number BETWEEN 1 AND 10", name="task_number"),
     )
     op.create_index(
         "undispatched_tasks",

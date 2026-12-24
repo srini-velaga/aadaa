@@ -32,6 +32,8 @@ CLOCK_SKEW = 60
 LARGEST_BODY = 64 * 1024
 # Fetch a known key again after a day, to notice when Plaid retires it.
 KEEP_KEY = 24 * 60 * 60
+# If that fails, keep using it for up to a week.
+DROP_KEY = 7 * KEEP_KEY
 # Anyone can name an unknown key. Do not let them use up our requests to Plaid.
 LOOKUPS_PER_MINUTE = 10
 CAUSES = {
@@ -96,14 +98,26 @@ class Verifier:
             raise Rejected("changed body")
 
     def _key(self, key_id: str) -> _Key:
-        now = time.time()
+        known = self._keys.get(key_id)
+        if known is not None and time.time() - known.fetched_at < KEEP_KEY:
+            return known
+        # One lookup at a time, so that webhooks that arrive together share it.
         with self._lock:
-            known = self._keys.get(key_id)
-            if known is not None and now - known.fetched_at < KEEP_KEY:
+            newer = self._keys.get(key_id)
+            if newer is not None and newer is not known:
+                return newer
+            try:
+                return self._fetch(key_id)
+            except KeysUnavailable:
+                if known is None or time.time() - known.fetched_at >= DROP_KEY:
+                    raise
                 return known
-            if len(self._lookups) == LOOKUPS_PER_MINUTE and now - self._lookups[0] < 60:
-                raise KeysUnavailable
-            self._lookups.append(now)
+
+    def _fetch(self, key_id: str) -> _Key:
+        now = time.time()
+        if len(self._lookups) == LOOKUPS_PER_MINUTE and now - self._lookups[0] < 60:
+            raise KeysUnavailable
+        self._lookups.append(now)
         try:
             found = self._lookup(key_id)
             if found is None:

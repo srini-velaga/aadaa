@@ -421,6 +421,8 @@ class OutboxTask(Base):
         sa.ForeignKeyConstraint(
             ["owner_id", "job_id"], ["sync_jobs.owner_id", "sync_jobs.id"]
         ),
+        # Room to raise TASK_LIMIT, and an end to what a login can add.
+        sa.CheckConstraint("number BETWEEN 1 AND 10", name="task_number"),
         sa.Index(
             "undispatched_tasks",
             "owner_id",

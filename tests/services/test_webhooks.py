@@ -5,6 +5,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from typing import Any
 from unittest.mock import MagicMock
@@ -235,6 +236,36 @@ def test_unknown_keys_cannot_use_up_our_requests_to_plaid(
     assert len(plaid.asked) == webhooks.LOOKUPS_PER_MINUTE
     # A key that is known already keeps working.
     assert send(client, event(), plaid.sign(event())) == 204
+
+
+def test_a_known_key_outlasts_a_flood_or_an_outage(
+    client: TestClient, plaid: Plaid, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert send(client, event(), plaid.sign(event())) == 204
+    monkeypatch.setattr(webhooks, "KEEP_KEY", 0)
+    plaid.down = True
+    assert send(client, event(), plaid.sign(event())) == 204
+    for number in range(webhooks.LOOKUPS_PER_MINUTE):
+        send(client, event(), plaid.sign(event(), key_id=f"made-up-{number}"))
+    plaid.down = False
+    plaid.asked.clear()
+    assert send(client, event(), plaid.sign(event())) == 204
+    assert not plaid.asked
+    # That does not last forever, because the key may have been retired.
+    monkeypatch.setattr(webhooks, "DROP_KEY", 0)
+    assert send(client, event(), plaid.sign(event())) == 503
+
+
+def test_webhooks_at_the_same_time_share_one_lookup(plaid: Plaid) -> None:
+    def slow(key_id: str) -> WebhookKey | None:
+        time.sleep(0.05)
+        return plaid.lookup(key_id)
+
+    verifier = webhooks.Verifier(slow)
+    token = plaid.sign(event())
+    with ThreadPoolExecutor(20) as pool:
+        list(pool.map(lambda _: verifier.verify(token, event()), range(20)))
+    assert plaid.asked == ["key-1"]
 
 
 def test_a_large_body_is_refused(client: TestClient, plaid: Plaid) -> None:

@@ -9,6 +9,7 @@ import psycopg
 from psycopg import sql
 
 from database.connection import maintenance_url
+from database.provision_demo import close_api_roles
 
 WORKER = "finance_worker"
 RECEIVER = "finance_webhooks"
@@ -108,6 +109,7 @@ def provision_worker() -> None:
                 sql.SQL("ALTER ROLE {} PASSWORD {}").format(role, sql.Literal(password))
             )
         conn.execute(GRANTS)
+        close_api_roles(conn)
 
 
 if __name__ == "__main__":

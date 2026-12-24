@@ -115,11 +115,11 @@ def _recover(conn: Connection, owner_id: UUID) -> None:
         # Read this under the lock, because another sweep may just have added a task.
         sent, all_sent = conn.execute(
             select(
-                func.max(OutboxTask.number),
+                func.coalesce(func.max(OutboxTask.number), 0),
                 func.bool_and(OutboxTask.dispatched_at.is_not(None)),
             ).where(OutboxTask.owner_id == owner_id, OutboxTask.job_id == job.id)
         ).one()
-        if not all_sent:
+        if all_sent is False:
             # An outage of the queue must not use up the job's tasks.
             continue
         if sent < TASK_LIMIT:

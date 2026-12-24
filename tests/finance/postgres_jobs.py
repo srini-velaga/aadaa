@@ -51,6 +51,7 @@ from database.models import (
 )
 from database.provision_demo import provision
 from database.provision_worker import RECEIVER, provision_worker
+from database.refresh import record_ended
 from database.seed import SECOND, seed
 
 QUEUE = "projects/synthetic/locations/us-east5/queues/refresh"
@@ -521,6 +522,84 @@ def test_our_own_errors_count_and_stay_out_of_the_log(
     assert system.jobs() == [("event", "failed", "error", 1)]
     assert health(runtime, system.connection).failures == 1
     assert "RuntimeError" in caplog.text and "private details" not in caplog.text
+
+
+def test_an_error_that_was_not_recorded_still_counts(
+    system: System,
+    runtime: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def crash(*args: object) -> None:
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setattr("finance_worker.refresh.record_success", crash)
+    system.plan(timedelta(0))
+    for _ in range(3):
+        assert system.sweep() == 204
+        system.deliver()
+    assert system.jobs() == [("scheduled", "failed", "error", 1)]
+    assert health(runtime, system.connection).failures == 1
+
+
+def test_a_job_stays_open_while_its_failure_cannot_be_recorded(
+    system: System,
+) -> None:
+    with system.admin.begin() as conn:
+        conn.exec_driver_sql(
+            "REVOKE UPDATE (failures) ON provider_connections FROM finance_worker"
+        )
+    system.plan(timedelta(0))
+    for _ in range(3):
+        system.sweep()
+        assert system.deliver() in ([500], [])
+    assert system.jobs() == [("scheduled", "running", None, 1)]
+    assert len(system.bank.asked) == 1
+
+
+def test_a_repair_survives_a_run_that_saw_the_old_sign_in(
+    system: System,
+    runtime: Engine,  # noqa: F811
+) -> None:
+    # A slow run was told that the sign-in expired, and has not stored that yet.
+    seen = health(runtime, system.connection)
+    system.webhook("LOGIN_REPAIRED", "ITEM")
+    system.sweep()
+
+    def after_the_slow_run(*args: object) -> tuple[Provider, Secret]:
+        with owner_transaction(system.worker_engine, DEMO) as conn:
+            state = ConnectionState.REAUTH_REQUIRED
+            record_ended(conn, DEMO, system.connection, seen, state)
+        return system.bank, system.credential
+
+    system.access = after_the_slow_run
+    system.deliver()
+    assert system.jobs() == [("repaired", "succeeded", None, 1)]
+    assert health(runtime, system.connection).state == ConnectionState.ACTIVE
+
+
+def test_a_job_without_a_task_gets_one(system: System) -> None:
+    # Only a receiver that was taken over could store this.
+    with owner_transaction(system.receiver_engine, DEMO) as conn:
+        conn.execute(
+            sa.insert(SyncJob)
+            .values(
+                owner_id=DEMO,
+                id=UUID(int=1),
+                connection_id=system.connection,
+                cause="event",
+            )
+            .inline()
+        )
+    assert system.sweep() == 204
+    assert system.deliver() == [204]
+    assert system.jobs() == [("event", "succeeded", None, 1)]
+    with (
+        pytest.raises(sa.exc.IntegrityError, match="task_number"),
+        owner_transaction(system.receiver_engine, DEMO) as conn,
+    ):
+        conn.execute(
+            sa.insert(OutboxTask).values(owner_id=DEMO, job_id=UUID(int=1), number=11)
+        )
 
 
 def test_one_owners_trouble_does_not_hold_up_the_others(

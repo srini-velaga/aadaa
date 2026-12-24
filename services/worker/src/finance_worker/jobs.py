@@ -89,41 +89,43 @@ def run_job(engine: Engine, access: Access, task: Task) -> None:
         if job is None:
             return
         seen = load_health(conn, task.owner_id, job.connection_id)
-        if (job.cause, seen.state) == (
-            JobCause.REPAIRED,
+        if job.cause == JobCause.REPAIRED and seen.state in (
             ConnectionState.REAUTH_REQUIRED,
+            # A slow run may still be about to store that a sign-in is needed. A new
+            # plan makes that answer too old to count.
+            ConnectionState.ACTIVE,
         ):
             resume_connection(conn, task.owner_id, job.connection_id)
             seen = load_health(conn, task.owner_id, job.connection_id)
-    reason = _refresh(engine, access, task, job)
+    reason = _refresh(engine, access, task, job, seen)
     with owner_transaction(engine, task.owner_id) as conn:
         health = load_health(conn, task.owner_id, job.connection_id)
         finish_job(conn, task, *_result(seen, health, reason))
 
 
-def _refresh(engine: Engine, access: Access, task: Task, job: StartedJob) -> JobReason:
+def _refresh(
+    engine: Engine,
+    access: Access,
+    task: Task,
+    job: StartedJob,
+    seen: ConnectionHealth,
+) -> JobReason:
     """Return the reason to record if this attempt turns out to have failed."""
     try:
         provider, credential = access(task.owner_id, job.connection_id)
-    except Exception as error:
-        _log(task, error)
-        with owner_transaction(engine, task.owner_id) as conn:
-            fail_connection(conn, task.owner_id, job.connection_id)
-        return JobReason.ERROR
-    try:
         refresh_connection(
             engine, provider, task.owner_id, job.connection_id, credential
         )
+        return JobReason.PROVIDER
     except Exception as error:
-        # refresh_connection has counted this failure already.
-        _log(task, error)
-        return JobReason.ERROR
-    return JobReason.PROVIDER
-
-
-def _log(task: Task, error: Exception) -> None:
-    # The error's text could quote a transaction.
-    logger.error("Job %s failed: %s", task.job_id, type(error).__name__)
+        # The error's text could quote a transaction.
+        logger.error("Job %s failed: %s", task.job_id, type(error).__name__)
+    with owner_transaction(engine, task.owner_id) as conn:
+        # Not every error has been counted. Without this the connection could stay
+        # due, and every sweep would try again without a limit.
+        if load_health(conn, task.owner_id, job.connection_id) == seen:
+            fail_connection(conn, task.owner_id, job.connection_id)
+    return JobReason.ERROR
 
 
 def _result(
