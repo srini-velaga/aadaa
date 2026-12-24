@@ -86,15 +86,20 @@ function renderDetail(
 
 describe("transaction amounts", () => {
   it("keeps every digit of a decimal string and shows direction", () => {
-    expect(formatTransactionAmount("-75.00", "USD")).toBe("-75.00 USD");
-    expect(formatTransactionAmount("2450.10", "USD")).toBe("+2,450.10 USD");
+    expect(formatTransactionAmount("-75.00", "USD")).toBe("-$75.00");
+    expect(formatTransactionAmount("2450.10", "USD")).toBe("+$2,450.10");
     expect(formatTransactionAmount("9007199254740993.25", "USD")).toBe(
-      "+9,007,199,254,740,993.25 USD",
+      "+$9,007,199,254,740,993.25",
     );
     expect(formatTransactionAmount("-0.123456789012345678", "USD")).toBe(
-      "-0.123456789012345678 USD",
+      "-$0.123456789012345678",
     );
-    expect(formatTransactionAmount("0.00", "EUR")).toBe("0.00 EUR");
+    expect(formatTransactionAmount("0.00", "EUR")).toBe("€0.00");
+    expect(formatTransactionAmount("-0.00", "USD")).toBe("$0.00");
+    expect(formatTransactionAmount("1500", "JPY")).toBe("+¥1,500");
+    expect(formatTransactionAmount("-12.50", "EUR")).toBe("-€12.50");
+    expect(formatTransactionAmount("-6.75", "ZZZ")).toBe("-6.75 ZZZ");
+    expect(formatTransactionAmount("6.75", "ZZZ")).toBe("+6.75 ZZZ");
   });
 
   it("reports an unreadable amount instead of inventing zero", () => {

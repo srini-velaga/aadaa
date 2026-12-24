@@ -79,10 +79,22 @@ describe("pages without data", () => {
     ["Settings", Settings],
   ])("%s says so without inventing numbers", (title, Page) => {
     const html = renderToStaticMarkup(<Page />);
-    const text = html.replace(/<[^>]*>/g, " ");
+    const text = html
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, " ")
+      .replace(/<[^>]*>/g, " ");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
     expect(text).toMatch(/not available yet/);
     expect(text).not.toMatch(/[\d$€£%]/);
+  });
+});
+
+describe("settings page", () => {
+  it("renders the Connection heading and a Check API button", () => {
+    const html = renderToStaticMarkup(<Settings />);
+    expect(html).toMatch(/<h2[^>]*>Connection<\/h2>/);
+    expect(html).toMatch(
+      /<button\b[^>]*>(?:(?!<\/button>)[\s\S])*Check API<\/button>/,
+    );
   });
 });

@@ -16,8 +16,10 @@ describe("Investments", () => {
     const html = render();
     const text = content(html);
     expect(text).toContain("Reported account value $500.00");
-    expect(text).toContain("Account value as of 2026-01-01");
-    expect(text).toContain("Positions and cash as of 2025-12-31");
+    expect(text).toContain("Account value as of Jan 1, 2026");
+    expect(text).toContain("Positions and cash as of Dec 31, 2025");
+    expect(html).toContain('dateTime="2026-01-01"');
+    expect(html).toContain('dateTime="2025-12-31"');
     expect(text).toContain("Valued holdings cover 80.0%");
     expect(text).not.toMatch(/return|gain|performance|profit|\$900\.00/i);
     const list = content(html.split("<ul")[1]);

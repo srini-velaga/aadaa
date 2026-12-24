@@ -1,3 +1,4 @@
+import { formatExactAmount } from "../charts/charts-format";
 import {
   isValidIsoDate,
   isValidDecimalString,
@@ -18,15 +19,21 @@ export function amountDirection(amount: string): AmountDirection | null {
   return amount.startsWith("-") ? "out" : "in";
 }
 
-/** Groups digits as text, so no digit is rounded or lost. Null when unreadable. */
+/**
+ * Shows direction and the currency's symbol, without rounding. A currency that
+ * cannot be styled keeps its code at the end. Null when unreadable.
+ */
 export function formatTransactionAmount(
   amount: string,
   currency: string,
 ): string | null {
   const direction = amountDirection(amount);
   if (direction === null) return null;
+  const unsigned = amount.replace(/^-/, "");
+  const styled = formatExactAmount(unsigned, currency, "en-US");
   const sign = direction === "in" ? "+" : direction === "out" ? "-" : "";
-  const [whole, fraction] = amount.replace(/^-/, "").split(".");
+  if (styled) return `${sign}${styled}`;
+  const [whole, fraction] = unsigned.split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return `${sign}${grouped}${fraction ? "." + fraction : ""} ${currency.trim()}`.trimEnd();
 }
