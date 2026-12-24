@@ -5,6 +5,7 @@ import time
 from collections.abc import Iterator
 from decimal import Decimal
 from secrets import token_hex
+from typing import Callable
 from uuid import UUID
 
 import pytest
@@ -89,7 +90,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         conn.exec_driver_sql(
             f"CREATE ROLE app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}'"
         )
-        conn.exec_driver_sql("GRANT SELECT ON owners TO app")
+        conn.exec_driver_sql("GRANT SELECT ON owners, identities TO app")
         conn.exec_driver_sql(
             "GRANT SELECT, INSERT, UPDATE, DELETE "
             "ON accounts, balance_observations TO app"
@@ -101,6 +102,213 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+
+
+def test_web_server_credentials() -> None:
+    from unittest.mock import MagicMock, patch
+
+    env = {
+        "POSTGRES_PASSWORD": "synthetic-postgres",
+        "DEMO_DB_PASSWORD": "synthetic-demo",
+        "PRIVATE_DB_PASSWORD": "synthetic-private",
+        "PRIVATE_DB_OTHER": "synthetic-other",
+    }
+    api = MagicMock()
+    api.__enter__.return_value.poll.return_value = None
+    with (
+        patch("os.environ", env),
+        patch("socket.socket") as sock,
+        patch(
+            "subprocess.Popen", side_effect=[api, OSError("stop before web")]
+        ) as start,
+        pytest.raises(OSError, match="stop before web"),
+    ):
+        sock.return_value.__enter__.return_value.connect_ex.return_value = 0
+        test_browser_demo(MagicMock())
+    assert start.call_args_list[0].kwargs["env"]["DEMO_DB_PASSWORD"] == "synthetic-demo"
+    web = start.call_args_list[1].kwargs["env"]
+    assert "API_BASE_URL" in web
+    assert env.keys().isdisjoint(web)
+
+
+def test_private_sessions(
+    admin: Engine, monkeypatch: pytest.MonkeyPatch, token: Callable[..., str]
+) -> None:
+    from unittest.mock import patch
+
+    import httpx
+    from fastapi.testclient import TestClient
+    from finance_api import app
+
+    from database.models import Identity
+    from database.private import private_engine, verified_transaction
+    from database.provision_private import provision_private
+
+    config = Config("database/alembic.ini")
+    command.upgrade(config, "0001")
+    seed(admin)
+    command.upgrade(config, "head")
+    command.downgrade(config, "0001")
+    assert "identities" not in sa.inspect(admin).get_table_names()
+    command.upgrade(config, "head")
+    issuer = "https://synthetic.supabase.co/auth/v1"
+    with admin.begin() as conn:
+        conn.exec_driver_sql("CREATE SCHEMA auth")
+        conn.exec_driver_sql("""CREATE TABLE auth.users(
+            id uuid PRIMARY KEY, email_confirmed_at timestamptz,
+            deleted_at timestamptz, banned_until timestamptz)""")
+        conn.exec_driver_sql("""CREATE TABLE auth.sessions(
+            id uuid PRIMARY KEY, user_id uuid, not_after timestamptz)""")
+        for i in (1, 2):
+            owner = UUID(int=10 + i)
+            conn.execute(sa.insert(Owner).values(id=owner))
+            conn.execute(
+                sa.insert(Identity).values(
+                    issuer=issuer, subject=UUID(int=i), owner_id=owner
+                )
+            )
+            conn.execute(
+                text("INSERT INTO auth.users VALUES (:id,now())"), {"id": UUID(int=i)}
+            )
+            conn.execute(
+                text("INSERT INTO auth.sessions VALUES (:sid,:id)"),
+                {"sid": UUID(int=100 + i), "id": UUID(int=i)},
+            )
+            for account in (i, 3):
+                conn.execute(
+                    sa.insert(AccountRow).values(
+                        owner_id=owner,
+                        id=UUID(int=account),
+                        name=f"Owner {i}",
+                        kind="checking",
+                        currency="USD",
+                        source="manual",
+                    )
+                )
+    password = token_hex(16)
+    monkeypatch.setenv("PRIVATE_DB_PASSWORD", password)
+    provision_private()
+    with (
+        pytest.raises(PermissionError),
+        verified_transaction(admin, issuer, UUID(int=1), UUID(int=101)),
+    ):
+        pytest.fail("admin must never serve private requests")
+    engine = private_engine()
+    with pytest.raises(sa.exc.ProgrammingError), engine.begin() as conn:
+        conn.execute(text("SELECT * FROM auth.users"))
+    with verified_transaction(engine, issuer, UUID(int=1), UUID(int=101)) as (conn, _):
+        assert conn.scalars(select(Identity.subject)).all() == [UUID(int=1)]
+        assert set(conn.scalars(select(AccountRow.owner_id))) == {UUID(int=11)}
+        assert not conn.execute(
+            sa.update(AccountRow)
+            .where(AccountRow.owner_id == UUID(int=12))
+            .values(name="forbidden")
+            .returning(AccountRow.id)
+        ).all()
+
+    def headers(i: int) -> dict[str, str]:
+        return {"Authorization": "Bearer " + token(i)}
+
+    def path(i: int) -> str:
+        return f"/v1/accounts/{UUID(int=i)}"
+
+    with engine.connect() as conn:
+        pid = conn.scalar(text("SELECT pg_backend_pid()"))
+    with TestClient(app) as client:
+        mismatched = token(1, session_id=str(UUID(int=102)))
+        assert (
+            client.get(
+                "/v1/accounts", headers={"Authorization": "Bearer " + mismatched}
+            ).status_code
+            == 401
+        )
+        for i in (1, 2, 1):
+            other = 3 - i
+            h = headers(i)
+            result = client.get(
+                "/v1/accounts",
+                params={"owner_id": str(UUID(int=10 + other))},
+                headers=h,
+            )
+            assert result.status_code == 200
+            assert "no-store" in result.headers["cache-control"]
+            assert [r["id"] for r in result.json()] == [
+                str(UUID(int=i)),
+                str(UUID(int=3)),
+            ]
+            assert client.get(path(i), headers=h).json()["name"] == f"Owner {i}"
+            assert client.get(path(other), headers=h).status_code == 404
+            assert (
+                client.patch(path(other), headers=h, json={"name": "wrong"}).status_code
+                == 404
+            )
+            assert (
+                client.patch(
+                    path(i), headers=h, json={"name": "wrong", "owner_id": "bad"}
+                ).status_code
+                == 422
+            )
+            assert (
+                client.patch(path(3), headers=h, json={"name": f"New {i}"}).status_code
+                == 200
+            )
+            with engine.connect() as conn:
+                assert conn.scalar(text("SELECT pg_backend_pid()")) == pid
+                assert not conn.execute(select(AccountRow.id)).all()
+                assert not conn.execute(select(Identity.owner_id)).all()
+                assert not conn.execute(
+                    text("SELECT * FROM finance_auth.active_session")
+                ).all()
+        assert client.get(path(3), headers=headers(2)).json()["name"] == "New 2"
+        with admin.begin() as conn:
+            conn.execute(
+                text("UPDATE auth.users SET email_confirmed_at=NULL WHERE id=:id"),
+                {"id": UUID(int=2)},
+            )
+        assert client.get("/v1/accounts", headers=headers(2)).status_code == 401
+        # A new token cannot revive a session whose server-side lifetime ended.
+        with admin.begin() as conn:
+            conn.execute(
+                text("INSERT INTO auth.sessions VALUES (:sid, :id, now())"),
+                {"sid": UUID(int=103), "id": UUID(int=1)},
+            )
+            conn.execute(
+                text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
+                {"sid": UUID(int=104), "id": UUID(int=1)},
+            )
+        expired = token(1, session_id=str(UUID(int=103)))
+        assert (
+            client.get(
+                "/v1/accounts", headers={"Authorization": "Bearer " + expired}
+            ).status_code
+            == 401
+        )
+        h = headers(1)
+
+        def logout(url: str, **kwargs: object) -> httpx.Response:
+            assert url == issuer + "/logout"
+            assert kwargs["params"] == {"scope": "local"}
+            assert kwargs["headers"] == {**h, "apikey": "synthetic"}
+            with admin.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM auth.sessions WHERE id=:id"),
+                    {"id": UUID(int=101)},
+                )
+            return httpx.Response(204, request=httpx.Request("POST", url))
+
+        with patch("httpx.post", side_effect=logout):
+            assert client.post("/v1/auth/sign-out", headers=h).status_code == 204
+        assert client.get("/v1/accounts", headers=h).status_code == 401
+        assert client.get("/v1/accounts", headers=headers(1)).status_code == 401
+        other_session = token(1, session_id=str(UUID(int=104)))
+        assert (
+            client.get(
+                path(3), headers={"Authorization": "Bearer " + other_session}
+            ).json()["name"]
+            == "New 1"
+        )
+    engine.dispose()
+    private_engine.cache_clear()
 
 
 def test_pool_isolation(admin: Engine, runtime: Engine) -> None:
@@ -310,7 +518,7 @@ def test_browser_demo(demo: Engine) -> None:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("POSTGRES_", "DEMO_DB_"))
+        if not k.startswith(("POSTGRES_", "DEMO_DB_", "PRIVATE_DB_"))
     }
     with (
         server(api, dict(os.environ)) as api_url,

@@ -1,0 +1,51 @@
+"""Provision a fresh login on local Postgres with Supabase Auth tables."""
+
+import os
+
+import psycopg
+from psycopg import sql
+
+from database.connection import local_url
+
+LOGIN = "finance_private"
+
+
+def provision_private() -> None:
+    password = os.environ["PRIVATE_DB_PASSWORD"]
+    if not password or password in (
+        os.environ["POSTGRES_PASSWORD"],
+        os.getenv("DEMO_DB_PASSWORD"),
+    ):
+        raise ValueError("Provide a separate private password")
+    url = local_url().set(drivername="postgresql")
+    with psycopg.connect(url.render_as_string(hide_password=False)) as conn:
+        conn.execute("CREATE ROLE finance_private LOGIN NOSUPERUSER NOBYPASSRLS")
+        conn.execute(
+            sql.SQL("ALTER ROLE finance_private PASSWORD {}").format(
+                sql.Literal(password)
+            )
+        )
+        # Keep auth tables, refresh tokens and email addresses inaccessible.
+        conn.execute("CREATE SCHEMA finance_auth")
+        conn.execute("""
+            CREATE VIEW finance_auth.active_session WITH (security_barrier=true) AS
+            SELECT s.id, s.user_id
+            FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id
+            WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
+              AND u.id = nullif(current_setting('finance.subject', true), '')::uuid
+              AND u.email_confirmed_at IS NOT NULL AND u.deleted_at IS NULL
+              AND (u.banned_until IS NULL OR u.banned_until <= now())
+              AND (s.not_after IS NULL OR s.not_after > now())
+        """)
+        conn.execute("GRANT USAGE ON SCHEMA finance_auth TO finance_private")
+        conn.execute("""
+            GRANT SELECT ON finance_auth.active_session, public.identities,
+                public.accounts TO finance_private
+        """)
+        conn.execute("""
+            GRANT UPDATE (name) ON public.accounts TO finance_private
+        """)
+
+
+if __name__ == "__main__":
+    provision_private()

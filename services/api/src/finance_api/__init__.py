@@ -1,14 +1,28 @@
 import os
 from datetime import datetime
 
-from fastapi import Response
+from fastapi import Request, Response
 from pydantic import BaseModel
 from service_runtime import create_app
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import RequestResponseEndpoint
 
 from database.demo import checking, reader_engine
 
+from .accounts import router
+
 app = create_app("Finance api")
+app.include_router(router)
+
+
+@app.middleware("http")
+async def private_responses(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    response = await call_next(request)
+    if request.url.path.startswith("/v1/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 class DemoChecking(BaseModel):
@@ -20,7 +34,6 @@ class DemoChecking(BaseModel):
 
 @app.get("/v1/demo/checking", responses={503: {"description": "Demo unavailable"}})
 def demo_checking(response: Response) -> DemoChecking | None:
-    response.headers["Cache-Control"] = "private, no-store"
     if not os.getenv("DEMO_DB_PASSWORD"):
         response.status_code = 503
         return None

@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+unset PRIVATE_DB_PASSWORD DEMO_DB_PASSWORD POSTGRES_PASSWORD
 export WEB_PORT=${WEB_PORT:-3000}
 node apps/web/node_modules/next/dist/bin/next start apps/web -H 127.0.0.1 -p "$WEB_PORT" &
 pid=$!

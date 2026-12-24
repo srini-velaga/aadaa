@@ -31,12 +31,14 @@ After setup, run `make check-api` and `make check-worker` for Ruff, strict
 mypy, health tests and import boundaries. The API and worker share only
 library packages. Keep the financial core standard-library only.
 
-Run either service from the root with uv. Pass database settings via
-.env and set POSTGRES_HOST if PostgreSQL runs outside loopback.
+Run either local service from the root with Make. The launcher loads
+`.env` and connects to loopback PostgreSQL. Only the API receives
+`PRIVATE_DB_*` and `DEMO_DB_*` settings. Keep these credentials out of
+the web application's environment files.
 
 ```sh
-uv run --locked --env-file .env --package finance-api uvicorn finance_api:app --port 8000
-uv run --locked --env-file .env --package finance-worker uvicorn finance_worker:app --port 8001
+make dev-api
+make dev-worker
 ```
 
 GET /healthz returns 200 independently of PostgreSQL. GET /readyz runs
