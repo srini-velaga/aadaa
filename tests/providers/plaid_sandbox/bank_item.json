@@ -1,0 +1,33 @@
+{
+  "item": {
+    "auth_method": null,
+    "available_products": [
+      "balance"
+    ],
+    "billed_products": [
+      "transactions"
+    ],
+    "consent_expiration_time": null,
+    "consented_products": [
+      "transactions"
+    ],
+    "error": null,
+    "institution_id": "ins_000001",
+    "institution_name": "Synthetic Harbor Bank",
+    "item_id": "",
+    "products": [
+      "transactions"
+    ],
+    "update_type": "background",
+    "webhook": ""
+  },
+  "status": {
+    "investments": null,
+    "transactions": {
+      "last_failed_update": null,
+      "last_successful_update": "2026-11-06T14:30:00Z"
+    },
+    "last_webhook": null
+  },
+  "request_id": "synthetic"
+}

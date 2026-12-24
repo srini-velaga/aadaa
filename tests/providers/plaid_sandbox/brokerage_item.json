@@ -1,0 +1,33 @@
+{
+  "item": {
+    "auth_method": null,
+    "available_products": [
+      "balance"
+    ],
+    "billed_products": [
+      "investments"
+    ],
+    "consent_expiration_time": null,
+    "consented_products": [
+      "investments"
+    ],
+    "error": null,
+    "institution_id": "ins_000002",
+    "institution_name": "Synthetic Brokerage",
+    "item_id": "",
+    "products": [
+      "investments"
+    ],
+    "update_type": "background",
+    "webhook": ""
+  },
+  "status": {
+    "investments": {
+      "last_failed_update": null,
+      "last_successful_update": "2026-11-05T21:00:00Z"
+    },
+    "transactions": null,
+    "last_webhook": null
+  },
+  "request_id": "synthetic"
+}

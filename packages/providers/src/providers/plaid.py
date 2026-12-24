@@ -1,0 +1,476 @@
+"""Plaid's responses mapped to the provider contracts.
+
+Nothing here opens a connection or holds API keys. The caller supplies a
+Transport. See docs/adr/0013-plaid-mapping.md for the choices made below.
+"""
+
+import json
+from collections.abc import Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Protocol
+from uuid import UUID
+
+from financial_core.accounts import CURRENCIES, Money
+from financial_core.ledger import Category
+
+from providers.contracts import (
+    REQUIRED,
+    Capability,
+    Connection,
+    ConnectionClosed,
+    ConnectionStatus,
+    CursorRejected,
+    Link,
+    LinkRejected,
+    PositionReport,
+    ProviderAccount,
+    ProviderAccountType,
+    ProviderBalance,
+    ProviderError,
+    ProviderTransaction,
+    ProviderUnavailable,
+    ReauthRequired,
+    Secret,
+    SyncRestartRequired,
+    TransactionPage,
+    UnreadableTransaction,
+    Unsupported,
+)
+
+type Payload = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: int
+    # Unparsed, so that amounts never pass through a float.
+    body: bytes = field(repr=False)
+
+
+class Transport(Protocol):
+    def post(self, path: str, body: Mapping[str, object]) -> Reply:
+        """Send body as JSON with the API keys and return whatever Plaid answers.
+
+        Raise OSError when Plaid cannot be reached. Never log the body, which
+        holds access tokens.
+        """
+
+
+class _NotOffered(ProviderError):
+    """The connection does not include the product."""
+
+
+class _InvalidField(ProviderError):
+    """Plaid refused a value in the request."""
+
+
+# https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN is left out, because it can
+# also mean that the API keys belong to another Plaid environment.
+_ERRORS: Mapping[str, type[ProviderError]] = {
+    "INVALID_PUBLIC_TOKEN": LinkRejected,
+    # The owner can repair these through a new sign-in.
+    "ACCESS_NOT_GRANTED": ReauthRequired,
+    "INSUFFICIENT_CREDENTIALS": ReauthRequired,
+    "INVALID_CREDENTIALS": ReauthRequired,
+    "INVALID_MFA": ReauthRequired,
+    "ITEM_LOCKED": ReauthRequired,
+    "ITEM_LOGIN_REQUIRED": ReauthRequired,
+    "PASSWORD_RESET_REQUIRED": ReauthRequired,
+    "USER_SETUP_REQUIRED": ReauthRequired,
+    "ITEM_CONCURRENTLY_DELETED": ConnectionClosed,
+    "ITEM_NOT_FOUND": ConnectionClosed,
+    "USER_PERMISSION_REVOKED": ConnectionClosed,
+    "INSTITUTION_DOWN": ProviderUnavailable,
+    "INSTITUTION_NOT_AVAILABLE": ProviderUnavailable,
+    "INSTITUTION_NOT_RESPONDING": ProviderUnavailable,
+    "PRODUCT_NOT_READY": ProviderUnavailable,
+    "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION": SyncRestartRequired,
+    "ADDITIONAL_CONSENT_REQUIRED": _NotOffered,
+    "PRODUCTS_NOT_SUPPORTED": _NotOffered,
+    "PRODUCT_NOT_ENABLED": _NotOffered,
+    "INVALID_FIELD": _InvalidField,
+}
+
+_DEPOSITS: Mapping[str | None, ProviderAccountType] = {
+    "checking": ProviderAccountType.CHECKING,
+    "cash management": ProviderAccountType.CHECKING,
+    "savings": ProviderAccountType.SAVINGS,
+    "money market": ProviderAccountType.SAVINGS,
+    "cd": ProviderAccountType.SAVINGS,
+}
+
+# https://plaid.com/documents/pfc-taxonomy-all.csv, version 2. The detailed code
+# is looked up first. Codes that are absent from both tables stay uncategorized.
+_DETAILED: Mapping[str | None, Category] = {
+    "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT": Category.CARD_PAYMENT,
+    "TRANSFER_IN_ACCOUNT_TRANSFER": Category.TRANSFER,
+    "TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS": Category.TRANSFER,
+    "TRANSFER_IN_SAVINGS": Category.TRANSFER,
+    "TRANSFER_OUT_ACCOUNT_TRANSFER": Category.TRANSFER,
+    "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS": Category.TRANSFER,
+    "TRANSFER_OUT_SAVINGS": Category.TRANSFER,
+    "FOOD_AND_DRINK_GROCERIES": Category.GROCERIES,
+    "GENERAL_SERVICES_AUTOMOTIVE": Category.TRANSPORT,
+    "RENT_AND_UTILITIES_RENT": Category.HOUSING,
+}
+_PRIMARY: Mapping[str | None, Category] = {
+    "INCOME": Category.INCOME,
+    "BANK_FEES": Category.FEES,
+    "ENTERTAINMENT": Category.ENTERTAINMENT,
+    "FOOD_AND_DRINK": Category.DINING,
+    "GENERAL_MERCHANDISE": Category.SHOPPING,
+    "GENERAL_SERVICES": Category.OTHER,
+    "GOVERNMENT_AND_NON_PROFIT": Category.OTHER,
+    "HOME_IMPROVEMENT": Category.HOUSING,
+    "MEDICAL": Category.HEALTH,
+    "PERSONAL_CARE": Category.OTHER,
+    "RENT_AND_UTILITIES": Category.UTILITIES,
+    "TRANSPORTATION": Category.TRANSPORT,
+    "TRAVEL": Category.TRAVEL,
+}
+
+
+class PlaidProvider:
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def start_link(self, owner_id: UUID, existing: Secret | None = None) -> Secret:
+        body: dict[str, object] = {
+            "client_name": "aadaa",
+            "country_codes": ["US"],
+            "language": "en",
+            "user": {"client_user_id": str(owner_id)},
+        }
+        if existing is None:
+            # The history length cannot be raised after the first sign-in.
+            body |= {
+                "products": ["transactions"],
+                "transactions": {"days_requested": 730},
+            }
+        else:
+            body["access_token"] = existing.reveal()
+        return Secret(_text(self._post("/link/token/create", body), "link_token"))
+
+    def complete_link(self, public_token: Secret) -> Link:
+        body = {"public_token": public_token.reveal()}
+        exchanged = self._post("/item/public_token/exchange", body)
+        credential = Secret(_text(exchanged, "access_token"))
+        try:
+            item = self._item(credential)["item"]
+            offered = {Capability.BALANCES}
+            if "transactions" in item["products"]:
+                offered.add(Capability.TRANSACTIONS)
+            connection = Connection(
+                id=_text(item, "item_id"),
+                institution_id=_text(item, "institution_id"),
+                institution_name=_text(item, "institution_name"),
+                capabilities=REQUIRED | offered,
+            )
+        except ProviderError:
+            # The caller never gets this credential, so remove the Item and ask for
+            # a new sign-in. Exchanging the same public token again cannot help.
+            with suppress(ProviderError):
+                self.disconnect(credential)
+            raise LinkRejected from None
+        return Link(connection, credential)
+
+    def connection_status(self, credential: Secret) -> ConnectionStatus:
+        try:
+            self._item(credential)
+        except ReauthRequired:
+            return ConnectionStatus.REAUTH_REQUIRED
+        except ConnectionClosed:
+            return ConnectionStatus.DISCONNECTED
+        return ConnectionStatus.ACTIVE
+
+    def disconnect(self, credential: Secret) -> None:
+        with suppress(ConnectionClosed):
+            self._post("/item/remove", {"access_token": credential.reveal()})
+
+    def fetch_accounts(self, credential: Secret) -> tuple[ProviderAccount, ...]:
+        # Plaid serves cached accounts, so ask separately if access has ended.
+        self._item(credential)
+        return tuple(_account(account) for account in self._accounts(credential))
+
+    def fetch_balances(
+        self, credential: Secret
+    ) -> tuple[ProviderBalance, ...] | Unsupported:
+        # Read the time first. The balances are then at least as recent.
+        updated = _last_update(self._item(credential))
+        return tuple(
+            _balance(account, updated) for account in self._accounts(credential)
+        )
+
+    def fetch_positions(self, credential: Secret) -> PositionReport | Unsupported:
+        """Not built yet, even where Plaid offers investments."""
+        return Unsupported(Capability.POSITIONS)
+
+    def sync_transactions(
+        self, credential: Secret, cursor: str | None
+    ) -> TransactionPage | Unsupported:
+        # Plaid adds and bills a product when its endpoint is first called. A saved
+        # cursor shows that this connection already has transactions.
+        if (
+            cursor is None
+            and "transactions" not in self._item(credential)["item"]["products"]
+        ):
+            return Unsupported(Capability.TRANSACTIONS)
+        body: dict[str, object] = {
+            "access_token": credential.reveal(),
+            "count": 500,
+            "options": {"personal_finance_category_version": "v2"},
+        }
+        if cursor is not None:
+            body["cursor"] = cursor
+        try:
+            page = self._post("/transactions/sync", body)
+        except _NotOffered:
+            return Unsupported(Capability.TRANSACTIONS)
+        except _InvalidField:
+            # The cursor is the only value here that changes between requests.
+            if cursor is None:
+                raise
+            raise CursorRejected from None
+        return _page(page)
+
+    def _accounts(self, credential: Secret) -> list[Payload]:
+        body = {"access_token": credential.reveal()}
+        return _objects(self._post("/accounts/get", body), "accounts")
+
+    def _item(self, credential: Secret) -> Payload:
+        """Return the /item/get response, or raise if access has ended."""
+        payload = self._post("/item/get", {"access_token": credential.reveal()})
+        item = _object(payload, "item")
+        if not isinstance(item.get("products"), list):
+            raise ProviderError
+        if item.get("error") is not None:
+            error = _error(_object(item, "error"))
+            # Anything else, such as an outage, leaves the connection in place.
+            if isinstance(error, ReauthRequired | ConnectionClosed):
+                raise error
+        return payload
+
+    def _post(self, path: str, body: Mapping[str, object]) -> Payload:
+        try:
+            reply = self._transport.post(path, body)
+        except OSError:
+            raise ProviderUnavailable from None
+        payload = _parse(reply.body)
+        if reply.status == 200 and payload is not None:
+            return payload
+        if reply.status == 429 or reply.status >= 500:
+            raise ProviderUnavailable
+        raise _error(payload or {})
+
+
+def _parse(body: bytes) -> Payload | None:
+    def reject(constant: str) -> None:
+        raise ValueError(constant)
+
+    try:
+        payload = json.loads(body, parse_float=Decimal, parse_constant=reject)
+    # Valid JSON can still hold an exponent or nesting that Python cannot.
+    except ValueError, ArithmeticError, RecursionError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _error(payload: Payload) -> ProviderError:
+    known = _ERRORS.get(str(payload.get("error_code")))
+    if known is not None:
+        return known()
+    if payload.get("error_type") in ("API_ERROR", "RATE_LIMIT_EXCEEDED"):
+        return ProviderUnavailable()
+    return ProviderError()
+
+
+# A response without these fields is not one that Plaid documents.
+
+
+def _text(payload: Payload, key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value:
+        raise ProviderError
+    return value
+
+
+def _object(payload: Payload, key: str) -> Payload:
+    value = payload.get(key)
+    if not isinstance(value, dict):
+        raise ProviderError
+    return value
+
+
+def _objects(payload: Payload, key: str) -> list[Payload]:
+    values = payload.get(key)
+    if not isinstance(values, list) or not all(isinstance(v, dict) for v in values):
+        raise ProviderError
+    return values
+
+
+# These return None when Plaid does not report a value or it cannot be read.
+
+
+def _optional_text(payload: Payload, key: str) -> str | None:
+    value = payload.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _optional_object(payload: Payload, key: str) -> Payload:
+    value = payload.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _date(payload: Payload, key: str) -> date | None:
+    try:
+        return date.fromisoformat(_optional_text(payload, key) or "")
+    except ValueError:
+        return None
+
+
+def _time(payload: Payload, key: str) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(_optional_text(payload, key) or "")
+    except ValueError:
+        return None
+    return value if value.utcoffset() is not None else None
+
+
+def _currency(payload: Payload) -> str | None:
+    code = _optional_text(payload, "iso_currency_code")
+    return code if code in CURRENCIES else None
+
+
+def _money(payload: Payload, key: str) -> Money | None:
+    value, currency = payload.get(key), _currency(payload)
+    # A bool is an int, and quoted numbers are not part of Plaid's format.
+    if isinstance(value, bool) or not isinstance(value, int | Decimal):
+        return None
+    if currency is None:
+        return None
+    return Money(Decimal(value), currency)
+
+
+def _account_type(account: Payload) -> ProviderAccountType:
+    subtype = _optional_text(account, "subtype")
+    match account.get("type"):
+        case "depository":
+            return _DEPOSITS.get(subtype, ProviderAccountType.OTHER_ASSET)
+        case "credit":
+            return ProviderAccountType.CREDIT_CARD
+        case "loan" if subtype == "mortgage":
+            return ProviderAccountType.MORTGAGE
+        case "loan":
+            return ProviderAccountType.LOAN
+        # A credit line filed under investments could be money owed.
+        case "investment" | "brokerage" if subtype != "line of credit":
+            return ProviderAccountType.INVESTMENT
+    return ProviderAccountType.UNKNOWN
+
+
+def _account(account: Payload) -> ProviderAccount:
+    mask = _optional_text(account, "mask")
+    return ProviderAccount(
+        id=_text(account, "account_id"),
+        name=(
+            _optional_text(account, "name")
+            or _optional_text(account, "official_name")
+            or "Unnamed account"
+        ),
+        kind=_account_type(account),
+        currency=_currency(_object(account, "balances")),
+        mask=mask and mask[-4:],
+    )
+
+
+def _last_update(payload: Payload) -> datetime:
+    """When Plaid last read the institution, which is how old balances can be."""
+    status = _optional_object(payload, "status")
+    for product in ("transactions", "investments"):
+        updated = _time(_optional_object(status, product), "last_successful_update")
+        if updated is not None:
+            return updated
+    raise ProviderUnavailable
+
+
+def _balance(account: Payload, updated: datetime) -> ProviderBalance:
+    # Plaid and the contracts agree that money owed on a debt is positive.
+    balances = _object(account, "balances")
+    return ProviderBalance(
+        account_id=_text(account, "account_id"),
+        observed_at=_time(balances, "last_updated_datetime") or updated,
+        current=_money(balances, "current"),
+        available=_money(balances, "available"),
+    )
+
+
+def _inflow(plaid: Money) -> Money:
+    """The one place where Plaid's sign, positive for money out, is turned around."""
+    return Money(plaid.amount.copy_negate() or Decimal(0), plaid.currency)
+
+
+def _category(row: Payload) -> str | None:
+    codes = _optional_object(row, "personal_finance_category")
+    category = _DETAILED.get(_optional_text(codes, "detailed")) or _PRIMARY.get(
+        _optional_text(codes, "primary")
+    )
+    return category and category.value
+
+
+def _transaction(row: Payload) -> ProviderTransaction | UnreadableTransaction:
+    id, account_id = _text(row, "transaction_id"), _text(row, "account_id")
+    day, authorized_on = _date(row, "date"), _date(row, "authorized_date")
+    dated = posted_on = None
+    # Plaid's date is when a posted row posted and when a pending one happened.
+    if row.get("pending") is False:
+        dated = posted_on = day
+    elif row.get("pending") is True:
+        dated = authorized_on = authorized_on or day
+    amount = _money(row, "amount")
+    merchant = _optional_text(row, "merchant_name")
+    description = _optional_text(row, "name") or merchant
+    if amount is None or description is None or dated is None:
+        return UnreadableTransaction(id, account_id, posted_on)
+    return ProviderTransaction(
+        id=id,
+        account_id=account_id,
+        amount=_inflow(amount),
+        description=description,
+        authorized_on=authorized_on,
+        posted_on=posted_on,
+        pending_id=(
+            _optional_text(row, "pending_transaction_id") if posted_on else None
+        ),
+        merchant=merchant,
+        category=_category(row),
+    )
+
+
+def _page(page: Payload) -> TransactionPage:
+    cursor = page.get("next_cursor")
+    # Until the first history arrives, Plaid answers with empty lists.
+    if cursor == "" or page.get("transactions_update_status") == "NOT_READY":
+        raise ProviderUnavailable
+    if not isinstance(page.get("has_more"), bool):
+        raise ProviderError
+    # Plaid lists the oldest change first, so the last version of a row wins. One
+    # that was added and then modified is still new to the caller.
+    added = {_text(r, "transaction_id"): r for r in _objects(page, "added")}
+    modified = {_text(r, "transaction_id"): r for r in _objects(page, "modified")}
+    for id in added.keys() & modified.keys():
+        added[id] = modified.pop(id)
+    new = [_transaction(row) for row in added.values()]
+    changed = [_transaction(row) for row in modified.values()]
+    return TransactionPage(
+        added=tuple(r for r in new if isinstance(r, ProviderTransaction)),
+        modified=tuple(r for r in changed if isinstance(r, ProviderTransaction)),
+        removed=tuple(_text(r, "transaction_id") for r in _objects(page, "removed")),
+        next_cursor=_text(page, "next_cursor"),
+        has_more=page["has_more"],
+        unreadable=tuple(
+            r for r in (*new, *changed) if isinstance(r, UnreadableTransaction)
+        ),
+    )
