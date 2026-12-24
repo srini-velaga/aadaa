@@ -1,26 +1,28 @@
 "use client";
 
-import { useState } from "react";
 import { card, NetWorthFrame } from "../../components/overview/overview";
 import { PendingReports, Reports } from "../../components/overview/reports";
 import type { SignInConfig } from "../../session/config";
 import type { Session } from "../../session/session";
 import { SessionStatus } from "../../session/session-status";
 import { SignInPrompt } from "../../session/sign-in-prompt";
+import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
 import { privateSource } from "./private";
 
+function load(session: Session) {
+  const source = privateSource(session);
+  return {
+    source,
+    balances: source.loadOverview(),
+    flow: source.loadCashFlow(),
+    accounts: source.loadAccounts(),
+  };
+}
+
 function SignedInOverview({ session }: { session: Session }) {
-  const [reports] = useState(() => {
-    const source = privateSource(session);
-    return {
-      source,
-      balances: source.loadOverview(),
-      flow: source.loadCashFlow(),
-      accounts: source.loadAccounts(),
-    };
-  });
-  return <Reports {...reports} signedIn />;
+  const reports = useFirstLoad(session, load);
+  return reports ? <Reports {...reports} signedIn /> : <PendingReports />;
 }
 
 export function PrivateOverview({ config }: { config: SignInConfig }) {

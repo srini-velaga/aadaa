@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from financial_core.accounts import Money
 from financial_core.investments import HoldingsSnapshot, Position, Security
-from playwright.sync_api import Page, Route, expect, sync_playwright
+from playwright.sync_api import Page, Request, Route, expect, sync_playwright
 from postgres import (  # noqa: F401
     add_account,
     admin,
@@ -141,6 +141,28 @@ def test_browser_private_reports(
         expect(main.get_by_role("region", name="Closed")).to_have_count(0)
         assert fits(page)
         assert page.url == url + "/investments"
+
+        # Each figure is asked for once, also when a click opens the page.
+        for link, figure, expected in (
+            ("Investments", "$500.00", ["accounts", "holdings", "holdings"]),
+            ("Overview", "$1,500.00", ["accounts", "cash-flow", "overview"]),
+        ):
+            page.goto(url + "/settings")
+            expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+            asked: list[str] = []
+
+            def note_request(request: Request, asked: list[str] = asked) -> None:
+                if "/api/private/" in request.url:
+                    asked.append(request.url.split("/")[-1])
+
+            page.on("request", note_request)
+            page.get_by_role("link", name=link).click()
+            expect(main).to_contain_text(figure)
+            page.wait_for_timeout(1000)
+            page.remove_listener("request", note_request)
+            assert sorted(asked) == expected
+        page.get_by_role("link", name="Investments").click()
+        expect(maple).to_contain_text("$500.00")
 
         # Signing out in one tab clears both pages, also one that is still loading.
         copy = page.evaluate("JSON.stringify(sessionStorage)")

@@ -1,20 +1,27 @@
 "use client";
 
-import { useState } from "react";
 import { InvestmentAccounts } from "../../components/investments/accounts";
+import { Loading } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
 import type { Session } from "../../session/session";
 import { SessionStatus } from "../../session/session-status";
 import { SignInPrompt } from "../../session/sign-in-prompt";
+import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
 import { privateSource } from "./private";
 
+function load(session: Session) {
+  const source = privateSource(session);
+  return { source, accounts: source.loadInvestments() };
+}
+
 function SignedInInvestments({ session }: { session: Session }) {
-  const [investments] = useState(() => {
-    const source = privateSource(session);
-    return { source, accounts: source.loadInvestments() };
-  });
-  return <InvestmentAccounts {...investments} signedIn />;
+  const investments = useFirstLoad(session, load);
+  return investments ? (
+    <InvestmentAccounts {...investments} signedIn />
+  ) : (
+    <Loading name="Investments" announce={false} />
+  );
 }
 
 export function PrivateInvestments({ config }: { config: SignInConfig }) {

@@ -165,12 +165,17 @@ function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
   );
 }
 
-function FirstStep() {
+function FirstStep({ archived }: { archived: boolean }) {
   return (
     <NetWorthFrame>
       <div className={card + " space-y-3"}>
-        <h2 className="font-semibold text-2xl">Start with an account</h2>
-        <p>Add an account and its balance to see your net worth here.</p>
+        <h2 className="font-semibold text-2xl">
+          {archived ? "No active accounts" : "Start with an account"}
+        </h2>
+        <p>
+          {archived && "Your accounts are archived. "}
+          Add an account and its balance to see your net worth here.
+        </p>
         <Link
           href="/accounts"
           className="inline-flex min-h-11 items-center rounded-full bg-action px-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
@@ -195,8 +200,18 @@ export function Balances({
     }),
     [report],
   );
+  const known = report.history.some(({ amount }) => amount !== null);
+  const chart = (
+    <NetWorthChart state="ready" title="Net worth trend" data={trend} />
+  );
   if (report.coverage.total === 0) {
-    if (signedIn) return <FirstStep />;
+    if (signedIn)
+      return (
+        <>
+          <FirstStep archived={known} />
+          {known && chart}
+        </>
+      );
     return (
       <div className={card}>
         <h2 className="font-semibold text-2xl">No accounts yet</h2>
@@ -206,8 +221,8 @@ export function Balances({
   return (
     <section aria-label="Balances" className="contents">
       <NetWorthCard report={report} accounts={accounts} />
-      {report.history.some(({ amount }) => amount !== null) ? (
-        <NetWorthChart state="ready" title="Net worth trend" data={trend} />
+      {known || report.net_worth !== null ? (
+        chart
       ) : (
         <NetWorthChart
           state="empty"

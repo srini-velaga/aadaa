@@ -293,6 +293,39 @@ it("says what is missing where nothing is known yet", () => {
   }
 });
 
+it("does not call net worth unknown because its trend has only gaps", () => {
+  const html = render(<Balances report={balances} accounts={accounts} />);
+  expect(html).toContain("$1,300.00");
+  expect(html).not.toContain("No net worth is known");
+});
+
+it("keeps the past of a signed-in owner whose accounts are all archived", () => {
+  const html = render(
+    <Balances
+      report={{
+        ...balances,
+        net_worth: null,
+        coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
+        history: [
+          {
+            period: "2025-11",
+            day: "2025-11-30",
+            amount: "900",
+            partial: false,
+          },
+          { period: "2025-12", day: "2025-12-31", amount: null, partial: true },
+        ],
+      }}
+      accounts={accounts}
+      signedIn
+    />,
+  );
+  expect(html).toContain("No active accounts");
+  expect(html).not.toContain("Start with an account");
+  expect(html).toContain("Net worth trend");
+  expect(html).toContain("$900.00");
+});
+
 it("gives a signed-in owner without accounts a first step", () => {
   const html = render(
     <Balances
