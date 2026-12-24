@@ -230,6 +230,25 @@ describe("manual account form validation contracts", () => {
       expect(ok.value).toBe("New Name");
     }
   });
+
+  it("rejects balance notes over 240 characters and accepts 240 characters", () => {
+    const tooLong = validateDatedBalance("USD", {
+      amount: "0.00",
+      asOfDate: "2026-12-23",
+      note: "x".repeat(241),
+    });
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) {
+      expect(tooLong.errors.note).toBe("Note must be 240 characters or fewer.");
+    }
+
+    const boundary = validateDatedBalance("USD", {
+      amount: "0.00",
+      asOfDate: "2026-12-23",
+      note: "x".repeat(240),
+    });
+    expect(boundary.ok).toBe(true);
+  });
 });
 
 describe("manual account UI accessibility and rendering", () => {
@@ -356,6 +375,12 @@ describe("manual account UI accessibility and rendering", () => {
     expect(archivedHtml).toContain("1,200.00 USD");
     expect(archivedHtml).toContain("1,050.00 USD");
     expect(archivedHtml).toContain('disabled=""');
+    expect(archivedHtml).toContain("aria-controls=");
+
+    const collapsedHtml = renderToStaticMarkup(
+      <ManualAccountItem account={syntheticPinecrestChecking} />,
+    );
+    expect(collapsedHtml).not.toContain("aria-controls=");
   });
 
   it("renders the workspace and preview page in Folio styling without computing net worth totals", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { CreateManualAccountForm } from "./create-manual-account-form";
 import { ManualAccountItem } from "./manual-account-item";
 import type {
@@ -19,6 +19,20 @@ export interface ManualAccountsWorkspaceProps extends ManualAccountCallbacks {
   defaultBalanceDate?: string;
 }
 
+type WorkspaceAction = "rename" | "balance" | "archive";
+
+interface HiddenFailureNotice {
+  accountId: string;
+  action: WorkspaceAction;
+  message: string;
+}
+
+const ACTION_LABELS: Record<WorkspaceAction, string> = {
+  rename: "rename",
+  balance: "balance update",
+  archive: "archive",
+};
+
 export function ManualAccountsWorkspace({
   accounts,
   onCreateAccount,
@@ -30,19 +44,118 @@ export function ManualAccountsWorkspace({
 }: ManualAccountsWorkspaceProps) {
   const [filter, setFilter] = useState<AccountListFilter>(initialFilter);
   const [workspaceStatus, setWorkspaceStatus] = useState<string | null>(null);
+  const [hiddenFailures, setHiddenFailures] = useState<
+    Record<string, HiddenFailureNotice>
+  >({});
   const [focusActiveSeq, setFocusActiveSeq] = useState(0);
   const activeFilterRef = useRef<HTMLButtonElement>(null);
   const filterRef = useRef<AccountListFilter>(filter);
+  const accountsRef = useRef(accounts);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     filterRef.current = filter;
   }, [filter]);
 
   useEffect(() => {
+    accountsRef.current = accounts;
+  }, [accounts]);
+
+  useEffect(() => {
     if (focusActiveSeq === 0) return;
     // Focus a surviving control after React removes the archived card from the Active list.
     activeFilterRef.current?.focus();
   }, [focusActiveSeq]);
+
+  function clearHiddenFailure(accountId: string, action: WorkspaceAction) {
+    const key = `${accountId}:${action}`;
+    setHiddenFailures((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function clearAccountHiddenFailures(accountId: string) {
+    setHiddenFailures((prev) => {
+      let changed = false;
+      const next: Record<string, HiddenFailureNotice> = {};
+      for (const [key, notice] of Object.entries(prev)) {
+        if (notice.accountId === accountId) {
+          changed = true;
+        } else {
+          next[key] = notice;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }
+
+  function recordIfHiddenFailure(
+    accountId: string,
+    action: WorkspaceAction,
+    result: ManualAccountActionResult,
+  ) {
+    if (result.ok) {
+      clearHiddenFailure(accountId, action);
+      return;
+    }
+    const targetAccount = accountsRef.current.find((a) => a.id === accountId);
+    if (!targetAccount) return;
+    const currentFilter = filterRef.current;
+    const isHidden =
+      (currentFilter === "active" && targetAccount.archivedAt !== null) ||
+      (currentFilter === "archived" && targetAccount.archivedAt === null);
+    if (isHidden) {
+      const targetView =
+        targetAccount.archivedAt === null ? "Active" : "Archived";
+      const key = `${accountId}:${action}`;
+      setHiddenFailures((prev) => ({
+        ...prev,
+        [key]: {
+          accountId,
+          action,
+          message: `Could not save ${ACTION_LABELS[action]} for ${targetAccount.name}. Switch to ${targetView} to review and retry.`,
+        },
+      }));
+    }
+  }
+
+  async function handleWorkspaceRename(
+    input: Parameters<
+      NonNullable<ManualAccountCallbacks["onRenameAccount"]>
+    >[0],
+  ): Promise<ManualAccountActionResult> {
+    if (!onRenameAccount) {
+      return { ok: false, error: "Rename callback is not connected." };
+    }
+    const result = await onRenameAccount(input);
+    if (!isMountedRef.current) return result;
+    recordIfHiddenFailure(input.accountId, "rename", result);
+    return result;
+  }
+
+  async function handleWorkspaceRecordBalance(
+    input: Parameters<
+      NonNullable<ManualAccountCallbacks["onRecordBalance"]>
+    >[0],
+  ): Promise<ManualAccountActionResult> {
+    if (!onRecordBalance) {
+      return { ok: false, error: "Balance callback is not connected." };
+    }
+    const result = await onRecordBalance(input);
+    if (!isMountedRef.current) return result;
+    recordIfHiddenFailure(input.accountId, "balance", result);
+    return result;
+  }
 
   async function handleWorkspaceArchive(
     input: ArchiveManualAccountInput,
@@ -54,11 +167,13 @@ export function ManualAccountsWorkspace({
       };
     }
 
-    const targetAccount = accounts.find(
+    const targetAccount = accountsRef.current.find(
       (account) => account.id === input.accountId,
     );
     const result = await onArchiveAccount(input);
+    if (!isMountedRef.current) return result;
     if (result.ok) {
+      clearAccountHiddenFailures(input.accountId);
       const message =
         result.message ??
         (targetAccount
@@ -68,6 +183,8 @@ export function ManualAccountsWorkspace({
       if (filterRef.current === "active") {
         setFocusActiveSeq((prev) => prev + 1);
       }
+    } else {
+      recordIfHiddenFailure(input.accountId, "archive", result);
     }
     return result;
   }
@@ -90,6 +207,11 @@ export function ManualAccountsWorkspace({
     { id: "all", label: "All", count: accounts.length },
     { id: "archived", label: "Archived", count: archivedCount },
   ];
+
+  const hiddenFailureList = Object.values(hiddenFailures).filter((notice) => {
+    const account = accounts.find((a) => a.id === notice.accountId);
+    return account !== undefined && account.archivedAt === null;
+  });
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(330px,410px)_1fr] lg:items-start">
@@ -145,6 +267,27 @@ export function ManualAccountsWorkspace({
           </div>
         </div>
 
+        {hiddenFailureList.length > 0 ? (
+          <div
+            role="alert"
+            className="mt-4 space-y-2 rounded-2xl border border-[#c94a3d]/50 bg-[#fdf2f0] px-4 py-3 text-sm text-[#8f251b]"
+          >
+            {hiddenFailureList.map((notice) => (
+              <div
+                key={`${notice.accountId}:${notice.action}`}
+                className="flex items-start gap-2.5"
+              >
+                <AlertCircle
+                  size={17}
+                  className="mt-0.5 shrink-0 text-[#8f251b]"
+                  aria-hidden
+                />
+                <span>{notice.message}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         <div
           role="status"
           aria-live="polite"
@@ -178,22 +321,40 @@ export function ManualAccountsWorkspace({
                 : "Add a manual asset or debt using the form to preview it here."}
             </p>
           </div>
-        ) : (
-          <div className="mt-5 space-y-4">
-            {visibleAccounts.map((account) => (
-              <ManualAccountItem
-                key={account.id}
-                account={account}
-                onRenameAccount={onRenameAccount}
-                onRecordBalance={onRecordBalance}
-                onArchiveAccount={
-                  onArchiveAccount ? handleWorkspaceArchive : undefined
-                }
-                defaultBalanceDate={defaultBalanceDate}
-              />
-            ))}
-          </div>
-        )}
+        ) : null}
+
+        {/* Keep cards mounted across filter changes so pending saves, drafts, and errors survive. */}
+        <div
+          className={visibleAccounts.length === 0 ? "hidden" : "mt-5 space-y-4"}
+        >
+          {accounts.map((account) => {
+            const isVisible =
+              filter === "all" ||
+              (filter === "active"
+                ? account.archivedAt === null
+                : account.archivedAt !== null);
+            return (
+              <div key={account.id} hidden={!isVisible}>
+                <ManualAccountItem
+                  account={account}
+                  onRenameAccount={
+                    onRenameAccount ? handleWorkspaceRename : undefined
+                  }
+                  onRecordBalance={
+                    onRecordBalance ? handleWorkspaceRecordBalance : undefined
+                  }
+                  onArchiveAccount={
+                    onArchiveAccount ? handleWorkspaceArchive : undefined
+                  }
+                  onCancelPanel={(panel) =>
+                    clearHiddenFailure(account.id, panel)
+                  }
+                  defaultBalanceDate={defaultBalanceDate}
+                />
+              </div>
+            );
+          })}
+        </div>
       </section>
     </div>
   );
