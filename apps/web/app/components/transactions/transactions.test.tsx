@@ -47,11 +47,15 @@ function ready(
   return { ...initialExplorerState, phase: "ready", items, ...overrides };
 }
 
-function renderResults(state: ExplorerState): string {
+function renderResults(
+  state: ExplorerState,
+  accounts:
+    typeof syntheticTransactionAccounts | null = syntheticTransactionAccounts,
+): string {
   return renderToStaticMarkup(
     <TransactionResults
       state={state}
-      accounts={syntheticTransactionAccounts}
+      accounts={accounts}
       categories={syntheticTransactionCategories}
       onOpen={noop}
       onLoadMore={noop}
@@ -275,6 +279,45 @@ describe("transaction edge cases", () => {
 });
 
 describe("transaction detail", () => {
+  it("explains read-only categories and missing merchants", () => {
+    const transaction = record({ merchant: null });
+    const html = renderToStaticMarkup(
+      <TransactionDetail
+        transaction={transaction}
+        accounts={[]}
+        categories={[]}
+        onClose={noop}
+      />,
+    );
+    expect(renderResults(ready([transaction]))).toContain("Unknown merchant");
+    expect(html).toContain("Unknown merchant");
+    expect(html).toContain("Category edits are not available yet");
+    expect(html).not.toMatch(/Statement text|Save category|<select/);
+  });
+
+  it.each([
+    ["pending", "left out until it posts"],
+    ["unsupported_currency", "left out because its currency is not supported"],
+    ["uncategorized", "left out until it has a category"],
+  ] as const)("explains %s in the list and detail", (kind, reason) => {
+    const transaction = record({
+      exclusion: { kind, counterpartAccountId: null },
+    });
+    expect(renderResults(ready([transaction]))).toContain(reason);
+    expect(renderDetail(transaction)).toContain(reason);
+  });
+
+  it("does not assume purchases are counted for an unmatched payment", () => {
+    const reason = describeExclusion(
+      record({
+        exclusion: { kind: "card_payment", counterpartAccountId: null },
+      }),
+      [],
+    );
+    expect(reason).toContain("Card payment");
+    expect(reason).not.toContain("already counted");
+  });
+
   it("keeps the original category visible beside the person's choice", () => {
     const html = renderDetail(
       record({ providerCategory: "groceries", categoryOverride: "dining" }),
@@ -308,6 +351,26 @@ describe("transaction filters", () => {
       />,
     );
   }
+
+  it("marks unavailable accounts in the filter and rows", () => {
+    const html = renderToStaticMarkup(
+      <TransactionFiltersForm
+        filters={EMPTY_TRANSACTION_FILTERS}
+        accounts={null}
+        categories={[]}
+        dateProblem={null}
+        dateFieldsKey={0}
+        onChange={noop}
+        onSubmit={noop}
+        onClear={noop}
+      />,
+    );
+    expect(html).toContain("Accounts unavailable");
+    expect(html).not.toContain("All accounts");
+    expect(renderResults(ready([record({})]), null)).toContain(
+      "Account name unavailable",
+    );
+  });
 
   it("labels every filter and counts the ones folded away on mobile", () => {
     const html = renderFilters({

@@ -23,7 +23,7 @@ import type {
 export interface TransactionFiltersFormProps {
   /** Values as typed, which may be ahead of the applied query. */
   filters: TransactionFilters;
-  accounts: readonly TransactionAccountOption[];
+  accounts: readonly TransactionAccountOption[] | null;
   categories: readonly TransactionCategoryOption[];
   /** Shown once typing pauses, so a half-typed date is not reported as wrong. */
   dateProblem: DateProblem | null;
@@ -129,7 +129,8 @@ export function TransactionFiltersForm({
             id={`${id}-search`}
             type="search"
             autoComplete="off"
-            placeholder="Merchant or statement text"
+            placeholder="Merchant name"
+            maxLength={100}
             value={filters.search}
             onChange={(event) => onChange({ search: event.target.value })}
             className={INPUT_CLASS}
@@ -141,12 +142,22 @@ export function TransactionFiltersForm({
           </label>
           <select
             id={`${id}-account`}
+            disabled={accounts === null}
             value={filters.accountId}
             onChange={(event) => onChange({ accountId: event.target.value })}
             className={INPUT_CLASS}
           >
-            <option value="">All accounts</option>
-            {accounts.map((account) => (
+            {accounts === null ? (
+              <option value={filters.accountId}>Accounts unavailable</option>
+            ) : (
+              <option value="">All accounts</option>
+            )}
+            {accounts &&
+            filters.accountId &&
+            !accounts.some((account) => account.id === filters.accountId) ? (
+              <option value={filters.accountId}>Unknown account</option>
+            ) : null}
+            {accounts?.map((account) => (
               <option key={account.id} value={account.id}>
                 {account.name}
               </option>
