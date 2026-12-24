@@ -103,7 +103,7 @@ refused and removed at Plaid.
 | --- | --- |
 | `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. Nothing here leads from the ID to a person |
 | Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
-| Database backups | Until they expire, [7 days](https://supabase.com/docs/guides/platform/backups) on Supabase Pro. The Free plan makes none |
+| Our nightly copies, which only the owner of the app can open | Up to 7 days ([0024](0024-backups.md)) |
 | Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
 | What Plaid keeps under [its own rules](https://plaid.com/legal/#end-user-privacy-policy). It knows our random ID, which we send when a bank is linked | Plaid decides |
 | Requests in the host's logs, which can hold a search text | Until those logs expire |
@@ -111,6 +111,8 @@ refused and removed at Plaid.
 Say in the app that backups keep a copy for up to 7 days.
 
 ### After restoring a backup
+
+This is step 5 of [the restore](../backups.md#restore-for-real), which has the statements.
 
 A backup can bring back someone who was deleted after it was made, and reopen a bank that
 was disconnected. Stop the worker and keep people signed out until this is done:

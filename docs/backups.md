@@ -1,0 +1,235 @@
+# Backups
+
+Every night at 07:10 UTC a small job copies the private database, encrypts the copy and
+stores it in the private Google project. The reasons are in
+[ADR 0024](adr/0024-backups.md).
+
+**None of this has run against the real services yet.** It was tested on a local
+computer, also with Supabase's own database image.
+
+| Question | Answer |
+| --- | --- |
+| What is in a copy | Every table of the app, and the email address behind each sign-in |
+| What is left out | Uploaded files that wait for a decision, passwords, authenticators and sessions |
+| How long is it kept | Deleted at an age of five days. Google may take a little longer, so we promise seven |
+| What can be lost | Everything entered since the last copy, normally up to a day |
+| Who can open it | Only whoever has the private key. The job and Google do not |
+
+## Set it up
+
+Do this once, after step 5 of [Private environment](private-environment.md) and before any
+real data. An empty database is refused, so one person must already have access.
+
+**1. The key.** On your computer:
+
+```sh
+make backup-key
+```
+
+Save the private key in your password manager **and** in a second place, such as a printed
+page. If both are lost, no copy can ever be opened. Never put it in Google Cloud. The
+public key that it shows at the end is safe to share.
+
+**2. The login.** Add `BACKUP_DB_PASSWORD=` to `.env.private`, with a password from
+`openssl rand -hex 24`. Then run:
+
+```sh
+make db-backup ENV_FILE=.env.private
+```
+
+**3. The job.** In Cloud Shell, choose the project first. The second line must print the
+ID of your private project, never `aadaa-demo`.
+
+```sh
+export CLOUDSDK_CORE_PROJECT=YOUR_PRIVATE_PROJECT
+gcloud projects describe "$CLOUDSDK_CORE_PROJECT" --format 'value(projectId)'
+```
+
+Paste the backup password when it waits. It will not appear on screen.
+
+```sh
+read -rs PASSWORD
+printf %s "$PASSWORD" | gcloud secrets create backup-db-password --data-file -
+unset PASSWORD
+cd ~/aadaa && git pull
+sh infrastructure/deploy-backup.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLIC_KEY YOUR_EMAIL
+```
+
+If it stops because a new account does not exist yet, wait a minute and run the last line
+again. It is safe to repeat. Afterwards, delete the `BACKUP_DB_PASSWORD` line from
+`.env.private`, so that only the job has it.
+
+**4. The email.** No copy exists yet, so Google must now tell you that one is missing.
+Wait for that email, which should take less than half an hour. **If it does not come, stop
+here,** because you would not hear about a real failure either.
+
+Then make the first copy, and check that it is listed:
+
+```sh
+gcloud run jobs execute aadaa-backup --region us-east5 --wait
+gcloud storage ls -l "gs://$CLOUDSDK_CORE_PROJECT-backups"
+unset CLOUDSDK_CORE_PROJECT
+```
+
+A second email should say that the problem is over.
+
+**5. A rehearsal,** as below.
+
+Run `deploy-backup.sh` again after a change to `database/backup.py`. Keep
+`BACKUP_PUBLIC_KEY` the same, or note which key opens which copy.
+
+## Rehearse a restore
+
+Do this before the first real data goes in, and again every few months. It uses a
+throwaway database on your computer and touches nothing online. Docker must be running.
+
+Download the newest copy. In Cloud Shell:
+
+```sh
+gcloud storage ls "gs://YOUR_PRIVATE_PROJECT-backups"
+gcloud storage cp "gs://YOUR_PRIVATE_PROJECT-backups/FILE" . && cloudshell download FILE
+```
+
+Then, in the clone on your computer:
+
+```sh
+docker run --rm -d --name aadaa-rehearsal -e POSTGRES_PASSWORD=rehearsal \
+    -p 127.0.0.1:55432:5432 postgres:17-alpine
+printf '%s\n' POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=55432 POSTGRES_DB=postgres \
+    POSTGRES_USER=postgres POSTGRES_PASSWORD=rehearsal > .env.rehearsal
+make db-restore ENV_FILE=.env.rehearsal COPY="$HOME/Downloads/FILE"
+```
+
+It asks for the private key, so this also proves that you still have it. It must end with
+**Every table matches the copy.** Write the time it took and the age of the copy into
+ADR 0024. Then remove everything, because the copy holds real data:
+
+```sh
+docker stop aadaa-rehearsal
+rm .env.rehearsal ~/Downloads/FILE
+rm FILE  # In Cloud Shell
+```
+
+## When the email arrives
+
+Copies are deleted after about five days, also when no new ones arrive. So act the same
+day. In Cloud Shell:
+
+```sh
+gcloud run jobs executions list --job aadaa-backup --region us-east5 \
+    --project YOUR_PRIVATE_PROJECT
+gcloud logging read 'resource.type="cloud_run_job"' --limit 40 --freshness 2d \
+    --format 'value(textPayload)' --project YOUR_PRIVATE_PROJECT
+```
+
+- **The database has no owners:** the data is gone. Download the newest copy at once and
+  restore it.
+- **It could not connect:** check in the dashboard whether Supabase
+  [paused the project](deployment.md#if-supabase-pauses-the-demo).
+- **No execution is listed:** look at `aadaa-backup-nightly` in Cloud Scheduler.
+
+After the fix, make a copy with the command from step 4 of the setup.
+
+## Restore for real
+
+A restore needs an empty place. Use the same project if Supabase still works and only the
+data is wrong. Use a new one if the project is gone.
+
+1. **Stop new changes.** Pause the backup, so that it cannot store damaged data:
+
+   ```sh
+   gcloud scheduler jobs pause aadaa-backup-nightly --location us-east4 \
+       --project YOUR_PRIVATE_PROJECT
+   ```
+
+   Pause every other job that Cloud Scheduler lists for this project too, so that the bank
+   worker does not run.
+2. **Download a copy** from before the damage, as in the rehearsal.
+3. **Make room.** In the same project, run the SQL under
+   [Set the damaged tables aside](#set-the-damaged-tables-aside). For a new project, follow
+   step 1 of [Private environment](private-environment.md) and put its address and
+   password into `.env.private`. The free plan allows two active projects, so pause the
+   broken one first.
+4. **Load the copy.** `make db-restore ENV_FILE=.env.private COPY="$HOME/Downloads/FILE"`. It
+   loads everything or nothing, and compares every table with the copy.
+5. **Delete again what was deleted since.** This has to come before step 6, because until
+   then nobody can sign in. Run the SQL under [Repeat deletions](#repeat-deletions) and
+   pass on what it prints:
+
+   ```sh
+   make db-after-restore ENV_FILE=.env.private OWNERS="ID ID" CONNECTIONS="ID ID"
+   ```
+
+   If the old database is gone, take the IDs from the worker's log, as in
+   [ADR 0022](adr/0022-export-and-deletion.md#after-restoring-a-backup).
+6. **Create the logins again.** Put a new `BACKUP_DB_PASSWORD` into `.env.private` and
+   keep the other passwords. Leave out `db-worker` if bank updates were never set up.
+
+   ```sh
+   make db-private db-worker db-backup ENV_FILE=.env.private
+   ```
+
+   In Cloud Shell, store the new password and then delete its line from the file:
+
+   ```sh
+   read -rs PASSWORD
+   printf %s "$PASSWORD" | gcloud secrets versions add backup-db-password --data-file - \
+       --project YOUR_PRIVATE_PROJECT
+   unset PASSWORD
+   ```
+
+   The job uses it from its next run. Destroy the old version with
+   `gcloud secrets versions destroy`, because Google counts it too.
+
+7. **Only in a new project:** deploy the API, the website, the worker and the backup again
+   with the new address. Then, for one person at a time, create their user, stay in touch
+   while they sign in and set up an authenticator, and run:
+
+   ```sh
+   make db-reconnect ENV_FILE=.env.private COPY="$HOME/Downloads/FILE" USER_ID=THEIR_NEW_ID
+   ```
+
+   It finds their data by the email address in the copy. Use this instead of
+   `make db-invite`, which would give them an empty set of accounts.
+8. **Check it.** Sign in, and compare a few balances with what you know. Resume the paused
+   jobs, make a copy, and check that every row in `erasures` has a `completed_at` once the
+   worker has run.
+9. **Clean up within seven days.** The set-aside tables and the downloaded copy still
+   hold what people deleted. Run `DROP SCHEMA damaged CASCADE;` and delete the file.
+
+A bank that was linked after the copy is not in it. Linking it again uses another of
+Plaid's ten free connections, and the old access stays open until Plaid ends it.
+
+### Set the damaged tables aside
+
+Run this in Supabase's SQL editor. It deletes no financial data. It removes our logins,
+so the API and the worker stop working until step 6.
+
+```sql
+DROP SCHEMA IF EXISTS finance_auth, finance_sync, finance_backup CASCADE;
+DO $$
+DECLARE login text;
+BEGIN
+    FOR login IN SELECT rolname FROM pg_roles WHERE rolname IN
+        ('finance_private', 'finance_worker', 'finance_webhooks', 'finance_backup')
+    LOOP
+        -- Supabase's administrator may only do the rest as a member.
+        EXECUTE format('GRANT %I TO %I', login, current_user);
+        EXECUTE format('DROP OWNED BY %I', login);
+        EXECUTE format('DROP ROLE %I', login);
+    END LOOP;
+END $$;
+ALTER SCHEMA public RENAME TO damaged;
+CREATE SCHEMA public;
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+```
+
+### Repeat deletions
+
+```sql
+SELECT 'OWNERS="' || coalesce(string_agg(owner_id::text, ' '), '') || '"'
+FROM damaged.erasures
+UNION ALL
+SELECT 'CONNECTIONS="' || coalesce(string_agg(id::text, ' '), '') || '"'
+FROM damaged.provider_connections WHERE withdrawn_at IS NOT NULL;
+```

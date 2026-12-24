@@ -167,3 +167,91 @@ def test_website_that_cannot_reach_the_api_fails_the_check(tmp_path: Path) -> No
     args = ("deploy-web.sh", "aadaa-private", "https://web.example")
     code, _ = run(tmp_path, *args, curl="printf 503")
     assert code == 1
+
+
+PUBLIC_KEY = "age1synthetic"
+BACKUP = ("deploy-backup.sh", "aadaa-private", HOST, "ref", PUBLIC_KEY, "me@x.test")
+NEW_PROJECT = """case "$*" in
+    "secrets describe demo-db-password "* | "iam service-accounts describe "* | \
+    "storage buckets describe "* | "scheduler jobs describe "*) exit 1 ;;
+    *"channels create "*) echo channel-1 ;;
+    esac"""
+
+
+def lines(log: str, command: str) -> list[str]:
+    return [x for x in log.splitlines() if x.startswith(f"gcloud {command} ")]
+
+
+def test_backup_job_cannot_open_or_remove_a_copy(tmp_path: Path) -> None:
+    code, log = run(tmp_path, *BACKUP, gcloud=NEW_PROJECT)
+    assert code == 0
+    (job,) = lines(log, "run jobs deploy")
+    assert "POSTGRES_USER=finance_backup.ref" in job
+    assert "PGSSLMODE=verify-full" in job
+    assert f"BACKUP_PUBLIC_KEY={PUBLIC_KEY}" in job
+    for other in ("PRIVATE_DB", "DEMO_DB", "POSTGRES_PASSWORD", "synthetic-"):
+        assert other not in job
+    # Each account gets one right, on one thing. None is for the whole project.
+    assert "projects add-iam-policy-binding" not in log
+    granted = [x for x in log.splitlines() if "add-iam-policy-binding" in x]
+    assert sorted(x.split("--role ")[1].split()[0] for x in granted) == [
+        "roles/run.invoker",
+        "roles/secretmanager.secretAccessor",
+        "roles/secretmanager.secretAccessor",
+        "roles/storage.objectCreator",
+    ]
+    (invoker,) = [x for x in granted if "run.invoker" in x]
+    assert "aadaa-backup-timer@" in invoker
+    (timer,) = lines(log, "scheduler jobs create")
+    assert "/jobs/aadaa-backup:run" in timer and "aadaa-backup-timer@" in timer
+    (alert,) = lines(log, "monitoring policies create")
+    assert "--notification-channels channel-1" in alert
+    # The alert has to come first, so that it is seen to work before it is needed.
+    assert "jobs execute" not in log
+
+
+def test_backup_setup_can_be_repeated(tmp_path: Path) -> None:
+    everything = """case "$*" in
+        "secrets describe demo-db-password "*) exit 1 ;;
+        *" list "*) echo found ;;
+        esac"""
+    code, log = run(tmp_path, *BACKUP, gcloud=everything)
+    assert code == 0
+    assert " create " not in log
+    assert lines(log, "run jobs deploy")
+    # A bucket that was made by hand gets the same rules.
+    (bucket,) = lines(log, "storage buckets update")
+    assert "--clear-soft-delete --no-versioning" in bucket
+
+
+def test_backup_refuses_the_demo_a_private_key_and_a_missing_login(
+    tmp_path: Path,
+) -> None:
+    code, log = run(tmp_path, *BACKUP, gcloud="true")
+    assert code == 1 and "docker" not in log
+    code, log = run(tmp_path, *BACKUP)
+    assert code == 1 and "docker" not in log and "create" not in log
+    private = [*BACKUP[:4], "AGE-SECRET-KEY-1SYNTHETIC", BACKUP[5]]
+    code, log = run(tmp_path, *private, gcloud=NEW_PROJECT)
+    assert code == 1 and not log
+
+
+def test_a_missing_backup_is_noticed_within_hours() -> None:
+    policy = json.loads((INFRASTRUCTURE / "backup-alert.json").read_text())
+    (condition,) = policy["conditions"]
+    query = condition["conditionPrometheusQueryLanguage"]["query"]
+    # One night and an hour. Google evaluates longer windows only as a preview.
+    assert "[25h]" in query and 'result="succeeded"' in query
+    assert 'job_name="aadaa-backup"' in query
+    # Without this, a job that never ran would raise nothing.
+    assert "or vector(0)" in query
+
+
+def test_no_copy_outlives_the_promise_of_seven_days(tmp_path: Path) -> None:
+    (rule,) = json.loads((INFRASTRUCTURE / "backup-expiry.json").read_text())["rule"]
+    # Google deletes some time after this age, so two days are left for that.
+    assert rule == {"action": {"type": "Delete"}, "condition": {"age": 5}}
+    _, log = run(tmp_path, *BACKUP, gcloud=NEW_PROJECT)
+    (bucket,) = lines(log, "storage buckets create")
+    assert "--soft-delete-duration 0" in bucket
+    assert "--public-access-prevention" in bucket
