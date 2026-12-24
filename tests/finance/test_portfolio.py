@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 from financial_core.investments import AccountValue, allocate
 
@@ -11,12 +12,12 @@ from database.portfolio import BROKERAGE, SOLD, UNPRICED, snapshots, values
 ROWS = snapshots()
 
 
-def test_portfolio_is_repeatable_and_obviously_synthetic() -> None:
+def test_portfolio_is_repeatable() -> None:
     assert snapshots() == ROWS and values() == values()
     assert {(r.owner_id, r.account_id) for r in ROWS} == {(DEMO, BROKERAGE)}
-    assert all(
-        p.security.name.startswith("Synthetic ") for r in ROWS for p in r.positions
-    )
+    # Hosted rows were stored under this ID before the names became readable.
+    assert UNPRICED.name == "Private note"
+    assert UNPRICED.id == UUID("8a69df38-e0d0-5a92-82f7-d964c45c98a8")
     # Every month end that the other accounts have, so no chart has a gap here.
     days = [r.as_of.date() for r in ROWS]
     assert days[0] == date(2024, 12, 31) and days[-1] == date(2025, 12, 31)
