@@ -2,17 +2,19 @@
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.accounts import Money
-from financial_core.ledger import Category
+from financial_core.cash_flow import TransferDecision
+from financial_core.ledger import Category, Transaction, Unsaved
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.ledger import (
+    load_ledger,
     lock_ledger,
     move_transaction,
     record_transaction,
@@ -402,6 +404,87 @@ def _stored_rows(
         )
         .order_by(TransactionRow.id)
     ).all()
+
+
+def unsaved_transactions(
+    conn: Connection, owner_id: UUID
+) -> dict[tuple[UUID, str], Unsaved]:
+    """Load the gaps of every connection, archived accounts included.
+
+    The keys are only for comparing two reads. They hold the provider's own IDs, so
+    never return or log them.
+    """
+    gaps = conn.execute(
+        select(
+            UnreadableRow.connection_id,
+            UnreadableRow.source_id,
+            UnreadableRow.source_account_id,
+            UnreadableRow.posted_on,
+        ).where(UnreadableRow.owner_id == owner_id)
+    ).all()
+    if not gaps:
+        return {}
+    links = conn.execute(
+        select(
+            ProviderAccountRow.connection_id,
+            ProviderAccountRow.source_id,
+            ProviderAccountRow.account_id,
+        ).where(ProviderAccountRow.owner_id == owner_id)
+    ).all()
+    accounts = {(row.connection_id, row.source_id): row.account_id for row in links}
+    # A bank can send a placeholder, such as year 1 or 9999. Tomorrow has begun in
+    # some time zones.
+    earliest = date(1900, 1, 1)
+    latest = datetime.now(UTC).date() + timedelta(days=1)
+    found = {}
+    for row in gaps:
+        known = row.posted_on is not None and earliest <= row.posted_on <= latest
+        account_id = accounts[row.connection_id, row.source_account_id]
+        found[row.connection_id, row.source_id] = Unsaved(
+            frozenset({(account_id, row.posted_on if known else None)})
+        )
+    # Match the older versions here. Right after a first sync, the database has no
+    # statistics for this owner and would compare every gap with every row.
+    connections = {row.account_id: row.connection_id for row in links}
+    stored = conn.execute(
+        select(
+            TransactionRow.id,
+            TransactionRow.source_id,
+            TransactionRow.account_id,
+            TransactionRow.posted_on,
+        ).where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.current,
+            TransactionRow.import_id.is_(None),
+        )
+    )
+    for older in stored:
+        key = (connections.get(older.account_id), older.source_id)
+        if key in found:
+            place = (older.account_id, older.posted_on)
+            version = Unsaved(frozenset({place}), frozenset({older.id}))
+            found[key] = _merged(found[key], version)
+    return found
+
+
+def _merged(one: Unsaved, other: Unsaved) -> Unsaved:
+    return Unsaved(one.places | other.places, one.stored | other.stored)
+
+
+def load_ledger_and_gaps(
+    conn: Connection, owner_id: UUID
+) -> tuple[list[Transaction], list[TransferDecision], list[Unsaved]]:
+    """Load the ledger with everything that may be missing from it.
+
+    A sync can commit at any time. One that ends before the ledger is read can add a
+    gap, and one that ends after it can close a gap whose row was not read. So look
+    for gaps on both sides. For a moment this can list a gap that was just closed.
+    """
+    gaps = unsaved_transactions(conn, owner_id)
+    rows, decisions = load_ledger(conn, owner_id)
+    for key, gap in unsaved_transactions(conn, owner_id).items():
+        gaps[key] = _merged(gaps.get(key, gap), gap)
+    return rows, decisions, list(gaps.values())
 
 
 def _saved_gaps(

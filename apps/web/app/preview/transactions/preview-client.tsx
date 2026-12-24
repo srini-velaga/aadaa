@@ -15,7 +15,7 @@ const SCENARIOS = {
   slow: "Slow responses",
   loading: "Still loading",
   empty: "Nothing recorded",
-  partial: "One account out of date",
+  partial: "Some could not be saved",
   failed: "First load fails once",
   moreFails: "Load more fails once",
   saveFails: "Category save fails once",
@@ -46,7 +46,7 @@ function createCallbacks(
         ? [
             {
               accountId: "acct-synth-credit-card",
-              lastUpdatedDate: "2026-12-19",
+              count: 2,
             },
           ]
         : [],

@@ -26,7 +26,11 @@ export type EnteredBalance = ManualBalanceSnapshot & { amount: string };
 
 export interface ManualAccountRecord {
   readOnly?: boolean;
+  /** A read-only account that can be archived, because its bank is disconnected. */
+  archivable?: boolean;
   historyFailed?: boolean;
+  /** Bank transactions that could not be saved, so its history is partial. */
+  unsavedTransactions?: number;
   id: string;
   name: string;
   classification: AccountClassification;

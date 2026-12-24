@@ -137,8 +137,13 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
 
 ## Not included
 
-- **Screens.** They need a warning that a deletion cannot be undone, and should offer the
-  export first.
+- **Showing when a deletion is finished.** The sign-in is gone by then. If the answer to a
+  deletion is lost, Settings says that it does not know, but only until the page is reloaded.
+  Settings has the export and the deletion, and Accounts disconnects a bank and shows when its
+  access has ended. One submitted code runs all three steps, so nobody has to hurry.
+- **Very large exports.** The web app waits 10 seconds for an answer. Building the file
+  took 6 seconds for 100,000 made-up transactions, so a much longer history would need
+  another way.
 - **A run against real Supabase and Plaid.** Check there that a new code moves the time in
   `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
   `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
@@ -154,7 +159,12 @@ does, or after rolling 0012 back and applying it again, an administrator removes
 logins with the statements below. Then run `make db-worker` and
 `database.provision_private` to create them again.
 
+The first statement names the administrator, which is `postgres` on Supabase. It is not a
+superuser there, so it can only drop what belongs to roles it is a member of. Write the
+name out: `TO CURRENT_USER` crashed Supabase's 17.6 database image in our tests.
+
 ```sql
+GRANT finance_worker, finance_webhooks, finance_private TO postgres;
 DROP SCHEMA finance_sync, finance_auth CASCADE;
 DROP OWNED BY finance_worker, finance_webhooks, finance_private;
 DROP ROLE finance_worker, finance_webhooks, finance_private;

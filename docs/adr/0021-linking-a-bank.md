@@ -2,7 +2,8 @@
 
 Proposed for [RKI-9](https://linear.app/rkive15/issue/RKI-9). An owner links a bank
 through Plaid, and can repair the connection later without losing anything. This works
-with Plaid's free Sandbox only. No screen uses it yet, and nothing here is deployed.
+with Plaid's free Sandbox only, and nothing here is deployed. The screens are on Accounts
+([RKI-88](https://linear.app/rkive15/issue/RKI-88)).
 
 ```text
 Page → API: agree to the terms          → consent stored, link token
@@ -43,7 +44,8 @@ open while Plaid answers, so slow banks do not block other owners.
 **Resuming asks Plaid first.** It works only if the bank lets us in again, whatever the
 page says. If the page is closed after a repair but before it calls resume, the connection
 still asks for a sign-in, and Plaid sends no event for this. **Reconnect should therefore
-call resume first,** and open Link only when that answers 409. Plaid's `LOGIN_REPAIRED`
+call resume first,** and open Link only when that answers 409. A paused connection whose
+sign-in has expired meanwhile turns into one that asks for a sign-in. Plaid's `LOGIN_REPAIRED`
 event covers repairs made in another app.
 
 ## Consent
@@ -97,6 +99,38 @@ the start.
 One gap is left: if the same sign-in is sent twice under two consents, one request fails,
 and the other stores the bank just while the first removes it at Plaid, the stored
 connection no longer works. The owner then disconnects it and links the bank again.
+
+## The screens
+
+They are in `apps/web/app/(shell)/accounts`, for signed-in owners only. `banks.ts` holds the
+steps and `plaid-link.ts` opens Plaid's window.
+
+**No return address.** Plaid's window opens over our page. A bank with its own page or app
+opens it in a pop-up or a new tab, and Plaid
+[does this on desktop and phones](https://plaid.com/docs/link/oauth/) with or without a
+return address. Our page stays open and hears the result. A return address would load the
+page again, and then the link token would have to be stored somewhere. So we set none, and
+`redirect_uri` needs no setting. The cost: browsers inside other apps, such as a mail app,
+often block pop-ups, and banks with their own page do not work there. Someone who comes
+back without finishing is told to allow pop-ups or to use Safari or Chrome.
+
+If a phone drops the page while the bank's app is open, the sign-in is lost and nothing is
+linked. The owner starts again.
+
+**An unclear answer is asked again.** Our server waits ten seconds and a bank can take
+longer, so the page repeats the same request for about a minute, then offers **Check
+again**. The consent makes this safe. For five minutes, as long as a claim lasts, the page
+also looks for the new connection by itself. A sign-in that began in one session is never
+sent in another.
+
+**Plaid's script runs on our page.** Plaid allows it only from its own address and has no
+fixed version, so we cannot pin it. It could read whatever the page can, including the
+session. It is therefore loaded only once an owner agrees to the terms, and never in the
+demo. A content security policy, if we add one, must allow what
+[Plaid lists](https://plaid.com/docs/link/web/#csp-directives).
+
+**Accounts of a disconnected bank can be archived** on the same page, because linking it
+again would otherwise count them twice.
 
 ## Protecting the tokens
 
@@ -166,8 +200,10 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
 
 ## Not covered yet
 
-- **The screens.** On phones, some banks open their own app and need a return address,
-  which is not set up.
+- **A run in Plaid's real window.** Tests use a stand-in for it. The real script was
+  loaded once and opened its window with a made-up token, which it refused. Before real
+  banks, link a Sandbox bank that has its own page on a computer, an iPhone and an Android
+  phone, and also from the app on the home screen, where new tabs may behave differently.
 - **Linking again after access ended.** This makes new accounts, so the old history stays
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
@@ -177,6 +213,13 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   account. Resuming then adds it as a second account, and the old one keeps its last
   balance, so the money counts twice until the owner archives one. This needs a fix before
   real banks.
+- **Accounts opened later.** Resuming adds an account that the owner shared since, but the
+  repair does not ask Plaid to show the choice of accounts again.
+- **Webhooks in the Sandbox.** Whether Plaid signs a repeated event again
+  ([0018](0018-bank-events-and-jobs.md)) needs a public receiver to find out.
+- **A public token used twice at the same moment.** Plaid does not say if that gives the
+  same Item. If it does, and Plaid fails for one of the two requests right after the
+  exchange, that one ends the access for both.
 - **An Item that nobody knows.** If the API is killed between the exchange and the save, or
   Plaid's answer to the exchange is lost, the Item stays at Plaid and nothing here can end its
   access. The owner sees that the sign-in expired and starts again.

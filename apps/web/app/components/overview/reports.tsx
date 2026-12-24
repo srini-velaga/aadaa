@@ -1,10 +1,17 @@
 "use client";
 
+import type { components } from "@finance/api-client";
 import { useEffect, useState } from "react";
-import { loadOverview, loadCashFlow } from "../../overview";
-import { loadAccounts } from "../../transactions";
 import { Loading, Report, Retry } from "../report";
+import type { TransactionAccountOption } from "../transactions/transactions.types";
 import { Balances, CashFlow, NetWorthCard, NetWorthFrame } from "./overview";
+
+/** Null means that something could not be loaded. */
+export interface OverviewSource {
+  loadOverview: () => Promise<components["schemas"]["Overview"] | null>;
+  loadCashFlow: () => Promise<components["schemas"]["CashFlow"] | null>;
+  loadAccounts: () => Promise<TransactionAccountOption[] | null>;
+}
 
 function PendingBalances({ announce = true }: { announce?: boolean }) {
   return (
@@ -37,13 +44,17 @@ export function PendingReports() {
 }
 
 export function Reports({
+  source,
   balances,
   flow,
   accounts,
+  signedIn = false,
 }: {
-  balances: ReturnType<typeof loadOverview>;
-  flow: ReturnType<typeof loadCashFlow>;
-  accounts: ReturnType<typeof loadAccounts>;
+  source: OverviewSource;
+  balances: ReturnType<OverviewSource["loadOverview"]>;
+  flow: ReturnType<OverviewSource["loadCashFlow"]>;
+  accounts: ReturnType<OverviewSource["loadAccounts"]>;
+  signedIn?: boolean;
 }) {
   const [names, setNames] = useState<Awaited<typeof accounts>>();
   const [lookup, setLookup] = useState(accounts);
@@ -61,27 +72,39 @@ export function Reports({
       <Report
         initial={balances}
         name="Net worth"
-        load={loadOverview}
+        load={source.loadOverview}
         fallback={<PendingBalances />}
         failureWrapper={NetWorthFrame}
       >
-        {(report) => <Balances report={report} accounts={names ?? null} />}
+        {(report) => (
+          <Balances
+            report={report}
+            accounts={names ?? null}
+            signedIn={signedIn}
+          />
+        )}
       </Report>
       <div className="mt-2 space-y-6">
         <Report
           initial={flow}
           name="Cash flow"
-          load={loadCashFlow}
+          load={source.loadCashFlow}
           fallback={<PendingFlow />}
         >
-          {(report) => <CashFlow report={report} accounts={names ?? null} />}
+          {(report) => (
+            <CashFlow
+              report={report}
+              accounts={names ?? null}
+              signedIn={signedIn}
+            />
+          )}
         </Report>
         {names === null && (
           <Retry
             name="Account names"
             retry={() => {
               setNames(undefined);
-              setLookup(loadAccounts().catch(() => null));
+              setLookup(source.loadAccounts().catch(() => null));
             }}
           />
         )}

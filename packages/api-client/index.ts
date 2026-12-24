@@ -794,6 +794,11 @@ export interface components {
              * @description Only "manual" accounts can be edited.
              */
             source: string;
+            /**
+             * Unsaved Transactions
+             * @description How many of its bank transactions could not be saved. Above zero, its transactions and every total of them are partial.
+             */
+            unsaved_transactions: number;
         };
         /** AccountHoldings */
         AccountHoldings: {
@@ -886,7 +891,7 @@ export interface components {
             accounts: components["schemas"]["LinkedAccount"][];
             /**
              * Action
-             * @description What the owner can do. For both, call resume. If that answers 409 to a reconnect, open Link with a token from link-token and call resume again.
+             * @description What the owner can do. For both, call resume. If that answers 409, read the connection again. If its action is reconnect, open Link with a token from link-token and call resume again.
              */
             action: ("reconnect" | "retry") | null;
             /**
@@ -1092,7 +1097,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsaved_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**
@@ -1448,7 +1453,7 @@ export interface components {
             net: string | null;
             /**
              * Partial
-             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out. The owner's own choice to leave one out does not count as a gap.
+             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out or could not be saved. The owner's own choice to leave one out does not count as a gap.
              */
             partial: boolean;
             /**
@@ -1477,7 +1482,7 @@ export interface components {
             day: string;
             /**
              * Partial
-             * @description True when at least one account is left out.
+             * @description True when an account is left out, or an included one has bank transactions that could not be saved.
              */
             partial: boolean;
             /**
@@ -1651,6 +1656,21 @@ export interface components {
             oldest_balance: string | null;
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** OwnTransactionPage */
+        OwnTransactionPage: {
+            /** Items */
+            items: components["schemas"]["TransactionItem"][];
+            /**
+             * Next Cursor
+             * @description Null on the last page.
+             */
+            next_cursor: string | null;
+            /**
+             * Unsaved
+             * @description Bank transactions that could not be saved, so the list is partial. One whose older version is in another account counts in both. Every page has them all. Only the account and date filters apply to them.
+             */
+            unsaved: components["schemas"]["UnsavedTransactions"][];
         };
         /**
          * PositiveAmounts
@@ -1840,6 +1860,16 @@ export interface components {
         Transfer: {
             inflow: components["schemas"]["LedgerRow"];
             outflow: components["schemas"]["LedgerRow"];
+        };
+        /** UnsavedTransactions */
+        UnsavedTransactions: {
+            /**
+             * Account Id
+             * @description Null for a bank account that was not added here.
+             */
+            account_id: string | null;
+            /** Count */
+            count: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3815,7 +3845,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransactionPage"];
+                    "application/json": components["schemas"]["OwnTransactionPage"];
                 };
             };
             /** @description Invalid session */

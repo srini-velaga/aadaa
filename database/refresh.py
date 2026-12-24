@@ -439,6 +439,22 @@ def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
     return bool(resumed.rowcount)
 
 
+def ask_for_sign_in(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Note that a paused connection cannot go on without a new sign-in.
+
+    An active one is left to its next refresh, because the owner may just have repaired
+    it in another tab.
+    """
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            *_this(owner_id, connection_id),
+            ProviderConnection.state == ConnectionState.PAUSED,
+        )
+        .values(state=ConnectionState.REAUTH_REQUIRED.value)
+    )
+
+
 def end_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
     """Stop for good, because the provider says that the access was revoked.
 

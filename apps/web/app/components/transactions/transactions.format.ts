@@ -41,6 +41,10 @@ export function formatTransactionDate(isoDate: string): string {
   }).format(new Date(isoDate + "T00:00:00Z"));
 }
 
+export function unsavedTransactions(count: number): string {
+  return `${count} bank ${count === 1 ? "transaction" : "transactions"} could not be saved`;
+}
+
 export function accountName(
   accountId: string,
   accounts: readonly TransactionAccountOption[] | null,

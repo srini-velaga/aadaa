@@ -90,6 +90,7 @@ function details(account: Account) {
     archivedAt: account.archived_at,
     institutionName: account.institution_name ?? undefined,
     readOnly: account.source !== "manual",
+    unsavedTransactions: account.unsaved_transactions,
   };
 }
 
@@ -328,7 +329,8 @@ export function privateSource(session: Session, update: Update) {
     async onRetryHistory(id: string) {
       const before = saves.get(id);
       const balances = await history(id).catch(() => null);
-      if (balances && saves.get(id) === before)
+      // Another failure keeps what is on screen.
+      if (balances?.historyFailed === false && saves.get(id) === before)
         update((rows) =>
           rows.map((row) =>
             row.id === id && row.historyFailed ? { ...row, ...balances } : row,

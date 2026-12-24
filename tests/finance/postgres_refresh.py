@@ -6,7 +6,7 @@ from decimal import Decimal
 from secrets import token_hex
 from threading import Barrier, Thread
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from finance_api import app
 from finance_worker.refresh import refresh_connection
 from financial_core.accounts import AccountType, Money, usd_net_worth
+from financial_core.cash_flow import TransferPair
 from financial_core.connections import (
     REFRESH_EVERY,
     RETRY_DELAYS,
@@ -24,6 +25,8 @@ from financial_core.connections import (
 from postgres import add_account, admin, runtime  # noqa: F401
 from postgres_ledger import CARD as OLD_CARD
 from postgres_ledger import CHECKING as OLD_CHECKING
+from postgres_ledger import record
+from postgres_overview import BROKERAGE as OLD_BROKERAGE
 from postgres_overview import Call, codes, get, owners  # noqa: F401
 from postgres_sync import (
     ACCOUNTS,
@@ -54,15 +57,18 @@ from providers.fixtures import BROKERAGE, Delta
 from providers.mock import MockProvider
 from sqlalchemy import Engine, select
 
+import database.ledger
 from database.balances import accounts_on, shown_balances
 from database.connection import owner_transaction
 from database.demo import DEMO, reader_engine
 from database.history import seed_history
+from database.ledger import answer_transfer
 from database.models import (
     BalanceSnapshot,
     Observation,
     ProviderAccountRow,
     ProviderConnection,
+    TransactionRow,
 )
 from database.provision_demo import provision
 from database.refresh import (
@@ -76,7 +82,15 @@ from database.refresh import (
     save_balances,
 )
 from database.seed import SECOND, seed
-from database.sync import add_connection, link_account
+from database.sync import (
+    Gap,
+    SourcePage,
+    SyncChanges,
+    add_connection,
+    link_account,
+    load_cursor,
+    save_sync,
+)
 
 MORNING = datetime(2026, 3, 5, 14, tzinfo=UTC)
 FIFTH = date(2026, 3, 5)
@@ -739,6 +753,192 @@ def test_the_api_reports_stale_balances_and_the_reconnect_action(
     # A range that ends before the last reading does not use it.
     earlier = get(1, "/v1/overview", end=str(account["as_of"]))
     assert "stale_balances" not in codes(earlier)
+
+
+def test_the_api_says_which_transactions_could_not_be_saved(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    get: Call,  # noqa: F811
+) -> None:
+    owner, fresh = owners[1], datetime.now(UTC)
+    checking = link(admin, owner, OLD_CHECKING, fresh)
+    link(admin, owner, OLD_CARD, fresh)
+    theirs = link(admin, owners[2], OLD_CHECKING, fresh)
+
+    reported: dict[UUID, list[Gap]] = {}
+
+    def report(
+        connection: UUID, *gaps: tuple[str, date | None], owner: UUID = owner
+    ) -> None:
+        """Replace everything that could not be saved."""
+        closed = [gap.source_id for gap in reported.get(connection, [])]
+        found = reported[connection] = [Gap(f"private-{uuid4()}", *gap) for gap in gaps]
+        changes = SyncChanges("next", False, [SourcePage([], found, closed)])
+        with admin.begin() as conn:
+            start = load_cursor(conn, owner, connection)
+            assert save_sync(conn, owner, connection, start, changes)
+
+    def cash_flow(**params: str) -> tuple[list[bool], Any]:
+        found = get(1, "/v1/cash-flow", **params)
+        assert "private-" not in str(found)
+        unsaved = [w for w in found["warnings"] if w["code"] == "unsaved_transactions"]
+        assert found["total"]["spending"] == "60"
+        return [m["partial"] for m in found["months"]], (unsaved or [None])[0]
+
+    def unsaved(**params: str) -> list[tuple[str | None, int]]:
+        page = get(1, "/v1/transactions", **params)
+        assert "private-" not in str(page)
+        return [(u["account_id"], u["count"]) for u in page["unsaved"]]
+
+    with admin.begin() as conn:
+        for month in (1, 2):
+            for account in (OLD_CHECKING, OLD_CARD, OLD_BROKERAGE):
+                day = date(2026, month, 5)
+                name = f"{account.int}-{month}"
+                record(conn, owner, name, "-10", posted_on=day, account_id=account)
+    whole = {"start": "2026-01", "end": "2026-03"}
+    assert cash_flow(**whole) == ([False, False], None)
+    assert unsaved() == []
+
+    # The provider account "other" has no account here, because its type is unknown.
+    with admin.begin() as conn:
+        link_account(conn, owner, checking, "other", None)
+    january, february = date(2026, 1, 20), date(2026, 2, 20)
+    report(checking, ("source", january), ("source", february), ("other", january))
+    report(theirs, ("source", january), owner=owners[2])
+
+    listed = {a["id"]: a["unsaved_transactions"] for a in get(1, "/v1/accounts")}
+    assert listed[str(OLD_CHECKING)] == 2
+    assert sum(listed.values()) == 2
+    detail = get(1, f"/v1/accounts/{OLD_CHECKING}")
+    assert detail["unsaved_transactions"] == 2
+
+    mine = (str(OLD_CHECKING), 2)
+    assert unsaved() == [mine, (None, 1)]
+    assert unsaved(account_id=str(OLD_CHECKING)) == [mine]
+    assert unsaved(account_id=str(OLD_CARD)) == []
+    assert unsaved(start="2026-02-20") == [(str(OLD_CHECKING), 1)]
+    assert unsaved(end="2026-02-20") == [(str(OLD_CHECKING), 1), (None, 1)]
+    # Nothing tells whether a row that is not stored has this name.
+    assert unsaved(search="nothing") == [mine, (None, 1)]
+
+    partial, warning = cash_flow(**whole)
+    assert partial == [True, True]
+    assert warning["account_ids"] == [str(OLD_CHECKING)]
+    assert warning["message"].startswith("3 bank transactions")
+
+    # Net worth adds up balances, which arrive separately, and still says so.
+    [warning] = [
+        w
+        for w in get(1, "/v1/overview")["warnings"]
+        if w["code"] == "unsaved_transactions"
+    ]
+    assert warning["account_ids"] == [str(OLD_CHECKING)]
+    assert all(p["partial"] for p in get(1, "/v1/overview")["history"][-1:])
+
+    # Only the months that can be missing something are partial.
+    report(checking, ("source", february))
+    partial, warning = cash_flow(**whole)
+    assert partial == [False, True]
+    assert warning["message"].startswith("1 bank transaction ")
+    january_only = get(1, "/v1/cash-flow", start="2026-01", end="2026-02")
+    assert "unsaved_transactions" not in codes(january_only)
+    # An account with nothing but unsaved transactions in a range does have some.
+    for day, silent in ((date(2026, 3, 31), True), (date(2026, 4, 9), False)):
+        report(checking, ("source", day))
+        april = get(1, "/v1/cash-flow", start="2026-04", end="2026-05")
+        [none] = [w for w in april["warnings"] if w["code"] == "missing_transactions"]
+        assert (str(OLD_CHECKING) in none["account_ids"]) == silent
+        assert "unsaved_transactions" in codes(april)
+    # Without a date it can belong anywhere, also in a filtered list.
+    report(checking, ("source", None))
+    assert cash_flow(**whole)[0] == [True, True]
+    assert unsaved(start="2026-02-20") == [(str(OLD_CHECKING), 1)]
+    # The latest month is reported even if nothing in it could be saved.
+    report(checking, ("source", date(2026, 3, 9)))
+    assert get(1, "/v1/cash-flow")["months"][-1] == {
+        "period": "2026-03",
+        "income": None,
+        "spending": None,
+        "net": None,
+        "partial": True,
+    }
+    # Once everything is saved, nothing is said.
+    report(checking)
+    assert cash_flow(**whole) == ([False, False], None)
+    assert unsaved() == []
+
+    # A placeholder is not a date. It could stand for any day.
+    for placeholder in (date.min, date.max):
+        report(checking, ("source", placeholder))
+        assert cash_flow(**whole)[0] == [True, True]
+        assert unsaved(end="2026-02-01") == [(str(OLD_CHECKING), 1)]
+        report(checking)
+
+    # January still counts the older version of a row that moved to another account.
+    with admin.begin() as conn:
+        start = load_cursor(conn, owner, checking)
+        moved = Gap(f"{OLD_CHECKING.int}-1", "other", february)
+        changes = SyncChanges("next", False, [SourcePage([], [moved], [])])
+        assert save_sync(conn, owner, checking, start, changes)
+    partial, warning = cash_flow(**whole)
+    assert partial == [True, True]
+    assert warning["account_ids"] == [str(OLD_CHECKING)]
+    assert unsaved(end="2026-02-01") == [(str(OLD_CHECKING), 1)]
+    assert unsaved() == [(str(OLD_CHECKING), 1), (None, 1)]
+
+    # The owner accepted it as a transfer that arrived in April.
+    april = {"start": "2026-04", "end": "2026-05"}
+    assert "unsaved_transactions" not in codes(get(1, "/v1/cash-flow", **april))
+    with admin.begin() as conn:
+        day = date(2026, 4, 15)
+        arrived = record(conn, owner, "in", "10", posted_on=day, account_id=OLD_CARD)
+        sent = conn.scalar(
+            sa.select(TransactionRow.id).where(
+                TransactionRow.owner_id == owner,
+                TransactionRow.source_id == f"{OLD_CHECKING.int}-1",
+            )
+        )
+        assert sent and answer_transfer(conn, owner, TransferPair(sent, arrived), True)
+    found = get(1, "/v1/cash-flow", **april)
+    assert "unsaved_transactions" in codes(found)
+    assert found["months"][0]["partial"]
+
+
+@pytest.mark.parametrize("closes", [True, False])
+def test_a_sync_during_a_read_never_hides_what_could_not_be_saved(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    get: Call,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    closes: bool,
+) -> None:
+    connection = link(admin, owners[1], OLD_CHECKING, datetime.now(UTC))
+    gap = Gap("gap", "source", date(2026, 1, 20))
+
+    def sync(gaps: list[Gap], removed: list[str]) -> None:
+        with admin.begin() as conn:
+            start = load_cursor(conn, owners[1], connection)
+            changes = SyncChanges("next", False, [SourcePage([], gaps, removed)])
+            assert save_sync(conn, owners[1], connection, start, changes)
+
+    if closes:
+        sync([gap], [])
+    real = database.ledger.load_ledger
+
+    def interrupted(*args: Any, **kwargs: Any) -> Any:
+        """The sync commits just before or just after the ledger is read."""
+        if not closes:
+            sync([gap], [])
+        found = real(*args, **kwargs)
+        if closes:
+            sync([], ["gap"])
+        return found
+
+    monkeypatch.setattr("database.sync.load_ledger", interrupted)
+    assert get(1, "/v1/transactions")["unsaved"] == [
+        {"account_id": str(OLD_CHECKING), "count": 1}
+    ]
 
 
 def test_a_manual_account_never_receives_a_reading(

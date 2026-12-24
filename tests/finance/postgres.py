@@ -492,6 +492,7 @@ def test_manual_account_api(
                 "source": "manual",
                 "institution_name": "Synthetic bank",
                 "archived_at": None,
+                "unsaved_transactions": 0,
             }
             assert call(user, "GET", url(savings), 200) == created
             assert shown(user, savings) == [("2026-03-01", "100.10")]

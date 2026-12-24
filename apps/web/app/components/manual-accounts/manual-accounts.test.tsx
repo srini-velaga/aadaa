@@ -447,6 +447,40 @@ it("shows unknown balances and read-only history without edit controls", () => {
   expect(html).toContain("History (1)");
   expect(html).not.toMatch(/Rename|Update balance|Archive|\$0\.00/);
 });
+it("does not explain a balance that an incomplete account lacks", () => {
+  const html = renderToStaticMarkup(
+    <ManualAccountItem
+      {...callbacks}
+      account={{
+        ...syntheticPinecrestChecking,
+        currentBalance: null,
+        unsavedTransactions: 1,
+      }}
+    />,
+  );
+  expect(html).toContain("could not be saved.");
+  expect(html).not.toContain("comes from the bank");
+});
+
+it.each([
+  [0, null],
+  [1, "Partial: 1 bank transaction could not be saved"],
+  [2, "Partial: 2 bank transactions could not be saved"],
+])("marks an account with %i unsaved transactions", (count, message) => {
+  const html = renderToStaticMarkup(
+    <ManualAccountItem
+      {...callbacks}
+      account={{
+        ...syntheticPinecrestChecking,
+        readOnly: true,
+        unsavedTransactions: count,
+      }}
+    />,
+  );
+  if (message) expect(html).toContain(message);
+  else expect(html).not.toContain("Partial");
+});
+
 it("puts Your accounts and the add link before the form", () => {
   const html = renderToStaticMarkup(
     <ManualAccountsWorkspace

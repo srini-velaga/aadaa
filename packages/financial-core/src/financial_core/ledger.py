@@ -62,3 +62,17 @@ class Transaction:
         if self.user_category is not None:
             return self.user_category
         return self.provider_category
+
+
+@dataclass(frozen=True)
+class Unsaved:
+    """A transaction that a bank listed and that could not be stored.
+
+    Its places are the accounts and dates where the ledger may be wrong: its own, and
+    that of an older version which is still stored. The account is None when the ledger
+    cannot hold it. The date is None when it is pending or unknown.
+    """
+
+    places: frozenset[tuple[UUID | None, date | None]]
+    # The IDs of its older versions that are still stored.
+    stored: frozenset[UUID] = frozenset()

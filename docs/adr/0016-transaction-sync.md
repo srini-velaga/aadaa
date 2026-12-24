@@ -3,7 +3,7 @@
 Proposed for [RKI-11](https://linear.app/rkive15/issue/RKI-11). It puts the sync rules
 from [0006](0006-provider-contracts.md) into practice, on the ledger from
 [0009](0009-ledger-storage.md). `finance_worker.sync` fetches and `database.sync`
-stores. Only tests with the mock provider call it today.
+stores. The worker calls both ([0018](0018-bank-events-and-jobs.md)).
 
 ## One sync
 
@@ -58,7 +58,15 @@ pending row that was only ever reported in another account.
 
 `unreadable_transactions` lists what exists at the provider but could not be stored,
 including a row in another currency than its account. A stored version of the row stays.
-An account with a gap is incomplete and must be shown that way. No screen does so yet.
+An account with a gap is incomplete and must be shown that way. The signed-in API returns
+only counts, never the provider's IDs. When an older version of the row is still stored in
+another account, both accounts count it.
+
+| Endpoint | Says |
+| --- | --- |
+| `GET /v1/accounts` | `unsaved_transactions` for each account |
+| `GET /v1/transactions` | `unsaved`, by account. The account is null when the ledger cannot hold it |
+| `GET /v1/overview`, `GET /v1/cash-flow` | The warning `unsaved_transactions` ([0011](0011-overview-and-coverage.md)) |
 
 ## Fetching everything again
 
@@ -86,8 +94,10 @@ screen. That needs no change to storage or totals.
 ## Access
 
 All three tables force row-level security, and their foreign keys include the owner. The API's
-private login can only read which connections and accounts exist
-([0017](0017-balance-snapshots.md)), and the demo login has no access.
+private login can link a bank, repair its connection
+([0021](0021-linking-a-bank.md)) and read the gaps
+([0022](0022-export-and-deletion.md)), but not read the cursor. The demo login has no
+access.
 `database.provision_worker` creates the worker's login
 ([0018](0018-bank-events-and-jobs.md)), which must be neither a superuser nor able to
 bypass row security. A sync needs only this, and the tests run with that login.
@@ -114,7 +124,7 @@ transactions in the logs. Provider tokens are not stored here. RKI-9 decides whe
 
 ## Rollout and rollback
 
-Apply 0007 before running a sync. The API and the demo do not use these tables, so the
+Apply 0007 before running a sync. The demo does not use these tables, so the
 hosted demo can stay at an older revision.
 
 To roll back, stop syncs, run `make db-rollback` at 0007, then revert the change and run
