@@ -96,7 +96,7 @@ db-rollback:
 db-seed:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.seed
 
-# Deletes uploaded CSV files after their 24 hours. Schedule it daily. See ADR 0013.
+# Deletes uploaded CSV files after their 24 hours. Schedule it daily. See ADR 0014.
 .PHONY: db-expire-imports
 db-expire-imports:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.imports

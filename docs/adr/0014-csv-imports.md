@@ -1,4 +1,4 @@
-# 0013 · CSV imports with preview and undo
+# 0014 · CSV imports with preview and undo
 
 Proposed for [RKI-55](https://linear.app/rkive15/issue/RKI-55), the storage and API
 part of [RKI-17](https://linear.app/rkive15/issue/RKI-17). Imported rows join the

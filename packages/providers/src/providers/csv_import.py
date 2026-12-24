@@ -1,4 +1,4 @@
-"""Read one account's transactions from a CSV file. See ADR 0013.
+"""Read one account's transactions from a CSV file. See ADR 0014.
 
 Nothing is guessed. The owner names the columns, the date format and the sign, and
 whatever does not fit is rejected with its line number. Messages never repeat the

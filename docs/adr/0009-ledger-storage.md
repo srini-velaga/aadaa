@@ -13,7 +13,7 @@ from [0002](0002-money-and-ownership.md).
 | `transfer_links` | The owner's accept or reject for a pair | The owner |
 
 The private login can read all three but can only change the last two, apart from
-the rows of the owner's own CSV imports ([0013](0013-csv-imports.md)). A sync can
+the rows of the owner's own CSV imports ([0014](0014-csv-imports.md)). A sync can
 therefore never overwrite an answer, and an answer never edits a fact. Remove an
 override to return to the provider's category. To reverse a transfer match, set
 `accepted` to false. Delete the link to return to the automatic result.

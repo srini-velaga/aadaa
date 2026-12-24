@@ -1,4 +1,4 @@
-"""Preview, confirm and undo a CSV import into one manual account. See ADR 0013."""
+"""Preview, confirm and undo a CSV import into one manual account. See ADR 0014."""
 
 from base64 import b64decode
 from collections.abc import Collection

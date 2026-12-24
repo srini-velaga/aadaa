@@ -1,4 +1,4 @@
-"""Rows from a file, and which of them the ledger may already hold. See ADR 0013."""
+"""Rows from a file, and which of them the ledger may already hold. See ADR 0014."""
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence

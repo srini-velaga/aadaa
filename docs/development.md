@@ -88,7 +88,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-migrate` | Upgrade to the latest revision |
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
 | `make db-demo` | Create the read-only login that the overview uses |
-| `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0013](adr/0013-csv-imports.md) |
+| `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a
@@ -134,7 +134,7 @@ Logins created before one of these revisions, or before rolling it back, need it
 grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private login
 only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0010](adr/0010-holdings-storage.md) for 0005 and
-[ADR 0013](adr/0013-csv-imports.md) for 0006 (private login only). After rolling back 0002 or 0001,
+[ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only). After rolling back 0002 or 0001,
 drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

@@ -1,6 +1,6 @@
 """Keep a CSV file until the owner confirms it, then add or undo it as one batch.
 
-See ADR 0013. Every writer takes the ledger lock first, so that the duplicates
+See ADR 0014. Every writer takes the ledger lock first, so that the duplicates
 checked before saving cannot change until the save commits.
 """
 
