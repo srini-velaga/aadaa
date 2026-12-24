@@ -202,8 +202,9 @@ def monthly_cash_flow(
     Pass the whole ledger. An account covers the months from its first posted row
     to its last, because nothing shows that it reported outside them. A transaction
     that could not be stored makes every month partial in which it or the other side
-    of its transfer can be. Without a date, it could belong to any month before its
-    account was archived.
+    of its transfer can be. It can also decide a match further away, through other
+    transfers of the same amount, and that is not marked. Without a date, it could
+    belong to any month before its account was archived.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")

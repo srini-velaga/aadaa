@@ -865,6 +865,13 @@ def test_the_api_says_which_transactions_could_not_be_saved(
     assert cash_flow(**whole) == ([False, False], None)
     assert unsaved() == []
 
+    # A placeholder is not a date. It could stand for any day.
+    for placeholder in (date.min, date.max):
+        report(checking, ("source", placeholder))
+        assert cash_flow(**whole)[0] == [True, True]
+        assert unsaved(end="2026-02-01") == [(str(OLD_CHECKING), 1)]
+        report(checking)
+
     # January still counts the older version of a row that moved to another account.
     with admin.begin() as conn:
         start = load_cursor(conn, owner, checking)

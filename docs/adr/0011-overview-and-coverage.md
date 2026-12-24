@@ -64,10 +64,15 @@ A bank transaction that [could not be saved](0016-transaction-sync.md#gaps) make
 month partial, and so does an older version of it that is still counted. So does the
 other side of its transfer, which can be up to six days away
 ([0007](0007-cash-flow-and-transfers.md)) and counts as spending or income without it.
-Without a date it could belong to any month in which its account was open. Net worth adds up balances,
-which the bank reports separately, so its amounts are not affected. A total that
-includes such an account is still marked as partial, because RKI-80 asks that none looks
-complete. The demo does not read these gaps, because its database can be older.
+With several transfers of the same amount within days of each other, it could also decide
+a match up to 18 days away. We accept that risk, because marking so far would make one gap
+flag up to three months.
+
+Without a date, or with one before 1900 or in the future, it could belong to any month in
+which its account was open. Net worth adds up balances, which the bank reports separately,
+so its amounts are not affected. A total that includes such an account is still marked as
+partial, because RKI-80 asks that none looks complete. The demo does not read these gaps,
+because its database can be older.
 
 Every row left out is returned with its reason, next to matched transfers and the
 pairs waiting for review. Saved transfer answers that no longer fit are listed in a

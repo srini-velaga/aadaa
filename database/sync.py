@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -427,13 +427,17 @@ def unsaved_transactions(
         ).where(ProviderAccountRow.owner_id == owner_id)
     ).all()
     accounts = {(row.connection_id, row.source_id): row.account_id for row in links}
-    found = {
-        (row.connection_id, row.source_id): _with_places(
-            None,
-            {(accounts[row.connection_id, row.source_account_id], row.posted_on)},
+    # A bank can send a placeholder, such as year 1 or 9999. Tomorrow has begun in
+    # some time zones.
+    earliest = date(1900, 1, 1)
+    latest = datetime.now(UTC).date() + timedelta(days=1)
+    found = {}
+    for row in gaps:
+        known = row.posted_on is not None and earliest <= row.posted_on <= latest
+        account_id = accounts[row.connection_id, row.source_account_id]
+        found[row.connection_id, row.source_id] = _with_places(
+            None, {(account_id, row.posted_on if known else None)}
         )
-        for row in gaps
-    }
     # Match the older versions here. Right after a first sync, the database has no
     # statistics for this owner and would compare every gap with every row.
     connections = {row.account_id: row.connection_id for row in links}
@@ -448,10 +452,10 @@ def unsaved_transactions(
             TransactionRow.import_id.is_(None),
         )
     )
-    for row in stored:
-        key = (connections.get(row.account_id), row.source_id)
+    for older in stored:
+        key = (connections.get(older.account_id), older.source_id)
         if key in found:
-            found[key] = _with_places(found[key], {(row.account_id, row.posted_on)})
+            found[key] = _with_places(found[key], {(older.account_id, older.posted_on)})
     return found
 
 
