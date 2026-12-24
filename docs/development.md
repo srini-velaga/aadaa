@@ -55,7 +55,8 @@ database already running before `make dev` stays running in either case. For
 separate terminals, start with `make db-up` and run each app individually. Use
 `make down` from the same checkout with the same Compose project name.
 
-`GET /healthz` returns 200 independently of PostgreSQL. `GET /readyz` runs
+`GET /healthz` returns 200 independently of PostgreSQL, and so does `GET /health`,
+which also works from outside Cloud Run. `GET /readyz` runs
 `SELECT 1` with a two-second timeout and returns 503 on database failure. Both are
 operational checks outside the /v1 business API. **Check API** in the web app
 requests /healthz from the Next.js server, so it checks process health only.
@@ -65,6 +66,9 @@ requests /healthz from the Next.js server, so it checks process health only.
 Settings live in `.env`. Shell values take precedence, for example
 `WEB_PORT=3100 make dev`. Use distinct free ports for WEB_PORT, API_PORT,
 WORKER_PORT and POSTGRES_PORT.
+
+Database commands use 127.0.0.1 unless `POSTGRES_HOST` is set. A remote host also
+needs `PGSSLMODE=verify-full`. See the [deployment guide](deployment.md).
 
 Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings. Keep these
 credentials out of the web application's environment files. Set API_BASE_URL in the

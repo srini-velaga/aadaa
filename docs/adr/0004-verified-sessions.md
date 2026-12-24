@@ -72,8 +72,8 @@ each invited (issuer, subject UUID) to a unique non-demo owner in identities.
 No automatic enrollment. Keep provisioning credentials out of the API.
 Only the backend may set transaction-local identity and owner settings.
 
-The private adapter uses loopback, POSTGRES_PORT, POSTGRES_DB and
-PRIVATE_DB_PASSWORD. Configure SUPABASE_ISSUER (project HTTPS URL ending
+The private adapter uses loopback unless POSTGRES_HOST is set, with POSTGRES_PORT,
+POSTGRES_DB and PRIVATE_DB_PASSWORD. Configure SUPABASE_ISSUER (project HTTPS URL ending
 in /auth/v1), SUPABASE_PUBLIC_JWK (one public ES256 JWK with kid) and
 SUPABASE_PUBLISHABLE_KEY for sign-out. Leave these unset for demo use.
 Replace the pin and restart on key rotation. Other signing keys fail closed.
