@@ -47,10 +47,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Accounts */
+        /**
+         * Accounts
+         * @description List every account, including archived ones.
+         */
         get: operations["accounts_v1_accounts_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create
+         * @description Create a manual account. The request ID becomes the account ID.
+         */
+        post: operations["create_v1_accounts_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -73,6 +80,52 @@ export interface paths {
         head?: never;
         /** Rename */
         patch: operations["rename_v1_accounts__account_id__patch"];
+        trace?: never;
+    };
+    "/v1/accounts/{account_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive
+         * @description Remove an account from current totals and keep its history.
+         *
+         *     Archiving again keeps the original time.
+         */
+        post: operations["archive_v1_accounts__account_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{account_id}/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History
+         * @description Read the balance that counts for each date, newest date first.
+         */
+        get: operations["history_v1_accounts__account_id__balances_get"];
+        put?: never;
+        /**
+         * Add Balance
+         * @description Add a dated balance. An entry for the same date corrects the earlier one.
+         */
+        post: operations["add_balance_v1_accounts__account_id__balances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/auth/sign-out": {
@@ -115,6 +168,8 @@ export interface components {
     schemas: {
         /** Account */
         Account: {
+            /** Archived At */
+            archived_at: string | null;
             /** Currency */
             currency: string;
             /**
@@ -122,10 +177,45 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Kind */
-            kind: string;
+            /** Institution Name */
+            institution_name: string | null;
+            kind: components["schemas"]["AccountType"];
             /** Name */
             name: string;
+            /**
+             * Source
+             * @description Only "manual" accounts can be edited.
+             */
+            source: string;
+        };
+        /**
+         * AccountType
+         * @enum {string}
+         */
+        AccountType: "checking" | "savings" | "cash" | "investment" | "other_asset" | "credit_card" | "loan" | "mortgage" | "other_debt";
+        /** Balance */
+        Balance: {
+            /**
+             * Amount
+             * @description Null means unknown, never zero.
+             */
+            amount: string | null;
+            /**
+             * As Of
+             * Format: date
+             * @description Calendar date the balance applies to.
+             */
+            as_of: string;
+            /** Currency */
+            currency: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Observed At
+             * Format: date-time
+             * @description When this entry was saved.
+             */
+            observed_at: string;
         };
         /** DemoChecking */
         DemoChecking: {
@@ -142,6 +232,69 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** NewAccount */
+        NewAccount: {
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "AUD" | "CAD" | "CHF" | "CNY" | "EUR" | "GBP" | "HKD" | "INR" | "JPY" | "KWD" | "MXN" | "NZD" | "SGD" | "USD";
+            /** Institution Name */
+            institution_name?: string | null;
+            kind: components["schemas"]["AccountType"];
+            /** Name */
+            name: string;
+            opening_balance?: components["schemas"]["OpeningBalance"] | null;
+            /**
+             * Request Id
+             * Format: uuid
+             * @description Create one for each new save and send the same one when retrying it. A retry returns the original. Different details return 409.
+             */
+            request_id: string;
+        };
+        /** NewBalance */
+        NewBalance: {
+            /**
+             * Amount
+             * @description Exact decimal string. For an asset, positive is money held and negative is an overdraft. For a debt, positive is money owed and negative is a credit in the owner's favor, which raises net worth. The sign is stored as sent.
+             */
+            amount: string;
+            /**
+             * As Of
+             * Format: date
+             * @description Calendar date the balance applies to. Not in the future.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "AUD" | "CAD" | "CHF" | "CNY" | "EUR" | "GBP" | "HKD" | "INR" | "JPY" | "KWD" | "MXN" | "NZD" | "SGD" | "USD";
+            /** Note */
+            note?: string | null;
+            /**
+             * Request Id
+             * Format: uuid
+             * @description Create one for each new save and send the same one when retrying it. A retry returns the original. Different details return 409.
+             */
+            request_id: string;
+        };
+        /** OpeningBalance */
+        OpeningBalance: {
+            /**
+             * Amount
+             * @description Exact decimal string. For an asset, positive is money held and negative is an overdraft. For a debt, positive is money owed and negative is a credit in the owner's favor, which raises net worth. The sign is stored as sent.
+             */
+            amount: string;
+            /**
+             * As Of
+             * Format: date
+             * @description Calendar date the balance applies to. Not in the future.
+             */
+            as_of: string;
+            /** Note */
+            note?: string | null;
         };
         /** Rename */
         Rename: {
@@ -262,6 +415,67 @@ export interface operations {
             };
         };
     };
+    create_v1_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAccount"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not editable, or request ID already used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     detail_v1_accounts__account_id__get: {
         parameters: {
             query?: never;
@@ -361,6 +575,213 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not editable, or request ID already used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    archive_v1_accounts__account_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not editable, or request ID already used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    history_v1_accounts__account_id__balances_get: {
+        parameters: {
+            query?: {
+                /** @description First date to leave out, after the range. */
+                end?: string | null;
+                /** @description First date to include. */
+                start?: string | null;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Balance"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_balance_v1_accounts__account_id__balances_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewBalance"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Balance"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not editable, or request ID already used */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

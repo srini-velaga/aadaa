@@ -58,3 +58,22 @@ def test_api_signature_and_mfa(token: Callable[..., str]) -> None:
             result = client.post("/v1/auth/sign-out", headers=headers)
             assert result.status_code == 503
             assert "private" not in result.text
+
+
+@pytest.mark.parametrize(
+    ("method", "action"),
+    [
+        ("POST", ""),
+        ("POST", "/00000000-0000-0000-0000-000000000001/archive"),
+        ("POST", "/00000000-0000-0000-0000-000000000001/balances"),
+        ("GET", "/00000000-0000-0000-0000-000000000001/balances"),
+    ],
+)
+def test_manual_accounts_require_mfa(
+    token: Callable[..., str], method: str, action: str
+) -> None:
+    path = "/v1/accounts" + action
+    with TestClient(app) as client:
+        assert client.request(method, path).status_code == 401
+        headers = {"Authorization": "Bearer " + token(aal="aal1")}
+        assert client.request(method, path, headers=headers).status_code == 403

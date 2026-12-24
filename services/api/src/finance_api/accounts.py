@@ -1,11 +1,27 @@
-from typing import Annotated
+"""Manual accounts and their dated balances, always scoped to the signed-in owner."""
+
+import re
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import Connection, select, update
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
+from financial_core.accounts import CURRENCIES, AccountType
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
+from sqlalchemy import Connection, Row, exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 
-from database.models import AccountRow
+from database.balances import RequestConflict, record_balance, shown_balances
+from database.models import AccountRow, Observation
 
 from .auth import authorized, sign_out
 
@@ -22,56 +38,321 @@ router.add_api_route("/auth/sign-out", sign_out, methods=["POST"], status_code=2
 Access = Annotated[tuple[Connection, UUID], Depends(authorized, scope="function")]
 
 
+def _iso_day(value: object) -> object:
+    # Pydantic would also accept timestamps and numbers and pick a day from them.
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return value
+    raise ValueError("Use a calendar date written as YYYY-MM-DD")
+
+
+def _not_future(value: date) -> date:
+    # UTC+14 is the furthest ahead any local calendar can be.
+    if value > (datetime.now(UTC) + timedelta(hours=14)).date():
+        raise ValueError("A balance date cannot be in the future")
+    return value
+
+
+def _supported(value: str) -> str:
+    if value not in CURRENCIES:
+        raise ValueError("Unsupported ISO 4217 code")
+    return value
+
+
+def _storable(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("Text cannot contain null characters")
+    return value
+
+
+def _text(max_length: int) -> Any:
+    return StringConstraints(strip_whitespace=True, min_length=1, max_length=max_length)
+
+
+Name = Annotated[str, _text(100), AfterValidator(_storable)]
+Institution = Annotated[str, _text(80), AfterValidator(_storable)]
+Note = Annotated[str, _text(240), AfterValidator(_storable)]
+Day = Annotated[date, BeforeValidator(_iso_day)]
+BalanceDay = Annotated[
+    Day,
+    AfterValidator(_not_future),
+    Field(description="Calendar date the balance applies to. Not in the future."),
+]
+Currency = Annotated[
+    str,
+    AfterValidator(_supported),
+    Field(json_schema_extra={"enum": sorted(CURRENCIES)}),
+]
+Amount = Annotated[
+    str,
+    StringConstraints(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=40),
+    Field(
+        description=(
+            "Exact decimal string. For an asset, positive is money held and negative "
+            "is an overdraft. For a debt, positive is money owed and negative is a "
+            "credit in the owner's favor, which raises net worth. The sign is stored "
+            "as sent."
+        )
+    ),
+]
+RequestId = Annotated[
+    UUID,
+    Field(
+        description=(
+            "Create one for each new save and send the same one when retrying it. "
+            "A retry returns the original. Different details return 409."
+        )
+    ),
+]
+
+
 class Account(BaseModel):
     id: UUID
     name: str
-    kind: str
+    kind: AccountType
     currency: str
+    source: str = Field(description='Only "manual" accounts can be edited.')
+    institution_name: str | None
+    archived_at: datetime | None
+
+
+class Balance(BaseModel):
+    amount: str | None = Field(description="Null means unknown, never zero.")
+    currency: str
+    as_of: date = Field(description="Calendar date the balance applies to.")
+    observed_at: datetime = Field(description="When this entry was saved.")
+    note: str | None
 
 
 class Rename(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
-    ]
+    name: Name
 
 
-fields = (AccountRow.id, AccountRow.name, AccountRow.kind, AccountRow.currency)
+class OpeningBalance(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    amount: Amount
+    as_of: BalanceDay
+    note: Note | None = None
+
+
+class NewAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: RequestId
+    name: Name
+    kind: AccountType
+    currency: Currency
+    institution_name: Institution | None = None
+    opening_balance: OpeningBalance | None = None
+
+
+class NewBalance(OpeningBalance):
+    request_id: RequestId
+    currency: Currency
+
+
+fields = (
+    AccountRow.id,
+    AccountRow.name,
+    AccountRow.kind,
+    AccountRow.currency,
+    AccountRow.source,
+    AccountRow.institution_name,
+    AccountRow.archived_at,
+)
+NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "Not found"}}
+CONFLICT: dict[int | str, dict[str, Any]] = {
+    409: {"description": "Not editable, or request ID already used"}
+}
+
+
+def _account(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
+    row = conn.execute(
+        select(*fields).where(AccountRow.owner_id == owner, AccountRow.id == account_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Account not found")
+    return row
+
+
+def _manual(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
+    row = _account(conn, owner, account_id)
+    if row.source != "manual":
+        raise HTTPException(409, "Only manual accounts can be edited")
+    return row
+
+
+def _saved(conn: Connection, owner: UUID, account_id: UUID, request_id: UUID) -> bool:
+    """Whether this account already has the entry a request would add."""
+    found = exists().where(
+        Observation.owner_id == owner,
+        Observation.account_id == account_id,
+        Observation.request_id == request_id,
+    )
+    return bool(conn.scalar(select(found)))
+
+
+def _invalid(place: str, field: str, message: str, value: str) -> Exception:
+    error = {
+        "type": "value_error",
+        "loc": (place, field),
+        "msg": message,
+        "input": value,
+    }
+    return RequestValidationError([error])
+
+
+def _save(
+    conn: Connection,
+    owner: UUID,
+    account: Row[Any],
+    request_id: UUID,
+    body: OpeningBalance,
+) -> Row[Any]:
+    try:
+        return record_balance(
+            conn,
+            owner,
+            account.id,
+            account.currency,
+            Decimal(body.amount),
+            body.as_of,
+            body.note,
+            request_id,
+        )
+    except RequestConflict as error:
+        raise HTTPException(409, str(error)) from None
+
+
+def _balance(row: Row[Any]) -> Balance:
+    return Balance(
+        amount=format(row.amount, "f") if row.amount is not None else None,
+        currency=row.currency,
+        as_of=row.as_of,
+        observed_at=row.observed_at,
+        note=row.note,
+    )
 
 
 @router.get("/accounts")
 def accounts(access: Access) -> list[Account]:
+    """List every account, including archived ones."""
     conn, owner = access
     query = select(*fields).where(AccountRow.owner_id == owner).order_by(AccountRow.id)
     return [Account.model_validate(row) for row in conn.execute(query).mappings()]
 
 
-@router.get("/accounts/{account_id}", responses={404: {"description": "Not found"}})
+@router.post("/accounts", status_code=201, responses=CONFLICT)
+def create(body: NewAccount, access: Access) -> Account:
+    """Create a manual account. The request ID becomes the account ID."""
+    conn, owner = access
+    values = {
+        "name": body.name,
+        "kind": body.kind.value,
+        "currency": body.currency,
+        "institution_name": body.institution_name,
+        "source": "manual",
+    }
+    row = conn.execute(
+        insert(AccountRow)
+        .values(owner_id=owner, id=body.request_id, **values)
+        .on_conflict_do_nothing(index_elements=["owner_id", "id"])
+        .returning(*fields)
+    ).one_or_none()
+    if row is None:
+        row = _account(conn, owner, body.request_id)
+        opened = _saved(conn, owner, row.id, body.request_id)
+        if opened != (body.opening_balance is not None) or any(
+            row._mapping[key] != value for key, value in values.items()
+        ):
+            raise HTTPException(409, "Request ID was used for a different account")
+    if body.opening_balance is not None:
+        _save(conn, owner, row, body.request_id, body.opening_balance)
+    return Account.model_validate(row._mapping)
+
+
+@router.get("/accounts/{account_id}", responses=NOT_FOUND)
 def detail(account_id: UUID, access: Access) -> Account:
     conn, owner = access
-    query = select(*fields).where(
-        AccountRow.owner_id == owner, AccountRow.id == account_id
-    )
-    row = conn.execute(query).mappings().one_or_none()
-    if row is None:
-        raise HTTPException(404, "Account not found")
-    return Account.model_validate(row)
+    return Account.model_validate(_account(conn, owner, account_id)._mapping)
 
 
-@router.patch("/accounts/{account_id}", responses={404: {"description": "Not found"}})
+@router.patch("/accounts/{account_id}", responses=NOT_FOUND | CONFLICT)
 def rename(account_id: UUID, body: Rename, access: Access) -> Account:
     conn, owner = access
+    if _manual(conn, owner, account_id).archived_at is not None:
+        raise HTTPException(409, "Archived accounts cannot be renamed")
     query = (
         update(AccountRow)
-        .where(
-            AccountRow.owner_id == owner,
-            AccountRow.id == account_id,
-            AccountRow.source == "manual",
-        )
+        .where(AccountRow.owner_id == owner, AccountRow.id == account_id)
         .values(name=body.name)
         .returning(*fields)
     )
-    row = conn.execute(query).mappings().one_or_none()
-    if row is None:
-        raise HTTPException(404, "Account not found")
-    return Account.model_validate(row)
+    return Account.model_validate(conn.execute(query).mappings().one())
+
+
+@router.post("/accounts/{account_id}/archive", responses=NOT_FOUND | CONFLICT)
+def archive(account_id: UUID, access: Access) -> Account:
+    """Remove an account from current totals and keep its history.
+
+    Archiving again keeps the original time.
+    """
+    conn, owner = access
+    _manual(conn, owner, account_id)
+    query = (
+        update(AccountRow)
+        .where(AccountRow.owner_id == owner, AccountRow.id == account_id)
+        .values(archived_at=func.coalesce(AccountRow.archived_at, func.now()))
+        .returning(*fields)
+    )
+    return Account.model_validate(conn.execute(query).mappings().one())
+
+
+@router.post(
+    "/accounts/{account_id}/balances",
+    status_code=201,
+    responses=NOT_FOUND | CONFLICT,
+)
+def add_balance(account_id: UUID, body: NewBalance, access: Access) -> Balance:
+    """Add a dated balance. An entry for the same date corrects the earlier one."""
+    conn, owner = access
+    account = _manual(conn, owner, account_id)
+    if body.currency != account.currency:
+        raise _invalid(
+            "body",
+            "currency",
+            f"This account uses {account.currency}",
+            body.currency,
+        )
+    # A retry of an entry saved before archiving still returns that entry.
+    if account.archived_at is not None and not _saved(
+        conn, owner, account_id, body.request_id
+    ):
+        raise HTTPException(409, "Archived accounts cannot take new balances")
+    return _balance(_save(conn, owner, account, body.request_id, body))
+
+
+@router.get("/accounts/{account_id}/balances", responses=NOT_FOUND)
+def history(
+    account_id: UUID,
+    access: Access,
+    start: Annotated[Day | None, Query(description="First date to include.")] = None,
+    end: Annotated[
+        Day | None, Query(description="First date to leave out, after the range.")
+    ] = None,
+) -> list[Balance]:
+    """Read the balance that counts for each date, newest date first."""
+    conn, owner = access
+    _account(conn, owner, account_id)
+    if start is not None and end is not None and end < start:
+        raise _invalid(
+            "query",
+            "end",
+            "The end date cannot be before the start date",
+            end.isoformat(),
+        )
+    query = shown_balances(owner).where(Observation.account_id == account_id)
+    if start is not None:
+        query = query.where(Observation.as_of >= start)
+    if end is not None:
+        query = query.where(Observation.as_of < end)
+    return [_balance(row) for row in conn.execute(query)]
