@@ -78,7 +78,7 @@ export function ManualAccountsPreviewClient() {
       ok: true,
       message:
         input.openingBalance === null
-          ? `Added ${input.name} (${input.currency}) with missing balance.`
+          ? `Added ${input.name} (${input.currency}) without a balance.`
           : `Added ${input.name} (${input.currency}) with opening balance ${input.openingBalance.amount} ${input.currency}.`,
     };
   }
@@ -128,7 +128,7 @@ export function ManualAccountsPreviewClient() {
       return {
         ok: false,
         error:
-          "Simulated save failure: balance snapshot was not saved. Your amount, date, and note were kept.",
+          "Simulated save failure: balance was not saved. Your amount, date, and note were kept.",
       };
     }
 
@@ -156,7 +156,7 @@ export function ManualAccountsPreviewClient() {
     );
     return {
       ok: true,
-      message: `Recorded ${input.amount} ${input.currency} for ${input.asOfDate}. Earlier snapshots were preserved.`,
+      message: `Recorded ${input.amount} ${input.currency} for ${input.asOfDate}. Earlier balances were kept.`,
     };
   }
 
@@ -218,7 +218,7 @@ export function ManualAccountsPreviewClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-muted bg-ivory px-3.5 py-1.5 text-xs font-medium text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-muted bg-ivory px-3.5 py-1.5 text-xs font-medium text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
             <input
               type="checkbox"
               checked={simulateDelay}
@@ -232,7 +232,7 @@ export function ManualAccountsPreviewClient() {
             Simulate slow save
           </label>
 
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-muted bg-ivory px-3.5 py-1.5 text-xs font-medium text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-muted bg-ivory px-3.5 py-1.5 text-xs font-medium text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
             <input
               type="checkbox"
               checked={simulateFailure}
@@ -249,7 +249,7 @@ export function ManualAccountsPreviewClient() {
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <RotateCcw size={14} aria-hidden />
             Reset fixtures
@@ -264,7 +264,6 @@ export function ManualAccountsPreviewClient() {
         onRenameAccount={handleRenameAccount}
         onRecordBalance={handleRecordBalance}
         onArchiveAccount={handleArchiveAccount}
-        defaultBalanceDate={PREVIEW_DATE}
       />
     </div>
   );

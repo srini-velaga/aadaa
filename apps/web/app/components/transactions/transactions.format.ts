@@ -1,6 +1,5 @@
 import {
-  formatExactDecimal,
-  formatSnapshotDate,
+  isValidIsoDate,
   isValidDecimalString,
   isZeroDecimalString,
 } from "../manual-accounts/manual-accounts.validation";
@@ -26,15 +25,20 @@ export function formatTransactionAmount(
 ): string | null {
   const direction = amountDirection(amount);
   if (direction === null) return null;
-  if (direction === "none") {
-    return formatExactDecimal(amount.replace("-", ""), currency);
-  }
-  const formatted = formatExactDecimal(amount, currency);
-  return direction === "in" ? `+${formatted}` : formatted;
+  const sign = direction === "in" ? "+" : direction === "out" ? "-" : "";
+  const [whole, fraction] = amount.replace(/^-/, "").split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${sign}${grouped}${fraction ? "." + fraction : ""} ${currency.trim()}`.trimEnd();
 }
 
 export function formatTransactionDate(isoDate: string): string {
-  return formatSnapshotDate(isoDate);
+  if (!isValidIsoDate(isoDate)) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(isoDate + "T00:00:00Z"));
 }
 
 export function accountName(

@@ -1,22 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Landmark } from "lucide-react";
+import { EmptyState } from "../shell/page-parts";
 import { CreateManualAccountForm } from "./create-manual-account-form";
 import { ManualAccountItem } from "./manual-account-item";
 import type {
   ArchiveManualAccountInput,
+  RenameManualAccountInput,
+  RecordDatedBalanceInput,
   ManualAccountActionResult,
   ManualAccountCallbacks,
   ManualAccountRecord,
 } from "./manual-accounts.types";
 
-export type AccountListFilter = "active" | "all" | "archived";
+type AccountListFilter = "active" | "all" | "archived";
 
-export interface ManualAccountsWorkspaceProps extends ManualAccountCallbacks {
+interface ManualAccountsWorkspaceProps extends ManualAccountCallbacks {
   accounts: readonly ManualAccountRecord[];
-  initialFilter?: AccountListFilter;
-  defaultBalanceDate?: string;
+  onRetryHistory?: (id: string) => Promise<void>;
 }
 
 type WorkspaceAction = "rename" | "balance" | "archive";
@@ -39,10 +41,9 @@ export function ManualAccountsWorkspace({
   onRenameAccount,
   onRecordBalance,
   onArchiveAccount,
-  initialFilter = "active",
-  defaultBalanceDate = "",
+  onRetryHistory,
 }: ManualAccountsWorkspaceProps) {
-  const [filter, setFilter] = useState<AccountListFilter>(initialFilter);
+  const [filter, setFilter] = useState<AccountListFilter>("active");
   const [workspaceStatus, setWorkspaceStatus] = useState<string | null>(null);
   const [hiddenFailures, setHiddenFailures] = useState<
     Record<string, HiddenFailureNotice>
@@ -123,20 +124,15 @@ export function ManualAccountsWorkspace({
         [key]: {
           accountId,
           action,
-          message: `Could not save ${ACTION_LABELS[action]} for ${targetAccount.name}. Switch to ${targetView} to review and retry.`,
+          message: `The ${ACTION_LABELS[action]} for ${targetAccount.name} needs attention. Switch to ${targetView} to review and retry.`,
         },
       }));
     }
   }
 
   async function handleWorkspaceRename(
-    input: Parameters<
-      NonNullable<ManualAccountCallbacks["onRenameAccount"]>
-    >[0],
+    input: RenameManualAccountInput,
   ): Promise<ManualAccountActionResult> {
-    if (!onRenameAccount) {
-      return { ok: false, error: "Rename callback is not connected." };
-    }
     const result = await onRenameAccount(input);
     if (!isMountedRef.current) return result;
     recordIfHiddenFailure(input.accountId, "rename", result);
@@ -144,13 +140,8 @@ export function ManualAccountsWorkspace({
   }
 
   async function handleWorkspaceRecordBalance(
-    input: Parameters<
-      NonNullable<ManualAccountCallbacks["onRecordBalance"]>
-    >[0],
+    input: RecordDatedBalanceInput,
   ): Promise<ManualAccountActionResult> {
-    if (!onRecordBalance) {
-      return { ok: false, error: "Balance callback is not connected." };
-    }
     const result = await onRecordBalance(input);
     if (!isMountedRef.current) return result;
     recordIfHiddenFailure(input.accountId, "balance", result);
@@ -160,26 +151,11 @@ export function ManualAccountsWorkspace({
   async function handleWorkspaceArchive(
     input: ArchiveManualAccountInput,
   ): Promise<ManualAccountActionResult> {
-    if (!onArchiveAccount) {
-      return {
-        ok: false,
-        error: "Archive callback is not connected.",
-      };
-    }
-
-    const targetAccount = accountsRef.current.find(
-      (account) => account.id === input.accountId,
-    );
     const result = await onArchiveAccount(input);
     if (!isMountedRef.current) return result;
     if (result.ok) {
       clearAccountHiddenFailures(input.accountId);
-      const message =
-        result.message ??
-        (targetAccount
-          ? `${targetAccount.name} archived. History is retained.`
-          : "Account archived. History is retained.");
-      setWorkspaceStatus(message);
+      setWorkspaceStatus(result.message);
       if (filterRef.current === "active") {
         setFocusActiveSeq((prev) => prev + 1);
       }
@@ -214,23 +190,35 @@ export function ManualAccountsWorkspace({
   });
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(330px,410px)_1fr] lg:items-start">
-      <div className="lg:sticky lg:top-6">
-        <CreateManualAccountForm onCreateAccount={onCreateAccount} />
-      </div>
-
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_42%] lg:items-start">
       <section aria-labelledby="accounts-list-heading" className="min-w-0">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 lg:w-auto">
             <h2
               id="accounts-list-heading"
               className="font-semibold text-2xl tracking-tight text-ink sm:text-3xl"
             >
-              Accounts
+              Your accounts
             </h2>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              Preview only · Sign rules and totals belong to the domain layer.
-            </p>
+            {accounts.length > 0 && (
+              <a
+                href="#add-account"
+                className="inline-flex min-h-11 items-center text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 lg:hidden"
+                onClick={(event) => {
+                  const form = document.getElementById("add-account");
+                  if (!form) return;
+                  event.preventDefault();
+                  form.scrollIntoView();
+                  form
+                    .querySelector<HTMLInputElement>(
+                      'input[type="radio"]:checked',
+                    )
+                    ?.focus({ preventScroll: true });
+                }}
+              >
+                Add account
+              </a>
+            )}
           </div>
 
           <div
@@ -247,12 +235,13 @@ export function ManualAccountsWorkspace({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setFilter(option.id)}
-                  className={`min-h-9 cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                  className={`min-h-11 cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                     selected
                       ? "bg-action text-ivory"
                       : "text-muted hover:bg-soft"
                   }`}
                 >
+                  {selected && <span aria-hidden>✓ </span>}
                   {option.label}{" "}
                   <span
                     className={`tabular-nums ${
@@ -270,7 +259,7 @@ export function ManualAccountsWorkspace({
         {hiddenFailureList.length > 0 ? (
           <div
             role="alert"
-            className="mt-4 space-y-2 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
+            className="mt-4 wrap-anywhere space-y-2 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
           >
             {hiddenFailureList.map((notice) => (
               <div
@@ -294,7 +283,7 @@ export function ManualAccountsWorkspace({
           aria-atomic="true"
           className={
             workspaceStatus
-              ? "mt-4 flex items-start gap-2.5 rounded-2xl border border-action bg-white px-4 py-3 text-sm text-ink"
+              ? "mt-4 wrap-anywhere flex items-start gap-2.5 rounded-2xl border border-action bg-white px-4 py-3 text-sm text-ink"
               : "sr-only"
           }
         >
@@ -311,15 +300,15 @@ export function ManualAccountsWorkspace({
         </div>
 
         {visibleAccounts.length === 0 ? (
-          <div className="mt-5 rounded-3xl border border-dashed border-muted bg-white p-8 text-center">
-            <h3 className="font-semibold text-2xl text-ink">
-              No {filter === "all" ? "" : `${filter} `}accounts
-            </h3>
-            <p className="mt-2 text-sm text-muted">
+          <div className="mt-5">
+            <EmptyState
+              icon={Landmark}
+              title={`No ${filter === "all" ? "" : filter + " "}accounts`}
+            >
               {filter === "archived"
-                ? "Archived accounts will appear here with their dated history retained."
-                : "Add a manual asset or debt using the form to preview it here."}
-            </p>
+                ? "Archived accounts and their balance history will appear here."
+                : "Add a manual account to start tracking balances."}
+            </EmptyState>
           </div>
         ) : null}
 
@@ -337,25 +326,20 @@ export function ManualAccountsWorkspace({
               <div key={account.id} hidden={!isVisible}>
                 <ManualAccountItem
                   account={account}
-                  onRenameAccount={
-                    onRenameAccount ? handleWorkspaceRename : undefined
-                  }
-                  onRecordBalance={
-                    onRecordBalance ? handleWorkspaceRecordBalance : undefined
-                  }
-                  onArchiveAccount={
-                    onArchiveAccount ? handleWorkspaceArchive : undefined
-                  }
+                  onRenameAccount={handleWorkspaceRename}
+                  onRecordBalance={handleWorkspaceRecordBalance}
+                  onArchiveAccount={handleWorkspaceArchive}
                   onCancelPanel={(panel) =>
                     clearHiddenFailure(account.id, panel)
                   }
-                  defaultBalanceDate={defaultBalanceDate}
+                  onRetryHistory={onRetryHistory}
                 />
               </div>
             );
           })}
         </div>
       </section>
+      <CreateManualAccountForm onCreateAccount={onCreateAccount} />
     </div>
   );
 }

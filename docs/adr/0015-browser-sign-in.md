@@ -10,7 +10,7 @@ SUPABASE_PUBLISHABLE_KEY in the web server's environment, the same names and val
 the API uses. Without both there is no sign-in page, no private route and no link to
 either. A partial or unsafe pair, such as a secret key, stops the web app with an
 error. The public demo sets neither. A deployment with sign-in shows private
-transactions and never falls back to demo ones.
+transactions and accounts and never falls back to demo data on those pages.
 
 **Email code, then authenticator code.** The existing screens collect no password, so
 people enter a code sent by email and then one from their authenticator app. A code
@@ -47,7 +47,7 @@ text is still part of the request address, so a host's access logs can hold it.
 
 ## Not included
 
-- Private versions of the overview, accounts and investments. In a deployment with
+- Private versions of the overview and investments. In a deployment with
   sign-in those pages still ask for demo data.
 
 ## Hosted setup

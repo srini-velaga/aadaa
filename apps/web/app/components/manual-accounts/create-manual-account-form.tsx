@@ -1,17 +1,25 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { AlertCircle, CheckCircle2, Plus } from "lucide-react";
+import { balanceLabel } from "../accounts/balance-label";
+import { BalanceGuidance, creditConfirmed } from "./balance-guidance";
 import type {
   AccountClassification,
   CreateManualAccountDraft,
-  CreateManualAccountInput,
-  ManualAccountActionResult,
+  ManualAccountCallbacks,
   ManualAccountType,
 } from "./manual-accounts.types";
 import {
   SUPPORTED_CURRENCY_OPTIONS,
-  formatExactDecimal,
+  today,
   getAccountTypeOptions,
   isValidCurrencyCode,
   isValidDecimalString,
@@ -19,7 +27,7 @@ import {
   validateCreateAccount,
 } from "./manual-accounts.validation";
 
-export const EMPTY_CREATE_DRAFT: CreateManualAccountDraft = {
+const EMPTY_CREATE_DRAFT: CreateManualAccountDraft = {
   name: "",
   classification: "asset",
   accountType: "checking",
@@ -30,18 +38,12 @@ export const EMPTY_CREATE_DRAFT: CreateManualAccountDraft = {
   openingBalanceNote: "",
 };
 
-export interface CreateManualAccountFormProps {
-  onCreateAccount?: (
-    input: CreateManualAccountInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
-  initialDraft?: Partial<CreateManualAccountDraft>;
-  initialError?: string | null;
-  initialFieldErrors?: Record<string, string>;
-  initialBusy?: boolean;
+interface CreateManualAccountFormProps {
+  onCreateAccount: ManualAccountCallbacks["onCreateAccount"];
 }
 
 const INPUT_CLASS =
-  "mt-1.5 block w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
+  "mt-1.5 block min-h-11 min-w-0 w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
 
 const LABEL_CLASS = "block text-sm font-medium text-ink";
 const HINT_CLASS = "mt-1 text-xs leading-5 text-muted";
@@ -54,33 +56,30 @@ function buildDescribedBy(
   return active.length > 0 ? active.join(" ") : undefined;
 }
 
+// The static preview has no browser calendar until hydration.
+const subscribe = () => () => {};
+
 export function CreateManualAccountForm({
   onCreateAccount,
-  initialDraft,
-  initialError = null,
-  initialFieldErrors = {},
-  initialBusy = false,
 }: CreateManualAccountFormProps) {
   const idPrefix = useId();
-  const [draft, setDraft] = useState<CreateManualAccountDraft>({
+  const localDay = useSyncExternalStore(subscribe, today, () => "");
+  const [edits, setEdits] = useState<Partial<CreateManualAccountDraft>>({});
+  const draft = {
     ...EMPTY_CREATE_DRAFT,
-    ...initialDraft,
-  });
-  const [fieldErrors, setFieldErrors] =
-    useState<Record<string, string>>(initialFieldErrors);
-  const [formError, setFormError] = useState<string | null>(initialError);
+    openingBalanceDate: localDay,
+    ...edits,
+  };
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(initialBusy);
+  const [busy, setBusy] = useState(false);
   const [focusInvalidSeq, setFocusInvalidSeq] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
-  const draftRef = useRef(draft);
   const isMountedRef = useRef(true);
-  const submitSeqRef = useRef(0);
   const submittingRef = useRef(false);
-
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const wasBusyRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -96,6 +95,13 @@ export function CreateManualAccountForm({
       ?.focus();
   }, [focusInvalidSeq]);
 
+  useEffect(() => {
+    // Saving disables the focused control, and some browsers then drop focus.
+    if (wasBusyRef.current && !busy && document.activeElement === document.body)
+      submitRef.current?.focus();
+    wasBusyRef.current = busy;
+  }, [busy]);
+
   const typeOptions = getAccountTypeOptions(draft.classification);
   const trimmedAmount = draft.openingBalanceAmount.trim();
   const trimmedCurrency = draft.currency.trim();
@@ -109,7 +115,7 @@ export function CreateManualAccountForm({
     value: CreateManualAccountDraft[K],
   ) {
     if (busy || submittingRef.current) return;
-    setDraft((prev) => ({ ...prev, [key]: value }));
+    setEdits((prev) => ({ ...prev, [key]: value }));
     setFieldErrors((prev) => {
       if (!(key in prev)) return prev;
       const next = { ...prev };
@@ -122,11 +128,10 @@ export function CreateManualAccountForm({
   function handleClassificationChange(classification: AccountClassification) {
     if (busy || submittingRef.current) return;
     const allowed = getAccountTypeOptions(classification);
-    const keepType = allowed.some((opt) => opt.value === draft.accountType);
-    setDraft((prev) => ({
+    setEdits((prev) => ({
       ...prev,
       classification,
-      accountType: keepType ? prev.accountType : allowed[0].value,
+      accountType: allowed[0].value,
     }));
     setFieldErrors((prev) => {
       const next = { ...prev };
@@ -153,51 +158,37 @@ export function CreateManualAccountForm({
     }
 
     setFieldErrors({});
-    if (!onCreateAccount) {
-      setStatusMessage(
-        `Validated ${validation.value.name} (${validation.value.currency}) — no callback connected.`,
-      );
+    if (
+      !creditConfirmed(
+        event.currentTarget,
+        draft.accountType,
+        validation.value.openingBalance?.amount,
+      )
+    )
       return;
-    }
 
-    const submittedSeq = ++submitSeqRef.current;
-    const submittedDraft = draft;
     submittingRef.current = true;
     setBusy(true);
     try {
       const result = await onCreateAccount(validation.value);
       if (!isMountedRef.current) return;
       if (!result.ok) {
-        if (submitSeqRef.current !== submittedSeq) return;
         setFormError(result.error);
         if (result.fieldErrors) {
           setFieldErrors(result.fieldErrors);
+          setFocusInvalidSeq((prev) => prev + 1);
         }
         return;
       }
 
-      // Guard against clearing a newer draft if state changed while the save was pending.
-      if (
-        submitSeqRef.current === submittedSeq &&
-        draftRef.current === submittedDraft
-      ) {
-        setDraft({ ...EMPTY_CREATE_DRAFT });
-        setFieldErrors({});
-        setFormError(null);
-      }
-      setStatusMessage(
-        result.message ??
-          `Added ${validation.value.name} (${validation.value.currency}).`,
-      );
+      setEdits({});
+      setStatusMessage(result.message);
     } catch (error) {
-      if (!isMountedRef.current || submitSeqRef.current !== submittedSeq) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (!isMountedRef.current) {
         return;
       }
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "Could not save this account. Your entries were kept.",
-      );
+      setFormError("Could not save this account. Your entries were kept.");
     } finally {
       submittingRef.current = false;
       if (isMountedRef.current) {
@@ -225,6 +216,7 @@ export function CreateManualAccountForm({
 
   return (
     <section
+      id="add-account"
       aria-labelledby={`${idPrefix}-heading`}
       className="min-w-0 rounded-3xl border border-ink/12 bg-soft p-6 [overflow-wrap:anywhere] sm:p-7"
     >
@@ -237,36 +229,11 @@ export function CreateManualAccountForm({
             Add manual account
           </h2>
           <p className="mt-1.5 text-sm leading-6 text-muted">
-            Record an asset or debt with an explicit currency. Leave opening
-            balance blank to mark it missing instead of zero.
+            Add something you own or owe. Leave the balance blank if you
+            don&apos;t know it.
           </p>
         </div>
       </div>
-
-      {formError ? (
-        <div
-          role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
-        >
-          <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden />
-          <span>{formError}</span>
-        </div>
-      ) : null}
-
-      {statusMessage ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-5 flex items-start gap-2.5 rounded-2xl border border-action bg-white px-4 py-3 text-sm text-ink"
-        >
-          <CheckCircle2
-            size={17}
-            className="mt-0.5 shrink-0 text-action"
-            aria-hidden
-          />
-          <span>{statusMessage}</span>
-        </div>
-      ) : null}
 
       <form
         ref={formRef}
@@ -274,9 +241,9 @@ export function CreateManualAccountForm({
         noValidate
         className="mt-6 space-y-5"
       >
-        <fieldset disabled={busy} className="space-y-5">
+        <fieldset disabled={busy} className="min-w-0 space-y-5">
           <fieldset>
-            <legend className={LABEL_CLASS}>Classification</legend>
+            <legend className={LABEL_CLASS}>Asset or debt</legend>
             <div className="mt-2 grid grid-cols-2 gap-2.5">
               {(
                 [
@@ -313,7 +280,10 @@ export function CreateManualAccountForm({
                       onChange={() => handleClassificationChange(option.value)}
                       className="sr-only"
                     />
-                    <span className="text-sm font-medium">{option.label}</span>
+                    <span className="text-sm font-medium">
+                      {option.label}
+                      {selected && <span aria-hidden> ✓</span>}
+                    </span>
                     <span
                       className={`mt-0.5 text-xs ${
                         selected ? "text-ivory" : "text-muted"
@@ -420,13 +390,13 @@ export function CreateManualAccountForm({
               >
                 <option value="">Select currency…</option>
                 {SUPPORTED_CURRENCY_OPTIONS.map((currency) => (
-                  <option key={currency.code} value={currency.code}>
-                    {currency.label}
+                  <option key={currency} value={currency}>
+                    {currency}
                   </option>
                 ))}
               </select>
               <p id={currencyHintId} className={HINT_CLASS}>
-                Always explicit; no default currency is assumed.
+                Choose the currency used on your statement.
               </p>
               {fieldErrors.currency ? (
                 <p id={currencyErrorId} role="alert" className={ERROR_CLASS}>
@@ -448,7 +418,7 @@ export function CreateManualAccountForm({
               onChange={(event) =>
                 updateField("institutionName", event.target.value)
               }
-              placeholder="e.g. Pinecrest Credit Union (synthetic)"
+              placeholder="e.g. Pinecrest Credit Union"
               aria-invalid={Boolean(fieldErrors.institutionName)}
               aria-describedby={buildDescribedBy(
                 fieldErrors.institutionName && institutionErrorId,
@@ -481,12 +451,15 @@ export function CreateManualAccountForm({
                 }`}
               >
                 {trimmedAmount === ""
-                  ? "Will save as missing"
+                  ? "No balance yet"
                   : previewIsZero
-                    ? "Explicit zero balance"
+                    ? "Zero balance"
                     : hasValidPreviewAmount
                       ? isValidCurrencyCode(trimmedCurrency)
-                        ? formatExactDecimal(trimmedAmount, trimmedCurrency)
+                        ? balanceLabel(draft.accountType, {
+                            amount: trimmedAmount,
+                            currency: trimmedCurrency,
+                          })
                         : `${trimmedAmount} (pick currency)`
                       : "Check decimal format"}
               </span>
@@ -495,17 +468,16 @@ export function CreateManualAccountForm({
             <div className="mt-3 space-y-3.5">
               <div>
                 <label htmlFor={amountId} className={LABEL_CLASS}>
-                  Amount (decimal string)
+                  Amount
                 </label>
                 <input
                   id={amountId}
                   type="text"
-                  inputMode="decimal"
                   value={draft.openingBalanceAmount}
                   onChange={(event) =>
                     updateField("openingBalanceAmount", event.target.value)
                   }
-                  placeholder="Blank = missing, 0.00 = zero"
+                  placeholder="e.g. 1250.50"
                   aria-invalid={Boolean(fieldErrors.openingBalanceAmount)}
                   aria-describedby={buildDescribedBy(
                     amountHintId,
@@ -515,8 +487,7 @@ export function CreateManualAccountForm({
                   className={`${INPUT_CLASS} tabular-nums`}
                 />
                 <p id={amountHintId} className={HINT_CLASS}>
-                  Digits and optional decimal point only. Leave blank if
-                  unknown.
+                  Leave blank if you don&apos;t know it.
                 </p>
                 {fieldErrors.openingBalanceAmount ? (
                   <p id={amountErrorId} role="alert" className={ERROR_CLASS}>
@@ -532,6 +503,7 @@ export function CreateManualAccountForm({
                 <input
                   id={dateId}
                   type="date"
+                  max={localDay}
                   value={draft.openingBalanceDate}
                   onChange={(event) =>
                     updateField("openingBalanceDate", event.target.value)
@@ -552,8 +524,7 @@ export function CreateManualAccountForm({
 
             <div className="mt-3.5">
               <label htmlFor={noteId} className={LABEL_CLASS}>
-                Snapshot note{" "}
-                <span className="font-normal text-muted">(optional)</span>
+                Note <span className="font-normal text-muted">(optional)</span>
               </label>
               <input
                 id={noteId}
@@ -577,14 +548,44 @@ export function CreateManualAccountForm({
               ) : null}
             </div>
 
-            <p className="mt-3 text-xs leading-5 text-muted">
-              Amounts are kept as exact decimal strings without sign conversion.
-              Sign rules and totals are handled by the domain layer.
-            </p>
+            <div className="mt-3 text-sm leading-5 text-muted">
+              <BalanceGuidance
+                kind={draft.accountType}
+                name={draft.name}
+                amount={draft.openingBalanceAmount}
+                currency={draft.currency}
+              />
+            </div>
           </div>
         </fieldset>
 
+        {formError ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
+          >
+            <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden />
+            <span>{formError}</span>
+          </div>
+        ) : null}
+
+        {statusMessage ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-2.5 rounded-2xl border border-action bg-white px-4 py-3 text-sm text-ink"
+          >
+            <CheckCircle2
+              size={17}
+              className="mt-0.5 shrink-0 text-action"
+              aria-hidden
+            />
+            <span>{statusMessage}</span>
+          </div>
+        ) : null}
+
         <button
+          ref={submitRef}
           type="submit"
           disabled={busy}
           className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
