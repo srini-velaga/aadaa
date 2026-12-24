@@ -421,6 +421,22 @@ def test_holdings_api(
         path = f"/v1/accounts/{ACCOUNT}/holdings"
         assert client.get(path).status_code == 401
 
+        # The demo shows only its own account, whoever asks.
+        demo = "/v1/demo/accounts/{}/holdings"
+        signed_in = {"Authorization": "Bearer " + token(1)}
+        response = client.get(demo.format(BROKERAGE), headers=signed_in)
+        assert response.status_code == 200
+        assert "no-store" in response.headers["cache-control"]
+        assert response.json()["account_value"]["as_of"] == "2026-01-01"
+        assert response.json()["holdings"]["as_of"] == "2025-12-31T21:00:00Z"
+        assert client.get(demo.format(ACCOUNT), headers=signed_in).status_code == 404
+        assert client.post(demo.format(BROKERAGE)).status_code == 405
+        with admin.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT ON holdings FROM finance_demo_reader")
+        assert client.get(demo.format(BROKERAGE)).status_code == 503
+        with admin.begin() as conn:
+            conn.exec_driver_sql("GRANT SELECT ON holdings TO finance_demo_reader")
+
     # Neither login can change what the source reported.
     private, reader = private_engine(), reader_engine()
     with owner_transaction(reader, DEMO) as conn:

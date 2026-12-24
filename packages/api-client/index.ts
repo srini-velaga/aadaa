@@ -167,6 +167,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/accounts/{account_id}/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Holdings
+         * @description Read the same for the synthetic owner, without signing in.
+         */
+        get: operations["demo_holdings_v1_demo_accounts__account_id__holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/checking": {
         parameters: {
             query?: never;
@@ -177,6 +197,70 @@ export interface paths {
         /** Demo Checking */
         get: operations["demo_checking_v1_demo_checking_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Transactions
+         * @description List the synthetic owner's transactions. No sign-in, and nothing to save.
+         */
+        get: operations["demo_transactions_v1_demo_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transactions
+         * @description List pending transactions, then posted ones, each with the newest first.
+         */
+        get: operations["transactions_v1_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/{transaction_id}/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Category
+         * @description Save the owner's category, or remove it. The original is never changed.
+         *
+         *     Repeating a save is safe. The other side of a transfer can change as well, so
+         *     reload the list when the exclusion differs. A 404 can mean that a newer version
+         *     replaced the transaction, so reload then too.
+         */
+        put: operations["choose_category_v1_transactions__transaction_id__category_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -273,6 +357,17 @@ export interface components {
              */
             observed_at: string;
         };
+        /**
+         * Category
+         * @description Provider adapters map their own taxonomy onto these values.
+         * @enum {string}
+         */
+        Category: "income" | "transfer" | "card_payment" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "other";
+        /** CategoryChoice */
+        CategoryChoice: {
+            /** @description Null removes the override and returns to the original category. */
+            category: components["schemas"]["Category"] | null;
+        };
         /** DemoChecking */
         DemoChecking: {
             /** Amount */
@@ -284,6 +379,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * ExclusionKind
+         * @enum {string}
+         */
+        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized";
         /** HeldCash */
         HeldCash: {
             /**
@@ -434,6 +534,65 @@ export interface components {
              * @description Cash and valued positions together, in the account currency. This explains the account value. Never add it to that value or use it instead.
              */
             valued: string | null;
+        };
+        /**
+         * Status
+         * @enum {string}
+         */
+        Status: "posted" | "pending";
+        /** TransactionExclusion */
+        TransactionExclusion: {
+            /**
+             * Counterpart Account Id
+             * @description The account on the other side of a matched transfer. Null when no matching row is known. A card payment without one may belong to a card that is not tracked, so do not say that its purchases are counted.
+             */
+            counterpart_account_id: string | null;
+            kind: components["schemas"]["ExclusionKind"];
+        };
+        /** TransactionItem */
+        TransactionItem: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
+             */
+            amount: string;
+            /** @description The owner's own category, or null to use the original. */
+            category_override: components["schemas"]["Category"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Why income and spending leave this out. Null means it counts. */
+            exclusion: components["schemas"]["TransactionExclusion"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Posted On
+             * Format: date
+             * @description Provisional while the status is pending.
+             */
+            posted_on: string;
+            /** @description What the source reported. Edits never change it. */
+            provider_category: components["schemas"]["Category"] | null;
+            status: components["schemas"]["Status"];
+        };
+        /** TransactionPage */
+        TransactionPage: {
+            /** Items */
+            items: components["schemas"]["TransactionItem"][];
+            /**
+             * Next Cursor
+             * @description Null on the last page.
+             */
+            next_cursor: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -985,7 +1144,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Service unavailable */
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1033,6 +1192,51 @@ export interface operations {
             };
         };
     };
+    demo_holdings_v1_demo_accounts__account_id__holdings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldings"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_checking_v1_demo_checking_get: {
         parameters: {
             query?: never;
@@ -1052,6 +1256,197 @@ export interface operations {
                 };
             };
             /** @description Demo unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_transactions_v1_demo_transactions_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                /** @description The category in effect, so an override replaces the original. */
+                category?: components["schemas"]["Category"] | "uncategorized" | null;
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+                /** @description First date to leave out, after the range. */
+                end?: string | null;
+                limit?: number;
+                /** @description Part of the merchant name, in any letter case. */
+                search?: string;
+                /** @description First date to include. */
+                start?: string | null;
+                status?: components["schemas"]["Status"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    transactions_v1_transactions_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                /** @description The category in effect, so an override replaces the original. */
+                category?: components["schemas"]["Category"] | "uncategorized" | null;
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+                /** @description First date to leave out, after the range. */
+                end?: string | null;
+                limit?: number;
+                /** @description Part of the merchant name, in any letter case. */
+                search?: string;
+                /** @description First date to include. */
+                start?: string | null;
+                status?: components["schemas"]["Status"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_category_v1_transactions__transaction_id__category_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

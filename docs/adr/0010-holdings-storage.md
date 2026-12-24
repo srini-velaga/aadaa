@@ -43,6 +43,8 @@ fills in a missing account value from the positions.
 - Every position is listed with a status. `unpriced` and `unsupported` ones have no
   share.
 - Another owner's account and one that is not an investment both return 404.
+- `GET /v1/demo/accounts/{account_id}/holdings` returns the same for the synthetic
+  owner without signing in, through the read-only login.
 
 ## Rollout and rollback
 

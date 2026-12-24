@@ -10,16 +10,17 @@ from fastapi import APIRouter, HTTPException
 from financial_core import accounts as core
 from financial_core import investments
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import Connection, select
 
 from database.balances import shown_balances
 from database.holdings import load_holdings
 from database.models import AccountRow, Observation
 
 from .accounts import NOT_FOUND, Access
-from .accounts import router as accounts_router
+from .demo import DemoAccess
+from .transactions import SIGN_IN
 
-router = APIRouter(prefix="/v1", responses=accounts_router.responses)
+router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
 
 SHARE = (
     "Decimal string rounded to six places. Part of the valued holdings, not of "
@@ -148,10 +149,7 @@ def _holdings(
     )
 
 
-@router.get("/accounts/{account_id}/holdings", responses=NOT_FOUND)
-def holdings(account_id: UUID, access: Access) -> AccountHoldings:
-    """Read an investment account's latest holdings. Other accounts return 404."""
-    conn, owner = access
+def _read(conn: Connection, owner: UUID, account_id: UUID) -> AccountHoldings:
     currency = conn.scalar(
         select(AccountRow.currency).where(
             AccountRow.owner_id == owner,
@@ -181,3 +179,15 @@ def holdings(account_id: UUID, access: Access) -> AccountHoldings:
         account_value=reported,
         holdings=None if snapshot is None else _holdings(snapshot, value),
     )
+
+
+@router.get("/accounts/{account_id}/holdings", responses=SIGN_IN | NOT_FOUND)
+def holdings(account_id: UUID, access: Access) -> AccountHoldings:
+    """Read an investment account's latest holdings. Other accounts return 404."""
+    return _read(*access, account_id)
+
+
+@router.get("/demo/accounts/{account_id}/holdings", responses=NOT_FOUND)
+def demo_holdings(account_id: UUID, access: DemoAccess) -> AccountHoldings:
+    """Read the same for the synthetic owner, without signing in."""
+    return _read(*access, account_id)

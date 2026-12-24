@@ -1,0 +1,233 @@
+"""List transactions and save the owner's category. See ADRs 0007 and 0009."""
+
+from base64 import urlsafe_b64decode, urlsafe_b64encode
+from dataclasses import asdict, astuple, dataclass
+from datetime import UTC, date, datetime
+from enum import StrEnum
+from typing import Annotated, Any, Literal, Self
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query
+from financial_core.exclusions import Exclusion, ExclusionKind, exclusions
+from financial_core.ledger import Category, Transaction
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    WithJsonSchema,
+    field_validator,
+)
+from sqlalchemy import Connection
+
+from database.balances import accounts_on
+from database.ledger import load_ledger, set_category
+
+from .accounts import NOT_FOUND, Access, Day
+from .demo import DemoAccess
+
+router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
+SIGN_IN: dict[int | str, dict[str, Any]] = {
+    401: {"description": "Invalid session"},
+    403: {"description": "MFA required"},
+}
+
+
+class Status(StrEnum):
+    POSTED = "posted"
+    PENDING = "pending"
+
+
+@dataclass(frozen=True, order=True)
+class Position:
+    """A place in the list. It names no owner, so it grants access to nothing."""
+
+    pending: bool
+    posted_on: date
+    id: UUID
+
+    @classmethod
+    def of(cls, row: Transaction) -> Self:
+        return cls(row.pending, row.posted_on, row.id)
+
+    @classmethod
+    def read(cls, cursor: object) -> Self:
+        try:
+            pending, day, row_id = urlsafe_b64decode(str(cursor)).decode().split("/")
+            return cls(pending == "True", date.fromisoformat(day), UUID(row_id))
+        except ValueError:
+            raise ValueError("Use the next_cursor of an earlier page") from None
+
+    def cursor(self) -> str:
+        return urlsafe_b64encode("/".join(map(str, astuple(self))).encode()).decode()
+
+
+class Filters(BaseModel):
+    # Reject unknown names, so that a misspelled filter cannot return everything.
+    model_config = ConfigDict(extra="forbid")
+    account_id: UUID | None = None
+    start: Day | None = Field(None, description="First date to include.")
+    end: Day | None = Field(
+        None, description="First date to leave out, after the range."
+    )
+    category: Category | Literal["uncategorized"] | None = Field(
+        None,
+        description="The category in effect, so an override replaces the original.",
+    )
+    status: Status | None = None
+    search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
+        Field("", description="Part of the merchant name, in any letter case.")
+    )
+    cursor: Annotated[
+        Position | None,
+        BeforeValidator(Position.read),
+        WithJsonSchema({"type": "string"}),
+    ] = Field(None, description="The next_cursor of the page before.")
+    limit: int = Field(50, ge=1, le=100)
+
+    @field_validator("end")
+    @classmethod
+    def _ordered(cls, end: date | None, info: ValidationInfo) -> date | None:
+        start = info.data.get("start")
+        if start is not None and end is not None and end < start:
+            raise ValueError("The end date cannot be before the start date")
+        return end
+
+    def match(self, row: Transaction) -> bool:
+        return (
+            (self.account_id is None or row.account_id == self.account_id)
+            and (self.start is None or row.posted_on >= self.start)
+            and (self.end is None or row.posted_on < self.end)
+            and (
+                self.category is None
+                or (row.category or "uncategorized") == self.category
+            )
+            and (self.status is None or row.pending == (self.status == Status.PENDING))
+            and self.search.casefold() in (row.merchant or "").casefold()
+            and (self.cursor is None or Position.of(row) < self.cursor)
+        )
+
+
+class TransactionExclusion(BaseModel):
+    kind: ExclusionKind
+    counterpart_account_id: UUID | None = Field(
+        description=(
+            "The account on the other side of a matched transfer. Null when no "
+            "matching row is known. A card payment without one may belong to a card "
+            "that is not tracked, so do not say that its purchases are counted."
+        )
+    )
+
+
+class TransactionItem(BaseModel):
+    id: UUID
+    account_id: UUID
+    merchant: str | None
+    amount: str = Field(
+        description=(
+            "Exact decimal string. Money in is positive and money out is negative in "
+            "every account, including debts."
+        )
+    )
+    currency: str
+    posted_on: date = Field(description="Provisional while the status is pending.")
+    status: Status
+    provider_category: Category | None = Field(
+        description="What the source reported. Edits never change it."
+    )
+    category_override: Category | None = Field(
+        description="The owner's own category, or null to use the original."
+    )
+    exclusion: TransactionExclusion | None = Field(
+        description="Why income and spending leave this out. Null means it counts."
+    )
+
+
+class TransactionPage(BaseModel):
+    items: list[TransactionItem]
+    next_cursor: str | None = Field(description="Null on the last page.")
+
+
+class CategoryChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category: Category | None = Field(
+        description="Null removes the override and returns to the original category."
+    )
+
+
+def _ledger(
+    conn: Connection, owner: UUID
+) -> tuple[list[Transaction], set[UUID], dict[UUID, Exclusion]]:
+    # Why a row is excluded can depend on any other row, so load the whole ledger
+    # and not only a page. Accounts come second: one added in between is harmless,
+    # but a row whose account is missing is not.
+    rows, decisions = load_ledger(conn, owner)
+    accounts = accounts_on(conn, owner, datetime.now(UTC).date())
+    reasons = exclusions(owner, accounts, rows, decisions)
+    return rows, {account.id for account in accounts}, reasons
+
+
+def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
+    reason = reasons.get(row.id)
+    return TransactionItem(
+        id=row.id,
+        account_id=row.account_id,
+        merchant=row.merchant,
+        amount=format(row.amount.amount, "f"),
+        currency=row.amount.currency,
+        posted_on=row.posted_on,
+        status=Status.PENDING if row.pending else Status.POSTED,
+        provider_category=row.provider_category,
+        category_override=row.user_category,
+        exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
+    )
+
+
+def _page(conn: Connection, owner: UUID, filters: Filters) -> TransactionPage:
+    rows, accounts, reasons = _ledger(conn, owner)
+    if filters.account_id is not None and filters.account_id not in accounts:
+        raise HTTPException(404, "Account not found")
+    found = sorted(filter(filters.match, rows), key=Position.of, reverse=True)
+    shown = found[: filters.limit]
+    return TransactionPage(
+        items=[_item(row, reasons) for row in shown],
+        next_cursor=Position.of(shown[-1]).cursor()
+        if len(found) > len(shown)
+        else None,
+    )
+
+
+@router.get("/transactions", responses=SIGN_IN | NOT_FOUND)
+def transactions(
+    access: Access, filters: Annotated[Filters, Query()]
+) -> TransactionPage:
+    """List pending transactions, then posted ones, each with the newest first."""
+    return _page(*access, filters)
+
+
+@router.put("/transactions/{transaction_id}/category", responses=SIGN_IN | NOT_FOUND)
+def choose_category(
+    transaction_id: UUID, body: CategoryChoice, access: Access
+) -> TransactionItem:
+    """Save the owner's category, or remove it. The original is never changed.
+
+    Repeating a save is safe. The other side of a transfer can change as well, so
+    reload the list when the exclusion differs. A 404 can mean that a newer version
+    replaced the transaction, so reload then too.
+    """
+    conn, owner = access
+    if not set_category(conn, owner, transaction_id, body.category):
+        raise HTTPException(404, "Transaction not found")
+    rows, _, reasons = _ledger(conn, owner)
+    [row] = (row for row in rows if row.id == transaction_id)
+    return _item(row, reasons)
+
+
+@router.get("/demo/transactions", responses=NOT_FOUND)
+def demo_transactions(
+    access: DemoAccess, filters: Annotated[Filters, Query()]
+) -> TransactionPage:
+    """List the synthetic owner's transactions. No sign-in, and nothing to save."""
+    return _page(*access, filters)
