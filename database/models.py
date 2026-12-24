@@ -240,6 +240,69 @@ class TransferLink(Base):
     )
 
 
+class ProviderConnection(Base):
+    """An owner's sign-in at one institution, with the position of its last sync.
+
+    A null cursor means that the next sync fetches everything. Write with
+    database.sync."""
+
+    __tablename__ = "provider_connections"
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    provider: Mapped[str]
+    source_id: Mapped[str]
+    cursor: Mapped[str | None]
+    __table_args__ = (
+        sa.UniqueConstraint(
+            "owner_id", "provider", "source_id", name="connection_source"
+        ),
+    )
+
+
+class ProviderAccountRow(Base):
+    """Which account holds a provider account's rows.
+
+    Null when the ledger cannot hold them, for example in another currency."""
+
+    __tablename__ = "provider_accounts"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID] = mapped_column(primary_key=True)
+    source_id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID | None]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"], ["accounts.owner_id", "accounts.id"]
+        ),
+        sa.UniqueConstraint("owner_id", "account_id", name="one_source_per_account"),
+    )
+
+
+class UnreadableRow(Base):
+    """A transaction that a sync could not store, so its account is incomplete."""
+
+    __tablename__ = "unreadable_transactions"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID] = mapped_column(primary_key=True)
+    source_id: Mapped[str] = mapped_column(primary_key=True)
+    source_account_id: Mapped[str]
+    # Null when it is pending or its date is unknown.
+    posted_on: Mapped[date | None]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id", "source_account_id"],
+            [
+                "provider_accounts.owner_id",
+                "provider_accounts.connection_id",
+                "provider_accounts.source_id",
+            ],
+        ),
+    )
+
+
 class SecurityRow(Base):
     """Identified by ID within an owner. The symbol is only a label."""
 
