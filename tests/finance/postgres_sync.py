@@ -597,6 +597,29 @@ def test_recovery_from_a_rejected_cursor(
         later.asked.clear()
 
 
+@pytest.mark.parametrize("day", [10, None])
+def test_only_the_newest_version_shows_how_far_back_a_history_goes(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+    day: int | None,
+) -> None:
+    bank = Bank((Delta(added=(row("older", day=5), row("missing", day=12))),))
+    connection, credential = connect(runtime, bank.scenario, bank)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    newest = UnreadableTransaction(
+        "changed", "checking", date(2026, 11, day) if day else None
+    )
+    later = Bank(
+        (Delta(added=(row("changed", day=1),)), Delta(unreadable=(newest,))),
+    )
+    rewind(admin, connection, "mock-cursor:expired")
+    sync_connection(worker, later, DEMO, connection, credential)
+    # Without a date, nothing shows how far back the history goes.
+    kept = {"older", "changed"} if day else {"older", "changed", "missing"}
+    assert ledger(runtime).keys() == kept
+
+
 def test_a_first_sync_that_is_rejected_does_not_loop(
     runtime: Engine,  # noqa: F811
     worker: Engine,

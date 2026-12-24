@@ -273,7 +273,8 @@ def _missing(
     posted += [
         (row.source_account_id, row.posted_on)
         for row in rows.values()
-        if not row.pending
+        # An unreadable change is newer than the row, and may have another date.
+        if not row.pending and row.source_id not in gaps
     ]
     oldest: dict[str, date] = {}
     for account, day in posted:
