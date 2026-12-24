@@ -479,10 +479,41 @@ it("drops a cancelled backup, but never a confirmed one", async () => {
   expect(await session.authenticators.list()).toMatchObject({
     value: [{ id: "factor-1" }],
   });
-  await session.authenticators.cancel("new-2");
+  const drop = answers["/auth/v1/factors/new-2"];
+  answers["/auth/v1/factors/new-2"] = () => fail(503, "unexpected_failure");
+  expect(await session.authenticators.cancel("new-2")).toEqual({
+    problem: expect.stringContaining("still works"),
+  });
+  answers["/auth/v1/factors/new-2"] = drop;
+  expect(await session.authenticators.cancel("new-2")).toEqual({ value: true });
   expect(factors.ids()).toEqual(["factor-1"]);
   await session.authenticators.cancel("factor-1");
   expect(factors.ids()).toEqual(["factor-1"]);
+});
+
+it("keeps a backup that is accepted while the person leaves the page", async () => {
+  const factors = keepFactors([FACTOR]);
+  const { session } = await signedIn();
+  await session.authenticators.add("135791");
+  const verify = answers["/auth/v1/factors/new-2/verify"];
+  let release = () => {};
+  answers["/auth/v1/factors/new-2/verify"] = async () => {
+    await new Promise<void>((resolve) => (release = resolve));
+    // The delay must not change which request the answer reads.
+    calls.push(calls.find(({ path }) => path.endsWith("new-2/verify"))!);
+    return verify();
+  };
+  const confirming = session.authenticators.confirm("new-2", "135791");
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/auth/v1/factors/new-2/verify"),
+  );
+  const cancelling = session.authenticators.cancel("new-2");
+  // Long enough for an unordered cancel to have looked at the factors.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  release();
+  expect(await confirming).toEqual({ value: true });
+  await cancelling;
+  expect(factors.ids()).toEqual(["factor-1", "new-2"]);
 });
 
 it("never confirms an unfinished authenticator during a normal sign-in", async () => {

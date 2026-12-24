@@ -114,6 +114,7 @@ export function createSession(
   let emailVerified = false;
   // The session behind what is on screen, at either level.
   let shownId: string | null = null;
+  let lastChange: Promise<unknown> = Promise.resolve();
 
   const wasStored = storage.getItem(KEY) !== null;
   // auth-js sends whole sessions to every tab that uses the same key, so each
@@ -271,21 +272,28 @@ export function createSession(
     return false;
   }
 
-  /** Runs a change to the authenticators for the session on screen. */
-  async function manage<T>(work: () => Promise<T>): Promise<Outcome<T>> {
+  /**
+   * Runs a change to the authenticators for the session on screen. One at a time,
+   * so that cancelling can't delete a backup that is just being accepted.
+   */
+  function manage<T>(work: () => Promise<T>): Promise<Outcome<T>> {
     const { sessionId } = snapshot;
     const check = () => {
       if (!sessionId || sessionId !== snapshot.sessionId)
         throw new SessionProblem("Your session ended. Sign in again.");
     };
-    try {
-      check();
-      const value = await work();
-      check();
-      return { value };
-    } catch (error) {
-      return { problem: describe(error).message };
-    }
+    const change = lastChange.then(async (): Promise<Outcome<T>> => {
+      try {
+        check();
+        const value = await work();
+        check();
+        return { value };
+      } catch (error) {
+        return { problem: describe(error).message };
+      }
+    });
+    lastChange = change;
+    return change;
   }
 
   /**
@@ -540,9 +548,17 @@ export function createSession(
       /** An unfinished one still works for whoever saw its key, so drop it. */
       cancel: (id: string) =>
         manage(async () => {
-          const { all } = unwrap(await auth.mfa.listFactors());
-          if (all.some((f) => f.id === id && f.status === "unverified"))
-            unwrap(await auth.mfa.unenroll({ factorId: id }));
+          const { data, error } = await auth.mfa.listFactors();
+          const pending = data?.all.some(
+            (factor) => factor.id === id && factor.status === "unverified",
+          );
+          const failed =
+            error ??
+            (pending && (await auth.mfa.unenroll({ factorId: id })).error);
+          if (failed)
+            throw new SessionProblem(
+              "This setup could not be cancelled, so its key still works. Try again.",
+            );
           return true;
         }),
 

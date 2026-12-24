@@ -36,8 +36,10 @@ export function Authenticators({
   const [list, setList] = useState<Authenticator[] | null>(null);
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
   const [task, setTask] = useState<Task | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<string | null>(null);
+  const busy = doing !== null;
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [cancelProblem, setCancelProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -52,8 +54,8 @@ export function Authenticators({
     void load();
   }, [load]);
 
-  // Runs on confirming, cancelling, signing out and leaving the page. It does
-  // nothing to a confirmed one or without a session.
+  // For leaving the page, where nobody is left to see a failure. It does nothing
+  // to a confirmed or cancelled one, or without a session.
   const setupId = task?.kind === "setup" ? task.setup.id : null;
   useEffect(() => {
     if (!setupId) return;
@@ -63,6 +65,7 @@ export function Authenticators({
   function begin(next: Task | null) {
     setTask(next);
     setRefusal(null);
+    setCancelProblem(null);
     setNotice(null);
   }
 
@@ -70,10 +73,11 @@ export function Authenticators({
     work: () => Promise<Outcome<T>>,
     then: (value: T) => void,
   ) {
-    setBusy(true);
+    setDoing("Checking the code…");
     setRefusal(null);
+    setCancelProblem(null);
     const { value, problem } = await work();
-    setBusy(false);
+    setDoing(null);
     if (problem === undefined) then(value as T);
     else setRefusal(problem);
   }
@@ -83,6 +87,17 @@ export function Authenticators({
     setNotice(message);
     void load();
     headingRef.current?.focus();
+  }
+
+  async function cancel() {
+    if (!setupId) return finish(null);
+    setDoing("Cancelling…");
+    setRefusal(null);
+    setCancelProblem(null);
+    const { problem } = await actions.cancel(setupId);
+    setDoing(null);
+    if (problem === undefined) finish(null);
+    else setCancelProblem(problem);
   }
 
   const code = {
@@ -114,10 +129,9 @@ export function Authenticators({
             : "sr-only"
         }
       >
-        {busy
-          ? "Checking the code…"
-          : (notice ??
-            (list || loadProblem ? "" : "Loading your authenticator apps…"))}
+        {doing ??
+          notice ??
+          (list || loadProblem ? "" : "Loading your authenticator apps…")}
       </p>
 
       {loadProblem ? (
@@ -125,7 +139,12 @@ export function Authenticators({
           <p>Your authenticator apps could not be loaded. {loadProblem}</p>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => {
+              // The box with this button goes away.
+              headingRef.current?.focus();
+              setLoadProblem(null);
+              void load();
+            }}
             className={SECONDARY_BUTTON_CLASS}
           >
             Try again
@@ -233,11 +252,16 @@ export function Authenticators({
         </>
       ) : null}
 
+      {cancelProblem ? (
+        <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
+          {cancelProblem}
+        </p>
+      ) : null}
       {task ? (
         <button
           type="button"
           disabled={busy}
-          onClick={() => finish(null)}
+          onClick={() => void cancel()}
           className={`${SECONDARY_BUTTON_CLASS} mt-3 w-full`}
         >
           Cancel

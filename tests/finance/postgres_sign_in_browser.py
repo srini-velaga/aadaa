@@ -53,7 +53,7 @@ class PretendAuth:
         self.refresh_tokens: list[str] = []
         self.sent: list[dict[str, Any]] = []
         self.sessions: dict[str, tuple[int, str, str]] = {}
-        self.logout_status = 204
+        self.logout_status = self.delete_status = 204
         self.codes = {f"factor-{i}": MFA_CODE for i in USERS.values()}
         self.factors = {
             i: [self.factor(f"factor-{i}", "Authenticator 1", "verified")]
@@ -125,6 +125,8 @@ class PretendAuth:
             totp = {"qr_code": picture, "secret": SETUP_KEY, "uri": uri}
             return 200, {"id": new, "type": "totp", "totp": totp}
         [factor] = [f for f in factors if f["id"] == path.split("/")[2]]
+        if method == "DELETE" and self.delete_status != 204:
+            return self.delete_status, {"error_code": "unexpected_failure", "msg": ""}
         if method == "DELETE":
             if factor["status"] == "verified" and aal != "aal2":
                 return 422, {"error_code": "insufficient_aal", "msg": "AAL2 required"}
@@ -473,6 +475,12 @@ def test_browser_authenticator_setup_backup_and_reset(
         fits("backup")
 
         # Cancelling drops the unfinished one, so its key is worth nothing.
+        pretend.delete_status = 503
+        page.get_by_role("button", name="Cancel").click()
+        expect(page.locator("main [role=alert]")).to_contain_text("still works")
+        expect(code).to_be_visible()
+        fits("cancel-failed")
+        pretend.delete_status = 204
         page.get_by_role("button", name="Cancel").click()
         expect(page.get_by_role("heading", name="Authenticator apps")).to_be_focused()
         expect(page.get_by_text(SETUP_KEY)).to_have_count(0)

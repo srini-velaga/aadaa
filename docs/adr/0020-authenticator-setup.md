@@ -45,8 +45,9 @@ First-time setup trusts the mailbox, for a new person and after a reset. The gui
 therefore has the owner stay in touch until setup is done, and give a new person access
 to data only afterwards.
 
-Closing the tab during a backup's setup leaves it unfinished at Supabase until the next
-accepted code. Someone who saw that key and can read the mailbox could confirm it.
+Closing the tab or signing out during a backup's setup leaves it unfinished at Supabase
+until the next accepted code. Someone who saw that key and can read the mailbox could
+confirm it. If Cancel fails, the page says so and offers to try again.
 
 A duplicated tab shares one refresh token. Adding or removing an authenticator replaces
 it, so Supabase will probably end the session in both tabs when the other one refreshes.
