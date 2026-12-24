@@ -98,7 +98,7 @@ def test_browser_private_reports(
             page.goto(url + path)
             expect(prompt).to_be_visible()
             expect(main).not_to_contain_text("$")
-            expect(page.get_by_text("Synthetic data only")).to_have_count(0)
+            expect(page.get_by_text("Sample data only")).to_have_count(0)
         main.get_by_role("link", name="Sign in").click()
         sign_in(page, first)
 

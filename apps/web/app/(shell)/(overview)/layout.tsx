@@ -19,7 +19,7 @@ export default function OverviewLayout({ children }: { children: ReactNode }) {
       </div>
       {!signInConfig() && (
         <footer className="py-6">
-          <p className="text-sm text-muted">Synthetic data only</p>
+          <p className="text-sm text-muted">Sample data only</p>
         </footer>
       )}
     </>
