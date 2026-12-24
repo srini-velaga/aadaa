@@ -30,17 +30,37 @@ Providers give a posted charge a new ID and name the pending charge it replaces.
 Pass that ID to `record_transaction` as `predecessor_source_id`. In one database
 transaction it stores the new row, hides the pending one with `removed_at` and
 moves the owner's category and transfer answers. An answer already given for the
-new row wins. The result is the same if the two rows arrive in the other order
-or are delivered again.
+new row wins. The result is the same if the rows arrive in another order or are
+delivered again. If the provider withdraws the posted row and reports the pending
+one again, that row and the answers come back.
+
+This changes [0006](0006-provider-contracts.md), which said not to infer the
+removal from the posted row. Waiting would show the same charge twice until the
+removal arrives. A `removed` entry that follows has nothing left to change.
 
 We considered keeping one row and changing its source ID. A replay of the
 original page would then add the pending charge a second time.
 
 When a provider removes a row, set `removed_at` instead of deleting the row. Its
 answers then survive if it returns or if its replacement arrives later.
-`load_ledger` leaves out hidden rows, and lists must do the same. The caller must
-run one sync at a time per account and commit the rows with the sync checkpoint,
-which [RKI-11](https://linear.app/rkive15/issue/RKI-11) adds.
+`load_ledger` leaves out hidden rows, and lists must do the same.
+
+## Concurrent writes
+
+A transfer link spans two accounts, often at two institutions. If two syncs each
+replaced one side at the same time, the second could miss the link that the first
+had just moved, and a pair the owner rejected would match again. So every ledger
+write first takes `lock_ledger`, one lock per owner that ends with the database
+transaction. `record_transaction`, `set_category` and `answer_transfer` do this
+themselves. Any other code that changes these tables, including `removed_at`, must
+call it first.
+
+Save the owner's answers with `set_category` and `answer_transfer`. They return
+false when a row is unknown, hidden or another owner's, so an old screen cannot
+store an answer that nobody sees. [RKI-44](https://linear.app/rkive15/issue/RKI-44)
+should return 404 for it and let the person reload. Sync workers must stage pages
+before they start writing and must commit the rows with the sync checkpoint, which
+[RKI-11](https://linear.app/rkive15/issue/RKI-11) adds.
 
 ## Reading
 

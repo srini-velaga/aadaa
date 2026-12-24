@@ -111,10 +111,21 @@ class TransactionRow(Base):
             "predecessor_source_id <> source_id", name="predecessor_differs"
         ),
         sa.CheckConstraint(
+            "char_length(predecessor_source_id) BETWEEN 1 AND 255",
+            name="predecessor_source_id_length",
+        ),
+        sa.CheckConstraint(
             sa.column("provider_category").in_([c.value for c in Category]),
             name="provider_category",
         ),
         sa.Index("transactions_newest", "owner_id", "posted_on", "id"),
+        sa.Index(
+            "transactions_predecessor",
+            "owner_id",
+            "account_id",
+            "predecessor_source_id",
+            postgresql_where=sa.text("predecessor_source_id IS NOT NULL"),
+        ),
     )
 
 

@@ -180,9 +180,11 @@ Each run goes back one revision from the current one.
 
 After 0004 is rolled back, the accounts and all balance entries remain, including
 the seeded month-end ones. Run `make db-migrate db-seed` to recreate the examples,
-or `make db-down` to stop the local database. A login provisioned before a
-revision needs the grants in that revision's decision record, and so does any
-login after a rollback and new migration. See
+or `make db-down` to stop the local database. Logins provisioned before revision
+0003 or 0004, or before rolling one of them back, need the grants in ADR 0005 or
+0009 again. After rolling back 0002 or 0001, drop the logins and provision them
+again as described in ADRs [0003](docs/adr/0003-local-checking.md) and
+[0004](docs/adr/0004-verified-sessions.md). See
 [ADR 0002](docs/adr/0002-money-and-ownership.md),
 [ADR 0005](docs/adr/0005-manual-balance-entries.md) and
 [ADR 0009](docs/adr/0009-ledger-storage.md) before connecting an application.

@@ -1,5 +1,6 @@
 """Ledger storage against a fresh PostgreSQL container. Run by make check-database."""
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from secrets import token_hex
@@ -24,7 +25,12 @@ from database.balances import accounts_on
 from database.connection import local_url, owner_transaction
 from database.demo import DEMO, reader_engine
 from database.history import seed_history
-from database.ledger import load_ledger, record_transaction
+from database.ledger import (
+    answer_transfer,
+    load_ledger,
+    record_transaction,
+    set_category,
+)
 from database.models import (
     AccountRow,
     Base,
@@ -181,6 +187,7 @@ def test_storage_rejects_invalid_rows(runtime: Engine) -> None:  # noqa: F811
         (TransactionRow, values | {"source_id": ""}, "23514"),
         (TransactionRow, values | {"source_id": None}, "23502"),
         (TransactionRow, values | {"predecessor_source_id": "new"}, "23514"),
+        (TransactionRow, values | {"predecessor_source_id": ""}, "23514"),
         (TransactionRow, values | {"currency": "EUR"}, "23503"),
         (TransactionRow, values | {"account_id": UUID(int=799)}, "23503"),
         (TransactionRow, values | {"amount": Decimal("NaN")}, "23514"),
@@ -317,6 +324,159 @@ def test_replacement_that_arrives_before_its_pending_row(
         assert {r.id for r in load_ledger(conn, DEMO)[0]} == {posted, card}
 
 
+def answers(
+    conn: Connection, owner: UUID
+) -> tuple[dict[UUID, Category | None], dict[TransferPair, bool]]:
+    rows, decisions = load_ledger(conn, owner)
+    return (
+        {r.id: r.user_category for r in rows},
+        {d.pair: d.accepted for d in decisions},
+    )
+
+
+def test_an_answer_for_the_replacement_wins(runtime: Engine) -> None:  # noqa: F811
+    """Replaces the inflow, so both sides of a link are known to move."""
+    with owner_transaction(runtime, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        out, spare = record(conn, DEMO, "out"), record(conn, DEMO, "spare")
+        old = record(conn, DEMO, "old", "75", account_id=CARD, pending=True)
+        new = record(conn, DEMO, "new", "75", account_id=CARD)
+        unrelated = record(conn, DEMO, "old", pending=True)
+        assert set_category(conn, DEMO, old, Category.TRANSFER)
+        assert set_category(conn, DEMO, new, Category.CARD_PAYMENT)
+        assert answer_transfer(conn, DEMO, TransferPair(out, old), True)
+        assert answer_transfer(conn, DEMO, TransferPair(spare, old), True)
+        assert answer_transfer(conn, DEMO, TransferPair(out, new), False)
+        # The two versions of one row can never be a transfer to each other.
+        assert answer_transfer(conn, DEMO, TransferPair(new, old), True)
+        link = {"account_id": CARD, "predecessor_source_id": "old"}
+        assert record(conn, DEMO, "new", "75", **link) == new
+        categories, links = answers(conn, DEMO)
+        assert links == {TransferPair(out, new): False, TransferPair(spare, new): True}
+        assert categories == {
+            out: None,
+            spare: None,
+            unrelated: None,
+            new: Category.CARD_PAYMENT,
+        }
+        # An edit that leaves the predecessor out does not bring it back.
+        record(conn, DEMO, "new", "75", account_id=CARD)
+        record(conn, DEMO, "old", "75", account_id=CARD, pending=True)
+        assert answers(conn, DEMO) == (categories, links)
+
+
+def test_withdrawn_and_chained_replacements(runtime: Engine) -> None:  # noqa: F811
+    with owner_transaction(runtime, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        pending = record(conn, DEMO, "pending", pending=True)
+        set_category(conn, DEMO, pending, Category.HEALTH)
+        posted = record(conn, DEMO, "posted", predecessor_source_id="pending")
+        assert answers(conn, DEMO)[0] == {posted: Category.HEALTH}
+        conn.execute(
+            sa.update(TransactionRow)
+            .where(TransactionRow.id == posted)
+            .values(removed_at=sa.func.now())
+        )
+        record(conn, DEMO, "pending", pending=True)
+        assert answers(conn, DEMO)[0] == {pending: Category.HEALTH}
+        record(conn, DEMO, "posted", predecessor_source_id="pending")
+        assert answers(conn, DEMO)[0] == {posted: Category.HEALTH}
+        # The last link of a chain can arrive before the middle one.
+        last = record(conn, DEMO, "last", predecessor_source_id="middle")
+        record(conn, DEMO, "middle", predecessor_source_id="posted")
+        assert answers(conn, DEMO)[0] == {last: Category.HEALTH}
+
+
+def test_answers_are_reversible_and_need_current_rows(
+    runtime: Engine,  # noqa: F811
+) -> None:
+    pairs = {}
+    for owner in (DEMO, SECOND):
+        with owner_transaction(runtime, owner) as conn:
+            add_accounts(conn, owner)
+            pair = TransferPair(
+                record(conn, owner, "out"), record(conn, owner, "in", account_id=CARD)
+            )
+            pairs[owner] = pair
+            for accepted in (True, False, None, True):
+                assert answer_transfer(conn, owner, pair, accepted)
+                expected = {} if accepted is None else {pair: accepted}
+                assert answers(conn, owner)[1] == expected
+            for category in (Category.HEALTH, Category.OTHER, None, Category.HEALTH):
+                assert set_category(conn, owner, pair.outflow_id, category)
+                assert answers(conn, owner)[0][pair.outflow_id] == category
+    pair = pairs[DEMO]
+    with owner_transaction(runtime, SECOND) as conn:
+        for owner in (DEMO, SECOND):
+            assert not set_category(conn, owner, pair.outflow_id, None)
+            assert not answer_transfer(conn, owner, pair, False)
+    with owner_transaction(runtime, DEMO) as conn:
+        assert answers(conn, DEMO)[1] == {pair: True}
+        new = record(conn, DEMO, "new", predecessor_source_id="out")
+        # A screen that still shows the old row cannot save an unseen answer.
+        assert not set_category(conn, DEMO, pair.outflow_id, Category.OTHER)
+        assert not answer_transfer(conn, DEMO, pair, False)
+        assert answers(conn, DEMO)[1] == {TransferPair(new, pair.inflow_id): True}
+
+
+def test_concurrent_writes_keep_the_owners_answers(
+    runtime: Engine,  # noqa: F811
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    engine = sa.create_engine(runtime.url, poolclass=sa.NullPool)
+    with owner_transaction(engine, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        out = record(conn, DEMO, "out", pending=True)
+        back = record(conn, DEMO, "in", "75", account_id=CARD, pending=True)
+        answer_transfer(conn, DEMO, TransferPair(out, back), False)
+
+    def overlap(first: Callable[[Connection], Any], second: str) -> None:
+        """Commit first only once the second sync has started waiting for it."""
+        started = Event()
+
+        def sync() -> None:
+            with owner_transaction(engine, DEMO) as conn:
+                started.set()
+                account = CARD if second == "in" else CHECKING
+                record(
+                    conn,
+                    DEMO,
+                    f"posted {second}",
+                    "75" if second == "in" else "-75",
+                    account_id=account,
+                    predecessor_source_id=second,
+                )
+
+        with ThreadPoolExecutor(1) as pool:
+            with owner_transaction(engine, DEMO) as conn:
+                first(conn)
+                running = pool.submit(sync)
+                assert started.wait(10)
+                with pytest.raises(TimeoutError):
+                    running.result(0.5)
+            running.result(10)
+
+    # Two institutions each replace one side of the same rejected pair.
+    overlap(
+        lambda conn: record(conn, DEMO, "posted out", predecessor_source_id="out"), "in"
+    )
+    with owner_transaction(engine, DEMO) as conn:
+        rows, decisions = load_ledger(conn, DEMO)
+        [new_out] = [r.id for r in rows if r.amount.amount < 0]
+        [new_back] = [r.id for r in rows if r.amount.amount > 0]
+        assert {new_out, new_back}.isdisjoint({out, back})
+        assert decisions == [TransferDecision(TransferPair(new_out, new_back), False)]
+    # The owner saves a category while a sync replaces that row.
+    overlap(
+        lambda conn: set_category(conn, DEMO, new_out, Category.HEALTH), "posted out"
+    )
+    with owner_transaction(engine, DEMO) as conn:
+        [saved] = [r for r in load_ledger(conn, DEMO)[0] if r.amount.amount < 0]
+        assert saved.id != new_out and saved.user_category == Category.HEALTH
+
+
 def test_removed_rows_can_return(runtime: Engine) -> None:  # noqa: F811
     with owner_transaction(runtime, DEMO) as conn:
         add_accounts(conn, DEMO)
@@ -408,7 +568,7 @@ def test_runtime_logins(
     private, reader = private_engine(), reader_engine()
     key = {"owner_id": DEMO, "transaction_id": rows[0].id}
     pair = {"owner_id": DEMO, "outflow_id": rows[0].id, "inflow_id": rows[1].id}
-    answers = (
+    changes = (
         sa.insert(CategoryOverride).values(**key, category="other"),
         sa.update(CategoryOverride).values(category="health"),
         sa.delete(CategoryOverride),
@@ -429,13 +589,16 @@ def test_runtime_logins(
     # The private login changes the owner's answers, never the original facts.
     with owner_transaction(private, DEMO) as conn:
         assert len(load_ledger(conn, DEMO)[0]) == len(rows)
-        for statement in answers:
+        for statement in changes:
             assert conn.scalar(statement.returning(sa.literal(1))) == 1
     with owner_transaction(private, SECOND) as conn:
         assert not any(conn.execute(select(model)).all() for model in LEDGER)
+    with owner_transaction(private, DEMO) as conn:
+        assert set_category(conn, DEMO, rows[0].id, Category.OTHER)
+        assert answer_transfer(conn, DEMO, TransferPair(rows[0].id, rows[1].id), True)
     with owner_transaction(reader, DEMO) as conn:
         assert len(load_ledger(conn, DEMO)[0]) == len(rows)
-    for engine, forbidden in ((private, facts + moves), (reader, facts + answers)):
+    for engine, forbidden in ((private, facts + moves), (reader, facts + changes)):
         for statement in forbidden:
             with (
                 pytest.raises(sa.exc.ProgrammingError, match="permission denied"),

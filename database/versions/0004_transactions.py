@@ -48,12 +48,23 @@ def upgrade() -> None:
             "predecessor_source_id <> source_id", name="predecessor_differs"
         ),
         sa.CheckConstraint(
+            "char_length(predecessor_source_id) BETWEEN 1 AND 255",
+            name="predecessor_source_id_length",
+        ),
+        sa.CheckConstraint(
             f"provider_category IN ({CATEGORIES})", name="provider_category"
         ),
     )
     # Read backwards for newest first. The ID settles the order within a day.
     op.create_index(
         "transactions_newest", "transactions", ["owner_id", "posted_on", "id"]
+    )
+    # Every write asks whether another row already replaced this one.
+    op.create_index(
+        "transactions_predecessor",
+        "transactions",
+        ["owner_id", "account_id", "predecessor_source_id"],
+        postgresql_where=sa.text("predecessor_source_id IS NOT NULL"),
     )
     op.create_table(
         "category_overrides",

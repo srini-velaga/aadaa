@@ -32,19 +32,21 @@ def record_transaction(
 
     A posted row names the pending row it replaces as its predecessor. That row
     is hidden and the owner's answers move to the new one, in whatever order the
-    two arrive and however often. The caller serializes writes for an account and
-    commits them with its sync checkpoint.
+    two arrive and however often. If the source withdraws the replacement and
+    reports the predecessor again, both the row and its answers come back.
+
+    Commit the rows together with their sync checkpoint.
     """
+    lock_ledger(conn, owner_id)
     in_account = sa.and_(
         TransactionRow.owner_id == owner_id, TransactionRow.account_id == account_id
     )
-    replaced = conn.scalar(
-        select(
-            sa.exists().where(
-                in_account, TransactionRow.predecessor_source_id == source_id
-            )
-        )
-    )
+    successors = conn.execute(
+        select(TransactionRow.id, TransactionRow.removed_at)
+        .where(in_account, TransactionRow.predecessor_source_id == source_id)
+        .order_by(TransactionRow.id)
+    ).all()
+    replacement = next((s.id for s in successors if s.removed_at is None), None)
     facts = {
         "currency": currency,
         "amount": amount,
@@ -54,7 +56,7 @@ def record_transaction(
         "provider_category": provider_category,
     }
     now = sa.func.now()
-    row_id = conn.execute(
+    row_id: UUID = conn.execute(
         insert(TransactionRow)
         .values(
             owner_id=owner_id,
@@ -62,7 +64,7 @@ def record_transaction(
             account_id=account_id,
             source_id=source_id,
             predecessor_source_id=predecessor_source_id,
-            removed_at=now if replaced else None,
+            removed_at=now if replacement else None,
             **facts,
         )
         .on_conflict_do_update(
@@ -74,7 +76,7 @@ def record_transaction(
                     predecessor_source_id, TransactionRow.predecessor_source_id
                 ),
                 "removed_at": sa.func.coalesce(TransactionRow.removed_at, now)
-                if replaced
+                if replacement
                 else None,
             },
         )
@@ -89,11 +91,103 @@ def record_transaction(
         )
         if old_id is not None:
             _move_answers(conn, owner_id, old_id, row_id)
+    if replacement is not None:
+        _move_answers(conn, owner_id, row_id, replacement)
+    else:
+        for withdrawn in successors:
+            _move_answers(conn, owner_id, withdrawn.id, row_id)
     return row_id
 
 
+def set_category(
+    conn: Connection, owner_id: UUID, transaction_id: UUID, category: Category | None
+) -> bool:
+    """Override a category, or clear it with None. False if the row is not current."""
+    lock_ledger(conn, owner_id)
+    if not _current(conn, owner_id, transaction_id):
+        return False
+    if category is None:
+        conn.execute(
+            sa.delete(CategoryOverride).where(
+                CategoryOverride.owner_id == owner_id,
+                CategoryOverride.transaction_id == transaction_id,
+            )
+        )
+    else:
+        conn.execute(
+            insert(CategoryOverride)
+            .values(owner_id=owner_id, transaction_id=transaction_id, category=category)
+            .on_conflict_do_update(
+                index_elements=["owner_id", "transaction_id"],
+                set_={"category": category},
+            )
+        )
+    return True
+
+
+def answer_transfer(
+    conn: Connection, owner_id: UUID, pair: TransferPair, accepted: bool | None
+) -> bool:
+    """Accept or reject a pair, or clear the answer with None.
+
+    False if either row is not current.
+    """
+    lock_ledger(conn, owner_id)
+    if not _current(conn, owner_id, pair.outflow_id, pair.inflow_id):
+        return False
+    if accepted is None:
+        conn.execute(
+            sa.delete(TransferLink).where(
+                TransferLink.owner_id == owner_id,
+                TransferLink.outflow_id == pair.outflow_id,
+                TransferLink.inflow_id == pair.inflow_id,
+            )
+        )
+    else:
+        conn.execute(
+            insert(TransferLink)
+            .values(
+                owner_id=owner_id,
+                outflow_id=pair.outflow_id,
+                inflow_id=pair.inflow_id,
+                accepted=accepted,
+            )
+            .on_conflict_do_update(
+                index_elements=["owner_id", "outflow_id", "inflow_id"],
+                set_={"accepted": accepted},
+            )
+        )
+    return True
+
+
+def lock_ledger(conn: Connection, owner_id: UUID) -> None:
+    """Make other ledger writes for this owner wait until this transaction ends.
+
+    A transfer spans two accounts, so a lock per account would let two syncs each
+    replace one side and lose the owner's answer.
+    """
+    conn.execute(
+        select(
+            sa.func.pg_advisory_xact_lock(
+                sa.func.hashtextextended(f"finance.ledger/{owner_id}", 0)
+            )
+        )
+    )
+
+
+def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
+    found = conn.scalars(
+        select(TransactionRow.id).where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.id.in_(transaction_ids),
+            TransactionRow.removed_at.is_(None),
+        )
+    )
+    return set(found) == set(transaction_ids)
+
+
 def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:
-    """Move answers to a replacement. One already given for it wins."""
+    """Move answers between versions of a row. One the target already has wins."""
     category = conn.scalar(
         sa.delete(CategoryOverride)
         .where(
