@@ -13,7 +13,7 @@ Follow Overview and Accounts for new displays.
 - Write **Dec 4, 2026** with [formatTransactionDate](../apps/web/app/components/transactions/transactions.format.ts). It preserves the calendar day across time zones. [Investments](../apps/web/app/components/investments/index.tsx) currently shows ISO dates such as 2026-12-04.
 - Write **$1,234.50** with [formatExactAmount](../apps/web/app/components/charts/charts-format.ts), the source currency and `en-US`. Pass the decimal string through to preserve extra precision. Use tabular digits to align figures. Transactions currently shows direction and a trailing code, such as **+1,234.50 USD**. [Accounts](../apps/web/app/components/accounts/accounts.tsx) spells out debt direction with “owed” or “credit in your favor”.
 
-Plan four states for every data view. Follow [Report](../apps/web/app/components/report.tsx) for **loading** (announce what is loading) and **failed** (name the failed section and offer “Try again”). For **empty**, explain what would appear there after a successful request with no records. For **partial**, keep known values visible and explain gaps beside them.
+Plan four states for every data view. For **loading**, show the title and reserve space for the figures immediately. Leave amounts blank. Share the placeholder between the route and [Report](../apps/web/app/components/report.tsx). Only the page announces each loading section. For **failed**, name the failed section and offer “Try again”. For **empty**, explain what would appear there after a successful request with no records. For **partial**, keep known values visible and explain gaps beside them.
 
 ## Color and contrast
 
@@ -33,7 +33,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `series-primary` | Green for income and single series | Action buttons |
 | `series-secondary` | Orange for spending on white cards only | Text or data marks on tinted surfaces |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/page.tsx) and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/(overview)/frame.tsx) and the auth preview also uses orange. It carries no data.
 
 ## Layout, type and controls
 
@@ -47,7 +47,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, shade unknown gaps and break lines across them.
 
-Charts and the landscape are still today. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors. [RKI-79](https://linear.app/rkive15/issue/RKI-79) plans one entrance per Overview opening. The scene will settle within 3.5 seconds, stay put through retries and start still under reduced motion.
+Charts and the landscape stay still. Keep the landscape mounted through failures and retries. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors. [RKI-79](https://linear.app/rkive15/issue/RKI-79) plans one entrance per Overview opening. The scene will settle within 3.5 seconds, stay put through retries and start still under reduced motion.
 
 ## Logo
 

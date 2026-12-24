@@ -1,6 +1,31 @@
 "use client";
 
-import { Suspense, use, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  Suspense,
+  use,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+
+// Route fallbacks show the same text. Only the section waiting on data announces it.
+export function Loading({
+  name,
+  announce = true,
+}: {
+  name: string;
+  announce?: boolean;
+}) {
+  return (
+    <p
+      className="rounded-2xl bg-soft p-6"
+      role={announce ? "status" : undefined}
+    >
+      Loading {name.toLowerCase()}…
+    </p>
+  );
+}
 
 export function Retry({ name, retry }: { name: string; retry: () => void }) {
   return (
@@ -20,43 +45,45 @@ export function Retry({ name, retry }: { name: string; retry: () => void }) {
 
 function Result<T>({
   request,
-  retry,
-  name,
+  failure,
   children,
 }: {
   request: Promise<T | null>;
-  retry: () => void;
-  name: string;
+  failure: ReactNode;
   children: (data: T) => ReactNode;
 }) {
   const data = use(request);
-  return data === null ? <Retry name={name} retry={retry} /> : children(data);
+  return data === null ? failure : children(data);
 }
 
 export function Report<T>({
   initial,
   load,
   name,
+  fallback,
+  failureWrapper: FailureWrapper = Fragment,
   children,
 }: {
   initial: Promise<T | null>;
   load: () => Promise<T | null>;
   name: string;
+  fallback?: ReactNode;
+  failureWrapper?: ComponentType<{ children: ReactNode }>;
   children: (data: T) => ReactNode;
 }) {
   const [request, setRequest] = useState(initial);
   return (
-    <Suspense
-      fallback={
-        <p className="rounded-2xl bg-soft p-6" role="status">
-          Loading {name.toLowerCase()}…
-        </p>
-      }
-    >
+    <Suspense fallback={fallback ?? <Loading name={name} />}>
       <Result
         request={request}
-        retry={() => setRequest(load().catch(() => null))}
-        name={name}
+        failure={
+          <FailureWrapper>
+            <Retry
+              name={name}
+              retry={() => setRequest(load().catch(() => null))}
+            />
+          </FailureWrapper>
+        }
       >
         {children}
       </Result>

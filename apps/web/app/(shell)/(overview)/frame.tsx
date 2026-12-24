@@ -1,17 +1,8 @@
-import { Reports } from "../components/overview/reports";
-import { loadOverview, loadCashFlow } from "../overview";
-import { loadAccounts } from "../transactions";
-import { PageTitle } from "../components/shell";
-import { Connection } from "../connection";
+import type { ReactNode } from "react";
+import { PageTitle } from "../../components/shell";
+import { Connection } from "../../connection";
 
-export const metadata = {
-  title: "Overview · aadaa",
-  description: "Your personal finance overview.",
-};
-
-export const dynamic = "force-dynamic";
-
-function Landscape() {
+export function Landscape() {
   return (
     <svg
       aria-hidden="true"
@@ -41,20 +32,15 @@ function Landscape() {
     </svg>
   );
 }
-export default function Overview() {
+
+export function OverviewFrame({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <PageTitle>Overview</PageTitle>
         <Connection />
       </div>
-      <Reports
-        balances={loadOverview()}
-        flow={loadCashFlow()}
-        accounts={loadAccounts()}
-      >
-        <Landscape />
-      </Reports>
+      {children}
       <footer className="py-6">
         <p className="text-sm text-muted">Synthetic data only</p>
       </footer>

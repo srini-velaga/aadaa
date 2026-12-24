@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from financial_core.accounts import AccountType, Money, usd_net_worth
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 from sqlalchemy import Engine, select, text
 
 from database.balances import (
@@ -1228,6 +1228,25 @@ def server(cmd: list[str], env: dict[str, str]) -> Iterator[str]:
             yield f"http://127.0.0.1:{port}"
         finally:
             proc.terminate()
+
+
+def observe_layout_shifts(page: Page) -> None:
+    page.add_init_script("""
+        window.shifts = [];
+        const observer = new PerformanceObserver(list => {
+            for (const entry of list.getEntries()) window.shifts.push(entry.value);
+        });
+        observer.observe({type: "layout-shift", buffered: true});
+    """)
+
+
+def assert_stable_layout(page: Page) -> None:
+    page.wait_for_load_state("networkidle")
+    page.evaluate(
+        "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    )
+    shifts = page.evaluate("window.shifts")
+    assert sum(shifts) < 0.02, shifts
 
 
 def web_server(api_url: str) -> AbstractContextManager[str]:
