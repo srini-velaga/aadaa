@@ -217,7 +217,98 @@ export interface paths {
          */
         get: operations["bank_connections_v1_connections_get"];
         put?: never;
+        /**
+         * Finish Link
+         * @description Store a finished bank sign-in and queue its first update.
+         *
+         *     Sending the same consent again returns the same connection.
+         */
+        post: operations["finish_link_v1_connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection_id}/link-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Repair
+         * @description Open the bank's sign-in again for a connection that is already linked.
+         *
+         *     Try resume first, and call this if it answers 409: the owner may have finished an
+         *     earlier repair. Call resume again when Link reports success.
+         */
+        post: operations["start_repair_v1_connections__connection_id__link_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume
+         * @description Update a repaired or paused connection again, if the bank lets us in.
+         *
+         *     Accounts keep their IDs. An account that the owner shared since is added.
+         */
+        post: operations["resume_v1_connections__connection_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consent Terms
+         * @description Read what the owner has to agree to before linking a bank.
+         */
+        get: operations["consent_terms_v1_connections_consent_get"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/link-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Link
+         * @description Store the owner's consent and start a bank sign-in.
+         */
+        post: operations["start_link_v1_connections_link_token_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -617,7 +708,7 @@ export interface components {
             accounts: components["schemas"]["LinkedAccount"][];
             /**
              * Action
-             * @description What the owner can do. To reconnect is to sign in to the institution again. To retry is to start updates that stopped after a long outage.
+             * @description What the owner can do. For both, call resume. If that answers 409, read the connection again. If its action is reconnect, open Link with a token from link-token and call resume again.
              */
             action: ("reconnect" | "retry") | null;
             /**
@@ -625,6 +716,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Institution Name */
+            institution_name: string | null;
             /** Last Success At */
             last_success_at: string | null;
             /**
@@ -746,6 +839,18 @@ export interface components {
          * @enum {string}
          */
         ConnectionState: "active" | "paused" | "reauth_required" | "disconnected";
+        /**
+         * ConsentTerms
+         * @description Show every line of the summary before the owner agrees.
+         */
+        ConsentTerms: {
+            /** Scopes */
+            scopes: string[];
+            /** Summary */
+            summary: string[];
+            /** Version */
+            version: string;
+        };
         /** Coverage */
         Coverage: {
             /**
@@ -866,6 +971,35 @@ export interface components {
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
+        /** FinishedLink */
+        FinishedLink: {
+            /**
+             * Accounts
+             * @description From the same metadata, to recognize a bank that is linked.
+             */
+            accounts: components["schemas"]["ReportedAccount"][];
+            /**
+             * Consent Id
+             * Format: uuid
+             */
+            consent_id: string;
+            /**
+             * Institution Id
+             * @description From the metadata of Link's onSuccess.
+             */
+            institution_id: string;
+            /**
+             * Link Duplicate
+             * @description True once the owner has seen the warning and still wants both.
+             * @default false
+             */
+            link_duplicate: boolean;
+            /**
+             * Public Token
+             * @description From Link's onSuccess.
+             */
+            public_token: string;
+        };
         /** Flow */
         Flow: {
             /**
@@ -1061,6 +1195,30 @@ export interface components {
              */
             stale: boolean;
         };
+        /** LinkRefused */
+        LinkRefused: {
+            /**
+             * Connection Id
+             * @description The existing connection, if the bank seems to be linked already. Offer to reconnect it if it is broken, or to go on with link_duplicate.
+             */
+            connection_id?: string | null;
+            /** Detail */
+            detail: string;
+            /**
+             * Start Again
+             * @description True if this sign-in is used up, so going on needs a new one.
+             * @default false
+             */
+            start_again: boolean;
+        };
+        /** LinkToken */
+        LinkToken: {
+            /**
+             * Link Token
+             * @description Opens Plaid Link once. Keep it in memory only, never in browser storage.
+             */
+            link_token: string;
+        };
         /** MonthlyFlow */
         MonthlyFlow: {
             /**
@@ -1193,6 +1351,14 @@ export interface components {
             merchant_column: string;
             /** @description What an amount without a minus sign means in this file. Ask the owner, because many card files list purchases as positive numbers. */
             positive_amounts: components["schemas"]["PositiveAmounts"];
+        };
+        /** NewLink */
+        NewLink: {
+            /**
+             * Consent Version
+             * @description The version of the terms that the owner just agreed to.
+             */
+            consent_version: string;
         };
         /** OpeningBalance */
         OpeningBalance: {
@@ -1344,6 +1510,13 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ReportedAccount */
+        ReportedAccount: {
+            /** Mask */
+            mask: string | null;
+            /** Name */
+            name: string | null;
+        };
         /** ReportedHoldings */
         ReportedHoldings: {
             /**
@@ -1366,6 +1539,19 @@ export interface components {
              * @description Cash and valued positions together, in the account currency. This explains the account value. Never add it to that value or use it instead.
              */
             valued: string | null;
+        };
+        /** StartedLink */
+        StartedLink: {
+            /**
+             * Consent Id
+             * Format: uuid
+             */
+            consent_id: string;
+            /**
+             * Link Token
+             * @description Opens Plaid Link once. Keep it in memory only, never in browser storage.
+             */
+            link_token: string;
         };
         /**
          * Status
@@ -2139,6 +2325,299 @@ export interface operations {
                 content?: never;
             };
             /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_link_v1_connections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishedLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The bank was not linked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkRefused"];
+                };
+            };
+            /** @description Invalid request, other terms, or the bank sign-in expired */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_repair_v1_connections__connection_id__link_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkToken"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not possible for this connection as it is now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resume_v1_connections__connection_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not possible for this connection as it is now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    consent_terms_v1_connections_consent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentTerms"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_link_v1_connections_link_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedLink"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not the current terms */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not set up, or the bank service is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
