@@ -1,7 +1,7 @@
 """Try the hosted sign-in and API with two test users, then delete them.
 
-It covers what ADRs 0015 and 0020 want proven on a real project and a person cannot
-see on the screen. Real accounts are never read or changed.
+It covers what ADRs 0015, 0020 and 0022 want proven on a real project and a person
+cannot see on the screen. Real accounts are never read or changed.
 """
 
 import base64
@@ -13,9 +13,11 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import date
+from io import BytesIO
 from secrets import token_hex
 from typing import Any
 from uuid import UUID, uuid4
+from zipfile import ZipFile
 
 import httpx
 import sqlalchemy as sa
@@ -23,7 +25,7 @@ from sqlalchemy import Engine, text
 
 from database.connection import maintenance_url
 from database.invite import authenticators, give_access, hosted_issuer
-from database.models import AccountRow, Identity, Observation, Owner
+from database.models import AccountRow, Confirmation, Identity, Observation, Owner
 
 READS = ("accounts", "overview", "cash-flow", "transactions", "connections")
 # The same statements as in docs/deployment.md, Reset a lost authenticator.
@@ -55,6 +57,8 @@ class Person:
     owner: UUID | None = None
     account: UUID = field(default_factory=uuid4)
     token: str = ""
+    factor: str = ""
+    setup_key: str = ""
 
 
 class Environment:
@@ -97,23 +101,26 @@ class Environment:
         body = {"factor_type": "totp", "friendly_name": token_hex(4), "issuer": "aadaa"}
         return self.sign_in_server("POST", "/factors", token, body)
 
-    def full_sign_in(self, person: Person) -> str:
-        """Set up an authenticator and confirm it. Returns the earlier session."""
-        first = self.email_step(person)
-        added = self.add_authenticator(first)
-        added.raise_for_status()
-        factor = added.json()
-        path = f"/factors/{factor['id']}"
-        challenge = self.sign_in_server("POST", f"{path}/challenge", first)
+    def enter_code(self, person: Person, token: str) -> None:
+        """Enter a new authenticator code in a session, which gets a new token."""
+        path = f"/factors/{person.factor}"
+        challenge = self.sign_in_server("POST", f"{path}/challenge", token)
         challenge.raise_for_status()
         body = {
             "challenge_id": challenge.json()["id"],
-            "code": one_time_code(factor["totp"]["secret"]),
+            "code": one_time_code(person.setup_key),
         }
-        verified = self.sign_in_server("POST", f"{path}/verify", first, body)
+        verified = self.sign_in_server("POST", f"{path}/verify", token, body)
         verified.raise_for_status()
         person.token = str(verified.json()["access_token"])
-        return first
+
+    def first_sign_in(self, person: Person) -> None:
+        token = self.email_step(person)
+        added = self.add_authenticator(token)
+        added.raise_for_status()
+        factor = added.json()
+        person.factor, person.setup_key = factor["id"], factor["totp"]["secret"]
+        self.enter_code(person, token)
 
 
 def check_settings(env: Environment) -> None:
@@ -131,7 +138,7 @@ def check_sign_in(env: Environment, person: Person) -> None:
     person.token = env.email_step(person)
     refused = env.private(person, "GET", "accounts").status_code
     check(refused == 403, "An email code alone opens no data")
-    env.full_sign_in(person)
+    env.first_sign_in(person)
     refused = env.private(person, "GET", "accounts").status_code
     check(refused == 401, "A signed-in person without access gets nothing")
 
@@ -193,9 +200,39 @@ def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
             conn.execute(text(statement), {"id": person.id})
     ended = env.private(person, "GET", "accounts").status_code
     check(ended == 401, "A reset ends every session at once")
-    env.full_sign_in(person)
+    env.first_sign_in(person)
     opened = env.private(person, "GET", "accounts").status_code
     check(opened == 200, "After a reset the person can set up again")
+
+
+def check_export(env: Environment, person: Person, other: Person) -> None:
+    """The person has just set up again, so their authenticator is new."""
+
+    def ask() -> dict[str, str]:
+        asked = env.private(person, "POST", "me/confirmations", {"action": "export"})
+        asked.raise_for_status()
+        return {"confirmation_id": asked.json()["id"]}
+
+    asked = ask()
+    env.enter_code(person, person.token)
+    refused = env.private(person, "POST", "me/export", asked).status_code
+    check(refused == 403, "A session cannot confirm with an authenticator it added")
+    env.enter_code(person, env.email_step(person))
+    # Supabase reports whole seconds, so let the code of this sign-in become older.
+    time.sleep(1.5)
+    asked = ask()
+    refused = env.private(person, "POST", "me/export", asked).status_code
+    check(refused == 403, "An export needs a new code")
+    env.enter_code(person, person.token)
+    answer = env.private(person, "POST", "me/export", asked)
+    check(answer.status_code == 200, "A new code allows one export")
+    with ZipFile(BytesIO(answer.content)) as archive:
+        exported = b"".join(archive.read(name) for name in archive.namelist())
+    check(
+        str(person.account).encode() in exported
+        and str(other.account).encode() not in exported,
+        "It holds their own data and nothing of the other person",
+    )
 
 
 def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
@@ -205,7 +242,7 @@ def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
     done = True
     try:
         with admin.begin() as conn:
-            for table in (Observation, AccountRow, Identity):
+            for table in (Confirmation, Observation, AccountRow, Identity):
                 conn.execute(sa.delete(table).where(table.owner_id.in_(owners)))
             conn.execute(sa.delete(Owner).where(Owner.id.in_(owners)))
     except sa.exc.SQLAlchemyError:
@@ -240,6 +277,7 @@ def run(env: Environment, admin: Engine, issuer: str) -> None:
                 person.owner = give_access(conn, issuer, person.id)
         check_isolation(env, first, second)
         check_recovery(env, admin, first)
+        check_export(env, first, second)
         left = env.private(second, "POST", "auth/sign-out").status_code
         ended = env.private(second, "GET", "accounts").status_code
         check((left, ended) == (204, 401), "Signing out ends the session at once")

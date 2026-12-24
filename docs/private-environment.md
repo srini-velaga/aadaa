@@ -49,7 +49,8 @@ create a key that can only send.
 **Authentication**:
 
 1. **Sign In / Providers:** turn off **Allow new users to sign up**. Email is the only
-   provider that stays on, with **Confirm email**.
+   provider that stays on, with **Confirm email** and **Secure email change**. Phone stays
+   off.
 2. **Emails → SMTP Settings:** turn on custom SMTP. Sender `onboarding@resend.dev`, name
    `aadaa`, host `smtp.resend.com`, port `465`, user `resend`. The password is the Resend
    key.
@@ -58,6 +59,8 @@ create a key that can only send.
 4. **Emails:** turn on the notices for an MFA method that was added or removed.
 5. **Multi-Factor:** turn on enrolling and verifying **TOTP**. Keep every other method
    and passkeys off.
+6. **Audit Logs:** turn off **Write audit logs to the database**. That copy would keep the
+   email address of a deleted person ([ADR 0022](adr/0022-export-and-deletion.md)).
 
 Under **Project Settings → JWT Keys**, the current key must be **ECC (P-256)**. If it is a
 shared secret, select **Migrate JWT secret**, then **Rotate keys**.
@@ -199,8 +202,8 @@ SUPABASE_SECRET_KEY=
 
 Run `make check-private ENV_FILE=.env.private`. It makes two test users and proves on the
 real services that sign-ups are off, an email code alone opens nothing, neither user can
-see or change the other's account, and a reset or sign-out ends a session at once. Then it
-deletes them. It never reads or changes other accounts. If it is interrupted, fails or
+see or change the other's account, a reset or sign-out ends a session at once, and an
+export needs a new authenticator code. Then it deletes them. It never reads or changes other accounts. If it is interrupted, fails or
 names a test user that is left, delete the `delivered+aadaa-…` users in Supabase.
 Afterwards, delete the secret key in Supabase and its line in the file.
 
@@ -230,7 +233,8 @@ python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
   [does not go live by itself](https://vercel.com/docs/instant-rollback#undo-a-rollback).
   Run `npx --yes vercel@69.10.0 promote ADDRESS_OF_THE_NEW_VERSION` once.
 - **Database:** never roll it back, because that can delete data. Fix it with a new
-  migration.
+  migration. After restoring a backup, follow
+  [ADR 0022](adr/0022-export-and-deletion.md), or deleted people come back.
 - **Take everything offline:** `npx --yes vercel@69.10.0 project pause aadaa-private` stops
   the website, and
   `gcloud run services delete aadaa-api --region us-east5 --project YOUR_PRIVATE_PROJECT`

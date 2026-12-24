@@ -220,6 +220,7 @@ def test_private_environment(
             shown = capsys.readouterr().out
             assert "The other person's account cannot be opened or changed" in shown
             assert "A reset ends every session at once" in shown
+            assert "A new code allows one export" in shown
             assert counts(hosted) == before
 
             # A failed check still removes everything it added, or names what is left.
