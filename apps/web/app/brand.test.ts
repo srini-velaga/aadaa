@@ -1,0 +1,154 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { buildCashFlowView } from "./components/charts/charts-views";
+import { syntheticCashFlow } from "./components/charts/charts.fixtures";
+import { palette } from "./palette";
+
+const generated = new Set([
+  "node_modules",
+  ".next",
+  "coverage",
+  "__pycache__",
+  ".turbo",
+]);
+
+function files(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory())
+      return dir === "." && generated.has(entry.name) ? [] : files(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+const read = (path: string) => readFileSync(path, "utf8");
+const sources = files("app").filter(
+  (path) => /\.tsx?$/.test(path) && path !== join("app", "palette.ts"),
+);
+
+function hasColor(source: string) {
+  return /(?<!&)#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})(?![\w-])|\b(?:rgba?|hsla?)\s*\(/i.test(
+    source,
+  );
+}
+it("detects planted colors including Tailwind modifiers and ignores links and entities", () => {
+  for (const value of ["abc", "abcd", "163e34", "ABCDEF99"]) {
+    const literal = "#" + value;
+    for (const sample of [
+      literal,
+      "text-[" + literal + "]",
+      "border-[" + literal + "]/20",
+    ])
+      expect(hasColor(sample)).toBe(true);
+  }
+  for (const fn of ["rgb", "rgba", "hsl"])
+    expect(hasColor(fn + "(0,0,0)")).toBe(true);
+  expect(hasColor("#main-content &#123; &#xabc;")).toBe(false);
+});
+it("keeps literal colors out of app sources including tests", () => {
+  expect(sources.filter((path) => hasColor(read(path)))).toEqual([]);
+});
+it("reserves mint for backgrounds and decorative landscape hills", () => {
+  const landscapes = new Set([
+    join("app", "(shell)", "page.tsx"),
+    join("app", "preview", "auth", "preview-client.tsx"),
+  ]);
+  const forbidden = sources.filter((path) => {
+    const source = read(path);
+    const hill = /<path\s+className="fill[-]mint"/;
+    const remaining = landscapes.has(path) ? source.replace(hill, "") : source;
+    const utilities = remaining.match(/[\w-]+-mint\b/g) ?? [];
+    return (
+      utilities.some((name) => name !== "bg-mint") ||
+      /\bpalette\.mint\b/.test(remaining)
+    );
+  });
+  expect(forbidden).toEqual([]);
+});
+it("names the product aadaa", () => {
+  expect(read("app/layout.tsx")).toMatch(/title:\s*"aadaa"/);
+});
+it("removes the former name throughout the web app", () => {
+  const oldName = new RegExp("fo" + "lio", "i");
+  expect(
+    files(".").filter(
+      (path) =>
+        !/\.(tsbuildinfo|pyc|png|ico)$/.test(path) && oldName.test(read(path)),
+    ),
+  ).toEqual([]);
+});
+it("matches the entire Tailwind theme to the runtime palette", () => {
+  const theme =
+    read("app/globals.css").match(/@theme\s*\{([^}]*)\}/)?.[1] ?? "";
+  const colors = [...theme.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map(
+    ([, key, value]) => [key, value.toLowerCase()],
+  );
+  expect(colors).toHaveLength(Object.keys(palette).length);
+  expect(Object.fromEntries(colors)).toEqual(palette);
+});
+
+function channels(hex: string) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+}
+function luminance(values: number[]) {
+  const [r, g, b] = values.map((v) =>
+    v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(front: string, back: string, alpha = 1) {
+  const bg = channels(back);
+  const a = luminance(
+    channels(front).map((v, i) => v * alpha + bg[i] * (1 - alpha)),
+  );
+  const b = luminance(bg);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+it("keeps text and placeholders at 4.5:1 including disabled text", () => {
+  const p = palette;
+  const disabledOpacity = 65;
+  const translucentText = sources.flatMap(
+    (path) => read(path).match(/\btext-[\w-]+\/\d+/g) ?? [],
+  );
+  expect(new Set(translucentText)).toEqual(
+    new Set(["text-ink/" + disabledOpacity]),
+  );
+  for (const surface of [p.white, p.ivory, p.soft, p.caution, p.danger]) {
+    for (const text of [p.ink, p.muted, p.action, p.warning, p.error]) {
+      expect(
+        contrast(text, surface),
+        text + " on " + surface,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(
+      contrast(p.ink, surface, disabledOpacity / 100),
+    ).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(contrast(p.ink, p.mint)).toBeGreaterThanOrEqual(4.5);
+  for (const fill of [p.action, p.warning, p.ink, p.muted]) {
+    for (const label of [p.white, p.ivory])
+      expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
+  }
+});
+it("keeps the category axis, chart series, controls and focus rings at 3:1", () => {
+  const p = palette;
+  const view = buildCashFlowView(syntheticCashFlow, "en-US");
+  expect(view?.option.xAxis).toMatchObject({
+    type: "category",
+    axisLine: { lineStyle: { color: p.muted, opacity: 1 } },
+  });
+  expect(contrast(p.muted, p.white)).toBeGreaterThanOrEqual(3);
+  for (const series of [p["series-primary"], p["series-secondary"]])
+    expect(contrast(series, p.white)).toBeGreaterThanOrEqual(3);
+  for (const surface of [
+    p.white,
+    p.ivory,
+    p.soft,
+    p.caution,
+    p.danger,
+    p.mint,
+  ]) {
+    for (const edge of [p.action, p.muted, p.ink, p.warning, p.error])
+      expect(contrast(edge, surface)).toBeGreaterThanOrEqual(3);
+  }
+});

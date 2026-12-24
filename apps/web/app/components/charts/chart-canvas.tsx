@@ -181,7 +181,7 @@ export function ChartCanvas({
         setTipVisible(event.currentTarget.matches(":focus-visible"))
       }
       onBlur={() => setTipVisible(false)}
-      className="mt-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#163e34]"
+      className="mt-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
     >
       <div
         ref={host}

@@ -2,8 +2,8 @@ import { Settings } from "lucide-react";
 import { EmptyState, PageTitle } from "../../components/shell";
 
 export const metadata = {
-  title: "Settings · Folio",
-  description: "Preferences for Folio.",
+  title: "Settings · aadaa",
+  description: "Preferences for aadaa.",
 };
 
 export default function SettingsPage() {

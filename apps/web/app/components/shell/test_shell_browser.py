@@ -27,7 +27,13 @@ ROUTES = [
     ("/investments", "Investments"),
     ("/settings", "Settings"),
 ]
-PREVIEWS = ["/preview/account-card", "/preview/auth", "/preview/manual-accounts"]
+PREVIEWS = [
+    "/preview/account-card",
+    "/preview/auth",
+    "/preview/charts",
+    "/preview/manual-accounts",
+    "/preview/transactions",
+]
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +84,8 @@ def test_every_route_fits_the_viewport(page: Page, width: int) -> None:
     for path, title in ROUTES:
         page.goto(path)
         expect(page.get_by_role("heading", level=1)).to_have_text(title)
-        expect(page).to_have_title(f"{title} · Folio")
+        expect(page).to_have_title(f"{title} · aadaa")
+        expect(page.get_by_role("img", name="aadaa", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth") <= width, path
         links = main_nav(page).get_by_role("link")
         expect(links).to_have_count(len(ROUTES))
@@ -175,5 +182,6 @@ def test_previews_are_reachable_and_outside_the_shell(page: Page) -> None:
     for path in PREVIEWS:
         response = page.goto(path)
         assert response is not None and response.status == 200
+        expect(page.get_by_role("img", name="aadaa", exact=True)).to_be_visible()
         expect(page.get_by_role("main")).to_have_count(1)
         expect(main_nav(page)).to_have_count(0)

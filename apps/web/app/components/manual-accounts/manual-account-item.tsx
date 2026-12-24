@@ -59,10 +59,10 @@ export interface ManualAccountItemProps {
 }
 
 const INPUT_CLASS =
-  "mt-1.5 block w-full rounded-xl border border-[#163e34]/20 bg-white px-3.5 py-2.5 text-sm text-[#163e34] placeholder:text-[#496359]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:cursor-not-allowed disabled:bg-[#f3f2ed] disabled:opacity-65 aria-[invalid=true]:border-[#b9382c] aria-[invalid=true]:bg-[#fff8f7]";
+  "mt-1.5 block w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
 
-const LABEL_CLASS = "block text-sm font-medium text-[#163e34]";
-const ERROR_CLASS = "mt-1.5 text-xs font-medium text-[#8f251b]";
+const LABEL_CLASS = "block text-sm font-medium text-ink";
+const ERROR_CLASS = "mt-1.5 text-xs font-medium text-error";
 
 export function ManualAccountItem({
   account,
@@ -399,9 +399,7 @@ export function ManualAccountItem({
     <article
       aria-labelledby={headingId}
       className={`min-w-0 rounded-3xl border p-5 transition-colors [overflow-wrap:anywhere] sm:p-6 ${
-        isArchived
-          ? "border-[#163e34]/12 bg-[#f3f2ed]"
-          : "border-black/10 bg-white"
+        isArchived ? "border-ink/12 bg-soft" : "border-ink/10 bg-white"
       }`}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -410,20 +408,20 @@ export function ManualAccountItem({
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                 account.classification === "asset"
-                  ? "bg-[#e6eee4] text-[#163e34]"
-                  : "bg-[#f6ede3] text-[#7a4212]"
+                  ? "bg-mint text-ink"
+                  : "bg-ivory text-warning"
               }`}
             >
               {account.classification === "asset" ? "Asset" : "Debt"}
             </span>
-            <span className="rounded-full border border-[#163e34]/15 bg-[#fafaf7] px-2.5 py-0.5 text-xs text-[#38544b]">
+            <span className="rounded-full border border-ink/15 bg-ivory px-2.5 py-0.5 text-xs text-muted">
               {getAccountTypeLabel(account.accountType)}
             </span>
-            <span className="rounded-full border border-[#163e34]/15 bg-[#fafaf7] px-2.5 py-0.5 text-xs font-medium tracking-wide text-[#163e34]">
+            <span className="rounded-full border border-ink/15 bg-ivory px-2.5 py-0.5 text-xs font-medium tracking-wide text-ink">
               {account.currency}
             </span>
             {isArchived ? (
-              <span className="rounded-full bg-[#e3dfd4] px-2.5 py-0.5 text-xs font-medium text-[#4a4232]">
+              <span className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium text-ink">
                 Archived · History retained
               </span>
             ) : null}
@@ -431,12 +429,12 @@ export function ManualAccountItem({
 
           <h3
             id={headingId}
-            className="mt-2.5 font-serif text-2xl tracking-tight text-[#163e34]"
+            className="mt-2.5 font-serif text-2xl tracking-tight text-ink"
           >
             {account.name}
           </h3>
           {account.institutionName ? (
-            <p className="mt-0.5 text-xs text-[#496359]">
+            <p className="mt-0.5 text-xs text-muted">
               {account.institutionName}
             </p>
           ) : null}
@@ -446,33 +444,33 @@ export function ManualAccountItem({
           {currentBalance === null ? (
             <div>
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                <span className="text-lg font-medium text-[#496359]">
+                <span className="text-lg font-medium text-muted">
                   No balance recorded
                 </span>
-                <span className="rounded-full bg-[#f2ece1] px-2 py-0.5 text-xs font-medium text-[#6d4c21]">
+                <span className="rounded-full bg-ivory px-2 py-0.5 text-xs font-medium text-warning">
                   Missing
                 </span>
               </div>
-              <p className="mt-1 text-xs text-[#496359]">
+              <p className="mt-1 text-xs text-muted">
                 Not treated as zero until entered
               </p>
             </div>
           ) : (
             <div>
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                <span className="text-2xl font-medium tracking-tight text-[#163e34] tabular-nums">
+                <span className="text-2xl font-medium tracking-tight text-ink tabular-nums">
                   {formatExactDecimal(
                     currentBalance.amount,
                     currentBalance.currency,
                   )}
                 </span>
                 {isZeroBalance ? (
-                  <span className="rounded-full bg-[#e6eee4] px-2 py-0.5 text-xs font-medium text-[#163e34]">
+                  <span className="rounded-full bg-mint px-2 py-0.5 text-xs font-medium text-ink">
                     Zero balance
                   </span>
                 ) : null}
               </div>
-              <p className="mt-1 text-xs text-[#496359]">
+              <p className="mt-1 text-xs text-muted">
                 As of{" "}
                 <time dateTime={currentBalance.asOfDate}>
                   {formatSnapshotDate(currentBalance.asOfDate)}
@@ -485,7 +483,7 @@ export function ManualAccountItem({
       </div>
 
       {isArchived && account.archivedAt ? (
-        <p className="mt-3 rounded-2xl border border-[#163e34]/10 bg-[#fafaf7] px-3.5 py-2.5 text-xs leading-5 text-[#496359]">
+        <p className="mt-3 rounded-2xl border border-ink/10 bg-ivory px-3.5 py-2.5 text-xs leading-5 text-muted">
           Archived on{" "}
           <time dateTime={account.archivedAt}>
             {formatSnapshotDate(account.archivedAt)}
@@ -499,13 +497,13 @@ export function ManualAccountItem({
         <p
           role="status"
           aria-live="polite"
-          className="mt-4 rounded-2xl border border-[#346957]/25 bg-[#e7eee3]/70 px-3.5 py-2.5 text-sm text-[#163e34]"
+          className="mt-4 rounded-2xl border border-action bg-soft px-3.5 py-2.5 text-sm text-ink"
         >
           {statusMessage}
         </p>
       ) : null}
 
-      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-black/8 pt-4">
+      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink/8 pt-4">
         <button
           ref={renameTriggerRef}
           type="button"
@@ -514,7 +512,7 @@ export function ManualAccountItem({
           onClick={() =>
             activePanel === "rename" ? closePanel(false) : openPanel("rename")
           }
-          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#163e34]/20 bg-white px-3.5 py-1.5 text-xs font-medium text-[#163e34] transition-colors hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
         >
           <Pencil size={14} aria-hidden />
           Rename
@@ -528,7 +526,7 @@ export function ManualAccountItem({
           onClick={() =>
             activePanel === "balance" ? closePanel(false) : openPanel("balance")
           }
-          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#163e34]/20 bg-white px-3.5 py-1.5 text-xs font-medium text-[#163e34] transition-colors hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
         >
           <CalendarClock size={14} aria-hidden />
           Update balance
@@ -542,7 +540,7 @@ export function ManualAccountItem({
           onClick={() =>
             activePanel === "archive" ? closePanel(false) : openPanel("archive")
           }
-          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#b8681f]/35 bg-white px-3.5 py-1.5 text-xs font-medium text-[#8a4b10] transition-colors hover:bg-[#fff4e6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8a4b10] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-warning bg-white px-3.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
         >
           <Archive size={14} aria-hidden />
           Archive
@@ -554,7 +552,7 @@ export function ManualAccountItem({
           aria-expanded={historyOpen}
           aria-controls={historyOpen ? historyPanelId : undefined}
           onClick={() => setHistoryOpen((prev) => !prev)}
-          className="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#38544b] transition-colors hover:bg-[#e6eee4]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
+          className="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <History size={14} aria-hidden />
           History ({account.balanceHistory.length})
@@ -572,15 +570,13 @@ export function ManualAccountItem({
           onSubmit={handleRenameSubmit}
           onKeyDown={handlePanelKeyDown}
           noValidate
-          className="mt-4 rounded-2xl border border-[#163e34]/15 bg-[#fafaf7] p-4"
+          className="mt-4 rounded-2xl border border-ink/15 bg-ivory p-4"
         >
-          <h4 className="text-sm font-semibold text-[#163e34]">
-            Rename account
-          </h4>
+          <h4 className="text-sm font-semibold text-ink">Rename account</h4>
           {panelError ? (
             <div
               role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-[#c94a3d]/50 bg-[#fdf2f0] px-3 py-2 text-xs text-[#8f251b]"
+              className="mt-3 flex items-start gap-2 rounded-xl border border-error bg-danger px-3 py-2 text-xs text-error"
             >
               <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
               <span>{panelError}</span>
@@ -615,7 +611,7 @@ export function ManualAccountItem({
             <button
               type="submit"
               disabled={busy}
-              className="min-h-10 cursor-pointer rounded-full bg-[#163e34] px-4 py-2 text-xs font-medium text-[#fafaf7] hover:bg-[#1f5346] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:opacity-60"
+              className="min-h-10 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
             >
               {busy ? "Saving…" : "Save name"}
             </button>
@@ -623,7 +619,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-10 cursor-pointer rounded-full border border-[#163e34]/20 bg-white px-4 py-2 text-xs font-medium text-[#163e34] hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:opacity-60"
+              className="min-h-10 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
             >
               Cancel
             </button>
@@ -637,17 +633,17 @@ export function ManualAccountItem({
           onSubmit={handleBalanceSubmit}
           onKeyDown={handlePanelKeyDown}
           noValidate
-          className="mt-4 rounded-2xl border border-[#163e34]/15 bg-[#fafaf7] p-4"
+          className="mt-4 rounded-2xl border border-ink/15 bg-ivory p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold text-[#163e34]">
+            <h4 className="text-sm font-semibold text-ink">
               Enter dated balance update
             </h4>
-            <span className="rounded-full border border-[#163e34]/15 bg-white px-2.5 py-0.5 text-xs font-medium text-[#163e34]">
+            <span className="rounded-full border border-ink/15 bg-white px-2.5 py-0.5 text-xs font-medium text-ink">
               Currency: {account.currency}
             </span>
           </div>
-          <p className="mt-1 text-xs leading-5 text-[#496359]">
+          <p className="mt-1 text-xs leading-5 text-muted">
             Earlier daily snapshots are preserved. Sign rules and totals are
             applied by the domain layer.
           </p>
@@ -655,7 +651,7 @@ export function ManualAccountItem({
           {panelError ? (
             <div
               role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-[#c94a3d]/50 bg-[#fdf2f0] px-3 py-2 text-xs text-[#8f251b]"
+              className="mt-3 flex items-start gap-2 rounded-xl border border-error bg-danger px-3 py-2 text-xs text-error"
             >
               <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
               <span>{panelError}</span>
@@ -695,7 +691,7 @@ export function ManualAccountItem({
                   className={`${INPUT_CLASS} tabular-nums`}
                 />
                 {draftAmountValid ? (
-                  <p className="mt-1 text-xs text-[#38544b] tabular-nums">
+                  <p className="mt-1 text-xs text-muted tabular-nums">
                     Preview:{" "}
                     {formatExactDecimal(trimmedDraftAmount, account.currency)}
                     {draftAmountZero ? " (explicit zero)" : ""}
@@ -752,8 +748,7 @@ export function ManualAccountItem({
 
             <div>
               <label htmlFor={balanceNoteId} className={LABEL_CLASS}>
-                Note{" "}
-                <span className="font-normal text-[#496359]">(optional)</span>
+                Note <span className="font-normal text-muted">(optional)</span>
               </label>
               <input
                 id={balanceNoteId}
@@ -790,7 +785,7 @@ export function ManualAccountItem({
             <button
               type="submit"
               disabled={busy}
-              className="min-h-10 cursor-pointer rounded-full bg-[#163e34] px-4 py-2 text-xs font-medium text-[#fafaf7] hover:bg-[#1f5346] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:opacity-60"
+              className="min-h-10 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
             >
               {busy ? "Saving…" : "Save balance update"}
             </button>
@@ -798,7 +793,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-10 cursor-pointer rounded-full border border-[#163e34]/20 bg-white px-4 py-2 text-xs font-medium text-[#163e34] hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:opacity-60"
+              className="min-h-10 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
             >
               Cancel
             </button>
@@ -812,17 +807,17 @@ export function ManualAccountItem({
           aria-labelledby={archiveTitleId}
           aria-describedby={archiveDescId}
           onKeyDown={handlePanelKeyDown}
-          className="mt-4 rounded-2xl border border-[#b8681f]/40 bg-[#fff8ef] p-4"
+          className="mt-4 rounded-2xl border border-warning bg-caution p-4"
         >
           <h4
             id={archiveTitleId}
-            className="text-sm font-semibold text-[#7a4212]"
+            className="text-sm font-semibold text-warning"
           >
             Archive {account.name}?
           </h4>
           <p
             id={archiveDescId}
-            className="mt-1.5 text-xs leading-5 text-[#5c3615]"
+            className="mt-1.5 text-xs leading-5 text-warning"
           >
             History is retained. Archiving removes this account from current
             totals once connected, while keeping all dated balance snapshots
@@ -832,7 +827,7 @@ export function ManualAccountItem({
           {panelError ? (
             <div
               role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-[#c94a3d]/50 bg-[#fdf2f0] px-3 py-2 text-xs text-[#8f251b]"
+              className="mt-3 flex items-start gap-2 rounded-xl border border-error bg-danger px-3 py-2 text-xs text-error"
             >
               <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
               <span>{panelError}</span>
@@ -845,7 +840,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-10 cursor-pointer rounded-full border border-[#163e34]/25 bg-white px-4 py-2 text-xs font-medium text-[#163e34] hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] disabled:opacity-60"
+              className="min-h-10 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
             >
               Cancel
             </button>
@@ -853,7 +848,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={handleArchiveConfirm}
-              className="min-h-10 cursor-pointer rounded-full bg-[#8a4b10] px-4 py-2 text-xs font-medium text-white hover:bg-[#703b0a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8a4b10] disabled:opacity-60"
+              className="min-h-10 cursor-pointer rounded-full bg-warning px-4 py-2 text-xs font-medium text-white hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:bg-muted"
             >
               {busy ? "Archiving…" : "Confirm archive"}
             </button>
@@ -864,18 +859,18 @@ export function ManualAccountItem({
       {historyOpen ? (
         <div
           id={historyPanelId}
-          className="mt-4 rounded-2xl border border-[#163e34]/10 bg-[#fafaf7] p-4"
+          className="mt-4 rounded-2xl border border-ink/10 bg-ivory p-4"
         >
-          <p className="text-xs font-medium text-[#38544b]">
+          <p className="text-xs font-medium text-muted">
             Dated balance snapshots — earlier entries are preserved when
             corrections are added.
           </p>
           {account.balanceHistory.length === 0 ? (
-            <p className="mt-2.5 text-xs text-[#496359]">
+            <p className="mt-2.5 text-xs text-muted">
               No snapshots recorded yet. Current balance is missing, not zero.
             </p>
           ) : (
-            <ul className="mt-3 divide-y divide-black/8">
+            <ul className="mt-3 divide-y divide-ink/8">
               {account.balanceHistory.map((snapshot, index) => (
                 <li
                   key={`${snapshot.asOfDate}-${snapshot.amount}-${index}`}
@@ -884,20 +879,20 @@ export function ManualAccountItem({
                   <div>
                     <time
                       dateTime={snapshot.asOfDate}
-                      className="font-medium text-[#163e34] tabular-nums"
+                      className="font-medium text-ink tabular-nums"
                     >
                       {formatSnapshotDate(snapshot.asOfDate)}
                     </time>
                     {snapshot.note ? (
-                      <p className="text-xs text-[#496359]">{snapshot.note}</p>
+                      <p className="text-xs text-muted">{snapshot.note}</p>
                     ) : null}
                   </div>
                   <div className="flex items-center gap-2 sm:justify-end">
-                    <span className="font-medium text-[#163e34] tabular-nums">
+                    <span className="font-medium text-ink tabular-nums">
                       {formatExactDecimal(snapshot.amount, snapshot.currency)}
                     </span>
                     {isZeroDecimalString(snapshot.amount) ? (
-                      <span className="rounded-full bg-[#e6eee4] px-2 py-0.5 text-[11px] font-medium text-[#163e34]">
+                      <span className="rounded-full bg-mint px-2 py-0.5 text-[11px] font-medium text-ink">
                         Zero
                       </span>
                     ) : null}

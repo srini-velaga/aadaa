@@ -1,3 +1,4 @@
+import { palette } from "../../palette";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -63,7 +64,7 @@ describe("missing periods", () => {
   it("breaks the net worth line at every gap instead of joining it", () => {
     const view = buildNetWorthView(syntheticNetWorth, "en-US");
     const svg = draw(view);
-    const runs = joinedRuns(svg, "#067a52");
+    const runs = joinedRuns(svg, palette["series-primary"]);
     // January to March, then October to December. Nothing joins across.
     expect(runs.map((run) => run.split("L").length)).toEqual([3, 3]);
     // June and August stand alone, so they need a visible marker. November
@@ -252,6 +253,8 @@ describe("tables", () => {
     const flow = renderToStaticMarkup(
       <CashFlowChart state="ready" data={syntheticCashFlow} />,
     );
+    // The spending series needs the white panel to reach 3:1.
+    expect(flow).toMatch(/<article\b[^>]*class="[^"]*\bbg-white\b/);
     expect(cells(flow)).toEqual(
       expect.arrayContaining(["May 2026", "$6,120.75", "-$670.75"]),
     );
