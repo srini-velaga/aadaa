@@ -17,8 +17,10 @@ Nothing here updates by itself. A merge to main changes only the demo.
 Expected: USD 0 a month, checked on 2026-12-24.
 
 - **Supabase Free** allows two active projects. The demo and this one use both.
-- **Google** counts its free limits across both projects. This one adds two secret
-  versions to the demo's two, out of [six free](https://cloud.google.com/secret-manager/pricing).
+- **Google** counts its free limits across both projects. This one adds three
+  secret versions to the demo's two, out of
+  [six free](https://cloud.google.com/secret-manager/pricing). An old version counts until
+  it is destroyed.
   Old API images are deleted, because more than 0.5 GB costs about USD 0.10 per GB.
 - **[Resend](https://resend.com/pricing)** sends 100 emails a day for free. Without a
   domain of your own it

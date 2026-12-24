@@ -162,8 +162,21 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
         [row for row in before["transactions"] if repr(other) in row]
     )
     assert ready.call(2, "GET", "/v1/accounts", 200)
-    # The next night works too.
-    take(monkeypatch, key)
+    # The next night works too, and holds nothing of the person who left.
+    later = restore.open_copy(take(monkeypatch, key), key)
+    assert [n for n in later if str(one).encode() in later[n]] == [
+        "public/erasures.csv"
+    ]
+
+    # Another copy can follow, and the tables of the first attempt stay.
+    for engine in (ready.system.worker_engine, private_engine()):
+        engine.dispose()
+    run_guide(ready.admin, "Try another copy")
+    run_guide(ready.admin, "Set the damaged tables aside")
+    load(monkeypatch, tmp_path, key, copy)
+    assert contents(ready.admin) == before | {"import_previews": []}
+    assert run_guide(ready.admin, "Repeat deletions")[0] == f'OWNERS="{one}"'
+    assert sa.inspect(ready.admin).get_table_names("damaged_first")
 
 
 def test_the_login_reads_everything_and_changes_nothing(ready: Owners) -> None:
@@ -178,6 +191,8 @@ def test_the_login_reads_everything_and_changes_nothing(ready: Owners) -> None:
             conn.exec_driver_sql("SET TRANSACTION READ WRITE")
             conn.exec_driver_sql(statement)
 
+    # A restore would start a sequence at 1 again, so whoever adds one has to handle it.
+    assert not sa.inspect(ready.admin).get_sequence_names()
     names = sa.inspect(ready.admin).get_table_names()
     assert set(names) == set(Base.metadata.tables) | {"alembic_version"}
     for table in names:

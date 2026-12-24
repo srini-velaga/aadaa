@@ -30,6 +30,9 @@ from database.connection import maintenance_url
 from database.invite import authenticators, hosted_issuer
 from database.models import Identity
 
+# One field can hold a long list, and Python stops at 131,072 characters by default.
+csv.field_size_limit(sys.maxsize)
+
 
 def public_half(private_key: str) -> str:
     return str(pyrage.x25519.Identity.from_str(private_key).to_public())

@@ -8,7 +8,7 @@ import pyrage
 import pytest
 
 from database.backup import seal, store
-from database.restore import new_key, open_copy, public_half
+from database.restore import new_key, open_copy, public_half, rows
 
 COPY = {"public/owners.csv": b"id\nsynthetic-owner\n", "taken-at.txt": b"2026-01-01"}
 
@@ -25,6 +25,10 @@ def test_only_the_private_key_opens_a_copy() -> None:
     # The job is given the public half only, and refuses the other one.
     with pytest.raises(pyrage.RecipientError):
         seal(COPY, str(key))
+
+
+def test_a_long_field_can_be_read() -> None:
+    assert rows(b"id,lines\n1," + b"7" * 200_000 + b"\n")[0]["lines"] == "7" * 200_000
 
 
 def test_a_new_key_counts_only_once_it_was_saved(

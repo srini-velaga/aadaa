@@ -177,15 +177,16 @@ data is wrong. Use a new one if the project is gone.
    make db-after-restore ENV_FILE=.env.private OWNERS="ID ID" CONNECTIONS="ID ID"
    ```
 
-   If the old database cannot be reached any more, take the IDs from the worker's log.
-   It misses requests from the last minutes:
+   Keep these IDs until the clean-up. If the old database cannot be reached any more, take
+   them from the worker's log. It misses requests from the last minutes:
 
    ```sh
    gcloud logging read '"Erased owner" OR "Consent withdrawn for connection"' \
        --freshness 8d --project YOUR_PRIVATE_PROJECT
    ```
 6. **Create the logins again.** Put a new `BACKUP_DB_PASSWORD` into `.env.private` and
-   keep the other passwords. Leave out `db-worker` if bank updates were never set up.
+   keep the other passwords. Leave out `db-worker` if bank updates were never set up. If
+   one of the three stops, run only that one and the ones after it again.
 
    ```sh
    make db-private db-worker db-backup ENV_FILE=.env.private
@@ -200,8 +201,14 @@ data is wrong. Use a new one if the project is gone.
    unset PASSWORD
    ```
 
-   The job uses it from its next run. Destroy the old version with
-   `gcloud secrets versions destroy`, because Google counts it too.
+   The job uses it from its next run. Destroy the old version, which has the lower number,
+   because Google counts it too:
+
+   ```sh
+   gcloud secrets versions list backup-db-password --project YOUR_PRIVATE_PROJECT
+   gcloud secrets versions destroy NUMBER --secret backup-db-password \
+       --project YOUR_PRIVATE_PROJECT
+   ```
 
    In the same project, also restart the API. Its open connections still belong to the
    login that was removed:
@@ -212,9 +219,25 @@ data is wrong. Use a new one if the project is gone.
    ```
 
    Do the same for every other service that Cloud Run lists for this project.
-7. **Only in a new project:** deploy the API, the website, the worker and the backup again
-   with the new address. Then, for one person at a time, create their user, stay in touch
-   while they sign in and set up an authenticator, and run:
+7. **Only in a new project:** point everything at it. In Cloud Shell, with the new values
+   and the same public key as before:
+
+   ```sh
+   cd ~/aadaa && git pull
+   sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLISHABLE_KEY
+   sh infrastructure/deploy-backup.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLIC_KEY YOUR_EMAIL
+   change() { npx --yes vercel@69.10.0 env update "$1" --value "$2" \
+       --environment production --yes --project aadaa-private; }
+   change SUPABASE_ISSUER https://PROJECT_REF.supabase.co/auth/v1
+   change SUPABASE_PUBLISHABLE_KEY PUBLISHABLE_KEY
+   sh infrastructure/deploy-web.sh aadaa-private https://WEBSITE_ADDRESS
+   ```
+
+   The website keeps using the old project if you skip the two `change` lines, and the
+   script cannot see that. Deploy the bank worker again too, if there is one.
+
+   Then, for one person at a time, create their user, stay in touch while they sign in and
+   set up an authenticator, and run:
 
    ```sh
    make db-reconnect ENV_FILE=.env.private COPY="$HOME/Downloads/FILE" USER_ID=THEIR_NEW_ID
@@ -222,14 +245,24 @@ data is wrong. Use a new one if the project is gone.
 
    It finds their data by the email address in the copy. Use this instead of
    `make db-invite`, which would give them an empty set of accounts.
-8. **Check it.** Sign in, and compare a few balances with what you know. Resume the paused
-   jobs, make a copy, and check that every row in `erasures` has a `completed_at` once the
-   worker has run.
-9. **Clean up within seven days.** The set-aside tables, the old project and the
-   downloaded copy still hold what people deleted. In the same project, run
-   `DROP SCHEMA damaged CASCADE;`. Delete the old project if you made a new one. Then
-   delete the file. In a new project, everyone has to reconnect before that, because later
-   copies cannot name the email address of someone who has not.
+8. **Let the deletions finish.** Resume every paused job except `aadaa-backup-nightly`.
+   After a few minutes, this must answer 0 in Supabase's SQL editor:
+
+   ```sql
+   SELECT count(*) FROM erasures WHERE erased_at IS NULL;
+   ```
+
+   Until then, a new copy would keep the deleted data for another week. The bank worker
+   does the deleting. If it was never set up and the answer is not 0, set it up first.
+9. **Check it.** Sign in, and compare a few balances with what you know. If this copy is
+   damaged too, [try another one](#try-another-copy). Otherwise resume
+   `aadaa-backup-nightly` and make a copy with the command from step 4 of the setup.
+10. **Clean up within seven days.** The set-aside tables, the old project and the
+    downloaded copy still hold what people deleted. In the same project, run
+    `DROP SCHEMA damaged CASCADE;`, and the same for `damaged_first` if you tried a second
+    copy. Delete the old project if you made a new one. Then delete the file. In a new
+    project, everyone has to reconnect before that, because later copies cannot name the
+    email address of someone who has not.
 
 Someone who was invited after the copy has to be invited again, and their entries are lost.
 A bank that was linked after the copy is not in it. Linking it again uses another of
@@ -268,3 +301,15 @@ UNION ALL
 SELECT 'CONNECTIONS="' || coalesce(string_agg(id::text, ' '), '') || '"'
 FROM damaged.provider_connections WHERE withdrawn_at IS NOT NULL;
 ```
+
+### Try another copy
+
+Pause `aadaa-backup-nightly` and the bank worker's jobs again. Move the first set-aside
+tables out of the way, so that nothing is lost:
+
+```sql
+ALTER SCHEMA damaged RENAME TO damaged_first;
+```
+
+Then start again at step 2 with the other copy. In step 5, pass the IDs from the first
+time together with the new ones, because the first copy may not have held every deletion.
