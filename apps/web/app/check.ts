@@ -6,7 +6,7 @@ export async function checkApi() {
     const api = createApiClient(
       process.env.API_BASE_URL ?? "http://127.0.0.1:8000",
     );
-    const { data } = await api.GET("/healthz", {
+    const { data } = await api.GET("/health", {
       cache: "no-store",
       signal: AbortSignal.timeout(3000),
     });
