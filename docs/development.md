@@ -122,6 +122,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0007 | Provider connections, their account links, sync cursors and gaps | Any connection is stored |
 | 0006 | Uploaded CSV files that wait for confirmation. Transactions stay | Any confirmed import is stored, even an undone one |
 | 0005 | All holdings, past ones included, and securities. Accounts and balances stay | Never |
 | 0004 | All transactions. Accounts and balances stay | Any category override or transfer link is stored |
