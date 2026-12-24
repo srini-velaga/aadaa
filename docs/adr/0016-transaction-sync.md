@@ -86,7 +86,8 @@ screen. That needs no change to storage or totals.
 ## Access
 
 All three tables force row-level security, and their foreign keys include the owner. The API's
-logins have no access to them. RKI-10 creates the worker's login, which must be neither a
+private login can only read which connections and accounts exist
+([0017](0017-balance-snapshots.md)), and the demo login has no access. RKI-10 creates the worker's login, which must be neither a
 superuser nor able to bypass row security. It needs only this, and the tests run with it.
 The two policies keep it away from rows that came from a CSV import:
 
