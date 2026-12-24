@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 import postgres_sign_in_browser
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
@@ -245,7 +246,15 @@ def test_browser_bank_connections(
         expect(account.get_by_role("button", name="Archive")).to_have_count(0)
         shot(page, f"connected-{width}")
 
-        # The worker's update shows up without a reload.
+        # An update that fails halfway still shows the balances that it saved.
+        plaid.down = {"/transactions/sync"}
+        deliver()
+        expect(card).to_contain_text("Last update failed", timeout=15_000)
+        expect(account).to_contain_text("$10.50")
+
+        # The next one shows up without a reload.
+        plaid.down = set()
+        make_due(admin)
         deliver()
         expect(card).to_contain_text("Last updated", timeout=15_000)
         expect(account).to_contain_text("$10.50")
@@ -461,7 +470,7 @@ def test_browser_late_answers(
         shot(page, "unsure")
         assert stored == [201] and len(asked) > 1
         main.get_by_role("button", name="Close").click()
-        expect(section).to_contain_text("No bank is connected")
+        expect(section).to_contain_text("may still finish")
         silent = False
         until(card.count)
         expect(card).to_contain_text("First update in progress")
@@ -476,6 +485,52 @@ def test_browser_late_answers(
         window.get_by_role("button", name="Finish").click()
         expect(alert).to_contain_text(f"{BANK} seems to be connected already")
         main.get_by_role("button", name="Don’t connect it").click()
+
+        # A repair and a disconnect are cut off, and go through after the page gave up.
+        def cut_off(route: Route) -> None:
+            page.clock.run_for(10_000)
+            route.fulfill(status=503, json={"detail": "Try again later."})
+
+        done = section.get_by_role("status").first
+        set_state(admin, "paused")
+        page.reload()
+        page.route("**/connections/*/resume", cut_off, times=1)
+        card.get_by_role("button", name=f"Try again: {BANK}").click()
+        until(alert.count)
+        expect(alert).to_contain_text("this may still work")
+        # Another try that fails at once does not end the wait for the first one.
+        page.route("**/connections/*/resume", lambda r: r.abort(), times=1)
+        card.get_by_role("button", name=f"Try again: {BANK}").click()
+        expect(alert).to_contain_text("could not be reached")
+        set_state(admin, "active")
+        until(lambda: "is connected again" in done.inner_text())
+        expect(done).to_be_focused()
+        expect(alert).to_have_count(0)
+
+        page.route("**/connections/*?confirmation_id=*", cut_off, times=1)
+        card.get_by_role("button", name=f"Disconnect {BANK}").click()
+        code = card.get_by_label("New code from your authenticator app")
+        code.fill(MFA_CODE)
+        page.keyboard.press("Enter")
+        until(card.get_by_text("may still be disconnected").count)
+        code.fill("000000")
+        page.keyboard.press("Enter")
+        expect(card.get_by_role("alert")).to_contain_text("did not match")
+        expect(code).to_be_focused()
+        with admin.begin() as conn:
+            conn.execute(
+                sa.update(ProviderConnection).values(
+                    state="disconnecting", withdrawn_at=sa.func.now()
+                )
+            )
+        until(lambda: "its access is being ended" in done.inner_text())
+        expect(done).to_be_focused()
+        expect(code).to_have_count(0)
+        with admin.begin() as conn:
+            conn.execute(sa.update(ProviderConnection).values(withdrawn_at=None))
+        set_state(admin, "active")
+        page.reload()
+        expect(card).to_contain_text("First update in progress")
 
         # A list that was read before a disconnect arrives after it.
         slow: list[Any] = []

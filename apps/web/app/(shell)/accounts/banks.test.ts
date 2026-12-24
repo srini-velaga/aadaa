@@ -262,7 +262,10 @@ it("explains a repair that stopped", async () => {
   );
   expect(await s.repair("b", s.plaid)).toEqual({ state: "ended" });
   opened().mockRejectedValueOnce(new Error("lost"));
-  expect(await s.repair("b", s.plaid)).toEqual(stopped(/signed in, but/));
+  expect(await s.repair("b", s.plaid)).toEqual({
+    ...stopped(/signed in, but/),
+    late: false,
+  });
 });
 
 it("finds out what became of a repair whose answer was cut off", async () => {
@@ -280,7 +283,13 @@ it("finds out what became of a repair whose answer was cut off", async () => {
   s.GET.mockResolvedValue(ok([paused]));
   const failed = s.repair("bank-1", s.plaid);
   await vi.runAllTimersAsync();
-  expect((await failed).state).toBe("stopped");
+  expect(await failed).toEqual({
+    state: "stopped",
+    late: true,
+    message: expect.stringMatching(/may still work/),
+  });
+  expect(s.mayTurnUp()).toBe(true);
+  expect(s.mayConnect()).toBe(false);
 });
 
 it("keeps looking for a sign-in while an earlier one gets its answer", async () => {
@@ -347,13 +356,38 @@ it("tells a refused disconnect from an unknown one", async () => {
   });
   expect(await s.disconnect("bank-1", "135791")).toEqual({
     state: "refused",
+    late: false,
     problem: expect.stringMatching(/could not confirm.*still connected/i),
   });
   s.GET.mockResolvedValueOnce(no(503));
   expect(await s.disconnect("bank-1", "135791")).toEqual({
     state: "refused",
+    late: false,
     problem: expect.stringMatching(/could not confirm.*may/i),
   });
+});
+
+it("waits for a disconnect that was cut off", async () => {
+  const s = source("cut off");
+  const leaving = { ...bank, state: "disconnecting", withdrawn_at: "now" };
+  s.POST.mockResolvedValue(ok({ id: "confirmation-1" }));
+  s.DELETE.mockImplementation(async () => {
+    vi.setSystemTime(Date.now() + 10_000);
+    return no(503);
+  });
+  s.GET.mockResolvedValueOnce(ok([bank])).mockResolvedValueOnce(ok([leaving]));
+  const worked = s.disconnect("bank-1", "135791");
+  await vi.runAllTimersAsync();
+  expect(await worked).toEqual({ state: "disconnected", bank: leaving });
+  expect(s.mayTurnUp()).toBe(false);
+  const unknown = s.disconnect("bank-1", "135791");
+  await vi.runAllTimersAsync();
+  expect(await unknown).toEqual({
+    state: "refused",
+    late: true,
+    problem: expect.stringMatching(/may still be disconnected/),
+  });
+  expect(s.mayTurnUp()).toBe(true);
 });
 
 it("knows when an update is on its way", () => {

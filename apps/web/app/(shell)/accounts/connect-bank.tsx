@@ -60,6 +60,8 @@ export function ConnectBank({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
+  /** The banks that were there when Plaid was opened. */
+  const [known, setKnown] = useState<readonly string[]>([]);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -95,6 +97,7 @@ export function ConnectBank({
     stopRef.current = stop;
     setMessage(null);
     setQuestion(null);
+    if (question?.state !== "unsure") setKnown(banks.map((bank) => bank.id));
     onBusy(true);
     const result = await work(stop.signal);
     if (result.state === "duplicate") await onDuplicate();
@@ -137,6 +140,11 @@ export function ConnectBank({
   const name = existing && bankName(existing);
   let warning =
     "We don’t know yet whether your bank is connected. Checking again is safe and never connects it twice.";
+  const arrived =
+    question?.state === "unsure" &&
+    banks.find((bank) => !known.includes(bank.id));
+  if (arrived)
+    warning = `${bankName(arrived)} is connected now. You can close this.`;
   if (duplicate) {
     if (!existing) warning = duplicate.detail;
     else if (isOver(existing))

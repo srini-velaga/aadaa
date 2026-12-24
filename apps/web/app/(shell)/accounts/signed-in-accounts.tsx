@@ -27,6 +27,7 @@ export default function SignedInAccounts({ session }: { session: Session }) {
     const rows = await source.loadAccounts().catch(() => null);
     if (mine < reads.current.shown) return null;
     reads.current[rows ? "shown" : "failed"] = mine;
+    setOutdated(reads.current.failed > reads.current.shown);
     return { rows };
   }, [source]);
   useEffect(() => {
@@ -43,7 +44,6 @@ export default function SignedInAccounts({ session }: { session: Session }) {
     const read = await readAccounts();
     if (!read) return;
     const found = read.rows;
-    setOutdated(reads.current.failed > reads.current.shown);
     if (found)
       setAccounts((rows) => (rows ? withBankAccounts(rows, found) : found));
   }, [readAccounts]);
@@ -61,7 +61,7 @@ export default function SignedInAccounts({ session }: { session: Session }) {
         accounts={accounts ?? undefined}
         state={banks}
       />
-      {outdated ? (
+      {outdated && accounts ? (
         <div className="mb-6">
           <Retry
             name="The latest accounts from your bank"

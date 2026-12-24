@@ -10,7 +10,12 @@ type SignIn = components["schemas"]["FinishedLink"];
 type OpenPlaid = (linkToken: string) => Promise<PlaidResult>;
 
 /** Nothing changed, and the message says what to do next. */
-type Stopped = { state: "stopped"; message: string };
+type Stopped = {
+  state: "stopped";
+  message: string;
+  /** It was cut off, so it may still go through. */
+  late?: boolean;
+};
 
 export type Finished =
   | { state: "connected"; bank: Bank }
@@ -36,7 +41,8 @@ export type Repaired =
   | { state: "ended" }
   | Stopped;
 export type Disconnected =
-  { state: "disconnected"; bank: Bank } | { state: "refused"; problem: string };
+  | { state: "disconnected"; bank: Bank }
+  | { state: "refused"; problem: string; late?: boolean };
 
 // A bank can take a minute to answer the API, and a request here ends after ten seconds.
 const WAITS_MS = [2_000, 5_000, 10_000, 15_000, 15_000];
@@ -53,8 +59,14 @@ const USED_UP = "That sign-in can’t be used any more. Start again.";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The last sign-in handed over without a clear answer. It outlives the page. */
-let unclear: { ownerSession: string | null; until: number } | null = null;
+/**
+ * What got no clear answer and may still go through, by the ID of its consent or
+ * connection. It outlives the page.
+ */
+const expected = new Map<
+  string,
+  { ownerSession: string | null; until: number; signIn: boolean }
+>();
 
 /** Whether it is never read again, so that the bank must be connected as new. */
 export function isOver({ state }: Pick<Bank, "state">) {
@@ -120,11 +132,22 @@ export function bankSource(session: Session) {
     params: { path: { connection_id } },
   });
 
+  function expectMore(id: string, signIn: boolean) {
+    const mine = { ownerSession, until: Date.now() + UNCLEAR_MS, signIn };
+    expected.set(id, mine);
+    return mine;
+  }
+
+  const awaited = () =>
+    [...expected.values()].filter(
+      (one) => one.ownerSession === ownerSession && Date.now() < one.until,
+    );
+
   async function finish(request: SignIn): Promise<Finished> {
-    const mine = { ownerSession, until: Date.now() + UNCLEAR_MS };
-    unclear = mine;
+    const mine = expectMore(request.consent_id, true);
     const result = await send(request);
-    if (result.state !== "unsure" && unclear === mine) unclear = null;
+    if (result.state !== "unsure" && expected.get(request.consent_id) === mine)
+      expected.delete(request.consent_id);
     return result;
   }
 
@@ -198,8 +221,30 @@ export function bankSource(session: Session) {
     });
   }
 
-  /** Null when it is not clear what became of it. */
-  async function resume(id: string): Promise<Bank | "refused" | null> {
+  /**
+   * Looks whether a request went through whose answer got lost. One that was cut off
+   * here may still be at work, so that one gets a little longer.
+   */
+  async function look(
+    id: string,
+    began: number,
+    wentThrough: (bank: Bank) => boolean,
+  ) {
+    const late = Date.now() - began >= CUT_OFF_MS;
+    let now: Bank | undefined;
+    for (const wait of late ? [0, 5_000, 10_000] : [0]) {
+      if (wait) await pause(wait);
+      now = (await list())?.find((bank) => bank.id === id);
+      if (now && wentThrough(now)) return { bank: now };
+    }
+    if (late) expectMore(id, false);
+    return { late, connected: now !== undefined };
+  }
+
+  /** "unreached" or "late" when it is not clear what became of it. */
+  async function resume(
+    id: string,
+  ): Promise<Bank | "refused" | "unreached" | "late"> {
     const began = Date.now();
     const result = await ask((api, options) =>
       api.POST("/v1/connections/{connection_id}/resume", {
@@ -209,14 +254,12 @@ export function bankSource(session: Session) {
     );
     if (result?.data) return result.data;
     if (result?.response.status === 409) return "refused";
-    // It may have worked, or still be at work, so look at the connection itself.
-    const cutOff = Date.now() - began >= CUT_OFF_MS;
-    for (const wait of cutOff ? [0, 5_000, 10_000] : [0]) {
-      if (wait) await pause(wait);
-      const now = (await list())?.find((bank) => bank.id === id);
-      if (now?.state === "active") return now;
-    }
-    return null;
+    const { bank, late } = await look(
+      id,
+      began,
+      ({ state }) => state === "active",
+    );
+    return bank ?? (late ? "late" : "unreached");
   }
 
   return {
@@ -224,11 +267,11 @@ export function bankSource(session: Session) {
     finish,
     connect,
 
-    /** Whether a bank may still turn up from a sign-in that got no clear answer. */
-    mayTurnUp: () =>
-      unclear !== null &&
-      unclear.ownerSession === ownerSession &&
-      Date.now() < unclear.until,
+    /** Whether the list may still change because of something without a clear answer. */
+    mayTurnUp: () => awaited().length > 0,
+
+    /** Whether a bank may still appear from a sign-in without a clear answer. */
+    mayConnect: () => awaited().some(({ signIn }) => signIn),
 
     async terms(): Promise<Terms | null> {
       const result = await ask((api, options) =>
@@ -243,7 +286,15 @@ export function bankSource(session: Session) {
      */
     async repair(id: string, openPlaid: OpenPlaid): Promise<Repaired> {
       const first = await resume(id);
-      if (first === null) return { state: "stopped", message: UNREACHABLE };
+      if (first === "unreached")
+        return { state: "stopped", message: UNREACHABLE };
+      if (first === "late")
+        return {
+          state: "stopped",
+          late: true,
+          message:
+            "Your bank is taking longer than usual, and this may still work. Wait a minute, then try again if nothing has changed here.",
+        };
       if (first !== "refused") return { state: "resumed", bank: first };
       const link = await ask((api, options) =>
         api.POST("/v1/connections/{connection_id}/link-token", {
@@ -258,9 +309,10 @@ export function bankSource(session: Session) {
       if (signIn.state !== "finished")
         return whyPlaidStopped(signIn, "Nothing changed.");
       const second = await resume(id);
-      if (second === null)
+      if (second === "unreached" || second === "late")
         return {
           state: "stopped",
+          late: second === "late",
           message:
             "You signed in, but we could not confirm that updates started. Try again. You may not have to sign in a second time.",
         };
@@ -283,6 +335,7 @@ export function bankSource(session: Session) {
       );
       checkSession();
       if (problem !== undefined) return { state: "refused", problem };
+      const began = Date.now();
       const result = await ask((api, options) =>
         api.DELETE("/v1/connections/{connection_id}", {
           ...options,
@@ -292,14 +345,20 @@ export function bankSource(session: Session) {
       if (result?.data) return { state: "disconnected", bank: result.data };
       if (result?.response.status === 403)
         return { state: "refused", problem: codeRefusal(result.error) };
-      // The answer was lost, so look what became of it.
-      const now = (await list())?.find((bank) => bank.id === id);
-      if (now?.withdrawn_at) return { state: "disconnected", bank: now };
+      const { bank, late, connected } = await look(
+        id,
+        began,
+        ({ withdrawn_at }) => withdrawn_at !== null,
+      );
+      if (bank) return { state: "disconnected", bank };
       return {
         state: "refused",
-        problem: now
-          ? "We could not confirm this, and the bank is still connected. Try again with the next code that your app shows."
-          : "We could not confirm this. The bank may be disconnected already. Reload the page to check.",
+        late,
+        problem: late
+          ? "This is taking longer than usual, and the bank may still be disconnected in a moment. Wait a minute. If nothing has changed here, try again with a new code."
+          : connected
+            ? "We could not confirm this, and the bank is still connected. Try again with the next code that your app shows."
+            : "We could not confirm this. The bank may be disconnected already. Reload the page to check.",
       };
     },
   };

@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { Plus } from "lucide-react";
 import { Loading, Retry } from "../../components/report";
@@ -8,7 +14,7 @@ import type { ManualAccountRecord } from "../../components/manual-accounts/manua
 import { PRIMARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
-import type { Bank, BankSource } from "./banks";
+import { type Bank, type BankSource, isOver } from "./banks";
 import { ConnectBank, ignoreEnded } from "./connect-bank";
 import { openPlaid } from "./plaid-link";
 
@@ -20,13 +26,23 @@ type Task =
   | { kind: "repair"; id: string; step: "asking" | "plaid" }
   | { kind: "disconnect"; id: string };
 
+interface Message {
+  id: string;
+  text: string;
+  /** What the bank's state is, if a change makes this message out of date. */
+  was?: Bank["state"];
+}
+
 /** Everything that shows up in the bank's accounts when it changes. */
 function contents(banks: readonly Bank[] | null | undefined) {
   return JSON.stringify(
-    banks?.map(({ id, last_success_at, accounts }) => [
-      id,
-      last_success_at,
-      accounts.map(({ account_id }) => account_id),
+    banks?.map((bank) => [
+      bank.id,
+      bank.last_success_at,
+      // An update can save balances and then fail.
+      bank.last_update_failed,
+      bank.next_attempt_at,
+      bank.accounts.map(({ account_id, source_at }) => [account_id, source_at]),
     ]),
   );
 }
@@ -66,11 +82,19 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
     read().catch(ignoreEnded);
   }, [read]);
 
-  // After a sign-in without a clear answer, also one from before this page opened.
+  // After something without a clear answer, also from before this page opened.
   const [watching, setWatching] = useState(() => source.mayTurnUp());
+  // Anything new is looked for soon, also while a bank that failed is waited for.
+  const [news, setNews] = useState(0);
   const waiting =
     watching ||
-    banks?.some((bank) => bank.updating || bank.state === "disconnecting");
+    banks?.some(
+      (bank) =>
+        bank.updating ||
+        bank.state === "disconnecting" ||
+        // It is tried again by itself.
+        (bank.state === "active" && bank.last_update_failed),
+    );
   useEffect(() => {
     if (!waiting) return;
     let wait = SOONEST_MS;
@@ -83,7 +107,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
           const more = source.mayTurnUp();
           const answered = await read().catch(ignoreEnded);
           if (!current) return;
-          setWatching(more || !answered);
+          setWatching(more || source.mayTurnUp() || !answered);
         }
         wait = Math.min(wait * 1.5, LATEST_MS);
         next();
@@ -94,17 +118,22 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       current = false;
       clearTimeout(timer);
     };
-  }, [waiting, read, source]);
+  }, [waiting, news, read, source]);
 
   return {
     banks,
     read,
-    watch: () => setWatching(true),
+    current: (id: string) => shown.current?.find((bank) => bank.id === id),
+    watch() {
+      setWatching(true);
+      setNews((n) => n + 1);
+    },
     retry() {
       setBanks(undefined);
       read().catch(ignoreEnded);
     },
     put(bank: Bank) {
+      setNews((n) => n + 1);
       const rows = shown.current ?? [];
       show(
         rows.some(({ id }) => id === bank.id)
@@ -119,7 +148,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
 export function BankConnections({
   source,
   accounts,
-  state: { banks, read, watch, retry, put },
+  state: { banks, read, current, watch, retry, put },
 }: {
   source: BankSource;
   /** Undefined until they have loaded. */
@@ -128,9 +157,8 @@ export function BankConnections({
 }) {
   const [task, setTask] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ id: string; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<Message | null>(null);
+
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
@@ -164,13 +192,48 @@ export function BankConnections({
   }
 
   /** Says what was done, where the focus goes too. What was pressed is gone. */
-  function finishWith(text: string) {
+  function finishWith(text: string, focus = true) {
     flushSync(() => {
       begin(null);
       setDone(text);
     });
-    doneRef.current?.focus();
+    if (focus) doneRef.current?.focus();
   }
+
+  const resumed = (bank: Bank) =>
+    `${bankName(bank)} is connected again, and an update is on its way.`;
+  const left = (bank: Bank) =>
+    `aadaa stopped reading ${bankName(bank)}, and its access is being ended. Your accounts and history stay.`;
+
+  // Something that was cut off went through after all, or the bank changed since.
+  const changed = banks?.find(
+    (bank) =>
+      (task?.kind === "disconnect" && bank.id === task.id && isOver(bank)) ||
+      (bank.id === message?.id &&
+        (bank.state === "active" ||
+          (message.was && bank.state !== message.was))),
+  );
+  const settle = useEffectEvent((bank: Bank) => {
+    const heading = headings.current.get(bank.id);
+    // Only from what is about to go, never from something else on the page.
+    const focus = !!heading
+      ?.closest("article")
+      ?.contains(document.activeElement);
+    if (bank.state === "active") return finishWith(resumed(bank), focus);
+    if (bank.withdrawn_at) return finishWith(left(bank), focus);
+    flushSync(() => begin(null));
+    if (focus) heading?.focus();
+  });
+  useEffect(() => {
+    if (!changed || busy) return;
+    let current = true;
+    queueMicrotask(() => {
+      if (current) settle(changed);
+    });
+    return () => {
+      current = false;
+    };
+  }, [changed, busy]);
 
   async function repair(id: string) {
     begin({ kind: "repair", id, step: "asking" });
@@ -186,19 +249,24 @@ export function BankConnections({
     setBusy(false);
     if (result.state === "resumed") {
       put(result.bank);
-      return finishWith(
-        `${bankName(result.bank)} is connected again, and an update is on its way.`,
-      );
+      return finishWith(resumed(result.bank));
     }
+    const late = result.state === "stopped" && result.late;
     setTask(null);
-    setMessage({
+    const mine: Message = {
       id,
       text:
         result.state === "ended"
           ? "This access has ended for good. Archive the old accounts below, then connect the bank as new."
           : result.message,
-    });
+    };
+    setMessage(mine);
+    if (late) watch();
     await read();
+    if (late) {
+      const was = current(id)?.state;
+      setMessage((shown) => (shown === mine ? { ...mine, was } : shown));
+    }
   }
 
   async function disconnect(id: string, code: string) {
@@ -206,11 +274,12 @@ export function BankConnections({
     setRefusal(null);
     const result = await source.disconnect(id, code);
     setBusy(false);
-    if (result.state === "refused") return setRefusal(result.problem);
+    if (result.state === "refused") {
+      if (result.late) watch();
+      return setRefusal(result.problem);
+    }
     put(result.bank);
-    finishWith(
-      `aadaa stopped reading ${bankName(result.bank)}, and its access is being ended. Your accounts and history stay.`,
-    );
+    finishWith(left(result.bank));
   }
 
   return (
@@ -321,9 +390,9 @@ export function BankConnections({
           </div>
         ) : task?.kind === "connect" ? null : (
           <p className="max-w-prose rounded-3xl border border-ink/10 bg-soft p-5 leading-7 text-muted sm:p-6">
-            No bank is connected. Connect one to see its accounts here with
-            balances and transactions that update by themselves. You can also
-            add accounts by hand below.
+            {source.mayConnect()
+              ? "Your last bank sign-in may still finish. The bank then appears here by itself."
+              : "No bank is connected. Connect one to see its accounts here with balances and transactions that update by themselves. You can also add accounts by hand below."}
           </p>
         )}
       </div>
