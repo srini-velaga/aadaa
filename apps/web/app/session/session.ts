@@ -526,6 +526,14 @@ export function createSession(
           }));
         }),
 
+      /** Enters a new code, for an API action that accepts only a fresh one. */
+      check: (code: string) =>
+        manage(async () => {
+          const { totp } = unwrap(await auth.mfa.listFactors());
+          if (!(await matches(code, totp))) throw new SessionProblem(NO_MATCH);
+          return true;
+        }),
+
       add: (code: string) =>
         manage(async () => {
           const { totp } = unwrap(await auth.mfa.listFactors());

@@ -393,10 +393,12 @@ it("adds a backup authenticator only after a current code", async () => {
   expect(refused).toEqual({
     problem: expect.stringContaining("did not match"),
   });
+  expect(await session.authenticators.check("000000")).toEqual(refused);
   expect(paths()).not.toContain("/auth/v1/factors");
 
   answers["/auth/v1/factors/factor-1/verify"] = () =>
     Response.json(tokens("aal2"));
+  expect(await session.authenticators.check("135791")).toEqual({ value: true });
   const added = await session.authenticators.add("135791");
   expect(added).toMatchObject({ value: { id: "new-2", secret: SECRET } });
   expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
