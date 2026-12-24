@@ -231,6 +231,14 @@ def add_import(engine: Engine) -> UUID:
     return batch
 
 
+def assert_nothing_to_delete(engine: Engine, *models: type[Base]) -> None:
+    """The worker may only delete rows of an owner who asked for it. See ADR 0022."""
+    with owner_transaction(engine, DEMO) as conn:
+        for model in models:
+            assert conn.scalar(select(sa.func.count()).select_from(model))
+            assert conn.execute(sa.delete(model)).rowcount == 0
+
+
 def rewind(engine: Engine, connection: UUID, cursor: str | None) -> None:
     with engine.begin() as conn:
         conn.execute(
@@ -841,7 +849,6 @@ def test_a_worker_cannot_touch_imported_rows(
     for forbidden in (
         sa.update(TransactionRow).values(import_id=None),
         sa.update(TransactionRow).values(account_id=CARD),
-        sa.delete(TransactionRow),
         import_row(batch, "another"),
     ):
         with (
@@ -849,6 +856,7 @@ def test_a_worker_cannot_touch_imported_rows(
             owner_transaction(worker, DEMO) as conn,
         ):
             conn.execute(forbidden)
+    assert_nothing_to_delete(worker, TransactionRow)
 
 
 def test_a_provider_that_repeats_a_cursor_does_not_loop(

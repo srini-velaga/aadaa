@@ -90,6 +90,16 @@ def store_credential(
     )
 
 
+def forget_credential(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Delete the token once access has ended. Nobody can use that access after it."""
+    conn.execute(
+        sa.delete(ConnectionCredential).where(
+            ConnectionCredential.owner_id == owner_id,
+            ConnectionCredential.connection_id == connection_id,
+        )
+    )
+
+
 def load_credential(
     conn: Connection, keys: KeyRing, owner_id: UUID, connection_id: UUID
 ) -> str:

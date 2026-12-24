@@ -678,11 +678,12 @@ def test_runtime_logins(
     seed(admin)
     seed_history(admin)
     with admin.begin() as conn:
-        for table in ("users", "sessions"):
+        for table in ("users", "sessions", "mfa_factors"):
             conn.exec_driver_sql("CREATE SCHEMA IF NOT EXISTS auth")
             conn.exec_driver_sql(f"""CREATE TABLE auth.{table}(
                 id uuid, user_id uuid, not_after timestamptz, deleted_at timestamptz,
-                email_confirmed_at timestamptz, banned_until timestamptz)""")
+                email_confirmed_at timestamptz, banned_until timestamptz,
+                created_at timestamptz, factor_id uuid)""")
         rows = load_ledger(conn, DEMO)[0]
     monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
     monkeypatch.setenv("PRIVATE_DB_PASSWORD", token_hex(16))

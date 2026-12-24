@@ -76,6 +76,30 @@ class UnknownAccount(Exception):
         return "A provider account is not linked yet."
 
 
+class ConsentWithdrawn(Exception):
+    """The owner disconnected the bank while its data was being fetched."""
+
+    def __str__(self) -> str:
+        return "The owner has withdrawn consent."
+
+
+def require_consent(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Hold the connection as it is until the caller's transaction ends.
+
+    Fails if the owner has no such connection.
+    """
+    withdrawn_at = conn.execute(
+        select(ProviderConnection.withdrawn_at)
+        .where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.id == connection_id,
+        )
+        .with_for_update(key_share=True)
+    ).scalar_one()
+    if withdrawn_at is not None:
+        raise ConsentWithdrawn
+
+
 def find_connection(
     conn: Connection, owner_id: UUID, provider: str, source_id: str
 ) -> UUID | None:
@@ -192,6 +216,7 @@ def save_sync(
     started from. Its changes may be older than what is stored, so drop them.
     """
     lock_ledger(conn, owner_id)
+    require_consent(conn, owner_id, connection_id)
     accounts = linked_accounts(conn, owner_id, connection_id)
     for page in changes.pages:
         reported = {row.source_account_id for row in page.rows}

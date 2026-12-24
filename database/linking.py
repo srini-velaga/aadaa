@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.accounts import AccountType
+from financial_core.connections import ConnectionState
 from sqlalchemy import Connection, Row, select
 
 from database.ledger import lock_ledger
@@ -115,7 +116,8 @@ def find_duplicate(
 ) -> Row[Any] | None:
     """Find a connection that seems to hold one of these accounts, by name and mask.
 
-    A name or mask that is not known could be any, so it counts as equal.
+    A name or mask that is not known could be any, so it counts as equal. After a bank
+    is disconnected, only accounts that still count in the owner's totals matter.
     """
     stored = conn.execute(
         select(
@@ -131,9 +133,23 @@ def find_duplicate(
                 ProviderAccountRow.connection_id == ProviderConnection.id,
             ),
         )
+        .outerjoin(
+            AccountRow,
+            sa.and_(
+                AccountRow.owner_id == ProviderAccountRow.owner_id,
+                AccountRow.id == ProviderAccountRow.account_id,
+            ),
+        )
         .where(
             ProviderConnection.owner_id == owner_id,
             ProviderConnection.institution_id == institution_id,
+            AccountRow.archived_at.is_(None),
+            sa.or_(
+                AccountRow.id.is_not(None),
+                ProviderConnection.state.not_in(
+                    (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
+                ),
+            ),
         )
         .order_by(ProviderConnection.id)
     )

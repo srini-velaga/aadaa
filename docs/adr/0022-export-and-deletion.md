@@ -1,0 +1,172 @@
+# 0022 · Disconnecting a bank, exporting data and deleting an account
+
+For [RKI-20](https://linear.app/rkive15/issue/RKI-20). Two decisions are the owner's,
+made on 2026-12-24: a deletion starts at once with no waiting period and leaves only a
+small record, and the background worker carries it out.
+
+| The person wants to | Request | What happens |
+| --- | --- | --- |
+| Stop sharing one bank | `DELETE /v1/connections/{id}` | No more syncs from this moment. Accounts and history stay |
+| Take their data with them | `POST /v1/me/export` | A ZIP file of CSV files. We keep no copy |
+| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week |
+
+## A new code for each action
+
+[0004](0004-verified-sessions.md) asks for fresh authentication and left the time limit
+open. We chose five minutes and no reuse:
+
+1. `POST /v1/me/confirmations` names the action, and the bank if there is one.
+2. The browser verifies a new authenticator code with Supabase and gets a new token.
+3. The action is called with that token and the confirmation's ID.
+
+The token's `amr` claim says when the session last entered a code. Supabase [moves that
+time forward](https://github.com/supabase/auth/blob/master/internal/models/amr.go) at each
+verification and keeps it when a token is only refreshed. The code must have been entered
+after step 1, in the same session, so an earlier one does not count. A confirmation and a
+code each work once. A used confirmation stays as the audit record.
+
+Supabase reports whole seconds, so a code entered in the same second as step 1, just
+before it, would count.
+
+**The authenticator must be older than the session.** Supabase lets any full session add
+one and then accepts its codes, so whoever stole a session could confirm a deletion with
+their own app. Supabase stores which authenticator a session used last, and the API
+refuses one that was added after that session began. Its owner signs in again, which needs
+the email code. The API also refuses sessions that did not begin with that code, because a
+stolen session could set a password. [0015](0015-browser-sign-in.md) lists the Supabase
+settings this relies on.
+
+Two thieves are not stopped: one who also reads the email, and one who shares a live
+session during the minutes in which its owner enters a code there.
+
+## Disconnecting
+
+The connection becomes `disconnecting`, and its consent
+([0021](0021-linking-a-bank.md)) gets the time of the withdrawal, in the same transaction
+as the request. Repairing or resuming it is refused from then on. Any refresh that was
+planned or queued becomes the revocation, and one that is running can no longer store
+anything. The worker then asks the provider to end access:
+
+| Result | Connection | The API reports |
+| --- | --- | --- |
+| Confirmed, or access had already ended | `disconnected` | `confirmed` |
+| Failed | Stays `disconnecting`. Repeated for about a week, on the schedule in [0017](0017-balance-snapshots.md) | `pending` |
+| Failed 11 times | `disconnected` | `unconfirmed`, so that we can suggest removing access at the bank too |
+
+The bank's token is deleted in both cases that end as `disconnected`. After a week of
+failures the bank may still list our access, but nobody can use it any more, us included.
+
+**History stays**, which answers the ticket's design question. People often leave a bank
+and still want last year's spending. The last balance keeps counting, with the warning for
+old balances. Archiving the account takes it out of the totals, and is now allowed for a
+bank's account once the bank is disconnected. Otherwise, linking the same bank again would
+count its money twice, and the API warns about that until the old account is archived. To
+remove the history as well, delete the account with us.
+
+## The export
+
+One CSV file for each kind of record, plus a short explanation. It reads through the
+private login, so row security limits it to its owner.
+
+- **Not included:** the bank's token, the cursor and the provider's ID of a connection,
+  session IDs, raw uploads that wait for a decision, and our records of background work.
+  `database.export` names each with its reason. A test fails if a new table is in neither
+  list, and a new column is exported unless it is named there.
+- **Formulas:** a spreadsheet can run a cell that starts with `=`, `+`, `-` or `@`, and a
+  merchant's name comes from outside. Such text gets an apostrophe in front, as
+  [OWASP](https://owasp.org/www-community/attacks/CSV_Injection) recommends, and also after
+  a semicolon or line break inside it. Numbers are written by us and keep their minus
+  sign, so sums still work.
+
+The answer is the file itself, not a job. A stored export would be one more copy to
+protect and delete.
+
+## Deleting an account
+
+The request adds a row to `erasures` and withdraws consent for every bank. From then on,
+each request gets 401, even with a valid Supabase session. The next sweep of the worker:
+
+1. deletes all financial data, answers, imports and confirmations, and the sign-in with
+   its email address, in one transaction
+2. keeps only the bank connections and their tokens until each provider has confirmed, or
+   the week of retries is over. Without them we could not ask the bank to end access
+3. deletes those, the jobs and the owner, and marks the record as complete.
+
+A failure at any point changes nothing, and the next sweep starts again. It does not hold
+up other owners or the end of access at the bank. If someone asks for the deletion while
+they are linking a bank, that link either counts as one of the connections above or is
+refused and removed at Plaid.
+
+### What is left
+
+| What | For how long |
+| --- | --- |
+| `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. Nothing here leads from the ID to a person |
+| Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
+| Database backups | Until they expire, [7 days](https://supabase.com/docs/guides/platform/backups) on Supabase Pro. The Free plan makes none |
+| Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
+| What Plaid keeps under [its own rules](https://plaid.com/legal/#end-user-privacy-policy). It knows our random ID, which we send when a bank is linked | Plaid decides |
+| Requests in the host's logs, which can hold a search text | Until those logs expire |
+
+Say in the app that backups keep a copy for up to 7 days.
+
+### After restoring a backup
+
+A backup can bring back someone who was deleted after it was made, and reopen a bank that
+was disconnected. Stop the worker and keep people signed out until this is done:
+
+1. In the database that is being replaced, note every `owner_id` in `erasures`, and the
+   `id` in `provider_connections` where `withdrawn_at` is set. If it is lost, take them
+   from the worker's log lines `Erased owner` and `Consent withdrawn for connection`.
+   They miss requests from the last minutes.
+2. Run `make db-after-restore ENV_FILE=... OWNERS="ID ID" CONNECTIONS="ID ID"`. It also
+   finds deletions inside the backup that were not finished.
+3. Start the worker. Check that every row in `erasures` has `completed_at` and that no
+   connection is `disconnecting`.
+
+## Access
+
+| Login | New access |
+| --- | --- |
+| `finance_private` | Ask for a deletion, add and use confirmations, withdraw consent. It cannot delete an owner's data or undo a withdrawal |
+| `finance_worker` | Delete rows, but only of an owner in `erasures`, where it can add none. A policy on each table enforces this, so any other delete finds no rows. A token goes only after its connection has ended |
+
+`finance_sync.owners_with_work` from [0018](0018-bank-events-and-jobs.md) now also returns
+the IDs of owners who asked to be deleted. `finance_sync.erase_login` deletes one owner's
+sign-in from Supabase's own tables and refuses for anyone who did not ask.
+
+## Not included
+
+- **Screens.** They need a warning that a deletion cannot be undone, and should offer the
+  export first.
+- **A run against real Supabase and Plaid.** Check there that a new code moves the time in
+  `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
+  `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
+  and that Plaid accepts a repeated `/item/remove`. Check also that the time in `amr` never
+  runs behind the database's clock, because a valid code would then be refused.
+
+## Rollout and rollback
+
+Apply 0012 before deploying this code where people sign in or a sync runs. Private
+requests return 503 until then. The demo does not use these tables, so the hosted demo can
+stay at an older revision. No environment has the private or worker login yet. If one
+does, or after rolling 0012 back and applying it again, an administrator removes the
+logins with the statements below. Then run `make db-worker` and
+`database.provision_private` to create them again.
+
+The first statement names the administrator, which is `postgres` on Supabase. It is not a
+superuser there, so it can only drop what belongs to roles it is a member of. Write the
+name out: `TO CURRENT_USER` crashed Supabase's 17.6 database image in our tests.
+
+```sql
+GRANT finance_worker, finance_webhooks, finance_private TO postgres;
+DROP SCHEMA finance_sync, finance_auth CASCADE;
+DROP OWNED BY finance_worker, finance_webhooks, finance_private;
+DROP ROLE finance_worker, finance_webhooks, finance_private;
+```
+
+To roll back, stop the worker, run `make db-rollback` at 0012, then revert the change and
+run `make setup`. The downgrade stops without changes while a bank is still disconnecting
+or any deletion is recorded, because the older code would sync that bank again and forget
+the deletion. The older worker keeps working with its login. The downgrade loses the times
+of withdrawal and the audit record of confirmed actions.
