@@ -32,9 +32,29 @@ We considered holding a lock for the whole sync. That would keep a database tran
 open during slow provider calls, and Supabase's transaction pooler does not support
 session locks. The cost of our choice is that overlapping syncs may fetch the same pages twice.
 
-The commit holds the owner's ledger lock, so their own edits wait for it. On a local
-database, a first sync of 2,000 rows took about 9 seconds. Later syncs change few rows.
-RKI-10 should measure this on the hosted database.
+The commit holds the owner's ledger lock, so their own edits wait for it. It therefore
+writes 1,000 rows at a time, in `apply_changes`. What is stored for a charge depends only
+on what the provider last said about each of its versions, so the outcome is worked out in
+memory first. The owner's answers move from version to version in order, so a charge goes
+one change at a time when an answer may move, as when a pending charge that they
+categorized posts. That takes about 17 statements.
+
+| Transactions in a first sync | One at a time | In batches |
+| --- | --- | --- |
+| 250 | 1,006 statements, 0.9 seconds | 16 statements, 0.1 seconds |
+| 2,000 | 9,344 statements, 11 seconds | 17 statements, 0.5 seconds |
+| 5,000 | 23,344 statements, 37 seconds | 20 statements, 1.3 seconds |
+| 20,000 | 93,344 statements, 4 minutes 42 seconds | 35 statements, 5 seconds |
+
+Measured on 2026-12-24 with made-up data and PostgreSQL on the same computer. Two thirds of
+the rows named an older version. Fetching all 20,000 again takes as long as the first time.
+
+Hosted, each statement also travels to the database and back. If that takes 10
+milliseconds, which is a guess, 20,000 transactions spend 16 minutes on it one at a time and
+under a second in batches. The rows themselves are about 5 MB, and a small hosted database
+is slower than this computer. Even at ten times the local time, 20,000 need under a minute
+of the worker's 10. A sync in which 1,000 pending charges with answers post took 31 seconds
+locally, and would take three to four minutes hosted.
 
 ## Accounts
 
