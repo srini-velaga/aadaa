@@ -1,0 +1,37 @@
+{
+  "accounts": [
+    {
+      "account_id": "cDw8taxableT4a",
+      "balances": {
+        "available": null,
+        "current": 23631.9805,
+        "iso_currency_code": "USD",
+        "limit": null,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "6666",
+      "name": "Taxable Brokerage",
+      "official_name": null,
+      "subtype": "brokerage",
+      "type": "investment"
+    },
+    {
+      "account_id": "cDw8walletU5b",
+      "balances": {
+        "available": null,
+        "current": 0.25,
+        "iso_currency_code": null,
+        "limit": null,
+        "unofficial_currency_code": "BTC"
+      },
+      "holder_category": "personal",
+      "mask": null,
+      "name": "Digital Wallet",
+      "official_name": null,
+      "subtype": null,
+      "type": "other"
+    }
+  ],
+  "request_id": "synthetic"
+}
