@@ -6,9 +6,15 @@ import type {
   TransactionRecord,
 } from "./transactions.types";
 
-interface SavedOverride {
-  categoryOverride: string | null;
-  /** The latest request that could have been answered with the old category. */
+/** The parts of a transaction its owner can change. */
+export type TransactionChange =
+  | Pick<TransactionRecord, "categoryOverride">
+  | Pick<TransactionRecord, "exclusion">;
+
+interface SavedChange {
+  transactionId: string;
+  change: TransactionChange;
+  /** The latest request that could have been answered with the old value. */
   throughRequestId: number;
 }
 
@@ -23,7 +29,8 @@ export interface ExplorerState {
   coverageGaps: readonly TransactionCoverageGap[];
   more: "idle" | "loading" | "failed";
   moreError: string;
-  savedOverrides: Readonly<Record<string, SavedOverride>>;
+  /** Oldest first, so the newest change wins. */
+  savedChanges: readonly SavedChange[];
 }
 
 export type ExplorerAction =
@@ -32,9 +39,9 @@ export type ExplorerAction =
   | { type: "pageLoaded"; requestId: number; page: TransactionPage }
   | { type: "loadFailed"; requestId: number; error: string }
   | {
-      type: "overrideSaved";
+      type: "changeSaved";
       transactionId: string;
-      categoryOverride: string | null;
+      change: TransactionChange;
     };
 
 export const initialExplorerState: ExplorerState = {
@@ -47,7 +54,7 @@ export const initialExplorerState: ExplorerState = {
   coverageGaps: [],
   more: "idle",
   moreError: "",
-  savedOverrides: {},
+  savedChanges: [],
 };
 
 function mergeById<T>(
@@ -68,7 +75,7 @@ export function explorerReducer(
     case "queryStarted":
       return {
         ...initialExplorerState,
-        savedOverrides: state.savedOverrides,
+        savedChanges: state.savedChanges,
         applied: action.filters,
         requestId: action.requestId,
       };
@@ -83,12 +90,14 @@ export function explorerReducer(
 
     case "pageLoaded": {
       if (action.requestId !== state.requestId) return state;
-      const incoming = action.page.items.map((item) => {
-        const saved = state.savedOverrides[item.id];
-        return saved && action.requestId <= saved.throughRequestId
-          ? { ...item, categoryOverride: saved.categoryOverride }
-          : item;
-      });
+      const newer = state.savedChanges.filter(
+        (saved) => action.requestId <= saved.throughRequestId,
+      );
+      const incoming = action.page.items.map((item) =>
+        newer
+          .filter((saved) => saved.transactionId === item.id)
+          .reduce((row, { change }) => ({ ...row, ...change }), item),
+      );
       return {
         ...state,
         phase: "ready",
@@ -110,20 +119,17 @@ export function explorerReducer(
         ? { ...state, more: "failed", moreError: action.error }
         : { ...state, phase: "failed", error: action.error };
 
-    case "overrideSaved": {
-      const { transactionId, categoryOverride } = action;
+    case "changeSaved": {
+      const { transactionId, change } = action;
       return {
         ...state,
         items: state.items.map((item) =>
-          item.id === transactionId ? { ...item, categoryOverride } : item,
+          item.id === transactionId ? { ...item, ...change } : item,
         ),
-        savedOverrides: {
-          ...state.savedOverrides,
-          [transactionId]: {
-            categoryOverride,
-            throughRequestId: state.requestId,
-          },
-        },
+        savedChanges: [
+          ...state.savedChanges,
+          { transactionId, change, throughRequestId: state.requestId },
+        ],
       };
     }
   }

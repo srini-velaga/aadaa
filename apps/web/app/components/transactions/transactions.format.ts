@@ -59,6 +59,14 @@ export function categoryLabel(
 }
 
 /** Explains why a transaction is left out of income and spending. Empty when it counts. */
+export function isLeftOut({ exclusion }: TransactionRecord): boolean {
+  return exclusion?.kind === "left_out_by_owner";
+}
+
+export function exclusionLabel(transaction: TransactionRecord): string {
+  return isLeftOut(transaction) ? "Left out" : "Not counted";
+}
+
 export function describeExclusion(
   transaction: TransactionRecord,
   accounts: readonly TransactionAccountOption[] | null,

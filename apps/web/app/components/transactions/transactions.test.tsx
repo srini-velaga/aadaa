@@ -17,6 +17,7 @@ import {
   syntheticTransactionCategories,
   syntheticTransactions,
   type ExplorerState,
+  type TransactionDetailProps,
   type TransactionPage,
   type TransactionRecord,
 } from ".";
@@ -66,7 +67,10 @@ function renderResults(
   );
 }
 
-function renderDetail(transaction: TransactionRecord): string {
+function renderDetail(
+  transaction: TransactionRecord,
+  props: Partial<TransactionDetailProps> = {},
+): string {
   return renderToStaticMarkup(
     <TransactionDetail
       transaction={transaction}
@@ -74,6 +78,7 @@ function renderDetail(transaction: TransactionRecord): string {
       categories={syntheticTransactionCategories}
       onSave={noop}
       onClose={noop}
+      {...props}
     />,
   );
 }
@@ -334,6 +339,57 @@ describe("transaction detail", () => {
   });
 });
 
+describe("leaving a transaction out", () => {
+  const leftOut = record({
+    exclusion: { kind: "left_out_by_owner", counterpartAccountId: null },
+  });
+  const status = (html: string) =>
+    [...html.matchAll(/role="status"[^>]*>([^<]*)</g)].map(([, text]) => text);
+
+  it("offers the choice only where it can be saved", () => {
+    expect(renderDetail(record({}))).not.toMatch(/Leave out|Bring back/);
+    expect(renderDetail(leftOut)).not.toMatch(/Leave out|Bring back/);
+    const counted = renderDetail(record({}), { onLeaveOut: noop });
+    expect(counted).toContain(">Leave out</button>");
+    expect(counted).toContain("Balances and net worth do not change.");
+    const out = renderDetail(leftOut, { onLeaveOut: noop });
+    expect(out).toContain(">Bring back</button>");
+    expect(out).not.toContain(">Leave out</button>");
+  });
+
+  it("marks the choice in words, apart from what the rules leave out", () => {
+    const html = renderResults(
+      ready([
+        leftOut,
+        record({
+          id: "b",
+          exclusion: { kind: "pending", counterpartAccountId: null },
+        }),
+      ]),
+    );
+    expect(html.match(/>Left out<\/span>/g)).toHaveLength(1);
+    expect(html.match(/>Not counted<\/span>/g)).toHaveLength(1);
+    expect(renderDetail(leftOut)).toContain(">Left out</p>");
+  });
+
+  it("announces saving, saved and failed", () => {
+    const show = (leftOutSave: TransactionDetailProps["leftOutSave"]) =>
+      renderDetail(record({}), { onLeaveOut: noop, leftOutSave });
+    const saving = show({ status: "saving", leftOut: true });
+    expect(saving).toMatch(/aria-disabled="true"[^>]*>Leave out<\/button>/);
+    expect(status(saving)).toContain("Saving your choice…");
+    expect(
+      status(show({ status: "saved", message: "Brought back." })),
+    ).toContain("Brought back.");
+    const failed = show({
+      status: "failed",
+      leftOut: true,
+      error: "Not saved.",
+    });
+    expect(failed).toMatch(/role="alert".*Not saved\..*Leave out<\/button>/);
+  });
+});
+
 describe("transaction filters", () => {
   function renderFilters(
     filters = EMPTY_TRANSACTION_FILTERS,
@@ -502,9 +558,9 @@ describe("explorer state", () => {
     });
     state = start(state, 2);
     state = explorerReducer(state, {
-      type: "overrideSaved",
+      type: "changeSaved",
       transactionId: "a",
-      categoryOverride: "dining",
+      change: { categoryOverride: "dining" },
     });
     state = explorerReducer(state, {
       type: "pageLoaded",
@@ -521,6 +577,44 @@ describe("explorer state", () => {
       page: page({ items: [record({ id: "a", categoryOverride: "travel" })] }),
     });
     expect(state.items[0].categoryOverride).toBe("travel");
+  });
+});
+
+describe("saved changes and slow pages", () => {
+  it("keeps a category and a left out choice saved during one request", () => {
+    const exclusion = {
+      kind: "left_out_by_owner",
+      counterpartAccountId: null,
+    } as const;
+    const load = (state: ExplorerState, requestId: number) =>
+      explorerReducer(state, {
+        type: "pageLoaded",
+        requestId,
+        page: page({ items: [record({ id: "a" }), record({ id: "b" })] }),
+      });
+    let state: ExplorerState = { ...initialExplorerState, requestId: 1 };
+    for (const change of [{ exclusion }, { categoryOverride: "dining" }])
+      state = explorerReducer(state, {
+        type: "changeSaved",
+        transactionId: "a",
+        change,
+      });
+    state = load(state, 1);
+    expect(state.items[0]).toMatchObject({
+      exclusion,
+      categoryOverride: "dining",
+    });
+    expect(state.items[1].exclusion).toBeNull();
+
+    // Bringing it back shows at once, and a later page has the last word.
+    state = explorerReducer(state, {
+      type: "changeSaved",
+      transactionId: "a",
+      change: { exclusion: null },
+    });
+    expect(state.items[0].exclusion).toBeNull();
+    state = explorerReducer(state, { type: "moreStarted", requestId: 2 });
+    expect(load(state, 2).items[0].categoryOverride).toBeNull();
   });
 });
 
