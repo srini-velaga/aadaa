@@ -1,6 +1,7 @@
 # Personal finance platform
 
 Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30db7e8) for scope and [Notion](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363) for architecture.
+Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 
 - Start each feature chat with the issue, mode and base revision. Default to DISCUSS. Only IMPLEMENT changes product code.
 - Branch from the current default branch for each issue. Never commit or push directly to main or the current default branch. Open a PR for every change.
