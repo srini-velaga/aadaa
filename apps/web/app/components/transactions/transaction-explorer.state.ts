@@ -1,0 +1,130 @@
+import { EMPTY_TRANSACTION_FILTERS } from "./transactions.filters";
+import type {
+  TransactionCoverageGap,
+  TransactionFilters,
+  TransactionPage,
+  TransactionRecord,
+} from "./transactions.types";
+
+interface SavedOverride {
+  categoryOverride: string | null;
+  /** The latest request that could have been answered with the old category. */
+  throughRequestId: number;
+}
+
+export interface ExplorerState {
+  applied: TransactionFilters;
+  /** Only the response to this request may change the list. */
+  requestId: number;
+  phase: "loading" | "failed" | "ready";
+  error: string;
+  items: readonly TransactionRecord[];
+  nextCursor: string | null;
+  coverageGaps: readonly TransactionCoverageGap[];
+  more: "idle" | "loading" | "failed";
+  moreError: string;
+  savedOverrides: Readonly<Record<string, SavedOverride>>;
+}
+
+export type ExplorerAction =
+  | { type: "queryStarted"; requestId: number; filters: TransactionFilters }
+  | { type: "moreStarted"; requestId: number }
+  | { type: "pageLoaded"; requestId: number; page: TransactionPage }
+  | { type: "loadFailed"; requestId: number; error: string }
+  | {
+      type: "overrideSaved";
+      transactionId: string;
+      categoryOverride: string | null;
+    };
+
+export const initialExplorerState: ExplorerState = {
+  applied: EMPTY_TRANSACTION_FILTERS,
+  requestId: 0,
+  phase: "loading",
+  error: "",
+  items: [],
+  nextCursor: null,
+  coverageGaps: [],
+  more: "idle",
+  moreError: "",
+  savedOverrides: {},
+};
+
+function mergeById<T>(
+  current: readonly T[],
+  incoming: readonly T[],
+  idOf: (value: T) => string,
+): T[] {
+  const merged = new Map(current.map((value) => [idOf(value), value]));
+  for (const value of incoming) merged.set(idOf(value), value);
+  return [...merged.values()];
+}
+
+export function explorerReducer(
+  state: ExplorerState,
+  action: ExplorerAction,
+): ExplorerState {
+  switch (action.type) {
+    case "queryStarted":
+      return {
+        ...initialExplorerState,
+        savedOverrides: state.savedOverrides,
+        applied: action.filters,
+        requestId: action.requestId,
+      };
+
+    case "moreStarted":
+      return {
+        ...state,
+        requestId: action.requestId,
+        more: "loading",
+        moreError: "",
+      };
+
+    case "pageLoaded": {
+      if (action.requestId !== state.requestId) return state;
+      const incoming = action.page.items.map((item) => {
+        const saved = state.savedOverrides[item.id];
+        return saved && action.requestId <= saved.throughRequestId
+          ? { ...item, categoryOverride: saved.categoryOverride }
+          : item;
+      });
+      return {
+        ...state,
+        phase: "ready",
+        items: mergeById(state.items, incoming, (item) => item.id),
+        nextCursor: action.page.nextCursor,
+        coverageGaps: mergeById(
+          state.coverageGaps,
+          action.page.coverageGaps,
+          (gap) => gap.accountId,
+        ),
+        more: "idle",
+        moreError: "",
+      };
+    }
+
+    case "loadFailed":
+      if (action.requestId !== state.requestId) return state;
+      return state.phase === "ready"
+        ? { ...state, more: "failed", moreError: action.error }
+        : { ...state, phase: "failed", error: action.error };
+
+    case "overrideSaved": {
+      const { transactionId, categoryOverride } = action;
+      return {
+        ...state,
+        items: state.items.map((item) =>
+          item.id === transactionId ? { ...item, categoryOverride } : item,
+        ),
+        savedOverrides: {
+          ...state.savedOverrides,
+          [transactionId]: {
+            categoryOverride,
+            throughRequestId: state.requestId,
+          },
+        },
+      };
+    }
+  }
+}

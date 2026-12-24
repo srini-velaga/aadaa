@@ -1,0 +1,318 @@
+"use client";
+
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { AlertCircle } from "lucide-react";
+import { TransactionDetail } from "./transaction-detail";
+import {
+  explorerReducer,
+  initialExplorerState,
+} from "./transaction-explorer.state";
+import { TransactionFiltersForm } from "./transaction-filters";
+import { TransactionAmount, TransactionResults } from "./transaction-results";
+import {
+  EMPTY_TRANSACTION_FILTERS,
+  findDateProblem,
+  matchesCategoryFilter,
+  resolveFilters,
+  sameFilters,
+  type DateProblem,
+} from "./transactions.filters";
+import { formatTransactionDate } from "./transactions.format";
+import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
+import type {
+  CategorySaveStatus,
+  LoadTransactionsResult,
+  TransactionAccountOption,
+  TransactionCategoryOption,
+  TransactionFilters,
+  TransactionQuery,
+  TransactionRecord,
+  UpdateCategoryInput,
+  UpdateCategoryResult,
+} from "./transactions.types";
+
+/** Typed values wait for a pause. Choices from a list apply at once. */
+const TYPING_DELAY_MS = 300;
+
+export interface TransactionExplorerProps {
+  accounts: readonly TransactionAccountOption[];
+  categories: readonly TransactionCategoryOption[];
+  /** The signal aborts when newer filters replace the request or the explorer unmounts. */
+  onLoadPage: (
+    query: TransactionQuery,
+    signal: AbortSignal,
+  ) => Promise<LoadTransactionsResult>;
+  onUpdateCategory: (
+    input: UpdateCategoryInput,
+  ) => Promise<UpdateCategoryResult>;
+}
+
+/** Loads its first page on mount. Give it a new key to start over with another source. */
+export function TransactionExplorer({
+  accounts,
+  categories,
+  onLoadPage,
+  onUpdateCategory,
+}: TransactionExplorerProps) {
+  const [draft, setDraft] = useState(EMPTY_TRANSACTION_FILTERS);
+  const [settledDateProblem, setSettledDateProblem] =
+    useState<DateProblem | null>(null);
+  const [dateFieldsKey, setDateFieldsKey] = useState(0);
+  const [state, dispatch] = useReducer(explorerReducer, initialExplorerState);
+  // A copy, so the dialog survives the list being replaced behind it.
+  const [selected, setSelected] = useState<TransactionRecord | null>(null);
+  const [saves, setSaves] = useState<
+    Readonly<
+      Record<string, CategorySaveStatus & { transaction: TransactionRecord }>
+    >
+  >({});
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const onLoadPageRef = useRef(onLoadPage);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    onLoadPageRef.current = onLoadPage;
+    stateRef.current = state;
+  });
+
+  const request = useCallback(
+    async (filters: TransactionFilters, cursor: string | null) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const requestId = ++requestIdRef.current;
+      dispatch(
+        cursor === null
+          ? { type: "queryStarted", requestId, filters }
+          : { type: "moreStarted", requestId },
+      );
+      let result: LoadTransactionsResult;
+      try {
+        result = await onLoadPageRef.current(
+          { filters, cursor },
+          controller.signal,
+        );
+      } catch {
+        result = {
+          ok: false,
+          error: "Transactions could not be loaded. Check your connection.",
+        };
+      }
+      if (controller.signal.aborted) return;
+      dispatch(
+        result.ok
+          ? { type: "pageLoaded", requestId, page: result.page }
+          : { type: "loadFailed", requestId, error: result.error },
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void request(EMPTY_TRANSACTION_FILTERS, null);
+    return () => {
+      abortRef.current?.abort();
+      clearTimeout(typingTimerRef.current);
+    };
+  }, [request]);
+
+  function applyFilters(next: TransactionFilters) {
+    clearTimeout(typingTimerRef.current);
+    setSettledDateProblem(findDateProblem(next));
+    const { applied } = stateRef.current;
+    const resolved = resolveFilters(next, applied);
+    if (!sameFilters(resolved, applied)) void request(resolved, null);
+  }
+
+  function changeFilters(change: Partial<TransactionFilters>) {
+    const next = { ...draft, ...change };
+    setDraft(next);
+    clearTimeout(typingTimerRef.current);
+    const typed =
+      "search" in change || "dateFrom" in change || "dateTo" in change;
+    if (typed) {
+      typingTimerRef.current = setTimeout(
+        () => applyFilters(next),
+        TYPING_DELAY_MS,
+      );
+    } else {
+      applyFilters(next);
+    }
+  }
+
+  /** For buttons that disappear when used, so keyboard focus is not lost. */
+  function replaceFilters(change: Partial<TransactionFilters>) {
+    const next = { ...draft, ...change };
+    setDraft(next);
+    if ("dateFrom" in change) setDateFieldsKey((previous) => previous + 1);
+    applyFilters(next);
+    headingRef.current?.focus();
+  }
+
+  async function saveCategory(
+    transaction: TransactionRecord,
+    categoryOverride: string | null,
+  ) {
+    const { id } = transaction;
+    if (saves[id]?.status === "saving") return;
+    const record = (status: CategorySaveStatus) =>
+      setSaves((previous) => ({
+        ...previous,
+        [id]: { ...status, transaction },
+      }));
+
+    // Always send, even if the value looks unchanged. An earlier save may have
+    // succeeded without its response arriving, and repeating one is harmless.
+    record({ status: "saving", categoryOverride });
+    let result: UpdateCategoryResult;
+    try {
+      result = await onUpdateCategory({ transactionId: id, categoryOverride });
+    } catch {
+      result = {
+        ok: false,
+        error:
+          "We could not confirm that the category was saved. Save it again to be sure.",
+      };
+    }
+    if (!result.ok) {
+      record({ status: "failed", categoryOverride, error: result.error });
+      return;
+    }
+    dispatch({ type: "overrideSaved", transactionId: id, categoryOverride });
+    setSelected((previous) =>
+      previous?.id === id ? { ...previous, categoryOverride } : previous,
+    );
+    const stillMatches = matchesCategoryFilter(
+      { ...transaction, categoryOverride },
+      stateRef.current.applied.categoryId,
+    );
+    record({
+      status: "saved",
+      message: stillMatches
+        ? "Category saved."
+        : "Category saved. It no longer matches your category filter, so it will leave the list when results reload.",
+    });
+  }
+
+  function dismissSave(id: string) {
+    setSaves((previous) =>
+      Object.fromEntries(
+        Object.entries(previous).filter(([key]) => key !== id),
+      ),
+    );
+  }
+
+  function openTransaction(transaction: TransactionRecord) {
+    if (saves[transaction.id]?.status === "saved") dismissSave(transaction.id);
+    setSelected(transaction);
+  }
+
+  // The browser returns focus to the row. If the list was replaced meanwhile,
+  // focus is only lost once the dialog is gone, so check after it unmounts.
+  const isOpen = selected !== null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const heading = headingRef.current;
+    return () => {
+      if (document.activeElement === document.body) heading?.focus();
+    };
+  }, [isOpen]);
+
+  const unseenFailures = Object.entries(saves).filter(
+    ([id, save]) => save.status === "failed" && id !== selected?.id,
+  );
+
+  return (
+    <div className="space-y-8">
+      <TransactionFiltersForm
+        filters={draft}
+        accounts={accounts}
+        categories={categories}
+        dateProblem={
+          settledDateProblem === findDateProblem(draft)
+            ? settledDateProblem
+            : null
+        }
+        dateFieldsKey={dateFieldsKey}
+        onChange={changeFilters}
+        onSubmit={() => applyFilters(draft)}
+        onClear={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
+      />
+
+      {unseenFailures.map(([id, save]) => (
+        <div
+          key={id}
+          role="alert"
+          className={`${ERROR_BOX_CLASS} flex-wrap items-center`}
+        >
+          <AlertCircle size={18} className="shrink-0" aria-hidden />
+          <p className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+            The category for {save.transaction.merchant} (
+            {formatTransactionDate(save.transaction.date)},{" "}
+            <TransactionAmount transaction={save.transaction} />) may not have
+            been saved.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              openTransaction(
+                state.items.find((item) => item.id === id) ?? save.transaction,
+              )
+            }
+            className={SECONDARY_BUTTON_CLASS}
+          >
+            Review
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              dismissSave(id);
+              headingRef.current?.focus();
+            }}
+            className={SECONDARY_BUTTON_CLASS}
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+
+      <TransactionResults
+        state={state}
+        accounts={accounts}
+        categories={categories}
+        headingRef={headingRef}
+        onOpen={openTransaction}
+        onLoadMore={() => {
+          if (state.more !== "loading") {
+            void request(state.applied, state.nextCursor);
+          }
+        }}
+        onRetry={() => {
+          void request(state.applied, null);
+          headingRef.current?.focus();
+        }}
+        onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
+        onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
+      />
+
+      {selected ? (
+        <TransactionDetail
+          key={selected.id}
+          transaction={selected}
+          accounts={accounts}
+          categories={categories}
+          save={saves[selected.id]}
+          onSave={(categoryOverride) =>
+            void saveCategory(selected, categoryOverride)
+          }
+          onClose={() => setSelected(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
