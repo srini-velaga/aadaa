@@ -16,6 +16,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.dialects.postgresql import insert
 
 from database.demo import DEMO
+from database.ledger import lock_ledger
 from database.models import Observation, TransactionRow
 from database.seed import ACCOUNTS
 
@@ -221,6 +222,7 @@ def seed_history(engine: Engine) -> None:
             text("SELECT set_config('finance.owner_id', :owner, true)"),
             {"owner": str(DEMO)},
         )
+        lock_ledger(conn, DEMO)
         conn.execute(
             insert(TransactionRow).on_conflict_do_nothing(),
             [

@@ -29,6 +29,7 @@ def upgrade() -> None:
         sa.Column("merchant", sa.String()),
         sa.Column("provider_category", sa.String()),
         sa.Column("removed_at", sa.DateTime(timezone=True)),
+        sa.Column("current", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.PrimaryKeyConstraint("owner_id", "id"),
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id", "currency"],
@@ -52,6 +53,9 @@ def upgrade() -> None:
             name="predecessor_source_id_length",
         ),
         sa.CheckConstraint(
+            "NOT (current AND removed_at IS NOT NULL)", name="removed_is_not_current"
+        ),
+        sa.CheckConstraint(
             f"provider_category IN ({CATEGORIES})", name="provider_category"
         ),
     )
@@ -59,7 +63,7 @@ def upgrade() -> None:
     op.create_index(
         "transactions_newest", "transactions", ["owner_id", "posted_on", "id"]
     )
-    # Every write asks whether another row already replaced this one.
+    # Every write looks for the rows that replace the one it stores.
     op.create_index(
         "transactions_predecessor",
         "transactions",

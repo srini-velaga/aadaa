@@ -20,5 +20,10 @@ client on every request and both layers disable response caching.
 
 To disable the demo, remove DEMO_DB_PASSWORD from the local environment
 and restart. To roll back, revert the PR and run make setup. On the disposable
-database an administrator can revoke SELECT on accounts and balance_observations
-from finance_demo_reader and drop that role. No schema downgrade is needed.
+database an administrator can revoke SELECT on every table from
+finance_demo_reader and drop that role. No schema downgrade is needed.
+
+```sql
+REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM finance_demo_reader;
+DROP ROLE finance_demo_reader;
+```

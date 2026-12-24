@@ -76,8 +76,10 @@ class Observation(Base):
 
 
 class TransactionRow(Base):
-    """What the source reported. Inflows are positive in every account, and
-    removed_at hides a row that the source withdrew or replaced."""
+    """What the source reported. Inflows are positive in every account.
+
+    Only current rows count. database.ledger clears the flag on a row that the
+    source withdrew, which removed_at records, or replaced with a newer one."""
 
     __tablename__ = "transactions"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -92,6 +94,7 @@ class TransactionRow(Base):
     merchant: Mapped[str | None]
     provider_category: Mapped[str | None]
     removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    current: Mapped[bool] = mapped_column(server_default=sa.true())
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id", "currency"],
@@ -113,6 +116,9 @@ class TransactionRow(Base):
         sa.CheckConstraint(
             "char_length(predecessor_source_id) BETWEEN 1 AND 255",
             name="predecessor_source_id_length",
+        ),
+        sa.CheckConstraint(
+            "NOT (current AND removed_at IS NOT NULL)", name="removed_is_not_current"
         ),
         sa.CheckConstraint(
             sa.column("provider_category").in_([c.value for c in Category]),

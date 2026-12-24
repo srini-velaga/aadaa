@@ -11,13 +11,14 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from financial_core.accounts import Money
 from financial_core.cash_flow import (
     TransferDecision,
     TransferPair,
     cash_flow,
     match_transfers,
 )
-from financial_core.ledger import Category
+from financial_core.ledger import Category, Transaction
 from postgres import add_account, admin, runtime  # noqa: F401
 from sqlalchemy import Connection, Engine, select, text
 
@@ -29,6 +30,7 @@ from database.ledger import (
     answer_transfer,
     load_ledger,
     record_transaction,
+    remove_transaction,
     set_category,
 )
 from database.models import (
@@ -349,6 +351,7 @@ def test_an_answer_for_the_replacement_wins(runtime: Engine) -> None:  # noqa: F
         assert answer_transfer(conn, DEMO, TransferPair(out, new), False)
         # The two versions of one row can never be a transfer to each other.
         assert answer_transfer(conn, DEMO, TransferPair(new, old), True)
+        assert not answer_transfer(conn, DEMO, TransferPair(new, new), True)
         link = {"account_id": CARD, "predecessor_source_id": "old"}
         assert record(conn, DEMO, "new", "75", **link) == new
         categories, links = answers(conn, DEMO)
@@ -372,11 +375,7 @@ def test_withdrawn_and_chained_replacements(runtime: Engine) -> None:  # noqa: F
         set_category(conn, DEMO, pending, Category.HEALTH)
         posted = record(conn, DEMO, "posted", predecessor_source_id="pending")
         assert answers(conn, DEMO)[0] == {posted: Category.HEALTH}
-        conn.execute(
-            sa.update(TransactionRow)
-            .where(TransactionRow.id == posted)
-            .values(removed_at=sa.func.now())
-        )
+        remove_transaction(conn, DEMO, CHECKING, "posted")
         record(conn, DEMO, "pending", pending=True)
         assert answers(conn, DEMO)[0] == {pending: Category.HEALTH}
         record(conn, DEMO, "posted", predecessor_source_id="pending")
@@ -385,6 +384,94 @@ def test_withdrawn_and_chained_replacements(runtime: Engine) -> None:  # noqa: F
         last = record(conn, DEMO, "last", predecessor_source_id="middle")
         record(conn, DEMO, "middle", predecessor_source_id="posted")
         assert answers(conn, DEMO)[0] == {last: Category.HEALTH}
+        # Replaying the oldest, with the middle one withdrawn, adds no charge.
+        remove_transaction(conn, DEMO, CHECKING, "middle")
+        record(conn, DEMO, "pending", pending=True)
+        record(conn, DEMO, "posted", predecessor_source_id="pending")
+        assert answers(conn, DEMO)[0] == {last: Category.HEALTH}
+
+
+def test_a_reissued_posted_row_keeps_the_answers(
+    runtime: Engine,  # noqa: F811
+) -> None:
+    """The source withdraws a posted row and names the same pending one again."""
+    for owner in (DEMO, SECOND):
+        with owner_transaction(runtime, owner) as conn:
+            add_accounts(conn, owner)
+            for removed_last in (True, False):
+                pending, first, again = (f"{n} {removed_last}" for n in "abc")
+                old = record(conn, owner, pending, pending=True)
+                back = record(conn, owner, pending, "75", account_id=CARD)
+                set_category(conn, owner, old, Category.HEALTH)
+                answer_transfer(conn, owner, TransferPair(old, back), False)
+                link = {"predecessor_source_id": pending}
+                record(conn, owner, first, **link)
+                remove_transaction(conn, owner, CHECKING, pending)
+                if not removed_last:
+                    remove_transaction(conn, owner, CHECKING, first)
+                    assert set(answers(conn, owner)[0]) >= {back}
+                new = record(conn, owner, again, **link)
+                if removed_last:
+                    remove_transaction(conn, owner, CHECKING, first)
+                categories, links = answers(conn, owner)
+                assert categories[new] == Category.HEALTH
+                assert links[TransferPair(new, back)] is False
+            assert len(categories) == 4 and len(links) == 2
+
+
+def test_redelivery_updates_every_fact(runtime: Engine) -> None:  # noqa: F811
+    with owner_transaction(runtime, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        row = record(conn, DEMO, "a", pending=True)
+        changed = record(
+            conn,
+            DEMO,
+            "a",
+            "-80.5",
+            posted_on=date(2026, 3, 4),
+            pending=False,
+            merchant=None,
+            provider_category=Category.DINING,
+        )
+        assert load_ledger(conn, DEMO)[0] == [
+            Transaction(
+                owner_id=DEMO,
+                id=row,
+                account_id=CHECKING,
+                amount=Money(Decimal("-80.5"), "USD"),
+                posted_on=date(2026, 3, 4),
+                pending=False,
+                merchant=None,
+                provider_category=Category.DINING,
+            )
+        ]
+        assert changed == row
+
+
+def test_a_load_sees_one_moment(runtime: Engine) -> None:  # noqa: F811
+    """A sync that commits during a load must not split rows from answers."""
+    engine = sa.create_engine(runtime.url, poolclass=sa.NullPool)
+    transfer = {"provider_category": Category.TRANSFER}
+    with owner_transaction(engine, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        out = record(conn, DEMO, "0", **transfer)
+        back = record(conn, DEMO, "in", "75", account_id=CARD, **transfer)
+        answer_transfer(conn, DEMO, TransferPair(out, back), False)
+        accounts = accounts_on(conn, DEMO, DAY)
+    reader = sa.create_engine(runtime.url, poolclass=sa.NullPool)
+    replacements = iter(range(1, 100))
+
+    def sync(*_: object) -> None:
+        i = next(replacements)
+        with owner_transaction(engine, DEMO) as conn:
+            record(conn, DEMO, f"{i}", predecessor_source_id=f"{i - 1}", **transfer)
+
+    with owner_transaction(reader, DEMO) as conn:
+        sa.event.listen(reader, "after_cursor_execute", sync)
+        rows, decisions = load_ledger(conn, DEMO)
+    assert next(replacements) > 1
+    matches = match_transfers(DEMO, accounts, rows, decisions)
+    assert not matches.matched and not matches.unapplied
 
 
 def test_answers_are_reversible_and_need_current_rows(
@@ -439,12 +526,12 @@ def test_concurrent_writes_keep_the_owners_answers(
         def sync() -> None:
             with owner_transaction(engine, DEMO) as conn:
                 started.set()
-                account = CARD if second == "in" else CHECKING
+                account = CARD if second.endswith("in") else CHECKING
                 record(
                     conn,
                     DEMO,
                     f"posted {second}",
-                    "75" if second == "in" else "-75",
+                    "75" if second.endswith("in") else "-75",
                     account_id=account,
                     predecessor_source_id=second,
                 )
@@ -475,6 +562,11 @@ def test_concurrent_writes_keep_the_owners_answers(
     with owner_transaction(engine, DEMO) as conn:
         [saved] = [r for r in load_ledger(conn, DEMO)[0] if r.amount.amount < 0]
         assert saved.id != new_out and saved.user_category == Category.HEALTH
+        pair = TransferPair(saved.id, new_back)
+        answer_transfer(conn, DEMO, pair, None)
+    overlap(lambda conn: answer_transfer(conn, DEMO, pair, True), "posted in")
+    with owner_transaction(engine, DEMO) as conn:
+        assert [d.accepted for d in load_ledger(conn, DEMO)[1]] == [True]
 
 
 def test_removed_rows_can_return(runtime: Engine) -> None:  # noqa: F811
@@ -486,14 +578,14 @@ def test_removed_rows_can_return(runtime: Engine) -> None:  # noqa: F811
                 owner_id=DEMO, transaction_id=row, category="health"
             )
         )
-        conn.execute(sa.update(TransactionRow).values(removed_at=sa.func.now()))
+        remove_transaction(conn, DEMO, CHECKING, "a")
         assert load_ledger(conn, DEMO) == ([], [])
         assert record(conn, DEMO, "a", "-80") == row
         [returned], _ = load_ledger(conn, DEMO)
         assert returned.category == Category.HEALTH
         assert returned.amount.amount == Decimal(-80)
         # A removal delivered before the replacement loses nothing either.
-        conn.execute(sa.update(TransactionRow).values(removed_at=sa.func.now()))
+        remove_transaction(conn, DEMO, CHECKING, "a")
         record(conn, DEMO, "b", predecessor_source_id="a")
         [replacement], _ = load_ledger(conn, DEMO)
         assert replacement.id != row
@@ -531,11 +623,10 @@ def test_history_seeds_once(admin: Engine) -> None:  # noqa: F811
                 owner_id=DEMO, transaction_id=rows[0].id, category="other"
             )
         )
-        conn.execute(
-            sa.update(TransactionRow)
-            .where(TransactionRow.id == rows[1].id)
-            .values(removed_at=sa.func.now())
-        )
+        removed = conn.scalars(
+            select(TransactionRow.source_id).where(TransactionRow.id == rows[1].id)
+        ).one()
+        remove_transaction(conn, DEMO, rows[1].account_id, removed)
     before = everything(admin)
     for _ in range(2):
         seed(admin)
@@ -627,6 +718,11 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
         assert conn.scalar(text("SELECT current_user")) == "migrator"
     command.upgrade(CONFIG, "0004")
     command.check(CONFIG)
+    with admin.connect() as conn:
+        # Forced, so that a login that owns the tables is restricted as well.
+        forced = "SELECT relforcerowsecurity FROM pg_class WHERE oid = to_regclass(:t)"
+        for model in LEDGER:
+            assert conn.scalar(text(forced), {"t": model.__tablename__}) is True
     with admin.begin() as conn:
         add_accounts(conn, SECOND)
         out = record(conn, SECOND, "a")

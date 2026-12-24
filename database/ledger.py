@@ -30,23 +30,10 @@ def record_transaction(
 ) -> UUID:
     """Store the source's latest version of a row and return its stable ID.
 
-    A posted row names the pending row it replaces as its predecessor. That row
-    is hidden and the owner's answers move to the new one, in whatever order the
-    two arrive and however often. If the source withdraws the replacement and
-    reports the predecessor again, both the row and its answers come back.
-
-    Commit the rows together with their sync checkpoint.
+    A posted row names the pending row it replaces as its predecessor. Commit the
+    rows together with their sync checkpoint.
     """
     lock_ledger(conn, owner_id)
-    in_account = sa.and_(
-        TransactionRow.owner_id == owner_id, TransactionRow.account_id == account_id
-    )
-    successors = conn.execute(
-        select(TransactionRow.id, TransactionRow.removed_at)
-        .where(in_account, TransactionRow.predecessor_source_id == source_id)
-        .order_by(TransactionRow.id)
-    ).all()
-    replacement = next((s.id for s in successors if s.removed_at is None), None)
     facts = {
         "currency": currency,
         "amount": amount,
@@ -54,8 +41,8 @@ def record_transaction(
         "pending": pending,
         "merchant": merchant,
         "provider_category": provider_category,
+        "removed_at": None,
     }
-    now = sa.func.now()
     row_id: UUID = conn.execute(
         insert(TransactionRow)
         .values(
@@ -64,7 +51,6 @@ def record_transaction(
             account_id=account_id,
             source_id=source_id,
             predecessor_source_id=predecessor_source_id,
-            removed_at=now if replacement else None,
             **facts,
         )
         .on_conflict_do_update(
@@ -75,28 +61,88 @@ def record_transaction(
                 "predecessor_source_id": sa.func.coalesce(
                     predecessor_source_id, TransactionRow.predecessor_source_id
                 ),
-                "removed_at": sa.func.coalesce(TransactionRow.removed_at, now)
-                if replacement
-                else None,
             },
         )
         .returning(TransactionRow.id)
     ).scalar_one()
-    if predecessor_source_id is not None:
-        old_id = conn.scalar(
-            sa.update(TransactionRow)
-            .where(in_account, TransactionRow.source_id == predecessor_source_id)
-            .values(removed_at=sa.func.coalesce(TransactionRow.removed_at, now))
-            .returning(TransactionRow.id)
-        )
-        if old_id is not None:
-            _move_answers(conn, owner_id, old_id, row_id)
-    if replacement is not None:
-        _move_answers(conn, owner_id, row_id, replacement)
-    else:
-        for withdrawn in successors:
-            _move_answers(conn, owner_id, withdrawn.id, row_id)
+    _settle(conn, owner_id, account_id, source_id)
     return row_id
+
+
+def remove_transaction(
+    conn: Connection, owner_id: UUID, account_id: UUID, source_id: str
+) -> None:
+    """Hide a row that its source withdrew. An unknown or hidden row is fine."""
+    lock_ledger(conn, owner_id)
+    conn.execute(
+        sa.update(TransactionRow)
+        .where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.account_id == account_id,
+            TransactionRow.source_id == source_id,
+            TransactionRow.removed_at.is_(None),
+        )
+        .values(removed_at=sa.func.now(), current=False)
+    )
+    _settle(conn, owner_id, account_id, source_id)
+
+
+def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) -> None:
+    """Decide which versions of one charge are current and give them its answers.
+
+    A version is current unless its source withdrew it or a version that replaces
+    it, directly or through others, still stands. This depends only on what the
+    source last said about each version, never on the order it arrived in.
+    """
+    linked = {source_id}
+    while True:
+        found = conn.execute(
+            select(
+                TransactionRow.id,
+                TransactionRow.source_id,
+                TransactionRow.predecessor_source_id,
+                TransactionRow.removed_at,
+                TransactionRow.current,
+            )
+            .where(
+                TransactionRow.owner_id == owner_id,
+                TransactionRow.account_id == account_id,
+                sa.or_(
+                    TransactionRow.source_id.in_(linked),
+                    TransactionRow.predecessor_source_id.in_(linked),
+                ),
+            )
+            .order_by(TransactionRow.id)
+        ).all()
+        versions = {row.source_id: row for row in found}
+        wider = linked | set(versions)
+        wider |= {r.predecessor_source_id for r in found if r.predecessor_source_id}
+        if wider == linked:
+            break
+        linked = wider
+
+    replaced: set[str] = set()
+    for row in found:
+        older = row.predecessor_source_id if row.removed_at is None else None
+        while older is not None and older in versions and older not in replaced:
+            replaced.add(older)
+            older = versions[older].predecessor_source_id
+
+    current: list[UUID] = []
+    hidden: list[UUID] = []
+    for row in found:
+        is_current = row.removed_at is None and row.source_id not in replaced
+        (current if is_current else hidden).append(row.id)
+        if row.current != is_current:
+            conn.execute(
+                sa.update(TransactionRow)
+                .where(TransactionRow.owner_id == owner_id, TransactionRow.id == row.id)
+                .values(current=is_current)
+            )
+    # With no current version the answers stay put until one appears.
+    if current:
+        for old_id in hidden:
+            _move_answers(conn, owner_id, old_id, current[0])
 
 
 def set_category(
@@ -130,8 +176,10 @@ def answer_transfer(
 ) -> bool:
     """Accept or reject a pair, or clear the answer with None.
 
-    False if either row is not current.
+    False if either row is not current or both are the same row.
     """
+    if pair.outflow_id == pair.inflow_id:
+        return False
     lock_ledger(conn, owner_id)
     if not _current(conn, owner_id, pair.outflow_id, pair.inflow_id):
         return False
@@ -180,7 +228,7 @@ def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
         select(TransactionRow.id).where(
             TransactionRow.owner_id == owner_id,
             TransactionRow.id.in_(transaction_ids),
-            TransactionRow.removed_at.is_(None),
+            TransactionRow.current,
         )
     )
     return set(found) == set(transaction_ids)
@@ -235,10 +283,14 @@ def load_ledger(
     conn: Connection, owner_id: UUID
 ) -> tuple[list[Transaction], list[TransferDecision]]:
     """Load every current row and transfer answer, as cash_flow expects them."""
-    rows = conn.execute(
+    # One statement sees one moment. With two, a sync could commit in between and
+    # leave an answer pointing at a row that the first read did not return.
+    found = conn.execute(
         select(
             *TransactionRow.__table__.columns,
             CategoryOverride.category.label("user_category"),
+            TransferLink.inflow_id,
+            TransferLink.accepted,
         )
         .outerjoin(
             CategoryOverride,
@@ -247,32 +299,39 @@ def load_ledger(
                 CategoryOverride.transaction_id == TransactionRow.id,
             ),
         )
-        .where(TransactionRow.owner_id == owner_id, TransactionRow.removed_at.is_(None))
-        .order_by(TransactionRow.posted_on, TransactionRow.id)
-    )
-    transactions = [
-        Transaction(
-            owner_id=row.owner_id,
-            id=row.id,
-            account_id=row.account_id,
-            amount=Money(row.amount, row.currency),
-            posted_on=row.posted_on,
-            pending=row.pending,
-            merchant=row.merchant,
-            provider_category=_category(row.provider_category),
-            user_category=_category(row.user_category),
+        .outerjoin(
+            TransferLink,
+            sa.and_(
+                TransferLink.owner_id == TransactionRow.owner_id,
+                TransferLink.outflow_id == TransactionRow.id,
+            ),
         )
-        for row in rows
-    ]
-    links = conn.execute(
-        select(TransferLink.outflow_id, TransferLink.inflow_id, TransferLink.accepted)
-        .where(TransferLink.owner_id == owner_id)
-        .order_by(TransferLink.outflow_id, TransferLink.inflow_id)
+        .where(
+            TransactionRow.owner_id == owner_id,
+            sa.or_(TransactionRow.current, TransferLink.inflow_id.is_not(None)),
+        )
+        .order_by(TransactionRow.posted_on, TransactionRow.id, TransferLink.inflow_id)
     )
-    return transactions, [
-        TransferDecision(TransferPair(link.outflow_id, link.inflow_id), link.accepted)
-        for link in links
-    ]
+    # A row repeats once for each answer about it as the outflow.
+    transactions: dict[UUID, Transaction] = {}
+    decisions: list[TransferDecision] = []
+    for row in found:
+        if row.current and row.id not in transactions:
+            transactions[row.id] = Transaction(
+                owner_id=row.owner_id,
+                id=row.id,
+                account_id=row.account_id,
+                amount=Money(row.amount, row.currency),
+                posted_on=row.posted_on,
+                pending=row.pending,
+                merchant=row.merchant,
+                provider_category=_category(row.provider_category),
+                user_category=_category(row.user_category),
+            )
+        if row.inflow_id is not None:
+            pair = TransferPair(row.id, row.inflow_id)
+            decisions.append(TransferDecision(pair, row.accepted))
+    return list(transactions.values()), decisions
 
 
 def _category(value: str | None) -> Category | None:
