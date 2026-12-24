@@ -33,7 +33,11 @@ one and then accepts its codes, so whoever stole a session could confirm a delet
 their own app. Supabase stores which authenticator a session used last, and the API
 refuses one that was added after that session began. Its owner signs in again, which needs
 the email code. The API also refuses sessions that did not begin with that code, because a
-stolen session could set a password. A thief who also reads the email is not stopped.
+stolen session could set a password. [0015](0015-browser-sign-in.md) lists the Supabase
+settings this relies on.
+
+Two thieves are not stopped: one who also reads the email, and one who shares a live
+session during the minutes in which its owner enters a code there.
 
 ## Disconnecting
 
@@ -70,8 +74,9 @@ private login, so row security limits it to its owner.
   list, and a new column is exported unless it is named there.
 - **Formulas:** a spreadsheet can run a cell that starts with `=`, `+`, `-` or `@`, and a
   merchant's name comes from outside. Such text gets an apostrophe in front, as
-  [OWASP](https://owasp.org/www-community/attacks/CSV_Injection) recommends. Numbers are
-  written by us and keep their minus sign, so sums still work.
+  [OWASP](https://owasp.org/www-community/attacks/CSV_Injection) recommends, and also after
+  a semicolon or line break inside it. Numbers are written by us and keep their minus
+  sign, so sums still work.
 
 The answer is the file itself, not a job. A stored export would be one more copy to
 protect and delete.

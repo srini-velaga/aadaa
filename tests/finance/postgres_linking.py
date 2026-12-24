@@ -13,7 +13,7 @@ from datetime import timedelta
 from importlib import import_module
 from itertools import count
 from secrets import token_bytes, token_hex
-from threading import Thread
+from threading import Event, Thread
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -567,6 +567,42 @@ def test_signing_out_does_not_remove_what_another_request_stored(
     send(1, "POST", CONNECTIONS, 401, first)
     [stored] = rows(admin, ProviderConnection)
     assert stored.source_id == plaid.item().id
+
+
+def test_a_failed_request_waits_for_one_that_is_storing_the_same_bank(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
+    storing, finished = Event(), Event()
+
+    def store(*args: Any) -> None:
+        store_credential(*args)
+        storing.set()
+        assert not finished.wait(0.5), "It did not wait"
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            other.start()
+            assert storing.wait(10)
+            plaid.down = {"/accounts/get"}
+
+    answers: list[Any] = []
+    other = Thread(
+        target=lambda: answers.append(send(1, "POST", CONNECTIONS, 201, second))
+    )
+    monkeypatch.setattr(linking, "store_credential", store)
+    plaid.before = overlap
+    send(1, "POST", CONNECTIONS, 503, first)
+    finished.set()
+    other.join()
+    [stored] = rows(admin, ProviderConnection)
+    assert answers and stored.source_id == plaid.item().id
 
 
 def test_only_its_own_claim_is_released(

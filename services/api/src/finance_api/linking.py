@@ -420,6 +420,8 @@ def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
     try:
         # The owner was verified when the request began, and may have signed out since.
         with owner_transaction(private_engine(), owner) as conn:
+            # Another request may be storing it right now.
+            lock_ledger(conn, owner)
             if find_connection(conn, owner, PROVIDER, source_id) is not None:
                 return
         bank.provider.disconnect(link.credential)

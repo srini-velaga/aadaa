@@ -19,9 +19,9 @@ export = import_module("finance_api.export")
         "+1+1",
         "-2+3",
         "@SUM(A1:A9)",
-        "\t=1+1",
-        "\r=1+1",
-        "\n=1+1",
+        "\tPlain",
+        "\rPlain",
+        "\nPlain",
         "  =1+1",
         "\u00a0=1+1",
         "＝1+1",
@@ -53,8 +53,21 @@ def test_other_values_stay_exact(value: object, cell: str) -> None:
     assert export.safe_cell(value) == cell
 
 
+@pytest.mark.parametrize("separator", list(",;\t"))
+def test_a_value_cannot_become_a_formula_in_another_cell(separator: str) -> None:
+    """Some countries' spreadsheets split at a semicolon, and then ignore our quotes."""
+    name = "Shop;=1+1\r\n=2+2; @SUM(A1)\t-3\n\n+4;＝5"
+    content = export.write_zip([("shops", ["id", "name"], [{"id": 1, "name": name}])])
+    with ZipFile(io.BytesIO(content)) as archive:
+        text = archive.read("shops.csv").decode("utf-8-sig")
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
+    cells = [cell for row in reader for cell in row]
+    for piece in [p for cell in cells for p in cell.splitlines()]:
+        assert not piece.strip().startswith(("=", "+", "-", "@", "＝")), piece
+
+
 def test_a_value_cannot_leave_its_cell() -> None:
-    name = 'Shop",=1+1\r\n=2+2;=3+3'
+    name = 'Shop",=1+1\r\nsecond line;third'
     content = export.write_zip([("shops", ["name"], [{"name": name}])])
     with ZipFile(io.BytesIO(content)) as archive:
         assert archive.namelist() == ["README.txt", "shops.csv"]

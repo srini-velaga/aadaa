@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
@@ -13,6 +14,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 # four are the wide forms that some of them treat the same way.
 # https://owasp.org/www-community/attacks/CSV_Injection
 FORMULA_STARTS = tuple("=+-@\t\r\n＝＋－＠")
+# Opened with another separator than ours, a value can also break into cells here.
+INNER_CELL = re.compile(r"([;\t\r\n]\s*)(?=[=+\-@＝＋－＠])")
 README = """Your aadaa data
 
 Each CSV file holds one kind of record. An ID in one file refers to the same ID in
@@ -23,7 +26,7 @@ another, so account_id in transactions.csv is the id in accounts.csv.
 - An empty cell means unknown or none, never zero.
 - transactions.csv also lists transactions that the bank replaced or withdrew. They
   count nowhere, and "current" is False for them.
-- Text that a spreadsheet could run as a formula starts with an extra apostrophe (').
+- Text that a spreadsheet could run as a formula has an extra apostrophe (') before it.
 - Your sign-in email address and the keys to your bank connections are not included.
 """
 
@@ -41,6 +44,7 @@ def safe_cell(value: Any) -> str:
     text = json.dumps(value) if isinstance(value, dict | list) else str(value)
     # Some programs ignore spaces before a formula.
     risky = text.startswith(FORMULA_STARTS) or text.lstrip().startswith(FORMULA_STARTS)
+    text = INNER_CELL.sub(r"\1'", text)
     return "'" + text if risky else text
 
 
