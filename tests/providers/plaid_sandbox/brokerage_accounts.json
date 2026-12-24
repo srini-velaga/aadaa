@@ -17,6 +17,38 @@
       "type": "investment"
     },
     {
+      "account_id": "cDw8retireV6c",
+      "balances": {
+        "available": null,
+        "current": 8000,
+        "iso_currency_code": "USD",
+        "limit": null,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "7777",
+      "name": "Workplace Retirement",
+      "official_name": null,
+      "subtype": "401k",
+      "type": "investment"
+    },
+    {
+      "account_id": "cDw8emptyW7d",
+      "balances": {
+        "available": null,
+        "current": 0,
+        "iso_currency_code": "USD",
+        "limit": null,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "8888",
+      "name": "Emptied IRA",
+      "official_name": null,
+      "subtype": "ira",
+      "type": "investment"
+    },
+    {
       "account_id": "cDw8walletU5b",
       "balances": {
         "available": null,

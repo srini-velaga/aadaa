@@ -79,6 +79,22 @@ class BankConnection(BaseModel):
             "deleted our key, so suggest that they also remove access at the bank."
         )
     )
+    holdings: Literal["not_shared", "waiting", "updated", "failed", "unsupported"] = (
+        Field(
+            description=(
+                "How the last update of investments went. It never sets last_update_"
+                "failed. Not shared: the owner has not agreed yet, so offer it. "
+                "Waiting: agreed, and not fetched yet. Failed: at least one account "
+                "was not saved, keeps any earlier holdings and is tried again. That "
+                "includes an account that had holdings and is no longer listed. "
+                "Unsupported: the institution shares none, or it was not approved "
+                "there."
+            )
+        )
+    )
+    holdings_updated_at: datetime | None = Field(
+        description="When every account that shares holdings was last saved."
+    )
     accounts: list[LinkedAccount] = Field(description="Without archived accounts.")
 
 
@@ -136,6 +152,10 @@ def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
             next_attempt_at=row.next_attempt_at,
             withdrawn_at=row.withdrawn_at,
             revocation=_revocation(row),
+            holdings=(row.holdings_state or "waiting")
+            if row.shares_holdings
+            else "not_shared",
+            holdings_updated_at=row.holdings_success_at,
             accounts=linked[row.id],
         )
         for row in conn.execute(connections(owner))

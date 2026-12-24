@@ -96,6 +96,7 @@ def send(client: TestClient, body: bytes, token: str | None) -> int:
     ("kind", "code", "cause"),
     [
         ("TRANSACTIONS", "SYNC_UPDATES_AVAILABLE", "event"),
+        ("HOLDINGS", "DEFAULT_UPDATE", "event"),
         ("ITEM", "ERROR", "event"),
         ("ITEM", "USER_PERMISSION_REVOKED", "event"),
         ("ITEM", "LOGIN_REPAIRED", "repaired"),

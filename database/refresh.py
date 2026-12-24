@@ -10,8 +10,10 @@ from uuid import UUID
 import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.connections import (
+    INVESTMENTS,
     REFRESH_EVERY,
     ConnectionState,
+    HoldingsState,
     closing_day,
     retry_delay,
 )
@@ -181,6 +183,9 @@ def connections(owner_id: UUID) -> Select[Any]:
             ProviderConnection.last_success_at,
             ProviderConnection.withdrawn_at,
             ProviderConnection.revoked_at,
+            ProviderConnection.holdings_state,
+            ProviderConnection.holdings_success_at,
+            agreed_to_holdings().label("shares_holdings"),
         )
         .where(ProviderConnection.owner_id == owner_id)
         .order_by(ProviderConnection.id)
@@ -241,13 +246,19 @@ def due_connections(conn: Connection, owner_id: UUID) -> Sequence[UUID]:
 def record_success(
     conn: Connection, owner_id: UUID, connection_id: UUID, seen: ConnectionHealth
 ) -> None:
+    """Plan the next refresh. It comes sooner while only the holdings are missing."""
+    query = select(ProviderConnection.holdings_failures)
+    failures = conn.scalar(query.where(*_this(owner_id, connection_id)))
+    wait = REFRESH_EVERY
+    if failures:
+        wait = min(retry_delay(failures) or wait, wait)
     _record(
         conn,
         owner_id,
         connection_id,
         seen,
         failures=0,
-        next_attempt_at=func.clock_timestamp() + REFRESH_EVERY,
+        next_attempt_at=func.clock_timestamp() + wait,
         last_success_at=func.clock_timestamp(),
     )
 
@@ -303,6 +314,54 @@ def record_ended(
         state=state.value,
         next_attempt_at=None,
     )
+
+
+def agreed_to_holdings() -> sa.ColumnElement[bool]:
+    """Whether the owner of a ProviderConnection row shares its investments with us."""
+    agreed = select(BankConsent.connection_id).where(
+        BankConsent.owner_id == ProviderConnection.owner_id,
+        BankConsent.connection_id == ProviderConnection.id,
+        BankConsent.withdrawn_at.is_(None),
+        BankConsent.scopes.contains([INVESTMENTS]),
+    )
+    return agreed.exists()
+
+
+def shares_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> bool:
+    query = select(agreed_to_holdings()).where(*_this(owner_id, connection_id))
+    return bool(conn.scalar(query))
+
+
+def await_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Forget the last answer, because the owner has just agreed again."""
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(*_this(owner_id, connection_id))
+        .values(holdings_state=None, holdings_failures=0)
+    )
+
+
+def record_holdings_state(
+    conn: Connection,
+    owner_id: UUID,
+    connection_id: UUID,
+    seen: ConnectionHealth,
+    state: HoldingsState,
+) -> None:
+    """Record it apart from the connection's own state, which stays as it is.
+
+    As in record_failure, an extra attempt before the planned one uses up no retry.
+    """
+    values: dict[str, Any] = {"holdings_state": state.value, "holdings_failures": 0}
+    if state == HoldingsState.FAILED:
+        failures = ProviderConnection.holdings_failures
+        early = ProviderConnection.next_attempt_at > func.clock_timestamp()
+        values["holdings_failures"] = sa.case(
+            (sa.and_(failures > 0, early), failures), else_=failures + 1
+        )
+    elif state == HoldingsState.UPDATED:
+        values["holdings_success_at"] = func.clock_timestamp()
+    _record(conn, owner_id, connection_id, seen, **values)
 
 
 def withdraw_consent(

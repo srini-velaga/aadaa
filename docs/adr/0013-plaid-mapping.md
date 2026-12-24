@@ -62,7 +62,7 @@ cursor is the only value in it that changes.
 
 ## Investments
 
-Positions are always `Unsupported`, even on a connection that includes them.
+See [0025](0025-brokerage-holdings.md) for holdings. Investment activity is not fetched.
 
 ## To confirm in Sandbox
 

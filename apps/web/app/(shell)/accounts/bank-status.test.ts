@@ -13,6 +13,8 @@ const bank: BankView = {
   next_attempt_at: null,
   withdrawn_at: null,
   revocation: null,
+  holdings: "not_shared",
+  holdings_updated_at: null,
   accounts: [],
   updating: false,
 };

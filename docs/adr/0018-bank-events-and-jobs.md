@@ -23,7 +23,7 @@ that arrived.
 | Not signed by Plaid, changed, or too old | 401. Plaid does not repeat it | None |
 | The key cannot be looked up, or the database is down | 503. Plaid [repeats it for up to a day](https://plaid.com/docs/api/webhooks/#webhook-retries) | None yet |
 | Verified, for an unknown connection or an event we do not use | 204 | None |
-| `SYNC_UPDATES_AVAILABLE`, `ERROR`, `USER_PERMISSION_REVOKED` | 204 | A refresh |
+| `SYNC_UPDATES_AVAILABLE`, `ERROR`, `USER_PERMISSION_REVOKED`, `HOLDINGS: DEFAULT_UPDATE` | 204 | A refresh |
 | `LOGIN_REPAIRED` | 204 | A refresh that first reopens a connection waiting for a sign-in |
 
 An event only says which connection to look at. The refresh asks Plaid for the facts, so
