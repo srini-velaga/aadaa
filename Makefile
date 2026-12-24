@@ -178,8 +178,10 @@ db-demo:
 
 check-demo: build-web test-demo
 
+# One at a time. Chromium drops open requests, also local ones, when a network interface
+# gets or loses an address, and other tests' containers can cause that on Linux.
 test-demo:
-	.venv/bin/python -m pytest -q $(PARALLEL) $(POSTGRES_TESTS) -k browser
+	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k browser
 
 # Needs make build-web and Chromium. Runs every test_*.py kept beside the web code.
 .PHONY: test-previews
