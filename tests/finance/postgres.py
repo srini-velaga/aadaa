@@ -647,8 +647,34 @@ def test_manual_account_api(
         assert call(1, "POST", url(card, "/balances"), 201, json=entry) == saved
         assert call(2, "GET", url(savings), 200)["archived_at"] is None
 
-        # A balance that overlaps an archive waits for it and is then refused.
+        saved_entries = count(Observation) or 0
+        assert (count(AccountRow), saved_entries) == before
+
+        def wait_for_lock() -> None:
+            waiting = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
+            )
+            for _ in range(100):
+                with admin.connect() as watcher:
+                    if watcher.scalar(waiting):
+                        return
+                time.sleep(0.05)
+            pytest.fail("The request did not wait for the account lock")
+
         with ThreadPoolExecutor(1) as pool:
+            # An archive that waits for a balance is dated after that balance.
+            mine = AccountRow.owner_id == owners[1], AccountRow.id == unknown
+            with admin.begin() as conn:
+                conn.execute(select(AccountRow.id).where(*mine).with_for_update())
+                ending = pool.submit(call, 1, "POST", url(unknown, "/archive"), 200)
+                wait_for_lock()
+                last = record_balance(
+                    conn, owners[1], unknown, "EUR", Decimal(1), date(2026, 3, 5)
+                )
+            archived_at = datetime.fromisoformat(ending.result()["archived_at"])
+            assert archived_at > last.observed_at
+
+            # A balance that waits for an archive is refused.
             with admin.begin() as conn:
                 conn.execute(
                     sa.update(AccountRow)
@@ -658,18 +684,10 @@ def test_manual_account_api(
                 late = pool.submit(
                     call, 1, "POST", url(savings, "/balances"), 409, json=entry | fresh
                 )
-                waiting = text(
-                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
-                )
-                for _ in range(100):
-                    with admin.connect() as watcher:
-                        if watcher.scalar(waiting):
-                            break
-                    time.sleep(0.05)
-                else:
-                    pytest.fail("The balance did not wait for the archive")
+                wait_for_lock()
             late.result()
-        assert (count(AccountRow), count(Observation)) == before
+        # Only the balance added directly above was saved.
+        assert (count(AccountRow), count(Observation)) == (before[0], saved_entries + 1)
     private_engine().dispose()
     private_engine.cache_clear()
 

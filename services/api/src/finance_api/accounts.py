@@ -308,10 +308,12 @@ def archive(account_id: UUID, access: Access) -> Account:
     """
     conn, owner = access
     _manual(conn, owner, account_id)
+    # now() is when the request began, which can precede a balance it waited for.
+    archived_at = func.coalesce(AccountRow.archived_at, func.clock_timestamp())
     query = (
         update(AccountRow)
         .where(AccountRow.owner_id == owner, AccountRow.id == account_id)
-        .values(archived_at=func.coalesce(AccountRow.archived_at, func.now()))
+        .values(archived_at=archived_at)
         .returning(*fields)
     )
     return Account.model_validate(conn.execute(query).mappings().one())
