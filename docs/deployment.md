@@ -92,7 +92,7 @@ Open Cloud Shell, upload the certificate with its **Upload** menu, and run this 
 Paste the demo password when it waits. It will not appear on screen.
 
 ```sh
-PROJECT=aadaa-demo REGION=us-east5
+export PROJECT=aadaa-demo REGION=us-east5
 gcloud config set project "$PROJECT"
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
     secretmanager.googleapis.com
@@ -112,16 +112,20 @@ git clone https://github.com/srini-velaga/aadaa.git
 ```
 
 If a command says that a new account or API does not exist yet, wait a minute and run
-it again.
+it again. For the password, repeat all three lines from `read` to `unset`.
 
-Deploy now, and again after each change to the API or `database/`. Apply a new
-migration first, with `make db-migrate ENV_FILE=.env.demo`. The script uses region
-`us-east5` unless you set `REGION`.
+Deploy now, and again after each change to `services/api/`, `packages/`, `database/` or
+`uv.lock`. If the change has a new migration, apply it first: in the clone on your
+computer that holds `.env.demo`, run `git pull` and
+`make db-migrate ENV_FILE=.env.demo`. Then, in Cloud Shell:
 
 ```sh
-cd aadaa && git pull
-sh infrastructure/deploy-api.sh "$PROJECT" POOLER_HOST PROJECT_REF
+cd ~/aadaa && git pull
+sh infrastructure/deploy-api.sh aadaa-demo POOLER_HOST PROJECT_REF
 ```
+
+The script uses region `us-east5`. If you exported another `REGION` above, export it
+again in each new Cloud Shell session.
 
 The script builds the image, deploys it, checks `/health` and reads the demo account.
 It ends with the address for Vercel. Use `/health` from outside. Cloud Run answers
@@ -134,8 +138,9 @@ It ends with the address for Vercel. Use `/health` from outside. Cloud Run answe
    - `API_BASE_URL`: the address the script printed.
    - `ENABLE_EXPERIMENTAL_COREPACK`: `1`, so that Vercel uses the pinned pnpm.
 3. Deploy. The first build can fail on Vercel's newer default Node version.
-4. In **Settings → Build and Deployment**, set **Node.js Version** to 24.x. In
-   **Settings → Functions**, set the region to Cleveland (`cle1`). Then redeploy.
+4. In **Settings → Build and Deployment**, set **Node.js Version** to 24.x. Then
+   redeploy. [vercel.json](../apps/web/vercel.json) keeps the functions in Cleveland
+   (`cle1`), near the API.
 
 Add no database setting here. Every push to main then updates the site.
 
