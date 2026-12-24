@@ -204,6 +204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bank Connections
+         * @description List bank connections, what to do about broken ones and how old balances are.
+         */
+        get: operations["bank_connections_v1_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/accounts": {
         parameters: {
             query?: never;
@@ -564,6 +584,38 @@ export interface components {
              */
             observed_at: string;
         };
+        /** BankConnection */
+        BankConnection: {
+            /**
+             * Accounts
+             * @description Without archived accounts.
+             */
+            accounts: components["schemas"]["LinkedAccount"][];
+            /**
+             * Action
+             * @description What the owner can do. To reconnect is to sign in to the institution again. To retry is to start updates that stopped after a long outage.
+             */
+            action: ("reconnect" | "retry") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Success At */
+            last_success_at: string | null;
+            /**
+             * Last Update Failed
+             * @description True from a failed update until one succeeds.
+             */
+            last_update_failed: boolean;
+            /**
+             * Next Attempt At
+             * @description Null when no further update is planned.
+             */
+            next_attempt_at: string | null;
+            /** @description Only an active connection is refreshed. A disconnected one lost its access for good, so the institution must be linked as new. */
+            state: components["schemas"]["ConnectionState"];
+        };
         /** CashFlow */
         CashFlow: {
             /**
@@ -665,6 +717,11 @@ export interface components {
              */
             skip_lines: number[];
         };
+        /**
+         * ConnectionState
+         * @enum {string}
+         */
+        ConnectionState: "active" | "paused" | "reauth_required" | "disconnected";
         /** Coverage */
         Coverage: {
             /**
@@ -699,7 +756,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "transfers_to_review" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**
@@ -948,6 +1005,29 @@ export interface components {
              * Format: date
              */
             posted_on: string;
+        };
+        /** LinkedAccount */
+        LinkedAccount: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * As Of
+             * @description The day that the last reading closes. Null when there is none.
+             */
+            as_of: string | null;
+            /**
+             * Source At
+             * @description When the institution says that balance was true.
+             */
+            source_at: string | null;
+            /**
+             * Stale
+             * @description True when that is longer ago than an account of this type should be. The balance still counts in every total, so show its age.
+             */
+            stale: boolean;
         };
         /** MonthlyFlow */
         MonthlyFlow: {
@@ -1984,6 +2064,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bank_connections_v1_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {

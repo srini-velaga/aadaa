@@ -122,6 +122,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0008 | Source times of balances from providers, and the state of each connection. Balances stay | Never |
 | 0007 | Provider connections, their account links, sync cursors and gaps | Any connection is stored |
 | 0006 | Uploaded CSV files that wait for confirmation. Transactions stay | Any confirmed import is stored, even an undone one |
 | 0005 | All holdings, past ones included, and securities. Accounts and balances stay | Never |
@@ -135,8 +136,9 @@ Run `make db-migrate db-seed` to recreate the examples.
 Logins created before one of these revisions, or before rolling it back, need its
 grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private login
 only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
-[ADR 0010](adr/0010-holdings-storage.md) for 0005 and
-[ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only). After rolling back 0002 or 0001,
+[ADR 0010](adr/0010-holdings-storage.md) for 0005,
+[ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only) and
+[ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only). After rolling back 0002 or 0001,
 drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

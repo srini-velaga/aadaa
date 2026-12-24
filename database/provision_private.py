@@ -43,7 +43,13 @@ def provision_private() -> None:
                 public.accounts, public.balance_observations, public.transactions,
                 public.category_overrides, public.transfer_links, public.securities,
                 public.holding_snapshots, public.holdings, public.import_previews,
-                public.imports TO finance_private
+                public.imports, public.provider_accounts, public.balance_snapshots
+                TO finance_private
+        """)
+        # Leaves out the sync cursor and the provider's own ID.
+        conn.execute("""
+            GRANT SELECT (owner_id, id, state, failures, next_attempt_at,
+                last_success_at) ON public.provider_connections TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)

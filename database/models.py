@@ -6,6 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
+from financial_core.connections import ConnectionState
 from financial_core.ledger import Category
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -73,6 +74,30 @@ class Observation(Base):
         ),
         sa.CheckConstraint("char_length(note) BETWEEN 1 AND 240", name="note_length"),
         sa.UniqueConstraint("owner_id", "request_id", name="balance_request"),
+    )
+
+
+class BalanceSnapshot(Base):
+    """The provider's last reading of a day, one for each account.
+
+    It points at the entry that holds the amount. source_at is when the provider
+    says the balance was true. Write with database.refresh."""
+
+    __tablename__ = "balance_snapshots"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    as_of: Mapped[date] = mapped_column(primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    source_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id", "observed_at"],
+            [
+                "balance_observations.owner_id",
+                "balance_observations.account_id",
+                "balance_observations.observed_at",
+            ],
+        ),
     )
 
 
@@ -243,8 +268,8 @@ class TransferLink(Base):
 class ProviderConnection(Base):
     """An owner's sign-in at one institution, with the position of its last sync.
 
-    A null cursor means that the next sync fetches everything. Write with
-    database.sync."""
+    A null cursor means that the next sync fetches everything. Only an active
+    connection has a next attempt. Write with database.sync and database.refresh."""
 
     __tablename__ = "provider_connections"
     owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
@@ -252,10 +277,26 @@ class ProviderConnection(Base):
     provider: Mapped[str]
     source_id: Mapped[str]
     cursor: Mapped[str | None]
+    state: Mapped[str] = mapped_column(server_default=ConnectionState.ACTIVE.value)
+    # Failed attempts since the last one that succeeded.
+    failures: Mapped[int] = mapped_column(server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    last_success_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.UniqueConstraint(
             "owner_id", "provider", "source_id", name="connection_source"
         ),
+        sa.CheckConstraint(
+            sa.column("state").in_([s.value for s in ConnectionState]),
+            name="connection_state",
+        ),
+        sa.CheckConstraint(
+            "(state = 'active') = (next_attempt_at IS NOT NULL)",
+            name="only_active_is_scheduled",
+        ),
+        sa.CheckConstraint("failures >= 0", name="failure_count"),
     )
 
 

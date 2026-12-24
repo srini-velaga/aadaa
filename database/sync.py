@@ -172,7 +172,7 @@ def save_sync(
     started from. Its changes may be older than what is stored, so drop them.
     """
     lock_ledger(conn, owner_id)
-    accounts = _accounts(conn, owner_id, connection_id)
+    accounts = linked_accounts(conn, owner_id, connection_id)
     for page in changes.pages:
         reported = {row.source_account_id for row in page.rows}
         if not reported | {g.source_account_id for g in page.gaps} <= accounts.keys():
@@ -303,7 +303,7 @@ def _posted_on(row: Row[Any]) -> date | None:
     return None if row.pending else row.posted_on
 
 
-def _accounts(
+def linked_accounts(
     conn: Connection, owner_id: UUID, connection_id: UUID
 ) -> dict[str, Row[Any]]:
     """Load each provider account with our ID and currency, or None for both."""
