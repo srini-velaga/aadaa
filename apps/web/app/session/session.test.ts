@@ -454,6 +454,22 @@ it("checks the email code even if a session appeared in storage", async () => {
   });
 });
 
+it("does not use up an accepted email code when the next step fails", async () => {
+  const { session } = await open();
+  await session.signIn({ email: EMAIL });
+  answers["/auth/v1/user"] = () => fail(503, "unexpected_failure");
+  await session.verifyEmail("246810");
+  expect(session.getSnapshot().error?.canRetry).toBe(true);
+  // Supabase would refuse the same code now, so Continue must not send it again.
+  answers["/auth/v1/user"] = () => Response.json(tokens("aal1").user);
+  answers["/auth/v1/verify"] = () => fail(403, "otp_expired");
+  await session.verifyEmail("246810");
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "mfa_challenge" },
+    error: null,
+  });
+});
+
 it("says the session ended when a reload finds it gone during MFA", async () => {
   answers["/auth/v1/user"] = () => fail(403, "session_not_found");
   const storage = memory();

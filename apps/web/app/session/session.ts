@@ -101,6 +101,8 @@ export function createSession(
   let retryAction: (() => Promise<void>) | null = null;
   // Stops requests for a session that is over, which would store it again.
   let ended = new AbortController();
+  // Whether the stored session came from this sign-in's email code.
+  let emailVerified = false;
 
   const wasStored = storage.getItem(KEY) !== null;
   // auth-js sends whole sessions to every tab that uses the same key, so each
@@ -146,6 +148,7 @@ export function createSession(
   function clear() {
     ended.abort();
     ended = new AbortController();
+    emailVerified = false;
     storage.removeItem(KEY);
   }
 
@@ -368,12 +371,11 @@ export function createSession(
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
       const { email } = flow;
-      let opened = false;
       await run("confirming_verification", async () => {
-        // The code works once. A retry continues from the session it opened.
-        if (!opened)
+        // The code works once. Trying again continues from the session it opened.
+        if (!emailVerified)
           unwrap(await auth.verifyOtp({ email, token, type: "email" }));
-        opened = true;
+        emailVerified = true;
         return resume();
       });
     },

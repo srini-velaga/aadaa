@@ -32,11 +32,13 @@ cookies, so another site cannot use a visitor's session. The API still checks ev
 request. The refresh token goes only to Supabase.
 
 **Sign-out clears first.** Stored tokens and everything on screen go at once, also in
-a duplicated tab. Requests still in flight are stopped, so a late answer cannot
-store the session again. Then the API's sign-out endpoint ends the session. If the
-access token has expired by then, the browser renews it first. The page says the
-session is over only when the API confirms it or Supabase says it no longer exists.
-Otherwise it says so and offers a retry with the tokens kept in memory.
+a duplicated tab. A late answer from Supabase cannot store the session again. Then
+the API's sign-out endpoint ends the session. If the access token has expired by then,
+the browser renews it first. After someone signs out, the page says the session is
+over only when the API confirms it or Supabase says it no longer exists. Otherwise it
+says so and offers a retry with the tokens kept in memory. When the API refuses a
+request for data, the page signs out and tries once, without a message, to end the
+session at Supabase.
 
 **Nothing is shared between sessions.** Private responses are `private, no-store`, and
 private pages are rebuilt for each session. An answer that arrives after the session
