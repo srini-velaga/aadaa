@@ -1,10 +1,9 @@
 # 0013 · Plaid responses and the provider contracts
 
 Proposed for [RKI-43](https://linear.app/rkive15/issue/RKI-43). `providers.plaid`
-maps Plaid's responses to the contracts in [0006](0006-provider-contracts.md). It
-runs offline: the caller supplies a transport, and only tests do so today. The
-live transport, API keys and Link belong to
-[RKI-9](https://linear.app/rkive15/issue/RKI-9).
+maps Plaid's responses to the contracts in [0006](0006-provider-contracts.md). The
+caller supplies the transport. [0021](0021-linking-a-bank.md) adds the live one, API
+keys and Link.
 
 ## Amounts
 
@@ -36,8 +35,8 @@ invent income under [0007](0007-cash-flow-and-transfers.md):
 - transfers that Plaid calls "other", and rows that it could not categorize
 
 An uncategorized outflow still counts as spending unless it waits for transfer
-review, and an uncategorized inflow is reported as unclassified. Nothing uses
-these choices until RKI-9, so they are open to correction.
+review, and an uncategorized inflow is reported as unclassified. On 2026-12-24
+the owner confirmed this for loan payments, cash, checks and payment apps.
 
 ## Linking
 
@@ -47,8 +46,8 @@ investments.
 
 If linking fails after the token exchange, the adapter removes the new Item and
 raises `LinkRejected`, so the owner signs in again. If the removal fails too, the
-Item stays at Plaid with no stored token. RKI-9 should have its transport retry
-brief outages, and log the Item ID so that a leftover can be found.
+Item stays at Plaid with no stored token. The transport therefore retries brief
+outages, and the Item's ID is logged so that a leftover can be found.
 
 ## Errors
 
@@ -67,7 +66,8 @@ Positions are always `Unsupported`, even on a connection that includes them.
 
 ## To confirm in Sandbox
 
-RKI-9 should check these, which the documentation leaves open:
+The documentation leaves these open. `make check-plaid-sandbox` checks them, and has not
+run yet:
 
 - the error for a bad cursor
 - that a removed Item answers `ITEM_NOT_FOUND`, as documented
@@ -75,9 +75,9 @@ RKI-9 should check these, which the documentation leaves open:
   fetches ask `/item/get` first. This one does not, because that endpoint allows
   [15 requests a minute per
   connection](https://plaid.com/docs/errors/rate-limit-exceeded/) and a long
-  history takes many pages. Until this is confirmed, the sync worker should call
-  `connection_status` once before each sync.
+  history takes many pages. The worker fetches balances before each sync, which asks
+  first.
 
 ## Rollback
 
-No service imports this module. Revert the pull request.
+See [0021](0021-linking-a-bank.md#rollout-and-rollback).

@@ -1,6 +1,6 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019.
+The reasons for each grant are in ADRs 0016 to 0019 and 0021.
 """
 
 import os
@@ -67,6 +67,8 @@ GRANT SELECT, INSERT (owner_id, account_id, currency, amount, as_of, note,
     request_id) ON public.balance_observations TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
     ON public.balance_snapshots TO finance_worker;
+-- The bank's token, which it opens but never changes, ADR 0021.
+GRANT SELECT ON public.connection_credentials TO finance_worker;
 -- Jobs, ADR 0018.
 GRANT SELECT, INSERT (owner_id, id, connection_id, cause),
     UPDATE (state, reason, attempt, started_at, finished_at, expected_by)

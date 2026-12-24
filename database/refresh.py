@@ -166,6 +166,7 @@ def connections(owner_id: UUID) -> Select[Any]:
     return (
         select(
             ProviderConnection.id,
+            ProviderConnection.institution_name,
             ProviderConnection.state,
             ProviderConnection.failures,
             ProviderConnection.next_attempt_at,
@@ -282,6 +283,15 @@ def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
         )
     )
     return bool(resumed.rowcount)
+
+
+def end_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Stop for good, because the provider says that the access was revoked."""
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(*_this(owner_id, connection_id))
+        .values(state=ConnectionState.DISCONNECTED.value, next_attempt_at=None)
+    )
 
 
 def _record(

@@ -290,6 +290,9 @@ class ProviderConnection(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     provider: Mapped[str]
     source_id: Mapped[str]
+    # Null only for a connection that was stored before 0011.
+    institution_id: Mapped[str | None]
+    institution_name: Mapped[str | None]
     cursor: Mapped[str | None]
     state: Mapped[str] = mapped_column(server_default=ConnectionState.ACTIVE.value)
     # Failed attempts since the last one that succeeded.
@@ -314,6 +317,52 @@ class ProviderConnection(Base):
     )
 
 
+class ConnectionCredential(Base):
+    """The provider's token for a connection, encrypted. See ADR 0021.
+
+    Only database.credentials reads or writes it."""
+
+    __tablename__ = "connection_credentials"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Names the key that sealed it, and is not a secret.
+    key_id: Mapped[str]
+    sealed: Mapped[bytes]
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
+    )
+
+
+class BankConsent(Base):
+    """What an owner agreed to before signing in at an institution.
+
+    It names no connection until that sign-in succeeds. The terms behind a version
+    are in finance_api.linking and ADR 0021."""
+
+    __tablename__ = "bank_consents"
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID | None]
+    provider: Mapped[str]
+    version: Mapped[str]
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(sa.String()))
+    granted_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
+    )
+
+
 class ProviderAccountRow(Base):
     """Which account holds a provider account's rows.
 
@@ -324,6 +373,9 @@ class ProviderAccountRow(Base):
     connection_id: Mapped[UUID] = mapped_column(primary_key=True)
     source_id: Mapped[str] = mapped_column(primary_key=True)
     account_id: Mapped[UUID | None]
+    # What the provider called it when it was linked, to recognize a duplicate.
+    name: Mapped[str | None]
+    mask: Mapped[str | None]
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "connection_id"],
