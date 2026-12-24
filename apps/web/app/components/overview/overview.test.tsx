@@ -81,6 +81,28 @@ it.each([balances.day, "2025-12-29"])(
   },
 );
 
+it("never calls totals complete while transactions could not be saved", () => {
+  const complete = {
+    coverage: { ...common.coverage, included: 2, unavailable: [] },
+    warnings: [
+      {
+        ...common.warnings[0],
+        code: "unsaved_transactions" as const,
+        message: "2 bank transactions could not be saved.",
+      },
+    ],
+  };
+  for (const html of [
+    render(
+      <Balances report={{ ...balances, ...complete }} accounts={accounts} />,
+    ),
+    render(<CashFlow report={{ ...flow, ...complete }} accounts={accounts} />),
+  ])
+    expect(html).toMatch(
+      /Partial: 2 of 2 accounts included, some transactions missing<\/summary>.*2 bank transactions could not be saved\..*Accounts: Synthetic savings/,
+    );
+});
+
 it("explains unsupported currencies inside coverage", () => {
   const report = {
     ...balances,

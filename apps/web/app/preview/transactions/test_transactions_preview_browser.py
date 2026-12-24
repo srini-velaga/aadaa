@@ -485,9 +485,9 @@ def test_loading_empty_partial_and_failed_states(page: Page) -> None:
     scenario(page, "Nothing recorded")
     expect(page.get_by_role("heading", name="No transactions yet")).to_be_visible()
 
-    scenario(page, "One account out of date")
+    scenario(page, "Some could not be saved")
     expect(page.get_by_text("Some transactions may be missing")).to_be_visible()
-    expect(page.get_by_text("last updated Dec 19, 2026")).to_be_visible()
+    expect(page.get_by_text("2 bank transactions could not be saved")).to_be_visible()
 
     scenario(page, "First load fails once")
     expect(page.get_by_role("alert").first).to_contain_text("could not be loaded")

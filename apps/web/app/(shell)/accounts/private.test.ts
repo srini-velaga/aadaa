@@ -13,6 +13,7 @@ const account = {
   source: "manual",
   archived_at: null,
   institution_name: null,
+  unsaved_transactions: 0,
 };
 const create = {
   name: account.name,
@@ -73,7 +74,10 @@ it("loads histories concurrently, keeps a null latest entry and retries only the
   const s = source();
   let finish!: () => void;
   s.GET.mockResolvedValueOnce(
-    ok([account, { ...account, id: "b", source: "linked" }]),
+    ok([
+      account,
+      { ...account, id: "b", source: "linked", unsaved_transactions: 2 },
+    ]),
   )
     .mockImplementationOnce(
       () =>
@@ -96,7 +100,12 @@ it("loads histories concurrently, keeps a null latest entry and retries only the
       classification: "debt",
       historyFailed: false,
     },
-    { readOnly: true, historyFailed: true, currentBalance: null },
+    {
+      readOnly: true,
+      historyFailed: true,
+      currentBalance: null,
+      unsavedTransactions: 2,
+    },
   ]);
   s.GET.mockResolvedValueOnce(ok([]));
   await s.onRetryHistory("b");
