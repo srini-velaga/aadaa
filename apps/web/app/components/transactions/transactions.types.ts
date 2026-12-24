@@ -1,0 +1,89 @@
+export type TransactionStatus = "posted" | "pending";
+
+export interface TransactionAccountOption {
+  id: string;
+  name: string;
+}
+
+export interface TransactionCategoryOption {
+  id: string;
+  label: string;
+}
+
+/** Why the finance rules leave a transaction out of income and spending. */
+export interface TransactionExclusion {
+  kind: "internal_transfer" | "card_payment";
+  /** The other owned account, or null when only one side is known. */
+  counterpartAccountId: string | null;
+}
+
+export interface TransactionRecord {
+  id: string;
+  accountId: string;
+  merchant: string;
+  /** Statement text as the source reported it. */
+  description: string;
+  /** Exact signed decimal string. Inflows positive, outflows negative. Never a JS number. */
+  amount: string;
+  /** ISO 4217 currency code of the account. */
+  currency: string;
+  /** ISO calendar date (YYYY-MM-DD). */
+  date: string;
+  status: TransactionStatus;
+  /** Original category. Edits never change it. */
+  providerCategory: string | null;
+  /** The person's own category, or null to follow the original. */
+  categoryOverride: string | null;
+  exclusion: TransactionExclusion | null;
+}
+
+/** Empty strings mean "no filter". */
+export interface TransactionFilters {
+  search: string;
+  accountId: string;
+  /** Inclusive ISO calendar dates. Only form values can hold an unfinished date. */
+  dateFrom: string;
+  dateTo: string;
+  status: "" | TransactionStatus;
+  /** A category id or UNCATEGORIZED_FILTER, matched on the category in effect. */
+  categoryId: string;
+}
+
+export interface TransactionQuery {
+  filters: TransactionFilters;
+  /** Opaque value from the previous page's nextCursor. Null asks for the first page. */
+  cursor: string | null;
+}
+
+/** An account whose recent transactions may be absent from the results. */
+export interface TransactionCoverageGap {
+  accountId: string;
+  /** Last ISO date with complete data, or null when unknown. */
+  lastUpdatedDate: string | null;
+}
+
+export interface TransactionPage {
+  /**
+   * Pending first, then newest first. Later pages then only add rows below the
+   * ones on screen. May be empty while nextCursor is set.
+   */
+  items: readonly TransactionRecord[];
+  nextCursor: string | null;
+  coverageGaps: readonly TransactionCoverageGap[];
+}
+
+/** Errors are shown to the person, so they must be safe to display. */
+export type LoadTransactionsResult =
+  { ok: true; page: TransactionPage } | { ok: false; error: string };
+
+export interface UpdateCategoryInput {
+  transactionId: string;
+  categoryOverride: string | null;
+}
+
+export type UpdateCategoryResult = { ok: true } | { ok: false; error: string };
+
+export type CategorySaveStatus =
+  | { status: "saving"; categoryOverride: string | null }
+  | { status: "failed"; categoryOverride: string | null; error: string }
+  | { status: "saved"; message: string };

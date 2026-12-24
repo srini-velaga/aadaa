@@ -1,0 +1,84 @@
+import {
+  formatExactDecimal,
+  formatSnapshotDate,
+  isValidDecimalString,
+  isZeroDecimalString,
+} from "../manual-accounts/manual-accounts.validation";
+import type {
+  TransactionAccountOption,
+  TransactionCategoryOption,
+  TransactionRecord,
+} from "./transactions.types";
+
+export type AmountDirection = "in" | "out" | "none";
+
+/** Reads direction from the text of the amount. Null when it is not a decimal string. */
+export function amountDirection(amount: string): AmountDirection | null {
+  if (!isValidDecimalString(amount)) return null;
+  if (isZeroDecimalString(amount)) return "none";
+  return amount.startsWith("-") ? "out" : "in";
+}
+
+/** Groups digits as text, so no digit is rounded or lost. Null when unreadable. */
+export function formatTransactionAmount(
+  amount: string,
+  currency: string,
+): string | null {
+  const direction = amountDirection(amount);
+  if (direction === null) return null;
+  if (direction === "none") {
+    return formatExactDecimal(amount.replace("-", ""), currency);
+  }
+  const formatted = formatExactDecimal(amount, currency);
+  return direction === "in" ? `+${formatted}` : formatted;
+}
+
+export function formatTransactionDate(isoDate: string): string {
+  return formatSnapshotDate(isoDate);
+}
+
+export function accountName(
+  accountId: string,
+  accounts: readonly TransactionAccountOption[],
+): string {
+  return (
+    accounts.find((account) => account.id === accountId)?.name ??
+    "Unknown account"
+  );
+}
+
+export function categoryLabel(
+  categoryId: string | null,
+  categories: readonly TransactionCategoryOption[],
+): string {
+  if (categoryId === null) return "Uncategorized";
+  return (
+    categories.find((category) => category.id === categoryId)?.label ??
+    "Unknown category"
+  );
+}
+
+/** Explains why a transaction is left out of income and spending. Empty when it counts. */
+export function describeExclusion(
+  transaction: TransactionRecord,
+  accounts: readonly TransactionAccountOption[],
+): string {
+  const { exclusion } = transaction;
+  if (!exclusion) return "";
+  const counterpart = accounts.find(
+    (account) => account.id === exclusion.counterpartAccountId,
+  )?.name;
+  const direction = { in: "from", out: "to", none: "with" }[
+    amountDirection(transaction.amount) ?? "none"
+  ];
+
+  if (exclusion.kind === "card_payment") {
+    const payment = counterpart
+      ? `Card payment ${direction} ${counterpart}.`
+      : "Card payment.";
+    return `${payment} The purchases on the card are already counted, so counting this too would double them.`;
+  }
+  return `Moved between your own accounts${
+    counterpart ? ` (${direction} ${counterpart})` : ""
+  }, so it is not income or spending.`;
+}

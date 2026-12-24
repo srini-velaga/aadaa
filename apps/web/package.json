@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@finance/api-client": "workspace:*",
+    "echarts": "^6",
     "next": "^16",
     "react": "^19",
     "react-dom": "^19",

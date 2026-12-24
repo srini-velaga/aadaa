@@ -19,6 +19,7 @@ it("renders a local overview without inventing balances", async () => {
 it("requires review of new runtime dependencies to keep data behind the API", () => {
   expect(Object.keys(pkg.dependencies).sort()).toEqual([
     "@finance/api-client",
+    "echarts",
     "lucide-react",
     "next",
     "react",

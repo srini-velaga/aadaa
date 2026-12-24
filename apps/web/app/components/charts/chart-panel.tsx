@@ -1,0 +1,227 @@
+"use client";
+
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { formatTimestamp } from "../account-balance-card-format";
+import { ChartCanvas } from "./chart-canvas";
+import { resolveLocale } from "./charts-format";
+import type { ChartView } from "./charts-views";
+import type { ChartCoverage, ChartProps } from "./charts.types";
+
+const NOTICE_CLASS =
+  "mt-4 text-sm leading-6 [overflow-wrap:anywhere] text-[#38544b]";
+
+function coverageStatements(coverage: ChartCoverage | undefined): string[] {
+  if (!coverage) return [];
+  const { included, total, unit, notes = [] } = coverage;
+  return [
+    included === total
+      ? `Covers all ${total} ${unit}.`
+      : `Covers ${included} of ${total} ${unit}.`,
+    ...notes,
+  ];
+}
+
+function ChartTable({
+  view,
+  title,
+  currency,
+  open,
+}: {
+  view: ChartView;
+  title: string;
+  currency: string;
+  open: boolean;
+}) {
+  return (
+    <details open={open} className="mt-4 border-t border-black/10 pt-3">
+      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[#163e34]">
+        View {title.toLocaleLowerCase("en-US")} as a table
+      </summary>
+      <div
+        role="region"
+        aria-label={`${title} table`}
+        tabIndex={0}
+        className="max-h-96 overflow-auto rounded-md focus-visible:outline-2 focus-visible:outline-[#163e34]"
+      >
+        <table className="w-full border-collapse text-left text-sm">
+          <caption className="py-2 text-left text-[#496359]">
+            {title}, exact values in {currency.trim().toUpperCase()}
+          </caption>
+          <thead>
+            <tr className="border-b border-black/20">
+              <th scope="col" className="py-2 pr-4 font-semibold">
+                {view.rowHeading}
+              </th>
+              {view.columns.map((column) => (
+                <th
+                  key={column}
+                  scope="col"
+                  className="py-2 pr-4 text-right font-semibold"
+                >
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {view.rows.map((row) => (
+              <tr key={row.key} className="border-b border-black/10">
+                <th scope="row" className="py-2 pr-4 font-normal">
+                  {row.label}
+                </th>
+                {row.cells.map((cell, index) => (
+                  <td
+                    key={view.columns[index]}
+                    className="py-2 pr-4 text-right whitespace-nowrap tabular-nums"
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+/** Shared shell for every chart: states, coverage, drawing and table. */
+export function ChartPanel<
+  Data extends { currency: string; asOf?: string; coverage?: ChartCoverage },
+>({
+  defaultTitle,
+  buildView,
+  ...props
+}: ChartProps<Data> & {
+  defaultTitle: string;
+  /** Must be a stable function. Returns null for data it cannot trust. */
+  buildView: (data: Data, locale: string) => ChartView | null;
+}) {
+  const id = useId();
+  // Tied to one view, so new data gets another attempt at drawing.
+  const [failedView, setFailedView] = useState<ChartView | null>(null);
+
+  const title = props.title ?? defaultTitle;
+  const locale = resolveLocale(props.locale);
+  const Heading = props.headingLevel ?? "h3";
+  const data = props.state === "ready" ? props.data : null;
+  const view = useMemo(
+    () => (data ? buildView(data, locale) : null),
+    [data, locale, buildView],
+  );
+
+  function shell(children: ReactNode) {
+    return (
+      <article
+        aria-labelledby={`${id}-title`}
+        className={`w-full min-w-0 rounded-3xl border border-black/10 bg-white p-4 text-[#163e34] sm:p-6 ${props.className ?? ""}`}
+      >
+        <Heading
+          id={`${id}-title`}
+          className="font-serif text-2xl tracking-tight [overflow-wrap:anywhere]"
+        >
+          {title}
+        </Heading>
+        {props.subtitle ? (
+          <p className="mt-1 text-sm [overflow-wrap:anywhere] text-[#496359]">
+            {props.subtitle}
+          </p>
+        ) : null}
+        {children}
+      </article>
+    );
+  }
+
+  if (props.state === "loading") {
+    return shell(
+      <div role="status" aria-busy="true" className="mt-4">
+        <p className="text-sm text-[#38544b]">Loading chart…</p>
+        <div
+          aria-hidden="true"
+          className="mt-3 h-64 rounded-xl bg-[#e6eee4] motion-safe:animate-pulse"
+        />
+      </div>,
+    );
+  }
+
+  if (props.state === "failed" || (data && !view)) {
+    const failed = props.state === "failed" ? props : null;
+    return shell(
+      <>
+        <p role="status" className={NOTICE_CLASS}>
+          {failed
+            ? (failed.message ?? "This chart could not be loaded.")
+            : "This chart's data could not be read, so no figures are shown."}
+        </p>
+        {failed?.onRetry ? (
+          <button
+            type="button"
+            onClick={failed.onRetry}
+            className="mt-3 min-h-11 rounded-full border border-[#163e34] px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
+          >
+            Try again
+          </button>
+        ) : null}
+      </>,
+    );
+  }
+
+  if (!data || !view || view.rows.length === 0) {
+    return shell(
+      <p className={NOTICE_CLASS}>
+        {(props.state === "empty" && props.message) ||
+          "No data yet. Figures appear here once there is something to show."}
+      </p>,
+    );
+  }
+
+  const drawingFailed = failedView === view;
+  const statements = [...coverageStatements(data.coverage), ...view.statements];
+  const asOf = data.asOf ? formatTimestamp(data.asOf, locale) : null;
+  const drawable = view.plotted.some((values) =>
+    values.some((value) => value !== null),
+  );
+
+  return shell(
+    <>
+      <div
+        id={`${id}-coverage`}
+        className="mt-2 space-y-1 text-sm leading-6 [overflow-wrap:anywhere] text-[#38544b]"
+      >
+        {statements.length > 0 ? <p>{statements.join(" ")}</p> : null}
+        {asOf ? (
+          <p>
+            As of <time dateTime={asOf.dateTime}>{asOf.label}</time>
+          </p>
+        ) : null}
+      </div>
+      {drawable && !drawingFailed ? (
+        <>
+          <ChartCanvas
+            view={view}
+            label={`${title} chart`}
+            describedBy={`${id}-coverage ${id}-hint`}
+            onError={() => setFailedView(view)}
+          />
+          <p id={`${id}-hint`} className="mt-2 text-xs text-[#496359]">
+            Point at the chart, or focus it and use the arrow keys, to read each
+            value.
+          </p>
+        </>
+      ) : (
+        <p role="status" className={NOTICE_CLASS}>
+          {drawable
+            ? "The chart could not be drawn. The table has the same values."
+            : "No values are available to draw."}
+        </p>
+      )}
+      <ChartTable
+        view={view}
+        title={title}
+        currency={data.currency}
+        open={!drawable || drawingFailed}
+      />
+    </>,
+  );
+}

@@ -26,7 +26,8 @@ def affected(paths: Iterable[str]) -> set[str]:
                 "database/",
             )
         ):
-            checks.update(("api", "worker"))
+            # The API can expose types from these, which changes its contract.
+            checks.update(("api", "worker", "contract"))
         elif path.startswith("packages/service-runtime/"):
             checks.update(("api", "worker", "contract", "web"))
         elif path in {"README.md", "AGENTS.md", "CONTRIBUTING.md"} or path.startswith(
