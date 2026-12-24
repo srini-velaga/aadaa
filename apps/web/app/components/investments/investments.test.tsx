@@ -22,9 +22,9 @@ describe("Investments", () => {
     expect(text).not.toMatch(/return|gain|performance|profit|\$900\.00/i);
     const list = content(html.split("<ul")[1]);
     expect(list).toContain(
-      "Quantity 3 Price $100.00 Value $300.00 Share 75.0% Price as of 2025-12-31",
+      "Quantity 3 Price $100.00 Value $300.00 Share 75.0%",
     );
-    expect(list).toContain("Value $50.00 Share 12.5% Price as of 2025-12-23");
+    expect(list).toContain("Value $50.00 Share 12.5%");
     expect(list).toContain("Cash Value $50.00 Share 12.5%");
     expect(content(html.split("<tbody>")[1])).toContain("$300.00 75.0%");
   });
@@ -32,7 +32,7 @@ describe("Investments", () => {
   it("keeps unpriced quantities exact and excludes sold positions from both views", () => {
     const text = content(render());
     expect(text).toContain(
-      "Cedar Bond Quantity 0.1234567890123456789 Price Unavailable Value Unavailable Share Unavailable",
+      "Cedar Bond Unpriced. No price was reported. Quantity 0.1234567890123456789 Price Unavailable Value Unavailable Share Unavailable",
     );
     expect(text).not.toContain("Sold Fund");
   });
@@ -44,10 +44,14 @@ describe("Investments", () => {
         ...data,
         accountValue: amount,
         positions: [
-          { ...data.positions[0], quantity: "1", price: amount, value: amount },
+          {
+            ...data.positions[0],
+            quantity: "1",
+            price: { amount, currency: "USD" },
+            value: { amount, currency: "USD" },
+          },
         ],
         cash: "0",
-        coverage: undefined,
       }),
     );
     const exact = "$9,007,199,254,740,993.123456789";
@@ -66,6 +70,14 @@ describe("Investments", () => {
     expect(text).not.toContain("Account value as of");
   });
 
+  it("does not call an account empty when cash is unreported", () => {
+    const text = content(render({ ...data, positions: [], cash: null }));
+    expect(text).toContain(
+      "No positions were reported. Cash was not reported.",
+    );
+    expect(text).not.toMatch(/holds nothing|\$0\.00/);
+  });
+
   it("keeps signed cash and omits percentages for a nonpositive total", () => {
     expect(content(render({ ...data, cash: "-100" }))).toContain(
       "Cash Value -$100.00 Share -40.0%",
@@ -79,13 +91,22 @@ describe("Investments", () => {
     const text = content(
       render({
         ...data,
-        positions: [{ ...data.positions[0], currency: "EUR" }],
+        positions: [
+          {
+            ...data.positions[0],
+            status: "unsupported",
+            share: null,
+            price: { amount: "100", currency: "EUR" },
+            value: { amount: "300", currency: "EUR" },
+          },
+        ],
         cash: null,
-        coverage: undefined,
       }),
     );
-    expect(text).toContain("Unsupported currency (EUR)");
-    expect(text).toContain("Cash Value Unavailable");
+    expect(text).toContain(
+      "Unsupported currency (EUR) Quantity 3 Price €100.00 Value Unavailable Share Unavailable",
+    );
+    expect(text).toContain("Cash Cash was not reported. Value Unavailable");
     expect(text).toContain("cover 0.0%");
   });
 
