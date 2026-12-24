@@ -297,6 +297,7 @@ version = "0.1.0"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "financial-core" },
+    { name = "httpx" },
     { name = "personal-finance-platform" },
     { name = "providers" },
     { name = "service-runtime" },
@@ -306,6 +307,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "financial-core", editable = "packages/financial-core" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "personal-finance-platform", editable = "." },
     { name = "providers", editable = "packages/providers" },
     { name = "service-runtime", editable = "packages/service-runtime" },

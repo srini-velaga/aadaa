@@ -1,0 +1,138 @@
+"""Run refresh jobs, and send their tasks to the queue.
+
+The rules are in docs/adr/0018-bank-events-and-jobs.md.
+"""
+
+import json
+import logging
+from collections.abc import Callable
+from typing import Protocol
+from uuid import UUID
+
+from financial_core.connections import ConnectionState
+from financial_core.jobs import JobCause, JobReason, JobState
+from providers.contracts import Provider, Secret
+from sqlalchemy import Engine
+
+from database.connection import owner_transaction
+from database.jobs import (
+    StartedJob,
+    Task,
+    fail_connection,
+    finish_job,
+    mark_dispatched,
+    owners_with_work,
+    plan_tasks,
+    start_job,
+)
+from database.refresh import ConnectionHealth, load_health, resume_connection
+
+from .refresh import refresh_connection
+
+logger = logging.getLogger(__name__)
+
+# Finds the provider and the credential of one owner's connection.
+type Access = Callable[[UUID, UUID], tuple[Provider, Secret]]
+
+
+class QueueUnavailable(Exception):
+    """The queue did not accept a task. The outbox keeps it for the next sweep."""
+
+
+class Queue(Protocol):
+    def enqueue(self, name: str, body: bytes) -> None:
+        """Send body to the worker's refresh endpoint at least once.
+
+        Do nothing if a task with this name was already accepted.
+        """
+
+
+def sweep(engine: Engine, queue: Queue) -> bool:
+    """Send every task that is due. Run it on a schedule. False if some could not be.
+
+    Stopping at any point is safe. A task that was sent but not marked is sent again
+    under the same name, and the worker ignores a second delivery.
+    """
+    complete = True
+    for owner_id in owners_with_work(engine):
+        try:
+            with owner_transaction(engine, owner_id) as conn:
+                tasks = plan_tasks(conn, owner_id)
+            for task in tasks:
+                body = {
+                    "owner_id": str(task.owner_id),
+                    "job_id": str(task.job_id),
+                    "number": task.number,
+                }
+                name = f"{task.job_id}-{task.number}"
+                queue.enqueue(name, json.dumps(body).encode())
+                with owner_transaction(engine, owner_id) as conn:
+                    mark_dispatched(conn, task)
+        except QueueUnavailable:
+            logger.error("The queue is unavailable")
+            return False
+        except Exception as error:
+            # One owner's trouble must not hold up the others.
+            logger.error("Could not plan an owner's tasks: %s", type(error).__name__)
+            complete = False
+    return complete
+
+
+def run_job(engine: Engine, access: Access, task: Task) -> None:
+    """Refresh the job's connection once and record how it went.
+
+    A second delivery of a task does nothing. An error that is raised here means that
+    the result could not be recorded. The sweep then sends another task.
+    """
+    with owner_transaction(engine, task.owner_id) as conn:
+        job = start_job(conn, task)
+        if job is None:
+            return
+        seen = load_health(conn, task.owner_id, job.connection_id)
+        if (job.cause, seen.state) == (
+            JobCause.REPAIRED,
+            ConnectionState.REAUTH_REQUIRED,
+        ):
+            resume_connection(conn, task.owner_id, job.connection_id)
+            seen = load_health(conn, task.owner_id, job.connection_id)
+    reason = _refresh(engine, access, task, job)
+    with owner_transaction(engine, task.owner_id) as conn:
+        health = load_health(conn, task.owner_id, job.connection_id)
+        finish_job(conn, task, *_result(seen, health, reason))
+
+
+def _refresh(engine: Engine, access: Access, task: Task, job: StartedJob) -> JobReason:
+    """Return the reason to record if this attempt turns out to have failed."""
+    try:
+        provider, credential = access(task.owner_id, job.connection_id)
+    except Exception as error:
+        _log(task, error)
+        with owner_transaction(engine, task.owner_id) as conn:
+            fail_connection(conn, task.owner_id, job.connection_id)
+        return JobReason.ERROR
+    try:
+        refresh_connection(
+            engine, provider, task.owner_id, job.connection_id, credential
+        )
+    except Exception as error:
+        # refresh_connection has counted this failure already.
+        _log(task, error)
+        return JobReason.ERROR
+    return JobReason.PROVIDER
+
+
+def _log(task: Task, error: Exception) -> None:
+    # The error's text could quote a transaction.
+    logger.error("Job %s failed: %s", task.job_id, type(error).__name__)
+
+
+def _result(
+    seen: ConnectionHealth, health: ConnectionHealth, reason: JobReason
+) -> tuple[JobState, JobReason | None]:
+    if health.state == ConnectionState.ACTIVE:
+        if health.last_success_at != seen.last_success_at:
+            return JobState.SUCCEEDED, None
+        return JobState.FAILED, reason
+    if health.state == ConnectionState.PAUSED and seen.state == ConnectionState.ACTIVE:
+        return JobState.EXHAUSTED, reason
+    return JobState.BLOCKED, JobReason(health.state.value)

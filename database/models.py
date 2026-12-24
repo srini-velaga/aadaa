@@ -7,6 +7,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.connections import ConnectionState
+from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import Category
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -340,6 +341,90 @@ class UnreadableRow(Base):
                 "provider_accounts.connection_id",
                 "provider_accounts.source_id",
             ],
+        ),
+    )
+
+
+class SyncJob(Base):
+    """One attempt to refresh a connection, kept as a record after it ends.
+
+    An open job has a time by which its next step is expected. When that passes, the
+    sweep sends another task. Write with database.jobs."""
+
+    __tablename__ = "sync_jobs"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID]
+    cause: Mapped[str]
+    state: Mapped[str] = mapped_column(server_default=JobState.QUEUED.value)
+    reason: Mapped[str | None]
+    # The number of the task that started last. A task can start only once.
+    attempt: Mapped[int] = mapped_column(server_default="0")
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    expected_by: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id"],
+            ["provider_connections.owner_id", "provider_connections.id"],
+        ),
+        sa.CheckConstraint(
+            sa.column("cause").in_([c.value for c in JobCause]), name="job_cause"
+        ),
+        sa.CheckConstraint(
+            sa.column("state").in_([s.value for s in JobState]), name="job_state"
+        ),
+        sa.CheckConstraint(
+            sa.column("reason").in_([r.value for r in JobReason]), name="job_reason"
+        ),
+        sa.CheckConstraint(
+            "(state IN ('queued', 'running')) = (expected_by IS NOT NULL) "
+            "AND (expected_by IS NULL) = (finished_at IS NOT NULL)",
+            name="only_open_jobs_are_expected",
+        ),
+        # Events that arrive before a job starts share it.
+        sa.Index(
+            "one_queued_job",
+            "owner_id",
+            "connection_id",
+            "cause",
+            unique=True,
+            postgresql_where=sa.text("state = 'queued'"),
+        ),
+        sa.Index(
+            "open_jobs",
+            "owner_id",
+            "connection_id",
+            postgresql_where=sa.text("expected_by IS NOT NULL"),
+        ),
+    )
+
+
+class OutboxTask(Base):
+    """A task to send to the worker, stored together with the reason to send it."""
+
+    __tablename__ = "job_outbox"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # Null until the queue has accepted it.
+    dispatched_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "job_id"], ["sync_jobs.owner_id", "sync_jobs.id"]
+        ),
+        sa.Index(
+            "undispatched_tasks",
+            "owner_id",
+            postgresql_where=sa.text("dispatched_at IS NULL"),
         ),
     )
 

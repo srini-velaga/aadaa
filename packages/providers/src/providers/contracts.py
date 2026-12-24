@@ -299,6 +299,19 @@ class ConnectionLifecycle(Protocol):
         """Revoke access. Repeating it is safe."""
 
 
+class EventKind(StrEnum):
+    # Something changed, so refresh the connection to see what.
+    CHANGED = "changed"
+    # The owner repaired the sign-in outside this app.
+    REPAIRED = "repaired"
+
+
+@dataclass(frozen=True)
+class ProviderEvent:
+    connection_id: str
+    kind: EventKind
+
+
 # Every fetch raises ReauthRequired or ConnectionClosed when access has ended.
 class AccountSource(Protocol):
     def fetch_accounts(self, credential: Secret) -> tuple[ProviderAccount, ...]: ...

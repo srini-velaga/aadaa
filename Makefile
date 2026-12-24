@@ -119,6 +119,11 @@ check-database:
 	.venv/bin/python -m pytest -q $(DATABASE_TESTS)
 	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k "not browser"
 
+# Creates the logins of the private sync worker and the webhook receiver. See ADR 0018.
+.PHONY: db-worker
+db-worker:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_worker
+
 .PHONY: db-demo check-demo test-demo
 db-demo:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo

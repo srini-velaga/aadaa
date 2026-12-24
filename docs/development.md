@@ -70,7 +70,8 @@ WORKER_PORT and POSTGRES_PORT.
 Database commands use 127.0.0.1 unless `POSTGRES_HOST` is set. A remote host also
 needs `PGSSLMODE=verify-full`. See the [deployment guide](deployment.md).
 
-Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings. Keep these
+Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings, and only the worker
+receives `WORKER_DB_*`. Keep these
 credentials out of the web application's environment files. Set API_BASE_URL in the
 web server's environment to override http://127.0.0.1:8000.
 
@@ -89,6 +90,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
 | `make db-rename-samples` | Give rows from an older seed their readable names. It leaves names you changed alone |
 | `make db-demo` | Create the read-only login that the overview uses |
+| `make db-worker` | Create the logins of the private sync worker and the webhook receiver. No app uses them yet. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
@@ -122,6 +124,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0009 | The record of refresh jobs and their outbox. Due connections are found again | Never |
 | 0008 | Source times of balances from providers, and the state of each connection. Balances stay | Never |
 | 0007 | Provider connections, their account links, sync cursors and gaps | Any connection is stored |
 | 0006 | Uploaded CSV files that wait for confirmation. Transactions stay | Any confirmed import is stored, even an undone one |
@@ -137,8 +140,9 @@ Logins created before one of these revisions, or before rolling it back, need it
 grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private login
 only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0010](adr/0010-holdings-storage.md) for 0005,
-[ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only) and
-[ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only). After rolling back 0002 or 0001,
+[ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only),
+[ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only) and
+[ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins). After rolling back 0002 or 0001,
 drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
