@@ -141,7 +141,11 @@ gcloud logging read 'resource.type="cloud_run_job"' --limit 40 --freshness 2d \
   [paused the project](deployment.md#if-supabase-pauses-the-demo).
 - **No execution is listed:** look at `aadaa-backup-nightly` in Cloud Scheduler.
 
-After the fix, make a copy with the command from step 4 of the setup.
+After the fix, make a copy:
+
+```sh
+gcloud run jobs execute aadaa-backup --region us-east5 --wait --project YOUR_PRIVATE_PROJECT
+```
 
 ## Restore for real
 
@@ -256,13 +260,21 @@ data is wrong. Use a new one if the project is gone.
    does the deleting. If it was never set up and the answer is not 0, set it up first.
 9. **Check it.** Sign in, and compare a few balances with what you know. If this copy is
    damaged too, [try another one](#try-another-copy). Otherwise resume
-   `aadaa-backup-nightly` and make a copy with the command from step 4 of the setup.
-10. **Clean up within seven days.** The set-aside tables, the old project and the
-    downloaded copy still hold what people deleted. In the same project, run
-    `DROP SCHEMA damaged CASCADE;`, and the same for `damaged_first` if you tried a second
-    copy. Delete the old project if you made a new one. Then delete the file. In a new
-    project, everyone has to reconnect before that, because later copies cannot name the
-    email address of someone who has not.
+   the backup and make a copy:
+
+   ```sh
+   gcloud scheduler jobs resume aadaa-backup-nightly --location us-east4 \
+       --project YOUR_PRIVATE_PROJECT
+   gcloud run jobs execute aadaa-backup --region us-east5 --wait --project YOUR_PRIVATE_PROJECT
+   ```
+10. **Clean up.** What people deleted is still in the downloaded file, the set-aside tables
+    and the old project.
+    - Delete the file now, and at the latest seven days after the date in its name. In a
+      new project, everyone has to reconnect before that, because later copies cannot name
+      the email address of someone who has not.
+    - Within seven days of the restore, run `DROP SCHEMA damaged CASCADE;` in the project
+      that you restored into, if it has that schema. Do the same for `damaged_1` and so on.
+    - Delete the old project if you made a new one.
 
 Someone who was invited after the copy has to be invited again, and their entries are lost.
 A bank that was linked after the copy is not in it. Linking it again uses another of
@@ -308,8 +320,12 @@ Pause `aadaa-backup-nightly` and the bank worker's jobs again. Move the first se
 tables out of the way, so that nothing is lost:
 
 ```sql
-ALTER SCHEMA damaged RENAME TO damaged_first;
+ALTER SCHEMA damaged RENAME TO damaged_1;
 ```
 
-Then start again at step 2 with the other copy. In step 5, pass the IDs from the first
-time together with the new ones, because the first copy may not have held every deletion.
+Use `damaged_2` for a third copy, and so on. Then start again at step 2 with the other
+copy. Follow the steps for the same project, also if you made a new one before. There,
+repeat `make db-reconnect` for each person with the new file, and skip the rest of step 7.
+
+In step 5, pass the IDs from the first time together with the new ones, because the first
+copy may not have held every deletion.

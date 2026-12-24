@@ -176,7 +176,7 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
     load(monkeypatch, tmp_path, key, copy)
     assert contents(ready.admin) == before | {"import_previews": []}
     assert run_guide(ready.admin, "Repeat deletions")[0] == f'OWNERS="{one}"'
-    assert sa.inspect(ready.admin).get_table_names("damaged_first")
+    assert sa.inspect(ready.admin).get_table_names("damaged_1")
 
 
 def test_the_login_reads_everything_and_changes_nothing(ready: Owners) -> None:

@@ -96,5 +96,6 @@ exists scheduler jobs describe aadaa-backup-nightly --location "$timer_region" |
         --uri "https://run.googleapis.com/v2/projects/$project/locations/$region/jobs/aadaa-backup:run"
 
 echo
-echo "Ready. The next backup is at 07:10 UTC. To make one now, run:"
+echo "Ready. The timer makes a copy at 07:10 UTC, unless you paused it. During a restore,"
+echo "do not make one before the guide says so. To make one now, run:"
 echo "gcloud run jobs execute aadaa-backup --region $region --project $project --wait"
