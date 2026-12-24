@@ -2,7 +2,7 @@ import { ChartLine } from "lucide-react";
 import { EmptyState, PageTitle } from "../../components/shell";
 
 export const metadata = {
-  title: "Investments · Folio",
+  title: "Investments · aadaa",
   description: "Holdings across your accounts.",
 };
 

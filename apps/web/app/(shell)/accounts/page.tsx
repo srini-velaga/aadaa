@@ -2,7 +2,7 @@ import { Landmark } from "lucide-react";
 import { EmptyState, PageTitle } from "../../components/shell";
 
 export const metadata = {
-  title: "Accounts · Folio",
+  title: "Accounts · aadaa",
   description: "Your accounts in one place.",
 };
 

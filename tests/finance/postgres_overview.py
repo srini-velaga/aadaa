@@ -23,6 +23,8 @@ from sqlalchemy import Engine
 from database.balances import record_balance
 from database.history import seed_history, transactions
 from database.ledger import answer_transfer, remove_transaction
+from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
+from database.portfolio import seed_portfolio, values
 from database.private import private_engine
 from database.provision_demo import provision
 from database.provision_private import provision_private
@@ -343,6 +345,24 @@ def test_demo_reads_only_the_synthetic_year(
     assert [row["reason"] for row in flow["excluded"]] == ["pending"] * 3
     assert len(flow["matched_transfers"]) == 24
     assert client.get("/v1/demo/overview?owner_id=2").status_code == 422
+
+    # The sample brokerage account adds its reported value and nothing else.
+    seed_portfolio(admin)
+    worth = {value.as_of: value.value.amount for value in values()}
+    full = read("/v1/demo/overview")
+    last, first = (
+        Decimal(worth[day]) for day in (date(2026, 1, 1), date(2024, 12, 31))
+    )
+    assert Decimal(full["net_worth"]) == Decimal("3643.32") + last
+    assert Decimal(full["change"]["baseline"]) == Decimal(change["baseline"]) + first
+    assert full["change"]["percent"] is not None
+    assert (full["coverage"]["included"], full["coverage"]["total"]) == (4, 5)
+    invested = read("/v1/demo/cash-flow")
+    assert invested["total"] == flow["total"]
+    assert invested["coverage"]["unavailable"] == [
+        str(unknown),
+        str(SAMPLE_BROKERAGE),
+    ]
     with admin.begin() as conn:
         conn.execute(sa.text("REVOKE SELECT ON transactions FROM finance_demo_reader"))
     assert client.get("/v1/demo/cash-flow").status_code == 503

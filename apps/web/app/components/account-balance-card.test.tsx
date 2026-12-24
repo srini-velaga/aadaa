@@ -133,7 +133,7 @@ describe("AccountBalanceCard states and accessibility", () => {
     expect(html).toMatch(/aria-labelledby="([^"]+)"/);
     expect(html).toContain("Everyday Checking");
     expect(html).toContain("Checking");
-    expect(html).toContain("Folio Demo Bank");
+    expect(html).toContain("aadaa Demo Bank");
     expect(html).toContain("•••• 4821");
     expect(html).toContain("$4,285.50");
     expect(html).toContain("USD");

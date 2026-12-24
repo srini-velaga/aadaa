@@ -130,6 +130,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/accounts/{account_id}/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Holdings
+         * @description Read an investment account's latest holdings. Other accounts return 404.
+         */
+        get: operations["holdings_v1_accounts__account_id__holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sign-out": {
         parameters: {
             query?: never;
@@ -159,6 +179,26 @@ export interface paths {
          * @description Read income and spending by month and category, with what they leave out.
          */
         get: operations["cash_flow_v1_cash_flow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/accounts/{account_id}/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Holdings
+         * @description Read the same for the synthetic owner, without signing in.
+         */
+        get: operations["demo_holdings_v1_demo_accounts__account_id__holdings_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -224,6 +264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Transactions
+         * @description List the synthetic owner's transactions. No sign-in, and nothing to save.
+         */
+        get: operations["demo_transactions_v1_demo_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/overview": {
         parameters: {
             query?: never;
@@ -237,6 +297,50 @@ export interface paths {
          */
         get: operations["overview_v1_overview_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transactions
+         * @description List pending transactions, then posted ones, each with the newest first.
+         */
+        get: operations["transactions_v1_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/{transaction_id}/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Category
+         * @description Save the owner's category, or remove it. The original is never changed.
+         *
+         *     Repeating a save is safe. The other side of a transfer can change as well, so
+         *     reload the list when the exclusion differs. A 404 can mean that a newer version
+         *     replaced the transaction, so reload then too.
+         */
+        put: operations["choose_category_v1_transactions__transaction_id__category_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -270,11 +374,45 @@ export interface components {
              */
             source: string;
         };
+        /** AccountHoldings */
+        AccountHoldings: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** @description The latest total the brokerage reported, the only figure that belongs in net worth. Null when none was ever saved. Its date can differ from the date of the holdings. */
+            account_value: components["schemas"]["AccountValue"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Null when never fully reported, which is not the same as empty. */
+            holdings: components["schemas"]["ReportedHoldings"] | null;
+        };
         /**
          * AccountType
          * @enum {string}
          */
         AccountType: "checking" | "savings" | "cash" | "investment" | "other_asset" | "credit_card" | "loan" | "mortgage" | "other_debt";
+        /** AccountValue */
+        AccountValue: {
+            /**
+             * Amount
+             * @description Null means unknown, never zero.
+             */
+            amount: string | null;
+            /**
+             * As Of
+             * Format: date
+             * @description Calendar date the value applies to.
+             */
+            as_of: string;
+            /**
+             * Observed At
+             * Format: date-time
+             * @description When this entry was saved.
+             */
+            observed_at: string;
+        };
         /** Balance */
         Balance: {
             /**
@@ -346,6 +484,11 @@ export interface components {
          * @enum {string}
          */
         Category: "income" | "transfer" | "card_payment" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "other";
+        /** CategoryChoice */
+        CategoryChoice: {
+            /** @description Null removes the override and returns to the original category. */
+            category: components["schemas"]["Category"] | null;
+        };
         /** CategorySpending */
         CategorySpending: {
             /**
@@ -466,6 +609,11 @@ export interface components {
              */
             reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized";
         };
+        /**
+         * ExclusionKind
+         * @enum {string}
+         */
+        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized";
         /** Flow */
         Flow: {
             /**
@@ -483,6 +631,54 @@ export interface components {
              * @description Positive when money is spent.
              */
             spending: string | null;
+        };
+        /** HeldCash */
+        HeldCash: {
+            /**
+             * Amount
+             * @description In the account currency. Negative is owed.
+             */
+            amount: string;
+            /**
+             * Share
+             * @description Decimal string rounded to six places. Part of the valued holdings, not of the account value. Null when their total is zero or negative. Negative for a short position or margin debt, so others can exceed 1.
+             */
+            share: string | null;
+        };
+        /** HeldPosition */
+        HeldPosition: {
+            /** Name */
+            name: string;
+            /** @description Per single unit. Null when unknown. */
+            price: components["schemas"]["Price"] | null;
+            /**
+             * Quantity
+             * @description Exact decimal string. Negative when short.
+             */
+            quantity: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /**
+             * Share
+             * @description Decimal string rounded to six places. Part of the valued holdings, not of the account value. Null when their total is zero or negative. Negative for a short position or margin debt, so others can exceed 1.
+             */
+            share: string | null;
+            /**
+             * Status
+             * @description Only valued positions have a share. An unsupported one is priced in a currency other than the account's, and no exchange rate is assumed.
+             * @enum {string}
+             */
+            status: "valued" | "unpriced" | "unsupported";
+            /**
+             * Symbol
+             * @description Only a label. It can be reused.
+             */
+            symbol: string | null;
+            /** @description Null when there is no price, never zero. */
+            value: components["schemas"]["Price"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -683,10 +879,99 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
         };
+        /** Price */
+        Price: {
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+        };
         /** Rename */
         Rename: {
             /** Name */
             name: string;
+        };
+        /** ReportedHoldings */
+        ReportedHoldings: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When the holdings were true.
+             */
+            as_of: string;
+            /** @description Null when it was not reported. */
+            cash: components["schemas"]["HeldCash"] | null;
+            /**
+             * Coverage
+             * @description valued divided by the account value, rounded to six places. Show it wherever shares are shown. Above 1 means that the two disagree. Null when the account value is missing, zero or negative, or valued is negative.
+             */
+            coverage: string | null;
+            /** Positions */
+            positions: components["schemas"]["HeldPosition"][];
+            /**
+             * Valued
+             * @description Cash and valued positions together, in the account currency. This explains the account value. Never add it to that value or use it instead.
+             */
+            valued: string | null;
+        };
+        /**
+         * Status
+         * @enum {string}
+         */
+        Status: "posted" | "pending";
+        /** TransactionExclusion */
+        TransactionExclusion: {
+            /**
+             * Counterpart Account Id
+             * @description The account on the other side of a matched transfer. Null when no matching row is known. A card payment without one may belong to a card that is not tracked, so do not say that its purchases are counted.
+             */
+            counterpart_account_id: string | null;
+            kind: components["schemas"]["ExclusionKind"];
+        };
+        /** TransactionItem */
+        TransactionItem: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
+             */
+            amount: string;
+            /** @description The owner's own category, or null to use the original. */
+            category_override: components["schemas"]["Category"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Why income and spending leave this out. Null means it counts. */
+            exclusion: components["schemas"]["TransactionExclusion"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Posted On
+             * Format: date
+             * @description Provisional while the status is pending.
+             */
+            posted_on: string;
+            /** @description What the source reported. Edits never change it. */
+            provider_category: components["schemas"]["Category"] | null;
+            status: components["schemas"]["Status"];
+        };
+        /** TransactionPage */
+        TransactionPage: {
+            /** Items */
+            items: components["schemas"]["TransactionItem"][];
+            /**
+             * Next Cursor
+             * @description Null on the last page.
+             */
+            next_cursor: string | null;
         };
         /** Transfer */
         Transfer: {
@@ -1193,6 +1478,65 @@ export interface operations {
             };
         };
     };
+    holdings_v1_accounts__account_id__holdings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldings"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     sign_out_v1_auth_sign_out_post: {
         parameters: {
             query?: never;
@@ -1264,6 +1608,51 @@ export interface operations {
             };
             /** @description MFA required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_holdings_v1_demo_accounts__account_id__holdings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldings"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1397,6 +1786,63 @@ export interface operations {
             };
         };
     };
+    demo_transactions_v1_demo_transactions_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                /** @description The category in effect, so an override replaces the original. */
+                category?: components["schemas"]["Category"] | "uncategorized" | null;
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+                /** @description First date to leave out, after the range. */
+                end?: string | null;
+                limit?: number;
+                /** @description Part of the merchant name, in any letter case. */
+                search?: string;
+                /** @description First date to include. */
+                start?: string | null;
+                status?: components["schemas"]["Status"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     overview_v1_overview_get: {
         parameters: {
             query?: {
@@ -1430,6 +1876,140 @@ export interface operations {
             };
             /** @description MFA required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    transactions_v1_transactions_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+                /** @description The category in effect, so an override replaces the original. */
+                category?: components["schemas"]["Category"] | "uncategorized" | null;
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+                /** @description First date to leave out, after the range. */
+                end?: string | null;
+                limit?: number;
+                /** @description Part of the merchant name, in any letter case. */
+                search?: string;
+                /** @description First date to include. */
+                start?: string | null;
+                status?: components["schemas"]["Status"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_category_v1_transactions__transaction_id__category_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

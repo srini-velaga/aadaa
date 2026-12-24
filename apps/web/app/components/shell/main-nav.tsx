@@ -34,7 +34,7 @@ export function MainNav() {
             <Link
               href={href}
               aria-current={currentState(pathname, href)}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 border-b-3 border-transparent text-[0.6875rem] text-[#38544b] hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#163e34] aria-[current]:border-[#163e34] aria-[current]:text-[#163e34] sm:text-sm sm:aria-[current]:font-semibold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-r-lg lg:border-b-0 lg:border-l-3 lg:px-3 lg:aria-[current]:bg-[#e6eee4] forced-colors:border-[Canvas] forced-colors:aria-[current]:border-[Highlight]"
+              className="flex min-h-14 flex-col items-center justify-center gap-1 border-b-3 border-transparent text-[0.6875rem] text-muted hover:bg-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink aria-[current]:border-ink aria-[current]:text-ink sm:text-sm sm:aria-[current]:font-semibold lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-r-lg lg:border-b-0 lg:border-l-3 lg:px-3 lg:aria-[current]:bg-mint forced-colors:border-[Canvas] forced-colors:aria-[current]:border-[Highlight]"
             >
               <Icon size={18} aria-hidden />
               {label}

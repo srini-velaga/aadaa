@@ -1,4 +1,5 @@
-import { Layers, Monitor } from "lucide-react";
+import { Monitor } from "lucide-react";
+import { Wordmark } from "../../components/wordmark";
 import {
   AllocationChart,
   CashFlowChart,
@@ -16,21 +17,20 @@ import {
 import { StateSwitcher } from "./state-switcher";
 
 export const metadata = {
-  title: "Charts preview · Folio",
+  title: "Charts preview · aadaa",
   description:
-    "Standalone synthetic fixture preview for the Folio chart components and their tables.",
+    "Standalone synthetic fixture preview for the aadaa chart components and their tables.",
 };
 
 export default function ChartsPreviewPage() {
   return (
     <>
-      <header className="border-b border-black/10">
+      <header className="border-b border-ink/10">
         <div className="wrap flex items-center justify-between gap-4 py-5">
-          <div className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-[#163e34]">
-            <Layers aria-hidden="true" />
-            Folio
+          <div className="flex min-w-0 items-center">
+            <Wordmark />
           </div>
-          <span className="flex shrink-0 items-center gap-2 rounded-full bg-[#e6eee4] px-3 py-1.5 text-sm text-[#163e34]">
+          <span className="flex shrink-0 items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm text-ink">
             <Monitor size={15} aria-hidden="true" />
             Synthetic preview
           </span>
@@ -39,10 +39,10 @@ export default function ChartsPreviewPage() {
 
       <main className="wrap space-y-10 py-9 sm:py-12">
         <section className="max-w-2xl">
-          <h1 className="font-serif text-3xl tracking-tight text-[#163e34] sm:text-5xl">
+          <h1 className="font-serif text-3xl tracking-tight text-ink sm:text-5xl">
             Charts
           </h1>
-          <p className="mt-3 text-sm leading-6 text-[#38544b] sm:text-base">
+          <p className="mt-3 text-sm leading-6 text-muted sm:text-base">
             Chart components with fictional figures. Unknown periods stay as
             gaps, and every chart has a table with the exact values.
           </p>

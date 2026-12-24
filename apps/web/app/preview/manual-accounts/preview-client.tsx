@@ -204,11 +204,11 @@ export function ManualAccountsPreviewClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-3xl border border-[#163e34]/12 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div className="flex items-start gap-2.5 text-sm text-[#38544b]">
+      <div className="flex flex-col gap-3 rounded-3xl border border-ink/12 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex items-start gap-2.5 text-sm text-muted">
           <TriangleAlert
             size={18}
-            className="mt-0.5 shrink-0 text-[#8a4b10]"
+            className="mt-0.5 shrink-0 text-warning"
             aria-hidden
           />
           <p className="leading-6">
@@ -218,7 +218,7 @@ export function ManualAccountsPreviewClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-[#163e34]/20 bg-[#fafaf7] px-3.5 py-1.5 text-xs font-medium text-[#163e34] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#163e34]">
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-muted bg-ivory px-3.5 py-1.5 text-xs font-medium text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
             <input
               type="checkbox"
               checked={simulateDelay}
@@ -227,12 +227,12 @@ export function ManualAccountsPreviewClient() {
                 simulateDelayRef.current = checked;
                 setSimulateDelay(checked);
               }}
-              className="h-4 w-4 accent-[#163e34]"
+              className="h-4 w-4 accent-ink"
             />
             Simulate slow save
           </label>
 
-          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-[#163e34]/20 bg-[#fafaf7] px-3.5 py-1.5 text-xs font-medium text-[#163e34] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#163e34]">
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-muted bg-ivory px-3.5 py-1.5 text-xs font-medium text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
             <input
               type="checkbox"
               checked={simulateFailure}
@@ -241,7 +241,7 @@ export function ManualAccountsPreviewClient() {
                 simulateFailureRef.current = checked;
                 setSimulateFailure(checked);
               }}
-              className="h-4 w-4 accent-[#8a4b10]"
+              className="h-4 w-4 accent-warning"
             />
             Simulate save failure
           </label>
@@ -249,7 +249,7 @@ export function ManualAccountsPreviewClient() {
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#163e34]/20 bg-white px-3.5 py-1.5 text-xs font-medium text-[#163e34] transition-colors hover:bg-[#e6eee4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34]"
+            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             <RotateCcw size={14} aria-hidden />
             Reset fixtures

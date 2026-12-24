@@ -28,12 +28,9 @@ from database.ledger import load_ledger
 
 from .accounts import Access, Day, _invalid
 from .demo import DemoAccess
+from .transactions import SIGN_IN
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
-SIGN_IN: dict[int | str, dict[str, Any]] = {
-    401: {"description": "Invalid session"},
-    403: {"description": "MFA required"},
-}
 EARLIEST = date(1900, 1, 1)
 MAX_DAYS, MAX_MONTHS = 400, 120
 
