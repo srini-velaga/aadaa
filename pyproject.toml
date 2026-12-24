@@ -4,6 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = ["sqlalchemy>=2.0,<2.1", "psycopg[binary]>=3.2,<4", "cryptography>=51,<52", "financial-core"]
 
+# Only the nightly backup job and a restore need these. See docs/adr/0024-backups.md.
+[project.optional-dependencies]
+backup = ["pyrage>=1.4,<2", "httpx>=0.28,<1"]
+
 [tool.uv.sources]
 financial-core = { workspace = true }
 
@@ -29,11 +33,16 @@ dev = [
     "pytest-xdist",
     "httpx",
     "playwright",
+    "pyrage>=1.4,<2",
     "alembic>=1.14,<2",
 ]
 
 [tool.mypy]
 strict = true
+
+[[tool.mypy.overrides]]
+module = "pyrage"
+ignore_missing_imports = true
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "TID"]

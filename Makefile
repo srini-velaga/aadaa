@@ -14,6 +14,11 @@ build-api build-worker:
 	docker build -f infrastructure/python.Dockerfile --build-arg SERVICE=$(@:build-%=%) \
 		--build-arg PORT=$(PORT) -t finance-$(@:build-%=%):local .
 
+.PHONY: build-backup
+build-backup:
+	docker build -f infrastructure/backup.Dockerfile -t finance-backup:local .
+	docker run --rm finance-backup:local .venv/bin/python -c "import database.backup"
+
 .PHONY: smoke-services
 smoke-services:
 	sh scripts/smoke-services.sh
@@ -72,7 +77,7 @@ test:
 	pnpm --filter @finance/web test
 
 check: lint typecheck test check-client
-build: build-api build-worker build-web
+build: build-api build-worker build-backup build-web
 
 smoke:
 	@uv run --no-sync --env-file .env python tests/smoke.py
@@ -130,6 +135,23 @@ db-worker:
 .PHONY: db-after-restore
 db-after-restore:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.erasure --owners $(OWNERS) --connections $(CONNECTIONS)
+
+# The nightly backup and its restore. See docs/backups.md.
+.PHONY: backup-key db-backup db-restore db-reconnect
+backup-key:
+	@uv run --no-sync python -m database.restore key
+
+# Creates the read-only login of the backup.
+db-backup:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_backup
+
+# Loads the file COPY into an empty database.
+db-restore:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.restore load "$(COPY)"
+
+# In a new Supabase project, gives USER_ID the data that COPY lists for their email.
+db-reconnect:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.restore reconnect "$(COPY)" $(USER_ID)
 
 # Links a pretend bank in Plaid's free Sandbox. Needs Docker and .env.plaid. See ADR 0021.
 .PHONY: check-plaid-sandbox
