@@ -11,7 +11,7 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from secrets import token_hex
-from typing import Callable
+from typing import Any, Callable
 from uuid import UUID
 
 import pytest
@@ -145,6 +145,37 @@ def test_web_server_credentials() -> None:
     assert env.keys().isdisjoint(web)
 
 
+ISSUER = "https://synthetic.supabase.co/auth/v1"
+
+
+def invite_two_owners(conn: sa.Connection) -> dict[int, UUID]:
+    """Create synthetic Auth tables and map users 1 and 2 to their own owners."""
+    from database.models import Identity
+
+    conn.exec_driver_sql("CREATE SCHEMA auth")
+    conn.exec_driver_sql("""CREATE TABLE auth.users(
+        id uuid PRIMARY KEY, email_confirmed_at timestamptz,
+        deleted_at timestamptz, banned_until timestamptz)""")
+    conn.exec_driver_sql("""CREATE TABLE auth.sessions(
+        id uuid PRIMARY KEY, user_id uuid, not_after timestamptz)""")
+    owners = {i: UUID(int=10 + i) for i in (1, 2)}
+    for i, owner in owners.items():
+        conn.execute(sa.insert(Owner).values(id=owner))
+        conn.execute(
+            sa.insert(Identity).values(
+                issuer=ISSUER, subject=UUID(int=i), owner_id=owner
+            )
+        )
+        conn.execute(
+            text("INSERT INTO auth.users VALUES (:id,now())"), {"id": UUID(int=i)}
+        )
+        conn.execute(
+            text("INSERT INTO auth.sessions VALUES (:sid,:id)"),
+            {"sid": UUID(int=100 + i), "id": UUID(int=i)},
+        )
+    return owners
+
+
 def test_private_sessions(
     admin: Engine, monkeypatch: pytest.MonkeyPatch, token: Callable[..., str]
 ) -> None:
@@ -164,29 +195,9 @@ def test_private_sessions(
     command.downgrade(config, "0001")
     assert "identities" not in sa.inspect(admin).get_table_names()
     command.upgrade(config, "head")
-    issuer = "https://synthetic.supabase.co/auth/v1"
+    issuer = ISSUER
     with admin.begin() as conn:
-        conn.exec_driver_sql("CREATE SCHEMA auth")
-        conn.exec_driver_sql("""CREATE TABLE auth.users(
-            id uuid PRIMARY KEY, email_confirmed_at timestamptz,
-            deleted_at timestamptz, banned_until timestamptz)""")
-        conn.exec_driver_sql("""CREATE TABLE auth.sessions(
-            id uuid PRIMARY KEY, user_id uuid, not_after timestamptz)""")
-        for i in (1, 2):
-            owner = UUID(int=10 + i)
-            conn.execute(sa.insert(Owner).values(id=owner))
-            conn.execute(
-                sa.insert(Identity).values(
-                    issuer=issuer, subject=UUID(int=i), owner_id=owner
-                )
-            )
-            conn.execute(
-                text("INSERT INTO auth.users VALUES (:id,now())"), {"id": UUID(int=i)}
-            )
-            conn.execute(
-                text("INSERT INTO auth.sessions VALUES (:sid,:id)"),
-                {"sid": UUID(int=100 + i), "id": UUID(int=i)},
-            )
+        for i, owner in invite_two_owners(conn).items():
             for account in (i, 3):
                 conn.execute(
                     sa.insert(AccountRow).values(
@@ -374,6 +385,310 @@ def test_private_sessions(
             == "New 1"
         )
     engine.dispose()
+    private_engine.cache_clear()
+
+
+def test_manual_account_api(
+    admin: Engine, monkeypatch: pytest.MonkeyPatch, token: Callable[..., str]
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    import httpx
+    from fastapi.testclient import TestClient
+    from finance_api import app
+
+    from database.private import private_engine
+    from database.provision_private import provision_private
+
+    command.upgrade(Config("database/alembic.ini"), "head")
+    provider = UUID(int=900)
+    day = date(2026, 3, 1)
+    with admin.begin() as conn:
+        owners = invite_two_owners(conn)
+        for owner in owners.values():
+            add_account(conn, owner, provider.int, source="provider")
+            record_balance(conn, owner, provider, "USD", None, day)
+    monkeypatch.setenv("PRIVATE_DB_PASSWORD", token_hex(16))
+    provision_private()
+    private_engine.cache_clear()
+
+    def count(model: type[Base]) -> int | None:
+        with admin.connect() as conn:
+            return conn.scalar(select(sa.func.count()).select_from(model))
+
+    def url(account: UUID, action: str = "") -> str:
+        return f"/v1/accounts/{account}{action}"
+
+    with TestClient(app) as client:
+
+        def call(
+            user: int, method: str, path: str, status: int, **kwargs: object
+        ) -> Any:
+            headers = {"Authorization": "Bearer " + token(user)}
+            request: Callable[..., httpx.Response] = client.request
+            result = request(method, path, headers=headers, **kwargs)
+            assert result.status_code == status, result.text
+            assert "no-store" in result.headers["cache-control"]
+            return result.json()
+
+        def shown(user: int, account: UUID, **params: str) -> list[tuple[str, str]]:
+            entries = call(user, "GET", url(account, "/balances"), 200, params=params)
+            return [(e["as_of"], e["amount"]) for e in entries]
+
+        # Both owners use the same IDs, which must never collide.
+        savings, card, unknown = UUID(int=500), UUID(int=501), UUID(int=502)
+        opening = {
+            "request_id": str(savings),
+            "name": " Synthetic savings ",
+            "kind": "savings",
+            "currency": "USD",
+            "institution_name": "Synthetic bank",
+            "opening_balance": {"amount": "100.10", "as_of": "2026-03-01"},
+        }
+        for user in (1, 2):
+            created = call(user, "POST", "/v1/accounts", 201, json=opening)
+            assert created == {
+                "id": str(savings),
+                "name": "Synthetic savings",
+                "kind": "savings",
+                "currency": "USD",
+                "source": "manual",
+                "institution_name": "Synthetic bank",
+                "archived_at": None,
+            }
+            assert call(user, "GET", url(savings), 200) == created
+            assert shown(user, savings) == [("2026-03-01", "100.10")]
+            assert call(user, "GET", url(provider, "/balances"), 200)[0]["amount"] is (
+                None
+            )
+            bare = {
+                "request_id": str(unknown),
+                "name": "No balance yet",
+                "kind": "mortgage",
+                "currency": "EUR",
+            }
+            call(user, "POST", "/v1/accounts", 201, json=bare)
+            assert shown(user, unknown) == []
+
+        # Owner 1 has an account that owner 2 does not.
+        debt = {
+            "request_id": str(card),
+            "name": "Synthetic card",
+            "kind": "credit_card",
+            "currency": "USD",
+            "opening_balance": {"amount": "642.18", "as_of": "2026-03-01"},
+        }
+        call(1, "POST", "/v1/accounts", 201, json=debt)
+        entry = {
+            "request_id": str(UUID(int=600)),
+            "amount": "-5.20",
+            "currency": "USD",
+            "as_of": "2026-03-02",
+            "note": "refund",
+        }
+        changes: Any
+        before = count(AccountRow), count(Observation)
+        for method, action, body in (
+            ("GET", "", None),
+            ("PATCH", "", {"name": "wrong"}),
+            ("POST", "/archive", None),
+            ("POST", "/balances", entry),
+            ("GET", "/balances", None),
+        ):
+            call(2, method, url(card, action), 404, json=body)
+        call(1, "GET", url(savings), 200, params={"owner_id": str(owners[2])})
+        assert (count(AccountRow), count(Observation)) == before
+        assert call(1, "GET", url(card), 200)["name"] == "Synthetic card"
+
+        # A debt is stored as entered. Negative means a credit, per ADR 0005.
+        saved = call(1, "POST", url(card, "/balances"), 201, json=entry)
+        assert saved["amount"] == "-5.20" and saved["note"] == "refund"
+        with admin.connect() as conn:
+            cards = [
+                a
+                for a in accounts_on(conn, owners[1], date(2026, 3, 2))
+                if a.id == card
+            ]
+            assert usd_net_worth(owners[1], cards).total == Money(
+                Decimal("5.20"), "USD"
+            )
+
+        # Retries return the first entry, even after a correction.
+        later = {**entry, "request_id": str(UUID(int=601)), "amount": "7"}
+        call(1, "POST", url(card, "/balances"), 201, json=later)
+        before = count(AccountRow), count(Observation)
+        for _ in range(2):
+            assert call(1, "POST", url(card, "/balances"), 201, json=entry) == saved
+            assert call(1, "POST", "/v1/accounts", 201, json=debt)["id"] == str(card)
+        assert shown(1, card) == [("2026-03-02", "7"), ("2026-03-01", "642.18")]
+        call(1, "POST", url(savings, "/balances"), 409, json=entry)
+        for changes in ({"amount": "9"}, {"as_of": "2026-03-03"}, {"note": "x"}):
+            call(1, "POST", url(card, "/balances"), 409, json=entry | changes)
+        for changes in (
+            {"name": "Other"},
+            {"kind": "loan"},
+            {"currency": "EUR"},
+            {"institution_name": "Other"},
+            {"opening_balance": None},
+            {"opening_balance": {"amount": "1", "as_of": "2026-03-01"}},
+            {"request_id": str(provider)},
+        ):
+            call(1, "POST", "/v1/accounts", 409, json=debt | changes)
+        opened = {"opening_balance": {"amount": "1", "as_of": "2026-03-01"}}
+        call(1, "POST", "/v1/accounts", 409, json=bare | opened)
+        # A failed opening balance must not leave an account behind.
+        reused = debt | {"request_id": entry["request_id"]}
+        call(1, "POST", "/v1/accounts", 409, json=reused)
+        assert (count(AccountRow), count(Observation)) == before
+        # The other owner can use the same request ID.
+        call(2, "POST", url(savings, "/balances"), 201, json=entry)
+
+        together = debt | {"request_id": str(UUID(int=503)), "name": "Together"}
+        rows = count(AccountRow), count(Observation)
+        with ThreadPoolExecutor(4) as pool:
+            results = list(
+                pool.map(
+                    lambda _: call(1, "POST", "/v1/accounts", 201, json=together),
+                    range(4),
+                )
+            )
+        assert all(result == results[0] for result in results)
+        assert (count(AccountRow), count(Observation)) == tuple(
+            (n or 0) + 1 for n in rows
+        )
+
+        # The start date is included and the end date is not.
+        for i, as_of in enumerate(("2026-03-03", "2026-03-04")):
+            body = entry | {"request_id": str(UUID(int=610 + i)), "as_of": as_of}
+            call(1, "POST", url(savings, "/balances"), 201, json=body)
+        assert shown(1, savings, start="2026-03-03") == [
+            ("2026-03-04", "-5.20"),
+            ("2026-03-03", "-5.20"),
+        ]
+        window = {"start": "2026-03-01", "end": "2026-03-04"}
+        assert [d for d, _ in shown(1, savings, **window)] == [
+            "2026-03-03",
+            "2026-03-01",
+        ]
+        assert shown(1, savings, start="2026-03-03", end="2026-03-03") == []
+        for params in (
+            {"start": "2026-03-04", "end": "2026-03-03"},
+            {"start": "1700000000"},
+            {"end": "2026-02-30"},
+        ):
+            call(1, "GET", url(savings, "/balances"), 422, params=params)
+
+        # Invalid input is explained and never saved.
+        before = count(AccountRow), count(Observation)
+        fresh = {"request_id": str(UUID(int=700))}
+        ahead = (datetime.now(UTC) + timedelta(days=2)).date().isoformat()
+        for changes in (
+            {"amount": 5.2},
+            {"amount": None},
+            {"amount": "1,000"},
+            {"amount": "+1"},
+            {"amount": "--1"},
+            {"amount": "1e3"},
+            {"amount": "NaN"},
+            {"amount": "Infinity"},
+            {"amount": "٣"},
+            {"amount": "9" * 41},
+            {"currency": "EUR"},
+            {"currency": "usd"},
+            {"as_of": "2026-02-30"},
+            {"as_of": "2026-03-01T00:00:00"},
+            {"as_of": 1700000000},
+            {"as_of": ahead},
+            {"note": "x" * 241},
+            {"note": " "},
+            {"note": "a\x00b"},
+            {"request_id": None},
+            {"owner_id": str(owners[2])},
+        ):
+            error = call(
+                1, "POST", url(savings, "/balances"), 422, json=entry | fresh | changes
+            )
+            assert error["detail"][0]["loc"][:2] == ["body", next(iter(changes))]
+        for changes in (
+            {"name": " "},
+            {"name": "x" * 101},
+            {"name": "a\x00b"},
+            {"kind": "pension"},
+            {"currency": "ZZZ"},
+            {"institution_name": "x" * 81},
+            {"opening_balance": {"amount": "1", "as_of": ahead}},
+            {"source": "provider"},
+        ):
+            call(1, "POST", "/v1/accounts", 422, json=debt | fresh | changes)
+        call(1, "PATCH", url(savings), 422, json={"name": "a\x00b"})
+
+        # Accounts from a provider are readable but cannot be edited here.
+        for method, action, body in (
+            ("PATCH", "", {"name": "wrong"}),
+            ("POST", "/archive", None),
+            ("POST", "/balances", entry | fresh),
+        ):
+            call(1, method, url(provider, action), 409, json=body)
+        assert call(1, "GET", url(provider), 200)["name"] == "Synthetic manual 900"
+        assert (count(AccountRow), count(Observation)) == before
+
+        # Archiving keeps the account and its history, and stops new edits.
+        assert call(1, "PATCH", url(card), 200, json={"name": "Old card"})["name"] == (
+            "Old card"
+        )
+        call(1, "POST", "/v1/accounts", 409, json=debt)
+        archived = call(1, "POST", url(card, "/archive"), 200)
+        assert archived["archived_at"]
+        assert call(1, "POST", url(card, "/archive"), 200) == archived
+        assert archived in call(1, "GET", "/v1/accounts", 200)
+        assert len(shown(1, card)) == 2
+        call(1, "PATCH", url(card), 409, json={"name": "wrong"})
+        call(1, "POST", url(card, "/balances"), 409, json=entry | fresh)
+        assert call(1, "POST", url(card, "/balances"), 201, json=entry) == saved
+        assert call(2, "GET", url(savings), 200)["archived_at"] is None
+
+        saved_entries = count(Observation) or 0
+        assert (count(AccountRow), saved_entries) == before
+
+        def wait_for_lock() -> None:
+            waiting = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
+            )
+            for _ in range(100):
+                with admin.connect() as watcher:
+                    if watcher.scalar(waiting):
+                        return
+                time.sleep(0.05)
+            pytest.fail("The request did not wait for the account lock")
+
+        with ThreadPoolExecutor(1) as pool:
+            # An archive that waits for a balance is dated after that balance.
+            mine = AccountRow.owner_id == owners[1], AccountRow.id == unknown
+            with admin.begin() as conn:
+                conn.execute(select(AccountRow.id).where(*mine).with_for_update())
+                ending = pool.submit(call, 1, "POST", url(unknown, "/archive"), 200)
+                wait_for_lock()
+                last = record_balance(
+                    conn, owners[1], unknown, "EUR", Decimal(1), date(2026, 3, 5)
+                )
+            archived_at = datetime.fromisoformat(ending.result()["archived_at"])
+            assert archived_at > last.observed_at
+
+            # A balance that waits for an archive is refused.
+            with admin.begin() as conn:
+                conn.execute(
+                    sa.update(AccountRow)
+                    .where(AccountRow.id == savings)
+                    .values(archived_at=sa.func.now())
+                )
+                late = pool.submit(
+                    call, 1, "POST", url(savings, "/balances"), 409, json=entry | fresh
+                )
+                wait_for_lock()
+            late.result()
+        # Only the balance added directly above was saved.
+        assert (count(AccountRow), count(Observation)) == (before[0], saved_entries + 1)
+    private_engine().dispose()
     private_engine.cache_clear()
 
 
