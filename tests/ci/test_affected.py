@@ -16,9 +16,9 @@ from scripts.affected import ALL, affected
         ("services/api/schema.py", {"api", "contract", "web"}),
         ("packages/api-client/index.ts", {"web", "contract"}),
         ("packages/service-runtime/src/app.py", {"web", "api", "worker", "contract"}),
-        ("packages/financial-core/domain.py", {"api", "worker"}),
-        ("packages/providers/mock.py", {"api", "worker"}),
-        ("database/migrations/001.py", {"api", "worker"}),
+        ("packages/financial-core/domain.py", {"api", "worker", "contract"}),
+        ("packages/providers/mock.py", {"api", "worker", "contract"}),
+        ("database/migrations/001.py", {"api", "worker", "contract"}),
         # Only make check loads all of tests/ together and sees name collisions.
         ("tests/finance/test_new.py", ALL),
         ("tests/providers/test_new.py", ALL),
