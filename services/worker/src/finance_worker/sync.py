@@ -24,6 +24,7 @@ from sqlalchemy import Engine
 from database.connection import owner_transaction
 from database.sync import (
     Gap,
+    SourcePage,
     SourceTransaction,
     SyncChanges,
     load_cursor,
@@ -81,33 +82,24 @@ def _fetch(
 def _fetch_pages(
     source: TransactionSource, credential: Secret, start: str | None
 ) -> SyncChanges | Unsupported:
-    """Combine every page into its net result, with nothing stored yet."""
-    rows: dict[str, SourceTransaction] = {}
-    gaps: dict[str, Gap] = {}
-    removed: set[str] = set()
+    pages: list[SourcePage] = []
     cursor = start
     while True:
         page = source.sync_transactions(credential, cursor)
         if isinstance(page, Unsupported):
             return page
-        for skipped in page.unreadable:
-            gaps[skipped.id] = Gap(skipped.id, skipped.account_id, skipped.posted_on)
-        for row in (*page.added, *page.modified):
-            rows[row.id] = _to_source(row)
-            gaps.pop(row.id, None)
-            removed.discard(row.id)
-        for id in page.removed:
-            rows.pop(id, None)
-            gaps.pop(id, None)
-            removed.add(id)
-        if not page.has_more:
-            return SyncChanges(
-                cursor=page.next_cursor,
-                full=start is None,
-                rows=rows.values(),
-                gaps=gaps.values(),
-                removed=removed,
+        pages.append(
+            SourcePage(
+                rows=[_to_source(row) for row in (*page.added, *page.modified)],
+                gaps=[
+                    Gap(row.id, row.account_id, row.posted_on)
+                    for row in page.unreadable
+                ],
+                removed=page.removed,
             )
+        )
+        if not page.has_more:
+            return SyncChanges(page.next_cursor, start is None, pages)
         if page.next_cursor == cursor:
             # The same page would come back forever.
             raise ProviderError

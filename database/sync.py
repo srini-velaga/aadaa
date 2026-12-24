@@ -1,7 +1,7 @@
 """Store provider connections, and each sync together with its cursor. See ADR 0016."""
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
@@ -12,7 +12,12 @@ from financial_core.ledger import Category
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
-from database.ledger import lock_ledger, record_transaction, remove_transaction
+from database.ledger import (
+    lock_ledger,
+    move_answers,
+    record_transaction,
+    remove_transaction,
+)
 from database.models import (
     AccountRow,
     ProviderAccountRow,
@@ -45,19 +50,23 @@ class Gap:
 
 
 @dataclass(frozen=True)
-class SyncChanges:
-    """The net result of every page of one sync.
+class SourcePage:
+    """Each ID is in rows or gaps at most once, in its newest version."""
 
-    An ID can be both a row and a gap, or both removed and a gap, when it became
-    unreadable in the same sync. It is never both a row and removed.
-    """
+    rows: Collection[SourceTransaction]
+    gaps: Collection[Gap]
+    # Applied last.
+    removed: Collection[str]
+
+
+@dataclass(frozen=True)
+class SyncChanges:
+    """Every page of one sync, in order."""
 
     cursor: str
     # True when the sync started from no cursor, so it holds everything there is.
     full: bool
-    rows: Collection[SourceTransaction]
-    gaps: Collection[Gap]
-    removed: Collection[str]
+    pages: Sequence[SourcePage]
 
 
 class UnknownAccount(Exception):
@@ -163,6 +172,8 @@ def save_sync(
     started from. Its changes may be older than what is stored, so drop them.
     """
     lock_ledger(conn, owner_id)
+    accounts = _accounts(conn, owner_id, connection_id)
+    rows, gaps, withdrawn = _combine(changes.pages, accounts)
     moved = conn.execute(
         sa.update(ProviderConnection)
         .where(
@@ -175,35 +186,19 @@ def save_sync(
     if moved.rowcount == 0:
         return False
 
-    accounts = _accounts(conn, owner_id, connection_id)
-    reported = {row.source_account_id for row in changes.rows}
-    reported |= {gap.source_account_id for gap in changes.gaps}
-    if not reported <= accounts.keys():
-        raise UnknownAccount
-    rows: list[SourceTransaction] = []
-    gaps = {gap.source_id: gap for gap in changes.gaps}
-    for row in changes.rows:
-        if accounts[row.source_account_id].currency == row.amount.currency:
-            rows.append(row)
-        else:
-            posted_on = None if row.pending else row.posted_on
-            gaps[row.source_id] = Gap(row.source_id, row.source_account_id, posted_on)
-
     stored = _stored_rows(conn, owner_id, connection_id)
     saved_gaps = _saved_gaps(conn, owner_id, connection_id)
-    withdrawn = set(changes.removed)
-    closed = withdrawn | {row.source_id for row in rows}
+    closed = withdrawn | rows.keys()
     if changes.full:
         missing_rows, missing_gaps = _missing(stored, saved_gaps, rows, gaps)
         withdrawn |= missing_rows
         closed |= missing_gaps
 
-    targets = {row.source_id: accounts[row.source_account_id].id for row in rows}
-    for row in rows:
-        record_transaction(
+    saved = {
+        row.source_id: record_transaction(
             conn,
             owner_id=owner_id,
-            account_id=targets[row.source_id],
+            account_id=accounts[row.source_account_id].id,
             source_id=row.source_id,
             currency=row.amount.currency,
             amount=row.amount.amount,
@@ -213,10 +208,15 @@ def save_sync(
             provider_category=row.category,
             predecessor_source_id=row.predecessor_source_id,
         )
+        for row in rows.values()
+    }
     # Removals come last, so that answers have already moved to a replacement.
     for old in stored:
-        moved_away = targets.get(old.source_id, old.account_id) != old.account_id
-        if old.source_id in withdrawn or moved_away:
+        new_id = saved.get(old.source_id, old.id)
+        if new_id != old.id:
+            # The provider moved the row to another account, which gives it a new ID.
+            move_answers(conn, owner_id, old.id, new_id)
+        if new_id != old.id or old.source_id in withdrawn:
             remove_transaction(conn, owner_id, old.account_id, old.source_id)
     _save_gaps(
         conn,
@@ -228,23 +228,64 @@ def save_sync(
     return True
 
 
+def _combine(
+    pages: Iterable[SourcePage], accounts: Mapping[str, Row[Any]]
+) -> tuple[dict[str, SourceTransaction], dict[str, Gap], set[str]]:
+    """Reduce the pages to the rows to store, the gaps and the withdrawn IDs.
+
+    This follows the same rules as storing one page after another. An ID can be a gap
+    and also a row or withdrawn, because a row that becomes unreadable changes
+    nothing about what was known before.
+    """
+    rows: dict[str, SourceTransaction] = {}
+    gaps: dict[str, Gap] = {}
+    withdrawn: set[str] = set()
+    predecessors: dict[str, str] = {}
+    for page in pages:
+        items: list[Gap | SourceTransaction] = [*page.gaps, *page.rows]
+        for item in items:
+            if item.source_account_id not in accounts:
+                raise UnknownAccount
+            if isinstance(item, Gap):
+                gaps[item.source_id] = item
+            elif accounts[item.source_account_id].currency != item.amount.currency:
+                posted_on = None if item.pending else item.posted_on
+                gaps[item.source_id] = Gap(
+                    item.source_id, item.source_account_id, posted_on
+                )
+            else:
+                # A later version may leave the predecessor out. Keep the known one.
+                known = item.predecessor_source_id or predecessors.get(item.source_id)
+                if known is not None:
+                    predecessors[item.source_id] = known
+                rows[item.source_id] = replace(item, predecessor_source_id=known)
+                gaps.pop(item.source_id, None)
+                withdrawn.discard(item.source_id)
+        for source_id in page.removed:
+            rows.pop(source_id, None)
+            gaps.pop(source_id, None)
+            withdrawn.add(source_id)
+    return rows, gaps, withdrawn
+
+
 def _missing(
     stored: Sequence[Row[Any]],
     saved_gaps: Sequence[Row[Any]],
-    rows: Iterable[SourceTransaction],
+    rows: Mapping[str, SourceTransaction],
     gaps: Mapping[str, Gap],
 ) -> tuple[set[str], set[str]]:
     """Find the stored IDs that a full history no longer has. See ADR 0006."""
-    returned = set(gaps)
+    returned = rows.keys() | gaps.keys()
     posted: list[tuple[str, date]] = [
         (gap.source_account_id, gap.posted_on)
         for gap in gaps.values()
         if gap.posted_on is not None
     ]
-    for row in rows:
-        returned.add(row.source_id)
-        if not row.pending:
-            posted.append((row.source_account_id, row.posted_on))
+    posted += [
+        (row.source_account_id, row.posted_on)
+        for row in rows.values()
+        if not row.pending
+    ]
     oldest: dict[str, date] = {}
     for account, day in posted:
         oldest[account] = min(day, oldest.get(account, day))
@@ -296,6 +337,7 @@ def _stored_rows(
     """Load the connection's rows that the provider has not withdrawn."""
     return conn.execute(
         select(
+            TransactionRow.id,
             TransactionRow.source_id,
             TransactionRow.account_id,
             TransactionRow.posted_on,

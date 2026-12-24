@@ -18,7 +18,9 @@ from financial_core.ledger import Category, Transaction
 from postgres import add_account, admin, runtime  # noqa: F401
 from providers.contracts import (
     ConnectionClosed,
+    ConnectionStatus,
     CursorRejected,
+    ProviderError,
     ProviderTransaction,
     ProviderUnavailable,
     ReauthRequired,
@@ -45,19 +47,35 @@ from database.models import (
     UnreadableRow,
 )
 from database.seed import SECOND
-from database.sync import UnknownAccount, add_connection, link_account, load_cursor
+from database.sync import (
+    Gap,
+    SourcePage,
+    SyncChanges,
+    UnknownAccount,
+    add_connection,
+    link_account,
+    load_cursor,
+    save_sync,
+)
 
 CHECKING, SAVINGS, CARD = UUID(int=801), UUID(int=802), UUID(int=803)
 ACCOUNTS = {"checking": CHECKING, "savings": SAVINGS, "card": CARD}
 CONFIG = Config("database/alembic.ini")
 # Everything a sync needs. Keep the list in ADR 0016 equal to this one.
 GRANTS = """
-GRANT SELECT ON public.accounts, public.provider_accounts TO worker;
-GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO worker;
-GRANT SELECT, INSERT, UPDATE ON public.transactions TO worker;
+GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
+GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
+GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
+    pending, merchant, provider_category, removed_at, current)
+    ON public.transactions TO finance_worker;
+CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
+    FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
+CREATE POLICY worker_changes_synced ON public.transactions AS RESTRICTIVE
+    FOR UPDATE TO finance_worker USING (import_id IS NULL);
 GRANT SELECT, INSERT, DELETE ON public.category_overrides,
-    public.transfer_links TO worker;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions TO worker;
+    public.transfer_links TO finance_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
+    TO finance_worker;
 """
 
 
@@ -67,11 +85,12 @@ def worker(admin: Engine, runtime: Engine) -> Iterator[Engine]:  # noqa: F811
     password = token_hex(16)
     with admin.begin() as conn:
         conn.exec_driver_sql(
-            f"CREATE ROLE worker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}'"
+            "CREATE ROLE finance_worker LOGIN NOSUPERUSER NOBYPASSRLS "
+            f"PASSWORD '{password}'"
         )
         conn.exec_driver_sql(GRANTS)
     engine = sa.create_engine(
-        maintenance_url().set(username="worker", password=password),
+        maintenance_url().set(username="finance_worker", password=password),
         poolclass=sa.NullPool,
     )
     yield engine
@@ -143,7 +162,10 @@ def ledger(engine: Engine, owner: UUID = DEMO) -> dict[str, Transaction]:
             for r in conn.execute(select(TransactionRow.id, TransactionRow.source_id))
         }
         rows, _ = load_ledger(conn, owner)
-        return {names[r.id]: r for r in rows if r.account_id in ACCOUNTS.values()}
+        mine = [r for r in rows if r.account_id in ACCOUNTS.values()]
+    found = {names[r.id]: r for r in mine}
+    assert len(found) == len(mine), "A transaction counts twice"
+    return found
 
 
 def totals(engine: Engine) -> CashFlow:
@@ -183,6 +205,37 @@ def stored(engine: Engine) -> dict[str, list[tuple[object, ...]]]:
             )
             for t in Base.metadata.tables.values()
         }
+
+
+def import_row(batch: UUID, source_id: str) -> sa.Insert:
+    return sa.insert(TransactionRow).values(
+        owner_id=DEMO,
+        id=uuid4(),
+        account_id=CHECKING,
+        source_id=source_id,
+        currency="USD",
+        amount=Decimal(-1),
+        posted_on=date(2026, 11, 15),
+        pending=False,
+        import_id=batch,
+    )
+
+
+def add_import(engine: Engine) -> UUID:
+    """Put a row from a CSV file into the checking account."""
+    batch = uuid4()
+    with owner_transaction(engine, DEMO) as conn:
+        conn.execute(
+            sa.insert(ImportRecord).values(
+                owner_id=DEMO,
+                id=batch,
+                account_id=CHECKING,
+                file_name="synthetic.csv",
+                skipped_lines=[],
+            )
+        )
+        conn.execute(import_row(batch, "imported"))
+    return batch
 
 
 def rewind(engine: Engine, connection: UUID, cursor: str | None) -> None:
@@ -367,18 +420,31 @@ def test_order_of_changes_within_one_sync(
     bank = Bank(
         (
             Delta(
-                added=(row("gone"), row("broken"), row("back"), row("lost")),
+                added=(
+                    row("gone"),
+                    row("broken"),
+                    row("back"),
+                    row("lost"),
+                    row("to-euro"),
+                    row("euro-again"),
+                ),
                 unreadable=(unreadable("fixed"), unreadable("dropped")),
             ),
         ),
         (
             Delta(
                 added=(row("brief"),),
-                modified=(row("fixed"), row("gone", "-11")),
-                removed=("back", "lost", "never-seen"),
+                modified=(
+                    row("fixed"),
+                    row("gone", "-11"),
+                    row("broken", "-13"),
+                    row("to-euro", "-14"),
+                ),
+                removed=("back", "lost", "euro-again", "never-seen"),
             ),
             Delta(
-                added=(row("back", "-12"),),
+                added=(row("back", "-12"), row("euro-again", currency="EUR")),
+                modified=(row("to-euro", currency="EUR"),),
                 removed=("gone", "brief", "dropped"),
                 unreadable=(unreadable("broken"), unreadable("lost")),
             ),
@@ -391,10 +457,36 @@ def test_order_of_changes_within_one_sync(
     # An unreadable change keeps the version that could still be read.
     assert {k: str(r.amount.amount) for k, r in ledger(runtime).items()} == {
         "fixed": "-10.10",
-        "broken": "-10.10",
+        "broken": "-13",
         "back": "-12",
+        "to-euro": "-14",
     }
-    assert gaps(runtime).keys() == {"broken", "lost"}
+    assert gaps(runtime).keys() == {"broken", "lost", "to-euro", "euro-again"}
+
+
+@pytest.mark.parametrize("removed", [(), ("hold",)])
+def test_a_later_page_that_leaves_out_the_pending_row(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+    removed: tuple[str, ...],
+) -> None:
+    bank = Bank(
+        (Delta(added=(row("hold", day=None),)),),
+        (
+            Delta(added=(row("posted", replaces="hold"),)),
+            Delta(modified=(row("posted", "-11"),), removed=removed),
+        ),
+    )
+    connection, credential = connect(runtime, bank.scenario, bank)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    hold = ledger(runtime)["hold"]
+    with owner_transaction(runtime, DEMO) as conn:
+        assert set_category(conn, DEMO, hold.id, Category.DINING)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    rows = ledger(runtime)
+    assert rows.keys() == {"posted"}
+    assert rows["posted"].amount.amount == -11
+    assert rows["posted"].user_category == Category.DINING
 
 
 def test_recovery_from_a_rejected_cursor(
@@ -418,7 +510,10 @@ def test_recovery_from_a_rejected_cursor(
                     row("tip", day=None),
                     row("now-broken", day=12),
                     row("quiet", day=20, account="savings"),
-                    row("quiet-card", day=20, account="card"),
+                    row("same-day", day=5),
+                    row("torn", day=1),
+                    row("card-old", day=9, account="card"),
+                    row("card-missing", day=20, account="card"),
                 ),
                 unreadable=(
                     unreadable("ancient-gap", 2),
@@ -427,34 +522,12 @@ def test_recovery_from_a_rejected_cursor(
                     unreadable("fixed-gap", 12),
                 ),
             ),
+            Delta(unreadable=(unreadable("torn", None),)),
         ),
     )
     connection, credential = connect(runtime, bank.scenario, bank)
     # An imported file in the same account did not come from this connection.
-    batch = uuid4()
-    with owner_transaction(runtime, DEMO) as conn:
-        conn.execute(
-            sa.insert(ImportRecord).values(
-                owner_id=DEMO,
-                id=batch,
-                account_id=CHECKING,
-                file_name="synthetic.csv",
-                skipped_lines=[],
-            )
-        )
-        conn.execute(
-            sa.insert(TransactionRow).values(
-                owner_id=DEMO,
-                id=uuid4(),
-                account_id=CHECKING,
-                source_id="imported",
-                currency="USD",
-                amount=Decimal(-1),
-                posted_on=date(2026, 11, 15),
-                pending=False,
-                import_id=batch,
-            )
-        )
+    add_import(runtime)
     sync_connection(worker, bank, DEMO, connection, credential)
     tip = ledger(runtime)["tip"]
     with owner_transaction(runtime, DEMO) as conn:
@@ -467,7 +540,12 @@ def test_recovery_from_a_rejected_cursor(
             row("fixed-gap", day=12),
             row("card-hold", day=None, account="card"),
         ),
-        unreadable=(unreadable("now-broken", 12), unreadable("new-gap", 13)),
+        unreadable=(
+            unreadable("now-broken", 12),
+            unreadable("new-gap", 13),
+            # A gap also shows how far back the card's history goes.
+            UnreadableTransaction("card-gap", "card", date(2026, 11, 10)),
+        ),
     )
     # Its cursors start again, so the saved one is unknown to it.
     later = Bank((history,), name="bank")
@@ -495,14 +573,21 @@ def test_recovery_from_a_rejected_cursor(
             "tip-posted",
             "fixed-gap",
             "now-broken",
-            "quiet",  # Nothing posted came back for these two accounts.
-            "quiet-card",
+            "torn",
+            "quiet",  # Nothing came back for its account.
+            "card-old",
             "card-hold",
             "imported",
         }
         assert rows["kept"].amount.amount == -13
         assert rows["tip-posted"].user_category == Category.DINING
-        assert gaps(runtime).keys() == {"ancient-gap", "now-broken", "new-gap"}
+        assert gaps(runtime).keys() == {
+            "ancient-gap",
+            "torn",  # Its stored version stayed, so its gap did too.
+            "now-broken",
+            "new-gap",
+            "card-gap",
+        }
         rewind(admin, connection, "mock-cursor:expired")
         later.asked.clear()
 
@@ -556,6 +641,14 @@ def test_accounts_that_the_ledger_cannot_hold(
     with pytest.raises(UnknownAccount):
         sync_connection(worker, bank, DEMO, connection, credential)
     assert stored(admin) == before
+    # The same holds if only a gap names it, or if a caller goes on to commit.
+    gap = Gap("g", "savings", None)
+    unknown = SyncChanges("next", False, [SourcePage([], [gap], [])])
+    with owner_transaction(worker, DEMO) as conn:
+        start = load_cursor(conn, DEMO, connection)
+        with pytest.raises(UnknownAccount):
+            save_sync(conn, DEMO, connection, start, unknown)
+    assert stored(admin) == before
     with owner_transaction(runtime, DEMO) as conn:
         link_account(conn, DEMO, connection, "savings", SAVINGS)
     sync_connection(worker, bank, DEMO, connection, credential)
@@ -588,7 +681,13 @@ def test_a_row_that_moves_between_accounts_counts_once(
     connection, credential = connect(runtime, bank.scenario, bank)
     for account in (CHECKING, CARD):
         sync_connection(worker, bank, DEMO, connection, credential)
-        assert {k: r.account_id for k, r in ledger(runtime).items()} == {"a": account}
+        rows = ledger(runtime)
+        assert {k: r.account_id for k, r in rows.items()} == {"a": account}
+        if account == CHECKING:
+            with owner_transaction(runtime, DEMO) as conn:
+                assert set_category(conn, DEMO, rows["a"].id, Category.DINING)
+    # The owner's answers follow the provider's ID.
+    assert rows["a"].user_category == Category.DINING
 
 
 def test_connections_without_transactions_or_access(
@@ -610,12 +709,58 @@ def test_connections_without_transactions_or_access(
     assert stored(admin) == before
 
 
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (ConnectionStatus.REAUTH_REQUIRED, ReauthRequired),
+        (ConnectionStatus.DISCONNECTED, ConnectionClosed),
+    ],
+)
+def test_a_provider_that_still_answers_after_access_ended(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    status: ConnectionStatus,
+    error: type[ProviderError],
+) -> None:
+    bank = Bank((Delta(added=(row("a"),)),))
+    connection, credential = connect(runtime, bank.scenario, bank)
+    before = stored(admin)
+    monkeypatch.setattr(bank, "connection_status", lambda credential: status)
+    # The mock's own fetches would refuse, so check that none was tried.
+    with pytest.raises(error):
+        sync_connection(worker, bank, DEMO, connection, credential)
+    assert not bank.asked and stored(admin) == before
+
+
+def test_a_worker_cannot_touch_imported_rows(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    connect(runtime, EVERYDAY, MockProvider())
+    batch = add_import(runtime)
+    with owner_transaction(worker, DEMO) as conn:
+        for change in ({"amount": 0}, {"current": False}):
+            mine = sa.update(TransactionRow).where(TransactionRow.import_id == batch)
+            assert conn.execute(mine.values(**change)).rowcount == 0
+    for forbidden in (
+        sa.update(TransactionRow).values(import_id=None),
+        sa.update(TransactionRow).values(account_id=CARD),
+        sa.delete(TransactionRow),
+        import_row(batch, "another"),
+    ):
+        with (
+            pytest.raises(sa.exc.ProgrammingError, match="denied|row-level security"),
+            owner_transaction(worker, DEMO) as conn,
+        ):
+            conn.execute(forbidden)
+
+
 def test_a_provider_that_repeats_a_cursor_does_not_loop(
     runtime: Engine,  # noqa: F811
     worker: Engine,
 ) -> None:
-    from providers.contracts import ProviderError
-
     class Stuck(Bank):
         def sync_transactions(
             self, credential: Secret, cursor: str | None
@@ -682,6 +827,7 @@ def test_linking_the_same_connection_twice(runtime: Engine) -> None:  # noqa: F8
 def test_rollback_keeps_stored_connections(
     admin: Engine,  # noqa: F811
     runtime: Engine,  # noqa: F811
+    worker: Engine,
 ) -> None:
     connect(runtime, EVERYDAY, MockProvider())
     with pytest.raises(sa.exc.IntegrityError):
@@ -692,5 +838,12 @@ def test_rollback_keeps_stored_connections(
         conn.execute(sa.delete(ProviderConnection))
     command.downgrade(CONFIG, "0006")
     assert "provider_connections" not in sa.inspect(admin).get_table_names()
+    # The worker's limits are gone, so it must not be able to write either.
+    with (
+        pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+        owner_transaction(worker, DEMO) as conn,
+    ):
+        conn.execute(sa.update(TransactionRow).values(current=False))
+    command.downgrade(CONFIG, "0005")
     command.upgrade(CONFIG, "head")
     command.check(CONFIG)

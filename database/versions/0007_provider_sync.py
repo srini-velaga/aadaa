@@ -70,5 +70,16 @@ def downgrade() -> None:
     # Without its connection a synced row could never be corrected or removed, so
     # stop while any is stored. A constraint also sees rows that row security hides.
     op.create_check_constraint("downgrade_empty", "provider_connections", "false")
+    # ADR 0016 limits the worker's login to synced rows. Take its access away together
+    # with those limits, which would also stop 0006 from dropping its column.
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'finance_worker') THEN
+                REVOKE INSERT, UPDATE ON transactions FROM finance_worker;
+            END IF;
+        END $$
+    """)
+    for policy in ("worker_adds_synced", "worker_changes_synced"):
+        op.execute(f"DROP POLICY IF EXISTS {policy} ON transactions")
     for table in reversed(TABLES):
         op.drop_table(table)

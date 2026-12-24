@@ -150,7 +150,7 @@ def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) 
     # With no current version the answers stay put until one appears.
     if current:
         for old_id in hidden:
-            _move_answers(conn, owner_id, old_id, current[0])
+            move_answers(conn, owner_id, old_id, current[0])
 
 
 def set_category(
@@ -242,7 +242,7 @@ def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
     return set(found) == set(transaction_ids)
 
 
-def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:
+def move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:
     """Move answers between versions of a row. One the target already has wins."""
     category = conn.scalar(
         sa.delete(CategoryOverride)

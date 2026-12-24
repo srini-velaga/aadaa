@@ -8,13 +8,18 @@ stores. Only tests with the mock provider call it today.
 ## One sync
 
 1. Read the saved cursor and close the database transaction.
-2. Fetch every page into memory and reduce them to one net result.
-3. In one database transaction, move the cursor and apply the additions, changes,
-   removals and gaps.
+2. Fetch every page into memory.
+3. In one database transaction, reduce the pages to one net result, move the cursor and
+   apply the additions, changes, removals and gaps. The result follows the same rules as storing one page
+   after another.
 
 An error at any point leaves the rows and the cursor as they were, so a sync is always
 safe to repeat. If the data changes between two pages, all pages are dropped and the
 sync starts again from the saved cursor. It gives up after three attempts.
+
+A row that the database refuses, such as one with an ID over 255 characters, breaks the
+provider contract. It fails every sync of its connection until the adapter is corrected,
+because skipping it could hide a loss.
 
 ## One writer for each connection
 
@@ -25,6 +30,10 @@ than what is stored, so they are dropped and the sync starts again from the newe
 We considered holding a lock for the whole sync. That would keep a database transaction
 open during slow provider calls, and Supabase's transaction pooler does not support
 session locks. The cost of our choice is that overlapping syncs may fetch the same pages twice.
+
+The commit holds the owner's ledger lock, so their own edits wait for it. On a local
+database, a first sync of 2,000 rows took about 9 seconds. Later syncs change few rows.
+RKI-10 should measure this on the hosted database.
 
 ## Accounts
 
@@ -73,15 +82,23 @@ screen. That needs no change to storage or totals.
 
 All three tables force row-level security, and their foreign keys include the owner. The API's
 logins have no access to them. RKI-10 creates the worker's login, which must be neither a
-superuser nor able to bypass row security. It needs only this, and the tests run with it:
+superuser nor able to bypass row security. It needs only this, and the tests run with it.
+The two policies keep it away from rows that came from a CSV import:
 
 ```sql
-GRANT SELECT ON public.accounts, public.provider_accounts TO worker;
-GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO worker;
-GRANT SELECT, INSERT, UPDATE ON public.transactions TO worker;
+GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
+GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
+GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
+    pending, merchant, provider_category, removed_at, current)
+    ON public.transactions TO finance_worker;
+CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
+    FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
+CREATE POLICY worker_changes_synced ON public.transactions AS RESTRICTIVE
+    FOR UPDATE TO finance_worker USING (import_id IS NULL);
 GRANT SELECT, INSERT, DELETE ON public.category_overrides,
-    public.transfer_links TO worker;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions TO worker;
+    public.transfer_links TO finance_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
+    TO finance_worker;
 ```
 
 Create its engine with `hide_parameters=True`, so that a database error does not put
@@ -94,4 +111,5 @@ hosted demo can stay at an older revision.
 
 To roll back, stop syncs, run `make db-rollback` at 0007, then revert the change and run
 `make setup`. The downgrade stops without changes while any connection is stored, because
-its transactions could no longer be corrected or removed.
+its transactions could no longer be corrected or removed. It also takes away the worker
+login's access to write transactions, so run the statements above again after an upgrade.
