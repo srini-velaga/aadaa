@@ -30,7 +30,7 @@ from postgres_linking import (  # noqa: F401
 from postgres_overview import owners  # noqa: F401
 from providers.plaid import PlaidProvider
 from providers.plaid_http import SANDBOX, HttpTransport
-from sandbox_plaid import Recorder, test_plaid_sandbox
+from sandbox_plaid import Recorder, Report, test_plaid_sandbox
 
 from database.credentials import KeyRing
 
@@ -172,4 +172,18 @@ def test_one_run_shows_everything(
         test_plaid_sandbox(**fixtures)
     shown = capsys.readouterr().out
     assert "A link token opens to add investments at Robinhood" in shown
-    assert "access-sandbox" not in shown
+    assert not re.search("(access|public|link)-sandbox|" + SECRET, shown)
+
+
+def test_only_our_own_words_are_repeated(capsys: pytest.CaptureFixture[str]) -> None:
+    def stop(error: BaseException) -> None:
+        raise error
+
+    report = Report()
+    report.attempt(lambda: stop(ValueError("a whole row")))
+    report.attempt(lambda: stop(AssertionError("Our own words")))
+    report.attempt(lambda: stop(AssertionError()))
+    first, second, third = report.failed
+    assert first.endswith("ValueError") and third.endswith("AssertionError")
+    assert second.endswith("Our own words")
+    assert "a whole row" not in capsys.readouterr().out

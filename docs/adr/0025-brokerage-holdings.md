@@ -38,7 +38,7 @@ here, and the text needs a legal review before real users.
 
 **The worker never asks Plaid for holdings without this consent.** The first request adds
 the Investments product to the connection, which Plaid
-[bills monthly](https://plaid.com/docs/account/billing/) outside the Sandbox. That check
+[bills monthly](https://plaid.com/docs/account/billing/) outside the Sandbox. The worker
 must not rely on Plaid to refuse: on 2026-12-24 the Sandbox gave the holdings of a pretend
 bank that was linked without them.
 

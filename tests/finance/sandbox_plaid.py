@@ -307,6 +307,7 @@ def check_brokerage(
         amount = value and value["amount"]
         report.check(f"The account's value is {amount}", Decimal(amount or 0) == VALUE)
         if held is None:
+            report.check("The account shows its holdings", False)
             continue
         for position in held["positions"]:
             cost = position["price"] and position["price"]["amount"]
