@@ -34,6 +34,13 @@ def record_transaction(
     rows together with their sync checkpoint.
     """
     lock_ledger(conn, owner_id)
+    known_predecessor = conn.scalar(
+        select(TransactionRow.predecessor_source_id).where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.account_id == account_id,
+            TransactionRow.source_id == source_id,
+        )
+    )
     facts = {
         "currency": currency,
         "amount": amount,
@@ -58,14 +65,15 @@ def record_transaction(
             set_={
                 **facts,
                 # A later edit may leave the predecessor out. Keep the known one.
-                "predecessor_source_id": sa.func.coalesce(
-                    predecessor_source_id, TransactionRow.predecessor_source_id
-                ),
+                "predecessor_source_id": predecessor_source_id or known_predecessor,
             },
         )
         .returning(TransactionRow.id)
     ).scalar_one()
     _settle(conn, owner_id, account_id, source_id)
+    if predecessor_source_id and known_predecessor not in (None, predecessor_source_id):
+        # The source corrected the link, so the row it named before may be current.
+        _settle(conn, owner_id, account_id, known_predecessor)
     return row_id
 
 

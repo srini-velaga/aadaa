@@ -419,6 +419,19 @@ def test_a_reissued_posted_row_keeps_the_answers(
             assert len(categories) == 4 and len(links) == 2
 
 
+def test_a_corrected_predecessor_frees_the_old_one(
+    runtime: Engine,  # noqa: F811
+) -> None:
+    with owner_transaction(runtime, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        wrong = record(conn, DEMO, "wrong", pending=True)
+        right = record(conn, DEMO, "right", pending=True)
+        posted = record(conn, DEMO, "posted", predecessor_source_id="wrong")
+        assert set(answers(conn, DEMO)[0]) == {right, posted}
+        record(conn, DEMO, "posted", predecessor_source_id="right")
+        assert set(answers(conn, DEMO)[0]) == {wrong, posted}
+
+
 def test_redelivery_updates_every_fact(runtime: Engine) -> None:  # noqa: F811
     with owner_transaction(runtime, DEMO) as conn:
         add_accounts(conn, DEMO)
