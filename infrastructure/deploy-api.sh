@@ -8,7 +8,7 @@ if [ "$#" -ne 3 ]; then
     exit 2
 fi
 project=$1 host=$2 ref=$3
-region=${REGION:-us-east1}
+region=${REGION:-us-east5}
 if [ -n "$(git status --porcelain)" ]; then
     echo "Commit or discard local changes first, so the image matches its commit." >&2
     exit 1
