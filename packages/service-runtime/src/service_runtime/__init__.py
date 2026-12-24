@@ -24,6 +24,8 @@ async def probe_database() -> None:
 def create_app(title: str) -> FastAPI:
     app = FastAPI(title=title)
 
+    # Cloud Run keeps some paths ending in z for itself, so offer both.
+    @app.get("/health")
     @app.get("/healthz")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
