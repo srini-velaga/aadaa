@@ -279,7 +279,7 @@ export function TransactionResults({
               {state.coverageGaps.map((gap) => (
                 <li key={gap.accountId}>
                   {gap.accountId === null
-                    ? "An account that is not supported yet"
+                    ? "An account that was not added here"
                     : accountName(gap.accountId, accounts)}
                   : {unsavedTransactions(gap.count)}
                 </li>

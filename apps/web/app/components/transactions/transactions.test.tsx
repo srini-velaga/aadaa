@@ -222,7 +222,7 @@ describe("transaction list", () => {
         "Harbor Rewards Card: 2 bank transactions could not be saved",
       );
       expect(html).toContain(
-        "An account that is not supported yet: 1 bank transaction could not be saved",
+        "An account that was not added here: 1 bank transaction could not be saved",
       );
       // The status must not claim that the list is complete.
       expect(html).not.toContain("Showing all");

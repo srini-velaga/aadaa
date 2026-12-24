@@ -166,7 +166,7 @@ class TransactionPage(BaseModel):
 
 class UnsavedTransactions(BaseModel):
     account_id: UUID | None = Field(
-        description="Null for bank accounts that are not supported here."
+        description="Null for a bank account that was not added here."
     )
     count: int
 

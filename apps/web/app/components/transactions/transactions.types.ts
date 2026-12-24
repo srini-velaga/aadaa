@@ -61,7 +61,7 @@ export interface TransactionQuery {
 
 /** Bank transactions that could not be saved, so the results may lack them. */
 export interface TransactionCoverageGap {
-  /** Null for bank accounts that are not supported here. */
+  /** Null for a bank account that was not added here. */
   accountId: string | null;
   count: number;
 }

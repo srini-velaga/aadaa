@@ -280,7 +280,7 @@ def test_browser_marks_what_could_not_be_saved(
         expect(notice.get_by_role("listitem")).to_have_text(
             [
                 "Birch: 2 bank transactions could not be saved",
-                "An account that is not supported yet: "
+                "An account that was not added here: "
                 "1 bank transaction could not be saved",
             ]
         )

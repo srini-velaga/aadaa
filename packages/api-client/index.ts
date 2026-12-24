@@ -1780,7 +1780,7 @@ export interface components {
         UnsavedTransactions: {
             /**
              * Account Id
-             * @description Null for bank accounts that are not supported here.
+             * @description Null for a bank account that was not added here.
              */
             account_id: string | null;
             /** Count */
