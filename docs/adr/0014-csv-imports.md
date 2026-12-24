@@ -32,17 +32,22 @@ amount with more decimals than its currency uses is rejected and never rounded, 
 `1.234` could mean 1,234. Zero, future dates and dates before 1900 are rejected too.
 
 A row that does not fit is returned with its line number and reasons, without its
-values. A stray quote can join several lines, so each rejected row also names its last
-line. A quote that never closes rejects the whole file, because skipping that row would
-silently lose every row after it.
+values. Two kinds of damage can look like a good row:
+
+- **A stray quote joins several lines.** Every row therefore names its last line, and a
+  usable row that spans lines needs the owner's choice. A quote that never closes rejects
+  the whole file, because skipping that row would lose every row after it.
+- **An amount such as `2,500.00` without quotes** reads as 2. A whole number of up to three
+  digits, followed by a value of exactly three digits, is rejected. A spare comma at the end
+  is accepted only when every row has it.
 
 Files with separate debit and credit columns, other separators or lines above the column
 names are not supported.
 
 ## Nothing is dropped or added silently
 
-Every rejected line must be skipped by name, and every possible duplicate must be kept or
-skipped. Confirming checks this again while it holds the ledger lock, so a row that became
+Every rejected line must be skipped by name. Every possible duplicate and every row that
+spans several lines must be kept or skipped. Confirming checks this again while it holds the ledger lock, so a row that became
 a duplicate after the preview is refused with 409.
 
 A row is a possible duplicate when the account already has a transaction with its date and
@@ -85,7 +90,9 @@ owner. A transaction's key to its batch also includes the account.
 
 The private login could not write transactions before. It can now add rows and change
 whether they count, but only rows that belong to an import: two policies refuse every
-other row, and it cannot change an amount, date or merchant. The demo login has no access
+other row, and it cannot change an amount, date or merchant. The database would also let it
+add a row to a batch that is already confirmed, or clear `undone_at`. Only the API prevents
+those, within the owner's own imports. The demo login has no access
 to either table.
 
 ## Rollout and rollback
@@ -112,6 +119,7 @@ GRANT INSERT (owner_id, id, account_id, source_id, currency, amount, posted_on,
 ```
 
 To roll back, stop writes, run `make db-rollback` at 0006, then revert the change and run
-`make setup`. The downgrade stops without changes while any batch is stored, because its rows
-could never be undone again. Remove the batches and their transactions first. Files waiting for
-confirmation are deleted.
+`make setup`. The downgrade stops without changes while any batch is stored, because its
+rows could never be undone again. Remove the batches and their transactions first. It deletes
+files waiting for confirmation and takes back the private login's access to write
+transactions.

@@ -127,7 +127,13 @@ class PossibleDuplicate(BaseModel):
 
 
 class PreviewRow(BaseModel):
-    line: int
+    line: int = Field(description="The first line of the row. Use it for choices.")
+    last_line: int = Field(
+        description=(
+            "Later than line when a quoted value spans lines. A stray quote can hide "
+            "whole rows this way, so show the owner which lines this row took in."
+        )
+    )
     posted_on: date
     amount: str = Field(
         description=(
@@ -136,8 +142,12 @@ class PreviewRow(BaseModel):
         )
     )
     merchant: str | None
-    possible_duplicate: PossibleDuplicate | None = Field(
-        description="When set, the owner must keep or skip this line."
+    possible_duplicate: PossibleDuplicate | None
+    needs_choice: bool = Field(
+        description=(
+            "Whether the owner must keep or skip this line, because it may be a "
+            "duplicate or spans several lines."
+        )
     )
 
 
@@ -167,7 +177,7 @@ class Choices(BaseModel):
         [], description="Lines to leave out. Every rejected line must be listed."
     )
     keep_lines: Lines = Field(
-        [], description="Possible duplicates to add because they are real."
+        [], description="Lines that need a choice and are right, so add them."
     )
 
 
@@ -186,6 +196,11 @@ class _Checked:
     currency: str
     file: ParsedFile
     duplicates: dict[int, Duplicate]
+
+    @property
+    def need_choice(self) -> set[int]:
+        joined = {row.line for row in self.file.rows if row.last_line != row.line}
+        return joined | self.duplicates.keys()
 
 
 def _check(
@@ -240,18 +255,21 @@ def preview(body: NewImport, access: Access) -> ImportPreview:
         conn, owner, body.account_id, body.file_name, body.content, asdict(mapping)
     )
     amounts = [row.amount.amount for row in found.file.rows]
+    need_choice = found.need_choice
     rows = []
     for row in found.file.rows:
         repeat = found.duplicates.get(row.line)
         rows.append(
             PreviewRow(
                 line=row.line,
+                last_line=row.last_line,
                 posted_on=row.posted_on,
                 amount=format(row.amount.amount, "f"),
                 merchant=row.merchant,
                 possible_duplicate=PossibleDuplicate(**asdict(repeat))
                 if repeat
                 else None,
+                needs_choice=row.line in need_choice,
             )
         )
     return ImportPreview(
@@ -308,8 +326,8 @@ def confirm(import_id: UUID, body: Choices, access: Access) -> Import:
         raise _invalid("body", "keep_lines", "A line cannot be both kept and skipped")
     if not rejected <= skipped:
         raise HTTPException(409, "Skip every rejected line, or correct the file")
-    if not found.duplicates.keys() <= skipped | kept:
-        raise HTTPException(409, "Keep or skip every possible duplicate")
+    if not found.need_choice <= skipped | kept:
+        raise HTTPException(409, "Keep or skip every row that needs a choice")
     rows = [row for row in found.file.rows if row.line not in skipped]
     if not rows:
         raise _invalid("body", "skip_lines", "At least one row must be added")

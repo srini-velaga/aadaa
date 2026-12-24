@@ -89,7 +89,15 @@ def downgrade() -> None:
     # Without its batch an imported row could never be undone, so stop while any
     # batch is stored. A constraint also sees the rows that row security hides.
     op.create_check_constraint("downgrade_empty", "imports", "false")
-    # provision_private adds these, and they would keep the column from going.
+    # provision_private adds this access and its limits. Without the limits, the login
+    # could write rows from a provider, so take the access away as well.
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'finance_private') THEN
+                REVOKE INSERT, UPDATE ON transactions FROM finance_private;
+            END IF;
+        END $$
+    """)
     for policy in ("private_adds_imports", "private_hides_imports"):
         op.execute(f"DROP POLICY IF EXISTS {policy} ON transactions")
     op.drop_index("transactions_import", "transactions")

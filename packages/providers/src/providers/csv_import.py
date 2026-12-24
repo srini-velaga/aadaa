@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from io import StringIO
+from itertools import islice
 
 from financial_core.accounts import Money
 from financial_core.imports import ImportRow
@@ -22,6 +23,9 @@ MAX_ROWS = 5_000
 MAX_MERCHANT = 200
 EARLIEST = date(1900, 1, 1)
 MINOR_DIGITS = {"JPY": 0, "KWD": 3}  # Every other supported currency has two.
+# Lets an open quote run to the end of the file, where it is reported. With the lower
+# default the reader would stop midway and take the rest for ordinary rows.
+csv.field_size_limit(MAX_BYTES)
 DOLLARS = frozenset({"USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN"})
 
 
@@ -78,6 +82,10 @@ AMOUNT = re.compile(
     r"(?P<sign>[-+]?)(?P<dollar>\$?)(?P<late>[-+]?)"
     r"(?P<whole>[0-9]{1,3}(?:,[0-9]{3})+|[0-9]*)(?:\.(?P<minor>[0-9]+))?"
 )
+# An amount such as 2,500.00 without quotes, which CSV reads as two values.
+SPLIT_AMOUNT = re.compile(
+    r"\(?[-+]?\$?[-+]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?\)?(?:,|$)"
+)
 
 
 def parse_csv(
@@ -93,23 +101,39 @@ def parse_csv(
     if "\0" in text:
         raise InvalidFile("content", "The file must be CSV text encoded as UTF-8")
 
-    records = _records(text)
-    _, _, header = next(records, (0, 0, None))
+    reader = _records(text)
+    _, _, header = next(reader, (0, 0, None))
     if header is None:
         raise InvalidFile("content", "The file must start with a row of column names")
     date_at, amount_at, merchant_at = _columns(header, mapping)
 
+    records = list(islice(reader, MAX_ROWS + 1))
+    if not records:
+        raise InvalidFile("content", "The file has no rows below its column names")
+    if len(records) > MAX_ROWS:
+        raise InvalidFile("content", f"The file has more than {MAX_ROWS} rows")
+    # Some banks end every row with a spare comma. In some rows only, an extra value
+    # more likely means that an unquoted comma moved the others along.
+    widths = {len(cells) for _, _, cells in records if cells is not None}
+    spare_allowed = len(widths) == 1
+
     rows: list[ImportRow] = []
     rejected: list[RejectedRow] = []
     for line, last_line, cells in records:
-        if len(rows) + len(rejected) == MAX_ROWS:
-            raise InvalidFile("content", f"The file has more than {MAX_ROWS} rows")
         reasons: list[str] = []
         if cells is None:
             reasons.append("The quotes in this row are not valid CSV")
-        # Some banks end every row with a spare comma.
-        elif len(cells) < len(header) or any(c.strip() for c in cells[len(header) :]):
+        elif len(cells) != len(header) and not (
+            spare_allowed and len(cells) > len(header) and not _filled(cells, header)
+        ):
             reasons.append("The row has a different number of values than the header")
+        elif "," not in cells[amount_at] and SPLIT_AMOUNT.match(
+            ",".join(cell.strip() for cell in cells[amount_at:])
+        ):
+            reasons.append(
+                "The amount may be cut off at a comma. Quote it in the file, or write "
+                "it with cents and without commas"
+            )
         else:
             day = _date(cells[date_at], mapping.date_format, latest)
             amount = _amount(cells[amount_at], mapping.positive_amounts, currency)
@@ -121,6 +145,7 @@ def parse_csv(
                 rows.append(
                     ImportRow(
                         line=line,
+                        last_line=last_line,
                         posted_on=day,
                         amount=amount,
                         merchant=merchant or None,
@@ -128,8 +153,6 @@ def parse_csv(
                 )
         if reasons:
             rejected.append(RejectedRow(line, last_line, tuple(reasons)))
-    if not rows and not rejected:
-        raise InvalidFile("content", "The file has no rows below its column names")
     return ParsedFile(tuple(rows), tuple(rejected))
 
 
@@ -161,6 +184,11 @@ def _records(text: str) -> Iterator[tuple[int, int, list[str] | None]]:
                 ) from None
         if cells is None or any(cell.strip() for cell in cells):
             yield line, reader.line_num, cells
+
+
+def _filled(cells: list[str], header: list[str]) -> bool:
+    """Whether a value stands beyond the last named column."""
+    return any(cell.strip() for cell in cells[len(header) :])
 
 
 def _columns(header: list[str], mapping: Mapping) -> tuple[int, int, int]:

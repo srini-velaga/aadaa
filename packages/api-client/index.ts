@@ -654,7 +654,7 @@ export interface components {
         Choices: {
             /**
              * Keep Lines
-             * @description Possible duplicates to add because they are real.
+             * @description Lines that need a choice and are right, so add them.
              * @default []
              */
             keep_lines: number[];
@@ -1157,11 +1157,23 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
-            /** Line */
+            /**
+             * Last Line
+             * @description Later than line when a quoted value spans lines. A stray quote can hide whole rows this way, so show the owner which lines this row took in.
+             */
+            last_line: number;
+            /**
+             * Line
+             * @description The first line of the row. Use it for choices.
+             */
             line: number;
             /** Merchant */
             merchant: string | null;
-            /** @description When set, the owner must keep or skip this line. */
+            /**
+             * Needs Choice
+             * @description Whether the owner must keep or skip this line, because it may be a duplicate or spans several lines.
+             */
+            needs_choice: boolean;
             possible_duplicate: components["schemas"]["PossibleDuplicate"] | null;
             /**
              * Posted On

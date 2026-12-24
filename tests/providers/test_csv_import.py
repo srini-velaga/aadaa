@@ -44,11 +44,17 @@ def test_rows_keep_their_line_date_sign_and_exact_amount() -> None:
     )
     assert parsed.rejected == ()
     assert parsed.rows == tuple(
-        ImportRow(line=n, posted_on=day, amount=Money(Decimal(a), "USD"), merchant=m)
-        for n, day, a, m in (
-            (2, date(2026, 3, 1), "-4.50", "Synthetic cafe"),
-            (4, date(2026, 3, 2), "1234.10", "Synthetic market, west"),
-            (7, date(2026, 3, 3), "-7.00", None),
+        ImportRow(
+            line=first,
+            last_line=last,
+            posted_on=day,
+            amount=Money(Decimal(amount), "USD"),
+            merchant=merchant,
+        )
+        for first, last, day, amount, merchant in (
+            (2, 2, date(2026, 3, 1), "-4.50", "Synthetic cafe"),
+            (4, 5, date(2026, 3, 2), "1234.10", "Synthetic market, west"),
+            (7, 7, date(2026, 3, 3), "-7.00", None),
         )
     )
 
@@ -167,7 +173,7 @@ def test_malformed_rows_give_lines_and_every_reason_without_the_values() -> None
         "secret,Shop,secret",
         "03/01/2026,Shop",
         "03/01/2026,Shop,1,secret",
-        "03/01/2026,Shop,1,,",
+        "03/01/2026,Good,1",
         '03/01/2026,"Shop"secret,1',
         f"03/01/2026,{'x' * 201},1",
         '03/01/2026,"Shop,1',
@@ -185,6 +191,55 @@ def test_malformed_rows_give_lines_and_every_reason_without_the_values() -> None
         (9, 10, 1),
     ]
     assert "secret" not in repr(parsed.rejected)
+
+
+def parse_wide(*lines: str) -> ParsedFile:
+    text = "\n".join(("Date,Description,Amount,Memo", *lines))
+    return parse_csv(text.encode(), MAPPING, "USD", LATEST)
+
+
+def test_a_spare_comma_must_end_every_row() -> None:
+    assert len(parse("03/01/2026,Shop,1,", "03/02/2026,Shop,2,").rows) == 2
+    mixed = parse("03/01/2026,Shop,1", "03/02/2026,Shop,2,")
+    assert [r.line for r in mixed.rows] == [2]
+    assert [r.line for r in mixed.rejected] == [3]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        # The blank memo moves to a fifth cell, which looks like a spare comma.
+        "03/01/2026,Rent,-2,500.00,",
+        "03/01/2026,Rent,-2,500,",
+        "03/01/2026,Rent,($2,500.00),",
+        "03/01/2026,Rent,1,234,567.89,",
+        # Without the memo the row even has the right number of cells.
+        "03/01/2026,Rent,-2,500.00",
+        "03/01/2026,Rent,-2,500",
+    ],
+)
+def test_an_amount_split_by_its_own_comma_is_rejected(row: str) -> None:
+    parsed = parse_wide(row)
+    assert not parsed.rows and [r.line for r in parsed.rejected] == [2]
+
+
+def test_a_number_beside_the_amount_is_not_a_split_amount() -> None:
+    rows = (
+        "03/01/2026,Shop,-2.00,500.00",
+        "03/01/2026,Shop,-2,1500.00",
+        "03/01/2026,Shop,-2,-500.00",
+        "03/01/2026,Shop,-2,50",
+        "03/01/2026,Shop,-2.0,500",
+        '03/01/2026,Shop,"-2,500.00",500.00',
+    )
+    assert len(parse_wide(*rows).rows) == len(rows)
+
+
+def test_a_row_that_took_in_later_lines_shows_its_last_line() -> None:
+    parsed = parse_wide(
+        '03/01/2026,A,-1,"note', "03/02/2026,B,-2000,x", '03/03/2026,C,-3,12"'
+    )
+    assert [(row.line, row.last_line) for row in parsed.rows] == [(2, 4)]
 
 
 def rejects(content: bytes, mapping: Mapping = MAPPING) -> tuple[str, str]:
@@ -205,6 +260,8 @@ def test_unusable_files() -> None:
     # Whatever follows an open quote is unreadable, so skipping it could lose rows.
     unclosed = head + row + '03/01/2026,"secret,1\n' + row
     assert "line 3" in rejects(unclosed.encode())[1]
+    # Even when it takes in more text than Python's csv module reads by default.
+    assert "line 2" in rejects((head + '03/01/2026,"' + row * 9_000).encode())[1]
     assert rejects(b'"Date"x,Description,Amount\n')[0] == "content"
     parse_csv((head + row * MAX_ROWS).encode(), MAPPING, "USD", LATEST)
     assert rejects((head + row * (MAX_ROWS + 1)).encode())[0] == "content"

@@ -15,7 +15,9 @@ def incoming(
     line: int, amount: str = "-5", merchant: str | None = "Cafe", day: date = DAY
 ) -> ImportRow:
     money = Money(Decimal(amount), "USD")
-    return ImportRow(line=line, posted_on=day, amount=money, merchant=merchant)
+    return ImportRow(
+        line=line, last_line=line, posted_on=day, amount=money, merchant=merchant
+    )
 
 
 def stored(i: int, amount: str = "-5", merchant: str | None = "Cafe") -> Transaction:

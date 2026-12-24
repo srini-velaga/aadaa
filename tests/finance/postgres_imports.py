@@ -26,9 +26,15 @@ from database.connection import owner_transaction
 from database.demo import DEMO
 from database.history import seed_history
 from database.imports import delete_all_expired
-from database.ledger import answer_transfer, load_ledger, set_category
+from database.ledger import (
+    answer_transfer,
+    load_ledger,
+    lock_ledger,
+    set_category,
+)
 from database.models import (
     AccountRow,
+    CategoryOverride,
     ImportPreviewRow,
     ImportRecord,
     TransactionRow,
@@ -100,10 +106,12 @@ def test_preview_confirm_and_undo_for_two_owners(
         previews[user] = shown_file
         assert shown_file["rows"][0] == {
             "line": 2,
+            "last_line": 2,
             "posted_on": "2026-03-01",
             "amount": "-75.00",
             "merchant": "Synthetic shop",
             "possible_duplicate": None,
+            "needs_choice": False,
         }
         # An identical purchase is flagged for a decision and not dropped.
         assert [r["possible_duplicate"] for r in shown_file["rows"][1:]] == [
@@ -229,6 +237,58 @@ def test_rows_that_need_a_choice_block_the_whole_import(
     send(1, "POST", url, 409, choices)
     choices["keep_lines"] = [3, 4]
     assert send(1, "POST", url, 200, choices)["added"] == 3
+
+
+def test_a_row_that_took_in_other_lines_needs_a_choice(
+    owners: dict[int, UUID],  # noqa: F811
+    send: Send,
+) -> None:
+    """A stray quote can hide whole rows in a column that nobody mapped."""
+    wide = "\n".join(
+        (
+            "Date,Description,Amount,Memo",
+            '03/01/2026,A,-1,"note',
+            "03/02/2026,B,-2000,x",
+            '03/03/2026,C,-3,12"',
+            "03/04/2026,D,-4,x",
+        )
+    )
+    body = file(content=b64encode(wide.encode()).decode())
+    preview = send(1, "POST", PREVIEW, 201, body)
+    assert [
+        (r["line"], r["last_line"], r["needs_choice"]) for r in preview["rows"]
+    ] == [
+        (2, 4, True),
+        (5, 5, False),
+    ]
+    send(1, "POST", confirm_url(preview), 409, {})
+    done = send(1, "POST", confirm_url(preview), 200, {"keep_lines": [2]})
+    assert done["added"] == 2
+
+
+def test_confirm_and_undo_wait_for_other_ledger_changes(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    send: Send,
+) -> None:
+    """Otherwise a category saved meanwhile could stay behind on a hidden row."""
+    preview = send(1, "POST", PREVIEW, 201, file(SHOP))
+    undo = f"{IMPORTS}/{preview['id']}"
+    with ThreadPoolExecutor(1) as pool:
+        for method, path, status in (
+            ("POST", confirm_url(preview), 200),
+            ("DELETE", undo, 204),
+        ):
+            with admin.begin() as conn:
+                lock_ledger(conn, owners[1])
+                for row in load_ledger(conn, owners[1])[0]:
+                    assert set_category(conn, owners[1], row.id, Category.HEALTH)
+                waiting = pool.submit(send, 1, method, path, status, {})
+                with pytest.raises(TimeoutError):
+                    waiting.result(0.5)
+            waiting.result(10)
+    with admin.connect() as conn:
+        assert not conn.execute(select(CategoryOverride)).all()
 
 
 def test_a_failure_while_saving_leaves_nothing_behind(
@@ -535,12 +595,30 @@ def test_downgrade_keeps_every_import(
             sa.delete(TransactionRow).where(TransactionRow.import_id.is_not(None))
         )
         conn.execute(sa.delete(ImportRecord))
-    # The private login's own rules must not block the way back.
+
+    def assert_facts_are_read_only() -> None:
+        for change in (
+            "UPDATE transactions SET current = false",
+            "UPDATE transactions SET removed_at = now()",
+            "INSERT INTO transactions (owner_id, id, account_id, source_id, currency, "
+            f"amount, posted_on, pending) VALUES ('{owners[1]}', gen_random_uuid(), "
+            f"'{CHECKING}', 'forged', 'USD', 999, '2026-03-01', false)",
+        ):
+            with (
+                pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+                owner_transaction(private_engine(), owners[1]) as conn,
+            ):
+                conn.exec_driver_sql(change)
+
+    # The private login's own rules must not block the way back, and what they
+    # guarded must go with them.
     command.downgrade(CONFIG, "0005")
+    assert_facts_are_read_only()
     assert not {"imports", "import_previews"} & set(sa.inspect(admin).get_table_names())
     # Private requests stop rather than run without the new tables.
     send(1, "GET", "/v1/transactions", 503)
     command.upgrade(CONFIG, "head")
+    assert_facts_are_read_only()
     command.check(CONFIG)
     with admin.connect() as conn:
         # Forced, so that a login that owns the tables is restricted as well.

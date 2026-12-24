@@ -13,6 +13,7 @@ from financial_core.ledger import Transaction
 @dataclass(frozen=True, kw_only=True)
 class ImportRow:
     line: int  # Where the row starts in the file. The header is usually line 1.
+    last_line: int  # Later than line when a quoted value spans several lines.
     posted_on: date
     amount: Money  # Inflows are positive, as in the ledger.
     merchant: str | None
