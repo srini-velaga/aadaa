@@ -23,7 +23,7 @@ from postgres import add_account, admin, runtime  # noqa: F401
 from sqlalchemy import Connection, Engine, select, text
 
 from database.balances import accounts_on
-from database.connection import local_url, owner_transaction
+from database.connection import maintenance_url, owner_transaction
 from database.demo import DEMO, reader_engine
 from database.history import seed_history
 from database.ledger import (
@@ -726,7 +726,7 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
         for table in tables:
             conn.exec_driver_sql(f"ALTER TABLE {table} OWNER TO migrator")
         conn.exec_driver_sql("ALTER ROLE postgres SET role = migrator")
-    fresh = sa.create_engine(local_url(), poolclass=sa.NullPool)
+    fresh = sa.create_engine(maintenance_url(), poolclass=sa.NullPool)
     with fresh.connect() as conn:
         assert conn.scalar(text("SELECT current_user")) == "migrator"
     command.upgrade(CONFIG, "0004")

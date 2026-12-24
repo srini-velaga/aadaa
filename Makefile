@@ -80,18 +80,21 @@ smoke:
 smoke-web:
 	@sh scripts/smoke-web.sh
 
-ALEMBIC = uv run --no-sync --env-file .env alembic -c database/alembic.ini
+# Use ENV_FILE=.env.demo to set up a hosted database. See docs/deployment.md.
+ENV_FILE ?= .env
+ALEMBIC = alembic -c database/alembic.ini
 
 .PHONY: db-migrate db-rollback
 db-migrate:
-	$(ALEMBIC) upgrade head
+	uv run --no-sync --env-file $(ENV_FILE) $(ALEMBIC) upgrade head
 
+# Always local, because it can delete data. A shell value overrides the file.
 db-rollback:
-	$(ALEMBIC) downgrade -1
+	POSTGRES_HOST=127.0.0.1 uv run --no-sync --env-file .env $(ALEMBIC) downgrade -1
 
 .PHONY: db-seed
 db-seed:
-	uv run --no-sync --env-file .env python -m database.seed
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.seed
 
 # Suites that start PostgreSQL have no test_ prefix, so plain pytest skips them.
 PROVIDER_TESTS = $(shell find tests/providers -name '*.py' 2>/dev/null)
@@ -108,7 +111,7 @@ check-database:
 
 .PHONY: db-demo check-demo test-demo
 db-demo:
-	uv run --no-sync --env-file .env python -m database.provision_demo
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo
 
 check-demo: build-web test-demo
 

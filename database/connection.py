@@ -5,16 +5,33 @@ from uuid import UUID
 
 from sqlalchemy import URL, Connection, Engine, text
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
-def local_url() -> URL:
+
+def _url(username: str, password: str) -> URL:
+    """Point at the configured server. PGSSLMODE and PGSSLROOTCERT reach libpq."""
+    host = os.getenv("POSTGRES_HOST", "127.0.0.1")
+    if host not in LOCAL_HOSTS and os.getenv("PGSSLMODE") != "verify-full":
+        raise ValueError("Set PGSSLMODE=verify-full to use a remote database")
     return URL.create(
         "postgresql+psycopg",
-        host="127.0.0.1",
+        host=host,
         port=int(os.environ["POSTGRES_PORT"]),
-        username=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
+        username=username,
+        password=password,
         database=os.environ["POSTGRES_DB"],
     )
+
+
+def maintenance_url() -> URL:
+    """The administrator, for migrations and provisioning. Never for serving data."""
+    return _url(os.environ["POSTGRES_USER"], os.environ["POSTGRES_PASSWORD"])
+
+
+def runtime_url(role: str, password: str) -> URL:
+    """Supabase's pooler expects role.project, so follow POSTGRES_USER's suffix."""
+    _, dot, project = os.getenv("POSTGRES_USER", "").partition(".")
+    return _url(f"{role}{dot}{project}", password)
 
 
 @contextmanager

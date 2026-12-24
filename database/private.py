@@ -4,24 +4,17 @@ from contextlib import contextmanager
 from functools import cache
 from uuid import UUID
 
-from sqlalchemy import URL, Connection, Engine, create_engine, select, text
+from sqlalchemy import Connection, Engine, create_engine, select, text
 
+from database.connection import runtime_url
 from database.models import Identity
 from database.provision_private import LOGIN
 
 
 @cache
 def private_engine() -> Engine:
-    url = URL.create(
-        "postgresql+psycopg",
-        host="127.0.0.1",
-        port=int(os.environ["POSTGRES_PORT"]),
-        database=os.environ["POSTGRES_DB"],
-        username=LOGIN,
-        password=os.environ["PRIVATE_DB_PASSWORD"],
-    )
     return create_engine(
-        url,
+        runtime_url(LOGIN, os.environ["PRIVATE_DB_PASSWORD"]),
         pool_size=5,
         max_overflow=0,
         pool_timeout=3,

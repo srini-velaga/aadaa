@@ -1,24 +1,23 @@
-"""Create a separate local reader. Never repurpose an existing login."""
+"""Create a separate demo reader. Never repurpose an existing login."""
 
 import os
 
 import psycopg
 from psycopg import sql
 
+from database.connection import maintenance_url
 from database.demo import READER
+
+# Supabase grants these every new table, for a REST API that this project never uses.
+API_ROLES = ("anon", "authenticated", "service_role")
 
 
 def provision() -> None:
     password = os.environ.get("DEMO_DB_PASSWORD")
     if not password or password == os.environ["POSTGRES_PASSWORD"]:
         raise ValueError("Set a separate DEMO_DB_PASSWORD in .env")
-    with psycopg.connect(
-        host="127.0.0.1",
-        port=os.environ["POSTGRES_PORT"],
-        user=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
-        dbname=os.environ["POSTGRES_DB"],
-    ) as conn:
+    url = maintenance_url().set(drivername="postgresql")
+    with psycopg.connect(url.render_as_string(hide_password=False)) as conn:
         role = sql.Identifier(READER)
         conn.execute(
             sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS").format(role)
@@ -33,6 +32,17 @@ def provision() -> None:
                 "holdings TO {}"
             ).format(role)
         )
+        for name in API_ROLES:
+            if not conn.execute(
+                "SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)
+            ).fetchone():
+                continue
+            for statement in (
+                "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+                "REVOKE ALL ON TABLES FROM {}",
+            ):
+                conn.execute(sql.SQL(statement).format(sql.Identifier(name)))
 
 
 if __name__ == "__main__":

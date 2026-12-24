@@ -28,7 +28,7 @@ from database.balances import (
     record_balance,
     shown_balances,
 )
-from database.connection import local_url, owner_transaction
+from database.connection import maintenance_url, owner_transaction
 from database.demo import DEMO, reader_engine
 from database.models import AccountRow, Base, Observation, Owner
 from database.provision_demo import provision
@@ -58,7 +58,7 @@ def admin(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     try:
         port = docker("port", container, "5432/tcp").split(":")[-1]
         monkeypatch.setenv("POSTGRES_PORT", port)
-        engine = sa.create_engine(local_url())
+        engine = sa.create_engine(maintenance_url())
         for _ in range(60):
             try:
                 with engine.connect():
@@ -111,7 +111,9 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "holding_snapshots, holdings TO app"
         )
     engine = sa.create_engine(
-        local_url().set(username="app", password=password), pool_size=1, max_overflow=0
+        maintenance_url().set(username="app", password=password),
+        pool_size=1,
+        max_overflow=0,
     )
     try:
         yield engine
@@ -1031,7 +1033,7 @@ def test_balance_migration(admin: Engine) -> None:
         for table in sa.inspect(conn).get_table_names():
             conn.exec_driver_sql(f"ALTER TABLE {table} OWNER TO migrator")
         conn.exec_driver_sql("ALTER ROLE postgres SET role = migrator")
-    fresh = sa.create_engine(local_url(), poolclass=sa.NullPool)
+    fresh = sa.create_engine(maintenance_url(), poolclass=sa.NullPool)
     with fresh.connect() as conn:
         assert conn.scalar(text("SELECT current_user")) == "migrator"
     for revision in ("0003", "0002", "0003"):

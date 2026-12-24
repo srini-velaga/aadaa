@@ -8,7 +8,7 @@ from financial_core.accounts import Account, AccountType
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.dialects.postgresql import insert
 
-from database.connection import local_url
+from database.connection import maintenance_url
 from database.demo import DEMO
 from database.models import AccountRow, Observation, Owner
 
@@ -64,7 +64,7 @@ if __name__ == "__main__":
     from database.history import seed_history
     from database.portfolio import seed_portfolio
 
-    engine = create_engine(local_url())
+    engine = create_engine(maintenance_url())
     seed(engine)
     seed_history(engine)
     seed_portfolio(engine)
