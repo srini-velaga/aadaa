@@ -367,12 +367,15 @@ def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, 
 
 @contextmanager
 def _noting_the_end(claims: Claims, connection_id: UUID) -> Iterator[None]:
-    """Stop offering a repair once the provider says that the access is gone."""
+    """Store that access has ended, so that the owner is offered what can still help."""
     try:
         yield
-    except ConnectionClosed:
+    except (ConnectionClosed, ReauthRequired) as error:
+        state = ConnectionState.DISCONNECTED
+        if isinstance(error, ReauthRequired):
+            state = ConnectionState.REAUTH_REQUIRED
         with private_transaction(claims) as (conn, owner):
-            end_connection(conn, owner, connection_id)
+            end_connection(conn, owner, connection_id, state)
         raise
 
 
@@ -413,6 +416,8 @@ def _remove_unless_stored(claims: Claims, bank: Bank, link: Link) -> None:
     source_id = link.connection.id
     try:
         with private_transaction(claims) as (conn, owner):
+            # A save that is still committing holds this lock.
+            lock_ledger(conn, owner)
             if find_connection(conn, owner, PROVIDER, source_id) is not None:
                 return
         bank.provider.disconnect(link.credential)

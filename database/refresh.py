@@ -285,12 +285,20 @@ def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
     return bool(resumed.rowcount)
 
 
-def end_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
-    """Stop for good, because the provider says that the access was revoked."""
+def end_connection(
+    conn: Connection,
+    owner_id: UUID,
+    connection_id: UUID,
+    state: ConnectionState = ConnectionState.DISCONNECTED,
+) -> None:
+    """Stop, because the provider just told the owner's request that access ended."""
     conn.execute(
         sa.update(ProviderConnection)
-        .where(*_this(owner_id, connection_id))
-        .values(state=ConnectionState.DISCONNECTED.value, next_attempt_at=None)
+        .where(
+            *_this(owner_id, connection_id),
+            ProviderConnection.state != ConnectionState.DISCONNECTED,
+        )
+        .values(state=state.value, next_attempt_at=None)
     )
 
 
