@@ -33,7 +33,8 @@ class HttpTransport:
 
     def post(self, path: str, body: Mapping[str, object]) -> Reply:
         """No request that the adapter makes does harm when it is repeated."""
-        for pause in self.pauses:
+        # A worker's run has a time limit. Its next refresh repeats a slow request.
+        for pause in () if path in SLOW else self.pauses:
             try:
                 reply = self._send(path, body)
                 if reply.status < 500:

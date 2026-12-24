@@ -120,3 +120,17 @@ def test_holdings_get_the_minute_that_plaid_can_need() -> None:
     for path in ("/item/get", "/investments/holdings/get"):
         plaid.post(path, {})
     assert waits == {"/item/get": 10, "/investments/holdings/get": 90}
+
+
+def test_a_slow_request_is_not_repeated_at_once() -> None:
+    """Three long waits in each round could outlast the worker's time."""
+    calls = 0
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout("slow")
+
+    with pytest.raises(OSError):
+        transport(answer).post("/investments/holdings/get", {})
+    assert calls == 1

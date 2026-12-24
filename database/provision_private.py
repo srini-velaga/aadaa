@@ -60,7 +60,8 @@ def provision_private() -> None:
                 holdings_success_at),
                 INSERT (owner_id, id, provider, source_id, institution_id,
                     institution_name),
-                UPDATE (state, failures, next_attempt_at, withdrawn_at)
+                UPDATE (state, failures, next_attempt_at, withdrawn_at,
+                    holdings_state, holdings_failures)
                 ON public.provider_connections TO finance_private
         """)
         conn.execute("""

@@ -47,7 +47,6 @@ from database.demo import DEMO
 from database.holdings import load_holdings
 from database.linking import record_consent, use_consent
 from database.models import (
-    AccountRow,
     BalanceSnapshot,
     HoldingRow,
     HoldingSnapshotRow,
@@ -365,16 +364,6 @@ def test_an_account_that_drops_out_keeps_its_holdings(
     assert refresh().holdings_state == "failed"
     assert refresh.holdings() == before
     assert (refresh.holdings(JOINT) is not None) == (answer == "another account")
-    # The owner archives an account that was closed. It holds nothing back then.
-    with refresh.admin.begin() as conn:
-        conn.execute(
-            sa.update(AccountRow)
-            .where(AccountRow.owner_id == DEMO, AccountRow.id == TAXABLE)
-            .values(archived_at=sa.func.clock_timestamp())
-        )
-    expected = "updated" if answer == "another account" else "unsupported"
-    assert refresh().holdings_state == expected
-    assert refresh.holdings() == before
 
 
 def test_an_account_that_was_empty_has_nothing_to_lose(refresh: Refresher) -> None:

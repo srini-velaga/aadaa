@@ -56,14 +56,17 @@ real one.
 | `unsupported` | The institution shares none, or the owner did not approve it there |
 
 An account that had holdings and is missing from the answer also counts as failed, whatever
-the reason. If it was closed, the owner can archive it, and then it no longer counts.
+the reason. Agreeing again sets the state back to `waiting`.
 
 After a failure the connection is refreshed again after 15 minutes, 1 hour, 4 hours and
-then every 12 hours as usual. Extra attempts, such as those that events start, use up none
-of these. The first request can take
-[a minute or longer](https://plaid.com/docs/link/initializing-products/), so this one waits
-up to 90 seconds. `HOLDINGS: DEFAULT_UPDATE` events start a refresh too
+then every 12 hours as usual. An extra attempt before the planned one, such as for an
+event, is not counted, so a short outage with many events cannot use up the short waits.
+`HOLDINGS: DEFAULT_UPDATE` events start a refresh too
 ([0018](0018-bank-events-and-jobs.md)).
+
+The first request can take
+[a minute or longer](https://plaid.com/docs/link/initializing-products/), so this one waits
+up to 90 seconds. It is not repeated at once, to stay within the ten minutes that a run has.
 
 If balances or transactions fail, the holdings wait for the next attempt with them.
 
@@ -95,7 +98,8 @@ Plaid's answer has no time, so the snapshot gets the time of the last update fro
   unit price is the value divided by the quantity, rounded to 12 places. Three units worth
   10 therefore come back as 9.999999999999, so **round amounts to the currency before you
   show them.** Without a value, only stocks, funds and cash keep their price, because
-  nothing shows what any other price is for. A value of 0 beside a real price is no value.
+  nothing shows what any other price is for. A row with a value of 0 beside a real price
+  contradicts itself, so that security has neither.
 - **Cash** in the account's currency becomes the snapshot's cash. If no row reports cash, it
   is unknown and not zero. Cash in another currency is a position, and so is a money market
   fund, although Plaid files it under cash.
@@ -114,7 +118,8 @@ but not change or delete a stored snapshot. Deleting an owner works as in
 Run this for logins created before 0013, and again after a downgrade and upgrade:
 
 ```sql
-GRANT SELECT (holdings_state, holdings_failures, holdings_success_at)
+GRANT SELECT (holdings_state, holdings_failures, holdings_success_at),
+    UPDATE (holdings_state, holdings_failures)
     ON public.provider_connections TO finance_private;
 GRANT SELECT, UPDATE (holdings_state, holdings_failures, holdings_success_at)
     ON public.provider_connections TO finance_worker;
@@ -131,6 +136,9 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
   Link without a browser, so the last step of update mode needs a check by hand, and so
   does Robinhood itself.
 - **Investment activity, tax lots and returns** are not fetched.
+- **A closed account** keeps its last holdings, and its connection stays `failed` until the
+  bank is disconnected, because an account cannot be archived before that. Its other
+  accounts are still saved.
 - **Which bank a consent is for** is stored once the page finishes, not when the owner
   agrees. A page that mixes up two of the owner's banks would share the wrong one.
 - **Stopping only the investments.** An owner can disconnect the whole bank.

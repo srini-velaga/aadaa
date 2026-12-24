@@ -49,7 +49,7 @@ from database.linking import (
     use_consent,
 )
 from database.private import private_engine
-from database.refresh import end_connection, resume_connection
+from database.refresh import await_holdings, end_connection, resume_connection
 from database.sync import add_connection, find_connection
 
 from .accounts import NOT_FOUND, _storable, _text
@@ -425,8 +425,10 @@ def _resume(
         add_job(conn, owner, connection_id, JobCause.OWNER)
         if not resume_connection(conn, owner, connection_id):
             raise HTTPException(409, "Access ended. Link the bank as new")
-        if consent_id and not use_consent(conn, owner, consent_id, connection_id):
-            raise HTTPException(409, "This consent was used for another bank")
+        if consent_id:
+            if not use_consent(conn, owner, consent_id, connection_id):
+                raise HTTPException(409, "This consent was used for another bank")
+            await_holdings(conn, owner, connection_id)
         link_new_accounts(conn, owner, connection_id, map(_source, accounts))
         return _connection(conn, owner, connection_id)
 

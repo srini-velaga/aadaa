@@ -332,6 +332,15 @@ def shares_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> bo
     return bool(conn.scalar(query))
 
 
+def await_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Forget the last answer, because the owner has just agreed again."""
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(*_this(owner_id, connection_id))
+        .values(holdings_state=None, holdings_failures=0)
+    )
+
+
 def record_holdings_state(
     conn: Connection, owner_id: UUID, connection_id: UUID, state: HoldingsState
 ) -> None:

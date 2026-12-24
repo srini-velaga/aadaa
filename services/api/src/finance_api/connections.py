@@ -84,9 +84,10 @@ class BankConnection(BaseModel):
                 "How the last update of investments went. It never sets last_update_"
                 "failed. Not shared: the owner has not agreed yet, so offer it. "
                 "Waiting: agreed, and not fetched yet. Failed: at least one account "
-                "was not saved, keeps any earlier holdings and is tried again. If it "
-                "was closed, the owner can archive it. Unsupported: the institution "
-                "shares none, or it was not approved there."
+                "was not saved, keeps any earlier holdings and is tried again. That "
+                "includes an account that the institution no longer lists. "
+                "Unsupported: the institution shares none, or it was not approved "
+                "there."
             )
         )
     )

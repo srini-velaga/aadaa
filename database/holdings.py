@@ -76,12 +76,10 @@ def save_reading(
     if account.kind != AccountType.INVESTMENT:
         return HoldingsState.UNSUPPORTED  # It has no account here, or no holdings.
     if reading.as_of is None:
-        # An account does not lose its holdings without a word, unless it is archived.
+        # An account does not lose its holdings without a word.
         known = load_holdings(conn, owner_id, account.id)
         keeps = known and (known.positions or (known.cash and known.cash.amount))
-        if keeps and account.archived_at is None:
-            return HoldingsState.FAILED
-        return HoldingsState.UNSUPPORTED
+        return HoldingsState.FAILED if keeps else HoldingsState.UNSUPPORTED
     if not reading.complete or any(h.quantity is None for h in reading.holdings):
         return HoldingsState.FAILED
     provider = conn.execute(

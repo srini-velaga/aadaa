@@ -567,6 +567,8 @@ def _position(id: str, security: Payload, rows: Sequence[Payload]) -> Position:
         value = Money(total, *currencies)
     prices = {_money(row, "institution_price") for row in rows}
     price = prices.pop() if len(prices) == 1 else None
+    if any(map(_wrongly_zero, rows)):
+        price = value = None
     if kind == SecurityType.CASH and value is not None:
         # Institutions differ in what they call the quantity and the price of cash.
         quantity, price = value.amount, Money(Decimal(1), value.currency)
@@ -584,6 +586,15 @@ def _position(id: str, security: Payload, rows: Sequence[Payload]) -> Position:
         price_as_of=min(known) if len(known) == len(days) else None,
         value=value,
     )
+
+
+def _wrongly_zero(row: Payload) -> bool:
+    """Whether a value of 0 contradicts the row's own price."""
+    value, price = _number(row, "institution_value"), _number(row, "institution_price")
+    quantity = _number(row, "quantity")
+    if value != 0 or price is None or quantity is None:
+        return False
+    return abs(quantity * price) >= Decimal("0.01")
 
 
 def _unit_price(
@@ -605,8 +616,6 @@ def _unit_price(
     if price is not None:
         if abs(quantity * price.amount - value.amount) < Decimal("0.01"):
             return price
-        if not value.amount:
-            return None  # It is worth something, so this is no value at all.
     unit = value.amount / quantity
     return None if unit < 0 else Money(round(unit, 12), value.currency)
 

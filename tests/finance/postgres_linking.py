@@ -1103,7 +1103,9 @@ def test_investments_that_the_bank_was_not_asked_for_are_reported(
     # Approving it later works.
     plaid.item().consented.add("investments")
     consent = ask_to_share(send, linked["id"])
-    send(1, "POST", url, 200, {"consent_id": consent})
+    # The last answer was to the approval before this one.
+    shared = send(1, "POST", url, 200, {"consent_id": consent})
+    assert shared["holdings"] == "waiting"
     make_due(admin)
     deliver()
     [listed] = send(1, "GET", CONNECTIONS, 200)

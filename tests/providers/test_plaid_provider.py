@@ -868,7 +868,7 @@ def test_an_update_during_the_request_is_read_again(
             None,
             None,
         ),
-        ({"quantity": 4, "institution_price": 2.5, "institution_value": 0}, None, "0"),
+        ({"quantity": 4, "institution_price": 2.5, "institution_value": 0}, None, None),
         ({"quantity": 4, "institution_price": 0, "institution_value": 0}, "0", "0"),
         ({"quantity": 4, "institution_price": None, "institution_value": 0}, "0", "0"),
     ],
@@ -923,6 +923,18 @@ def test_rows_of_one_security_are_added_up(
     assert (found.price, found.value) == (None, None)
     found = held(holder, one, two | {"iso_currency_code": "EUR"})
     assert (found.price, found.value) == (None, None)
+
+
+@pytest.mark.parametrize("security", ["secIndex", "secCash"])
+def test_a_value_of_zero_beside_a_real_price_is_not_believed(
+    holder: tuple[PlaidHarness, Secret], security: str
+) -> None:
+    row = {"security_id": security, "institution_price": 1, "quantity": 400}
+    zero, real = row | {"institution_value": 0}, row | {"institution_value": 400}
+    for rows in ([zero], [real, zero], [zero, zero]):
+        found = held(holder, *rows)
+        assert (found.price, found.value) == (None, None)
+        assert found.quantity == 400 * len(rows)
 
 
 def test_a_currency_that_is_not_supported_has_no_price(
