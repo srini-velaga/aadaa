@@ -39,13 +39,24 @@ def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:
     if stored is not None:
         apply_snapshot(stored, snapshot)  # Raises if the contents differ.
         return
-    latest = load_holdings(conn, owner_id, account_id)
+    # The owner's accounts share these labels, so compare dates across all of them.
+    labeled = {
+        row.security_id: row.as_of
+        for row in conn.execute(
+            select(HoldingRow.security_id, sa.func.max(HoldingRow.as_of).label("as_of"))
+            .where(
+                HoldingRow.owner_id == owner_id,
+                HoldingRow.security_id.in_([p.security.id for p in snapshot.positions]),
+            )
+            .group_by(HoldingRow.security_id)
+        )
+    }
     for position in snapshot.positions:
         security = position.security
         labels = {"name": security.name, "symbol": security.symbol}
         add = insert(SecurityRow).values(owner_id=owner_id, id=security.id, **labels)
         # A late snapshot must not bring an old name back.
-        if latest is None or latest.as_of < snapshot.as_of:
+        if security.id not in labeled or labeled[security.id] < snapshot.as_of:
             add = add.on_conflict_do_update(
                 index_elements=["owner_id", "id"], set_=labels
             )

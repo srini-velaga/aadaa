@@ -1,6 +1,7 @@
 """Holdings storage against a fresh PostgreSQL container. Run by make check-database."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from secrets import token_hex
@@ -213,6 +214,36 @@ def test_syncs_follow_the_snapshot_rules(runtime: Engine) -> None:  # noqa: F811
         card = HoldingsSnapshot(DEMO, UUID(int=802), NOON, "USD", (), None, True)
         with pytest.raises(ValueError, match="investment account"):
             record_holdings(conn, card)
+
+
+def test_accounts_share_the_newest_security_labels(
+    runtime: Engine,  # noqa: F811
+) -> None:
+    other = UUID(int=806)
+    with owner_transaction(runtime, DEMO) as conn:
+        add_brokerage(conn, DEMO)
+        add_account(conn, DEMO, other.int, kind="investment")
+
+        def sync(account: UUID, name: str, days: int) -> None:
+            position = held(Security(FUND.id, name, name[:3]), "1", "100")
+            as_of = NOON + timedelta(days=days)
+            record_holdings(
+                conn, replace(snapshot(DEMO, (position,), as_of), account_id=account)
+            )
+
+        def shown(account: UUID) -> str:
+            found = load_holdings(conn, DEMO, account)
+            assert found is not None
+            return found.positions[0].security.name
+
+        sync(ACCOUNT, "New name", 0)
+        # The first snapshot of a second account can be older than that.
+        sync(other, "Old name", -20)
+        assert shown(ACCOUNT) == shown(other) == "New name"
+        # It can also be the newest, without being the newest for every account.
+        sync(other, "Newest name", 5)
+        sync(ACCOUNT, "Late name", 3)
+        assert shown(ACCOUNT) == shown(other) == "Newest name"
 
 
 def test_the_same_sync_twice_at_once(runtime: Engine) -> None:  # noqa: F811

@@ -25,7 +25,7 @@ what is owed and would give a wrong coverage.
 
 Securities belong to an owner, so one owner's data never reveals or renames
 another's. Adapters must give a security the same ID each time. Only the newest
-snapshot can change its name or symbol.
+snapshot that holds it, in any of the owner's accounts, can change its name or symbol.
 
 All three tables force row-level security, and every foreign key includes the owner.
 The private and demo logins can only read them.
