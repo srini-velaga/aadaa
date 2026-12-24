@@ -24,7 +24,6 @@ def affected(paths: Iterable[str]) -> set[str]:
                 "packages/financial-core/",
                 "packages/providers/",
                 "database/",
-                "tests/services/",
             )
         ):
             checks.update(("api", "worker"))
@@ -39,21 +38,26 @@ def affected(paths: Iterable[str]) -> set[str]:
     return checks
 
 
+def git(*args: str) -> bytes:
+    return subprocess.check_output(["git", *args])
+
+
+def pull_request_paths() -> list[str] | None:
+    """List what the checked-out PR merge commit changes relative to main.
+
+    The base SHA in the event payload can predate the merge commit and be absent
+    from a shallow checkout. The merge commit's own first parent never is.
+    """
+    _, *parents = git("rev-list", "--parents", "-n1", "HEAD").split()
+    if len(parents) != 2:
+        print("HEAD is not a PR merge commit. Selecting all checks.", file=sys.stderr)
+        return None
+    diff = git("diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--")
+    return [os.fsdecode(path) for path in diff.split(b"\0") if path]
+
+
 if __name__ == "__main__":
-    selected = ALL
-    if len(sys.argv) > 1 and sys.argv[1]:
-        diff = subprocess.check_output(
-            [
-                "git",
-                "diff",
-                "--no-renames",
-                "--name-only",
-                "-z",
-                sys.argv[1],
-                "HEAD",
-                "--",
-            ]
-        )
-        selected = affected(os.fsdecode(p) for p in diff.split(b"\0") if p)
+    paths = pull_request_paths() if sys.argv[1:] == ["--pull-request"] else None
+    selected = ALL if paths is None else affected(paths)
     for check in sorted(ALL):
         print(f"{check}={str(check in selected).lower()}")

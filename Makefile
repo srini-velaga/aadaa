@@ -23,7 +23,7 @@ check-api check-worker:
 	.venv/bin/ruff check services/$(@:check-%=%) packages tests/services
 	.venv/bin/ruff format --check services/$(@:check-%=%) packages tests/services
 	.venv/bin/mypy services/$(@:check-%=%)/src packages/financial-core/src packages/providers/src packages/service-runtime/src tests/services
-	.venv/bin/pytest -q tests/services -k '$(@:check-%=%) or boundaries'
+	.venv/bin/pytest -q tests/services
 
 .PHONY: generate-client check-client build-web check-web
 check-client: CLIENT_ARGS = --check
@@ -93,12 +93,18 @@ db-rollback:
 db-seed:
 	uv run --no-sync --env-file .env python -m database.seed
 
+# Suites that start PostgreSQL have no test_ prefix, so plain pytest skips them.
+PROVIDER_TESTS = $(shell find tests/providers -name '*.py' 2>/dev/null)
+DATABASE_TESTS = tests/finance $(if $(PROVIDER_TESTS),tests/providers)
+POSTGRES_TESTS = $(shell find tests -name 'postgres*.py')
+
 .PHONY: check-database
 check-database:
-	.venv/bin/ruff check database packages/financial-core tests/finance
-	.venv/bin/ruff format --check database packages/financial-core tests/finance
-	.venv/bin/mypy database packages/financial-core/src packages/service-runtime/src services/api/src tests/finance
-	.venv/bin/python -m pytest -q tests/finance/test_domain.py tests/finance/postgres.py -k "not browser"
+	.venv/bin/ruff check database packages/financial-core packages/providers $(DATABASE_TESTS)
+	.venv/bin/ruff format --check database packages/financial-core packages/providers $(DATABASE_TESTS)
+	.venv/bin/mypy database packages/financial-core/src packages/providers/src packages/service-runtime/src services/api/src $(DATABASE_TESTS)
+	.venv/bin/python -m pytest -q $(DATABASE_TESTS)
+	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k "not browser"
 
 .PHONY: db-demo check-demo test-demo
 db-demo:
@@ -107,4 +113,9 @@ db-demo:
 check-demo: build-web test-demo
 
 test-demo:
-	.venv/bin/python -m pytest -q tests/finance/postgres.py -k browser
+	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k browser
+
+# Needs make build-web and Chromium. Runs every test_*.py kept beside the web code.
+.PHONY: test-previews
+test-previews:
+	.venv/bin/python -m pytest -q apps/web/app

@@ -24,12 +24,13 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # PR checkout is the merge commit. Its first parent is the PR base.
+      # A PR checkout is the merge commit, so depth 2 always includes its parents.
+      # Never use the event's base SHA. It goes stale when main moves.
       - name: Select affected targets
         id: targets
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/affected.py "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
+          MODE: ${{ github.event_name == 'pull_request' && '--pull-request' || '' }}
+        run: python3 scripts/affected.py $MODE | tee -a "$GITHUB_OUTPUT"
         shell: bash
 
       - uses: actions/setup-node@v6
@@ -58,11 +59,11 @@ jobs:
       - name: Verify money and PostgreSQL ownership
         if: steps.targets.outputs.api == 'true' || steps.targets.outputs.worker == 'true'
         run: make check-database
-      - name: Verify the local demo in Chromium
+      - name: Verify the local demo and UI previews in Chromium
         if: steps.targets.outputs.web == 'true' || steps.targets.outputs.api == 'true'
         run: |
           .venv/bin/playwright install --with-deps chromium --only-shell
-          make test-demo
+          make test-demo test-previews
       - name: Verify API image
         if: steps.targets.outputs.api == 'true'
         run: |
