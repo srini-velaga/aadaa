@@ -1,0 +1,53 @@
+{
+  "accounts": [
+    {
+      "account_id": "aBv7checkingQ1x",
+      "balances": {
+        "available": 3010.42,
+        "current": 3110.42,
+        "iso_currency_code": "USD",
+        "limit": null,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "0001",
+      "name": "Everyday Checking",
+      "official_name": "Synthetic Everyday Checking",
+      "subtype": "checking",
+      "type": "depository"
+    },
+    {
+      "account_id": "aBv7savingsR2y",
+      "balances": {
+        "available": null,
+        "current": null,
+        "iso_currency_code": "USD",
+        "limit": null,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "0002",
+      "name": "Rainy Day Savings",
+      "official_name": null,
+      "subtype": "savings",
+      "type": "depository"
+    },
+    {
+      "account_id": "aBv7cardS3z",
+      "balances": {
+        "available": 1920.45,
+        "current": 79.55,
+        "iso_currency_code": "USD",
+        "limit": 2000,
+        "unofficial_currency_code": null
+      },
+      "holder_category": "personal",
+      "mask": "0003",
+      "name": "Rewards Card",
+      "official_name": null,
+      "subtype": "credit card",
+      "type": "credit"
+    }
+  ],
+  "request_id": "synthetic"
+}

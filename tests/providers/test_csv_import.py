@@ -221,7 +221,12 @@ def test_a_spare_comma_must_end_every_row() -> None:
         "03/01/2026,Rent,-2,500",
         "03/01/2026,Rent,\u22122,500.00,",
         "03/01/2026,Rent,2,500.00-",
+        "03/01/2026,Rent,2,500.00\u2212",
         "03/01/2026,Rent,2,500.00 CR",
+        "03/01/2026,Rent,2,500.00\u00a0Cr.",
+        "03/01/2026,Rent,2,500.00 - CR",
+        "03/01/2026,Rent,2,500 $",
+        "03/01/2026,Rent,2,500+",
     ],
 )
 def test_an_amount_split_by_its_own_comma_is_rejected(row: str) -> None:

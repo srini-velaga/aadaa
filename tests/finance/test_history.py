@@ -22,12 +22,14 @@ def on(rows: list[Transaction], month: int) -> list[Transaction]:
     return [r for r in rows if r.posted_on.month == month]
 
 
-def test_history_is_repeatable_and_obviously_synthetic() -> None:
+def test_history_is_repeatable() -> None:
     assert transactions() == ROWS
     assert balances() == balances()
     assert len({row.id for row in ROWS}) == len(ROWS) > 200
     assert {row.owner_id for row in ROWS} == {DEMO}
-    assert all(row.merchant and row.merchant.startswith("Synthetic ") for row in ROWS)
+    # Hosted rows were stored under this ID before the names became readable.
+    assert ROWS[0].merchant == "Payroll"
+    assert ROWS[0].id == UUID("5525472c-fd58-5b78-8113-b9d3bbadd540")
     # Every month of 2025 has income and spending, so no chart has an empty bar.
     assert {row.posted_on.year for row in ROWS} == {2025}
     for month in range(1, 13):
