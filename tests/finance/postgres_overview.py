@@ -1,0 +1,368 @@
+"""Overview and cash flow endpoints against a fresh PostgreSQL container."""
+
+from collections.abc import Callable, Iterator
+from datetime import date
+from decimal import Decimal
+from secrets import token_hex
+from typing import Any
+from uuid import UUID
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from finance_api import app
+from financial_core.cash_flow import TransferPair
+from financial_core.ledger import Category
+from postgres import add_account, admin, invite_two_owners  # noqa: F401
+from postgres_ledger import CARD, CHECKING, record
+from sqlalchemy import Engine
+
+from database.balances import record_balance
+from database.history import seed_history, transactions
+from database.ledger import answer_transfer, remove_transaction
+from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
+from database.portfolio import seed_portfolio, values
+from database.private import private_engine
+from database.provision_demo import provision
+from database.provision_private import provision_private
+from database.seed import SECOND, seed
+
+BROKERAGE = UUID(int=703)
+JAN, FEB = date(2026, 1, 31), date(2026, 2, 28)
+Call = Callable[..., Any]
+
+
+@pytest.fixture
+def owners(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[dict[int, UUID]]:
+    command.upgrade(Config("database/alembic.ini"), "head")
+    with admin.begin() as conn:
+        owners = invite_two_owners(conn)
+        for owner in owners.values():
+            add_account(conn, owner, CHECKING.int, kind="checking")
+            add_account(conn, owner, CARD.int, kind="credit_card")
+            add_account(conn, owner, BROKERAGE.int, kind="investment")
+    monkeypatch.setenv("PRIVATE_DB_PASSWORD", token_hex(16))
+    provision_private()
+    private_engine.cache_clear()
+    yield owners
+    private_engine().dispose()
+    private_engine.cache_clear()
+
+
+@pytest.fixture
+def get(token: Callable[..., str]) -> Iterator[Call]:
+    with TestClient(app) as client:
+
+        def send(user: int, path: str, **params: str) -> Any:
+            headers = {"Authorization": "Bearer " + token(user)}
+            result: httpx.Response = client.get(path, headers=headers, params=params)
+            assert result.status_code == 200, result.text
+            assert "no-store" in result.headers["cache-control"]
+            return result.json()
+
+        yield send
+
+
+def codes(report: dict[str, Any]) -> list[str]:
+    return [warning["code"] for warning in report["warnings"]]
+
+
+def test_overview_is_exact_and_private(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    amounts = {CHECKING: "1000", BROKERAGE: "500", CARD: "200"}
+    with admin.begin() as conn:
+        for account, amount in amounts.items():
+            for day, value in ((JAN, "100"), (FEB, amount)):
+                record_balance(
+                    conn, owners[1], account, "USD", Decimal(value), day, None
+                )
+        # The other owner's account has the same ID and a newer balance.
+        record_balance(
+            conn, owners[2], CHECKING, "USD", Decimal("7.05"), date(2026, 3, 9)
+        )
+    report = get(1, "/v1/overview", start="2026-02-01")
+    assert report.pop("as_of")
+    assert report == {
+        "currency": "USD",
+        "coverage": {"included": 3, "total": 3, "unavailable": [], "unsupported": []},
+        "warnings": [],
+        "day": "2026-02-28",
+        "oldest_balance": "2026-02-28",
+        "net_worth": "1300",
+        "assets": "1500",
+        "debts": "200",
+        "change": {
+            "since": "2026-01-31",
+            "baseline": "100",
+            "amount": "1200",
+            "percent": "1200.00",
+        },
+        "interval": "month",
+        "history": [
+            {
+                "period": "2026-02",
+                "day": "2026-02-28",
+                "amount": "1300",
+                "partial": False,
+            }
+        ],
+    }
+    # Every day before the first balance is unknown, and later days carry it forward.
+    daily = get(1, "/v1/overview", start="2026-01-30", end="2026-02-02", interval="day")
+    assert [(p["period"], p["amount"]) for p in daily["history"]] == [
+        ("2026-01-30", None),
+        ("2026-01-31", "100"),
+        ("2026-02-01", "100"),
+    ]
+    assert codes(daily) == ["unknown_periods", "change_unavailable"]
+
+    other = get(2, "/v1/overview")
+    assert other["day"] == "2026-03-09"
+    assert (other["net_worth"], other["assets"], other["debts"]) == (
+        "7.05",
+        "7.05",
+        None,
+    )
+    assert other["coverage"]["unavailable"] == [str(CARD), str(BROKERAGE)]
+
+
+def test_a_paid_off_card_is_plain_zero(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    with admin.begin() as conn:
+        record_balance(conn, owners[1], CARD, "USD", Decimal("0.00"), JAN)
+    report = get(1, "/v1/overview")
+    assert report["net_worth"] == report["debts"] == "0.00"
+    assert report["history"][-1]["amount"] == "0.00" and report["assets"] is None
+
+
+def test_archiving_removes_an_account_from_the_default_view(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    with admin.begin() as conn:
+        for account in (CHECKING, BROKERAGE, CARD):
+            record_balance(conn, owners[1], account, "USD", Decimal(10), JAN)
+        conn.exec_driver_sql(
+            "UPDATE accounts SET archived_at = '2026-02-10T09:00Z' WHERE id = %s",
+            (BROKERAGE,),
+        )
+    report = get(1, "/v1/overview", interval="day")
+    assert report["day"] == "2026-02-10" and report["assets"] == "10"
+    assert report["coverage"]["total"] == 2
+    assert [p["amount"] for p in report["history"][-2:]] == ["10", "0"]
+
+
+def test_cash_flow_lists_what_it_leaves_out(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    owner = owners[1]
+    euro = UUID(int=704)
+    with admin.begin() as conn:
+        add_account(conn, owner, euro.int, kind="savings", currency="EUR")
+        record(conn, owners[2], "other", "-999")
+
+        def add(name: str, amount: str, day: date, **values: Any) -> str:
+            return str(record(conn, owner, name, amount, posted_on=day, **values))
+
+        payment, card_payment = Category.CARD_PAYMENT, {"account_id": CARD}
+        add("pay", "1000.10", date(2026, 1, 5), provider_category=Category.INCOME)
+        add("buy", "-75", date(2026, 1, 6), **card_payment)
+        add("refund", "20", date(2026, 1, 7), **card_payment)
+        out = add("out", "-55", date(2026, 1, 30), provider_category=payment)
+        into = add(
+            "in", "55", date(2026, 2, 2), provider_category=payment, **card_payment
+        )
+        left_out = {
+            add("wait", "-5", date(2026, 1, 8), pending=True): "pending",
+            add(
+                "euro", "-6", date(2026, 1, 9), account_id=euro, currency="EUR"
+            ): "unsupported_currency",
+            add(
+                "lone", "-7", date(2026, 1, 10), provider_category=Category.TRANSFER
+            ): "one_sided_transfer",
+            add(
+                "what", "8", date(2026, 1, 11), provider_category=None
+            ): "uncategorized",
+        }
+        maybe = add("maybe", "-30", date(2026, 1, 12), provider_category=None)
+        half = add("half", "30", date(2026, 1, 13), **card_payment)
+        half_pair = TransferPair(UUID(maybe), UUID(half))
+        assert answer_transfer(conn, owner, half_pair, True)
+        # The bank then changes the amount, so the saved answer no longer fits.
+        add("half", "31", date(2026, 1, 13), **card_payment)
+        add("late", "-1", date(2026, 3, 3))
+
+    report = get(1, "/v1/cash-flow", start="2025-12", end="2026-03")
+    assert report["currency"] == "USD" and report["as_of"]
+    january = {"income": "1000.10", "spending": "54", "net": "946.10"}
+    zero = {"income": "0", "spending": "0", "net": "0"}
+    assert report["months"] == [
+        {
+            "period": "2025-12",
+            "income": None,
+            "spending": None,
+            "net": None,
+            "partial": True,
+        },
+        {"period": "2026-01", **january, "partial": True},
+        # February has only the arriving half of a matched payment.
+        {"period": "2026-02", **zero, "partial": True},
+    ]
+    assert report["total"] == january
+    assert report["categories"] == [
+        {"category": None, "amount": "30"},
+        {"category": "shopping", "amount": "24"},
+    ]
+    assert {row["id"]: row["reason"] for row in report["excluded"]} == left_out
+    (match,) = report["matched_transfers"]
+    assert (match["outflow"]["id"], match["inflow"]["id"]) == (out, into)
+    assert match["outflow"]["amount"] == "-55" and not report["transfers_to_review"]
+    assert report["coverage"] == {
+        "included": 2,
+        "total": 4,
+        "unavailable": [str(BROKERAGE)],
+        "unsupported": [str(euro)],
+    }
+    assert codes(report) == [
+        "missing_transactions",
+        "unsupported_currency",
+        "unknown_periods",
+        "transactions_left_out",
+        "transfer_answers_not_applied",
+    ]
+    assert report["warnings"][-1]["transaction_ids"] == [maybe, half]
+
+    # By default the range ends with the month of the latest transaction.
+    months = [m["period"] for m in get(1, "/v1/cash-flow")["months"]]
+    assert months[0] == "2025-04" and months[-1] == "2026-03" and len(months) == 12
+    other = get(2, "/v1/cash-flow")
+    assert other["total"]["spending"] == "999" and not other["excluded"]
+
+    # A row the source withdrew counts nowhere.
+    with admin.begin() as conn:
+        remove_transaction(conn, owner, CHECKING, "pay")
+    assert get(1, "/v1/cash-flow")["total"]["income"] == "0"
+
+
+def test_transfers_to_review(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    with admin.begin() as conn:
+        day = date(2026, 1, 5)
+        out = record(
+            conn,
+            owners[1],
+            "out",
+            "-40",
+            posted_on=day,
+            provider_category=Category.TRANSFER,
+        )
+        into = record(
+            conn,
+            owners[1],
+            "in",
+            "40",
+            posted_on=day,
+            account_id=CARD,
+            provider_category=Category.INCOME,
+        )
+    report = get(1, "/v1/cash-flow")
+    (pair,) = report["transfers_to_review"]
+    assert (pair["outflow"]["id"], pair["inflow"]["id"]) == (str(out), str(into))
+    assert report["total"]["income"] == "40"
+    assert codes(report)[-1] == "transfers_to_review"
+
+
+def test_demo_reads_only_the_synthetic_year(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command.upgrade(Config("database/alembic.ini"), "head")
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    provision()
+    seed(admin)
+    seed_history(admin)
+    client = TestClient(app)
+
+    def read(path: str) -> Any:
+        response = client.get(path, headers={"X-Owner": str(SECOND)})
+        assert response.status_code == 200, response.text
+        assert "no-store" in response.headers["cache-control"]
+        return response.json()
+
+    report = read("/v1/demo/overview")
+    # The demo opens on its latest balance and not on today.
+    assert report["day"] == "2026-01-01"
+    assert (report["net_worth"], report["assets"], report["debts"]) == (
+        "3643.32",
+        "4285.50",
+        "642.18",
+    )
+    unknown = UUID(int=104)
+    assert report["coverage"] == {
+        "included": 3,
+        "total": 4,
+        "unavailable": [str(unknown)],
+        "unsupported": [],
+    }
+    history = {p["period"]: p["amount"] for p in report["history"]}
+    assert len(history) == 13 and history["2025-08"] is None
+    assert [p for p, amount in history.items() if amount is None] == ["2025-08"]
+    change = report["change"]
+    assert change["since"] == "2024-12-31" and change["percent"] is not None
+    assert Decimal(change["baseline"]) + Decimal(change["amount"]) == Decimal("3643.32")
+
+    flow = read("/v1/demo/cash-flow")
+    assert [m["period"] for m in flow["months"]] == [
+        f"2025-{month:02}" for month in range(1, 13)
+    ]
+    assert {m["income"] for m in flow["months"]} == {"2600.00"}
+    internal = {Category.TRANSFER, Category.CARD_PAYMENT, Category.INCOME}
+    spent = -sum(
+        row.amount.amount
+        for row in transactions()
+        if not row.pending and row.category not in internal
+    )
+    assert Decimal(flow["total"]["spending"]) == spent
+    assert sum(Decimal(c["amount"]) for c in flow["categories"]) == spent
+    assert [row["reason"] for row in flow["excluded"]] == ["pending"] * 3
+    assert len(flow["matched_transfers"]) == 24
+    assert client.get("/v1/demo/overview?owner_id=2").status_code == 422
+
+    # The sample brokerage account adds its reported value and nothing else.
+    seed_portfolio(admin)
+    worth = {value.as_of: value.value.amount for value in values()}
+    full = read("/v1/demo/overview")
+    last, first = (
+        Decimal(worth[day]) for day in (date(2026, 1, 1), date(2024, 12, 31))
+    )
+    assert Decimal(full["net_worth"]) == Decimal("3643.32") + last
+    assert Decimal(full["change"]["baseline"]) == Decimal(change["baseline"]) + first
+    assert full["change"]["percent"] is not None
+    assert (full["coverage"]["included"], full["coverage"]["total"]) == (4, 5)
+    invested = read("/v1/demo/cash-flow")
+    assert invested["total"] == flow["total"]
+    assert invested["coverage"]["unavailable"] == [
+        str(unknown),
+        str(SAMPLE_BROKERAGE),
+    ]
+    with admin.begin() as conn:
+        conn.execute(sa.text("REVOKE SELECT ON transactions FROM finance_demo_reader"))
+    assert client.get("/v1/demo/cash-flow").status_code == 503
