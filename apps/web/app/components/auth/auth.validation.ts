@@ -63,7 +63,7 @@ export function validateMfaCode(
     return {
       ok: false,
       error:
-        "Enter a recovery code matching the synthetic format (e.g. FOLIO-2468-1097).",
+        "Enter a recovery code matching the synthetic format (e.g. DEMOX-2468-1097).",
     };
   }
   return { ok: true, value: normalized };

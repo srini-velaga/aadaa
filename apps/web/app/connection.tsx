@@ -18,7 +18,7 @@ export function Connection() {
       </span>
       <button
         disabled={busy}
-        className="flex cursor-pointer items-center gap-2 rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium hover:bg-stone-100 disabled:opacity-60"
+        className="flex cursor-pointer items-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium hover:bg-soft disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
       >
         <Activity size={16} aria-hidden />
         Check API
