@@ -100,11 +100,18 @@ cat PATH_TO/.env.demo .env.private | grep PASSWORD= | cut -d= -f2- | sort | uniq
 ## 3. The API
 
 Open Cloud Shell. If the certificate is not there from the demo, upload it with the
-**Upload** menu. Run this once. Paste the private login password when it waits. It will
-not appear on screen.
+**Upload** menu. Choose the project first. The second line must print the ID of your private
+project, never `aadaa-demo`. If it prints an error or another ID, stop.
 
 ```sh
 export CLOUDSDK_CORE_PROJECT=YOUR_PRIVATE_PROJECT REGION=us-east5
+gcloud projects describe "$CLOUDSDK_CORE_PROJECT" --format 'value(projectId)'
+```
+
+Then run this once. Paste the private login password when it waits. It will not appear on
+screen.
+
+```sh
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
     secretmanager.googleapis.com
 gcloud artifacts repositories create aadaa --repository-format docker \
