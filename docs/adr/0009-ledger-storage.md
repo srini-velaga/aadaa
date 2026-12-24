@@ -78,6 +78,14 @@ rows from answers.
 Lists must also select only `current` rows. Order them by `posted_on` and `id`, both
 descending, and continue below the last pair seen. The `transactions_newest` index serves this without a sort.
 
+The transaction endpoints from [RKI-44](https://linear.app/rkive15/issue/RKI-44)
+differ in two ways. They put pending rows first, because a pending row on a later
+page would otherwise appear above rows already on screen. They also load the whole
+ledger for each page, because the reason that a row is left out of the totals can
+depend on rows outside the page. Both reasons and totals come from `cash_flow`, so
+they cannot disagree. If a ledger grows too large for this, select the page with the
+index and load only the rows that 0007 needs around it.
+
 ## The synthetic year
 
 `make db-seed` adds fixed rows for 2025 with fixed IDs. Month-end balances are
