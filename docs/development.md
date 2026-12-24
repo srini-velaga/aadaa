@@ -88,11 +88,14 @@ the API.
 
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a
 balance dated 2026-01-01. The demo checking account (UUID integer 101 for owner 1)
-has USD 4285.50.
+has USD 4285.50. It then adds a [year of history](../database/history.py) for
+owner 1: 254 transactions in 2025, three of them pending, and month-end balances
+for three accounts. The savings balance (account 102) is unknown on 2025-08-31 on
+purpose. Repeated runs also keep your changes to existing rows.
 
-It then adds a year of [transactions](../database/history.py) and a
-[brokerage account](../database/portfolio.py) (UUID integer 105) with month-end
-holdings, including one without a price and one that was sold.
+Last, it adds a [brokerage account](../database/portfolio.py) (UUID integer 105) for
+owner 1 with month-end holdings and values. One holding has no price and one was sold
+in August.
 
 To find a current balance, take the latest `as_of` date on or before the requested
 day, then the latest `observed_at` among the entries for that date. A null amount
@@ -113,19 +116,19 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
-| 0005 | All holdings, past ones included, and securities | Never |
-| 0004 | All transactions and the owner's answers about them | Any answer is stored |
+| 0005 | All holdings, past ones included, and securities. Accounts and balances stay | Never |
+| 0004 | All transactions. Accounts and balances stay | Any category override or transfer link is stored |
 | 0003 | Institution names, archive state, notes, balance dates and request IDs | It would lose any of these, apart from request IDs, or an account uses a type added in 0003, as the seeded brokerage account does |
 | 0002 | The mapping from sign-in identities to owners | Never |
 | 0001 | Balances, accounts and owners | Never |
 
 Run `make db-migrate db-seed` to recreate the examples.
 
-A private login created before revision 0003, or before rolling it back, needs the
-grants in [ADR 0005](adr/0005-manual-balance-entries.md) again. Revisions 0004 and
-0005 need the grants in ADRs [0009](adr/0009-ledger-storage.md#rollout-and-rollback)
-and [0010](adr/0010-holdings-storage.md#rollout-and-rollback). After rolling back
-0002 or 0001, drop the logins and create them again as described in ADRs
+Logins created before one of these revisions, or before rolling it back, need its
+grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private login
+only), [ADR 0009](adr/0009-ledger-storage.md) for 0004 and
+[ADR 0010](adr/0010-holdings-storage.md) for 0005. After rolling back 0002 or 0001,
+drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
 ### Start again with an empty database
