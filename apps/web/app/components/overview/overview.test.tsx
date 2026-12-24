@@ -263,6 +263,49 @@ it("shows the owner's own choices apart from the warnings", () => {
   );
 });
 
+it("asks about a possible copy outside the count", () => {
+  const message = "1 account is left out because it may be a copy.";
+  const warnings = [
+    {
+      code: "possible_copies" as const,
+      message,
+      account_ids: ["a"],
+      transaction_ids: [],
+    },
+  ];
+  const none = { ...balances.coverage, included: 0, total: 0 };
+  const all = { ...balances.coverage, included: 2, total: 2 };
+  for (const page of [
+    <Balances
+      key="1"
+      report={{ ...balances, warnings, coverage: all }}
+      accounts={null}
+    />,
+    // Also when no other account is left.
+    <Balances
+      key="2"
+      report={{ ...balances, warnings, coverage: none }}
+      accounts={null}
+      signedIn
+    />,
+    <CashFlow
+      key="3"
+      report={{ ...flow, warnings, coverage: all }}
+      accounts={null}
+    />,
+  ]) {
+    const html = render(page);
+    expect(html.split(message)).toHaveLength(2);
+    expect(html.split("<details")[0]).toMatch(
+      /1 account is left out.*href="\/accounts"[^>]*>Answer the question/,
+    );
+    if (html.includes("<details"))
+      expect(html).toMatch(
+        /Partial: 2 of 2 accounts included, possible copies left out/,
+      );
+  }
+});
+
 it("links the same signed categories as the chart and shows transfer details", () => {
   const html = render(<CashFlow report={flow} accounts={accounts} />);
   expect(html).toMatch(

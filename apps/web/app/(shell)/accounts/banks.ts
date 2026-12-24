@@ -1,7 +1,7 @@
 import type { components } from "@finance/api-client";
 import { codeRefusal, confirmWithCode } from "../../session/new-code";
 import type { Session } from "../../session/session";
-import { type Bank, isOver } from "./bank-state";
+import { type Bank, type Copy, isOver } from "./bank-state";
 import type { PlaidResult } from "./plaid-link";
 
 export type Terms = components["schemas"]["ConsentTerms"];
@@ -48,6 +48,14 @@ export type Shared =
   /** With the bank when the API said what became of it. */
   | { state: "ended"; bank?: Bank }
   | Stopped;
+/** What became of an answer about a possible copy. */
+export type Settled =
+  | { state: "answered"; bank: Bank }
+  /** The question is no longer open, and this answer may not be the reason. */
+  | { state: "settled"; bank?: Bank }
+  /** Access is over, and the question went with it. */
+  | { state: "ended" };
+export type Answered = Settled | Stopped;
 export type Disconnected =
   | { state: "disconnected"; bank: Bank }
   | { state: "refused"; problem: string; late?: boolean };
@@ -97,6 +105,27 @@ function whyPlaidStopped(
 }
 
 /** Connecting, repairing and disconnecting banks. The rules are in ADR 0021 and 0022. */
+/**
+ * What the list says about an answer whose reply was lost. Null while its question is
+ * still open.
+ */
+export function whatBecame(
+  banks: readonly Bank[],
+  id: string,
+  copy: Copy,
+  same_as: string | null,
+): Settled | null {
+  const bank = banks.find((row) => row.id === id);
+  if (!bank || isOver(bank)) return { state: "ended" };
+  if (bank.possible_copies.some((row) => row.id === copy.id)) return null;
+  // One that was added keeps the question's ID. Without that, it may have been taken for
+  // any of the others, or the bank no longer lists it.
+  const added = bank.accounts.some((row) => row.account_id === copy.id);
+  return same_as === null && added
+    ? { state: "answered", bank }
+    : { state: "settled", bank };
+}
+
 export function bankSource(session: Session) {
   const ownerSession = session.getSnapshot().sessionId;
   // A bank sign-in takes minutes, and must never end up with whoever signed in since.
@@ -399,6 +428,55 @@ export function bankSource(session: Session) {
       if (signIn.state !== "finished")
         return whyPlaidStopped(signIn, NOT_SHARED);
       return finishSharing(id, started.data.consent_id);
+    },
+
+    /** Says which account a possible copy is, or null for another. It is final. */
+    async answerCopy(
+      id: string,
+      copy: Copy,
+      same_as: string | null,
+    ): Promise<Answered> {
+      const copy_id = copy.id;
+      const began = Date.now();
+      const result = await ask((api, options) =>
+        api.POST("/v1/connections/{connection_id}/possible-copies/{copy_id}", {
+          ...options,
+          params: { path: { connection_id: id, copy_id } },
+          body: { same_as },
+        }),
+      );
+      const status = result?.response.status;
+      if (status === 404) {
+        const banks = await list();
+        const bank = banks?.find((row) => row.id === id);
+        return {
+          state: banks && (!bank || isOver(bank)) ? "ended" : "settled",
+        };
+      }
+      if (status === 422)
+        return {
+          state: "stopped",
+          message:
+            "That account is no longer one of the choices. Look at the question again.",
+        };
+      // An update follows by itself, or the answer may still get through.
+      expectMore(copy_id, false);
+      if (result?.data) return { state: "answered", bank: result.data };
+      // The reply was lost, so look whether the question is still there.
+      const cutOff = Date.now() - began >= CUT_OFF_MS;
+      for (const wait of cutOff ? [0, 5_000, 10_000] : [0]) {
+        if (wait) await pause(wait);
+        const banks = await list();
+        if (!banks) continue;
+        const now = whatBecame(banks, id, copy, same_as);
+        if (now) return now;
+      }
+      return {
+        state: "stopped",
+        late: true,
+        message:
+          "We could not confirm that your answer was saved. Wait a minute. If the question is still here then, answer again.",
+      };
     },
 
     async disconnect(id: string, code: string): Promise<Disconnected> {

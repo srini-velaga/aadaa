@@ -18,7 +18,15 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
-from playwright.sync_api import Browser, Page, Request, Route, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    Locator,
+    Page,
+    Request,
+    Route,
+    expect,
+    sync_playwright,
+)
 from postgres import admin, web_server  # noqa: F401
 from postgres_linking import (  # noqa: F401
     BROKERAGE,
@@ -26,6 +34,7 @@ from postgres_linking import (  # noqa: F401
     CHECKING,
     SECRET,
     FakePlaid,
+    account,
     bank,
     deliver,
     holding,
@@ -46,7 +55,7 @@ from postgres_sign_in_browser import (  # noqa: F401
 from sqlalchemy import Engine
 
 from database.credentials import KeyRing
-from database.models import BankConsent, ProviderConnection
+from database.models import BankConsent, PossibleCopy, ProviderConnection
 
 BANK = "Synthetic Harbor Bank"
 CDN = "https://cdn.plaid.com/**"
@@ -274,7 +283,7 @@ def test_browser_bank_connections(
         plaid.item().accounts[0]["balances"]["current"] = 12.25
         make_due(admin)
         held: list[Route] = []
-        page.route("**/api/private/v1/connections", held.append, times=1)
+        page.route(LIST, held.append, times=1)
         page.reload()
         expect(account).to_contain_text("$10.50")
         deliver()
@@ -604,7 +613,7 @@ def test_browser_share_investments(
         deliver()
         # What the account is worth does not wait for the banks to be read.
         held: list[Route] = []
-        page.route("**/api/private/v1/connections", held.append, times=1)
+        page.route(LIST, held.append, times=1)
         page.goto(url + "/investments")
         expect(holdings).to_contain_text("Holdings are unknown")
         expect(holdings).not_to_contain_text("does not share")
@@ -703,6 +712,218 @@ def test_browser_share_investments(
         browser.close()
 
 
+LIST = "**/api/private/v1/connections"
+
+
+def send_late(answer: Request) -> None:
+    """Let an answer through after the page has given up on it."""
+    reply = httpx.post(answer.url, headers=answer.headers, content=answer.post_data)
+    assert reply.status_code == 200
+
+
+@pytest.mark.parametrize(("width", "at_once"), [(360, False), (1280, True)])
+def test_browser_possible_copies(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    deliver: Callable[[], None],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+    at_once: bool,
+) -> None:
+    """The bank gives two accounts new IDs. One is the same, the other is not."""
+    _, issuer = auth
+    plaid.history = []
+    renamed = CHECKING | {"account_id": "chk-2", "name": "Main Checking"}
+    rollover = BROKERAGE | {"account_id": "ira-2", "name": "Rollover IRA"}
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, width, [CHECKING, BROKERAGE])
+        main = page.get_by_role("main")
+        done = main.get_by_role("region", name="Your banks").get_by_role("status").first
+        card = main.get_by_role("article", name=BANK)
+        checking = main.get_by_role("article", name="Is Main Checking an account")
+        ira = main.get_by_role("article", name="Is Rollover IRA an account")
+        confirm = main.get_by_role("group", name="Confirm your answer")
+        ask = "Answer the question on Accounts"
+
+        def worth(amount: str, warned: bool) -> None:
+            page.goto(url)
+            headline = main.locator(".scene")
+            expect(headline).to_contain_text(amount)
+            flow = main.get_by_role("region", name="Cash flow", exact=True)
+            for part in (headline, flow):
+                expect(part.get_by_role("link", name=ask)).to_have_count(int(warned))
+
+        main.get_by_role("button", name="Connect a bank").click()
+        main.get_by_role("button", name="I agree").click()
+        page.get_by_role("dialog").get_by_role("button", name="Finish").click()
+        expect(card).to_be_visible()
+        deliver()
+        worth("$21.00", False)
+        plaid.item().accounts = [account(renamed), account(rollover)]
+        set_state(admin, "paused")
+        page.goto(url + "/accounts")
+        card.get_by_role("button", name=f"Try again: {BANK}").click()
+        expect(checking).to_be_visible()
+        deliver()
+
+        # Every total says that money is missing, and leads to the question.
+        worth("$21.00", True)
+        shot(page, f"copies-overview-{width}")
+        page.goto(url + "/investments")
+        expect(main).to_contain_text(re.compile("1 account is left out"))
+        shot(page, f"copies-investments-{width}")
+        main.get_by_role("link", name="See your banks").first.click()
+
+        expect(checking).to_contain_text("Number ends in 0001")
+        expect(checking).to_contain_text("Everyday Checking")
+        expect(checking).to_contain_text("Last balance $10.50")
+        shot(page, f"copies-{width}")
+        checking.get_by_role("button", name="Same as Everyday Checking").click()
+        expect(confirm).to_be_focused()
+        expect(confirm).to_contain_text("You can’t undo this answer.")
+        shot(page, f"copies-confirm-{width}")
+        confirm.get_by_role("button", name="Go back").click()
+        expect(checking.get_by_role("heading")).to_be_focused()
+        assert len(rows(admin, PossibleCopy)) == 2
+
+        # An answer that never arrived can be given again.
+        copies = "**/possible-copies/*"
+        slow: list[Request] = []
+
+        def hold(route: Route) -> None:
+            slow.append(route.request)
+            route.fulfill(status=503, json={})
+
+        page.route(copies, hold, times=1)
+        checking.get_by_role("button", name="Same as Everyday Checking").click()
+        confirm.get_by_role("button", name="Confirm: same account").click()
+        expect(checking.get_by_role("alert")).to_contain_text("could not confirm")
+        expect(checking.get_by_role("alert")).to_be_focused()
+        if at_once:
+            # It gets through late, and the page learns so with the next answer.
+            page.route(LIST, lambda route: route.abort())
+            send_late(slow[0])
+        else:
+            checking.get_by_role("button", name="Same as Everyday Checking").click()
+            confirm.get_by_role("button", name="Confirm: same account").click()
+            expect(done).to_contain_text("Everyday Checking goes on with the new")
+            expect(done).to_be_focused()
+            expect(checking).to_have_count(0)
+
+        # One that got through is not asked again, although its answer was lost.
+        def lose_reply(route: Route) -> None:
+            assert route.fetch().status == 200
+            route.abort()
+
+        if not at_once:
+            page.route(copies, lose_reply, times=1)
+        ira.get_by_role("button", name="A different account").click()
+        expect(confirm).to_contain_text("its money counts twice")
+        confirm.get_by_role("button", name="Confirm: different account").click()
+        expect(done).to_contain_text("Added Rollover IRA as a different account")
+        if at_once:
+            expect(done).to_contain_text("about Main Checking is no longer open")
+            expect(done).not_to_contain_text("Also added")
+            expect(done).to_be_focused()
+            expect(checking).to_have_count(0)
+            page.unroute(LIST)
+        expect(ira).to_have_count(0)
+        added = main.get_by_role("article", name="Rollover IRA")
+        expect(added).to_be_visible()
+        deliver()
+        expect(added).to_contain_text("$10.50", timeout=15_000)
+        assert not rows(admin, PossibleCopy)
+        worth("$31.50", False)
+        browser.close()
+
+
+def test_browser_copies_of_one_account(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    deliver: Callable[[], None],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two accounts share a name, and one answer settles another question."""
+    _, issuer = auth
+    plaid.history = []
+    balances = {"current": 99, "available": None, "iso_currency_code": "USD"}
+    twin = CHECKING | {"account_id": "twin", "mask": "0002", "balances": balances}
+    new = [
+        CHECKING | {"account_id": f"new-{name}", "name": name, "mask": mask}
+        for name, mask in (("Main", "0003"), ("Side", "0004"), ("Third", "0005"))
+    ]
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, 360, [CHECKING, twin])
+        main = page.get_by_role("main")
+        done = main.get_by_role("region", name="Your banks").get_by_role("status").first
+        confirm = main.get_by_role("group", name="Confirm your answer")
+
+        def question(name: str) -> Locator:
+            return main.get_by_role("article", name=f"Is {name} an account")
+
+        main.get_by_role("button", name="Connect a bank").click()
+        main.get_by_role("button", name="I agree").click()
+        page.get_by_role("dialog").get_by_role("button", name="Finish").click()
+        expect(main.get_by_role("article", name=BANK)).to_be_visible()
+        deliver()
+        plaid.item().accounts = [account(row) for row in new]
+        set_state(admin, "paused")
+        page.goto(url + "/accounts")
+        main.get_by_role("button", name=f"Try again: {BANK}").click()
+        expect(question("Third")).to_be_visible()
+        # The bank asks for a new sign-in before the owner has answered.
+        set_state(admin, "reauth_required")
+        page.goto(url + "/accounts")
+
+        same = question("Main").get_by_role("button", name="Same as Everyday Checking")
+        expect(same).to_have_count(2)
+        same.filter(has_text="(last balance $99.00)").click()
+        expect(confirm).to_contain_text("Everyday Checking (last balance $99.00)")
+        expect(confirm).not_to_contain_text("Third")
+        confirm.get_by_role("button", name="Confirm: same account").click()
+        expect(done).to_contain_text("start once the bank below works again")
+
+        question("Side").get_by_role("button", name="Same as").click()
+        expect(confirm).to_contain_text("only a different account is left for Third")
+        shot(page, "copies-settled-too-360")
+
+        # The answer gets through only after the page could not confirm it.
+        slow: list[Request] = []
+
+        def hold(route: Route) -> None:
+            slow.append(route.request)
+            route.fulfill(status=503, json={})
+
+        page.route("**/possible-copies/*", hold, times=1)
+        confirm.get_by_role("button", name="Confirm: same account").click()
+        problem = question("Side").get_by_role("alert")
+        expect(problem).to_contain_text("could not confirm")
+        expect(problem).to_be_focused()
+        send_late(slow[0])
+        # It waits for the owner to finish something else first, and leaves the focus.
+        connect = main.get_by_role("button", name="Connect a bank")
+        connect.click()
+        agree = main.get_by_role("button", name="I agree")
+        expect(agree).to_be_visible()
+        expect(question("Third")).to_have_count(0, timeout=15_000)
+        expect(question("Side")).to_be_visible()
+        expect(agree).to_be_visible()
+        main.get_by_role("button", name="Cancel").click()
+        expect(done).to_contain_text("question about Side is no longer open")
+        expect(connect).to_be_focused()
+        expect(question("Side")).to_have_count(0)
+        expect(done).to_contain_text("Also added as a different account: Third.")
+        expect(question("Third")).to_have_count(0)
+        assert not rows(admin, PossibleCopy)
+        browser.close()
+
+
 @pytest.mark.parametrize(
     ("since", "says"),
     [
@@ -753,7 +974,7 @@ def test_browser_unclear_sharing(
                     assert route.fetch().status == 200
             route.fulfill(status=503, json={})
 
-        page.route("**/api/private/v1/connections", keep_silent)
+        page.route(LIST, keep_silent)
         page.route("**/api/private/v1/connections/*/investments", keep_silent)
         card.get_by_role("button", name="Share investments").click()
         card.get_by_role("button", name="I agree").click()

@@ -143,7 +143,7 @@ question that Plaid's list has settled.
 the ledger cannot hold it, leaves no warning behind. The next sync fetches everything and
 closes its gaps.
 
-**An answer is final, so the screen must ask the owner to confirm it.** After a wrong
+**An answer is final, so the screen asks the owner to confirm it.** After a wrong
 "another account" the same money counts twice, and after a wrong "the same account" two
 histories are mixed. Nothing here can undo that yet. Disconnecting the bank and archiving
 the old account corrects the balances, but not the income and spending of past months.
@@ -180,6 +180,18 @@ back without finishing is told to allow pop-ups or to use Safari or Chrome.
 
 If a phone drops the page while the bank's app is open, the sign-in is lost and nothing is
 linked. The owner starts again.
+
+**The question about a possible copy** stands above the banks on Accounts, with the new
+account beside each one it resembles. The owner picks an answer and confirms it in a second
+step that says what a wrong answer does. It also names other new accounts that the same
+answer settles. If the reply is lost, the page looks at the list of questions and never
+sends the answer again by itself. An answer can still get through after the page stopped
+waiting, so an open question is no proof that it was lost. The question then stays on screen
+until the page can say what became of it. Accounts with the same name, type, last balance
+and day can't be told apart here, so the page offers no choice between them. Net worth, cash
+flow and Investments say that accounts are left out and link to the question. Investments
+counts them itself from `GET /v1/connections`, because holdings have no warnings of their
+own. It counts a copy if that is an investment account or resembles one.
 
 **An unclear answer is asked again.** Our server waits ten seconds and a bank can take
 longer, so the page repeats the same request for about a minute, then offers **Check
@@ -304,9 +316,6 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   first sync, although the history under the last ID may still be on its way. As after a
   first link, nothing says so meanwhile. A sync that was fetching everything while the
   account was dropped can also bring its gaps back, until everything is fetched again.
-- **No screen asks the question yet.** Until one does, an owner sees the warning and cannot
-  answer.
-- **Investments** have no warning yet about an account that waits for an answer.
 - **Accounts opened later.** Resuming adds an account that the owner shared since, but the
   repair does not ask Plaid to show the choice of accounts again.
 - **Webhooks in the Sandbox.** Whether Plaid signs a repeated event again

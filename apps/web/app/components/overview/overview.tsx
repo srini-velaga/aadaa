@@ -41,21 +41,39 @@ function isProblem({ code }: { code: string }) {
   return code !== "left_out_by_owner";
 }
 
-function Coverage({
-  report,
-  accounts,
-}: Props<Schema["Overview"] | Schema["CashFlow"]>) {
+type Report = Schema["Overview"] | Schema["CashFlow"];
+
+/** Money that only the owner's answer can bring back, so it never hides in the count. */
+function PossibleCopies({ warnings }: Pick<Report, "warnings">) {
+  const copies = warnings.find(({ code }) => code === "possible_copies");
+  if (!copies) return null;
+  return (
+    <div className="rounded-2xl border border-warning bg-caution px-4 py-3 text-sm leading-6 text-warning">
+      <p>{copies.message}</p>
+      <Link
+        href="/accounts"
+        className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        Answer the question on Accounts
+      </Link>
+    </div>
+  );
+}
+
+function Coverage({ report, accounts }: Props<Report>) {
   const { included, total } = report.coverage;
   const unsaved = report.warnings.some(
     ({ code }) => code === "unsaved_transactions",
   );
+  const copies = report.warnings.some(({ code }) => code === "possible_copies");
   const read = formatTimestamp(report.as_of);
   const oldest = "oldest_balance" in report && report.oldest_balance;
   return (
     <details className="text-sm leading-6 text-muted open:space-y-1">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-        {(included < total || unsaved) && "Partial: "}
+        {(included < total || copies || unsaved) && "Partial: "}
         {included} of {total} accounts included
+        {copies && ", possible copies left out"}
         {unsaved && ", some transactions missing"}
       </summary>
       {oldest && <p>Oldest included balance {date(oldest)}</p>}
@@ -64,23 +82,25 @@ function Coverage({
           Read <time dateTime={read.dateTime}>{read.label}</time>
         </p>
       )}
-      {report.warnings.filter(isProblem).map((warning) => (
-        <p key={warning.code} className="text-warning">
-          {warning.message}
-          {warning.account_ids.length > 0 && (
-            <span className="block min-h-lh">
-              {accounts && (
-                <>
-                  Accounts:{" "}
-                  {warning.account_ids
-                    .map((id) => accountName(id, accounts))
-                    .join(", ")}
-                </>
-              )}
-            </span>
-          )}
-        </p>
-      ))}
+      {report.warnings
+        .filter(({ code }) => isProblem({ code }) && code !== "possible_copies")
+        .map((warning) => (
+          <p key={warning.code} className="text-warning">
+            {warning.message}
+            {warning.account_ids.length > 0 && (
+              <span className="block min-h-lh">
+                {accounts && (
+                  <>
+                    Accounts:{" "}
+                    {warning.account_ids
+                      .map((id) => accountName(id, accounts))
+                      .join(", ")}
+                  </>
+                )}
+              </span>
+            )}
+          </p>
+        ))}
     </details>
   );
 }
@@ -164,12 +184,16 @@ function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
           <strong className="text-warning"> · Stale</strong>
         )}
       </p>
+      <PossibleCopies warnings={report.warnings} />
       <Coverage report={report} accounts={accounts} />
     </div>
   );
 }
 
-function FirstStep({ archived }: { archived: boolean }) {
+function FirstStep({
+  archived,
+  warnings,
+}: { archived: boolean } & Pick<Report, "warnings">) {
   return (
     <NetWorthFrame>
       <div className={card + " space-y-3"}>
@@ -180,6 +204,7 @@ function FirstStep({ archived }: { archived: boolean }) {
           {archived && "Your accounts are archived. "}
           Add an account and its balance to see your net worth here.
         </p>
+        <PossibleCopies warnings={warnings} />
         <Link
           href="/accounts"
           className="inline-flex min-h-11 items-center rounded-full bg-action px-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
@@ -212,7 +237,7 @@ export function Balances({
     if (signedIn)
       return (
         <>
-          <FirstStep archived={known} />
+          <FirstStep archived={known} warnings={report.warnings} />
           {known && chart}
         </>
       );
@@ -346,6 +371,7 @@ export function CashFlow({
             Spending opens all transactions for this period.
           </p>
         )}
+        <PossibleCopies warnings={report.warnings} />
         {leftOut && <p className="text-sm">{leftOut.message}</p>}
         <Coverage report={report} accounts={accounts} />
         <Transfers report={report} accounts={accounts} />
