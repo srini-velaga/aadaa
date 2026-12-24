@@ -18,12 +18,12 @@ export function EmptyState({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border border-black/10 bg-[#e7eee3] p-6 sm:p-10">
-      <span className="inline-flex rounded-full bg-white/80 p-3">
+    <section className="rounded-3xl border border-ink/10 bg-soft p-6 sm:p-10">
+      <span className="inline-flex rounded-full bg-white p-3">
         <Icon size={22} aria-hidden />
       </span>
       <h2 className="mt-5 text-xl font-medium tracking-tight">{title}</h2>
-      <p className="mt-2 max-w-prose leading-7 text-[#38544b]">{children}</p>
+      <p className="mt-2 max-w-prose leading-7 text-muted">{children}</p>
     </section>
   );
 }

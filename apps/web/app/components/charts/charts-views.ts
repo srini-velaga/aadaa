@@ -1,3 +1,4 @@
+import { gridOpacity, palette } from "../../palette";
 import type {
   BarSeriesOption,
   LineSeriesOption,
@@ -67,18 +68,13 @@ export interface ChartView {
   option: ChartOption;
 }
 
-const COLORS = {
-  // Checked as a pair for color vision deficiency and 3:1 contrast on white.
-  primary: "#067a52",
-  secondary: "#df7631",
-  ink: "#163e34",
-  muted: "#496359",
-  grid: "#e4e9e4",
-  axis: "#b7c4bb",
-  gap: "rgba(73, 99, 89, 0.12)",
-};
-
-const TEXT = { color: COLORS.muted, fontFamily: "Arial, sans-serif" };
+const TEXT = { color: palette.muted, fontFamily: "Arial, sans-serif" };
+const TOOLTIP = {
+  trigger: "axis",
+  confine: true,
+  backgroundColor: palette.white,
+  textStyle: { color: palette.ink },
+} as const;
 
 const TIME_CHART_HEIGHT = 300;
 const RANKED_ROW_HEIGHT = 40;
@@ -135,7 +131,7 @@ function shading(
 ) {
   return {
     silent: true,
-    itemStyle: { color: COLORS.gap },
+    itemStyle: { color: palette.muted, opacity: 0.12 },
     label: label
       ? { ...TEXT, show: true, position: "insideLeft" as const }
       : { show: false },
@@ -247,19 +243,22 @@ function timeOption(
       data: labels,
       // Shading snaps to ticks, so keep one per period even when labels thin.
       axisTick: { show: false, interval: 0 },
-      axisLine: { onZero: false, lineStyle: { color: COLORS.axis } },
+      axisLine: {
+        onZero: false,
+        lineStyle: { color: palette.muted, opacity: 1 },
+      },
       axisLabel: { ...TEXT, hideOverlap: true },
     },
     yAxis: {
       type: "value",
       splitNumber: AXIS_STEPS,
-      splitLine: { lineStyle: { color: COLORS.grid } },
+      splitLine: { lineStyle: { color: palette.muted, opacity: gridOpacity } },
       axisLabel: {
         ...TEXT,
         formatter: axisFormatter([...known, ...baseline], currency, locale),
       },
     },
-    tooltip: { trigger: "axis", confine: true },
+    tooltip: TOOLTIP,
   };
 }
 
@@ -321,7 +320,7 @@ export function buildNetWorthView(
           connectNulls: false,
           showAllSymbol: true,
           symbolSize: 8,
-          color: COLORS.primary,
+          color: palette["series-primary"],
           lineStyle: { width: 2, cap: "round", join: "round" },
           data: values.map((value, index) => {
             const hollow = partial[index] === true;
@@ -338,11 +337,11 @@ export function buildNetWorthView(
                   : "none",
               itemStyle: hollow
                 ? {
-                    color: "#ffffff",
-                    borderColor: COLORS.primary,
+                    color: palette.white,
+                    borderColor: palette["series-primary"],
                     borderWidth: 2,
                   }
-                : { color: COLORS.primary },
+                : { color: palette["series-primary"] },
             };
           }),
         },
@@ -417,11 +416,16 @@ export function buildCashFlowView(
         {
           ...bar,
           name: "Income",
-          color: COLORS.primary,
+          color: palette["series-primary"],
           data: income,
           markArea: shading(gaps, "xAxis"),
         },
-        { ...bar, name: "Spending", color: COLORS.secondary, data: spending },
+        {
+          ...bar,
+          name: "Spending",
+          color: palette["series-secondary"],
+          data: spending,
+        },
         {
           type: "line",
           name: "Net",
@@ -429,7 +433,7 @@ export function buildCashFlowView(
           showAllSymbol: true,
           symbol: "circle",
           symbolSize: 8,
-          color: COLORS.ink,
+          color: palette.ink,
           lineStyle: { width: 2 },
           data: net,
         },
@@ -540,7 +544,7 @@ export function buildRankedView(
         axisLine: { onZero: false, show: false },
         axisLabel: {
           ...TEXT,
-          color: COLORS.ink,
+          color: palette.ink,
           interval: 0,
           width: 104,
           height: 28,
@@ -551,14 +555,13 @@ export function buildRankedView(
         },
       },
       tooltip: {
-        trigger: "axis",
-        confine: true,
+        ...TOOLTIP,
         axisPointer: { type: "shadow" },
       },
       series: {
         type: "bar",
         barMaxWidth: 20,
-        color: COLORS.primary,
+        color: palette["series-primary"],
         data: values.map((value, index) => ({
           value: value ?? "-",
           itemStyle: {
@@ -568,7 +571,7 @@ export function buildRankedView(
           label: {
             show: value !== null && barLabels[index] !== "",
             position: "right" as const,
-            color: COLORS.ink,
+            color: palette.ink,
             formatter: () => barLabels[index],
           },
         })),

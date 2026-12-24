@@ -79,7 +79,7 @@ function TransactionRow({
   const id = useId();
   const exclusion = describeExclusion(transaction, accounts);
   return (
-    <li className="relative px-4 py-3.5 [overflow-wrap:anywhere] hover:bg-[#f4f7f2] sm:px-5">
+    <li className="relative px-4 py-3.5 [overflow-wrap:anywhere] hover:bg-soft sm:px-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <button
           type="button"
@@ -91,7 +91,7 @@ function TransactionRow({
             event.currentTarget.focus();
             onOpen(transaction);
           }}
-          className="min-w-0 cursor-pointer text-left text-base font-medium text-[#163e34] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[#163e34]"
+          className="min-w-0 cursor-pointer text-left text-base font-medium text-ink after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
         >
           {transaction.merchant}
         </button>
@@ -102,7 +102,7 @@ function TransactionRow({
           <TransactionAmount transaction={transaction} />
         </p>
       </div>
-      <p id={`${id}-meta`} className="mt-1 text-sm text-[#496359]">
+      <p id={`${id}-meta`} className="mt-1 text-sm text-muted">
         <time dateTime={transaction.date}>
           {formatTransactionDate(transaction.date)}
         </time>
@@ -112,11 +112,8 @@ function TransactionRow({
         {accountName(transaction.accountId, accounts)}
       </p>
       {exclusion ? (
-        <p
-          id={`${id}-exclusion`}
-          className="mt-2 text-sm leading-6 text-[#38544b]"
-        >
-          <span className="mr-2 rounded-full bg-[#e6eee4] px-2.5 py-0.5 text-xs font-medium text-[#163e34]">
+        <p id={`${id}-exclusion`} className="mt-2 text-sm leading-6 text-muted">
+          <span className="mr-2 rounded-full bg-mint px-2.5 py-0.5 text-xs font-medium text-ink">
             Not counted
           </span>
           {exclusion}
@@ -141,11 +138,11 @@ function TransactionSection({
   if (items.length === 0) return null;
   return (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} className="text-lg font-medium text-[#163e34]">
+      <h3 id={headingId} className="text-lg font-medium text-ink">
         {title}
       </h3>
-      {note ? <p className="mt-1 text-sm text-[#496359]">{note}</p> : null}
-      <ul className="mt-3 divide-y divide-black/8 overflow-hidden rounded-3xl border border-black/10 bg-white">
+      {note ? <p className="mt-1 text-sm text-muted">{note}</p> : null}
+      <ul className="mt-3 divide-y divide-ink/8 overflow-hidden rounded-3xl border border-ink/10 bg-white">
         {items.map((transaction) => (
           <TransactionRow
             key={transaction.id}
@@ -162,15 +159,15 @@ function LoadingRows() {
   return (
     <div
       aria-hidden="true"
-      className="divide-y divide-black/8 rounded-3xl border border-black/10 bg-white"
+      className="divide-y divide-ink/8 rounded-3xl border border-ink/10 bg-white"
     >
       {[0, 1, 2, 3].map((row) => (
         <div key={row} className="flex justify-between gap-6 px-5 py-4">
           <div className="min-w-0 flex-1 space-y-2">
-            <div className="h-4 w-40 max-w-full rounded-full bg-[#cfe0cc] motion-safe:animate-pulse" />
-            <div className="h-3 w-56 max-w-full rounded-full bg-[#d8e6d5] motion-safe:animate-pulse" />
+            <div className="h-4 w-40 max-w-full rounded-full bg-ink/10 motion-safe:animate-pulse" />
+            <div className="h-3 w-56 max-w-full rounded-full bg-ink/10 motion-safe:animate-pulse" />
           </div>
-          <div className="h-4 w-20 shrink-0 rounded-full bg-[#cfe0cc] motion-safe:animate-pulse" />
+          <div className="h-4 w-20 shrink-0 rounded-full bg-ink/10 motion-safe:animate-pulse" />
         </div>
       ))}
     </div>
@@ -241,11 +238,11 @@ export function TransactionResults({
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className="w-fit rounded-md font-serif text-2xl tracking-tight text-[#163e34] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#163e34]"
+          className="w-fit rounded-md font-serif text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
         >
           Results
         </h2>
-        <p role="status" className="mt-1 text-sm text-[#496359]">
+        <p role="status" className="mt-1 text-sm text-muted">
           {summarize(state)}
         </p>
       </div>
@@ -290,22 +287,22 @@ export function TransactionResults({
       {state.phase === "ready" &&
       state.items.length === 0 &&
       state.nextCursor === null ? (
-        <div className="rounded-3xl border border-black/10 bg-white p-5 sm:p-6">
+        <div className="rounded-3xl border border-ink/10 bg-white p-5 sm:p-6">
           {activeFilters.length === 0 ? (
             <>
-              <h3 className="text-lg font-medium text-[#163e34]">
+              <h3 className="text-lg font-medium text-ink">
                 No transactions yet
               </h3>
-              <p className="mt-2 text-sm leading-6 text-[#38544b]">
+              <p className="mt-2 text-sm leading-6 text-muted">
                 Transactions appear here once an account has activity.
               </p>
             </>
           ) : (
             <>
-              <h3 className="text-lg font-medium text-[#163e34]">
+              <h3 className="text-lg font-medium text-ink">
                 No matching transactions
               </h3>
-              <p className="mt-2 text-sm leading-6 text-[#38544b]">
+              <p className="mt-2 text-sm leading-6 text-muted">
                 Try part of the merchant name, or remove a filter to widen the
                 results.
               </p>

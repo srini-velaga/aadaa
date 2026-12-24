@@ -2,7 +2,7 @@ import { ArrowLeftRight } from "lucide-react";
 import { EmptyState, PageTitle } from "../../components/shell";
 
 export const metadata = {
-  title: "Transactions · Folio",
+  title: "Transactions · aadaa",
   description: "Activity across your accounts.",
 };
 

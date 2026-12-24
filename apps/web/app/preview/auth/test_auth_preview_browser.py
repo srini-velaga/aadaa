@@ -420,7 +420,7 @@ def test_preserves_sign_out_mfa_retry_and_isolation_boundaries(
         page.get_by_label("Simulate next error").check()
         page.get_by_role("button", name="Confirm sign out").click()
         page.get_by_role("button", name="Retry", exact=True).click()
-        page.get_by_role("heading", name="Sign in to Folio").wait_for()
+        page.get_by_role("heading", name="Sign in to aadaa").wait_for()
 
         assert (
             page.evaluate(

@@ -224,11 +224,11 @@ export function ManualAccountsWorkspace({
           <div>
             <h2
               id="accounts-list-heading"
-              className="font-serif text-2xl tracking-tight text-[#163e34] sm:text-3xl"
+              className="font-serif text-2xl tracking-tight text-ink sm:text-3xl"
             >
               Accounts
             </h2>
-            <p className="mt-1 text-xs leading-5 text-[#496359]">
+            <p className="mt-1 text-xs leading-5 text-muted">
               Preview only · Sign rules and totals belong to the domain layer.
             </p>
           </div>
@@ -236,7 +236,7 @@ export function ManualAccountsWorkspace({
           <div
             role="group"
             aria-label="Filter accounts by status"
-            className="inline-flex flex-wrap gap-1.5 rounded-full border border-[#163e34]/12 bg-white p-1"
+            className="inline-flex flex-wrap gap-1.5 rounded-full border border-ink/12 bg-white p-1"
           >
             {filterOptions.map((option) => {
               const selected = filter === option.id;
@@ -247,16 +247,16 @@ export function ManualAccountsWorkspace({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setFilter(option.id)}
-                  className={`min-h-9 cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163e34] ${
+                  className={`min-h-9 cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                     selected
-                      ? "bg-[#163e34] text-[#fafaf7]"
-                      : "text-[#38544b] hover:bg-[#e6eee4]"
+                      ? "bg-action text-ivory"
+                      : "text-muted hover:bg-soft"
                   }`}
                 >
                   {option.label}{" "}
                   <span
                     className={`tabular-nums ${
-                      selected ? "text-[#e6eee4]" : "text-[#496359]"
+                      selected ? "text-ivory" : "text-muted"
                     }`}
                   >
                     ({option.count})
@@ -270,7 +270,7 @@ export function ManualAccountsWorkspace({
         {hiddenFailureList.length > 0 ? (
           <div
             role="alert"
-            className="mt-4 space-y-2 rounded-2xl border border-[#c94a3d]/50 bg-[#fdf2f0] px-4 py-3 text-sm text-[#8f251b]"
+            className="mt-4 space-y-2 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
           >
             {hiddenFailureList.map((notice) => (
               <div
@@ -279,7 +279,7 @@ export function ManualAccountsWorkspace({
               >
                 <AlertCircle
                   size={17}
-                  className="mt-0.5 shrink-0 text-[#8f251b]"
+                  className="mt-0.5 shrink-0 text-error"
                   aria-hidden
                 />
                 <span>{notice.message}</span>
@@ -294,7 +294,7 @@ export function ManualAccountsWorkspace({
           aria-atomic="true"
           className={
             workspaceStatus
-              ? "mt-4 flex items-start gap-2.5 rounded-2xl border border-[#346957]/30 bg-white px-4 py-3 text-sm text-[#163e34]"
+              ? "mt-4 flex items-start gap-2.5 rounded-2xl border border-action bg-white px-4 py-3 text-sm text-ink"
               : "sr-only"
           }
         >
@@ -302,7 +302,7 @@ export function ManualAccountsWorkspace({
             <>
               <CheckCircle2
                 size={17}
-                className="mt-0.5 shrink-0 text-[#346957]"
+                className="mt-0.5 shrink-0 text-action"
                 aria-hidden
               />
               <span>{workspaceStatus}</span>
@@ -311,11 +311,11 @@ export function ManualAccountsWorkspace({
         </div>
 
         {visibleAccounts.length === 0 ? (
-          <div className="mt-5 rounded-3xl border border-dashed border-[#163e34]/20 bg-white p-8 text-center">
-            <h3 className="font-serif text-2xl text-[#163e34]">
+          <div className="mt-5 rounded-3xl border border-dashed border-muted bg-white p-8 text-center">
+            <h3 className="font-serif text-2xl text-ink">
               No {filter === "all" ? "" : `${filter} `}accounts
             </h3>
-            <p className="mt-2 text-sm text-[#496359]">
+            <p className="mt-2 text-sm text-muted">
               {filter === "archived"
                 ? "Archived accounts will appear here with their dated history retained."
                 : "Add a manual asset or debt using the form to preview it here."}
