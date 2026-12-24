@@ -67,7 +67,8 @@ class _InvalidField(ProviderError):
     """Plaid refused a value in the request."""
 
 
-# https://plaid.com/docs/errors/
+# https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN is left out, because it can
+# also mean that the API keys belong to another Plaid environment.
 _ERRORS: Mapping[str, type[ProviderError]] = {
     "INVALID_PUBLIC_TOKEN": LinkRejected,
     # The owner can repair these through a new sign-in.
@@ -79,7 +80,6 @@ _ERRORS: Mapping[str, type[ProviderError]] = {
     "ITEM_LOGIN_REQUIRED": ReauthRequired,
     "PASSWORD_RESET_REQUIRED": ReauthRequired,
     "USER_SETUP_REQUIRED": ReauthRequired,
-    "INVALID_ACCESS_TOKEN": ConnectionClosed,
     "ITEM_CONCURRENTLY_DELETED": ConnectionClosed,
     "ITEM_NOT_FOUND": ConnectionClosed,
     "USER_PERMISSION_REVOKED": ConnectionClosed,
@@ -170,10 +170,11 @@ class PlaidProvider:
                 capabilities=REQUIRED | offered,
             )
         except ProviderError:
-            # The public token is spent, so nobody could reach this Item again.
+            # The caller never gets this credential, so remove the Item and ask for
+            # a new sign-in. Exchanging the same public token again cannot help.
             with suppress(ProviderError):
                 self.disconnect(credential)
-            raise
+            raise LinkRejected from None
         return Link(connection, credential)
 
     def connection_status(self, credential: Secret) -> ConnectionStatus:
@@ -271,7 +272,8 @@ def _parse(body: bytes) -> Payload | None:
 
     try:
         payload = json.loads(body, parse_float=Decimal, parse_constant=reject)
-    except ValueError:
+    # Valid JSON can still hold an exponent or nesting that Python cannot.
+    except ValueError, ArithmeticError, RecursionError:
         return None
     return payload if isinstance(payload, dict) else None
 
@@ -373,7 +375,11 @@ def _account(account: Payload) -> ProviderAccount:
     mask = _optional_text(account, "mask")
     return ProviderAccount(
         id=_text(account, "account_id"),
-        name=_text(account, "name"),
+        name=(
+            _optional_text(account, "name")
+            or _optional_text(account, "official_name")
+            or "Unnamed account"
+        ),
         kind=_account_type(account),
         currency=_currency(_object(account, "balances")),
         mask=mask and mask[-4:],

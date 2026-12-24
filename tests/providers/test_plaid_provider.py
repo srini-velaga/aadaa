@@ -52,22 +52,35 @@ ERROR_TYPES = {
     "ACCESS_NOT_GRANTED": "ITEM_ERROR",
     "ADDITIONAL_CONSENT_REQUIRED": "INVALID_INPUT",
     "INSTITUTION_DOWN": "INSTITUTION_ERROR",
+    "INSTITUTION_NOT_AVAILABLE": "INSTITUTION_ERROR",
+    "INSTITUTION_NOT_RESPONDING": "INSTITUTION_ERROR",
     "INSTITUTION_NO_LONGER_SUPPORTED": "INSTITUTION_ERROR",
+    "INSUFFICIENT_CREDENTIALS": "ITEM_ERROR",
     "INTERNAL_SERVER_ERROR": "API_ERROR",
     "INVALID_ACCESS_TOKEN": "INVALID_INPUT",
     "INVALID_API_KEYS": "INVALID_INPUT",
+    "INVALID_CREDENTIALS": "ITEM_ERROR",
     "INVALID_FIELD": "INVALID_REQUEST",
+    "INVALID_MFA": "ITEM_ERROR",
     "INVALID_PUBLIC_TOKEN": "INVALID_INPUT",
+    "ITEM_CONCURRENTLY_DELETED": "ITEM_ERROR",
+    "ITEM_LOCKED": "ITEM_ERROR",
     "ITEM_LOGIN_REQUIRED": "ITEM_ERROR",
     "ITEM_NOT_FOUND": "ITEM_ERROR",
+    "PASSWORD_RESET_REQUIRED": "ITEM_ERROR",
     "PRODUCTS_NOT_SUPPORTED": "ITEM_ERROR",
+    "PRODUCT_NOT_ENABLED": "ITEM_ERROR",
     "PRODUCT_NOT_READY": "ITEM_ERROR",
     "TRANSACTIONS_LIMIT": "RATE_LIMIT_EXCEEDED",
     "TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED": "TRANSACTIONS_ERROR",
     "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION": "TRANSACTIONS_ERROR",
     "USER_PERMISSION_REVOKED": "INVALID_INPUT",
+    "USER_SETUP_REQUIRED": "ITEM_ERROR",
 }
 DETAIL = "synthetic provider detail"
+# Valid JSON that Python cannot hold.
+HUGE_EXPONENT = b'{"amount": 1e99999999999999999999}'
+DEEP_NESTING = b"[" * 200_000
 
 
 def load(name: str) -> Any:
@@ -381,6 +394,17 @@ def test_amounts_are_negated_exactly_once(
         assert found.amount == usd(ours)
 
 
+def test_large_amounts_never_pass_through_a_float(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    amount = "1234567890123456.78"
+    whole = load("bank_syncs")[0][1] | {"next_cursor": "next", "has_more": False}
+    body = json.dumps(whole).replace('"amount": 4.75', f'"amount": {amount}')
+    harness.plaid.queued["/transactions/sync"] = [Reply(200, body.encode())]
+    result = supported(harness.provider.sync_transactions(credential, None))
+    assert result.added[0].amount == usd(f"-{amount}")
+
+
 def test_a_zero_amount_has_no_sign(harness: PlaidHarness, credential: Secret) -> None:
     result = page(harness, credential, added=[row(amount=0.0)])
     assert not result.added[0].amount.amount.is_signed()
@@ -439,6 +463,20 @@ def test_account_types(
     assert harness.provider.fetch_accounts(credential)[0].kind == expected
 
 
+def test_account_labels_fit_the_contract(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    first, second, third = harness.plaid.accounts["accounts"]
+    first |= {"name": "", "mask": "990001"}
+    second |= {"name": "", "official_name": None, "mask": ""}
+    accounts = harness.provider.fetch_accounts(credential)
+    assert [(a.name, a.mask) for a in accounts] == [
+        ("Synthetic Everyday Checking", "0001"),
+        ("Unnamed account", None),
+        (third["name"], third["mask"]),
+    ]
+
+
 def test_balances_are_dated_by_the_last_update(
     harness: PlaidHarness, credential: Secret
 ) -> None:
@@ -458,23 +496,46 @@ def test_balances_are_dated_by_the_last_update(
 def test_balances_wait_for_the_first_update(
     harness: PlaidHarness, credential: Secret
 ) -> None:
-    harness.plaid.item["status"]["transactions"] = None
-    with pytest.raises(ProviderUnavailable):
-        harness.provider.fetch_balances(credential)
+    # A time without an offset does not say when the update was.
+    for update in (None, {"last_successful_update": "2026-11-06T14:30:00"}):
+        harness.plaid.item["status"]["transactions"] = update
+        with pytest.raises(ProviderUnavailable):
+            harness.provider.fetch_balances(credential)
 
 
 # Transactions
+
+
+def test_sync_requests(harness: PlaidHarness, credential: Secret) -> None:
+    harness.provider.sync_transactions(credential, None)
+    harness.provider.sync_transactions(credential, "item1-1")
+    first, second = [
+        body for path, body in harness.plaid.requests if path == "/transactions/sync"
+    ]
+    # Version 1 files payment apps under account transfers, which would hide them.
+    assert first == {
+        "access_token": credential.reveal(),
+        "count": 500,
+        "options": {"personal_finance_category_version": "v2"},
+    }
+    assert second == {**first, "cursor": "item1-1"}
 
 
 def test_a_pending_row_is_dated_when_it_happened(
     harness: PlaidHarness, credential: Secret
 ) -> None:
     rows = [
-        row(transaction_id="a", pending=True, authorized_date=None),
+        row(
+            transaction_id="a",
+            pending=True,
+            authorized_date=None,
+            pending_transaction_id="earlier",
+        ),
         row(transaction_id="b", pending=True, authorized_date="2026-11-01"),
     ]
     first, second = page(harness, credential, added=rows).added
     assert (first.authorized_on, first.posted_on) == (date(2026, 11, 3), None)
+    assert first.pending_id is None
     assert (second.authorized_on, second.posted_on) == (date(2026, 11, 1), None)
 
 
@@ -532,8 +593,28 @@ def test_only_the_newest_version_on_a_page_is_kept(
     [
         ("INCOME", "INCOME_SALARY", Category.INCOME),
         ("LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", Category.CARD_PAYMENT),
-        ("TRANSFER_OUT", "TRANSFER_OUT_SAVINGS", Category.TRANSFER),
-        ("TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", Category.TRANSFER),
+        *(
+            (way, f"{way}_{kind}", Category.TRANSFER)
+            for way in ("TRANSFER_IN", "TRANSFER_OUT")
+            for kind in (
+                "ACCOUNT_TRANSFER",
+                "INVESTMENT_AND_RETIREMENT_FUNDS",
+                "SAVINGS",
+            )
+        ),
+        ("BANK_FEES", "BANK_FEES_ATM_FEES", Category.FEES),
+        ("ENTERTAINMENT", "ENTERTAINMENT_VIDEO_GAMES", Category.ENTERTAINMENT),
+        ("GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_ELECTRONICS", Category.SHOPPING),
+        (
+            "GOVERNMENT_AND_NON_PROFIT",
+            "GOVERNMENT_AND_NON_PROFIT_DONATIONS",
+            Category.OTHER,
+        ),
+        ("HOME_IMPROVEMENT", "HOME_IMPROVEMENT_HARDWARE", Category.HOUSING),
+        ("MEDICAL", "MEDICAL_DENTAL_CARE", Category.HEALTH),
+        ("PERSONAL_CARE", "PERSONAL_CARE_HAIR_AND_BEAUTY", Category.OTHER),
+        ("TRANSPORTATION", "TRANSPORTATION_PARKING", Category.TRANSPORT),
+        ("TRAVEL", "TRAVEL_FLIGHTS", Category.TRAVEL),
         ("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", Category.GROCERIES),
         ("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", Category.DINING),
         ("RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT", Category.HOUSING),
@@ -616,7 +697,8 @@ def test_transactions_are_never_added_to_a_connection_without_them() -> None:
 
 @pytest.mark.parametrize("cursor", [None, "cursor"])
 @pytest.mark.parametrize(
-    "code", ["PRODUCTS_NOT_SUPPORTED", "ADDITIONAL_CONSENT_REQUIRED"]
+    "code",
+    ["PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED", "ADDITIONAL_CONSENT_REQUIRED"],
 )
 def test_withdrawn_transactions_become_unsupported(
     harness: PlaidHarness, credential: Secret, code: str, cursor: str | None
@@ -645,23 +727,46 @@ def test_investments_stay_unsupported_even_when_plaid_offers_them() -> None:
 @pytest.mark.parametrize(
     ("answer", "expected"),
     [
-        (rejected("ITEM_LOGIN_REQUIRED"), ReauthRequired),
-        (rejected("ACCESS_NOT_GRANTED"), ReauthRequired),
+        *(
+            (rejected(code), ReauthRequired)
+            for code in (
+                "ACCESS_NOT_GRANTED",
+                "INSUFFICIENT_CREDENTIALS",
+                "INVALID_CREDENTIALS",
+                "INVALID_MFA",
+                "ITEM_LOCKED",
+                "ITEM_LOGIN_REQUIRED",
+                "PASSWORD_RESET_REQUIRED",
+                "USER_SETUP_REQUIRED",
+            )
+        ),
+        (rejected("ITEM_CONCURRENTLY_DELETED"), ConnectionClosed),
         (rejected("ITEM_NOT_FOUND"), ConnectionClosed),
-        (rejected("INVALID_ACCESS_TOKEN"), ConnectionClosed),
         (rejected("USER_PERMISSION_REVOKED"), ConnectionClosed),
         (rejected("INSTITUTION_DOWN"), ProviderUnavailable),
+        (rejected("INSTITUTION_NOT_AVAILABLE"), ProviderUnavailable),
+        (rejected("INSTITUTION_NOT_RESPONDING"), ProviderUnavailable),
         (rejected("PRODUCT_NOT_READY"), ProviderUnavailable),
         (rejected("TRANSACTIONS_LIMIT", 429), ProviderUnavailable),
         (rejected("INTERNAL_SERVER_ERROR", 500), ProviderUnavailable),
+        # The code is enough without the status, and the status without a body.
+        (rejected("TRANSACTIONS_LIMIT"), ProviderUnavailable),
+        (rejected("INTERNAL_SERVER_ERROR"), ProviderUnavailable),
+        (Reply(429, b""), ProviderUnavailable),
         (Reply(502, b"<html>Bad gateway</html>"), ProviderUnavailable),
+        (Reply(502, HUGE_EXPONENT), ProviderUnavailable),
+        (Reply(502, DEEP_NESTING), ProviderUnavailable),
         (ConnectionResetError(DETAIL), ProviderUnavailable),
         # Trying these again would not help, and they do not end the connection.
         (rejected("INVALID_API_KEYS"), ProviderError),
+        # Plaid also answers this when the token belongs to another environment.
+        (rejected("INVALID_ACCESS_TOKEN"), ProviderError),
         (rejected("INSTITUTION_NO_LONGER_SUPPORTED"), ProviderError),
         (rejected("TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED"), ProviderError),
         (Reply(200, b"not JSON"), ProviderError),
         (Reply(200, b"[]"), ProviderError),
+        (Reply(200, HUGE_EXPONENT), ProviderError),
+        (Reply(200, DEEP_NESTING), ProviderError),
         (Reply(200, b'{"added": NaN}'), ProviderError),
         (reply({"added": [{"amount": DETAIL}]}), ProviderError),
     ],
@@ -677,6 +782,28 @@ def test_failures(
         harness.provider.sync_transactions(credential, "cursor")
     assert type(error.value) is expected
     assert_no_provider_detail(error.value)
+
+
+@pytest.mark.parametrize("has_more", [None, "false"])
+def test_a_page_must_say_whether_more_follow(
+    harness: PlaidHarness, credential: Secret, has_more: object
+) -> None:
+    with pytest.raises(ProviderError):
+        page(harness, credential, has_more=has_more)
+
+
+def test_a_configuration_mistake_does_not_look_like_a_removal(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    wrong_environment = rejected("INVALID_ACCESS_TOKEN")
+    for path, call in (
+        ("/item/get", harness.provider.connection_status),
+        ("/item/remove", harness.provider.disconnect),
+    ):
+        harness.plaid.queued[path] = [wrong_environment]
+        with pytest.raises(ProviderError) as error:
+            call(credential)
+        assert type(error.value) is ProviderError
 
 
 def test_an_expired_sign_in_is_noticed_behind_cached_data(
@@ -713,26 +840,34 @@ def test_a_first_sign_in_asks_for_transactions_and_a_repair_does_not(
     (_, first), (_, repair) = harness.plaid.requests
     assert first["user"] == repair["user"] == {"client_user_id": str(owner)}
     assert first["products"] == ["transactions"]
+    assert first["transactions"] == {"days_requested": 730}
     assert "access_token" not in first
     assert repair["access_token"] == credential.reveal()
     assert not repair.keys() & {"products", "transactions"}
 
 
-def test_a_link_that_cannot_finish_leaves_nothing_behind() -> None:
-    """The one-time token is spent, so nobody could use or remove the connection."""
+@pytest.mark.parametrize(
+    "answer",
+    [
+        rejected("INTERNAL_SERVER_ERROR", 500),
+        Reply(200, HUGE_EXPONENT),
+        reply({"item": {"error": None, "products": None}}),
+    ],
+)
+def test_a_link_that_cannot_finish_leaves_nothing_behind(answer: Reply) -> None:
+    """Only a new sign-in can help, so the failure must not look temporary."""
     harness = bank()
-    outage = rejected("INTERNAL_SERVER_ERROR", 500)
-    harness.plaid.queued["/item/get"] = [outage]
-    with pytest.raises(ProviderUnavailable):
+    harness.plaid.queued["/item/get"] = [answer]
+    with pytest.raises(LinkRejected) as error:
         harness.provider.complete_link(harness.public_token())
     assert harness.plaid.items == {}
-
-    # A failed cleanup does not hide the first failure.
-    harness.plaid.queued["/item/get"] = [outage]
-    harness.plaid.queued["/item/remove"] = [rejected("INVALID_API_KEYS")]
-    with pytest.raises(ProviderUnavailable) as error:
-        harness.provider.complete_link(harness.public_token())
     assert_no_provider_detail(error.value)
+
+    # A failed cleanup does not change the answer.
+    harness.plaid.queued["/item/get"] = [answer]
+    harness.plaid.queued["/item/remove"] = [rejected("INTERNAL_SERVER_ERROR", 500)]
+    with pytest.raises(LinkRejected):
+        harness.provider.complete_link(harness.public_token())
 
 
 def test_an_outage_while_linking_is_not_a_bad_sign_in(harness: PlaidHarness) -> None:
