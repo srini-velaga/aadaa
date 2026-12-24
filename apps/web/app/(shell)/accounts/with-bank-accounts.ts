@@ -15,6 +15,13 @@ export function withBankAccounts(
   return [
     ...[...fresh.values()].filter((row) => !known.has(row.id)),
     // Archiving can't be undone, so a read that does not know of it is older.
-    ...rows.map((row) => (row.archivedAt ? row : (fresh.get(row.id) ?? row))),
+    ...rows.map((row) => {
+      const now = fresh.get(row.id);
+      if (row.archivedAt || !now) return row;
+      if (!now.historyFailed) return now;
+      // The last known balance shows its date, so it says more than none.
+      const { currentBalance, balanceHistory } = row;
+      return { ...now, currentBalance, balanceHistory };
+    }),
   ];
 }

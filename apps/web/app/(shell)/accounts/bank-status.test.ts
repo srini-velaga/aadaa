@@ -68,3 +68,16 @@ it("updates the bank's accounts and leaves newer changes to others alone", () =>
     ["archived", "Archived since"],
   ]);
 });
+
+it("keeps the last known balance when only its history could not be read", () => {
+  const row = (more: object) =>
+    ({ id: "a", readOnly: true, archivedAt: null, ...more }) as never;
+  const known = { currentBalance: { amount: "10.50" }, balanceHistory: [1] };
+  const none = { currentBalance: null, balanceHistory: [] };
+  const failed = { name: "New", ...none, historyFailed: true };
+  expect(withBankAccounts([row(known)], [row(failed)])).toEqual([
+    row({ ...failed, ...known }),
+  ]);
+  const emptied = row({ ...none, historyFailed: false });
+  expect(withBankAccounts([row(known)], [emptied])).toEqual([emptied]);
+});
