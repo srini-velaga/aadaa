@@ -1,6 +1,6 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019 and 0022.
+The reasons for each grant are in ADRs 0016 to 0019, 0021 and 0022.
 """
 
 import os
@@ -84,6 +84,8 @@ GRANT SELECT, INSERT (owner_id, account_id, currency, amount, as_of, note,
     request_id) ON public.balance_observations TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
     ON public.balance_snapshots TO finance_worker;
+-- The bank's token, which it opens but never changes, ADR 0021.
+GRANT SELECT ON public.connection_credentials TO finance_worker;
 -- Jobs, ADR 0018.
 GRANT SELECT, INSERT (owner_id, id, connection_id, cause),
     UPDATE (state, reason, attempt, started_at, finished_at, expected_by)
@@ -100,7 +102,18 @@ GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_webhooks
 -- Withdrawn consent and deletion, ADR 0022.
 GRANT UPDATE (withdrawn_at, revoked_at) ON public.provider_connections
     TO finance_worker;
+GRANT SELECT (owner_id, connection_id, withdrawn_at), UPDATE (withdrawn_at)
+    ON public.bank_consents TO finance_worker;
 GRANT SELECT, UPDATE (erased_at, completed_at) ON public.erasures TO finance_worker;
+-- A token can go only after its connection has ended.
+GRANT DELETE ON public.connection_credentials TO finance_worker;
+CREATE POLICY worker_erases ON public.connection_credentials AS RESTRICTIVE
+    FOR DELETE TO finance_worker USING (EXISTS (
+        SELECT FROM public.provider_connections c
+        WHERE c.owner_id = connection_credentials.owner_id
+            AND c.id = connection_credentials.connection_id
+            AND c.state = 'disconnected'
+    ));
 GRANT EXECUTE ON FUNCTION finance_sync.erase_login(uuid) TO finance_worker;
 """
 # The worker may delete from these tables, but only for an owner who asked for it.
@@ -108,6 +121,7 @@ ERASABLE = (
     "accounts",
     "balance_observations",
     "balance_snapshots",
+    "bank_consents",
     "confirmations",
     "holding_snapshots",
     "holdings",

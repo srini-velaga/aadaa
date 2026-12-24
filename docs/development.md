@@ -70,8 +70,8 @@ WORKER_PORT and POSTGRES_PORT.
 Database commands use 127.0.0.1 unless `POSTGRES_HOST` is set. A remote host also
 needs `PGSSLMODE=verify-full`. See the [deployment guide](deployment.md).
 
-Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings, and only the worker
-receives `WORKER_DB_*`. Keep these
+Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings, only the worker receives
+`WORKER_DB_*`, and both receive `PLAID_*` and `BANK_TOKEN_KEYS`. Keep these
 credentials out of the web application's environment files. Set API_BASE_URL in the
 web server's environment to override http://127.0.0.1:8000.
 
@@ -80,6 +80,23 @@ SUPABASE_ISSUER to `http://127.0.0.1:54321/auth/v1` and SUPABASE_PUBLISHABLE_KEY
 web server. The API accepts tokens only from a supabase.co project, so
 `tests/finance/postgres_sign_in_browser.py` runs the whole flow with a pretend server.
 See [ADR 0015](adr/0015-browser-sign-in.md).
+
+### Plaid's Sandbox
+
+Tests use a stand-in for Plaid, so no account is needed. To check the code against
+Plaid's free Sandbox and its pretend banks, create `.env.plaid`:
+
+```sh
+PLAID_ENV=sandbox
+PLAID_CLIENT_ID=
+PLAID_SECRET=
+```
+
+Fill in the client ID and the **Sandbox** secret from
+[Plaid's dashboard](https://dashboard.plaid.com/developers/keys). Git ignores the file.
+Then run `make check-plaid-sandbox` with Docker running. It uses its own database, never
+prints a key or token, and removes the pretend connections at the end. It does not test
+Plaid's sign-in window or webhooks. See [ADR 0021](adr/0021-linking-a-bank.md).
 
 ### The web app without Python or a database
 
@@ -96,7 +113,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
 | `make db-rename-samples` | Give rows from an older seed their readable names. It leaves names you changed alone |
 | `make db-demo` | Create the read-only login that the overview uses |
-| `make db-worker` | Create the logins of the private sync worker and the webhook receiver. No app uses them yet. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
+| `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make db-erase-again` | After restoring a backup, delete the owners again who had asked for it. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
@@ -131,6 +148,8 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0012 | When consent was withdrawn, confirmed actions and the record of deletions | A bank is still disconnecting, or any deletion is recorded |
+| 0011 | Bank names, consents, sealed bank tokens and the jobs that owners started | Any token or consent is stored |
 | 0010 | Which transactions the owner left out of their totals. The transactions stay | Any is left out |
 | 0009 | The record of refresh jobs and their outbox. Due connections are found again | Never |
 | 0008 | Source times of balances from providers, and the state of each connection. Balances stay | Never |
@@ -150,9 +169,11 @@ only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0010](adr/0010-holdings-storage.md) for 0005,
 [ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only),
 [ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only),
-[ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins) and
-[ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins). After rolling back 0002 or 0001,
-drop the logins and create them again as described in ADRs
+[ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins),
+[ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins),
+[ADR 0021](adr/0021-linking-a-bank.md) for 0011 (private and worker logins) and
+[ADR 0022](adr/0022-export-and-deletion.md) for 0012 (private and worker logins). After
+rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
 ### Start again with an empty database
@@ -190,6 +211,7 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
 | `make check-web` | Run ESLint, formatting, types and Vitest for the web app |
 | `make check-api` / `make check-worker` | Run Ruff, strict mypy, health tests and import boundaries for one service |
 | `make check-database` | Run domain tests and a disposable PostgreSQL 17 suite on random loopback ports |
+| `make check-plaid-sandbox` | Link a pretend bank in [Plaid's Sandbox](#plaids-sandbox). Needs keys, so CI does not run it |
 | `make build` | Build the web app and both service images independently |
 | `make build-web` / `make build-api` / `make build-worker` | Build one of them |
 | `make smoke` | Read the running overview, probe both services and execute SELECT 1 |

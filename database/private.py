@@ -57,6 +57,10 @@ def verified_transaction(
                 AND row_security_active('public.unreadable_transactions')
                 AND row_security_active('public.confirmations')
                 AND row_security_active('public.erasures')
+                AND row_security_active('public.connection_credentials')
+                AND row_security_active('public.bank_consents')
+                AND row_security_active('public.sync_jobs')
+                AND row_security_active('public.job_outbox')
             FROM pg_roles r WHERE rolname = current_user
         """),
                 {"login": LOGIN},

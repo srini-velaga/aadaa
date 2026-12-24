@@ -1,0 +1,368 @@
+"""Link a bank, and repair or restart its connection. See ADR 0021.
+
+The bank's token never leaves the server. The browser gets a link token, which opens
+one sign-in, and hands back a public token, which is exchanged here once.
+"""
+
+import logging
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import cache
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import JSONResponse
+from financial_core.accounts import AccountType
+from financial_core.connections import ConnectionState
+from financial_core.jobs import JobCause
+from providers.contracts import (
+    ConnectionClosed,
+    LinkRejected,
+    Provider,
+    ProviderAccount,
+    ProviderAccountType,
+    ProviderError,
+    ReauthRequired,
+    Secret,
+)
+from providers.plaid_http import plaid_from_env
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from sqlalchemy import Connection
+
+from database.credentials import KeyRing, Unreadable, load_credential, store_credential
+from database.jobs import add_job
+from database.linking import (
+    SourceAccount,
+    find_duplicate,
+    link_new_accounts,
+    lock_consent,
+    record_consent,
+    use_consent,
+)
+from database.refresh import end_connection, resume_connection
+from database.sync import add_connection, find_connection
+
+from .accounts import NOT_FOUND, _storable, _text
+from .auth import Claims, MfaClaims, private_transaction
+from .connections import BankConnection, load_connections
+from .transactions import SIGN_IN
+
+logger = logging.getLogger(__name__)
+# The webhook receiver looks connections up by this name.
+PROVIDER = "plaid"
+
+
+@dataclass(frozen=True)
+class Bank:
+    provider: Provider
+    keys: KeyRing
+
+
+@cache
+def _bank() -> Bank:
+    return Bank(plaid_from_env(), KeyRing.from_env())
+
+
+def configured_bank() -> Bank:
+    try:
+        return _bank()
+    except KeyError, ValueError:
+        raise HTTPException(503, "Linking a bank is not set up") from None
+
+
+Configured = Annotated[Bank, Depends(configured_bank)]
+
+router = APIRouter(
+    prefix="/v1/connections",
+    responses={
+        **SIGN_IN,
+        503: {"description": "Not set up, or the bank service is unavailable"},
+    },
+)
+ENDED: dict[int | str, dict[str, Any]] = {
+    409: {"description": "Not possible for this connection as it is now"}
+}
+
+
+class ConsentTerms(BaseModel):
+    """Show every line of the summary before the owner agrees."""
+
+    version: str
+    scopes: list[str]
+    summary: list[str]
+
+
+# A stored consent names its version. Never change the terms without a new one, and
+# keep the old text in ADR 0021.
+TERMS = ConsentTerms(
+    version="2026-12-24",
+    scopes=["accounts", "balances", "transactions"],
+    summary=[
+        "aadaa uses Plaid to connect to your bank. You sign in with Plaid or your "
+        "bank, and aadaa never sees your password.",
+        "aadaa reads the names, types and last digits of the accounts you choose, "
+        "their balances, and up to two years of transactions.",
+        "It keeps reading new balances and transactions until you disconnect.",
+        "aadaa can only read. It cannot move money or change anything at your bank.",
+    ],
+)
+
+
+class NewLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    consent_version: str = Field(
+        description="The version of the terms that the owner just agreed to."
+    )
+
+
+class LinkToken(BaseModel):
+    link_token: str = Field(
+        description=(
+            "Opens Plaid Link once. Keep it in memory only, never in browser storage."
+        )
+    )
+
+
+class StartedLink(LinkToken):
+    consent_id: UUID
+
+
+ReportedText = Annotated[str, _text(255), AfterValidator(_storable)]
+
+
+class ReportedAccount(BaseModel):
+    name: ReportedText | None
+    mask: ReportedText | None
+
+
+class FinishedLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    consent_id: UUID
+    public_token: ReportedText = Field(description="From Link's onSuccess.")
+    institution_id: ReportedText = Field(
+        description="From the metadata of Link's onSuccess."
+    )
+    accounts: list[ReportedAccount] = Field(
+        min_length=1,
+        max_length=200,
+        description="From the same metadata, to recognize a bank that is linked.",
+    )
+    link_duplicate: bool = Field(
+        False,
+        description="True once the owner has seen the warning and still wants both.",
+    )
+
+
+class DuplicateBank(BaseModel):
+    detail: str
+    connection_id: UUID = Field(
+        description="The existing connection. Offer to reconnect it if it is broken."
+    )
+
+
+class _Duplicate(Exception):
+    def __init__(self, connection_id: UUID, institution: str | None) -> None:
+        self.answer = DuplicateBank(
+            detail=(
+                f"{institution or 'This bank'} seems to be linked already. Linking it "
+                "again would count the same accounts twice."
+            ),
+            connection_id=connection_id,
+        )
+
+
+@contextmanager
+def _explained() -> Iterator[None]:
+    """Turn the provider's failures into answers."""
+    try:
+        yield
+    except LinkRejected:
+        raise HTTPException(422, "The bank sign-in expired. Start again") from None
+    except ReauthRequired:
+        raise HTTPException(409, "The bank still needs a new sign-in") from None
+    except ConnectionClosed:
+        raise HTTPException(409, "Access ended. Link the bank as new") from None
+    except ProviderError:
+        raise HTTPException(503, "The bank service is unavailable") from None
+
+
+@router.get("/consent")
+def consent_terms(claims: MfaClaims) -> ConsentTerms:
+    """Read what the owner has to agree to before linking a bank."""
+    return TERMS
+
+
+@router.post(
+    "/link-token",
+    status_code=201,
+    responses={422: {"description": "Not the current terms"}},
+)
+def start_link(body: NewLink, claims: MfaClaims, bank: Configured) -> StartedLink:
+    """Store the owner's consent and start a bank sign-in."""
+    if body.consent_version != TERMS.version:
+        raise HTTPException(422, "Agree to the current terms first")
+    with private_transaction(claims) as (conn, owner):
+        consent_id = record_consent(conn, owner, PROVIDER, TERMS.version, TERMS.scopes)
+    with _explained():
+        token = bank.provider.start_link(owner)
+    return StartedLink(consent_id=consent_id, link_token=token.reveal())
+
+
+@router.post(
+    "",
+    status_code=201,
+    responses={
+        **NOT_FOUND,
+        409: {"model": DuplicateBank, "description": "It seems to be linked already"},
+        422: {"description": "Invalid request, or the bank sign-in expired"},
+    },
+    response_model=BankConnection,
+)
+def finish_link(
+    body: FinishedLink, claims: MfaClaims, bank: Configured
+) -> BankConnection | Response:
+    """Store a finished bank sign-in and queue its first update.
+
+    Sending the same consent again returns the same connection.
+    """
+    reported = [(a.name, a.mask and a.mask[-4:]) for a in body.accounts]
+    new: Secret | None = None
+    source_id = ""
+    try:
+        with _explained(), private_transaction(claims) as (conn, owner):
+            # Held until the end, so that a repeated request waits for this one.
+            consent = lock_consent(conn, owner, body.consent_id)
+            if consent is None:
+                raise HTTPException(404, "Consent not found")
+            if consent.connection_id is not None:
+                return _connection(conn, owner, consent.connection_id)
+            if not body.link_duplicate:
+                _refuse_duplicate(conn, owner, body.institution_id, reported)
+            link = bank.provider.complete_link(Secret(body.public_token))
+            source_id = link.connection.id
+            connection_id = find_connection(conn, owner, PROVIDER, source_id)
+            if connection_id is None:
+                new = link.credential
+                accounts = bank.provider.fetch_accounts(new)
+                if not body.link_duplicate:
+                    # The page may have reported other accounts than Plaid does.
+                    actual = [(a.name, a.mask) for a in accounts]
+                    institution = link.connection.institution_id
+                    _refuse_duplicate(conn, owner, institution, actual)
+                connection_id = add_connection(
+                    conn,
+                    owner,
+                    PROVIDER,
+                    source_id,
+                    link.connection.institution_id,
+                    link.connection.institution_name,
+                )
+                store_credential(conn, bank.keys, owner, connection_id, new.reveal())
+                link_new_accounts(conn, owner, connection_id, map(_source, accounts))
+                add_job(conn, owner, connection_id, JobCause.OWNER)
+            use_consent(conn, owner, body.consent_id, connection_id)
+            result = _connection(conn, owner, connection_id)
+    except BaseException as error:
+        if new is not None:
+            _remove(bank.provider, new, source_id)
+        if isinstance(error, _Duplicate):
+            return JSONResponse(error.answer.model_dump(mode="json"), 409)
+        raise
+    return result
+
+
+@router.post("/{connection_id}/link-token", responses=NOT_FOUND | ENDED)
+def start_repair(connection_id: UUID, claims: MfaClaims, bank: Configured) -> LinkToken:
+    """Open the bank's sign-in again for a connection that is already linked.
+
+    Call resume when Link reports success. There is no public token to send.
+    """
+    owner, credential = _credential(claims, bank, connection_id)
+    with _explained(), _noting_the_end(claims, connection_id):
+        token = bank.provider.start_link(owner, credential)
+    return LinkToken(link_token=token.reveal())
+
+
+@router.post("/{connection_id}/resume", responses=NOT_FOUND | ENDED)
+def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConnection:
+    """Update a repaired or paused connection again, if the bank lets us in.
+
+    Accounts keep their IDs. An account that the owner shared since is added.
+    """
+    _, credential = _credential(claims, bank, connection_id)
+    with _explained(), _noting_the_end(claims, connection_id):
+        # Fails while the bank still asks for a sign-in, whatever the page says.
+        accounts = bank.provider.fetch_accounts(credential)
+    with private_transaction(claims) as (conn, owner):
+        if not resume_connection(conn, owner, connection_id):
+            raise HTTPException(409, "Access ended. Link the bank as new")
+        link_new_accounts(conn, owner, connection_id, map(_source, accounts))
+        add_job(conn, owner, connection_id, JobCause.OWNER)
+        return _connection(conn, owner, connection_id)
+
+
+def _connection(conn: Connection, owner: UUID, connection_id: UUID) -> BankConnection:
+    for connection in load_connections(conn, owner):
+        if connection.id == connection_id:
+            return connection
+    raise HTTPException(404, "Connection not found")
+
+
+def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, Secret]:
+    """Return the owner and the token of a connection that can still be repaired."""
+    with private_transaction(claims) as (conn, owner):
+        connection = _connection(conn, owner, connection_id)
+        if connection.state in (
+            ConnectionState.DISCONNECTING,
+            ConnectionState.DISCONNECTED,
+        ):
+            raise HTTPException(409, "Access ended. Link the bank as new")
+        try:
+            token = load_credential(conn, bank.keys, owner, connection_id)
+        except Unreadable:
+            logger.error("The token of connection %s cannot be opened", connection_id)
+            raise HTTPException(503, "The bank service is unavailable") from None
+        return owner, Secret(token)
+
+
+@contextmanager
+def _noting_the_end(claims: Claims, connection_id: UUID) -> Iterator[None]:
+    """Stop offering a repair once the provider says that the access is gone."""
+    try:
+        yield
+    except ConnectionClosed:
+        with private_transaction(claims) as (conn, owner):
+            end_connection(conn, owner, connection_id)
+        raise
+
+
+def _refuse_duplicate(
+    conn: Connection,
+    owner: UUID,
+    institution_id: str,
+    accounts: Collection[tuple[str | None, str | None]],
+) -> None:
+    found = find_duplicate(conn, owner, institution_id, accounts)
+    if found is not None:
+        raise _Duplicate(found.id, found.institution_name)
+
+
+def _source(account: ProviderAccount) -> SourceAccount:
+    known = account.kind != ProviderAccountType.UNKNOWN
+    return SourceAccount(
+        source_id=account.id,
+        name=account.name,
+        mask=account.mask,
+        kind=AccountType(account.kind.value) if known else None,
+        currency=account.currency,
+    )
+
+
+def _remove(provider: Provider, credential: Secret, source_id: str) -> None:
+    """Close a new connection that was not saved, so that none is left unknown."""
+    try:
+        provider.disconnect(credential)
+    except ProviderError:
+        logger.error("Plaid Item %s was linked but not removed", source_id)

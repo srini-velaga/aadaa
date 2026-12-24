@@ -129,6 +129,11 @@ db-worker:
 db-erase-again:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.erasure $(OWNERS)
 
+# Links a pretend bank in Plaid's free Sandbox. Needs Docker and .env.plaid. See ADR 0021.
+.PHONY: check-plaid-sandbox
+check-plaid-sandbox:
+	uv run --no-sync --env-file .env.plaid python -m pytest -q -s tests/finance/sandbox_plaid.py
+
 .PHONY: db-demo check-demo test-demo
 db-demo:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo

@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from secrets import token_hex
+from secrets import token_bytes, token_hex
 from typing import Any
 from uuid import UUID, uuid4
 from zipfile import ZipFile
@@ -22,6 +22,7 @@ import sqlalchemy as sa
 from alembic import command
 from fastapi.testclient import TestClient
 from finance_api import app
+from finance_worker.bank import stored_access
 from financial_core.accounts import Money
 from financial_core.cash_flow import TransferPair
 from financial_core.connections import RETRY_DELAYS
@@ -39,16 +40,20 @@ from sqlalchemy import Engine, select, text
 
 from database.balances import record_balance
 from database.connection import owner_transaction
+from database.credentials import KeyRing, store_credential
 from database.erasure import UNTIL_REVOKED, erase_again, erase_requested
 from database.export import FILES, LEFT_OUT_COLUMNS, LEFT_OUT_TABLES, columns_of
 from database.holdings import record_holdings
 from database.imports import save_preview
 from database.jobs import add_job
 from database.ledger import answer_transfer, set_category, set_left_out
+from database.linking import record_consent, use_consent
 from database.models import (
     AccountRow,
+    BankConsent,
     Base,
     Confirmation,
+    ConnectionCredential,
     Erasure,
     Identity,
     ImportRecord,
@@ -270,6 +275,9 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
             )
         )
         ask_to_confirm(conn, owner, UUID(int=999), Action.EXPORT)
+        scopes = ["accounts", "transactions"]
+        consent = record_consent(conn, owner, "plaid", "synthetic", scopes)
+        use_consent(conn, owner, consent, connection)
 
 
 @pytest.fixture
@@ -292,7 +300,12 @@ def two(
                 .where(ProviderConnection.owner_id == owners[2])
                 .values(source_id="bank:2")
             )
+        keys = KeyRing({"one": token_bytes(32)}, "one")
         for user, linked in ((1, system), (2, other)):
+            with owner_transaction(runtime, owners[user]) as conn:
+                secret = linked.credential.reveal()
+                store_credential(conn, keys, owners[user], linked.connection, secret)
+            linked.access = stored_access(worker, linked.bank, keys)
             linked.plan(timedelta(0))
             linked.sweep()
             assert set(linked.deliver()) == {204}
@@ -320,6 +333,7 @@ def test_disconnecting_ends_access_and_keeps_history(two: Owners) -> None:
     two.work()
     assert len(system.bank.asked) == synced, "A sync ran without consent"
     assert system.bank.connection_status(system.credential) == "disconnected"
+    assert owned(two.admin, two.ids[1])["connection_credentials"] == 0
     done = two.connection()
     assert (done["state"], done["revocation"]) == ("disconnected", "confirmed")
     assert done["next_attempt_at"] is None and not done["last_update_failed"]
@@ -358,6 +372,7 @@ def test_a_failed_revocation_is_repeated_and_then_reported(two: Owners) -> None:
     for failures in range(1, len(RETRY_DELAYS) + 1):
         two.work()
         assert calls == failures
+        assert owned(two.admin, two.ids[1])["connection_credentials"] == 1
         waiting = two.connection()
         assert (waiting["state"], waiting["revocation"]) == ("disconnecting", "pending")
         two.due()
@@ -366,6 +381,7 @@ def test_a_failed_revocation_is_repeated_and_then_reported(two: Owners) -> None:
     assert two.system.jobs()[-1][1:3] == ("exhausted", "provider")
     ended = two.connection()
     assert (ended["state"], ended["revocation"]) == ("disconnected", "unconfirmed")
+    assert owned(two.admin, two.ids[1])["connection_credentials"] == 0
     two.due()
     two.work()
     assert calls == len(RETRY_DELAYS) + 1
@@ -648,7 +664,14 @@ def test_nobody_is_deleted_without_asking(two: Owners) -> None:
     engine = two.system.worker_engine
     with owner_transaction(engine, other) as conn:
         assert not erase_requested(conn, other)
-        for table in (AccountRow, TransactionRow, ProviderConnection, SyncJob):
+        for table in (
+            AccountRow,
+            TransactionRow,
+            ProviderConnection,
+            ConnectionCredential,
+            BankConsent,
+            SyncJob,
+        ):
             assert conn.execute(sa.delete(table)).rowcount == 0
     for engine_, statement, code in (
         # The worker can neither ask for a deletion nor delete a sign-in without one.
@@ -657,6 +680,7 @@ def test_nobody_is_deleted_without_asking(two: Owners) -> None:
         # The API can ask, and not delete, look at the queue or undo a withdrawal.
         (private_engine(), sa.delete(AccountRow), "42501"),
         (private_engine(), sa.delete(Confirmation), "42501"),
+        (private_engine(), sa.delete(ConnectionCredential), "42501"),
         (private_engine(), sa.update(Erasure).values(completed_at=None), "42501"),
         (private_engine(), text("SELECT finance_sync.erase_login(:o)"), "42501"),
         (private_engine(), sa.insert(Erasure).values(owner_id=one), "42501"),
@@ -680,6 +704,8 @@ def test_the_api_cannot_undo_a_withdrawal(two: Owners) -> None:
         undone = conn.execute(
             sa.update(ProviderConnection).values(state="active", withdrawn_at=None)
         )
+        assert undone.rowcount == 0
+        undone = conn.execute(sa.update(BankConsent).values(withdrawn_at=None))
         assert undone.rowcount == 0
 
 
@@ -720,10 +746,10 @@ def test_rollback_and_upgrade(two: Owners) -> None:
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])
     with pytest.raises(sa.exc.IntegrityError):
-        command.downgrade(CONFIG, "0010")
+        command.downgrade(CONFIG, "0011")
     assert rows_of(two.admin, two.ids[1]) == before
     two.work()
-    command.downgrade(CONFIG, "0010")
+    command.downgrade(CONFIG, "0011")
     tables = sa.inspect(two.admin).get_table_names()
     assert not {"confirmations", "erasures"} & set(tables)
     with (
@@ -737,7 +763,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
     with two.admin.begin() as conn:
         conn.execute(sa.insert(Erasure).values(owner_id=two.ids[1]))
     with pytest.raises(sa.exc.IntegrityError):
-        command.downgrade(CONFIG, "0010")
+        command.downgrade(CONFIG, "0011")
 
 
 def test_the_demo_works_without_this_revision(
@@ -748,7 +774,7 @@ def test_the_demo_works_without_this_revision(
     from database.provision_demo import provision
     from database.seed import seed
 
-    command.upgrade(CONFIG, "0010")
+    command.upgrade(CONFIG, "0011")
     seed(admin)
     monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
     provision()

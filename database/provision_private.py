@@ -47,22 +47,47 @@ def provision_private() -> None:
                 public.left_out_transactions, public.unreadable_transactions,
                 public.confirmations, public.erasures TO finance_private
         """)
-        # Leaves out the sync cursor and the provider's own ID.
+        # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. Leaves out
+        # the sync cursor.
         conn.execute("""
-            GRANT SELECT (owner_id, id, state, failures, next_attempt_at,
-                last_success_at, withdrawn_at, revoked_at)
+            GRANT SELECT (owner_id, id, provider, source_id, institution_id,
+                institution_name, state, failures, next_attempt_at, last_success_at,
+                withdrawn_at, revoked_at),
+                INSERT (owner_id, id, provider, source_id, institution_id,
+                    institution_name),
+                UPDATE (state, failures, next_attempt_at, withdrawn_at)
                 ON public.provider_connections TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT ON public.provider_accounts TO finance_private
+        """)
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, connection_id, key_id, sealed)
+                ON public.connection_credentials TO finance_private
+        """)
+        # Leaving out granted_at keeps the time of a consent under the database clock.
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, id, provider, version, scopes),
+                UPDATE (connection_id, withdrawn_at)
+                ON public.bank_consents TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, id, connection_id, cause)
+                ON public.sync_jobs TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, job_id, number)
+                ON public.job_outbox TO finance_private
         """)
         # The owner can withdraw consent, and only a new link can give it again.
-        conn.execute("""
-            GRANT UPDATE (state, failures, next_attempt_at, withdrawn_at)
-                ON public.provider_connections TO finance_private
-        """)
-        conn.execute("""
-            CREATE POLICY private_keeps_withdrawal ON public.provider_connections
-                AS RESTRICTIVE FOR UPDATE TO finance_private
-                USING (withdrawn_at IS NULL) WITH CHECK (true)
-        """)
+        for table in ("provider_connections", "bank_consents"):
+            conn.execute(
+                sql.SQL("""
+                    CREATE POLICY private_keeps_withdrawal ON public.{}
+                        AS RESTRICTIVE FOR UPDATE TO finance_private
+                        USING (withdrawn_at IS NULL) WITH CHECK (true)
+                """).format(sql.Identifier(table))
+            )
         # Leaving out created_at keeps the time limit under the database clock.
         conn.execute("""
             GRANT INSERT (owner_id, id, session_id, action, connection_id),

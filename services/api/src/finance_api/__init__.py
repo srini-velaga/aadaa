@@ -14,6 +14,7 @@ from .connections import router as connections
 from .errors import handle_errors
 from .holdings import router as holdings
 from .imports import router as imports
+from .linking import router as linking
 from .overview import router as overview
 from .privacy import router as privacy
 from .transactions import router as transactions
@@ -27,6 +28,7 @@ app.include_router(overview)
 app.include_router(imports)
 app.include_router(connections)
 app.include_router(privacy)
+app.include_router(linking)
 handle_errors(app)
 
 

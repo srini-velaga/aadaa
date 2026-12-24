@@ -3,6 +3,7 @@
 import os
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -103,9 +104,22 @@ def verify(token: Token) -> Claims:
 Verified = Annotated[Claims, Depends(verify)]
 
 
-def authorized(claims: Verified) -> Iterator[tuple[Connection, UUID]]:
+def require_mfa(claims: Verified) -> Claims:
     if claims.aal != "aal2":
         raise HTTPException(403, "MFA required")
+    return claims
+
+
+MfaClaims = Annotated[Claims, Depends(require_mfa)]
+
+
+@contextmanager
+def private_transaction(claims: Claims) -> Iterator[tuple[Connection, UUID]]:
+    """Check the session and act as its owner until the block ends.
+
+    Most endpoints take accounts.Access instead, which is one of these for the whole
+    request.
+    """
     try:
         with verified_transaction(
             private_engine(), claims.issuer, claims.subject, claims.session
@@ -115,6 +129,11 @@ def authorized(claims: Verified) -> Iterator[tuple[Connection, UUID]]:
         raise unauthorized() from None
     except SQLAlchemyError, PermissionError, KeyError, ValueError:
         raise HTTPException(503, "Private data unavailable") from None
+
+
+def authorized(claims: MfaClaims) -> Iterator[tuple[Connection, UUID]]:
+    with private_transaction(claims) as context:
+        yield context
 
 
 def sign_out(token: Token, claims: Verified) -> None:

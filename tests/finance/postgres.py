@@ -110,7 +110,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "holding_snapshots, holdings, import_previews, imports, "
             "provider_connections, provider_accounts, unreadable_transactions, "
             "balance_snapshots, sync_jobs, job_outbox, left_out_transactions, "
-            "confirmations, erasures TO app"
+            "connection_credentials, bank_consents, confirmations, erasures TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -293,6 +293,10 @@ def test_private_sessions(
         "unreadable_transactions",
         "confirmations",
         "erasures",
+        "connection_credentials",
+        "bank_consents",
+        "sync_jobs",
+        "job_outbox",
     ):
         with admin.begin() as conn:
             conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")

@@ -19,9 +19,12 @@ from sqlalchemy import Connection, Row, Select, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.balances import record_balance
+from database.credentials import forget_credential
+from database.ledger import lock_ledger
 from database.models import (
     AccountRow,
     BalanceSnapshot,
+    BankConsent,
     Observation,
     ProviderAccountRow,
     ProviderConnection,
@@ -171,6 +174,7 @@ def connections(owner_id: UUID) -> Select[Any]:
     return (
         select(
             ProviderConnection.id,
+            ProviderConnection.institution_name,
             ProviderConnection.state,
             ProviderConnection.failures,
             ProviderConnection.next_attempt_at,
@@ -258,7 +262,7 @@ def record_failure(
     """Plan the next attempt, or stop after the last one.
 
     An active connection is paused then. One that is disconnecting ends without the
-    provider's confirmation, and revoked_at stays empty.
+    provider's confirmation, revoked_at stays empty and the token is deleted.
 
     An extra attempt before the planned one changes nothing. Otherwise, repeated
     webhooks in a short outage could use up every retry.
@@ -278,7 +282,9 @@ def record_failure(
         plan = {"state": ended.value, "next_attempt_at": None}
     else:
         plan = {"next_attempt_at": func.clock_timestamp() + delay}
-    _record(conn, owner_id, connection_id, seen, failures=failures, **plan)
+    recorded = _record(conn, owner_id, connection_id, seen, failures=failures, **plan)
+    if recorded and plan.get("state") == ConnectionState.DISCONNECTED:
+        forget_credential(conn, owner_id, connection_id)
 
 
 def record_ended(
@@ -306,6 +312,18 @@ def withdraw_consent(
 
     Withdrawing again changes nothing. Any planned refresh becomes the revocation.
     """
+    # A sign-in at a bank that is just being stored holds its consent. Waiting for it
+    # here first means that the connection it adds is found below. Linking and syncing
+    # take these locks in the same order: consent, ledger, connection.
+    of = () if connection_id is None else (BankConsent.connection_id == connection_id,)
+    conn.execute(
+        sa.update(BankConsent)
+        .where(
+            BankConsent.owner_id == owner_id, BankConsent.withdrawn_at.is_(None), *of
+        )
+        .values(withdrawn_at=func.clock_timestamp())
+    )
+    lock_ledger(conn, owner_id)
     this = () if connection_id is None else (ProviderConnection.id == connection_id,)
     conn.execute(
         sa.update(ProviderConnection)
@@ -324,8 +342,8 @@ def withdraw_consent(
 
 
 def record_revoked(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
-    """Record that the provider confirmed the end of access."""
-    conn.execute(
+    """Record that the provider confirmed the end of access, and delete the token."""
+    revoked = conn.execute(
         sa.update(ProviderConnection)
         .where(
             *_this(owner_id, connection_id),
@@ -338,6 +356,8 @@ def record_revoked(conn: Connection, owner_id: UUID, connection_id: UUID) -> Non
             revoked_at=func.clock_timestamp(),
         )
     )
+    if revoked.rowcount:
+        forget_credential(conn, owner_id, connection_id)
 
 
 def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> bool:
@@ -360,14 +380,29 @@ def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
     return bool(resumed.rowcount)
 
 
+def end_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Stop for good, because the provider says that the access was revoked.
+
+    A connection whose owner withdrew consent keeps its own way to end.
+    """
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            *_this(owner_id, connection_id), ProviderConnection.withdrawn_at.is_(None)
+        )
+        .values(state=ConnectionState.DISCONNECTED.value, next_attempt_at=None)
+    )
+
+
 def _record(
     conn: Connection,
     owner_id: UUID,
     connection_id: UUID,
     seen: ConnectionHealth,
     **values: Any,
-) -> None:
-    conn.execute(
+) -> bool:
+    """False if the connection has changed since then."""
+    recorded = conn.execute(
         sa.update(ProviderConnection)
         .where(
             *_this(owner_id, connection_id),
@@ -376,6 +411,7 @@ def _record(
         )
         .values(**values)
     )
+    return bool(recorded.rowcount)
 
 
 def _this(owner_id: UUID, connection_id: UUID) -> tuple[sa.ColumnElement[bool], ...]:

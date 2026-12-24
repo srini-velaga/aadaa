@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0012"
-down_revision = "0010"
+down_revision = "0011"
 
 STATES = "'active', 'paused', 'reauth_required', 'disconnected'"
 
@@ -25,6 +25,9 @@ def upgrade() -> None:
         op.add_column(
             "provider_connections", sa.Column(column, sa.DateTime(timezone=True))
         )
+    op.add_column(
+        "bank_consents", sa.Column("withdrawn_at", sa.DateTime(timezone=True))
+    )
     for name in ("connection_state", "only_active_is_scheduled"):
         op.drop_constraint(name, "provider_connections", type_="check")
     _limit_states(
@@ -110,17 +113,16 @@ def downgrade() -> None:
                 EXECUTE format('DROP POLICY worker_erases ON public.%I',
                     found.tablename);
             END LOOP;
-            IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'finance_private') THEN
-                REVOKE UPDATE ON provider_connections FROM finance_private;
-            END IF;
         END $$
     """)
-    # provision_private adds this one with the access that it limits.
-    op.execute("DROP POLICY IF EXISTS private_keeps_withdrawal ON provider_connections")
+    # provision_private adds this one, which reads the columns dropped below.
+    for table in ("provider_connections", "bank_consents"):
+        op.execute(f"DROP POLICY IF EXISTS private_keeps_withdrawal ON {table}")
     op.drop_table("erasures")
     op.drop_table("confirmations")
     for name in ("connection_state", "only_open_is_scheduled"):
         op.drop_constraint(name, "provider_connections", type_="check")
     _limit_states(STATES, "'active'", "only_active_is_scheduled")
+    op.drop_column("bank_consents", "withdrawn_at")
     for column in ("revoked_at", "withdrawn_at"):
         op.drop_column("provider_connections", column)

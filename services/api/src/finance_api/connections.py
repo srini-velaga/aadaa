@@ -44,6 +44,7 @@ class LinkedAccount(BaseModel):
 
 class BankConnection(BaseModel):
     id: UUID
+    institution_name: str | None
     state: ConnectionState = Field(
         description=(
             "Only an active connection is refreshed. A disconnecting one is no longer "
@@ -53,8 +54,9 @@ class BankConnection(BaseModel):
     )
     action: Literal["reconnect", "retry"] | None = Field(
         description=(
-            "What the owner can do. To reconnect is to sign in to the institution "
-            "again. To retry is to start updates that stopped after a long outage."
+            "What the owner can do. To reconnect, open Link with a token from "
+            "link-token and then call resume. To retry updates that stopped after a "
+            "long outage, call resume."
         )
     )
     last_update_failed: bool = Field(
@@ -107,10 +109,10 @@ def stale_balances(conn: Connection, owner: UUID) -> dict[UUID, date]:
 @router.get("/connections", responses=SIGN_IN)
 def bank_connections(access: Access) -> list[BankConnection]:
     """List bank connections, what to do about broken ones and how old balances are."""
-    return _connections(*access)
+    return load_connections(*access)
 
 
-def _connections(conn: Connection, owner: UUID) -> list[BankConnection]:
+def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
     now = datetime.now(UTC)
     linked: dict[UUID, list[LinkedAccount]] = defaultdict(list)
     for row in conn.execute(linked_balances(owner)):
@@ -125,6 +127,7 @@ def _connections(conn: Connection, owner: UUID) -> list[BankConnection]:
     return [
         BankConnection(
             id=row.id,
+            institution_name=row.institution_name,
             state=(state := ConnectionState(row.state)),
             action=ACTIONS.get(state),
             last_update_failed=row.withdrawn_at is None
@@ -158,7 +161,7 @@ def disconnect(
     conn, owner = access
 
     def current() -> BankConnection:
-        for connection in _connections(conn, owner):
+        for connection in load_connections(conn, owner):
             if connection.id == connection_id:
                 return connection
         raise HTTPException(404, "Connection not found")

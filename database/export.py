@@ -25,6 +25,7 @@ FILES = {
     "csv_imports": "imports",
     "bank_connections": "provider_connections",
     "bank_accounts": "provider_accounts",
+    "bank_consents": "bank_consents",
     "confirmed_actions": "confirmations",
 }
 # Everything else must be named here with a reason, or a test fails.
@@ -32,12 +33,12 @@ LEFT_OUT_TABLES = {
     "owners": "Holds only the random ID of the owner.",
     "identities": "Links the sign-in to that ID.",
     "erasures": "An owner who asked to be deleted cannot export any more.",
+    "connection_credentials": "Opens the bank connection.",
     "import_previews": "An unconfirmed upload, deleted after a day at the latest.",
     "sync_jobs": "Technical record of background work.",
     "job_outbox": "Technical record of background work.",
 }
 LEFT_OUT_COLUMNS = {
-    ("provider_connections", "provider"): "The private login cannot read it.",
     ("provider_connections", "source_id"): "The provider's key to the connection.",
     ("provider_connections", "cursor"): "The provider's position of the last sync.",
     ("confirmations", "session_id"): "Identifies a sign-in.",

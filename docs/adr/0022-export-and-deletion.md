@@ -30,9 +30,11 @@ before it, would count.
 
 ## Disconnecting
 
-The connection becomes `disconnecting` in the same transaction as the request. Any
-refresh that was planned or queued becomes the revocation, and one that is running can no
-longer store anything. The worker then asks the provider to end access:
+The connection becomes `disconnecting`, and its consent
+([0021](0021-linking-a-bank.md)) gets the time of the withdrawal, in the same transaction
+as the request. Repairing or resuming it is refused from then on. Any refresh that was
+planned or queued becomes the revocation, and one that is running can no longer store
+anything. The worker then asks the provider to end access:
 
 | Result | Connection | The API reports |
 | --- | --- | --- |
@@ -40,20 +42,25 @@ longer store anything. The worker then asks the provider to end access:
 | Failed | Stays `disconnecting`. Repeated for about a week, on the schedule in [0017](0017-balance-snapshots.md) | `pending` |
 | Failed 11 times | `disconnected` | `unconfirmed`, so that we can suggest removing access at the bank too |
 
+The bank's token is deleted in both cases that end as `disconnected`. After a week of
+failures the bank may still list our access, but nobody can use it any more, us included.
+
 **History stays**, which answers the ticket's design question. People often leave a bank
 and still want last year's spending. The last balance keeps counting, with the warning for
 old balances. Archiving the account takes it out of the totals, and is now allowed for a
 bank's account once the bank is disconnected. Otherwise, linking the same bank again would
-count its money twice. To remove the history as well, delete the account with us.
+count its money twice, and the API warns about that until the old account is archived. To
+remove the history as well, delete the account with us.
 
 ## The export
 
 One CSV file for each kind of record, plus a short explanation. It reads through the
 private login, so row security limits it to its owner.
 
-- **Not included:** the cursor and the provider's ID of a connection, session IDs, raw
-  uploads that wait for a decision, and our records of background work. `database.export`
-  names each with its reason, and a test fails if a new table or column is in neither list.
+- **Not included:** the bank's token, the cursor and the provider's ID of a connection,
+  session IDs, raw uploads that wait for a decision, and our records of background work.
+  `database.export` names each with its reason. A test fails if a new table is in neither
+  list, and a new column is exported unless it is named there.
 - **Formulas:** a spreadsheet can run a cell that starts with `=`, `+`, `-` or `@`, and a
   merchant's name comes from outside. Such text gets an apostrophe in front, as
   [OWASP](https://owasp.org/www-community/attacks/CSV_Injection) recommends. Numbers are
@@ -69,11 +76,13 @@ each request gets 401, even with a valid Supabase session. The next sweep of the
 
 1. deletes all financial data, answers, imports and confirmations, and the sign-in with
    its email address, in one transaction
-2. keeps only the bank connections until each provider has confirmed, or the week of
-   retries is over. Without them we could no longer ask the bank to end access
+2. keeps only the bank connections and their tokens until each provider has confirmed, or
+   the week of retries is over. Without them we could not ask the bank to end access
 3. deletes those, the jobs and the owner, and marks the record as complete.
 
-A failure at any point changes nothing, and the next sweep starts again.
+A failure at any point changes nothing, and the next sweep starts again. If someone asks
+for the deletion while they are linking a bank, the request waits for that link and then
+ends it like the others.
 
 ### What is left
 
@@ -103,7 +112,7 @@ in again:
 | Login | New access |
 | --- | --- |
 | `finance_private` | Ask for a deletion, add and use confirmations, withdraw consent. It cannot delete an owner's data or undo a withdrawal |
-| `finance_worker` | Delete rows, but only of an owner in `erasures`, where it can add none. A policy on each table enforces this, so any other delete finds no rows |
+| `finance_worker` | Delete rows, but only of an owner in `erasures`, where it can add none. A policy on each table enforces this, so any other delete finds no rows. A token goes only after its connection has ended |
 
 `finance_sync.owners_with_work` from [0018](0018-bank-events-and-jobs.md) now also returns
 the IDs of owners who asked to be deleted. `finance_sync.erase_login` deletes one owner's

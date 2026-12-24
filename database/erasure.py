@@ -10,12 +10,16 @@ from financial_core.jobs import JobState
 from sqlalchemy import Connection, Engine, create_engine, func, select, text
 
 from database.connection import maintenance_url
-from database.ledger import lock_ledger
 from database.models import Base, Erasure, Owner, ProviderConnection, SyncJob
 from database.refresh import withdraw_consent
 
 # What the worker still needs to end access at the bank.
-UNTIL_REVOKED = {"provider_connections", "sync_jobs", "job_outbox"}
+UNTIL_REVOKED = {
+    "provider_connections",
+    "connection_credentials",
+    "sync_jobs",
+    "job_outbox",
+}
 # The record itself, and the sign-in, which finance_sync.erase_login deletes.
 NOT_HERE = {"erasures", "identities"}
 
@@ -26,7 +30,6 @@ def erase_requested(conn: Connection, owner_id: UUID) -> bool:
     Data and the sign-in go first. A bank connection stays until the bank has confirmed
     the end of access or the retries are used up. Repeat it until it returns True.
     """
-    lock_ledger(conn, owner_id)
     asked = conn.execute(
         select(Erasure.owner_id)
         .where(Erasure.owner_id == owner_id, Erasure.completed_at.is_(None))

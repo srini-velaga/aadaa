@@ -1,0 +1,691 @@
+"""Linking and repairing a bank through the API, with a stand-in for Plaid's side.
+
+Requests pass through the real adapter and HTTP client. Run by make check-database.
+"""
+
+import json
+import logging
+import os
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from itertools import count
+from secrets import token_bytes, token_hex
+from threading import Thread
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from fastapi.testclient import TestClient
+from finance_api import app
+from finance_api.linking import PROVIDER, Bank, configured_bank
+from finance_worker.bank import stored_access
+from finance_worker.cloud_tasks import CloudTasks
+from finance_worker.service import create_worker
+from postgres import admin  # noqa: F401
+from postgres_jobs import QUEUE, Google
+from postgres_overview import owners  # noqa: F401
+from postgres_sync import CONFIG
+from providers.plaid import PlaidProvider
+from providers.plaid_http import SANDBOX, HttpTransport
+from sqlalchemy import Engine, select
+
+from database.connection import owner_transaction, service_engine
+from database.credentials import KeyRing
+from database.models import (
+    AccountRow,
+    BankConsent,
+    Base,
+    ConnectionCredential,
+    OutboxTask,
+    ProviderAccountRow,
+    ProviderConnection,
+    SyncJob,
+    TransactionRow,
+)
+from database.privacy import request_erasure
+from database.private import private_engine
+from database.provision_worker import WORKER, provision_worker
+from database.refresh import withdraw_consent
+
+CONNECTIONS = "/v1/connections"
+SECRET = "synthetic-plaid-secret"
+WEBHOOK = "https://hooks.example/webhooks/plaid"
+CHECKING = {"account_id": "chk", "name": "Everyday Checking", "mask": "0001"}
+CARD = {
+    "account_id": "card",
+    "name": "Rewards Card",
+    "mask": "0003",
+    "type": "credit",
+    "subtype": "credit card",
+}
+WALLET = {"account_id": "wallet", "name": "Wallet", "mask": None, "type": "other"}
+
+
+def account(shape: dict[str, Any]) -> dict[str, Any]:
+    balances = {"current": 10.5, "available": None, "iso_currency_code": "USD"}
+    return {"type": "depository", "subtype": "checking", "balances": balances} | shape
+
+
+@dataclass
+class Item:
+    id: str
+    institution: str
+    accounts: list[dict[str, Any]]
+    error: str | None = None
+
+
+@dataclass
+class FakePlaid:
+    """Answers over HTTP with the shapes at https://plaid.com/docs/api/."""
+
+    items: dict[str, Item] = field(default_factory=dict)
+    # Sign-ins that the owner finished and nobody has exchanged yet.
+    waiting: dict[str, Item] = field(default_factory=dict)
+    calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    # Endpoints that are down.
+    down: set[str] = field(default_factory=set)
+    before: Callable[[str], None] = lambda path: None
+    numbers: Iterator[int] = field(default_factory=lambda: count(1))
+
+    def sign_in(
+        self, *shapes: dict[str, Any], institution: str = "ins_000001"
+    ) -> dict[str, Any]:
+        """Act as an owner finishing Link. Return what its callback hands the page."""
+        number = next(self.numbers)
+        item = Item(f"item-{number}", institution, [account(s) for s in shapes])
+        self.waiting[f"public-sandbox-{number}"] = item
+        return {
+            "public_token": f"public-sandbox-{number}",
+            "institution_id": institution,
+            "accounts": [{"name": s["name"], "mask": s["mask"]} for s in shapes],
+        }
+
+    def item(self) -> Item:
+        [item] = self.items.values()
+        return item
+
+    def paths(self) -> list[str]:
+        return [path for path, _ in self.calls]
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "sandbox.plaid.com"
+        assert request.headers["PLAID-SECRET"] == SECRET
+        path, body = request.url.path, json.loads(request.content)
+        self.calls.append((path, body))
+        self.before(path)
+        if path in self.down:
+            return httpx.Response(503)
+        if path == "/item/public_token/exchange":
+            item = self.waiting.pop(body["public_token"], None)
+            if item is None:
+                return self.refuse("INVALID_PUBLIC_TOKEN")
+            token = f"access-sandbox-{token_hex(8)}"
+            self.items[token] = item
+            return self.reply(access_token=token, item_id=item.id)
+        if path == "/link/token/create" and "access_token" not in body:
+            return self.reply(link_token="link-sandbox-new")
+        item = self.items.get(body["access_token"])
+        if item is None:
+            return self.refuse("ITEM_NOT_FOUND")
+        if path == "/link/token/create":
+            return self.reply(link_token="link-sandbox-update")
+        if path == "/item/remove":
+            del self.items[body["access_token"]]
+            return self.reply()
+        if path == "/item/get":
+            error = item.error and {"error_code": item.error, "error_type": "ITEM"}
+            updated = {"last_successful_update": "2026-12-20T12:00:00Z"}
+            return self.reply(
+                item={
+                    "item_id": item.id,
+                    "institution_id": item.institution,
+                    "institution_name": "Synthetic Harbor Bank",
+                    "products": ["transactions"],
+                    "error": error,
+                },
+                status={"transactions": updated},
+            )
+        if item.error:
+            return self.refuse(item.error)
+        if path == "/accounts/get":
+            return self.reply(accounts=item.accounts)
+        assert path == "/transactions/sync"
+        purchase = {
+            "transaction_id": "purchase",
+            "account_id": "chk",
+            "amount": 12.34,
+            "iso_currency_code": "USD",
+            "name": "Corner Grocery",
+            "date": "2026-12-19",
+            "pending": False,
+        }
+        return self.reply(
+            added=[] if body.get("cursor") else [purchase],
+            modified=[],
+            removed=[],
+            next_cursor="cursor-1",
+            has_more=False,
+        )
+
+    def reply(self, **payload: object) -> httpx.Response:
+        return httpx.Response(200, json=payload | {"request_id": "synthetic"})
+
+    def refuse(self, code: str) -> httpx.Response:
+        return httpx.Response(400, json={"error_code": code, "error_type": "ITEM"})
+
+
+type Send = Callable[..., Any]
+
+
+@pytest.fixture
+def keys() -> KeyRing:
+    return KeyRing({"one": token_bytes(32)}, "one")
+
+
+@pytest.fixture
+def plaid() -> FakePlaid:
+    return FakePlaid()
+
+
+@pytest.fixture
+def bank(plaid: FakePlaid, keys: KeyRing) -> Iterator[Bank]:
+    client = httpx.Client(transport=httpx.MockTransport(plaid.answer))
+    transport = HttpTransport(SANDBOX, "synthetic-client", SECRET, client, pauses=(0,))
+    bank = Bank(PlaidProvider(transport, WEBHOOK), keys)
+    app.dependency_overrides[configured_bank] = lambda: bank
+    yield bank
+    del app.dependency_overrides[configured_bank]
+
+
+@pytest.fixture
+def send(
+    owners: dict[int, UUID],  # noqa: F811
+    bank: Bank,
+    token: Callable[..., str],
+) -> Send:
+    client = TestClient(app, raise_server_exceptions=False)
+
+    def request(
+        user: int, method: str, path: str, status: int, body: object = None
+    ) -> Any:
+        headers = {"Authorization": "Bearer " + token(user)}
+        result = client.request(method, path, headers=headers, json=body)
+        assert result.status_code == status, result.text
+        assert "no-store" in result.headers["cache-control"]
+        assert "access-sandbox" not in result.text
+        return result.json()
+
+    return request
+
+
+def agree(send: Send, user: int = 1) -> str:
+    """Agree to the terms that the API states, and return the consent's ID."""
+    terms = send(user, "GET", f"{CONNECTIONS}/consent", 200)
+    body = {"consent_version": terms["version"]}
+    started = send(user, "POST", f"{CONNECTIONS}/link-token", 201, body)
+    assert started["link_token"] == "link-sandbox-new"
+    return str(started["consent_id"])
+
+
+def link(send: Send, plaid: FakePlaid, *shapes: dict[str, Any], user: int = 1) -> Any:
+    body = plaid.sign_in(*shapes or (CHECKING, CARD)) | {
+        "consent_id": agree(send, user)
+    }
+    return send(user, "POST", CONNECTIONS, 201, body)
+
+
+def rows(engine: Engine, model: type[Base]) -> list[Any]:
+    with engine.connect() as conn:
+        return list(conn.execute(select(model.__table__)))
+
+
+def set_state(engine: Engine, state: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            sa.update(ProviderConnection).values(state=state, next_attempt_at=None)
+        )
+
+
+def test_a_finished_sign_in_queues_the_first_sync(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    before = {row.id for row in rows(admin, AccountRow)}
+    connection = link(send, plaid, CHECKING, CARD, WALLET)
+    assert connection["institution_name"] == "Synthetic Harbor Bank"
+    assert (connection["state"], connection["action"]) == ("active", None)
+    assert len(connection["accounts"]) == 2
+
+    # The history length and the address for events are fixed at the first sign-in.
+    _, asked = plaid.calls[0]
+    assert (asked["products"], asked["webhook"]) == (["transactions"], WEBHOOK)
+
+    [job] = rows(admin, SyncJob)
+    assert (str(job.connection_id), job.cause, job.state) == (
+        connection["id"],
+        "owner",
+        "queued",
+    )
+    [task] = rows(admin, OutboxTask)
+    assert (task.job_id, task.number, task.dispatched_at) == (job.id, 1, None)
+
+    added = [row for row in rows(admin, AccountRow) if row.id not in before]
+    assert {
+        (r.owner_id, r.name, r.kind, r.source, r.institution_name) for r in added
+    } == {
+        (owners[1], name, kind, PROVIDER, "Synthetic Harbor Bank")
+        for name, kind in (
+            ("Everyday Checking", "checking"),
+            ("Rewards Card", "credit_card"),
+        )
+    }
+    # An account that could be a debt or an asset is known, but never counted.
+    [unsupported] = [r for r in rows(admin, ProviderAccountRow) if not r.account_id]
+    assert unsupported.source_id == "wallet"
+
+    [consent] = rows(admin, BankConsent)
+    assert (consent.owner_id, str(consent.connection_id)) == (
+        owners[1],
+        connection["id"],
+    )
+    assert consent.scopes == ["accounts", "balances", "transactions"]
+    assert consent.granted_at is not None and consent.version
+
+
+def test_nothing_is_exchanged_without_the_owners_own_consent(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    send(1, "POST", f"{CONNECTIONS}/link-token", 422, {"consent_version": "other"})
+    send(1, "POST", f"{CONNECTIONS}/link-token", 422, {})
+    assert not plaid.calls and not rows(admin, BankConsent)
+    theirs = agree(send, 2)
+    for consent in (theirs, str(uuid4())):
+        body = plaid.sign_in(CHECKING) | {"consent_id": consent}
+        send(1, "POST", CONNECTIONS, 404, body)
+    assert "/item/public_token/exchange" not in plaid.paths()
+    assert not rows(admin, ProviderConnection)
+
+
+def test_a_repeated_or_overlapping_request_links_once(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second: list[Any] = []
+    overlapping = Thread(
+        target=lambda: second.append(send(1, "POST", CONNECTIONS, 201, body))
+    )
+
+    def overlap(path: str) -> None:
+        if path == "/item/public_token/exchange":
+            plaid.before = lambda path: None
+            overlapping.start()
+
+    plaid.before = overlap
+    first = send(1, "POST", CONNECTIONS, 201, body)
+    overlapping.join()
+    assert second == [first] == [send(1, "POST", CONNECTIONS, 201, body)]
+    assert plaid.paths().count("/item/public_token/exchange") == 1
+    assert len(rows(admin, ProviderConnection)) == len(rows(admin, SyncJob)) == 1
+
+
+def test_linking_the_same_bank_again_warns_first(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    first = link(send, plaid)
+    exchanged = plaid.paths().count("/item/public_token/exchange")
+    again = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    warning = send(1, "POST", CONNECTIONS, 409, again)
+    assert warning["connection_id"] == first["id"]
+    assert "Synthetic Harbor Bank" in warning["detail"]
+    assert plaid.paths().count("/item/public_token/exchange") == exchanged
+    assert len(rows(admin, ProviderConnection)) == 1
+
+    # Another login, bank or owner is not a duplicate.
+    link(send, plaid, CHECKING, user=2)
+    link(send, plaid, CHECKING | {"mask": "0009"})
+    other_bank = plaid.sign_in(CHECKING, institution="ins_000002")
+    send(1, "POST", CONNECTIONS, 201, other_bank | {"consent_id": agree(send)})
+
+    # The owner may still go ahead with the same sign-in.
+    second = send(1, "POST", CONNECTIONS, 201, again | {"link_duplicate": True})
+    assert second["id"] != first["id"]
+
+
+def test_a_missing_name_or_mask_still_warns(send: Send, plaid: FakePlaid) -> None:
+    first = link(send, plaid, CHECKING)
+    for unknown in ({"mask": None}, {"name": None}, {"name": None, "mask": None}):
+        body = plaid.sign_in(CHECKING | unknown) | {"consent_id": agree(send)}
+        assert send(1, "POST", CONNECTIONS, 409, body)["connection_id"] == first["id"]
+
+
+def test_a_duplicate_that_the_page_did_not_report_is_removed(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    first = link(send, plaid)
+    before = dict(plaid.items)
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    wrong = {"accounts": [{"name": "Something else", "mask": "9999"}]}
+    warning = send(1, "POST", CONNECTIONS, 409, body | wrong)
+    assert warning["connection_id"] == first["id"]
+    assert plaid.items == before, "The new Item must not stay at Plaid"
+    assert len(rows(admin, ConnectionCredential)) == 1
+
+
+@pytest.mark.parametrize("removal_fails", [False, True])
+def test_a_sign_in_that_cannot_be_saved_is_removed(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    caplog: pytest.LogCaptureFixture,
+    removal_fails: bool,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    with admin.begin() as conn:
+        conn.exec_driver_sql("REVOKE INSERT ON job_outbox FROM finance_private")
+        conn.exec_driver_sql(
+            "REVOKE INSERT (owner_id, job_id, number) ON job_outbox "
+            "FROM finance_private"
+        )
+    if removal_fails:
+        plaid.down = {"/item/remove"}
+    send(1, "POST", CONNECTIONS, 503, body)
+    assert not rows(admin, ProviderConnection) and not rows(admin, SyncJob)
+    assert not rows(admin, ConnectionCredential)
+    assert bool(plaid.items) == removal_fails
+    # Without a stored token, the Item's ID is the only way to find it again.
+    assert ("item-1" in caplog.text) == removal_fails
+    assert "access-sandbox" not in caplog.text
+
+
+def test_failures_at_plaid_are_explained(send: Send, plaid: FakePlaid) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    send(1, "POST", CONNECTIONS, 422, body | {"public_token": "public-sandbox-old"})
+    plaid.down = {"/item/public_token/exchange"}
+    send(1, "POST", CONNECTIONS, 503, body)
+    plaid.down = set()
+    send(1, "POST", CONNECTIONS, 201, body)
+
+
+def test_reconnecting_keeps_every_local_id(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid)
+    url = f"{CONNECTIONS}/{connection['id']}"
+    accounts = rows(admin, AccountRow)
+    links = rows(admin, ProviderAccountRow)
+    tokens = rows(admin, ConnectionCredential)
+    plaid.item().error = "ITEM_LOGIN_REQUIRED"
+    set_state(admin, "reauth_required")
+    with admin.begin() as conn:
+        conn.execute(sa.delete(OutboxTask))
+        conn.execute(sa.delete(SyncJob))
+
+    started = send(1, "POST", f"{url}/link-token", 200)
+    assert started == {"link_token": "link-sandbox-update"}
+    path, asked = plaid.calls[-1]
+    assert path == "/link/token/create" and asked["access_token"] in plaid.items
+    assert "products" not in asked and "transactions" not in asked
+
+    # The page may say that it worked, but only Plaid knows.
+    send(1, "POST", f"{url}/resume", 409)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.state == "reauth_required" and not rows(admin, SyncJob)
+
+    plaid.item().error = None
+    resumed = send(1, "POST", f"{url}/resume", 200)
+    assert (resumed["id"], resumed["state"]) == (connection["id"], "active")
+    assert rows(admin, AccountRow) == accounts
+    assert rows(admin, ProviderAccountRow) == links
+    assert rows(admin, ConnectionCredential) == tokens
+    assert [job.cause for job in rows(admin, SyncJob)] == ["owner"]
+    # Pressing the button again changes nothing more.
+    send(1, "POST", f"{url}/resume", 200)
+    assert len(rows(admin, SyncJob)) == len(rows(admin, OutboxTask)) == 1
+
+
+def test_an_account_shared_later_is_linked_on_resume(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid, CHECKING)
+    before = rows(admin, AccountRow)
+    plaid.item().accounts.append(account(CARD))
+    set_state(admin, "paused")
+    resumed = send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 200)
+    assert len(resumed["accounts"]) == 2
+    after = rows(admin, AccountRow)
+    [new] = [row for row in after if row not in before]
+    assert new.name == "Rewards Card" and len(after) == len(before) + 1
+
+
+def test_a_connection_that_ended_must_be_linked_as_new(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid)
+    url = f"{CONNECTIONS}/{connection['id']}"
+    set_state(admin, "reauth_required")
+    plaid.items.clear()
+    send(1, "POST", f"{url}/link-token", 409)
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert (listed["state"], listed["action"]) == ("disconnected", None)
+    asked = len(plaid.calls)
+    for action in ("link-token", "resume"):
+        send(1, "POST", f"{url}/{action}", 409)
+    assert len(plaid.calls) == asked
+
+
+def test_owners_cannot_reach_each_others_connections(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid)
+    asked = len(plaid.calls)
+    for action in ("link-token", "resume"):
+        send(2, "POST", f"{CONNECTIONS}/{connection['id']}/{action}", 404)
+    assert send(2, "GET", CONNECTIONS, 200) == [] and len(plaid.calls) == asked
+
+
+def test_tokens_stay_out_of_storage_logs_and_answers(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The send fixture checks every answer."""
+    caplog.set_level(logging.DEBUG)
+    connection = link(send, plaid)
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/link-token", 200)
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 200)
+    plaid.down = {"/accounts/get"}
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 503)
+    [token] = plaid.items
+    everything = repr([rows(admin, m) for m in Base.__subclasses__()])
+    [stored] = rows(admin, ConnectionCredential)
+    assert token.encode() not in stored.sealed
+    for secret in (token, "public-sandbox-", SECRET):
+        assert secret not in everything and secret not in caplog.text
+
+
+@pytest.fixture
+def deliver(
+    admin: Engine,  # noqa: F811
+    bank: Bank,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Callable[[], None]]:
+    """A function that does all of the queued work."""
+    monkeypatch.setenv("WORKER_DB_PASSWORD", token_hex(16))
+    monkeypatch.setenv("WEBHOOK_DB_PASSWORD", token_hex(16))
+    provision_worker()
+    engine = service_engine(WORKER, os.environ["WORKER_DB_PASSWORD"])
+    google = Google()
+    client = httpx.Client(transport=httpx.MockTransport(google.answer))
+    queue = CloudTasks(QUEUE, "https://worker.example", "invoker@example", client)
+    worker = TestClient(
+        create_worker(engine, queue, stored_access(engine, bank.provider, bank.keys))
+    )
+    kind = {"Content-Type": "application/json"}
+
+    def run() -> None:
+        assert worker.post("/tasks/sweep").status_code == 204
+        for name in google.waiting:
+            task = google.tasks[name]
+            done = worker.post("/tasks/refresh", content=task, headers=kind)
+            assert done.status_code == 204
+        google.waiting.clear()
+
+    yield run
+    engine.dispose()
+
+
+def state(engine: Engine) -> str:
+    [connection] = rows(engine, ProviderConnection)
+    return str(connection.state)
+
+
+def make_due(engine: Engine) -> None:
+    now = sa.func.clock_timestamp()
+    with engine.begin() as conn:
+        conn.execute(sa.update(ProviderConnection).values(next_attempt_at=now))
+
+
+def test_the_worker_uses_the_stored_token(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    """From a finished sign-in to stored transactions, through an expired sign-in."""
+    connection = link(send, plaid)
+    deliver()
+    assert state(admin) == "active"
+    [saved] = [r for r in rows(admin, TransactionRow) if r.source_id == "purchase"]
+    assert str(saved.amount) == "-12.34"
+
+    plaid.item().error = "ITEM_LOGIN_REQUIRED"
+    make_due(admin)
+    deliver()
+    assert state(admin) == "reauth_required"
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert listed["action"] == "reconnect"
+    plaid.item().error = None
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 200)
+    deliver()
+    assert state(admin) == "active"
+    assert [j.state for j in rows(admin, SyncJob)].count("succeeded") == 2
+    stored = [r.source_id for r in rows(admin, TransactionRow)]
+    assert stored.count("purchase") == 1
+
+
+def disconnect(engine: Engine, connection_id: str) -> None:
+    """Withdraw consent as the API does once a new code is entered. See ADR 0022."""
+    [found] = [
+        r for r in rows(engine, ProviderConnection) if r.id == UUID(connection_id)
+    ]
+    with owner_transaction(private_engine(), found.owner_id) as conn:
+        withdraw_consent(conn, found.owner_id, found.id)
+
+
+def test_a_disconnected_bank_loses_its_token_and_can_be_linked_again(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    first = link(send, plaid, CHECKING)
+    other = link(send, plaid, CARD, user=2)
+    deliver()
+    disconnect(admin, first["id"])
+    asked = len(plaid.calls)
+    for action in ("link-token", "resume"):
+        send(1, "POST", f"{CONNECTIONS}/{first['id']}/{action}", 409)
+    assert len(plaid.calls) == asked
+    consents = {str(c.connection_id): c.withdrawn_at for c in rows(admin, BankConsent)}
+    assert consents[first["id"]] and consents[other["id"]] is None
+
+    plaid.down = {"/item/remove"}
+    deliver()
+    assert len(plaid.items) == len(rows(admin, ConnectionCredential)) == 2
+    plaid.down = set()
+    make_due(admin)
+    deliver()
+    [kept] = rows(admin, ConnectionCredential)
+    assert str(kept.connection_id) == other["id"] and len(plaid.items) == 1
+
+    # Its last balance still counts, so linking it again would count it twice.
+    again = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    assert send(1, "POST", CONNECTIONS, 409, again)["connection_id"] == first["id"]
+    [account_] = first["accounts"]
+    send(1, "POST", f"/v1/accounts/{account_['account_id']}/archive", 200)
+    assert send(1, "POST", CONNECTIONS, 201, again)["id"] != first["id"]
+
+
+def test_a_sign_in_that_ends_during_a_deletion_is_closed_too(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    """The deletion waits for it, and then ends its access like any other."""
+    deleting: list[Thread] = []
+
+    def delete() -> None:
+        owner = UUID(int=11)
+        with owner_transaction(private_engine(), owner) as conn:
+            request_erasure(conn, owner)
+
+    def meanwhile(path: str) -> None:
+        if path == "/item/public_token/exchange" and not deleting:
+            deleting.append(Thread(target=delete))
+            deleting[0].start()
+            deleting[0].join(0.5)
+            assert deleting[0].is_alive()
+
+    plaid.before = meanwhile
+    link(send, plaid)
+    deleting[0].join()
+    [added] = rows(admin, ProviderConnection)
+    assert added.state == "disconnecting" and added.withdrawn_at
+    deliver()
+    deliver()
+    assert not plaid.items
+    for model in (ConnectionCredential, BankConsent, ProviderConnection):
+        assert not rows(admin, model)
+
+
+def test_rollback_stops_while_a_token_or_consent_is_stored(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    link(send, plaid)
+    with pytest.raises(sa.exc.IntegrityError):
+        command.downgrade(CONFIG, "0010")
+    with admin.begin() as conn:
+        conn.execute(sa.delete(ConnectionCredential))
+    with pytest.raises(sa.exc.IntegrityError):
+        command.downgrade(CONFIG, "0010")
+    with admin.begin() as conn:
+        conn.execute(sa.delete(BankConsent))
+    # The jobs that only 0011 knows go. Connections stay.
+    command.downgrade(CONFIG, "0010")
+    command.upgrade(CONFIG, "head")
+    assert not rows(admin, SyncJob) and len(rows(admin, ProviderConnection)) == 1

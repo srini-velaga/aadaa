@@ -81,7 +81,7 @@ refresh fail, but the balances of the others are saved.
 - **RKI-10** calls `refresh_connection` for each of `due_connections`, or at the returned
   `next_attempt_at`. A run that is killed records nothing, so its queue needs a retry
   limit too. A webhook may refresh an active connection before its next attempt is due.
-- Both buttons need an endpoint. The private login can only read connections.
+- Both buttons need an endpoint. [0021](0021-linking-a-bank.md) adds them.
 
 ## Access
 
@@ -98,8 +98,8 @@ GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
     ON public.balance_snapshots TO finance_worker;
 ```
 
-The private login reads connections, without the sync cursor or the provider's own ID. Run
-this for one provisioned before 0008, and again after a downgrade and upgrade:
+The private login reads connections, without the sync cursor.
+[0021](0021-linking-a-bank.md) lets it do more. Run this for one provisioned before 0008, and again after a downgrade and upgrade:
 
 ```sql
 GRANT SELECT ON public.provider_accounts, public.balance_snapshots TO finance_private;
