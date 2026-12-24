@@ -213,7 +213,7 @@ export interface paths {
         };
         /**
          * Demo Accounts
-         * @description List the synthetic owner's accounts. No sign-in, and nothing to save.
+         * @description List the synthetic owner's accounts and balances. No sign-in, read only.
          */
         get: operations["demo_accounts_v1_demo_accounts_get"];
         put?: never;
@@ -602,6 +602,30 @@ export interface components {
              * @default []
              */
             transaction_ids: string[];
+        };
+        /** DemoAccount */
+        DemoAccount: {
+            /** Archived At */
+            archived_at: string | null;
+            /** @description The entry that counts today, as in the overview. Null when the account has none. A null amount inside it is unknown too. */
+            balance: components["schemas"]["Balance"] | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Institution Name */
+            institution_name: string | null;
+            kind: components["schemas"]["AccountType"];
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @description Only "manual" accounts can be edited.
+             */
+            source: string;
         };
         /** DemoChecking */
         DemoChecking: {
@@ -1705,7 +1729,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Account"][];
+                    "application/json": components["schemas"]["DemoAccount"][];
                 };
             };
             /** @description Unavailable */
