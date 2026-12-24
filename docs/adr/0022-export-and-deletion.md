@@ -104,7 +104,7 @@ refused and removed at Plaid.
 | `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. Nothing here leads from the ID to a person |
 | Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
 | Database backups | Until they expire, [7 days](https://supabase.com/docs/guides/platform/backups) on Supabase Pro. The Free plan makes none |
-| Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
+| Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
 | What Plaid keeps under [its own rules](https://plaid.com/legal/#end-user-privacy-policy). It knows our random ID, which we send when a bank is linked | Plaid decides |
 | Requests in the host's logs, which can hold a search text | Until those logs expire |
 
@@ -142,7 +142,8 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
 - **A run against real Supabase and Plaid.** Check there that a new code moves the time in
   `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
   `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
-  and that Plaid accepts a repeated `/item/remove`.
+  and that Plaid accepts a repeated `/item/remove`. Check also that the time in `amr` never
+  runs behind the database's clock, because a valid code would then be refused.
 
 ## Rollout and rollback
 

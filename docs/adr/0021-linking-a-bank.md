@@ -93,6 +93,10 @@ that only look alike. A duplicate found late is removed at Plaid and its sign-in
 up. The answer then says `start_again`, and the next request needs `link_duplicate` from
 the start.
 
+One gap is left: if the same sign-in is sent twice under two consents, one request fails,
+and the other stores the bank just while the first removes it at Plaid, the stored
+connection no longer works. The owner then disconnects it and links the bank again.
+
 ## Protecting the tokens
 
 Tokens are sealed with AES-256-GCM before they reach the database. The owner and

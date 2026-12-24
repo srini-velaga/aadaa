@@ -56,7 +56,7 @@ def test_other_values_stay_exact(value: object, cell: str) -> None:
 @pytest.mark.parametrize("separator", list(",;\t"))
 def test_a_value_cannot_become_a_formula_in_another_cell(separator: str) -> None:
     """Some countries' spreadsheets split at a semicolon, and then ignore our quotes."""
-    name = "Shop;=1+1\r\n=2+2; @SUM(A1)\t-3\n\n+4;＝5"
+    name = "Shop;=1+1\r\n=2+2; @SUM(A1)\t-3\n\n+4;＝5" + ';"=6;""=7\n"=8;x'
     content = export.write_zip([("shops", ["id", "name"], [{"id": 1, "name": name}])])
     with ZipFile(io.BytesIO(content)) as archive:
         text = archive.read("shops.csv").decode("utf-8-sig")
