@@ -5,6 +5,7 @@ earlier steps left behind. How Plaid itself answers stays for the real one.
 """
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +42,7 @@ class FakeSandbox(FakePlaid):
     """FakePlaid with the endpoints that only the Sandbox has."""
 
     securities: list[dict[str, Any]] = field(default_factory=list)
+    takes_custom_users: bool = True
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         path, body = request.url.path, json.loads(request.content)
@@ -66,6 +68,8 @@ class FakeSandbox(FakePlaid):
     def create(self, body: dict[str, Any]) -> httpx.Response:
         options = body.get("options", {})
         shapes = [CHECKING, CARD]
+        if options and not self.takes_custom_users:
+            return self.refuse("INVALID_CREDENTIALS")
         if options:
             assert options["override_username"] == "user_custom"
             custom = json.loads(options["override_password"])["override_accounts"]
@@ -122,8 +126,13 @@ def shape(number: int, made: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.fixture
-def plaid() -> Recorder:
-    client = httpx.Client(transport=httpx.MockTransport(FakeSandbox().answer))
+def sandbox() -> FakeSandbox:
+    return FakeSandbox()
+
+
+@pytest.fixture
+def plaid(sandbox: FakeSandbox) -> Recorder:
+    client = httpx.Client(transport=httpx.MockTransport(sandbox.answer))
     return Recorder(
         HttpTransport(SANDBOX, "synthetic-client", SECRET, client, pauses=(0,))
     )
@@ -135,3 +144,32 @@ def bank(plaid: Recorder, keys: KeyRing) -> Iterator[Bank]:  # noqa: F811
     app.dependency_overrides[configured_bank] = lambda: bank
     yield bank
     del app.dependency_overrides[configured_bank]
+
+
+@pytest.mark.parametrize(
+    ("trouble", "reported"),
+    [
+        ({"takes_custom_users": False}, "It stopped at line"),
+        ({"down": {HOLDINGS}}, "Holdings are saved (failed)"),
+    ],
+)
+def test_one_run_shows_everything(
+    trouble: dict[str, Any],
+    reported: str,
+    sandbox: FakeSandbox,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A step that fails or stops early does not keep the later ones from running."""
+    for name, value in trouble.items():
+        setattr(sandbox, name, value)
+    names = ("admin", "owners", "plaid", "bank", "send", "deliver")
+    fixtures = {name: request.getfixturevalue(name) for name in names}
+    # Only now, because starting the database waits as well.
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    with pytest.raises(pytest.fail.Exception, match=re.escape(reported)):
+        test_plaid_sandbox(**fixtures)
+    shown = capsys.readouterr().out
+    assert "A link token opens to add investments at Robinhood" in shown
+    assert "access-sandbox" not in shown
