@@ -3,7 +3,7 @@
 Proposed for [RKI-11](https://linear.app/rkive15/issue/RKI-11). It puts the sync rules
 from [0006](0006-provider-contracts.md) into practice, on the ledger from
 [0009](0009-ledger-storage.md). `finance_worker.sync` fetches and `database.sync`
-stores. Only tests with the mock provider call it today.
+stores. The worker calls both ([0018](0018-bank-events-and-jobs.md)).
 
 ## One sync
 
@@ -95,8 +95,8 @@ screen. That needs no change to storage or totals.
 ## Access
 
 All three tables force row-level security, and their foreign keys include the owner. The API's
-private login can only read which connections and accounts exist
-([0017](0017-balance-snapshots.md)), and the demo login has no access.
+private login can link a bank and repair its connection
+([0021](0021-linking-a-bank.md)), but not read the cursor. The demo login has no access.
 `database.provision_worker` creates the worker's login
 ([0018](0018-bank-events-and-jobs.md)), which must be neither a superuser nor able to
 bypass row security. A sync needs only this, and the tests run with that login.

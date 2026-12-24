@@ -8,12 +8,15 @@ import logging
 import os
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
 from importlib import import_module
 from itertools import count
+from os import dup
 from secrets import token_bytes, token_hex
-from threading import Event, Thread
+from socket import SHUT_RDWR, socket
+from threading import Thread, Timer
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -266,10 +269,28 @@ def rows(engine: Engine, model: type[Base]) -> list[Any]:
         return list(conn.execute(select(model.__table__)))
 
 
+def wait_for_locks(engine: Engine, count: int) -> None:
+    """Wait until this many requests stand in line for a lock."""
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    for _ in range(100):
+        with engine.connect() as conn:
+            if conn.scalar(waiting) == count:
+                return
+        time.sleep(0.05)
+    pytest.fail("Nothing waits for the lock")
+
+
+def shut(descriptor: int) -> None:
+    """Break a connection to the database from this side."""
+    with socket(fileno=dup(descriptor)) as broken:
+        broken.shutdown(SHUT_RDWR)
+
+
 def set_state(engine: Engine, state: str) -> None:
+    due = sa.func.clock_timestamp() if state == "active" else None
     with engine.begin() as conn:
         conn.execute(
-            sa.update(ProviderConnection).values(state=state, next_attempt_at=None)
+            sa.update(ProviderConnection).values(state=state, next_attempt_at=due)
         )
 
 
@@ -398,6 +419,33 @@ def test_two_sign_ins_at_one_bank_that_finish_together_still_warn(
     assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
 
 
+def test_two_sign_ins_that_save_at_the_same_time_still_warn(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    owners: dict[int, UUID],  # noqa: F811
+    token: Callable[..., str],
+) -> None:
+    bodies = [plaid.sign_in(CHECKING) | {"consent_id": agree(send)} for _ in range(2)]
+    headers = {"Authorization": "Bearer " + token()}
+    client = TestClient(app)
+
+    def finish(body: dict[str, Any]) -> Any:
+        return client.post(CONNECTIONS, headers=headers, json=body)
+
+    with ThreadPoolExecutor() as pool:
+        with admin.begin() as saving:
+            lock_ledger(saving, owners[1])
+            both = [pool.submit(finish, body) for body in bodies]
+            wait_for_locks(admin, 2)
+        answers = sorted((f.result() for f in both), key=lambda r: r.status_code)
+    linked, warned = answers
+    assert (linked.status_code, warned.status_code) == (201, 409)
+    assert warned.json()["connection_id"] == linked.json()["id"]
+    assert warned.json()["start_again"]
+    assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
+
+
 def test_terms_that_changed_must_be_agreed_to_again(
     admin: Engine,  # noqa: F811
     send: Send,
@@ -505,6 +553,35 @@ def test_a_lost_database_connection_leaves_no_item_behind(
     assert not plaid.items and not rows(admin, ProviderConnection)
 
 
+def test_an_item_is_kept_while_its_commit_is_still_running(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    """The API can lose its connection while the server goes on and commits."""
+    with admin.begin() as conn:
+        conn.exec_driver_sql("""
+            CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN PERFORM pg_sleep(1.5); RETURN NULL; END $$;
+            CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON job_outbox
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()
+        """)
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def cut(conn: Any) -> None:
+        raw = conn.connection.driver_connection
+        Timer(0.5, lambda: shut(raw.fileno())).start()
+
+    def watch(path: str) -> None:
+        if path == "/accounts/get":
+            sa.event.listen(private_engine(), "commit", cut, once=True)
+
+    plaid.before = watch
+    send(1, "POST", CONNECTIONS, 503, body)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.source_id == plaid.item().id
+
+
 def test_an_item_that_may_be_stored_is_kept(
     admin: Engine,  # noqa: F811
     send: Send,
@@ -581,42 +658,6 @@ def test_signing_out_does_not_remove_what_another_request_stored(
     assert stored.source_id == plaid.item().id
 
 
-def test_a_failed_request_waits_for_one_that_is_storing_the_same_bank(
-    admin: Engine,  # noqa: F811
-    send: Send,
-    plaid: FakePlaid,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    plaid.reusable = True
-    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
-    second = first | {"consent_id": agree(send)}
-    storing, finished = Event(), Event()
-
-    def store(*args: Any) -> None:
-        store_credential(*args)
-        storing.set()
-        assert not finished.wait(0.5), "It did not wait"
-
-    def overlap(path: str) -> None:
-        if path == "/accounts/get":
-            plaid.before = lambda path: None
-            other.start()
-            assert storing.wait(10)
-            plaid.down = {"/accounts/get"}
-
-    answers: list[Any] = []
-    other = Thread(
-        target=lambda: answers.append(send(1, "POST", CONNECTIONS, 201, second))
-    )
-    monkeypatch.setattr(linking, "store_credential", store)
-    plaid.before = overlap
-    send(1, "POST", CONNECTIONS, 503, first)
-    finished.set()
-    other.join()
-    [stored] = rows(admin, ProviderConnection)
-    assert answers and stored.source_id == plaid.item().id
-
-
 def test_only_its_own_claim_is_released(
     admin: Engine,  # noqa: F811
     send: Send,
@@ -662,13 +703,10 @@ def test_resuming_waits_for_a_sync_that_is_saving(
     results: list[Any] = []
     url = f"{CONNECTIONS}/{connection['id']}/resume"
     resuming = Thread(target=lambda: results.append(send(1, "POST", url, 200)))
-    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
     with admin.begin() as saving:
         lock_ledger(saving, owners[1])
         resuming.start()
-        with admin.connect() as other:
-            while not other.scalar(waiting):
-                time.sleep(0.05)
+        wait_for_locks(admin, 1)
         saving.execute(sa.update(ProviderConnection).values(cursor="synthetic"))
     resuming.join()
     assert results
@@ -720,6 +758,32 @@ def test_reconnecting_keeps_every_local_id(
     # Pressing the button again changes nothing more.
     send(1, "POST", f"{url}/resume", 200)
     assert len(rows(admin, SyncJob)) == len(rows(admin, OutboxTask)) == 1
+
+
+def test_a_paused_connection_can_turn_out_to_need_a_sign_in(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid)
+    set_state(admin, "paused")
+    plaid.item().error = "ITEM_LOGIN_REQUIRED"
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
+    [listed] = send(1, "GET", CONNECTIONS, 200)
+    assert (listed["state"], listed["action"]) == ("reauth_required", "reconnect")
+
+
+def test_a_late_answer_does_not_undo_a_repair(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid)
+    set_state(admin, "reauth_required")
+    plaid.item().error = "ITEM_LOGIN_REQUIRED"
+    plaid.before = lambda path: set_state(admin, "active")
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
+    assert state(admin) == "active"
 
 
 def test_an_account_shared_later_is_linked_on_resume(
@@ -866,6 +930,51 @@ def disconnect(engine: Engine, connection_id: str) -> None:
     ]
     with owner_transaction(private_engine(), found.owner_id) as conn:
         withdraw_consent(conn, found.owner_id, found.id)
+
+
+@pytest.mark.parametrize("error", ["ITEM_LOGIN_REQUIRED", "ITEM_NOT_FOUND"])
+@pytest.mark.parametrize("state_", ["paused", "reauth_required"])
+def test_a_late_answer_does_not_undo_a_disconnect(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    error: str,
+    state_: str,
+) -> None:
+    connection = link(send, plaid)
+    set_state(admin, state_)
+    plaid.item().error = error
+
+    def leave(path: str) -> None:
+        plaid.before = lambda path: None
+        disconnect(admin, connection["id"])
+
+    plaid.before = leave
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.state == "disconnecting" and stored.next_attempt_at
+
+
+def test_a_slow_repeat_does_not_join_a_disconnected_bank(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
+
+    def overtake(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            disconnect(admin, send(1, "POST", CONNECTIONS, 201, second)["id"])
+
+    plaid.before = overtake
+    assert send(1, "POST", CONNECTIONS, 409, first)["start_again"]
+    consents = {str(c.id): c for c in rows(admin, BankConsent)}
+    assert consents[second["consent_id"]].withdrawn_at
+    assert consents[first["consent_id"]].connection_id is None
+    assert plaid.items and state(admin) == "disconnecting"
 
 
 def test_a_disconnected_bank_loses_its_token_and_can_be_linked_again(

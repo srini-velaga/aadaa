@@ -50,7 +50,7 @@ from database.linking import (
     use_consent,
 )
 from database.private import private_engine
-from database.refresh import end_connection, resume_connection
+from database.refresh import ask_for_sign_in, end_connection, resume_connection
 from database.sync import add_connection, find_connection
 
 from .accounts import NOT_FOUND, _storable, _text
@@ -177,6 +177,9 @@ class LinkRefused(BaseModel):
         False,
         description="True if this sign-in is used up, so going on needs a new one.",
     )
+
+
+NO_ACCESS = (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
 
 
 class _Refused(Exception):
@@ -311,6 +314,11 @@ def _store(
             if not use_consent(conn, owner, body.consent_id, connection_id):
                 raise _Refused("This sign-in was finished already", start_again=True)
             result = _connection(conn, owner, connection_id)
+            if result.state in NO_ACCESS:
+                # Another request stored it, and the owner disconnected it since.
+                raise _Refused(
+                    "This bank was disconnected. Start again", start_again=True
+                )
         return result
     except BaseException:
         _remove_unless_stored(owner, bank, link)
@@ -401,10 +409,7 @@ def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, 
     """Return the owner and the token of a connection that can still be repaired."""
     with private_transaction(claims) as (conn, owner):
         connection = _connection(conn, owner, connection_id)
-        if connection.state in (
-            ConnectionState.DISCONNECTING,
-            ConnectionState.DISCONNECTED,
-        ):
+        if connection.state in NO_ACCESS:
             raise HTTPException(409, "Access ended. Link the bank as new")
         try:
             token = load_credential(conn, bank.keys, owner, connection_id)
@@ -416,12 +421,16 @@ def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, 
 
 @contextmanager
 def _noting_the_end(claims: Claims, connection_id: UUID) -> Iterator[None]:
-    """Stop offering a repair once the provider says that the access is gone."""
+    """Store that access has ended, so that the owner is offered what can still help."""
     try:
         yield
     except ConnectionClosed:
         with private_transaction(claims) as (conn, owner):
             end_connection(conn, owner, connection_id)
+        raise
+    except ReauthRequired:
+        with private_transaction(claims) as (conn, owner):
+            ask_for_sign_in(conn, owner, connection_id)
         raise
 
 
@@ -463,7 +472,7 @@ def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
     try:
         # The owner was verified when the request began, and may have signed out since.
         with owner_transaction(private_engine(), owner) as conn:
-            # Another request may be storing it right now.
+            # A save that is still committing holds this lock.
             lock_ledger(conn, owner)
             if find_connection(conn, owner, PROVIDER, source_id) is not None:
                 return
