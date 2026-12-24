@@ -22,8 +22,9 @@ import {
 import type { TransactionAccountOption } from "../transactions/transactions.types";
 
 type Schema = components["schemas"];
+type SignedIn = { signedIn?: boolean };
 type Props<T> = { report: T; accounts: TransactionAccountOption[] | null };
-const card = "rounded-3xl border border-ink/10 bg-white p-4 sm:p-6";
+export const card = "rounded-3xl border border-ink/10 bg-white p-4 sm:p-6";
 const link =
   "text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2";
 const money = (amount: string | null, currency = "USD") =>
@@ -164,7 +165,33 @@ function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
   );
 }
 
-export function Balances({ report, accounts }: Props<Schema["Overview"]>) {
+function FirstStep({ archived }: { archived: boolean }) {
+  return (
+    <NetWorthFrame>
+      <div className={card + " space-y-3"}>
+        <h2 className="font-semibold text-2xl">
+          {archived ? "No active accounts" : "Start with an account"}
+        </h2>
+        <p>
+          {archived && "Your accounts are archived. "}
+          Add an account and its balance to see your net worth here.
+        </p>
+        <Link
+          href="/accounts"
+          className="inline-flex min-h-11 items-center rounded-full bg-action px-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          Add an account
+        </Link>
+      </div>
+    </NetWorthFrame>
+  );
+}
+
+export function Balances({
+  report,
+  accounts,
+  signedIn = false,
+}: Props<Schema["Overview"]> & SignedIn) {
   const trend = useMemo(
     () => ({
       currency: report.currency,
@@ -173,7 +200,18 @@ export function Balances({ report, accounts }: Props<Schema["Overview"]>) {
     }),
     [report],
   );
+  const known = report.history.some(({ amount }) => amount !== null);
+  const chart = (
+    <NetWorthChart state="ready" title="Net worth trend" data={trend} />
+  );
   if (report.coverage.total === 0) {
+    if (signedIn)
+      return (
+        <>
+          <FirstStep archived={known} />
+          {known && chart}
+        </>
+      );
     return (
       <div className={card}>
         <h2 className="font-semibold text-2xl">No accounts yet</h2>
@@ -183,7 +221,15 @@ export function Balances({ report, accounts }: Props<Schema["Overview"]>) {
   return (
     <section aria-label="Balances" className="contents">
       <NetWorthCard report={report} accounts={accounts} />
-      <NetWorthChart state="ready" title="Net worth trend" data={trend} />
+      {known || report.net_worth !== null ? (
+        chart
+      ) : (
+        <NetWorthChart
+          state="empty"
+          title="Net worth trend"
+          message="No net worth is known for this period yet. The trend starts once an account has a balance in USD."
+        />
+      )}
       <div className={card + " grid grid-cols-2 gap-4"}>
         <Figure label="Assets" amount={report.assets} />
         <Figure label="Debts" amount={report.debts} />
@@ -228,7 +274,11 @@ function Transfers({ report, accounts }: Props<Schema["CashFlow"]>) {
   );
 }
 
-export function CashFlow({ report, accounts }: Props<Schema["CashFlow"]>) {
+export function CashFlow({
+  report,
+  accounts,
+  signedIn = false,
+}: Props<Schema["CashFlow"]> & SignedIn) {
   const { total, months, currency } = report;
   const monthly = useMemo(() => ({ currency, months }), [currency, months]);
   const spending = useMemo(
@@ -270,25 +320,42 @@ export function CashFlow({ report, accounts }: Props<Schema["CashFlow"]>) {
           <Figure
             label="Income"
             amount={total.income}
-            href={transactions("income")}
+            href={signedIn ? undefined : transactions("income")}
           />
           <Figure
             label="Spending"
             amount={total.spending}
-            href={transactions()}
+            href={signedIn ? undefined : transactions()}
           />
           <Figure label="Net" amount={total.net} />
         </div>
-        <p className="text-sm text-muted">
-          Spending opens all transactions for this period.
-        </p>
+        {signedIn ? (
+          // Filters would stay in the address, which browsers and servers record.
+          <Link
+            className={link + " inline-flex min-h-11 items-center"}
+            href="/transactions"
+          >
+            See your transactions
+          </Link>
+        ) : (
+          <p className="text-sm text-muted">
+            Spending opens all transactions for this period.
+          </p>
+        )}
         {leftOut && <p className="text-sm">{leftOut.message}</p>}
         <Coverage report={report} accounts={accounts} />
         <Transfers report={report} accounts={accounts} />
       </div>
-      <CashFlowChart state="ready" data={monthly} />
+      {months.some(({ net }) => net !== null) ? (
+        <CashFlowChart state="ready" data={monthly} />
+      ) : (
+        <CashFlowChart
+          state="empty"
+          message="No income or spending is known for these months yet. They appear here once an account has posted transactions in USD."
+        />
+      )}
       <SpendingChart state="ready" data={spending} />
-      {spending.categories.length > 0 && (
+      {!signedIn && spending.categories.length > 0 && (
         <div className={card}>
           <h3 id="category-links" className="font-semibold text-2xl">
             Transactions by category

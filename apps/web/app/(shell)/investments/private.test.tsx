@@ -1,0 +1,66 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Session } from "../../session/session";
+import InvestmentsPage from "./page";
+import { privateSource } from "./private";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+function source(answers: Record<string, unknown>) {
+  const GET = vi.fn(async (path: string, options: object) => ({
+    data: answers[path],
+    response: new Response(null, { status: path in answers ? 200 : 503 }),
+    options,
+  }));
+  const options = { headers: { Authorization: "Bearer synthetic" } };
+  const session = {
+    call: (send: (...args: unknown[]) => unknown) => send({ GET }, options),
+  } as unknown as Session;
+  return { GET, options, ...privateSource(session) };
+}
+
+const HOLDINGS = "/v1/accounts/{account_id}/holdings";
+const fund = { id: "b", name: "Birch", kind: "investment", archived_at: null };
+
+it("reads the holdings of the owner's active investment accounts", async () => {
+  const { GET, options, loadInvestments } = source({
+    "/v1/accounts": [
+      { ...fund, id: "a", kind: "checking" },
+      fund,
+      { ...fund, id: "c", archived_at: "2026-01-01T00:00:00Z" },
+    ],
+    [HOLDINGS]: { account_id: "b", holdings: null },
+  });
+  const accounts = await loadInvestments();
+  expect(accounts).toMatchObject([{ id: "b", name: "Birch" }]);
+  expect(await accounts?.[0].holdings).toEqual({
+    account_id: "b",
+    holdings: null,
+  });
+  expect(GET.mock.calls).toEqual([
+    ["/v1/accounts", options],
+    [HOLDINGS, { ...options, params: { path: { account_id: "b" } } }],
+  ]);
+});
+
+it("keeps an account whose holdings could not be loaded", async () => {
+  const { loadInvestments } = source({ "/v1/accounts": [fund] });
+  const accounts = await loadInvestments();
+  expect(accounts).toMatchObject([{ id: "b" }]);
+  expect(await accounts?.[0].holdings).toBeNull();
+  expect(await source({}).loadInvestments()).toBeNull();
+});
+
+it("asks for no sample holdings where people sign in", () => {
+  vi.stubEnv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1");
+  vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const html = renderToStaticMarkup(<InvestmentsPage />);
+  expect(html).toContain("Checking your session…");
+  expect(html).not.toMatch(/\$\d/);
+  expect(fetch).not.toHaveBeenCalled();
+});

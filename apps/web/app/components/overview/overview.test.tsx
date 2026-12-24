@@ -260,6 +260,89 @@ it("links the same signed categories as the chart and shows transfer details", (
   expect(html).toContain("$105.00");
 });
 
+it("keeps the signed-in owner's filters out of every address", () => {
+  const html = render(<CashFlow report={flow} accounts={accounts} signedIn />);
+  const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
+  expect(links).toEqual(["/transactions"]);
+  expect(html).not.toMatch(/Spending opens|Transactions by category/);
+  expect(html).toContain("$105.00");
+});
+
+it("says what is missing where nothing is known yet", () => {
+  const unknown = { income: null, spending: null, net: null };
+  const cashFlow = render(
+    <CashFlow
+      report={{
+        ...flow,
+        total: unknown,
+        months: [{ period: "2025-12", partial: true, ...unknown }],
+        categories: [],
+      }}
+      accounts={accounts}
+      signedIn
+    />,
+  );
+  expect(cashFlow).toContain("once an account has posted transactions in USD");
+  const netWorth = render(
+    <Balances report={{ ...balances, net_worth: null }} accounts={accounts} />,
+  );
+  expect(netWorth).toContain("once an account has a balance in USD");
+  for (const html of [cashFlow, netWorth]) {
+    expect(html).toContain("Unavailable");
+    expect(html).not.toContain("<table");
+  }
+});
+
+it("does not call net worth unknown because its trend has only gaps", () => {
+  const html = render(<Balances report={balances} accounts={accounts} />);
+  expect(html).toContain("$1,300.00");
+  expect(html).not.toContain("No net worth is known");
+});
+
+it("keeps the past of a signed-in owner whose accounts are all archived", () => {
+  const html = render(
+    <Balances
+      report={{
+        ...balances,
+        net_worth: null,
+        coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
+        history: [
+          {
+            period: "2025-11",
+            day: "2025-11-30",
+            amount: "900",
+            partial: false,
+          },
+          { period: "2025-12", day: "2025-12-31", amount: null, partial: true },
+        ],
+      }}
+      accounts={accounts}
+      signedIn
+    />,
+  );
+  expect(html).toContain("No active accounts");
+  expect(html).not.toContain("Start with an account");
+  expect(html).toContain("Net worth trend");
+  expect(html).toContain("$900.00");
+});
+
+it("gives a signed-in owner without accounts a first step", () => {
+  const html = render(
+    <Balances
+      report={{
+        ...balances,
+        net_worth: null,
+        coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
+      }}
+      accounts={[]}
+      signedIn
+    />,
+  );
+  expect(html).toContain("Start with an account");
+  expect(html).toContain('href="/accounts"');
+  expect(html).not.toMatch(/\$\d|Unavailable|sample/i);
+});
+
 it.each([
   ["/v1/demo/overview", "Net worth", "$105.00", "$1,300.00"],
   ["/v1/demo/cash-flow", "Cash flow", "$1,300.00", "$105.00"],
