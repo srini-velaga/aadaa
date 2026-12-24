@@ -1,7 +1,7 @@
 """Net worth and monthly cash flow with their gaps. See ADRs 0007 and 0011."""
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -27,6 +27,7 @@ from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
 
 from .accounts import Access, Day, _invalid, today
+from .connections import stale_balances
 from .demo import DemoAccess
 from .transactions import SIGN_IN
 
@@ -102,6 +103,7 @@ class Coverage(BaseModel):
 class DataWarning(BaseModel):
     code: Literal[
         "missing_balances",
+        "stale_balances",
         "missing_transactions",
         "unsupported_currency",
         "unknown_periods",
@@ -337,7 +339,13 @@ def _change_warning(before: DayTotals, now: DayTotals) -> list[DataWarning]:
     return _warn(code, [change], message, message, account_ids=ids)
 
 
-def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
+def _overview(
+    conn: Connection,
+    owner: UUID,
+    query: OverviewRange,
+    stale: Mapping[UUID, date] | None = None,
+) -> Overview:
+    """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
     # Accounts come second. One added in between is harmless, but a balance whose
     # account is missing is not.
@@ -353,6 +361,12 @@ def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
         owner, accounts, balances, [since, *periods.values()]
     )
     now = totals[-1]
+    # A range that ends before the last reading counts an earlier, settled balance.
+    outdated = [
+        account_id
+        for account_id, last in (stale or {}).items()
+        if account_id in now.included and last <= now.day
+    ]
     change = net_worth_change(before, now)
     history = [
         NetWorthPoint(
@@ -373,6 +387,14 @@ def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
                 "{} account has no known balance and is left out.",
                 "{} accounts have no known balance and are left out.",
                 account_ids=now.unavailable,
+            ),
+            *_warn(
+                "stale_balances",
+                outdated,
+                "{} account has not been updated recently. Its last balance counts.",
+                "{} accounts have not been updated recently. Their last balances "
+                "count.",
+                account_ids=outdated,
             ),
             *_unsupported(now.unsupported),
             *_warn(
@@ -540,7 +562,7 @@ def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
 @router.get("/overview", responses=SIGN_IN)
 def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
     """Read net worth, its change and its history, with what they leave out."""
-    return _overview(*access, query)
+    return _overview(*access, query, stale_balances(*access))
 
 
 @router.get("/cash-flow", responses=SIGN_IN)
