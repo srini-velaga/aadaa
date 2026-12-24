@@ -51,6 +51,9 @@ def verified_transaction(
                 AND row_security_active('public.transactions')
                 AND row_security_active('public.category_overrides')
                 AND row_security_active('public.transfer_links')
+                AND row_security_active('public.securities')
+                AND row_security_active('public.holding_snapshots')
+                AND row_security_active('public.holdings')
             FROM pg_roles r WHERE rolname = current_user
         """),
                 {"login": LOGIN},
