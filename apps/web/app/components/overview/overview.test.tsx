@@ -4,6 +4,7 @@ import {
   renderToReadableStream,
 } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
+import OverviewLayout from "../../(shell)/(overview)/layout";
 import Overview from "../../(shell)/(overview)/page";
 import { Balances, CashFlow, NetWorthCard } from "./overview";
 
@@ -205,7 +206,11 @@ it("shows a single empty state without report content", async () => {
           },
     ),
   );
-  const stream = await renderToReadableStream(<Overview />);
+  const stream = await renderToReadableStream(
+    <OverviewLayout>
+      <Overview />
+    </OverviewLayout>,
+  );
   await stream.allReady;
   const html = await new Response(stream).text();
   expect(html.match(/No accounts yet/g)).toHaveLength(1);
@@ -252,7 +257,11 @@ it.each([
       );
     });
     vi.stubGlobal("fetch", fetch);
-    const stream = await renderToReadableStream(<Overview />);
+    const stream = await renderToReadableStream(
+      <OverviewLayout>
+        <Overview />
+      </OverviewLayout>,
+    );
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain("Try again: " + name);

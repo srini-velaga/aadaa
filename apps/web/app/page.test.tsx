@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
+import OverviewLayout from "./(shell)/(overview)/layout";
 import Overview from "./(shell)/(overview)/page";
 import LoadingOverview from "./(shell)/(overview)/loading";
 import LoadingAccounts from "./(shell)/accounts/loading";
@@ -12,7 +13,15 @@ afterEach(() => {
 });
 
 it.each([
-  [LoadingOverview, "Overview", "net worth"],
+  [
+    () => (
+      <OverviewLayout>
+        <LoadingOverview />
+      </OverviewLayout>
+    ),
+    "Overview",
+    "net worth",
+  ],
   [LoadingAccounts, "Accounts", "accounts"],
   [LoadingInvestments, "Investments", "investments"],
   [LoadingTransactions, "Transactions", "transactions"],
@@ -28,7 +37,11 @@ it.each([
 
 it("shows all three loading states without inventing balances", () => {
   vi.stubGlobal("fetch", async () => Response.json(null));
-  const html = renderToStaticMarkup(<Overview />);
+  const html = renderToStaticMarkup(
+    <OverviewLayout>
+      <Overview />
+    </OverviewLayout>,
+  );
   expect(html).toContain("Overview");
   expect(html).toContain("Check API");
   expect(html).toContain('class="landscape"');
