@@ -3,7 +3,7 @@
 Proposed for [RKI-13](https://linear.app/rkive15/issue/RKI-13). It extends the balance
 rules of [0005](0005-manual-balance-entries.md) to bank connections and adds to the sync
 from [0016](0016-transaction-sync.md). `finance_worker.refresh` fetches and
-`database.refresh` stores. Only tests with the mock provider call it today.
+`database.refresh` stores. The worker calls both ([0018](0018-bank-events-and-jobs.md)).
 
 ## One snapshot a day
 

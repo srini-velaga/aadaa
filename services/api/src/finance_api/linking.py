@@ -48,7 +48,7 @@ from database.linking import (
     use_consent,
 )
 from database.private import private_engine
-from database.refresh import end_connection, resume_connection
+from database.refresh import ask_for_sign_in, end_connection, resume_connection
 from database.sync import add_connection, find_connection
 
 from .accounts import NOT_FOUND, _storable, _text
@@ -373,12 +373,16 @@ def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, 
 
 @contextmanager
 def _noting_the_end(claims: Claims, connection_id: UUID) -> Iterator[None]:
-    """Stop offering a repair once the provider says that the access is gone."""
+    """Store that access has ended, so that the owner is offered what can still help."""
     try:
         yield
     except ConnectionClosed:
         with private_transaction(claims) as (conn, owner):
             end_connection(conn, owner, connection_id)
+        raise
+    except ReauthRequired:
+        with private_transaction(claims) as (conn, owner):
+            ask_for_sign_in(conn, owner, connection_id)
         raise
 
 
@@ -420,7 +424,7 @@ def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
     try:
         # The owner was verified when the request began, and may have signed out since.
         with owner_transaction(private_engine(), owner) as conn:
-            # Another request may be storing it right now.
+            # A save that is still committing holds this lock.
             lock_ledger(conn, owner)
             if find_connection(conn, owner, PROVIDER, source_id) is not None:
                 return

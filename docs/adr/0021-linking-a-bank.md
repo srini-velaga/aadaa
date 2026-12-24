@@ -43,7 +43,8 @@ open while Plaid answers, so slow banks do not block other owners.
 **Resuming asks Plaid first.** It works only if the bank lets us in again, whatever the
 page says. If the page is closed after a repair but before it calls resume, the connection
 still asks for a sign-in, and Plaid sends no event for this. **Reconnect should therefore
-call resume first,** and open Link only when that answers 409. Plaid's `LOGIN_REPAIRED`
+call resume first,** and open Link only when that answers 409. A paused connection whose
+sign-in has expired meanwhile turns into one that asks for a sign-in. Plaid's `LOGIN_REPAIRED`
 event covers repairs made in another app.
 
 ## Consent
@@ -176,6 +177,13 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   account. Resuming then adds it as a second account, and the old one keeps its last
   balance, so the money counts twice until the owner archives one. This needs a fix before
   real banks.
+- **Accounts opened later.** Resuming adds an account that the owner shared since, but the
+  repair does not ask Plaid to show the choice of accounts again.
+- **Webhooks in the Sandbox.** Whether Plaid signs a repeated event again
+  ([0018](0018-bank-events-and-jobs.md)) needs a public receiver to find out.
+- **A public token used twice at the same moment.** Plaid does not say if that gives the
+  same Item. If it does, and Plaid fails for one of the two requests right after the
+  exchange, that one ends the access for both.
 - **An Item that nobody knows.** If the API is killed between the exchange and the save, or
   Plaid's answer to the exchange is lost, the Item stays at Plaid and nothing here can end its
   access. The owner sees that the sign-in expired and starts again.
