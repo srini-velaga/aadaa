@@ -2,7 +2,14 @@ import { Monitor } from "lucide-react";
 import { Wordmark } from "../wordmark";
 import { MainNav } from "./main-nav";
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  session,
+}: {
+  children: React.ReactNode;
+  /** Replaces the demo label where people sign in. */
+  session?: React.ReactNode;
+}) {
   return (
     <>
       <a
@@ -16,10 +23,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex min-w-0 items-center pl-[5%] lg:pl-3">
             <Wordmark />
           </div>
-          <span className="mr-[5%] flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last lg:mt-auto lg:mr-0 lg:self-start">
-            <Monitor size={15} aria-hidden />
-            Demo
-          </span>
+          {session || (
+            <span className="mr-[5%] flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last lg:mt-auto lg:mr-0 lg:self-start">
+              <Monitor size={15} aria-hidden />
+              Demo
+            </span>
+          )}
           <MainNav />
         </header>
         <main id="main-content" tabIndex={-1} className="pb-6 outline-none">

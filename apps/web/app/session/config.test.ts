@@ -1,0 +1,41 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { signInConfig } from "./config";
+
+afterEach(() => vi.unstubAllEnvs());
+
+function configure(issuer?: string, key?: string) {
+  vi.stubEnv("SUPABASE_ISSUER", issuer);
+  vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", key);
+  return signInConfig();
+}
+
+it("is off unless the environment sets it up", () => {
+  expect(configure()).toBeNull();
+  expect(configure("", "")).toBeNull();
+});
+
+it.each([
+  "https://synthetic.supabase.co/auth/v1",
+  "http://127.0.0.1:54321/auth/v1",
+])("accepts %s", (issuer) => {
+  expect(configure(issuer, "sb_publishable_synthetic")).toEqual({
+    issuer,
+    publishableKey: "sb_publishable_synthetic",
+  });
+});
+
+it.each([
+  ["https://synthetic.supabase.co/auth/v1", undefined],
+  [undefined, "sb_publishable_synthetic"],
+  ["https://synthetic.supabase.co", "sb_publishable_synthetic"],
+  ["http://synthetic.supabase.co/auth/v1", "sb_publishable_synthetic"],
+  ["https://supabase.co.example.test/auth/v1", "sb_publishable_synthetic"],
+  ["https://synthetic.supabase.co/auth/v1", "sb_secret_synthetic"],
+])("stops on a partial or unsafe setup without repeating it", (issuer, key) => {
+  expect(() => configure(issuer, key)).toThrow(/^Set SUPABASE_ISSUER/);
+  try {
+    configure(issuer, key);
+  } catch (error) {
+    if (key) expect(String(error)).not.toContain(key);
+  }
+});

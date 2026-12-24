@@ -1,0 +1,65 @@
+# 0015 · Browser sign-in
+
+Proposed for [RKI-41](https://linear.app/rkive15/issue/RKI-41). It connects the
+screens from RKI-30 to the session rules in [0004](0004-verified-sessions.md).
+
+## Decision
+
+**Off unless configured.** Sign-in needs SUPABASE_ISSUER and
+SUPABASE_PUBLISHABLE_KEY in the web server's environment, the same names and values
+the API uses. Without both there is no sign-in page, no private route and no link to
+either. A partial or unsafe pair, such as a secret key, stops the web app with an
+error. The public demo sets neither. A deployment with sign-in shows private
+transactions and never falls back to demo ones.
+
+**Email code, then authenticator code.** The existing screens collect no password, so
+people enter a code sent by email and then one from their authenticator app. A code
+was chosen over a link because a link puts tokens in an address and opens in another
+tab. `shouldCreateUser` is false, and an unknown address looks the same as a known
+one. An account without an authenticator is refused.
+
+**Tokens stay in one tab.** They live in sessionStorage, so closing the tab ends
+access from that browser. The cost is signing in again in each new tab. Only
+`@supabase/auth-js` is installed, because the wider client can also query a database.
+
+**The API gets only the access token.** The browser calls `/api/private/v1/…` on our
+own origin with an Authorization header, and that route forwards the token, body and
+content type to the API. This keeps the API closed to other origins and needs no
+cookies, so another site cannot use a visitor's session. The API still checks every
+request. The refresh token goes only to Supabase.
+
+**Sign-out clears first.** Stored tokens and everything on screen go at once, also in
+a duplicated tab. Then the API's sign-out endpoint ends the session. If that is not
+confirmed, the page says so and offers a retry with the token kept in memory.
+
+**Nothing is shared between sessions.** Private responses are `private, no-store`, and
+private pages are rebuilt for each session. An answer that arrives after the session
+changed is dropped. Signed-in filters stay out of the address bar and history. Search
+text is still part of the request address, so a host's access logs can hold it.
+
+## Not included
+
+- Setting up an authenticator. No screen exists, so an administrator has to add one.
+  First-time setup and recovery need their own decision.
+- Private versions of the overview, accounts and investments. In a deployment with
+  sign-in those pages still ask for demo data.
+
+## Hosted setup
+
+None of this has run against a real Supabase project. Before inviting anyone:
+
+1. Use a new Supabase project, never the demo's, and follow 0004 for the private
+   login, signing key and invitations.
+2. Turn off new sign-ups and turn on TOTP.
+3. Add a custom SMTP sender. Supabase's own sends
+   [two messages an hour, to the project's team only](https://supabase.com/docs/guides/auth/auth-smtp),
+   and new free projects
+   [cannot edit templates](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
+   without one. Put `{{ .Token }}` in the **Magic link or OTP** template in place of
+   the link.
+4. Set the two variables on the web server and the API.
+
+## Rollback
+
+Unset both variables on the web server to turn sign-in off. Sessions stay valid at
+Supabase until they are ended there. No data or migration is involved.
