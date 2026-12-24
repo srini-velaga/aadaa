@@ -1,8 +1,10 @@
 # Deployment guide
 
-How to put the demo online with made-up data. **Nothing here has been run against
-real accounts yet.** The reasons behind the setup are in
-[ADR 0012](adr/0012-hosting.md).
+How to put the demo online with made-up data. These steps first ran against real
+accounts on 2026-12-24. The rollback steps have not been tried yet. The reasons behind
+the setup are in [ADR 0012](adr/0012-hosting.md).
+
+The demo is at https://aadaa-seven.vercel.app.
 
 ```text
 Browser → Vercel (web app) → Cloud Run (API) → Supabase (PostgreSQL)
@@ -40,8 +42,8 @@ Git ignores `.env.demo`.
 
 ## 1. Supabase
 
-1. Create a project named `aadaa-demo` in East US (North Virginia). Let Supabase
-   generate the database password and save it.
+1. Create a project named `aadaa-demo` in East US (Ohio), `us-east-2`. The API and web
+   app run in nearby regions. Let Supabase generate the database password and save it.
 2. If the form offers **Automatically expose new tables**, clear it.
 3. Open the **Data API** integration and turn **Enable Data API** off.
 4. In **Database Settings → SSL Configuration**, turn on **Enforce SSL on incoming
@@ -57,7 +59,7 @@ Run this on your computer from a clone where `make setup` has worked. Generate t
 demo password with `openssl rand -hex 24`. Create `.env.demo`:
 
 ```sh
-POSTGRES_HOST=aws-0-us-east-1.pooler.supabase.com
+POSTGRES_HOST=aws-0-us-east-2.pooler.supabase.com
 POSTGRES_PORT=5432
 POSTGRES_DB=postgres
 POSTGRES_USER=postgres.PROJECT_REF
@@ -79,6 +81,10 @@ roles get by default. It refuses to run twice. To change the password later, run
 `ALTER ROLE finance_demo_reader PASSWORD '…'` as the administrator and add a new
 version of the secret.
 
+A database seeded before 2026-12-25 shows names such as "Synthetic checking 101". Run
+`make db-rename-samples ENV_FILE=.env.demo` once to replace them. It changes only the
+names of sample rows.
+
 ## 3. Google Cloud
 
 In the [console](https://console.cloud.google.com), create a billing account and a
@@ -90,7 +96,7 @@ Open Cloud Shell, upload the certificate with its **Upload** menu, and run this 
 Paste the demo password when it waits. It will not appear on screen.
 
 ```sh
-PROJECT=aadaa-demo REGION=us-east1
+export PROJECT=aadaa-demo REGION=us-east5
 gcloud config set project "$PROJECT"
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
     secretmanager.googleapis.com
@@ -109,16 +115,25 @@ done
 git clone https://github.com/srini-velaga/aadaa.git
 ```
 
-Deploy now, and again after each API change:
+If a command says that a new account or API does not exist yet, wait a minute and run
+it again. For the password, repeat all three lines from `read` to `unset`.
+
+Deploy now, and again after each change to `services/api/`, `packages/`, `database/`,
+`pyproject.toml`, `uv.lock` or the Dockerfile. If the change has a new migration, apply it first: in the clone on your
+computer that holds `.env.demo`, run `git pull` and
+`make db-migrate ENV_FILE=.env.demo`. Then, in Cloud Shell:
 
 ```sh
-cd aadaa && git pull
-sh infrastructure/deploy-api.sh "$PROJECT" POOLER_HOST PROJECT_REF
+cd ~/aadaa && git pull
+sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF
 ```
 
+The script uses region `us-east5`. If you exported another `REGION` above, export it
+again in each new Cloud Shell session.
+
 The script builds the image, deploys it, checks `/health` and reads the demo account.
-It ends with the address for Vercel. Use `/health` and not `/healthz` from outside,
-because Cloud Run [reserves some paths ending in z](https://docs.cloud.google.com/run/docs/known-issues).
+It ends with the address for Vercel. Use `/health` from outside. Cloud Run answers
+`/healthz` with its own 404, because it [reserves some paths ending in z](https://docs.cloud.google.com/run/docs/known-issues).
 
 ## 4. Vercel
 
@@ -126,16 +141,23 @@ because Cloud Run [reserves some paths ending in z](https://docs.cloud.google.co
 2. Add these environment variables for Production and Preview:
    - `API_BASE_URL`: the address the script printed.
    - `ENABLE_EXPERIMENTAL_COREPACK`: `1`, so that Vercel uses the pinned pnpm.
-3. Deploy. In **Settings → Build and Deployment**, set **Node.js Version** to 24.x and
-   redeploy.
+3. Deploy. The first build can fail on Vercel's newer default Node version.
+4. In **Settings → Build and Deployment**, set **Node.js Version** to 24.x. Then
+   redeploy. [vercel.json](../apps/web/vercel.json) keeps the functions in Cleveland
+   (`cle1`), near the API.
+
+Under **Environment Variables**, keep **Enable access to System Environment Variables**
+selected. The build uses Vercel's `VERCEL` variable to hide the `/preview` pages. If you
+change this setting, redeploy.
 
 Add no database setting here. Every push to main then updates the site.
 
 ## Check it
 
-- The overview shows net worth and cash flow.
+- The overview shows net worth and cash flow, and **Check API** says it is online.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
+- `/preview/charts` on the site returns 404.
 
 ## If Supabase pauses the demo
 
@@ -156,14 +178,14 @@ are set up. Supabase Pro never pauses.
 ## Rollback
 
 - **API:** list versions with
-  `gcloud run revisions list --service aadaa-api --region us-east1`, then run
-  `gcloud run services update-traffic aadaa-api --region us-east1 --to-revisions NAME=100`.
+  `gcloud run revisions list --service aadaa-api --region us-east5`, then run
+  `gcloud run services update-traffic aadaa-api --region us-east5 --to-revisions NAME=100`.
   Before the next deployment run the same command with `--to-latest`.
 - **Web:** use **Instant Rollback** on the Vercel project.
 - **Database:** `make db-rollback` always acts on the local database. Fix the demo with
   a new migration, or create it again from step 1.
 - **Take the API offline:**
-  `gcloud run services delete aadaa-api --region us-east1`.
+  `gcloud run services delete aadaa-api --region us-east5`.
 
 ## A later environment for real users
 

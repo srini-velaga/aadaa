@@ -96,6 +96,11 @@ db-rollback:
 db-seed:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.seed
 
+# For databases seeded before the sample names became readable. Safe to repeat.
+.PHONY: db-rename-samples
+db-rename-samples:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.rename_samples
+
 # Suites that start PostgreSQL have no test_ prefix, so plain pytest skips them.
 PROVIDER_TESTS = $(shell find tests/providers -name '*.py' 2>/dev/null)
 DATABASE_TESTS = tests/finance $(if $(PROVIDER_TESTS),tests/providers)

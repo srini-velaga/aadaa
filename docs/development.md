@@ -59,7 +59,7 @@ separate terminals, start with `make db-up` and run each app individually. Use
 which also works from outside Cloud Run. `GET /readyz` runs
 `SELECT 1` with a two-second timeout and returns 503 on database failure. Both are
 operational checks outside the /v1 business API. **Check API** in the web app
-requests /healthz from the Next.js server, so it checks process health only.
+requests /health from the Next.js server, so it checks process health only.
 
 ### Settings
 
@@ -87,6 +87,7 @@ committed TypeScript client. Without the API, the overview shows
 | --- | --- |
 | `make db-migrate` | Upgrade to the latest revision |
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
+| `make db-rename-samples` | Give rows from an older seed their readable names. It leaves names you changed alone |
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
