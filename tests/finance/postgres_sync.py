@@ -695,9 +695,25 @@ def test_a_row_that_moves_between_accounts_counts_once(
     assert rows["a"].user_category == Category.DINING
 
 
-def test_a_pending_row_that_moves_and_posts_in_one_sync(
+MOVED = row("hold", day=None, account="card")
+POSTED = row("posted", account="card", replaces="hold")
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        [(Delta(added=(POSTED,), modified=(MOVED,)),)],
+        [(Delta(added=(POSTED,), modified=(MOVED,)), Delta(removed=("hold",)))],
+        [(Delta(modified=(MOVED,)), Delta(added=(POSTED,), removed=("hold",)))],
+        # Withdrawn first, in the same sync and in an earlier one.
+        [(Delta(removed=("hold",)), Delta(added=(MOVED,)), Delta(added=(POSTED,)))],
+        [(Delta(removed=("hold",)),), (Delta(added=(MOVED, POSTED)),)],
+    ],
+)
+def test_a_pending_row_that_moves_and_posts(
     runtime: Engine,  # noqa: F811
     worker: Engine,
+    later: list[tuple[Delta, ...]],
 ) -> None:
     bank = Bank(
         (
@@ -705,12 +721,7 @@ def test_a_pending_row_that_moves_and_posts_in_one_sync(
                 added=(row("hold", day=None), row("back", "10.10", account="savings"))
             ),
         ),
-        (
-            Delta(
-                added=(row("posted", account="card", replaces="hold"),),
-                modified=(row("hold", day=None, account="card"),),
-            ),
-        ),
+        *later,
     )
     connection, credential = connect(runtime, bank.scenario, bank)
     sync_connection(worker, bank, DEMO, connection, credential)
@@ -719,7 +730,8 @@ def test_a_pending_row_that_moves_and_posts_in_one_sync(
         assert set_category(conn, DEMO, rows["hold"].id, Category.DINING)
         pair = TransferPair(rows["hold"].id, rows["back"].id)
         assert answer_transfer(conn, DEMO, pair, False)
-    sync_connection(worker, bank, DEMO, connection, credential)
+    for _ in later:
+        sync_connection(worker, bank, DEMO, connection, credential)
     rows = ledger(runtime)
     assert rows.keys() == {"posted", "back"}
     assert rows["posted"].user_category == Category.DINING

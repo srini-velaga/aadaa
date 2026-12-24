@@ -9,9 +9,10 @@ stores. Only tests with the mock provider call it today.
 
 1. Read the saved cursor and close the database transaction.
 2. Fetch every page into memory.
-3. In one database transaction, reduce the pages to one net result, move the cursor and
-   apply the additions, changes, removals and gaps. The result follows the same rules as storing one page
-   after another.
+3. In one database transaction, move the cursor and apply the pages in order.
+
+We do not reduce the pages to one net result first. That lost the owner's answers when a
+row changed more than once, for example when it moved, posted and was removed.
 
 An error at any point leaves the rows and the cursor as they were, so a sync is always
 safe to repeat. If the data changes between two pages, all pages are dropped and the
