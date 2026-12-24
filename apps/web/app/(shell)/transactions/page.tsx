@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Loading } from "../../components/report";
 import { PageTitle } from "../../components/shell";
 import { signInConfig } from "../../session/config";
 import { loadAccounts } from "../../transactions";
@@ -29,7 +30,7 @@ export default function TransactionsPage() {
       <p className="mb-6 text-sm text-muted">
         Category edits are not available yet in this demo.
       </p>
-      <Suspense fallback={<p role="status">Loading transactions…</p>}>
+      <Suspense fallback={<Loading name="Transactions" />}>
         <Transactions />
       </Suspense>
     </>

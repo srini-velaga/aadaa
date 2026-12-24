@@ -25,10 +25,21 @@ body {
   width: min(1120px, 90%);
   margin-inline: auto;
 }
+.balance-report {
+  /* The first row holds the card and the landscape through every request state. */
+  --landscape-space: 0px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(calc(30rem + var(--landscape-space)), auto);
+  align-items: start;
+  gap: 1rem;
+  isolation: isolate;
+}
 .scene {
-  min-height: 370px;
-  display: flex;
-  align-items: center;
+  display: grid;
+  align-self: stretch;
+  padding-bottom: var(--landscape-space);
 }
 .landscape {
   position: absolute;
@@ -38,12 +49,20 @@ body {
   z-index: -1;
 }
 @media (max-width: 850px) {
-  .scene {
-    align-items: start;
-    padding-bottom: 36vw;
-    min-height: 0;
+  .balance-report {
+    --landscape-space: 36vw;
   }
   .landscape {
     width: 100%;
+  }
+}
+@keyframes reveal-figure {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .figure {
+    animation: reveal-figure 200ms ease-out;
   }
 }

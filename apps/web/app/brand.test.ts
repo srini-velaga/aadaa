@@ -50,7 +50,7 @@ it("keeps literal colors out of app sources including tests", () => {
 });
 it("reserves mint for backgrounds and decorative landscape hills", () => {
   const landscapes = new Set([
-    join("app", "(shell)", "page.tsx"),
+    join("app", "(shell)", "(overview)", "frame.tsx"),
     join("app", "preview", "auth", "preview-client.tsx"),
   ]);
   const forbidden = sources.filter((path) => {

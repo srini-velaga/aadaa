@@ -8,7 +8,14 @@ from decimal import Decimal
 from uuid import UUID
 
 from playwright.sync_api import expect, sync_playwright
-from postgres import admin, demo, server, web_server  # noqa: F401
+from postgres import (  # noqa: F401
+    admin,
+    assert_stable_layout,
+    demo,
+    observe_layout_shifts,
+    server,
+    web_server,
+)
 from sqlalchemy import Engine
 
 from database.balances import record_balance
@@ -34,6 +41,18 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(main).not_to_contain_text("Unavailable")
         seed(demo)
         seed_history(demo)
+        for width in (1440, 390):
+            tab = browser.new_page(viewport={"width": width, "height": 900})
+            observe_layout_shifts(tab)
+            tab.goto(url)
+            for label, text in (
+                ("Balances", "Vacation savings"),
+                ("Cash flow", "$31,200.00"),
+            ):
+                region = tab.get_by_role("region", name=label, exact=True)
+                expect(region).to_contain_text(text)
+            assert_stable_layout(tab)
+            tab.close()
         page.reload()
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
