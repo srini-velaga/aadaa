@@ -330,6 +330,21 @@ def test_browser_sign_in(
         rows.click()
         expect(detail.get_by_label("Your category")).to_have_value("travel")
         expect(detail).to_contain_text("Shopping")
+
+        # Leaving it out survives a reload, and so does bringing it back.
+        detail.get_by_role("button", name="Leave out").click()
+        expect(detail).to_contain_text("Left out of income and spending.")
+        page.reload()
+        expect(page.get_by_role("listitem").filter(has=rows)).to_contain_text(
+            "Left out"
+        )
+        rows.click()
+        detail.get_by_role("button", name="Bring back").click()
+        expect(detail).to_contain_text("Brought back")
+        page.reload()
+        rows.click()
+        expect(detail.get_by_role("button", name="Leave out")).to_be_visible()
+        expect(detail).not_to_contain_text("You left this transaction out")
         page.keyboard.press("Escape")
         page.get_by_role("searchbox").fill("shop of")
         expect(rows).to_have_count(1)
