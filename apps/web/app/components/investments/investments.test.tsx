@@ -92,6 +92,14 @@ describe("Investments", () => {
     expect(content(render({ ...data, positions: [low] }))).toContain(
       "Price $0.0000045 Value $4.50 Share",
     );
+    const longer = position("f", "10000", "0.000123456789", "1.23456789");
+    expect(content(render({ ...data, positions: [longer] }))).toContain(
+      "Price $0.000123457 Value $1.23 Share",
+    );
+    const high = position("g", "1", "123456.7891234", "123456.7891234");
+    expect(content(render({ ...data, positions: [high] }))).toContain(
+      "Price $123,456.789123 Value $123,456.79 Share",
+    );
     const short = position("e", "-3", "3.333333333333", "-9.999999999999");
     expect(content(render({ ...data, positions: [short] }))).toContain(
       "Price $3.333333 Value -$10.00 Share",

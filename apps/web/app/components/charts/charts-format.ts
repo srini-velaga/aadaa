@@ -57,8 +57,9 @@ export function formatExactAmount(
 }
 
 /**
- * Rounds an exact decimal string, to the currency's usual digits unless told
- * otherwise. An amount that would read as zero keeps its digits.
+ * Rounds an exact decimal string to the currency's usual digits, or to `digits`
+ * decimals, counted after the leading zeros of an amount under 1. An amount that
+ * would read as zero keeps its digits.
  */
 export function roundAmount(
   amount: string,
@@ -72,14 +73,12 @@ export function roundAmount(
     style: "currency",
     currency: currency.trim().toUpperCase(),
   }).resolvedOptions().maximumFractionDigits;
+  const zeros = /^-?0+\.(0*)/.exec(amount.trim())?.[1].length ?? 0;
   const rounded = new Intl.NumberFormat("en-US", {
     useGrouping: false,
-    maximumFractionDigits: digits ?? usual,
-    // A very low price keeps that many digits after its zeros.
-    ...(digits !== undefined && {
-      maximumSignificantDigits: digits,
-      roundingPriority: "morePrecision" as const,
-    }),
+    // 20 is the most that older browsers accept.
+    maximumFractionDigits:
+      digits === undefined ? usual : Math.min(digits + zeros, 20),
   }).format(amount.trim() as Intl.StringNumericLiteral);
   return /[1-9]/.test(rounded) ? rounded : amount;
 }
