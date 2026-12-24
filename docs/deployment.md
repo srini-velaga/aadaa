@@ -199,14 +199,10 @@ are set up. Supabase Pro never pauses.
 
 ## A later environment for real users
 
-Create new Supabase, Google Cloud and Vercel projects and repeat the same steps
-without `db-seed` and `db-demo`. Never reuse a demo project or password. It also needs
-the private login and sign-in settings from
-[ADR 0004](adr/0004-verified-sessions.md) and
-[ADR 0015](adr/0015-browser-sign-in.md), and the same removal of Supabase's API
-roles. Deleting an account needs the worker to run, and every restored backup needs the
-steps in [ADR 0022](adr/0022-export-and-deletion.md). `deploy-api.sh` passes only demo
-settings today. This work, with staging and automated deployment, is in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
+Follow [Private environment](private-environment.md). It never reuses a project or password
+of the demo. Deleting an account needs the worker to run, and every restored backup needs
+the steps in [ADR 0022](adr/0022-export-and-deletion.md). Staging and automated deployment
+are in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
 
 ### Invite someone
 
@@ -221,8 +217,12 @@ FROM auth.users u LEFT JOIN auth.mfa_factors f ON f.user_id = u.id
 WHERE u.id = 'USER_ID';
 ```
 
-Only then map them to an owner, as in ADR 0004. Without that mapping a session opens no
-data.
+Only then give them access, with the same ID. It lists the authenticators again and asks
+first. Without this a session opens no data.
+
+```sh
+make db-invite ENV_FILE=.env.private USER_ID=USER_ID
+```
 
 ### Reset a lost authenticator
 

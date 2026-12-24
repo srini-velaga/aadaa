@@ -1,0 +1,311 @@
+"""Try the hosted sign-in and API with two test users, then delete them.
+
+It covers what ADRs 0015, 0020 and 0022 want proven on a real project and a person
+cannot see on the screen. Real accounts are never read or changed.
+"""
+
+import base64
+import hashlib
+import hmac
+import os
+import struct
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from io import BytesIO
+from secrets import token_hex
+from typing import Any
+from uuid import UUID, uuid4
+from zipfile import ZipFile
+
+import httpx
+import sqlalchemy as sa
+from sqlalchemy import Engine, text
+
+from database.connection import maintenance_url
+from database.invite import authenticators, give_access, hosted_issuer
+from database.models import AccountRow, Confirmation, Identity, Observation, Owner
+
+READS = ("accounts", "overview", "cash-flow", "transactions", "connections")
+# The same statements as in docs/deployment.md, Reset a lost authenticator.
+RESET = (
+    "DELETE FROM auth.mfa_factors WHERE user_id = :id",
+    "DELETE FROM auth.sessions WHERE user_id = :id",
+)
+
+
+def check(passed: bool, what: str) -> None:
+    if not passed:
+        raise AssertionError(what)
+    print(f"✓ {what}", flush=True)
+
+
+def one_time_code(secret: str) -> str:
+    """The code an authenticator app shows now, from RFC 6238."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.digest(key, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1)
+    start = digest[-1] & 15
+    number = int.from_bytes(digest[start : start + 4]) & 0x7FFFFFFF
+    return f"{number % 1_000_000:06}"
+
+
+@dataclass
+class Person:
+    id: UUID
+    email: str
+    owner: UUID | None = None
+    account: UUID = field(default_factory=uuid4)
+    token: str = ""
+    factor: str = ""
+    setup_key: str = ""
+
+
+class Environment:
+    def __init__(self, auth: str, api: str, publishable: str, secret: str) -> None:
+        self.auth = httpx.Client(base_url=auth, timeout=30)
+        self.api = httpx.Client(base_url=api, timeout=30)
+        self.publishable, self.secret = publishable, secret
+
+    def sign_in_server(
+        self, method: str, path: str, token: str = "", body: Any = None
+    ) -> httpx.Response:
+        headers = {"apikey": self.publishable}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return self.auth.request(method, path, headers=headers, json=body)
+
+    def administer(self, method: str, path: str, body: Any = None) -> dict[str, Any]:
+        response = self.auth.request(
+            method, f"/admin/{path}", headers={"apikey": self.secret}, json=body
+        )
+        response.raise_for_status()
+        return dict(response.json())
+
+    def private(
+        self, person: Person, method: str, path: str, body: Any = None
+    ) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {person.token}"}
+        return self.api.request(method, f"/v1/{path}", headers=headers, json=body)
+
+    def email_step(self, person: Person) -> str:
+        """Sign in with an email code. Asking as administrator sends no email."""
+        link = {"type": "magiclink", "email": person.email}
+        code = self.administer("POST", "generate_link", link)["email_otp"]
+        body = {"type": "email", "email": person.email, "token": code}
+        response = self.sign_in_server("POST", "/verify", body=body)
+        response.raise_for_status()
+        return str(response.json()["access_token"])
+
+    def add_authenticator(self, token: str) -> httpx.Response:
+        body = {"factor_type": "totp", "friendly_name": token_hex(4), "issuer": "aadaa"}
+        return self.sign_in_server("POST", "/factors", token, body)
+
+    def enter_code(self, person: Person, token: str) -> None:
+        """Enter a new authenticator code in a session, which gets a new token."""
+        path = f"/factors/{person.factor}"
+        challenge = self.sign_in_server("POST", f"{path}/challenge", token)
+        challenge.raise_for_status()
+        body = {
+            "challenge_id": challenge.json()["id"],
+            "code": one_time_code(person.setup_key),
+        }
+        verified = self.sign_in_server("POST", f"{path}/verify", token, body)
+        verified.raise_for_status()
+        person.token = str(verified.json()["access_token"])
+
+    def first_sign_in(self, person: Person) -> None:
+        token = self.email_step(person)
+        added = self.add_authenticator(token)
+        added.raise_for_status()
+        factor = added.json()
+        person.factor, person.setup_key = factor["id"], factor["totp"]["secret"]
+        self.enter_code(person, token)
+
+
+def check_settings(env: Environment) -> None:
+    response = env.sign_in_server("GET", "/settings")
+    response.raise_for_status()
+    settings = response.json()
+    check(settings["disable_signup"] is True, "Nobody can sign up")
+    ways = [name for name, on in settings["external"].items() if on]
+    check(ways == ["email"], "Email is the only way to sign in")
+    check(not settings.get("passkeys_enabled"), "Passkeys are off")
+    check(not settings["mailer_autoconfirm"], "An email address must be confirmed")
+
+
+def check_sign_in(env: Environment, person: Person) -> None:
+    person.token = env.email_step(person)
+    refused = env.private(person, "GET", "accounts").status_code
+    check(refused == 403, "An email code alone opens no data")
+    env.first_sign_in(person)
+    refused = env.private(person, "GET", "accounts").status_code
+    check(refused == 401, "A signed-in person without access gets nothing")
+
+
+def check_isolation(env: Environment, first: Person, second: Person) -> None:
+    today = date.today().isoformat()
+    for person in (first, second):
+        opening = {"amount": "10.25", "as_of": today}
+        body = {
+            "request_id": str(person.account),
+            "name": f"Test {person.account}",
+            "kind": "checking",
+            "currency": "USD",
+            "opening_balance": opening,
+        }
+        created = env.private(person, "POST", "accounts", body)
+        check(created.status_code == 201, "A person can add an account")
+    for person, other in ((first, second), (second, first)):
+        answers = [env.private(person, "GET", path) for path in READS]
+        check(all(a.status_code == 200 for a in answers), "A person can read their own")
+        check(str(person.account) in answers[0].text, "Their account is there")
+        seen = "".join(a.text for a in answers)
+        check(str(other.account) not in seen, "The other person's account is not")
+        path = f"accounts/{other.account}"
+        entry = {
+            "request_id": str(uuid4()),
+            "currency": "USD",
+            "amount": "1",
+            "as_of": today,
+        }
+        attempts = [
+            env.private(person, "GET", path),
+            env.private(person, "GET", f"{path}/balances"),
+            env.private(person, "PATCH", path, {"name": "Taken"}),
+            env.private(person, "POST", f"{path}/archive", {"archived": True}),
+            env.private(person, "POST", f"{path}/balances", entry),
+        ]
+        check(
+            [a.status_code for a in attempts] == [404] * len(attempts),
+            "The other person's account cannot be opened or changed",
+        )
+    for person in (first, second):
+        account = env.private(person, "GET", f"accounts/{person.account}").json()
+        balances = env.private(person, "GET", f"accounts/{person.account}/balances")
+        check(
+            account["name"] == f"Test {person.account}"
+            and account["archived_at"] is None
+            and balances.text.count('"amount"') == 1,
+            "Nothing changed after those attempts",
+        )
+
+
+def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
+    stolen = env.email_step(person)
+    refused = env.add_authenticator(stolen).status_code
+    check(refused in (401, 403), "An email code alone cannot add an authenticator")
+    with admin.begin() as conn:
+        for statement in RESET:
+            conn.execute(text(statement), {"id": person.id})
+    ended = env.private(person, "GET", "accounts").status_code
+    check(ended == 401, "A reset ends every session at once")
+    env.first_sign_in(person)
+    opened = env.private(person, "GET", "accounts").status_code
+    check(opened == 200, "After a reset the person can set up again")
+
+
+def check_export(env: Environment, person: Person, other: Person) -> None:
+    """The person has just set up again, so their authenticator is new."""
+
+    def ask() -> dict[str, str]:
+        asked = env.private(person, "POST", "me/confirmations", {"action": "export"})
+        asked.raise_for_status()
+        return {"confirmation_id": asked.json()["id"]}
+
+    asked = ask()
+    env.enter_code(person, person.token)
+    refused = env.private(person, "POST", "me/export", asked).status_code
+    check(refused == 403, "A session cannot confirm with an authenticator it added")
+    env.enter_code(person, env.email_step(person))
+    # Supabase reports whole seconds, so let the code of this sign-in become older.
+    time.sleep(1.5)
+    asked = ask()
+    refused = env.private(person, "POST", "me/export", asked).status_code
+    check(refused == 403, "An export needs a new code")
+    env.enter_code(person, person.token)
+    answer = env.private(person, "POST", "me/export", asked)
+    again = env.private(person, "POST", "me/export", asked).status_code
+    check((answer.status_code, again) == (200, 403), "A new code allows one export")
+    with ZipFile(BytesIO(answer.content)) as archive:
+        exported = b"".join(archive.read(name) for name in archive.namelist())
+    check(
+        str(person.account).encode() in exported
+        and str(other.account).encode() not in exported,
+        "It holds their own data and nothing of the other person",
+    )
+
+
+def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
+    """Delete everything this run added. Name what is left instead of raising, so that
+    the failure that came first stays visible."""
+    owners = [person.owner for person in people if person.owner]
+    done = True
+    try:
+        with admin.begin() as conn:
+            for table in (Confirmation, Observation, AccountRow, Identity):
+                conn.execute(sa.delete(table).where(table.owner_id.in_(owners)))
+            conn.execute(sa.delete(Owner).where(Owner.id.in_(owners)))
+    except sa.exc.SQLAlchemyError:
+        done = False
+        print(f"✗ Delete these test owners: {', '.join(map(str, owners))}")
+    for person in people:
+        try:
+            env.administer("DELETE", f"users/{person.id}")
+        except httpx.HTTPError:
+            done = False
+            print(f"✗ Delete {person.email} under Authentication → Users")
+    return done
+
+
+def run(env: Environment, admin: Engine, issuer: str) -> None:
+    check_settings(env)
+    demo = env.api.get("/v1/demo/overview").status_code
+    check(demo == 503, "The private API has no demo data")
+    people: list[Person] = []
+    try:
+        for _ in range(2):
+            # Resend accepts and discards mail for this address.
+            email = f"delivered+aadaa-{token_hex(6)}@resend.dev"
+            body = {"email": email, "email_confirm": True}
+            user = env.administer("POST", "users", body)
+            people.append(Person(UUID(user["id"]), email))
+        first, second = people
+        for person in people:
+            check_sign_in(env, person)
+            with admin.begin() as conn:
+                authenticators(conn, person.id)
+                person.owner = give_access(conn, issuer, person.id)
+        check_isolation(env, first, second)
+        check_recovery(env, admin, first)
+        check_export(env, first, second)
+        left = env.private(second, "POST", "auth/sign-out").status_code
+        ended = env.private(second, "GET", "accounts").status_code
+        check((left, ended) == (204, 401), "Signing out ends the session at once")
+    finally:
+        removed = remove(env, admin, people)
+    check(removed, "The test users are deleted")
+
+
+def main() -> None:
+    issuer = hosted_issuer()
+    publishable = os.environ["SUPABASE_PUBLISHABLE_KEY"]
+    secret = os.environ["SUPABASE_SECRET_KEY"]
+    env = Environment(issuer, os.environ["API_BASE_URL"], publishable, secret)
+    # The Data API would be a second way to the tables, past our own checks.
+    rest = issuer.removesuffix("/auth/v1") + "/rest/v1/accounts"
+    answer = httpx.get(rest, headers={"apikey": publishable}, timeout=30)
+    check(not answer.is_success, "Supabase's Data API gives no data")
+    run(env, sa.create_engine(maintenance_url(), hide_parameters=True), issuer)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except AssertionError as failed:
+        sys.exit(f"✗ {failed}")
+    except httpx.HTTPStatusError as error:
+        # The address and status only. A body can hold a code or a token.
+        sys.exit(f"✗ {error.request.url.path} answered {error.response.status_code}")
+    except httpx.TransportError as error:
+        sys.exit(f"✗ {error.request.url.host} could not be reached")

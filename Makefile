@@ -135,6 +135,19 @@ check-plaid-sandbox:
 	uv run --no-sync --env-file .env.plaid python -m pytest -q -s --tb=line --show-capture=no \
 		tests/finance/sandbox_plaid.py
 
+# The private environment only. See docs/private-environment.md.
+.PHONY: db-private db-invite check-private
+db-private:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_private
+
+# Opens an empty set of accounts to USER_ID, once their authenticator is set up.
+db-invite:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.invite $(USER_ID)
+
+# Uses the hosted sign-in and API with two test users, then deletes them.
+check-private:
+	uv run --no-sync --env-file $(ENV_FILE) python -m scripts.check_private
+
 .PHONY: db-demo check-demo test-demo
 db-demo:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo
