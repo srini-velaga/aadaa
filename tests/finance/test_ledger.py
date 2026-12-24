@@ -38,6 +38,7 @@ def test_user_category_survives_provider_changes() -> None:
         {"posted_on": datetime(2026, 3, 10, tzinfo=UTC)},
         {"posted_on": None},
         {"pending": None},
+        {"left_out": None},
         {"provider_category": "dining"},
         {"user_category": "groceries"},
     ],

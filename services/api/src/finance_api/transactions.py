@@ -1,4 +1,4 @@
-"""List transactions and save the owner's category. See ADRs 0007 and 0009."""
+"""List transactions and save the owner's answers. See ADRs 0007, 0009 and 0019."""
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from dataclasses import asdict, astuple, dataclass
@@ -15,6 +15,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     ValidationInfo,
     WithJsonSchema,
@@ -23,7 +24,7 @@ from pydantic import (
 from sqlalchemy import Connection
 
 from database.balances import accounts_on
-from database.ledger import load_ledger, set_category
+from database.ledger import load_ledger, set_category, set_left_out
 
 from .accounts import NOT_FOUND, Access, Day
 from .demo import DemoAccess
@@ -157,13 +158,20 @@ class CategoryChoice(BaseModel):
     )
 
 
+class LeftOutChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    left_out: StrictBool = Field(
+        description="True leaves it out of income and spending. False brings it back."
+    )
+
+
 def _ledger(
-    conn: Connection, owner: UUID
+    conn: Connection, owner: UUID, *, left_out: bool = True
 ) -> tuple[list[Transaction], set[UUID], dict[UUID, Exclusion]]:
     # Why a row is excluded can depend on any other row, so load the whole ledger
     # and not only a page. Accounts come second: one added in between is harmless,
     # but a row whose account is missing is not.
-    rows, decisions = load_ledger(conn, owner)
+    rows, decisions = load_ledger(conn, owner, left_out=left_out)
     accounts = accounts_on(conn, owner, datetime.now(UTC).date())
     reasons = exclusions(owner, accounts, rows, decisions)
     return rows, {account.id for account in accounts}, reasons
@@ -185,8 +193,10 @@ def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
     )
 
 
-def _page(conn: Connection, owner: UUID, filters: Filters) -> TransactionPage:
-    rows, accounts, reasons = _ledger(conn, owner)
+def _page(
+    conn: Connection, owner: UUID, filters: Filters, *, left_out: bool = True
+) -> TransactionPage:
+    rows, accounts, reasons = _ledger(conn, owner, left_out=left_out)
     if filters.account_id is not None and filters.account_id not in accounts:
         raise HTTPException(404, "Account not found")
     found = sorted(filter(filters.match, rows), key=Position.of, reverse=True)
@@ -197,6 +207,14 @@ def _page(conn: Connection, owner: UUID, filters: Filters) -> TransactionPage:
         if len(found) > len(shown)
         else None,
     )
+
+
+def _saved(conn: Connection, owner: UUID, row_id: UUID, saved: bool) -> TransactionItem:
+    if not saved:
+        raise HTTPException(404, "Transaction not found")
+    rows, _, reasons = _ledger(conn, owner)
+    [row] = (row for row in rows if row.id == row_id)
+    return _item(row, reasons)
 
 
 @router.get("/transactions", responses=SIGN_IN | NOT_FOUND)
@@ -218,11 +236,23 @@ def choose_category(
     replaced the transaction, so reload then too.
     """
     conn, owner = access
-    if not set_category(conn, owner, transaction_id, body.category):
-        raise HTTPException(404, "Transaction not found")
-    rows, _, reasons = _ledger(conn, owner)
-    [row] = (row for row in rows if row.id == transaction_id)
-    return _item(row, reasons)
+    saved = set_category(conn, owner, transaction_id, body.category)
+    return _saved(conn, owner, transaction_id, saved)
+
+
+@router.put("/transactions/{transaction_id}/left-out", responses=SIGN_IN | NOT_FOUND)
+def choose_left_out(
+    transaction_id: UUID, body: LeftOutChoice, access: Access
+) -> TransactionItem:
+    """Leave a transaction out of income and spending, or bring it back.
+
+    It stays in the list with the exclusion left_out_by_owner. Balances, net worth
+    and other transactions never change. Repeating a save is safe. A 404 can mean
+    that a newer version replaced the transaction, so reload then.
+    """
+    conn, owner = access
+    saved = set_left_out(conn, owner, transaction_id, body.left_out)
+    return _saved(conn, owner, transaction_id, saved)
 
 
 @router.get("/demo/transactions", responses=NOT_FOUND)
@@ -230,4 +260,4 @@ def demo_transactions(
     access: DemoAccess, filters: Annotated[Filters, Query()]
 ) -> TransactionPage:
     """List the synthetic owner's transactions. No sign-in, and nothing to save."""
-    return _page(*access, filters)
+    return _page(*access, filters, left_out=False)

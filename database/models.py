@@ -266,6 +266,19 @@ class TransferLink(Base):
     )
 
 
+class LeftOutTransaction(Base):
+    """A row that the owner keeps out of income and spending. No row means it counts."""
+
+    __tablename__ = "left_out_transactions"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"], ["transactions.owner_id", "transactions.id"]
+        ),
+    )
+
+
 class ProviderConnection(Base):
     """An owner's sign-in at one institution, with the position of its last sync.
 

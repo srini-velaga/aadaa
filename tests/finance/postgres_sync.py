@@ -42,7 +42,12 @@ from sqlalchemy import Engine, select
 from database.balances import accounts_on
 from database.connection import owner_transaction, service_engine
 from database.demo import DEMO
-from database.ledger import answer_transfer, load_ledger, set_category
+from database.ledger import (
+    answer_transfer,
+    load_ledger,
+    set_category,
+    set_left_out,
+)
 from database.models import (
     Base,
     ImportRecord,
@@ -274,9 +279,11 @@ def test_each_sync_and_its_replay(
                 pending = rows["coffee-pending"]
                 assert pending.pending and pending.posted_on == date(2026, 11, 5)
                 assert set_category(conn, DEMO, pending.id, Category.DINING)
+                assert set_left_out(conn, DEMO, pending.id, True)
         else:
-            # The owner's category moved to the posted charge.
+            # The owner's answers moved to the posted charge.
             assert rows["coffee-posted"].user_category == Category.DINING
+            assert [k for k, r in rows.items() if r.left_out] == ["coffee-posted"]
         # A batch that is delivered again changes nothing at all.
         before, flow = stored(admin), totals(runtime)
         rewind(admin, connection, starts[-1])
@@ -697,8 +704,9 @@ def test_a_row_that_moves_between_accounts_counts_once(
         if account == CHECKING:
             with owner_transaction(runtime, DEMO) as conn:
                 assert set_category(conn, DEMO, rows["a"].id, Category.DINING)
+                assert set_left_out(conn, DEMO, rows["a"].id, True)
     # The owner's answers follow the provider's ID.
-    assert rows["a"].user_category == Category.DINING
+    assert rows["a"].user_category == Category.DINING and rows["a"].left_out
 
 
 def test_answers_return_with_rows_that_moved_and_were_withdrawn(
@@ -762,13 +770,14 @@ def test_a_pending_row_that_moves_and_posts(
     rows = ledger(runtime)
     with owner_transaction(runtime, DEMO) as conn:
         assert set_category(conn, DEMO, rows["hold"].id, Category.DINING)
+        assert set_left_out(conn, DEMO, rows["hold"].id, True)
         pair = TransferPair(rows["hold"].id, rows["back"].id)
         assert answer_transfer(conn, DEMO, pair, False)
     for _ in later:
         sync_connection(worker, bank, DEMO, connection, credential)
     rows = ledger(runtime)
     assert rows.keys() == {"posted", "back"}
-    assert rows["posted"].user_category == Category.DINING
+    assert rows["posted"].user_category == Category.DINING and rows["posted"].left_out
     with owner_transaction(runtime, DEMO) as conn:
         [decision] = load_ledger(conn, DEMO)[1]
     moved = TransferPair(rows["posted"].id, rows["back"].id)

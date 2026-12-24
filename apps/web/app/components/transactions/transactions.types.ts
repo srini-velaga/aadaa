@@ -17,7 +17,8 @@ export interface TransactionExclusion {
     | "card_payment"
     | "pending"
     | "unsupported_currency"
-    | "uncategorized";
+    | "uncategorized"
+    | "left_out_by_owner";
   /** The other owned account, or null when only one side is known. */
   counterpartAccountId: string | null;
 }

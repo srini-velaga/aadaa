@@ -1,9 +1,11 @@
 """Why a row is left out of the totals must agree with the totals themselves."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
 
+import pytest
 from financial_core.accounts import Account, AccountType, Money
 from financial_core.cash_flow import TransferDecision, TransferPair, cash_flow
 from financial_core.exclusions import Exclusion, ExclusionKind, exclusions
@@ -112,3 +114,17 @@ def test_a_matched_transfer_in_another_currency_names_its_other_side() -> None:
         UUID(int=1): Exclusion(ExclusionKind.INTERNAL_TRANSFER, other.id),
         UUID(int=2): Exclusion(ExclusionKind.INTERNAL_TRANSFER, EURO),
     }
+
+
+@pytest.mark.parametrize("left_out", ROWS, ids=lambda r: str(r.id.int))
+def test_leaving_a_row_out_changes_nothing_else(left_out: Transaction) -> None:
+    before = exclusions(OWNER, ACCOUNTS, ROWS, DECISIONS)
+    rows = [replace(r, left_out=True) if r == left_out else r for r in ROWS]
+    after = exclusions(OWNER, ACCOUNTS, rows, DECISIONS)
+    assert after == before | {left_out.id: Exclusion(ExclusionKind.LEFT_OUT_BY_OWNER)}
+    # Only the row's own amount goes, and nothing if it did not count before.
+    counted = Decimal(0) if left_out.id in before else left_out.amount.amount
+    old = cash_flow(OWNER, ACCOUNTS, ROWS, DECISIONS)
+    new = cash_flow(OWNER, ACCOUNTS, rows, DECISIONS)
+    assert old.net.amount - new.net.amount == counted
+    assert new.transfers == old.transfers

@@ -32,11 +32,13 @@ from database.ledger import (
     record_transaction,
     remove_transaction,
     set_category,
+    set_left_out,
 )
 from database.models import (
     AccountRow,
     Base,
     CategoryOverride,
+    LeftOutTransaction,
     Observation,
     TransactionRow,
     TransferLink,
@@ -45,6 +47,7 @@ from database.provision_demo import provision
 from database.seed import SECOND, seed
 
 LEDGER = (TransactionRow, CategoryOverride, TransferLink)
+ANSWERS = (*LEDGER[1:], LeftOutTransaction)
 CHECKING, CARD = UUID(int=701), UUID(int=702)
 DAY = date(2026, 3, 1)
 CONFIG = Config("database/alembic.ini")
@@ -105,11 +108,12 @@ def test_two_owners_never_share_ledger_rows(runtime: Engine) -> None:  # noqa: F
                     owner_id=owner, outflow_id=out, inflow_id=back, accepted=True
                 )
             )
+            assert set_left_out(conn, owner, out, True)
             saved[owner] = out, back
     for owner, other in ((DEMO, SECOND), (SECOND, DEMO)):
         out, back = saved[other]
         with owner_transaction(runtime, owner) as conn:
-            for model in LEDGER:
+            for model in (*LEDGER, LeftOutTransaction):
                 assert set(conn.scalars(select(model.owner_id))) == {owner}
                 assert not conn.execute(
                     sa.delete(model)
@@ -119,6 +123,8 @@ def test_two_owners_never_share_ledger_rows(runtime: Engine) -> None:  # noqa: F
             assert load_ledger(conn, other) == ([], [])
             rows, decisions = load_ledger(conn, owner)
             assert {r.id for r in rows} == set(saved[owner])
+            assert {r.id for r in rows if r.left_out} == {saved[owner][0]}
+            assert not set_left_out(conn, owner, out, False)
             assert decisions == [TransferDecision(TransferPair(*saved[owner]), True)]
         # Writing as the other owner, or pointing at their rows, must fail.
         writes: list[tuple[sa.Insert, str]] = [
@@ -131,6 +137,18 @@ def test_two_owners_never_share_ledger_rows(runtime: Engine) -> None:  # noqa: F
             (
                 sa.insert(CategoryOverride).values(
                     owner_id=owner, transaction_id=out, category="other"
+                ),
+                "23503",
+            ),
+            (
+                sa.insert(LeftOutTransaction).values(
+                    owner_id=other, transaction_id=back
+                ),
+                "42501",
+            ),
+            (
+                sa.insert(LeftOutTransaction).values(
+                    owner_id=owner, transaction_id=out
                 ),
                 "23503",
             ),
@@ -158,7 +176,9 @@ def test_two_owners_never_share_ledger_rows(runtime: Engine) -> None:  # noqa: F
             record(conn, other, "c")
         assert state(error) == "42501"
     with runtime.connect() as conn:
-        assert not any(conn.execute(select(model)).all() for model in LEDGER)
+        assert not any(
+            conn.execute(select(model)).all() for model in (*LEDGER, *ANSWERS)
+        )
 
 
 def test_storage_rejects_invalid_rows(runtime: Engine) -> None:  # noqa: F811
@@ -679,6 +699,8 @@ def test_runtime_logins(
         sa.insert(TransferLink).values(**pair, accepted=True),
         sa.update(TransferLink).values(accepted=False),
         sa.delete(TransferLink),
+        sa.insert(LeftOutTransaction).values(**key),
+        sa.delete(LeftOutTransaction),
     )
     facts = (
         sa.update(TransactionRow).values(amount=0),
@@ -691,6 +713,7 @@ def test_runtime_logins(
     moves = (
         sa.update(CategoryOverride).values(transaction_id=rows[1].id),
         sa.update(TransferLink).values(outflow_id=rows[2].id),
+        sa.update(LeftOutTransaction).values(transaction_id=rows[1].id),
     )
     # The private login changes the owner's answers, never the original facts.
     with owner_transaction(private, DEMO) as conn:
@@ -698,12 +721,21 @@ def test_runtime_logins(
         for statement in changes:
             assert conn.scalar(statement.returning(sa.literal(1))) == 1
     with owner_transaction(private, SECOND) as conn:
-        assert not any(conn.execute(select(model)).all() for model in LEDGER)
+        assert not any(
+            conn.execute(select(model)).all() for model in (*LEDGER, *ANSWERS)
+        )
     with owner_transaction(private, DEMO) as conn:
+        assert set_left_out(conn, DEMO, rows[0].id, True)
         assert set_category(conn, DEMO, rows[0].id, Category.OTHER)
         assert answer_transfer(conn, DEMO, TransferPair(rows[0].id, rows[1].id), True)
     with owner_transaction(reader, DEMO) as conn:
-        assert len(load_ledger(conn, DEMO)[0]) == len(rows)
+        assert len(load_ledger(conn, DEMO, left_out=False)[0]) == len(rows)
+    # The demo has no such choice, so its login cannot read one either.
+    with (
+        pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+        owner_transaction(reader, DEMO) as conn,
+    ):
+        load_ledger(conn, DEMO)
     for engine, forbidden in ((private, facts + moves), (reader, facts + changes)):
         for statement in forbidden:
             with (
@@ -772,3 +804,82 @@ def test_seeded_history_rolls_back(admin: Engine) -> None:  # noqa: F811
     seed_history(admin)
     command.downgrade(CONFIG, "base")
     assert sa.inspect(admin).get_table_names() == ["alembic_version"]
+
+
+def left_out(conn: Connection, owner: UUID) -> set[UUID]:
+    return {r.id for r in load_ledger(conn, owner)[0] if r.left_out}
+
+
+def test_leaving_a_row_out_is_the_owners_answer(runtime: Engine) -> None:  # noqa: F811
+    for owner in (SECOND, DEMO):
+        with owner_transaction(runtime, owner) as conn:
+            add_accounts(conn, owner)
+            row, spare = record(conn, owner, "a"), record(conn, owner, "b")
+            assert left_out(conn, owner) == set()
+            for _ in range(2):
+                assert set_left_out(conn, owner, row, True)
+                assert left_out(conn, owner) == {row}
+            # The source changes the row, and the choice stays.
+            assert record(conn, owner, "a", "-80", pending=False) == row
+            assert left_out(conn, owner) == {row}
+    with owner_transaction(runtime, DEMO) as conn:
+        for _ in range(2):
+            assert set_left_out(conn, DEMO, row, False)
+            assert left_out(conn, DEMO) == set()
+        assert not set_left_out(conn, DEMO, uuid4(), True)
+        remove_transaction(conn, DEMO, CHECKING, "b")
+        assert not set_left_out(conn, DEMO, spare, True)
+    with owner_transaction(runtime, SECOND) as conn:
+        assert len(left_out(conn, SECOND)) == 1
+
+
+def test_a_replacement_stays_left_out(runtime: Engine) -> None:  # noqa: F811
+    link = {"predecessor_source_id": "pending"}
+    with owner_transaction(runtime, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        pending = record(conn, DEMO, "pending", pending=True)
+        assert set_left_out(conn, DEMO, pending, True)
+        posted = record(conn, DEMO, "posted", **link)
+        assert left_out(conn, DEMO) == {posted}
+        # Deliveries repeat and arrive out of order.
+        record(conn, DEMO, "pending", pending=True)
+        record(conn, DEMO, "posted", **link)
+        assert left_out(conn, DEMO) == {posted}
+        # A withdrawn row that returns, or comes back under another ID.
+        remove_transaction(conn, DEMO, CHECKING, "posted")
+        assert left_out(conn, DEMO) == {pending}
+        remove_transaction(conn, DEMO, CHECKING, "pending")
+        assert left_out(conn, DEMO) == set()
+        again = record(conn, DEMO, "again", **link)
+        assert left_out(conn, DEMO) == {again}
+        # Once brought back, replaying older versions does not leave it out again.
+        assert set_left_out(conn, DEMO, again, False)
+        record(conn, DEMO, "pending", pending=True)
+        record(conn, DEMO, "again", **link)
+        assert left_out(conn, DEMO) == set()
+
+
+def test_left_out_migration(admin: Engine) -> None:  # noqa: F811
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    seed(admin)
+    with admin.begin() as conn:
+        forced = "SELECT relforcerowsecurity FROM pg_class WHERE oid = to_regclass(:t)"
+        table = LeftOutTransaction.__tablename__
+        assert conn.scalar(text(forced), {"t": table}) is True
+        add_accounts(conn, DEMO)
+        row = record(conn, DEMO, "a")
+        assert set_left_out(conn, DEMO, row, True)
+    # The choice exists nowhere else, so a rollback must not drop it.
+    before = everything(admin)
+    with pytest.raises(sa.exc.IntegrityError):
+        command.downgrade(CONFIG, "0009")
+    assert everything(admin) == before
+    with admin.begin() as conn:
+        assert set_left_out(conn, DEMO, row, False)
+    command.downgrade(CONFIG, "0009")
+    with admin.connect() as conn:
+        assert table not in sa.inspect(conn).get_table_names()
+        assert conn.scalars(select(TransactionRow.id)).all() == [row]
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
