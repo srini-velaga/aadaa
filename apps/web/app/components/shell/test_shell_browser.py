@@ -1,0 +1,179 @@
+"""Playwright Chromium checks for the RKI-37 app shell.
+
+Run from the repository root against the built Next.js app (no API or database):
+    .venv/bin/python -m pytest -q apps/web/app/components/shell/test_shell_browser.py
+"""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+
+import pytest
+from playwright.sync_api import (
+    Browser,
+    FloatRect,
+    Locator,
+    Page,
+    expect,
+    sync_playwright,
+)
+
+from tests.finance.postgres import web_server
+
+ROUTES = [
+    ("/", "Overview"),
+    ("/accounts", "Accounts"),
+    ("/transactions", "Transactions"),
+    ("/investments", "Investments"),
+    ("/settings", "Settings"),
+]
+PREVIEWS = ["/preview/account-card", "/preview/auth", "/preview/manual-accounts"]
+
+
+@pytest.fixture(scope="module")
+def base_url() -> Generator[str]:
+    # Nothing listens on port 1, so the overview renders its unavailable state.
+    with web_server("http://127.0.0.1:1") as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
+def browser() -> Generator[Browser]:
+    with sync_playwright() as playwright:
+        instance = playwright.chromium.launch()
+        yield instance
+        instance.close()
+
+
+@pytest.fixture
+def page(browser: Browser, base_url: str) -> Generator[Page]:
+    context = browser.new_context(
+        base_url=base_url, viewport={"width": 1280, "height": 800}
+    )
+    tab = context.new_page()
+    problems: list[str] = []
+    tab.on("pageerror", lambda error: problems.append(str(error)))
+    tab.on(
+        "console",
+        lambda msg: problems.append(msg.text) if msg.type == "error" else None,
+    )
+    yield tab
+    context.close()
+    assert problems == []
+
+
+def main_nav(page: Page) -> Locator:
+    return page.get_by_role("navigation", name="Main")
+
+
+def box(locator: Locator) -> FloatRect:
+    bounds = locator.bounding_box()
+    assert bounds is not None
+    return bounds
+
+
+@pytest.mark.parametrize("width", [320, 360, 768, 1280])
+def test_every_route_fits_the_viewport(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
+    for path, title in ROUTES:
+        page.goto(path)
+        expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        expect(page).to_have_title(f"{title} · Folio")
+        assert page.evaluate("document.documentElement.scrollWidth") <= width, path
+        links = main_nav(page).get_by_role("link")
+        expect(links).to_have_count(len(ROUTES))
+        for link in links.all():
+            bounds = box(link)
+            assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width
+            assert bounds["height"] >= 44
+            assert link.evaluate("e => e.scrollWidth <= e.clientWidth"), path
+
+
+def test_large_text_does_not_scroll_sideways(page: Page) -> None:
+    page.set_viewport_size({"width": 320, "height": 800})
+    for path, _ in ROUTES[1:]:
+        page.goto(path)
+        page.add_style_tag(content="html { font-size: 200% }")
+        assert page.evaluate("document.documentElement.scrollWidth") <= 320, path
+
+
+@pytest.mark.parametrize(("width", "edge"), [(360, "Bottom"), (1280, "Left")])
+def test_current_page_is_visible_in_forced_colors(
+    page: Page, width: int, edge: str
+) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
+    page.emulate_media(forced_colors="active")
+    page.goto("/accounts")
+    background = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    for link in main_nav(page).get_by_role("link").all():
+        color = link.evaluate(f"e => getComputedStyle(e).border{edge}Color")
+        is_current = link.get_attribute("aria-current") is not None
+        assert (color != background) is is_current
+
+
+def test_navigation_is_beside_main_on_desktop_and_above_it_on_mobile(
+    page: Page,
+) -> None:
+    page.goto("/accounts")
+    nav, main = main_nav(page), page.get_by_role("main")
+    assert box(nav)["x"] + box(nav)["width"] <= box(main)["x"]
+
+    page.set_viewport_size({"width": 360, "height": 800})
+    assert box(nav)["y"] + box(nav)["height"] <= box(main)["y"]
+    tops = {box(link)["y"] for link in nav.get_by_role("link").all()}
+    assert len(tops) == 1, "compact navigation must stay on one row"
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto("/", wait_until="networkidle")
+    skip = page.get_by_role("link", name="Skip to main content")
+    expect(skip).not_to_be_in_viewport()
+
+    page.keyboard.press("Tab")
+    expect(skip).to_be_focused()
+    expect(skip).to_be_in_viewport(ratio=1)
+    for _, title in ROUTES:
+        page.keyboard.press("Tab")
+        link = main_nav(page).get_by_role("link", name=title)
+        expect(link).to_be_focused()
+        assert link.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Check API")).to_be_focused()
+
+    skip.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("main")).to_be_focused()
+    expect(skip).not_to_be_in_viewport()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Check API")).to_be_focused()
+
+
+def test_current_page_follows_client_navigation(page: Page) -> None:
+    page.goto("/", wait_until="networkidle")
+    page.evaluate("window.sameDocument = true")
+    current = main_nav(page).locator("[aria-current]")
+    for path, title in [*ROUTES[1:], ROUTES[0]]:
+        link = main_nav(page).get_by_role("link", name=title)
+        link.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        expect(current).to_have_count(1)
+        expect(current).to_have_text(title)
+        expect(current).to_have_attribute("aria-current", "page")
+        assert page.url.endswith(path)
+    assert page.evaluate("window.sameDocument") is True, "layout must be shared"
+
+    page.go_back()
+    expect(current).to_have_text("Settings")
+
+
+def test_previews_are_reachable_and_outside_the_shell(page: Page) -> None:
+    page.goto("/")
+    assert page.locator("a[href*='preview']").count() == 0
+    for path in PREVIEWS:
+        response = page.goto(path)
+        assert response is not None and response.status == 200
+        expect(page.get_by_role("main")).to_have_count(1)
+        expect(main_nav(page)).to_have_count(0)
