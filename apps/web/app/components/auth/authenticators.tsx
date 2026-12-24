@@ -93,7 +93,7 @@ export function Authenticators({
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg font-serif text-2xl tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className="w-fit rounded-lg font-semibold text-2xl tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         Authenticator apps
       </h2>

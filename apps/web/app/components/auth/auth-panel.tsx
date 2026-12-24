@@ -688,7 +688,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Set up your authenticator app
           </h2>
