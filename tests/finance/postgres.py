@@ -1152,6 +1152,56 @@ def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(exercise())
 
 
+def test_demo_connections_are_reused_without_an_owner(
+    demo: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(demo)
+    engine = reader_engine()
+    assert reader_engine() is engine
+    pid = text("SELECT pg_backend_pid()")
+    accounts = select(AccountRow.owner_id)
+
+    def visit(owner: UUID) -> int:
+        with owner_transaction(engine, owner) as conn:
+            assert set(conn.scalars(accounts)) == {owner}
+            return int(conn.scalar(pid) or 0)
+
+    # One connection serves both owners in turn, and nobody between them.
+    first = visit(DEMO)
+    for failing in (False, True):
+        if failing:
+            with pytest.raises(sa.exc.DBAPIError), owner_transaction(engine, DEMO) as c:
+                assert c.scalars(accounts).all()
+                c.exec_driver_sql("SELECT 1 / 0")
+        with engine.begin() as conn:
+            assert conn.scalar(pid) == first
+            assert not conn.scalar(text("SELECT current_setting('finance.owner_id')"))
+            assert not conn.scalars(accounts).all()
+        assert visit(SECOND) == first
+        assert visit(DEMO) == first
+
+    # Two revisions can overlap while deploying. Supabase Free allows 15.
+    held = [engine.connect() for _ in range(5)]
+    with pytest.raises(sa.exc.TimeoutError):
+        engine.connect()
+    for conn in held:
+        conn.close()
+
+    # A pooler restart or a paused container leaves dead connections behind.
+    with demo.begin() as conn:
+        conn.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE usename = 'finance_demo_reader'"
+            )
+        )
+    assert visit(DEMO) != first
+    # A new password or server gets its own pool.
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    assert reader_engine() is not engine
+    engine.dispose()
+
+
 @contextmanager
 def server(cmd: list[str], env: dict[str, str]) -> Iterator[str]:
     with socket.socket() as sock:
