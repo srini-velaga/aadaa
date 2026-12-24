@@ -76,7 +76,8 @@ User edits follow the transaction ID.
 
 A posted transaction gets a new ID and names the pending one it replaces when
 the provider knows it. Within a normal sync, drop the pending row when `removed`
-lists it and do not infer it from the posted row. The removal can arrive on a
+lists it. Storage also hides it as soon as the posted row names it
+([0009](0009-ledger-storage.md)). The removal can arrive on a
 [different page of the same
 sync](https://plaid.com/docs/transactions/transactions-data/), so commit after
 the last page. A pending transaction can also be removed without ever posting.

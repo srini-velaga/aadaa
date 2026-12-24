@@ -1,0 +1,98 @@
+"""Checks on the generated demo history that need no database."""
+
+from collections import Counter
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+from financial_core.accounts import Account, Money, usd_net_worth
+from financial_core.cash_flow import cash_flow
+from financial_core.ledger import Category, Transaction
+
+from database.demo import DEMO
+from database.history import balances, transactions
+from database.seed import ACCOUNTS
+
+CHECKING, SAVINGS, CARD = (UUID(int=i) for i in (101, 102, 103))
+OWNED = [a for a in ACCOUNTS if a.owner_id == DEMO]
+ROWS = transactions()
+
+
+def on(rows: list[Transaction], month: int) -> list[Transaction]:
+    return [r for r in rows if r.posted_on.month == month]
+
+
+def test_history_is_repeatable_and_obviously_synthetic() -> None:
+    assert transactions() == ROWS
+    assert balances() == balances()
+    assert len({row.id for row in ROWS}) == len(ROWS) > 200
+    assert {row.owner_id for row in ROWS} == {DEMO}
+    assert all(row.merchant and row.merchant.startswith("Synthetic ") for row in ROWS)
+    # Every month of 2025 has income and spending, so no chart has an empty bar.
+    assert {row.posted_on.year for row in ROWS} == {2025}
+    for month in range(1, 13):
+        categories = {row.category for row in on(ROWS, month)}
+        assert {Category.INCOME, Category.GROCERIES, Category.TRANSFER} <= categories
+
+
+def test_history_covers_each_kind_of_row() -> None:
+    flow = cash_flow(DEMO, OWNED, ROWS)
+    by_id = {row.id: row for row in ROWS}
+    pairs = Counter(by_id[p.outflow_id].category for p in flow.transfers.matched)
+    # Twelve monthly savings transfers less December's, plus one withdrawal.
+    assert pairs == {Category.TRANSFER: 12, Category.CARD_PAYMENT: 12}
+    assert not flow.transfers.review
+    assert not (flow.one_sided or flow.unclassified or flow.unsupported)
+    refunds = [
+        r for r in ROWS if r.amount.amount > 0 and r.category == Category.SHOPPING
+    ]
+    assert len(refunds) == 2 and {r.account_id for r in refunds} == {CARD}
+    pending = [by_id[i] for i in flow.pending]
+    assert len(pending) == 3
+    assert min(r.posted_on for r in pending) >= date(2025, 12, 30)
+    assert flow.income == Money(Decimal(1300 * 24), "USD")
+
+
+def test_balances_agree_with_the_ledger_and_the_seeded_accounts() -> None:
+    kinds = {a.id: a.kind for a in OWNED}
+    known = {(b.account_id, b.as_of): b.amount for b in balances()}
+    days = sorted({day for _, day in known})
+    assert days[0] == date(2024, 12, 31) and days[-1] == date(2025, 12, 31)
+    assert len(days) == 13 and len(known) == 39
+    # One month where the savings balance is unknown, not zero or carried over.
+    gaps = [key for key, amount in known.items() if amount is None]
+    assert gaps == [(SAVINGS, date(2025, 8, 31))]
+    for account in (CHECKING, SAVINGS, CARD):
+        sign = -1 if kinds[account].is_debt else 1
+        opening = known[account, days[0]]
+        assert opening is not None
+        for day in days:
+            amount = known[account, day]
+            if amount is None:
+                continue
+            assert amount >= 0
+            moved = sum(
+                r.amount.amount
+                for r in ROWS
+                if r.account_id == account and not r.pending and r.posted_on <= day
+            )
+            assert amount == opening + sign * moved
+        # The year ends at the balance the accounts are seeded with on Jan 1.
+        assert known[account, days[-1]] == next(
+            a.balance for a in OWNED if a.id == account
+        )
+
+
+def test_the_gap_is_reported_in_net_worth() -> None:
+    def total(day: date) -> tuple[Money | None, tuple[UUID, ...]]:
+        found = [
+            Account(DEMO, b.account_id, kind, "USD", b.amount)
+            for b in balances()
+            for kind in [{a.id: a.kind for a in OWNED}[b.account_id]]
+            if b.as_of == day
+        ]
+        result = usd_net_worth(DEMO, found)
+        return result.total, result.unavailable
+
+    assert total(date(2025, 12, 31)) == (Money(Decimal("3643.32"), "USD"), ())
+    assert total(date(2025, 8, 31))[1] == (SAVINGS,)
