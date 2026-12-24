@@ -32,7 +32,7 @@ def record_transaction(
     merchant: str | None,
     provider_category: Category | None,
     predecessor_source_id: str | None = None,
-    source_account_id: str | None = None,
+    link_number: int = 0,
 ) -> UUID:
     """Store the source's latest version of a row and return its stable ID.
 
@@ -56,8 +56,11 @@ def record_transaction(
         "provider_category": provider_category,
         "removed_at": None,
     }
-    if source_account_id is not None:
-        facts["source_account_id"] = source_account_id
+    # Only an account that went on under another ID has a number.
+    added, kept = {}, {}
+    if link_number:
+        added["link_number"] = link_number
+        kept["link_number"] = sa.func.greatest(TransactionRow.link_number, link_number)
     row_id: UUID = conn.execute(
         insert(TransactionRow)
         .values(
@@ -67,11 +70,13 @@ def record_transaction(
             source_id=source_id,
             predecessor_source_id=predecessor_source_id,
             **facts,
+            **added,
         )
         .on_conflict_do_update(
             constraint="transaction_source",
             set_={
                 **facts,
+                **kept,
                 # A later edit may leave the predecessor out. Keep the known one.
                 "predecessor_source_id": predecessor_source_id or known_predecessor,
             },

@@ -142,10 +142,13 @@ histories are mixed. Nothing here can undo that yet. Disconnecting the bank and 
 the old account corrects the balances, but not the income and spending of past months.
 
 **The history.** Either way the next sync fetches everything again. For an account that goes
-on, Plaid may send its history in parts and with new transaction IDs. `source_account_id` on
-each transaction says under which ID it was last confirmed. After every sync, a row from an
-old ID stays only if it is older than all rows of the current one. So each transaction
-counts once at any moment, and history that Plaid no longer offers is kept.
+on, Plaid may send its history in parts and with new transaction IDs. Each time an account
+goes on, its `link_number` goes up by one, and each transaction keeps the number under which
+it was last listed. After every sync, a row with an older number is hidden if a posted row
+with the current number has the same date or one up to 31 days before it. So history that has
+not arrived yet, or that Plaid no longer offers, keeps counting, and history that has arrived
+counts once. The 31 days are our choice: a longer time could hide months that nothing
+replaces, and a shorter one could count a row twice if the bank changed its date.
 
 **An old ID that comes back** makes updates fail until the connection is resumed, instead of
 leaving the account frozen. Resuming then goes through the same comparison.
@@ -199,8 +202,8 @@ And this for one created before 0014:
 
 ```sql
 GRANT UPDATE (cursor) ON public.provider_connections TO finance_private;
-GRANT UPDATE (account_id, retired, name, mask) ON public.provider_accounts
-    TO finance_private;
+GRANT UPDATE (account_id, retired, link_number, name, mask)
+    ON public.provider_accounts TO finance_private;
 GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be)
     ON public.possible_copies TO finance_private;
 ```
@@ -209,7 +212,7 @@ And for the worker's login, the first statement for 0011 and the others for 0014
 
 ```sql
 GRANT SELECT ON public.connection_credentials TO finance_worker;
-GRANT UPDATE (source_account_id) ON public.transactions TO finance_worker;
+GRANT UPDATE (link_number) ON public.transactions TO finance_worker;
 GRANT SELECT (owner_id), DELETE ON public.possible_copies TO finance_worker;
 CREATE POLICY worker_erases ON public.possible_copies AS RESTRICTIVE
     FOR DELETE TO finance_worker USING (EXISTS (
@@ -243,6 +246,9 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
+- **Old and new ID in one list.** We expect Plaid to list only one. If a retired ID appears
+  beside its successor, we take them for two accounts after all and add it. A transaction
+  that arrives late under the old ID is not counted when the new history covers its day.
 - **An account whose ID, type, name and number all change at once.** It is added as another
   account. The old one keeps its last balance, with the warning for old balances.
 - **A new ID before the owner resumes.** The connection retries for about a week and only then

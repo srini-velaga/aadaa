@@ -259,6 +259,112 @@ def test_answers_survive_every_change(
     assert linked.accounts() == [first]
 
 
+def test_an_id_that_returns_replaces_its_history_in_parts(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    """Rows from its first time are old too, even though the ID is the same."""
+
+    def rows_under(id_: str, suffix: str) -> list[dict[str, Any]]:
+        return [
+            food(transaction_id=f"{name}{suffix}", account_id=id_, date=day, amount=n)
+            for name, day, n in (
+                ("new", "2026-12-19", 12.34),
+                ("middle", "2026-11-01", 7),
+                ("early", "2026-09-10", 50),
+            )
+        ]
+
+    linked.plaid.history = rows_under("chk", "")
+    linked.link(CHECKING)
+    # This ID offers less history.
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = rows_under("chk-2", "-2")[:2]
+    linked.resume()
+    linked.deliver()
+    assert linked.spending()[0] == "69.34"
+
+    linked.report(CHECKING)
+    linked.plaid.history = []
+    linked.resume()
+    linked.deliver()
+    assert linked.spending()[0] == "69.34"
+    for part in rows_under("chk", "-3"):
+        linked.plaid.added = [part]
+        linked.update()
+        assert linked.spending()[0] == "69.34"
+    assert set(current(admin)) == {"new-3", "middle-3", "early-3"}
+
+
+def test_one_late_row_does_not_hide_older_history(linked: Linked) -> None:
+    linked.plaid.history = [
+        food(transaction_id="october", date="2026-10-20", amount=200),
+        food(transaction_id="september", date="2026-09-05", amount=100),
+    ]
+    linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [food(transaction_id="new", account_id="chk-2")]
+    linked.resume()
+    linked.deliver()
+    linked.plaid.added = [
+        food(transaction_id="late", account_id="chk-2", date="2026-09-01", amount=1)
+    ]
+    linked.update()
+    # September is covered now. October is not, and nothing else has it.
+    assert linked.spending()[0] == "213.34"
+
+
+def test_a_row_that_plaid_lists_unreadably_stays(linked: Linked) -> None:
+    linked.plaid.history = [food(), food(transaction_id="other", amount=5)]
+    linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [
+        food(account_id="chk-2", iso_currency_code=None),
+        food(transaction_id="other", account_id="chk-2", amount=5),
+    ]
+    linked.resume()
+    for _ in range(2):
+        linked.deliver()
+        assert linked.spending()[0] == "17.34"
+        make_due(linked.engine)
+
+
+def test_a_history_under_both_ids_counts_once(linked: Linked) -> None:
+    linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT)
+    new = food(transaction_id="purchase-2", account_id="chk-2")
+    linked.plaid.history = [food(), new]
+    linked.resume()
+    linked.deliver()
+    assert linked.spending()[0] == "12.34"
+
+
+def test_equal_rows_keep_their_own_answers(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT)
+    names = ("one", "two")
+    linked.plaid.history = [
+        food(transaction_id=name, account_id="chk-2") for name in names
+    ]
+    linked.resume()
+    linked.deliver()
+    linked.categorize("one", "shopping")
+    linked.categorize("two", "transfer")
+    linked.plaid.removed = list(names)
+    linked.update()
+    for name in names:
+        linked.plaid.added = [food(transaction_id=name, account_id="chk-2")]
+        linked.update()
+    assert linked.spending()[0] == "12.34"
+    assert {row.category for row in rows(admin, CategoryOverride)} == {
+        "shopping",
+        "transfer",
+    }
+
+
 def test_an_old_id_that_comes_back_stops_the_updates(
     admin: Engine,  # noqa: F811
     linked: Linked,
@@ -462,7 +568,7 @@ def test_rollback_keeps_the_accounts_and_the_next_resume_asks_again(
     with admin.begin() as conn:
         # As ADR 0021 says for a login from before this revision.
         conn.exec_driver_sql(
-            "GRANT UPDATE (account_id, retired, name, mask) "
+            "GRANT UPDATE (account_id, retired, link_number, name, mask) "
             "ON public.provider_accounts TO finance_private;"
             "GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be) "
             "ON public.possible_copies TO finance_private"

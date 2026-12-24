@@ -70,9 +70,10 @@ the connection. 0006 lists which rows stay. Rows that did not return are hidden,
 deleted, and come back with the owner's answers if the provider lists them again. Rows from
 a [CSV import](0014-csv-imports.md) are never touched.
 
-In any sync, a transaction can come back under a new ID. If a row with an answer from the
-owner is gone, now or since an earlier sync, and a new one has the same account, date,
-amount, merchant and status, the answer moves to the new row.
+In any sync, a transaction can come back under a new ID. If this sync hides a row with an
+answer from the owner and a new one without an answer has the same account, date, amount,
+merchant and status, the answer moves to the new row. For an account that got a new ID, this
+also covers rows that an earlier sync hid.
 
 ## Pending charges that never post
 

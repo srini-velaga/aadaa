@@ -21,7 +21,11 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("NOT retired"),
     )
-    op.add_column("transactions", sa.Column("source_account_id", sa.String()))
+    for table in ("provider_accounts", "transactions"):
+        op.add_column(
+            table,
+            sa.Column("link_number", sa.Integer(), nullable=False, server_default="0"),
+        )
     op.create_table(
         "possible_copies",
         sa.Column("owner_id", sa.Uuid(), nullable=False),
@@ -58,7 +62,8 @@ def downgrade() -> None:
     # The accounts stay known and uncounted, and the next resume after an upgrade asks
     # again.
     op.drop_table("possible_copies")
-    op.drop_column("transactions", "source_account_id")
+    for table in ("provider_accounts", "transactions"):
+        op.drop_column(table, "link_number")
     op.drop_index("one_source_per_account", "provider_accounts")
     # An old ID had the account of the new one. The older code allows one ID for each.
     # Without FORCE, the owner of the table sees every row.

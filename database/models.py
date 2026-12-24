@@ -123,8 +123,8 @@ class TransactionRow(Base):
     provider_category: Mapped[str | None]
     removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     current: Mapped[bool] = mapped_column(server_default=sa.true())
-    # The provider's ID of the account when it last confirmed the row. See ADR 0021.
-    source_account_id: Mapped[str | None]
+    # That of the provider account when it last listed the row. See ADR 0021.
+    link_number: Mapped[int] = mapped_column(server_default="0")
     # The file import that added the row. Null for a row from a provider.
     import_id: Mapped[UUID | None]
     __table_args__ = (
@@ -388,6 +388,8 @@ class ProviderAccountRow(Base):
     # The provider gave the account another ID or stopped listing it. If it lists this
     # one again, the sync stops until the connection is resumed. See ADR 0021.
     retired: Mapped[bool] = mapped_column(server_default=sa.false())
+    # Counts how often the account had gone on under another ID when it got this one.
+    link_number: Mapped[int] = mapped_column(server_default="0")
     # What the provider called it last time, to recognize a duplicate.
     name: Mapped[str | None]
     mask: Mapped[str | None]

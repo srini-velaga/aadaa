@@ -64,7 +64,7 @@ def provision_private() -> None:
                 ON public.provider_connections TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT, UPDATE (account_id, retired, name, mask)
+            GRANT INSERT, UPDATE (account_id, retired, link_number, name, mask)
                 ON public.provider_accounts TO finance_private
         """)
         conn.execute("""
