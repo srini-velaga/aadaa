@@ -10,6 +10,7 @@ import {
   describeExclusion,
   formatTransactionAmount,
   initialExplorerState,
+  latestVersion,
   explorerReducer,
   findDateProblem,
   resolveFilters,
@@ -615,6 +616,47 @@ describe("saved changes and slow pages", () => {
     expect(state.items[0].exclusion).toBeNull();
     state = explorerReducer(state, { type: "moreStarted", requestId: 2 });
     expect(load(state, 2).items[0].categoryOverride).toBeNull();
+  });
+});
+
+describe("latest version of a transaction", () => {
+  const exclusion = {
+    kind: "left_out_by_owner",
+    counterpartAccountId: null,
+  } as const;
+  const load = (
+    state: ExplorerState,
+    requestId: number,
+    items: TransactionRecord[],
+  ) =>
+    explorerReducer(
+      explorerReducer(state, {
+        type: "queryStarted",
+        requestId,
+        filters: EMPTY_TRANSACTION_FILTERS,
+      }),
+      { type: "pageLoaded", requestId, page: page({ items }) },
+    );
+
+  it("remembers a row that left the list, with the newest change to it", () => {
+    const opened = record({ id: "a" });
+    let state = load(initialExplorerState, 1, [opened]);
+    state = explorerReducer(state, {
+      type: "changeSaved",
+      transactionId: "a",
+      change: { exclusion },
+    });
+    state = load(state, 2, []);
+    expect(state.items).toEqual([]);
+    expect(latestVersion(state, opened).exclusion).toEqual(exclusion);
+
+    // A later page is newer than the saved change, also once the row is gone.
+    state = load(state, 3, [record({ id: "a", categoryOverride: "travel" })]);
+    state = load(state, 4, []);
+    expect(latestVersion(state, opened)).toMatchObject({
+      exclusion: null,
+      categoryOverride: "travel",
+    });
   });
 });
 

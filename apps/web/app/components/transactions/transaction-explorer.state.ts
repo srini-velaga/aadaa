@@ -29,6 +29,8 @@ export interface ExplorerState {
   coverageGaps: readonly TransactionCoverageGap[];
   more: "idle" | "loading" | "failed";
   moreError: string;
+  /** The newest version of every row seen, also after it leaves the list. */
+  known: Readonly<Record<string, TransactionRecord>>;
   /** Oldest first, so the newest change wins. */
   savedChanges: readonly SavedChange[];
 }
@@ -54,27 +56,15 @@ export const initialExplorerState: ExplorerState = {
   coverageGaps: [],
   more: "idle",
   moreError: "",
+  known: {},
   savedChanges: [],
 };
 
-function withChanges(
-  transaction: TransactionRecord,
-  changes: readonly SavedChange[],
-): TransactionRecord {
-  return changes
-    .filter(({ transactionId }) => transactionId === transaction.id)
-    .reduce((row, { change }) => ({ ...row, ...change }), transaction);
-}
-
-/** The newest known version of a transaction, which may have left the list since. */
 export function latestVersion(
-  { items, savedChanges }: ExplorerState,
+  { known }: ExplorerState,
   transaction: TransactionRecord,
 ): TransactionRecord {
-  return (
-    items.find(({ id }) => id === transaction.id) ??
-    withChanges(transaction, savedChanges)
-  );
+  return known[transaction.id] ?? transaction;
 }
 
 function mergeById<T>(
@@ -95,6 +85,7 @@ export function explorerReducer(
     case "queryStarted":
       return {
         ...initialExplorerState,
+        known: state.known,
         savedChanges: state.savedChanges,
         applied: action.filters,
         requestId: action.requestId,
@@ -114,12 +105,18 @@ export function explorerReducer(
         (saved) => action.requestId <= saved.throughRequestId,
       );
       const incoming = action.page.items.map((item) =>
-        withChanges(item, newer),
+        newer
+          .filter((saved) => saved.transactionId === item.id)
+          .reduce((row, { change }) => ({ ...row, ...change }), item),
       );
       return {
         ...state,
         phase: "ready",
         items: mergeById(state.items, incoming, (item) => item.id),
+        known: {
+          ...state.known,
+          ...Object.fromEntries(incoming.map((item) => [item.id, item])),
+        },
         nextCursor: action.page.nextCursor,
         coverageGaps: mergeById(
           state.coverageGaps,
@@ -139,11 +136,15 @@ export function explorerReducer(
 
     case "changeSaved": {
       const { transactionId, change } = action;
+      const known = state.known[transactionId];
       return {
         ...state,
         items: state.items.map((item) =>
           item.id === transactionId ? { ...item, ...change } : item,
         ),
+        known: known
+          ? { ...state.known, [transactionId]: { ...known, ...change } }
+          : state.known,
         savedChanges: [
           ...state.savedChanges,
           { transactionId, change, throughRequestId: state.requestId },

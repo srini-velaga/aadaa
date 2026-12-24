@@ -9,6 +9,7 @@ export {
 export {
   explorerReducer,
   initialExplorerState,
+  latestVersion,
   type ExplorerState,
 } from "./transaction-explorer.state";
 export { TransactionFiltersForm } from "./transaction-filters";

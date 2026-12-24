@@ -323,6 +323,12 @@ def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
     row.get_by_role("button").click()
     expect(dialog.get_by_role("button", name="Bring back")).to_be_visible()
     expect(dialog.get_by_role("alert")).to_have_count(0)
+    page.keyboard.press("Escape")
+
+    # It stays settled when the row leaves the list.
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    summary(page, "Showing all 5 transactions.")
+    expect(alert).to_have_count(0)
 
 
 def test_review_keeps_a_change_saved_after_the_failed_one(page: Page) -> None:
