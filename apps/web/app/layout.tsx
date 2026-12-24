@@ -1,7 +1,7 @@
 import "./globals.css";
 export const metadata = {
-  title: "Overview · Folio",
-  description: "Your personal finance overview.",
+  title: "Folio",
+  description: "A personal finance tracker.",
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

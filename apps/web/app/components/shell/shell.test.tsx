@@ -1,0 +1,92 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ShellLayout from "../../(shell)/layout";
+import Accounts from "../../(shell)/accounts/page";
+import Investments from "../../(shell)/investments/page";
+import Settings from "../../(shell)/settings/page";
+import Transactions from "../../(shell)/transactions/page";
+
+const route = vi.hoisted(() => ({ pathname: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
+
+const ROUTES = [
+  ["/", "Overview"],
+  ["/accounts", "Accounts"],
+  ["/transactions", "Transactions"],
+  ["/investments", "Investments"],
+  ["/settings", "Settings"],
+];
+
+function renderShell(pathname: string) {
+  route.pathname = pathname;
+  return renderToStaticMarkup(
+    <ShellLayout>
+      <p>Page content</p>
+    </ShellLayout>,
+  );
+}
+
+function links(html: string) {
+  return [...html.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map(
+    ([, attributes, content]) => ({
+      href: /href="([^"]*)"/.exec(attributes)?.[1],
+      current: /aria-current="([^"]*)"/.exec(attributes)?.[1],
+      label: content.replace(/<[^>]*>/g, ""),
+    }),
+  );
+}
+
+beforeEach(() => {
+  route.pathname = "/";
+});
+
+describe("app shell", () => {
+  it("puts a skip link to main first, then the five routes in order", () => {
+    const html = renderShell("/");
+    const [skip, ...nav] = links(html);
+    expect(skip).toMatchObject({
+      href: "#main-content",
+      label: "Skip to main content",
+    });
+    expect(nav.map(({ href, label }) => [href, label])).toEqual(ROUTES);
+    expect(html.match(/<nav\b/g)).toHaveLength(1);
+    expect(html).toContain('<nav aria-label="Main"');
+    expect(html).toMatch(
+      /<main id="main-content" tabindex="-1".*<p>Page content<\/p>/,
+    );
+  });
+
+  it.each(ROUTES)("marks only %s as the current page", (href) => {
+    const current = links(renderShell(href)).filter((link) => link.current);
+    expect(current).toMatchObject([{ href, current: "page" }]);
+  });
+
+  it("marks the parent section on a nested route without claiming the page", () => {
+    const current = links(renderShell("/accounts/101")).filter(
+      (link) => link.current,
+    );
+    expect(current).toMatchObject([{ href: "/accounts", current: "true" }]);
+  });
+
+  it("marks nothing for a route that only shares a prefix", () => {
+    expect(
+      links(renderShell("/accounts-archive")).filter((link) => link.current),
+    ).toEqual([]);
+  });
+});
+
+describe("pages without data", () => {
+  it.each([
+    ["Accounts", Accounts],
+    ["Transactions", Transactions],
+    ["Investments", Investments],
+    ["Settings", Settings],
+  ])("%s says so without inventing numbers", (title, Page) => {
+    const html = renderToStaticMarkup(<Page />);
+    const text = html.replace(/<[^>]*>/g, " ");
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+    expect(text).toMatch(/not available yet/);
+    expect(text).not.toMatch(/[\d$€£%]/);
+  });
+});

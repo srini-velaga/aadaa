@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import Overview from "./page";
+import Overview from "./(shell)/page";
 import pkg from "../package.json";
 
 afterEach(() => {
