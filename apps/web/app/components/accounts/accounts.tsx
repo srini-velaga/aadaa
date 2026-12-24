@@ -5,39 +5,14 @@ import { Landmark } from "lucide-react";
 import Link from "next/link";
 import { loadAccounts } from "../../accounts";
 import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
-import { formatExactAmount, UNAVAILABLE } from "../charts/charts-format";
-import {
-  getAccountTypeLabel,
-  getAccountTypeOptions,
-} from "../manual-accounts/manual-accounts.validation";
+import { balanceLabel } from "./balance-label";
+import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
 import { Report } from "../report";
 import { EmptyState } from "../shell/page-parts";
-import {
-  amountDirection,
-  formatTransactionDate,
-} from "../transactions/transactions.format";
+import { formatTransactionDate } from "../transactions/transactions.format";
 
 type Account = components["schemas"]["DemoAccount"];
 const labels: Partial<Record<Account["kind"], string>> = ACCOUNT_TYPE_LABELS;
-const debts = getAccountTypeOptions("debt");
-
-function balanceLabel({ kind, balance }: Account) {
-  if (!balance || balance.amount === null) return UNAVAILABLE;
-  const { amount, currency } = balance;
-  const debt = debts.some(({ value }) => value === kind);
-  const money = formatExactAmount(
-    debt ? amount.replace(/^-/, "") : amount,
-    currency,
-    "en-US",
-  );
-  if (!money) return UNAVAILABLE;
-  if (debt) {
-    const direction = amountDirection(amount);
-    if (direction === "in") return money + " owed";
-    if (direction === "out") return money + " credit in your favor";
-  }
-  return money;
-}
 
 function AccountRow({ account }: { account: Account }) {
   const { name, kind, balance, archived_at } = account;
@@ -60,7 +35,7 @@ function AccountRow({ account }: { account: Account }) {
       </div>
       <div className="mt-2 sm:mt-0 sm:text-right">
         <p className="text-xl font-semibold tabular-nums">
-          {balanceLabel(account)}
+          {balanceLabel(kind, balance)}
         </p>
         {balance && (
           <p className="text-sm text-muted">

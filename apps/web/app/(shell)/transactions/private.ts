@@ -3,10 +3,15 @@ import type {
   TransactionQuery,
   UpdateCategoryInput,
   UpdateCategoryResult,
+  UpdateLeftOutInput,
+  UpdateLeftOutResult,
 } from "../../components/transactions/transactions.types";
 import type { Session } from "../../session/session";
 import { categories } from "./filters";
-import { readPage } from "./read-page";
+import { readExclusion, readPage } from "./read-page";
+
+const REPLACED =
+  "This transaction was replaced by a newer version. Reload the page to see it.";
 
 /** Reads and saves the signed-in owner's transactions from the browser. */
 export function privateSource(session: Session) {
@@ -52,8 +57,30 @@ export function privateSource(session: Session) {
         ok: false,
         error:
           response.status === 404
-            ? "This transaction was replaced by a newer version. Reload the page to see it."
+            ? REPLACED
             : "The category was not saved. Try again in a moment.",
+      };
+    },
+
+    async updateLeftOut({
+      transactionId,
+      leftOut,
+    }: UpdateLeftOutInput): Promise<UpdateLeftOutResult> {
+      const { data, response } = await session.call((api, options) =>
+        api.PUT("/v1/transactions/{transaction_id}/left-out", {
+          ...options,
+          params: { path: { transaction_id: transactionId } },
+          body: { left_out: leftOut },
+        }),
+      );
+      if (response.ok && data)
+        return { ok: true, exclusion: readExclusion(data.exclusion) };
+      return {
+        ok: false,
+        error:
+          response.status === 404
+            ? REPLACED
+            : "Your choice was not saved. Try again in a moment.",
       };
     },
   };

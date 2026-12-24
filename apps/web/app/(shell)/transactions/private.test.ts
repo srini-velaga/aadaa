@@ -77,6 +77,44 @@ it("explains a save that did not happen", async () => {
   ).toMatchObject({ ok: false });
 });
 
+it.each([
+  [true, { kind: "left_out_by_owner", counterpart_account_id: null }],
+  // The rules can still leave it out once it is brought back.
+  [false, { kind: "pending", counterpart_account_id: null }],
+  [false, null],
+])("saves left out %s and returns the reason", async (leftOut, exclusion) => {
+  const { send, updateLeftOut } = source(new Response(), { ...row, exclusion });
+  expect(await updateLeftOut({ transactionId: "a", leftOut })).toEqual({
+    ok: true,
+    exclusion: exclusion && {
+      kind: exclusion.kind,
+      counterpartAccountId: null,
+    },
+  });
+  expect(send).toHaveBeenCalledWith(
+    "/v1/transactions/{transaction_id}/left-out",
+    expect.objectContaining({
+      headers: { Authorization: "Bearer synthetic" },
+      params: { path: { transaction_id: "a" } },
+      body: { left_out: leftOut },
+    }),
+  );
+});
+
+it("explains a choice that was not saved", async () => {
+  const change = { transactionId: "a", leftOut: true };
+  const gone = source(new Response(null, { status: 404 }));
+  expect(await gone.updateLeftOut(change)).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("Reload"),
+  });
+  const down = source(new Response(null, { status: 503 }));
+  expect(await down.updateLeftOut(change)).toEqual({
+    ok: false,
+    error: "Your choice was not saved. Try again in a moment.",
+  });
+});
+
 it("separates unavailable accounts from an empty list", async () => {
   const down = source(new Response(null, { status: 503 }));
   expect(await down.loadAccounts()).toBeNull();

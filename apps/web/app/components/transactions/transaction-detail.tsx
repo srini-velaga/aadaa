@@ -2,12 +2,15 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
+import { LeaveOutControl } from "./leave-out-control";
 import { TransactionAmount } from "./transaction-results";
 import {
   accountName,
   categoryLabel,
   describeExclusion,
+  exclusionLabel,
   formatTransactionDate,
+  isLeftOut,
 } from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
@@ -18,6 +21,7 @@ import {
 } from "./transactions.styles";
 import type {
   CategorySaveStatus,
+  LeftOutSaveStatus,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionRecord,
@@ -30,6 +34,9 @@ export interface TransactionDetailProps {
   /** Progress of this transaction's latest save, which can outlive the dialog. */
   save?: CategorySaveStatus;
   onSave?: (categoryOverride: string | null) => void;
+  leftOutSave?: LeftOutSaveStatus;
+  /** Without it, the detail only says whether the transaction is counted. */
+  onLeaveOut?: (leftOut: boolean) => void;
   onClose: () => void;
 }
 
@@ -49,6 +56,8 @@ export function TransactionDetail({
   categories,
   save,
   onSave,
+  leftOutSave,
+  onLeaveOut,
   onClose,
 }: TransactionDetailProps) {
   const id = useId();
@@ -115,7 +124,7 @@ export function TransactionDetail({
         </p>
         {exclusion ? (
           <div className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm leading-6">
-            <p className="font-medium">Not counted</p>
+            <p className="font-medium">{exclusionLabel(transaction)}</p>
             <p>{exclusion}</p>
           </div>
         ) : null}
@@ -207,6 +216,14 @@ export function TransactionDetail({
             Category edits are not available yet.
           </p>
         )}
+
+        {onLeaveOut ? (
+          <LeaveOutControl
+            leftOut={isLeftOut(transaction)}
+            save={leftOutSave}
+            onLeaveOut={onLeaveOut}
+          />
+        ) : null}
       </div>
     </dialog>
   );

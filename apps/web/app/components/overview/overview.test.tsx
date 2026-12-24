@@ -219,6 +219,28 @@ it("shows a single empty state without report content", async () => {
   );
 });
 
+it("shows the owner's own choices apart from the warnings", () => {
+  const message = "You left 2 transactions out of income and spending.";
+  const report = {
+    ...flow,
+    warnings: [
+      ...flow.warnings,
+      {
+        code: "left_out_by_owner" as const,
+        message,
+        account_ids: [],
+        transaction_ids: ["t1", "t2"],
+      },
+    ],
+  };
+  const html = render(<CashFlow report={report} accounts={accounts} />);
+  expect(html.split(message)).toHaveLength(2);
+  expect(html.split("<details")[0]).toContain(message);
+  expect(render(<CashFlow report={flow} accounts={accounts} />)).not.toContain(
+    "You left",
+  );
+});
+
 it("links the same signed categories as the chart and shows transfer details", () => {
   const html = render(<CashFlow report={flow} accounts={accounts} />);
   expect(html).toMatch(

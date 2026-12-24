@@ -54,6 +54,7 @@ class PretendAuth:
         self.sent: list[dict[str, Any]] = []
         self.sessions: dict[str, tuple[int, str, str]] = {}
         self.logout_status = self.delete_status = 204
+        self.user_status = self.user_status_after_delete = 200
         self.codes = {f"factor-{i}": MFA_CODE for i in USERS.values()}
         self.factors = {
             i: [self.factor(f"factor-{i}", "Authenticator 1", "verified")]
@@ -131,6 +132,7 @@ class PretendAuth:
             if factor["status"] == "verified" and aal != "aal2":
                 return 422, {"error_code": "insufficient_aal", "msg": "AAL2 required"}
             factors.remove(factor)
+            self.user_status = self.user_status_after_delete
             return 200, {"id": factor["id"]}
         if path.endswith("/challenge"):
             return 200, {"id": "challenge", "type": "totp", "expires_at": 1}
@@ -164,6 +166,8 @@ class PretendAuth:
         if access not in self.sessions:
             return 403, {"error_code": "session_not_found", "msg": "Session missing"}
         user, session, _ = self.sessions[access]
+        if path == "/user" and self.user_status != 200:
+            return self.user_status, {"error_code": "unexpected_failure", "msg": ""}
         if path == "/user":
             return 200, self.user(user)
         if path.startswith("/factors"):
@@ -330,6 +334,21 @@ def test_browser_sign_in(
         rows.click()
         expect(detail.get_by_label("Your category")).to_have_value("travel")
         expect(detail).to_contain_text("Shopping")
+
+        # Leaving it out survives a reload, and so does bringing it back.
+        detail.get_by_role("button", name="Leave out").click()
+        expect(detail).to_contain_text("Left out of income and spending.")
+        page.reload()
+        expect(page.get_by_role("listitem").filter(has=rows)).to_contain_text(
+            "Left out"
+        )
+        rows.click()
+        detail.get_by_role("button", name="Bring back").click()
+        expect(detail).to_contain_text("Brought back")
+        page.reload()
+        rows.click()
+        expect(detail.get_by_role("button", name="Leave out")).to_be_visible()
+        expect(detail).not_to_contain_text("You left this transaction out")
         page.keyboard.press("Escape")
         page.get_by_role("searchbox").fill("shop of")
         expect(rows).to_have_count(1)
@@ -481,8 +500,16 @@ def test_browser_authenticator_setup_backup_and_reset(
         expect(code).to_be_visible()
         fits("cancel-failed")
         pretend.delete_status = 204
+        # If the list can't be read back after a change, the old one is not offered.
+        pretend.user_status_after_delete = 503
         page.get_by_role("button", name="Cancel").click()
         expect(page.get_by_role("heading", name="Authenticator apps")).to_be_focused()
+        expect(page.locator("main [role=alert]")).to_contain_text("could not be loaded")
+        expect(page.get_by_text(first["friendly_name"])).to_have_count(0)
+        expect(page.get_by_role("button", name="Add a backup")).to_have_count(0)
+        pretend.user_status = pretend.user_status_after_delete = 200
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_text(first["friendly_name"])).to_be_visible()
         expect(page.get_by_text(SETUP_KEY)).to_have_count(0)
         page.get_by_role("button", name="Add a backup").click()
         expect(current).to_be_focused()

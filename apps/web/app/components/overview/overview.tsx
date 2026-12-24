@@ -35,6 +35,11 @@ function signed(value: string, label = value) {
   return direction === "in" ? "+" + label : label;
 }
 
+/** The owner's own choice to leave transactions out is not a problem with the data. */
+function isProblem({ code }: { code: string }) {
+  return code !== "left_out_by_owner";
+}
+
 function Coverage({
   report,
   accounts,
@@ -54,7 +59,7 @@ function Coverage({
           Read <time dateTime={read.dateTime}>{read.label}</time>
         </p>
       )}
-      {report.warnings.map((warning) => (
+      {report.warnings.filter(isProblem).map((warning) => (
         <p key={warning.code} className="text-warning">
           {warning.message}
           {warning.account_ids.length > 0 && (
@@ -240,6 +245,7 @@ export function CashFlow({ report, accounts }: Props<Schema["CashFlow"]>) {
     [currency, report.categories],
   );
   if (report.coverage.total === 0) return null;
+  const leftOut = report.warnings.find((warning) => !isProblem(warning));
   // Cash flow always returns a contiguous range, including unknown months.
   const dateFrom = months[0].period + "-01";
   const last = new Date(months[months.length - 1].period + "-01");
@@ -276,6 +282,7 @@ export function CashFlow({ report, accounts }: Props<Schema["CashFlow"]>) {
         <p className="text-sm text-muted">
           Spending opens all transactions for this period.
         </p>
+        {leftOut && <p className="text-sm">{leftOut.message}</p>}
         <Coverage report={report} accounts={accounts} />
         <Transfers report={report} accounts={accounts} />
       </div>

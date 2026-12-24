@@ -4,16 +4,16 @@ import type {
   CreateManualAccountInput,
   DatedBalanceDraft,
   ManualAccountType,
-  ManualBalanceSnapshot,
+  EnteredBalance,
 } from "./manual-accounts.types";
 
-export interface AccountTypeOption {
+interface AccountTypeOption {
   value: ManualAccountType;
   label: string;
   classification: AccountClassification;
 }
 
-export const ACCOUNT_TYPE_OPTIONS: readonly AccountTypeOption[] = [
+const ACCOUNT_TYPE_OPTIONS: readonly AccountTypeOption[] = [
   { value: "checking", label: "Checking", classification: "asset" },
   { value: "savings", label: "Savings", classification: "asset" },
   { value: "cash", label: "Cash", classification: "asset" },
@@ -25,23 +25,37 @@ export const ACCOUNT_TYPE_OPTIONS: readonly AccountTypeOption[] = [
   { value: "other_debt", label: "Other debt", classification: "debt" },
 ];
 
-export const SUPPORTED_CURRENCY_OPTIONS: readonly {
-  code: string;
-  label: string;
-}[] = [
-  { code: "USD", label: "USD — US Dollar" },
-  { code: "EUR", label: "EUR — Euro" },
-  { code: "GBP", label: "GBP — British Pound" },
-  { code: "CAD", label: "CAD — Canadian Dollar" },
-  { code: "JPY", label: "JPY — Japanese Yen" },
-];
+export const SUPPORTED_CURRENCY_OPTIONS = [
+  "USD",
+  "EUR",
+  "GBP",
+  "CAD",
+  "JPY",
+  "AUD",
+  "CHF",
+  "CNY",
+  "HKD",
+  "INR",
+  "KWD",
+  "MXN",
+  "NZD",
+  "SGD",
+] as const;
+
+export function today() {
+  const now = new Date();
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+}
 
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d+)?$/;
 const ZERO_DECIMAL_PATTERN = /^-?0+(?:\.0+)?$/;
-const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/;
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const MAX_NAME_LENGTH = 80;
+const MAX_NAME_LENGTH = 100;
 const MAX_INSTITUTION_LENGTH = 80;
 const MAX_NOTE_LENGTH = 240;
 
@@ -68,8 +82,10 @@ export function isZeroDecimalString(value: string): boolean {
   return ZERO_DECIMAL_PATTERN.test(value);
 }
 
-export function isValidCurrencyCode(value: string): boolean {
-  return CURRENCY_CODE_PATTERN.test(value);
+export function isValidCurrencyCode(
+  value: string,
+): value is (typeof SUPPORTED_CURRENCY_OPTIONS)[number] {
+  return SUPPORTED_CURRENCY_OPTIONS.some((code) => code === value);
 }
 
 export function isValidIsoDate(value: string): boolean {
@@ -79,7 +95,8 @@ export function isValidIsoDate(value: string): boolean {
   const month = Number.parseInt(match[2], 10);
   const day = Number.parseInt(match[3], 10);
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const candidate = new Date(Date.UTC(year, month - 1, day));
+  if (year === 0) return false;
+  const candidate = new Date(value + "T00:00:00Z");
   return (
     candidate.getUTCFullYear() === year &&
     candidate.getUTCMonth() === month - 1 &&
@@ -87,46 +104,11 @@ export function isValidIsoDate(value: string): boolean {
   );
 }
 
-/**
- * Formats an exact decimal string with thousands separators and explicit currency code
- * using string operations only so large values and trailing zeros never lose precision.
- */
-export function formatExactDecimal(amount: string, currency: string): string {
-  const trimmed = amount.trim();
-  const code = currency.trim();
-  if (!DECIMAL_PATTERN.test(trimmed)) {
-    return code ? `${trimmed} ${code}` : trimmed;
-  }
-
-  const isNegative = trimmed.startsWith("-");
-  const unsigned = isNegative ? trimmed.slice(1) : trimmed;
-  const [rawIntPart, fracPart] = unsigned.split(".");
-  const groupedInt = rawIntPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const formattedNumber =
-    fracPart !== undefined
-      ? `${isNegative ? "-" : ""}${groupedInt}.${fracPart}`
-      : `${isNegative ? "-" : ""}${groupedInt}`;
-
-  return code ? `${formattedNumber} ${code}` : formattedNumber;
-}
-
-export function formatSnapshotDate(isoDate: string): string {
-  if (!isValidIsoDate(isoDate)) return isoDate;
-  const [year, month, day] = isoDate
-    .split("-")
-    .map((p) => Number.parseInt(p, 10));
-  return new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(year, month - 1, day)));
-}
-
-export type ValidationResult<T> =
+type ValidationResult<T> =
   { ok: true; value: T } | { ok: false; errors: Record<string, string> };
 
 function describeDecimalError(raw: string): string {
+  if (raw.length > 40) return "Use at most 40 characters for the amount.";
   if (raw.includes(",") || /[$€£¥]/.test(raw)) {
     return "Enter digits and an optional decimal point only, without currency symbols or commas.";
   }
@@ -146,7 +128,7 @@ export function validateCreateAccount(
 
   if (!trimmedName) {
     errors.name = "Enter an account name.";
-  } else if (trimmedName.length > MAX_NAME_LENGTH) {
+  } else if ([...trimmedName].length > MAX_NAME_LENGTH) {
     errors.name = `Account name must be ${MAX_NAME_LENGTH} characters or fewer.`;
   }
 
@@ -161,22 +143,24 @@ export function validateCreateAccount(
   }
 
   if (!trimmedCurrency) {
-    errors.currency = "Select an explicit currency code.";
+    errors.currency = "Choose a currency.";
   } else if (!isValidCurrencyCode(trimmedCurrency)) {
-    errors.currency =
-      "Currency must be a 3-letter uppercase code (for example USD or EUR).";
+    errors.currency = "Select a supported currency.";
   }
 
-  if (trimmedInstitution.length > MAX_INSTITUTION_LENGTH) {
+  if ([...trimmedInstitution].length > MAX_INSTITUTION_LENGTH) {
     errors.institutionName = `Institution or label must be ${MAX_INSTITUTION_LENGTH} characters or fewer.`;
   }
 
-  let openingBalance: ManualBalanceSnapshot | null = null;
-  if (trimmedAmount || trimmedDate) {
+  let openingBalance: EnteredBalance | null = null;
+  if (trimmedAmount || (trimmedDate && trimmedDate !== today())) {
     if (!trimmedAmount) {
       errors.openingBalanceAmount =
         "Enter an opening balance (use 0 for a zero balance) or clear the date.";
-    } else if (!isValidDecimalString(trimmedAmount)) {
+    } else if (
+      trimmedAmount.length > 40 ||
+      !isValidDecimalString(trimmedAmount)
+    ) {
       errors.openingBalanceAmount = describeDecimalError(trimmedAmount);
     }
 
@@ -185,9 +169,11 @@ export function validateCreateAccount(
         "Choose an as-of date for the opening balance.";
     } else if (!isValidIsoDate(trimmedDate)) {
       errors.openingBalanceDate = "Enter a valid calendar date (YYYY-MM-DD).";
+    } else if (trimmedDate > today()) {
+      errors.openingBalanceDate = "Choose today or an earlier date.";
     }
 
-    if (trimmedNote.length > MAX_NOTE_LENGTH) {
+    if ([...trimmedNote].length > MAX_NOTE_LENGTH) {
       errors.openingBalanceNote = `Note must be ${MAX_NOTE_LENGTH} characters or fewer.`;
     }
 
@@ -234,7 +220,7 @@ export function validateRenameAccount(
   if (!trimmed) {
     return { ok: false, errors: { name: "Enter a new account name." } };
   }
-  if (trimmed.length > MAX_NAME_LENGTH) {
+  if ([...trimmed].length > MAX_NAME_LENGTH) {
     return {
       ok: false,
       errors: {
@@ -254,7 +240,7 @@ export function validateRenameAccount(
 export function validateDatedBalance(
   accountCurrency: string,
   draft: DatedBalanceDraft,
-): ValidationResult<ManualBalanceSnapshot> {
+): ValidationResult<EnteredBalance> {
   const errors: Record<string, string> = {};
   const trimmedCurrency = accountCurrency.trim();
   const trimmedAmount = draft.amount.trim();
@@ -268,17 +254,22 @@ export function validateDatedBalance(
 
   if (!trimmedAmount) {
     errors.amount = "Enter a balance amount (use 0 for a zero balance).";
-  } else if (!isValidDecimalString(trimmedAmount)) {
+  } else if (
+    trimmedAmount.length > 40 ||
+    !isValidDecimalString(trimmedAmount)
+  ) {
     errors.amount = describeDecimalError(trimmedAmount);
   }
 
   if (!trimmedDate) {
-    errors.asOfDate = "Choose the date for this balance snapshot.";
+    errors.asOfDate = "Choose the date for this balance.";
   } else if (!isValidIsoDate(trimmedDate)) {
     errors.asOfDate = "Enter a valid calendar date (YYYY-MM-DD).";
+  } else if (trimmedDate > today()) {
+    errors.asOfDate = "Choose today or an earlier date.";
   }
 
-  if (trimmedNote.length > MAX_NOTE_LENGTH) {
+  if ([...trimmedNote].length > MAX_NOTE_LENGTH) {
     errors.note = `Note must be ${MAX_NOTE_LENGTH} characters or fewer.`;
   }
 
