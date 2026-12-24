@@ -5,12 +5,11 @@ export type MfaChallengeStatus = "active" | "invalid" | "expired";
 export type SignedOutReason = "user_signed_out" | "session_expired";
 
 export interface AuthPreviewUser {
-  /** Synthetic display name (never real user data). */
-  displayName: string;
-  /** Synthetic RFC 2606 .test email address. */
+  /** Synthetic display name (never real user data). Preview only. */
+  displayName?: string;
   email: string;
   /** Synthetic owner label illustrating tenant-isolation boundary copy. */
-  workspaceLabel: string;
+  workspaceLabel?: string;
 }
 
 export type AuthFlowState =
@@ -35,8 +34,8 @@ export type AuthFlowState =
   | {
       step: "authenticated";
       user: AuthPreviewUser;
-      verifiedAtLabel: string;
-      mfaVerifiedLabel: string;
+      verifiedAtLabel?: string;
+      mfaVerifiedLabel?: string;
     };
 
 export type AuthPendingAction =
@@ -58,12 +57,10 @@ export interface AuthErrorState {
 }
 
 export interface AuthSignInInput {
-  /** Synthetic demo email entered in the preview form. */
   email: string;
 }
 
 export interface AuthMfaInput {
-  /** Synthetic authenticator or recovery code entered in the preview form. */
   code: string;
   method: MfaMethod;
 }
@@ -72,7 +69,9 @@ export interface AuthPanelCallbacks {
   onSignIn?: (input: AuthSignInInput) => void | Promise<void>;
   onEmailChange?: (email: string) => void;
   onResendVerification?: () => void | Promise<void>;
+  /** Preview only. The live panel asks for the emailed code instead. */
   onConfirmVerification?: () => void | Promise<void>;
+  onVerifyEmailCode?: (code: string) => void | Promise<void>;
   onVerifyMfa?: (input: AuthMfaInput) => void | Promise<void>;
   onMfaCodeChange?: (code: string) => void;
   onSwitchMfaMethod?: (method: MfaMethod) => void;

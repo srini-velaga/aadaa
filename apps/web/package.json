@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@finance/api-client": "workspace:*",
+    "@supabase/auth-js": "^2.121.0",
     "echarts": "^6",
     "next": "^16",
     "react": "^19",

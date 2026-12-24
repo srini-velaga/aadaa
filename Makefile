@@ -115,7 +115,7 @@ POSTGRES_TESTS = $(shell find tests -name 'postgres*.py')
 check-database:
 	.venv/bin/ruff check database packages/financial-core packages/providers $(DATABASE_TESTS)
 	.venv/bin/ruff format --check database packages/financial-core packages/providers $(DATABASE_TESTS)
-	.venv/bin/mypy database packages/financial-core/src packages/providers/src packages/service-runtime/src services/api/src $(DATABASE_TESTS)
+	.venv/bin/mypy database packages/financial-core/src packages/providers/src packages/service-runtime/src services/*/src $(DATABASE_TESTS)
 	.venv/bin/python -m pytest -q $(DATABASE_TESTS)
 	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k "not browser"
 
