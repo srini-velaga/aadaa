@@ -1,11 +1,23 @@
 import type { components } from "@finance/api-client";
 import type {
   LoadTransactionsResult,
+  TransactionExclusion,
   TransactionQuery,
 } from "../../components/transactions/transactions.types";
 import { filterQuery } from "./filters";
 
 type Page = components["schemas"]["TransactionPage"];
+
+export function readExclusion(
+  exclusion: Page["items"][number]["exclusion"],
+): TransactionExclusion | null {
+  return (
+    exclusion && {
+      kind: exclusion.kind,
+      counterpartAccountId: exclusion.counterpart_account_id,
+    }
+  );
+}
 
 /** Turns one API page into the list's own shape, for demo and signed-in data. */
 export async function readPage(
@@ -43,12 +55,7 @@ export async function readPage(
           status: row.status,
           providerCategory: row.provider_category,
           categoryOverride: row.category_override,
-          exclusion: row.exclusion
-            ? {
-                kind: row.exclusion.kind,
-                counterpartAccountId: row.exclusion.counterpart_account_id,
-              }
-            : null,
+          exclusion: readExclusion(row.exclusion),
         })),
         nextCursor: data.next_cursor,
         coverageGaps: [],

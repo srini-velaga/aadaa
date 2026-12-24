@@ -3,11 +3,14 @@ import {
   syntheticTransactions,
   type LoadTransactionsResult,
   type TransactionCoverageGap,
+  type TransactionExclusion,
   type TransactionFilters,
   type TransactionQuery,
   type TransactionRecord,
   type UpdateCategoryInput,
   type UpdateCategoryResult,
+  type UpdateLeftOutInput,
+  type UpdateLeftOutResult,
 } from "../../components/transactions";
 
 const CURSOR_PREFIX = "demo.";
@@ -58,6 +61,13 @@ export function createMockTransactionSource({
     sortKey(a) < sortKey(b) ? 1 : -1,
   );
   const overrides = new Map<string, string | null>();
+  const leftOut = new Set<string>();
+
+  function exclusionOf(item: TransactionRecord): TransactionExclusion | null {
+    return leftOut.has(item.id)
+      ? { kind: "left_out_by_owner", counterpartAccountId: null }
+      : item.exclusion;
+  }
 
   return {
     loadPage({ filters, cursor }: TransactionQuery): LoadTransactionsResult {
@@ -66,11 +76,13 @@ export function createMockTransactionSource({
         return { ok: false, error: "These results expired. Reload the list." };
       }
       const remaining = sorted
-        .map((item) =>
-          overrides.has(item.id)
-            ? { ...item, categoryOverride: overrides.get(item.id) ?? null }
-            : item,
-        )
+        .map((item) => ({
+          ...item,
+          categoryOverride: overrides.has(item.id)
+            ? (overrides.get(item.id) ?? null)
+            : item.categoryOverride,
+          exclusion: exclusionOf(item),
+        }))
         .filter(
           (item) =>
             (after === null || sortKey(item) < after) && matches(item, filters),
@@ -100,6 +112,18 @@ export function createMockTransactionSource({
       }
       overrides.set(transactionId, categoryOverride);
       return { ok: true };
+    },
+
+    updateLeftOut({
+      transactionId,
+      leftOut: leaveOut,
+    }: UpdateLeftOutInput): UpdateLeftOutResult {
+      const item = sorted.find(({ id }) => id === transactionId);
+      if (!item)
+        return { ok: false, error: "This transaction is no longer available." };
+      if (leaveOut) leftOut.add(transactionId);
+      else leftOut.delete(transactionId);
+      return { ok: true, exclusion: exclusionOf(item) };
     },
   };
 }

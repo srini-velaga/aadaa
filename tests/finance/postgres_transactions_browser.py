@@ -51,6 +51,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         detail = page.get_by_role("dialog")
         expect(detail).to_contain_text("Category edits are not available yet")
         expect(detail.get_by_role("combobox")).to_have_count(0)
+        expect(detail.get_by_role("button", name="Leave out")).to_have_count(0)
         page.keyboard.press("Escape")
 
         checking = [r for r in ordered if r.account_id.int == 101]

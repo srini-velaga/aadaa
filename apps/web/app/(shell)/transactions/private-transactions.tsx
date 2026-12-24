@@ -34,6 +34,7 @@ function SignedInTransactions({ session }: { session: Session }) {
       categories={categories}
       onLoadPage={source.loadPage}
       onUpdateCategory={source.updateCategory}
+      onUpdateLeftOut={source.updateLeftOut}
     />
   );
 }

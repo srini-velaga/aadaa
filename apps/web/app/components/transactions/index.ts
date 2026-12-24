@@ -1,4 +1,7 @@
-export { TransactionDetail } from "./transaction-detail";
+export {
+  TransactionDetail,
+  type TransactionDetailProps,
+} from "./transaction-detail";
 export {
   TransactionExplorer,
   type TransactionExplorerProps,
@@ -6,6 +9,7 @@ export {
 export {
   explorerReducer,
   initialExplorerState,
+  latestVersion,
   type ExplorerState,
 } from "./transaction-explorer.state";
 export { TransactionFiltersForm } from "./transaction-filters";
@@ -31,10 +35,13 @@ export type {
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionCoverageGap,
+  TransactionExclusion,
   TransactionFilters,
   TransactionPage,
   TransactionQuery,
   TransactionRecord,
   UpdateCategoryInput,
   UpdateCategoryResult,
+  UpdateLeftOutInput,
+  UpdateLeftOutResult,
 } from "./transactions.types";
