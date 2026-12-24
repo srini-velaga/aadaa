@@ -90,6 +90,7 @@ function details(account: Account) {
     archivedAt: account.archived_at,
     institutionName: account.institution_name ?? undefined,
     readOnly: account.source !== "manual",
+    unsavedTransactions: account.unsaved_transactions,
   };
 }
 

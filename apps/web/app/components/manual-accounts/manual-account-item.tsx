@@ -19,7 +19,10 @@ import {
   Pencil,
 } from "lucide-react";
 import { balanceLabel } from "../accounts/balance-label";
-import { formatTransactionDate } from "../transactions/transactions.format";
+import {
+  formatTransactionDate,
+  unsavedTransactions,
+} from "../transactions/transactions.format";
 import { Loading, Retry } from "../report";
 import { BalanceGuidance, creditConfirmed } from "./balance-guidance";
 import type {
@@ -464,6 +467,13 @@ export function ManualAccountItem({
           </time>
           . Its history is kept below and this account is excluded from current
           totals.
+        </p>
+      ) : null}
+
+      {account.unsavedTransactions ? (
+        <p className="mt-3 rounded-2xl bg-caution px-3.5 py-2.5 text-sm text-warning">
+          Partial: {unsavedTransactions(account.unsavedTransactions)}. The
+          balance comes from the bank.
         </p>
       ) : null}
 

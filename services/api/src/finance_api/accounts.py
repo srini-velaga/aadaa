@@ -1,6 +1,8 @@
 """Manual accounts and their dated balances, always scoped to the signed-in owner."""
 
 import re
+from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
@@ -28,6 +30,7 @@ from database.balances import (
 )
 from database.models import AccountRow, Observation
 from database.refresh import is_disconnected
+from database.sync import unsaved_transactions
 
 from .auth import authorized, sign_out
 from .demo import DemoAccess
@@ -119,7 +122,7 @@ RequestId = Annotated[
 ]
 
 
-class Account(BaseModel):
+class AccountDetails(BaseModel):
     id: UUID
     name: str
     kind: AccountType
@@ -127,6 +130,15 @@ class Account(BaseModel):
     source: str = Field(description='Only "manual" accounts can be edited.')
     institution_name: str | None
     archived_at: datetime | None
+
+
+class Account(AccountDetails):
+    unsaved_transactions: int = Field(
+        description=(
+            "How many of its bank transactions could not be saved. Above zero, its "
+            "transactions and every total of them are partial."
+        )
+    )
 
 
 class Balance(BaseModel):
@@ -137,7 +149,7 @@ class Balance(BaseModel):
     note: str | None
 
 
-class DemoAccount(Account):
+class DemoAccount(AccountDetails):
     balance: Balance | None = Field(
         description=(
             "The entry that counts today, as in the overview. Null when the account "
@@ -264,15 +276,24 @@ def _balance(row: Row[Any]) -> Balance:
     )
 
 
-def _accounts(conn: Connection, owner: UUID) -> list[Account]:
+def _accounts(conn: Connection, owner: UUID) -> Sequence[Row[Any]]:
     query = select(*fields).where(AccountRow.owner_id == owner).order_by(AccountRow.id)
-    return [Account.model_validate(row) for row in conn.execute(query).mappings()]
+    return conn.execute(query).all()
+
+
+def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
+    unsaved: Counter[UUID | None] = Counter()
+    for gap in unsaved_transactions(conn, owner):
+        unsaved[gap.account_id] += gap.count
+    return [
+        Account(**row._mapping, unsaved_transactions=unsaved[row.id]) for row in rows
+    ]
 
 
 @router.get("/accounts")
 def accounts(access: Access) -> list[Account]:
     """List every account, including archived ones."""
-    return _accounts(*access)
+    return _shown(*access, *_accounts(*access))
 
 
 @demo_router.get("/accounts")
@@ -282,7 +303,7 @@ def demo_accounts(access: DemoAccess) -> list[DemoAccount]:
     rows = conn.execute(latest_balances(owner, today()))
     balances = {row.account_id: _balance(row) for row in rows}
     return [
-        DemoAccount(**account.model_dump(), balance=balances.get(account.id))
+        DemoAccount(**account._mapping, balance=balances.get(account.id))
         for account in _accounts(conn, owner)
     ]
 
@@ -317,13 +338,13 @@ def create(body: NewAccount, access: Access) -> Account:
             raise HTTPException(409, "Request ID was used for a different account")
     if body.opening_balance is not None:
         _save(conn, owner, row, body.request_id, body.opening_balance)
-    return Account.model_validate(row._mapping)
+    return _shown(conn, owner, row)[0]
 
 
 @router.get("/accounts/{account_id}", responses=NOT_FOUND)
 def detail(account_id: UUID, access: Access) -> Account:
     conn, owner = access
-    return Account.model_validate(_account(conn, owner, account_id)._mapping)
+    return _shown(conn, owner, _account(conn, owner, account_id))[0]
 
 
 @router.patch("/accounts/{account_id}", responses=NOT_FOUND | CONFLICT)
@@ -337,7 +358,7 @@ def rename(account_id: UUID, body: Rename, access: Access) -> Account:
         .values(name=body.name)
         .returning(*fields)
     )
-    return Account.model_validate(conn.execute(query).mappings().one())
+    return _shown(conn, owner, conn.execute(query).one())[0]
 
 
 @router.post("/accounts/{account_id}/archive", responses=NOT_FOUND | CONFLICT)
@@ -357,7 +378,7 @@ def archive(account_id: UUID, access: Access) -> Account:
         .values(archived_at=archived_at)
         .returning(*fields)
     )
-    return Account.model_validate(conn.execute(query).mappings().one())
+    return _shown(conn, owner, conn.execute(query).one())[0]
 
 
 @router.post(

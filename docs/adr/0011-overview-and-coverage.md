@@ -60,6 +60,12 @@ the months that began before the UTC day it was archived.
 A row that [the owner left out](0019-leaving-transactions-out.md) is their own choice and
 not a gap, so it does not make a month partial.
 
+A bank transaction that [could not be saved](0016-transaction-sync.md#gaps) makes its
+month partial. Without a date it could belong to any month, so then every month is.
+Net worth adds up balances, which the bank reports separately, so its points do not
+change. It still has a warning, and the page marks the headline as partial. The demo
+does not read these gaps, because its database can be older.
+
 Every row left out is returned with its reason, next to matched transfers and the
 pairs waiting for review. Saved transfer answers that no longer fit are listed in a
 warning.

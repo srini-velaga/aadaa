@@ -59,11 +59,11 @@ export interface TransactionQuery {
   cursor: string | null;
 }
 
-/** An account whose recent transactions may be absent from the results. */
+/** Bank transactions that could not be saved, so the results may lack them. */
 export interface TransactionCoverageGap {
-  accountId: string;
-  /** Last ISO date with complete data, or null when unknown. */
-  lastUpdatedDate: string | null;
+  /** Null for bank accounts that are not supported here. */
+  accountId: string | null;
+  count: number;
 }
 
 export interface TransactionPage {

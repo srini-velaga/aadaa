@@ -22,6 +22,14 @@ from sqlalchemy import Engine, text
 from database.balances import record_balance
 from database.holdings import record_holdings
 from database.ledger import set_left_out
+from database.sync import (
+    Gap,
+    SourcePage,
+    SyncChanges,
+    add_connection,
+    link_account,
+    save_sync,
+)
 
 FIRST, SECOND = UUID(int=11), UUID(int=12)
 BROKERAGE, UNREPORTED, CLOSED = UUID(int=703), UUID(int=704), UUID(int=705)
@@ -217,4 +225,72 @@ def test_browser_private_reports(
         page.get_by_role("link", name="Overview").click()
         expect(prompt).to_be_visible()
         expect(main.get_by_role("alert")).to_have_count(0)
+        browser.close()
+
+
+def test_browser_marks_what_could_not_be_saved(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        fill(admin)
+        linked = UUID(int=706)
+        with admin.begin() as conn:
+            add_account(
+                conn, FIRST, linked.int, name="Birch", kind="checking", source="plaid"
+            )
+            record_balance(conn, FIRST, linked, "USD", Decimal(40), DAY)
+            bank = add_connection(conn, FIRST, "plaid", "synthetic-bank")
+            link_account(conn, FIRST, bank, "known", linked)
+            link_account(conn, FIRST, bank, "unknown", None)
+            gaps = [
+                Gap("private-1", "known", DAY),
+                Gap("private-2", "known", None),
+                Gap("private-3", "unknown", DAY),
+            ]
+            changes = SyncChanges("next", True, [SourcePage([], gaps, [])])
+            assert save_sync(conn, FIRST, bank, None, changes)
+
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        main = page.get_by_role("main")
+        page.goto(url + "/sign-in")
+        sign_in(page, next(iter(USERS)))
+        page.goto(url)
+        flow = main.get_by_role("region", name="Cash flow", exact=True)
+        net_worth = main.get_by_role("region", name="Balances", exact=True)
+        for section, message in (
+            (net_worth, "1 account has bank transactions that could not be saved."),
+            (flow, "3 bank transactions could not be saved"),
+        ):
+            summary = section.locator("summary").first
+            expect(summary).to_contain_text("Partial: ")
+            expect(summary).to_contain_text("some transactions missing")
+            summary.press("Enter")
+            warning = section.locator("p").filter(has_text=message)
+            expect(warning).to_contain_text("Accounts: Birch")
+        assert fits(page)
+
+        page.goto(url + "/transactions")
+        notice = main.get_by_text("Some transactions may be missing").locator("..")
+        expect(notice.get_by_role("listitem")).to_have_text(
+            [
+                "Birch: 2 bank transactions could not be saved",
+                "An account that is not supported yet: "
+                "1 bank transaction could not be saved",
+            ]
+        )
+        assert fits(page)
+
+        page.goto(url + "/accounts")
+        marked = main.get_by_text("Partial: ")
+        expect(marked).to_have_count(1)
+        birch = main.get_by_role("article", name="Birch")
+        expect(birch).to_contain_text(
+            "Partial: 2 bank transactions could not be saved."
+        )
+        expect(birch).to_contain_text("$40.00")
+        assert fits(page)
         browser.close()

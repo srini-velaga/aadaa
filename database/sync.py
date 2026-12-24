@@ -399,6 +399,42 @@ def _stored_rows(
     ).all()
 
 
+@dataclass(frozen=True)
+class Unsaved:
+    """How many of an account's transactions with one date could not be stored."""
+
+    account_id: UUID | None  # None when the ledger cannot hold the account either.
+    posted_on: date | None
+    count: int
+
+
+def unsaved_transactions(conn: Connection, owner_id: UUID) -> list[Unsaved]:
+    """Count the gaps of every connection, archived accounts included.
+
+    Read them before the ledger. A sync that ends in between can then only report a
+    gap that it has just closed, and never hide one.
+    """
+    rows = conn.execute(
+        select(
+            ProviderAccountRow.account_id,
+            UnreadableRow.posted_on,
+            sa.func.count().label("count"),
+        )
+        .join(
+            ProviderAccountRow,
+            sa.and_(
+                ProviderAccountRow.owner_id == UnreadableRow.owner_id,
+                ProviderAccountRow.connection_id == UnreadableRow.connection_id,
+                ProviderAccountRow.source_id == UnreadableRow.source_account_id,
+            ),
+        )
+        .where(UnreadableRow.owner_id == owner_id)
+        .group_by(ProviderAccountRow.account_id, UnreadableRow.posted_on)
+        .order_by(ProviderAccountRow.account_id, UnreadableRow.posted_on)
+    )
+    return [Unsaved(*row) for row in rows]
+
+
 def _saved_gaps(
     conn: Connection, owner_id: UUID, connection_id: UUID
 ) -> Sequence[Row[Any]]:

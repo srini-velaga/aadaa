@@ -6,7 +6,8 @@ import type {
 } from "../../components/transactions/transactions.types";
 import { filterQuery } from "./filters";
 
-type Page = components["schemas"]["TransactionPage"];
+type Page = components["schemas"]["TransactionPage"] &
+  Partial<components["schemas"]["OwnTransactionPage"]>;
 
 export function readExclusion(
   exclusion: Page["items"][number]["exclusion"],
@@ -58,7 +59,10 @@ export async function readPage(
           exclusion: readExclusion(row.exclusion),
         })),
         nextCursor: data.next_cursor,
-        coverageGaps: [],
+        coverageGaps: (data.unsaved ?? []).map((gap) => ({
+          accountId: gap.account_id,
+          count: gap.count,
+        })),
       },
     };
   } catch {

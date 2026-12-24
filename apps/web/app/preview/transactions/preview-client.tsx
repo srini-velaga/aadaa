@@ -46,7 +46,7 @@ function createCallbacks(
         ? [
             {
               accountId: "acct-synth-credit-card",
-              lastUpdatedDate: "2026-12-19",
+              count: 2,
             },
           ]
         : [],

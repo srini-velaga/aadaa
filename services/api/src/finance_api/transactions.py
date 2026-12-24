@@ -1,6 +1,7 @@
 """List transactions and save the owner's answers. See ADRs 0007, 0009 and 0019."""
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from collections import Counter
 from dataclasses import asdict, astuple, dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -25,6 +26,7 @@ from sqlalchemy import Connection
 
 from database.balances import accounts_on
 from database.ledger import load_ledger, set_category, set_left_out
+from database.sync import Unsaved, unsaved_transactions
 
 from .accounts import NOT_FOUND, Access, Day
 from .demo import DemoAccess
@@ -110,6 +112,17 @@ class Filters(BaseModel):
             and (self.cursor is None or Position.of(row) < self.cursor)
         )
 
+    def could_match(self, gap: Unsaved) -> bool:
+        """Only its account and perhaps its date are known."""
+        day = gap.posted_on
+        return (self.account_id is None or gap.account_id == self.account_id) and (
+            day is None
+            or (
+                (self.start is None or day >= self.start)
+                and (self.end is None or day < self.end)
+            )
+        )
+
 
 class TransactionExclusion(BaseModel):
     kind: ExclusionKind
@@ -149,6 +162,23 @@ class TransactionItem(BaseModel):
 class TransactionPage(BaseModel):
     items: list[TransactionItem]
     next_cursor: str | None = Field(description="Null on the last page.")
+
+
+class UnsavedTransactions(BaseModel):
+    account_id: UUID | None = Field(
+        description="Null for bank accounts that are not supported here."
+    )
+    count: int
+
+
+class OwnTransactionPage(TransactionPage):
+    unsaved: list[UnsavedTransactions] = Field(
+        description=(
+            "Bank transactions that could not be saved, so the list is partial. Every "
+            "page has them all. Only the account and date filters apply to them, "
+            "because nothing else about them is known."
+        )
+    )
 
 
 class CategoryChoice(BaseModel):
@@ -220,9 +250,20 @@ def _saved(conn: Connection, owner: UUID, row_id: UUID, saved: bool) -> Transact
 @router.get("/transactions", responses=SIGN_IN | NOT_FOUND)
 def transactions(
     access: Access, filters: Annotated[Filters, Query()]
-) -> TransactionPage:
+) -> OwnTransactionPage:
     """List pending transactions, then posted ones, each with the newest first."""
-    return _page(*access, filters)
+    unsaved: Counter[UUID | None] = Counter()
+    for gap in filter(filters.could_match, unsaved_transactions(*access)):
+        unsaved[gap.account_id] += gap.count
+    page = _page(*access, filters)
+    return OwnTransactionPage(
+        items=page.items,
+        next_cursor=page.next_cursor,
+        unsaved=[
+            UnsavedTransactions(account_id=account_id, count=count)
+            for account_id, count in unsaved.items()
+        ],
+    )
 
 
 @router.put("/transactions/{transaction_id}/category", responses=SIGN_IN | NOT_FOUND)

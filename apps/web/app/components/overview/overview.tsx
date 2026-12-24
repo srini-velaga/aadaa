@@ -46,13 +46,17 @@ function Coverage({
   accounts,
 }: Props<Schema["Overview"] | Schema["CashFlow"]>) {
   const { included, total } = report.coverage;
+  const unsaved = report.warnings.some(
+    ({ code }) => code === "unsaved_transactions",
+  );
   const read = formatTimestamp(report.as_of);
   const oldest = "oldest_balance" in report && report.oldest_balance;
   return (
     <details className="text-sm leading-6 text-muted open:space-y-1">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-        {included < total && "Partial: "}
+        {(included < total || unsaved) && "Partial: "}
         {included} of {total} accounts included
+        {unsaved && ", some transactions missing"}
       </summary>
       {oldest && <p>Oldest included balance {date(oldest)}</p>}
       {read && (

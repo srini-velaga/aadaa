@@ -327,6 +327,23 @@ def test_archiving_later_keeps_earlier_gaps() -> None:
     assert report(datetime(2026, 2, 1, tzinfo=UTC)) == [False, False, False]
 
 
+def test_months_with_unsaved_transactions_are_partial() -> None:
+    rows = [row("-10", month) for month in (JAN, FEB, MAR)]
+    months = [JAN, FEB, MAR]
+
+    def partial(*unsaved: date | None) -> list[bool]:
+        found = monthly_cash_flow(
+            OWNER, [account(CHECKING)], rows, (), months, date(2026, 5, 1), unsaved
+        )
+        return [month.partial for month in found.months]
+
+    assert partial() == [False, False, False]
+    assert partial(date(2026, 2, 28)) == [False, True, False]
+    assert partial(date(2025, 12, 31), date(2026, 4, 1)) == [False, False, False]
+    # Without a date, it can belong to any month.
+    assert partial(None) == [True, True, True]
+
+
 def test_accounts_without_transactions_are_listed() -> None:
     accounts = [account(i) for i in (CHECKING, BROKERAGE, CARD, EURO)]
     rows = [

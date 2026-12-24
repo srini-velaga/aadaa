@@ -188,11 +188,14 @@ def monthly_cash_flow(
     decisions: Iterable[TransferDecision],
     months: Sequence[date],
     today: date,
+    unsaved: Iterable[date | None] = (),
 ) -> CashFlowReport:
     """Report consecutive months, each given as its first day.
 
     Pass the whole ledger. An account covers the months from its first posted row
-    to its last, because nothing shows that it reported outside them.
+    to its last, because nothing shows that it reported outside them. Unsaved has the
+    date of each transaction that is known to be missing from the ledger. One without
+    a date could belong to any month.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")
@@ -216,6 +219,8 @@ def monthly_cash_flow(
     unavailable: list[UUID] = []
     unsupported: list[UUID] = []
     uncovered: set[date] = set()
+    for day in unsaved:
+        uncovered.update(months if day is None else [day.replace(day=1)])
     for account in accounts:
         seen = posted.get(account.id)
         covered = [m for m in months if seen and min(seen) <= m <= max(seen)]

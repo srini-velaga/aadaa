@@ -118,11 +118,7 @@ export function explorerReducer(
           ...Object.fromEntries(incoming.map((item) => [item.id, item])),
         },
         nextCursor: action.page.nextCursor,
-        coverageGaps: mergeById(
-          state.coverageGaps,
-          action.page.coverageGaps,
-          (gap) => gap.accountId,
-        ),
+        coverageGaps: action.page.coverageGaps,
         more: "idle",
         moreError: "",
       };

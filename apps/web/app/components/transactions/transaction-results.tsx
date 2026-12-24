@@ -16,6 +16,7 @@ import {
   exclusionLabel,
   formatTransactionAmount,
   formatTransactionDate,
+  unsavedTransactions,
 } from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
@@ -274,10 +275,10 @@ export function TransactionResults({
             <ul>
               {state.coverageGaps.map((gap) => (
                 <li key={gap.accountId}>
-                  {accountName(gap.accountId, accounts)}:{" "}
-                  {gap.lastUpdatedDate
-                    ? `last updated ${formatTransactionDate(gap.lastUpdatedDate)}`
-                    : "last update unknown"}
+                  {gap.accountId === null
+                    ? "An account that is not supported yet"
+                    : accountName(gap.accountId, accounts)}
+                  : {unsavedTransactions(gap.count)}
                 </li>
               ))}
             </ul>
