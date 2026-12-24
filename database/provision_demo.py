@@ -29,7 +29,8 @@ def provision() -> None:
         conn.execute(
             sql.SQL(
                 "GRANT SELECT ON accounts, balance_observations, transactions, "
-                "category_overrides, transfer_links TO {}"
+                "category_overrides, transfer_links, securities, holding_snapshots, "
+                "holdings TO {}"
             ).format(role)
         )
 

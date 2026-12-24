@@ -172,6 +172,84 @@ class TransferLink(Base):
     )
 
 
+class SecurityRow(Base):
+    """Identified by ID within an owner. The symbol is only a label."""
+
+    __tablename__ = "securities"
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    symbol: Mapped[str | None]
+
+
+class HoldingSnapshotRow(Base):
+    """One complete, unchanging list of an account's holdings at an instant.
+
+    Null cash was not reported. Write with database.holdings."""
+
+    __tablename__ = "holding_snapshots"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    as_of: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), primary_key=True
+    )
+    currency: Mapped[str]
+    cash: Mapped[Decimal | None] = mapped_column(sa.Numeric())
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id", "currency"],
+            ["accounts.owner_id", "accounts.id", "accounts.currency"],
+        ),
+        sa.CheckConstraint(
+            "cash > '-Infinity'::numeric AND cash < 'Infinity'::numeric",
+            name="finite_cash",
+        ),
+    )
+
+
+class HoldingRow(Base):
+    """A position in a snapshot, with its price per single unit if known."""
+
+    __tablename__ = "holdings"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    as_of: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), primary_key=True
+    )
+    security_id: Mapped[UUID] = mapped_column(primary_key=True)
+    quantity: Mapped[Decimal] = mapped_column(sa.Numeric())
+    price: Mapped[Decimal | None] = mapped_column(sa.Numeric())
+    price_currency: Mapped[str | None]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id", "as_of"],
+            [
+                "holding_snapshots.owner_id",
+                "holding_snapshots.account_id",
+                "holding_snapshots.as_of",
+            ],
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "security_id"], ["securities.owner_id", "securities.id"]
+        ),
+        sa.CheckConstraint(
+            "quantity <> 0 AND quantity > '-Infinity'::numeric "
+            "AND quantity < 'Infinity'::numeric",
+            name="usable_quantity",
+        ),
+        sa.CheckConstraint(
+            "price >= 0 AND price < 'Infinity'::numeric", name="usable_price"
+        ),
+        sa.CheckConstraint(
+            "(price IS NULL) = (price_currency IS NULL)", name="price_has_currency"
+        ),
+        sa.CheckConstraint(
+            sa.column("price_currency").in_(sorted(CURRENCIES)),
+            name="price_currency_code",
+        ),
+    )
+
+
 class Identity(Base):
     __tablename__ = "identities"
     issuer: Mapped[str] = mapped_column(primary_key=True)

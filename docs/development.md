@@ -93,6 +93,10 @@ owner 1: 254 transactions in 2025, three of them pending, and month-end balances
 for three accounts. The savings balance (account 102) is unknown on 2025-08-31 on
 purpose. Repeated runs also keep your changes to existing rows.
 
+Last, it adds a [brokerage account](../database/portfolio.py) (UUID integer 105) for
+owner 1 with month-end holdings and values. One holding has no price and one was sold
+in August.
+
 To find a current balance, take the latest `as_of` date on or before the requested
 day, then the latest `observed_at` among the entries for that date. A null amount
 means unknown, so never fall back to an older entry. `database.balances` applies
@@ -112,8 +116,9 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0005 | All holdings, past ones included, and securities. Accounts and balances stay | Never |
 | 0004 | All transactions. Accounts and balances stay | Any category override or transfer link is stored |
-| 0003 | Institution names, archive state, notes, balance dates and request IDs | It would lose any of these, apart from request IDs, or an account uses a type added in 0003 |
+| 0003 | Institution names, archive state, notes, balance dates and request IDs | It would lose any of these, apart from request IDs, or an account uses a type added in 0003, as the seeded brokerage account does |
 | 0002 | The mapping from sign-in identities to owners | Never |
 | 0001 | Balances, accounts and owners | Never |
 
@@ -121,8 +126,9 @@ Run `make db-migrate db-seed` to recreate the examples.
 
 Logins created before one of these revisions, or before rolling it back, need its
 grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private login
-only) and [ADR 0009](adr/0009-ledger-storage.md) for 0004. After rolling back 0002 or
-0001, drop the logins and create them again as described in ADRs
+only), [ADR 0009](adr/0009-ledger-storage.md) for 0004 and
+[ADR 0010](adr/0010-holdings-storage.md) for 0005. After rolling back 0002 or 0001,
+drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
 ### Start again with an empty database

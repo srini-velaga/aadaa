@@ -730,7 +730,6 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
     with fresh.connect() as conn:
         assert conn.scalar(text("SELECT current_user")) == "migrator"
     command.upgrade(CONFIG, "0004")
-    command.check(CONFIG)
     with admin.connect() as conn:
         # Forced, so that a login that owns the tables is restricted as well.
         forced = "SELECT relforcerowsecurity FROM pg_class WHERE oid = to_regclass(:t)"
