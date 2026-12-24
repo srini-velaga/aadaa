@@ -1,0 +1,444 @@
+"""Chromium acceptance tests for the standalone RKI-39 transactions preview.
+
+Run against the built Next.js app (no backend or database required):
+    .venv/bin/python -m pytest -q \
+        apps/web/app/preview/transactions/test_transactions_preview_browser.py
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import socket
+import subprocess
+import time
+import urllib.request
+from collections.abc import Generator
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import (
+    Browser,
+    Locator,
+    Page,
+    ViewportSize,
+    expect,
+    sync_playwright,
+)
+
+WEB_DIR = Path(__file__).resolve().parents[3]
+NEXT_BIN = WEB_DIR / "node_modules" / ".bin" / "next"
+BLOCKED_ENV = ("POSTGRES_", "DEMO_DB_", "PRIVATE_DB_")
+MOBILE = ViewportSize(width=360, height=800)
+DESKTOP = ViewportSize(width=1280, height=900)
+
+
+@pytest.fixture(scope="module")
+def preview_url() -> Generator[str]:
+    if not (WEB_DIR / ".next").exists():
+        pytest.fail("apps/web/.next not found; run next build before browser tests")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}/preview/transactions"
+    server = subprocess.Popen(
+        [str(NEXT_BIN), "start", "-H", "127.0.0.1", "-p", str(port)],
+        cwd=WEB_DIR,
+        env={k: v for k, v in os.environ.items() if not k.startswith(BLOCKED_ENV)},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(80):
+            try:
+                with urllib.request.urlopen(url, timeout=2):
+                    break
+            except OSError:
+                time.sleep(0.25)
+        else:
+            pytest.fail("Preview server did not start")
+        yield url
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+
+
+@pytest.fixture(scope="module")
+def browser() -> Generator[Browser]:
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium.launch()
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture
+def page(browser: Browser, preview_url: str) -> Generator[Page]:
+    """A loaded preview that must stay free of errors and outside requests."""
+    context = browser.new_context(viewport=DESKTOP)
+    tab = context.new_page()
+    problems: list[str] = []
+    origin = preview_url.removesuffix("/preview/transactions")
+    tab.on("pageerror", lambda error: problems.append(str(error)))
+    tab.on(
+        "console",
+        lambda message: (
+            problems.append(message.text) if message.type == "error" else None
+        ),
+    )
+    tab.on(
+        "request",
+        lambda request: (
+            problems.append(request.url) if not request.url.startswith(origin) else None
+        ),
+    )
+    tab.goto(preview_url, wait_until="networkidle")
+    summary(tab, "Showing 10 transactions. More are available.")
+    yield tab
+    context.close()
+    assert problems == []
+
+
+def summary(page: Page, text: str) -> None:
+    results = page.get_by_role("region", name="Results")
+    expect(results.get_by_role("status").first).to_have_text(text)
+
+
+def rows(page: Page) -> Locator:
+    return page.locator("button[data-transaction-id]")
+
+
+def scenario(page: Page, label: str) -> None:
+    page.get_by_label("Preview scenario").select_option(label=label)
+
+
+def load_everything(page: Page) -> None:
+    page.get_by_role("button", name="Load more").click()
+    summary(page, "Showing 20 transactions. More are available.")
+    page.get_by_role("button", name="Load more").click()
+    summary(page, "Showing all 30 transactions.")
+
+
+def test_loads_every_transaction_once_and_separates_pending(page: Page) -> None:
+    load_everything(page)
+    ids = rows(page).evaluate_all("els => els.map((e) => e.dataset.transactionId)")
+    assert len(ids) == len(set(ids)) == 30
+    expect(page.get_by_role("button", name="Load more")).to_have_count(0)
+    pending = page.get_by_role("region", name="Pending", exact=True)
+    expect(pending.get_by_role("listitem")).to_have_count(3)
+    expect(
+        page.get_by_text("Moved between your own accounts (to Birch Rainy Day Savings)")
+    ).to_be_visible()
+
+
+def test_filters_combine_and_clearing_restores_results(page: Page) -> None:
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    summary(page, "Showing all 5 transactions.")
+    page.get_by_label("Status").select_option("posted")
+    summary(page, "Showing all 4 transactions.")
+    page.get_by_label("From").fill("2026-12-11")
+    page.get_by_label("To", exact=True).fill("2026-12-14")
+    summary(page, "Showing all 2 transactions.")
+    page.get_by_role("button", name="Clear filters").click()
+    summary(page, "Showing 10 transactions. More are available.")
+    expect(page.get_by_role("searchbox", name="Search")).to_have_value("")
+    expect(page.get_by_role("heading", name="Results")).to_be_focused()
+
+
+def test_empty_search_suggests_how_to_recover(page: Page) -> None:
+    page.get_by_role("searchbox", name="Search").fill("zzz")
+    page.get_by_label("Account").select_option(label="Harbor Rewards Card")
+    expect(page.get_by_role("heading", name="No matching transactions")).to_be_visible()
+    page.get_by_role("button", name="Remove search: “zzz”").click()
+    summary(page, "Showing 10 transactions. More are available.")
+    expect(page.get_by_label("Account")).to_have_value("acct-synth-credit-card")
+
+
+def test_reversed_dates_explain_and_keep_previous_results(page: Page) -> None:
+    page.get_by_label("From").fill("2026-12-20")
+    summary(page, "Showing all 6 transactions.")
+    page.get_by_label("To", exact=True).fill("2026-12-01")
+    expect(page.get_by_text("The start date is after the end date")).to_be_visible()
+    page.wait_for_timeout(500)
+    summary(page, "Showing all 6 transactions.")
+
+
+def test_keyboard_edits_a_category_and_returns_to_the_row(page: Page) -> None:
+    first = rows(page).first
+    first.focus()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Willow Street Cafe")
+    expect(dialog).to_be_visible()
+    expect(page.get_by_role("button", name="Close details")).to_be_focused()
+    page.keyboard.press("Tab")
+    category = dialog.get_by_label("Your category")
+    expect(category).to_be_focused()
+    category.select_option(label="Travel")
+    page.keyboard.press("Tab")
+    save = dialog.get_by_role("button", name="Save category")
+    expect(save).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(dialog.get_by_role("status")).to_have_text("Category saved.")
+    expect(save).to_be_focused()
+    expect(dialog.get_by_role("definition").filter(has_text="Dining")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(first).to_be_focused()
+    expect(page.get_by_role("listitem").first).to_contain_text("Travel")
+
+    # The edit is part of what the category filter matches.
+    page.get_by_label("Category", exact=True).select_option("travel")
+    summary(page, "Showing all 3 transactions.")
+
+
+def test_saved_category_outside_the_filter_says_so(page: Page) -> None:
+    page.get_by_label("Category", exact=True).select_option("groceries")
+    summary(page, "Showing all 5 transactions.")
+    rows(page).first.click()
+    page.get_by_label("Your category").select_option("dining")
+    page.get_by_role("button", name="Save category").click()
+    expect(page.get_by_role("dialog").get_by_role("status")).to_contain_text(
+        "no longer matches your category filter"
+    )
+
+
+def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
+    scenario(page, "Category save fails once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    page.get_by_label("Your category").select_option("travel")
+    page.get_by_role("button", name="Save category").click()
+    page.get_by_role("button", name="Close details").click()
+    alert = page.get_by_role("alert").filter(has_text="may not have been saved")
+    expect(alert).to_contain_text("Willow Street Cafe (Dec 23, 2026, ")
+    expect(alert).to_contain_text("-6.75 USD")
+    # The transaction stays within reach after its row is filtered away.
+    page.get_by_label("Status").select_option("posted")
+    summary(page, "Showing 10 transactions. More are available.")
+    alert.get_by_role("button", name="Review").click()
+    expect(page.get_by_role("dialog", name="Willow Street Cafe")).to_be_visible()
+    expect(page.get_by_label("Your category")).to_have_value("travel")
+    page.get_by_role("button", name="Save category").click()
+    expect(page.get_by_role("dialog").get_by_role("status")).to_have_text(
+        "Category saved."
+    )
+
+
+def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
+    scenario(page, "Category save loses its response once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    page.get_by_label("Your category").select_option("travel")
+    page.get_by_role("button", name="Save category").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
+    page.get_by_label("Your category").select_option("")
+    page.get_by_role("button", name="Save category").click()
+    expect(dialog.get_by_role("status")).to_have_text("Category saved.")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    # The source had kept the first save. Undoing it must have reached the source.
+    page.get_by_label("Category", exact=True).select_option("travel")
+    summary(page, "Showing all 2 transactions.")
+
+
+def test_a_new_choice_is_not_described_as_saved(page: Page) -> None:
+    rows(page).first.click()
+    status = page.get_by_role("dialog").get_by_role("status")
+    page.get_by_label("Your category").select_option("travel")
+    page.get_by_role("button", name="Save category").click()
+    expect(status).to_have_text("Category saved.")
+    page.get_by_label("Your category").select_option("housing")
+    expect(status).to_have_text("")
+
+
+def test_only_a_press_on_the_backdrop_closes_the_dialog(page: Page) -> None:
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    heading = dialog.get_by_role("heading").bounding_box()
+    assert heading is not None
+    page.mouse.move(heading["x"] + 20, heading["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(100, heading["y"] + 10, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    expect(dialog).to_be_visible()
+    page.mouse.move(100, heading["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(heading["x"] + 20, heading["y"] + 10, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    expect(dialog).to_be_visible()
+    page.mouse.click(100, 300)
+    expect(dialog).to_have_count(0)
+
+
+def test_closing_after_the_list_was_replaced_focuses_the_results(page: Page) -> None:
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    rows(page).first.click()
+    summary_text = page.locator("p[role=status]").first
+    expect(summary_text).to_have_text("Showing all 5 transactions.")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Results")).to_be_focused()
+
+
+def test_typing_a_date_slowly_reports_no_false_problem(page: Page) -> None:
+    page.get_by_label("From").fill("2026-12-01")
+    summary(page, "Showing 10 transactions. More are available.")
+    page.get_by_label("To", exact=True).focus()
+    problem = page.get_by_text("The start date is after the end date")
+    for key in "12142026":
+        page.keyboard.type(key)
+        page.wait_for_timeout(400)
+        expect(problem).to_have_count(0)
+        expect(rows(page).first).to_be_visible()
+    summary(page, "Showing 10 transactions. More are available.")
+    expect(page.get_by_label("To", exact=True)).to_have_value("2026-12-14")
+    expect(page.get_by_text("Finish the date")).to_have_count(0)
+
+
+def test_typing_a_date_at_normal_speed_shows_no_message(page: Page) -> None:
+    page.get_by_label("From").focus()
+    for key in "12142026":
+        page.keyboard.type(key)
+        page.wait_for_timeout(150)
+        expect(page.get_by_text("Finish the date")).to_have_count(0, timeout=1)
+    expect(page.get_by_label("From")).to_have_value("2026-12-14")
+
+
+def has_partial_date(field: Locator) -> bool:
+    return bool(field.evaluate("(input) => input.validity.badInput"))
+
+
+def test_a_partly_typed_date_is_explained_and_cleared(page: Page) -> None:
+    to = page.get_by_label("To", exact=True)
+    problem = page.get_by_text("Finish the date, including the full year.")
+    to.focus()
+    page.keyboard.type("1214")
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    expect(problem).to_be_visible()
+    expect(to).to_have_attribute("aria-invalid", "true")
+    expect(page.get_by_label("From")).to_have_attribute("aria-invalid", "false")
+    assert has_partial_date(to)
+    summary(page, "Showing all 5 transactions.")
+
+    page.get_by_role("button", name="Clear filters").click()
+    expect(problem).to_have_count(0)
+    assert not has_partial_date(to)
+    summary(page, "Showing 10 transactions. More are available.")
+
+
+def test_deleting_part_of_a_date_keeps_the_previous_results(page: Page) -> None:
+    start = page.get_by_label("From")
+    start.fill("2026-12-20")
+    summary(page, "Showing all 6 transactions.")
+    start.focus()
+    page.keyboard.press("Delete")
+    expect(page.get_by_text("Finish the date")).to_be_visible()
+    assert has_partial_date(start)
+    summary(page, "Showing all 6 transactions.")
+    page.keyboard.type("12")
+    expect(page.get_by_text("Finish the date")).to_have_count(0)
+    expect(start).to_have_value("2026-12-20")
+
+
+def test_erasing_a_date_part_by_part_removes_the_filter(page: Page) -> None:
+    start = page.get_by_label("From")
+    start.fill("2026-12-20")
+    summary(page, "Showing all 6 transactions.")
+    start.focus()
+    for key in ("Delete", "Tab", "Delete", "Tab", "Delete"):
+        page.keyboard.press(key)
+    expect(start).to_be_focused()
+    summary(page, "Showing 10 transactions. More are available.")
+    expect(page.get_by_text("Finish the date")).to_have_count(0)
+
+
+def test_a_partly_typed_date_does_not_swallow_the_next_click(page: Page) -> None:
+    page.get_by_label("To", exact=True).focus()
+    page.keyboard.type("1214")
+    expect(page.get_by_text("Finish the date")).to_be_visible()
+    rows(page).first.click(delay=80)
+    expect(page.get_by_role("dialog")).to_be_visible()
+
+
+def test_going_back_does_not_restore_a_date_that_is_not_applied(page: Page) -> None:
+    page.get_by_label("From").fill("2026-12-20")
+    summary(page, "Showing all 6 transactions.")
+    page.goto(page.url.replace("transactions", "account-card"))
+    page.go_back()
+    summary(page, "Showing 10 transactions. More are available.")
+    expect(page.get_by_label("From")).to_have_value("")
+
+
+def test_loading_empty_partial_and_failed_states(page: Page) -> None:
+    scenario(page, "Still loading")
+    summary(page, "Loading transactions…")
+
+    scenario(page, "Nothing recorded")
+    expect(page.get_by_role("heading", name="No transactions yet")).to_be_visible()
+
+    scenario(page, "One account out of date")
+    expect(page.get_by_text("Some transactions may be missing")).to_be_visible()
+    expect(page.get_by_text("last updated Dec 19, 2026")).to_be_visible()
+
+    scenario(page, "First load fails once")
+    expect(page.get_by_role("alert").first).to_contain_text("could not be loaded")
+    page.get_by_role("button", name="Try again").click()
+    expect(page.get_by_role("heading", name="Results")).to_be_focused()
+    summary(page, "Showing 10 transactions. More are available.")
+
+    scenario(page, "Load more fails once")
+    summary(page, "Showing 10 transactions. More are available.")
+    page.get_by_role("button", name="Load more").click()
+    expect(page.get_by_text("The ones above are unchanged")).to_be_visible()
+    expect(rows(page)).to_have_count(10)
+    page.get_by_role("button", name="Try loading more again").click()
+    summary(page, "Showing 20 transactions. More are available.")
+
+
+def test_load_more_keeps_keyboard_focus(page: Page) -> None:
+    more = page.get_by_role("button", name=re.compile("[Ll]oad"))
+    more.focus()
+    page.keyboard.press("Enter")
+    summary(page, "Showing 20 transactions. More are available.")
+    expect(more).to_be_focused()
+    page.keyboard.press("Enter")
+    summary(page, "Showing all 30 transactions.")
+    expect(rows(page).nth(20)).to_be_focused()
+
+
+def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
+    page.set_viewport_size(MOBILE)
+    toggle = page.get_by_role("button", name=re.compile("More filters"))
+    expect(page.get_by_label("Account")).to_be_visible()
+    expect(page.get_by_label("Status")).to_be_hidden()
+
+    page.get_by_role("searchbox", name="Search").focus()
+    page.keyboard.press("Tab")
+    expect(page.get_by_label("Account")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(toggle).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(rows(page).first).to_be_focused()
+
+    toggle.click()
+    page.get_by_label("Status").select_option("posted")
+    toggle.click()
+    expect(toggle).to_have_text("More filters (1 active)")
+    summary(page, "Showing 10 transactions. More are available.")
+
+    page.get_by_role("button", name="Clear filters").click()
+    load_everything(page)
+    rows(page).filter(has_text="Neighborhood Cooperative").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    for width in (320, 360, 390, 768, 1440):
+        page.set_viewport_size({"width": width, "height": 800})
+        overflow = page.evaluate(
+            "() => [document.documentElement, document.querySelector('dialog')]"
+            ".map((el) => el.scrollWidth - el.clientWidth)"
+        )
+        assert overflow == [0, 0], f"{width}px: {overflow}"
