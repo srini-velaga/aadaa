@@ -22,7 +22,7 @@ from sqlalchemy import Engine
 
 from database.balances import record_balance
 from database.history import seed_history, transactions
-from database.ledger import answer_transfer, remove_transaction
+from database.ledger import answer_transfer, remove_transaction, set_left_out
 from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
 from database.portfolio import seed_portfolio, values
 from database.private import private_engine
@@ -257,6 +257,58 @@ def test_cash_flow_lists_what_it_leaves_out(
     with admin.begin() as conn:
         remove_transaction(conn, owner, CHECKING, "pay")
     assert get(1, "/v1/cash-flow")["total"]["income"] == "0"
+
+
+def test_cash_flow_says_what_the_owner_left_out(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    with admin.begin() as conn:
+        rows = {
+            user: [
+                record(conn, owner, name, amount, posted_on=day)
+                for name, amount, day in (
+                    ("kept", "-10", date(2026, 1, 5)),
+                    ("glitch", "-999", date(2026, 1, 6)),
+                    ("theirs", "-5", date(2026, 1, 7)),
+                    ("february", "-1", date(2026, 2, 7)),
+                )
+            ]
+            for user, owner in owners.items()
+        }
+        record_balance(conn, owners[1], CHECKING, "USD", Decimal(100), JAN)
+        waiting = record(conn, owners[1], "wait", posted_on=JAN, pending=True)
+    before, net_worth = get(1, "/v1/cash-flow"), get(1, "/v1/overview")
+    chosen = [str(row) for row in reversed(rows[1][1:3])]
+    with admin.begin() as conn:
+        for row in rows[1][1:]:
+            assert set_left_out(conn, owners[1], row, True)
+    report = get(1, "/v1/cash-flow", start="2026-01", end="2026-02")
+    assert report["total"] == {"income": "0", "spending": "10", "net": "-10"}
+    assert report["categories"] == [{"category": "shopping", "amount": "10"}]
+    # The count covers the range, and stays apart from what the rules leave out.
+    warnings = {w["code"]: w for w in report["warnings"]}
+    assert warnings["left_out_by_owner"]["transaction_ids"] == chosen
+    assert warnings["left_out_by_owner"]["message"] == (
+        "You left 2 transactions out of income and spending."
+    )
+    assert warnings["transactions_left_out"]["transaction_ids"] == [str(waiting)]
+    assert [(row["id"], row["reason"]) for row in report["excluded"]] == [
+        (str(waiting), "pending"),
+        *((row, "left_out_by_owner") for row in chosen),
+    ]
+    # Balances come from the bank, so net worth does not move.
+    after = get(1, "/v1/overview")
+    assert after | {"as_of": None} == net_worth | {"as_of": None}
+    assert get(2, "/v1/cash-flow")["total"]["spending"] == "1015"
+    assert "left_out_by_owner" not in codes(get(2, "/v1/cash-flow"))
+
+    with admin.begin() as conn:
+        for row in rows[1][1:]:
+            assert set_left_out(conn, owners[1], row, False)
+    again = get(1, "/v1/cash-flow")
+    assert again | {"as_of": None} == before | {"as_of": None}
 
 
 def test_transfers_to_review(

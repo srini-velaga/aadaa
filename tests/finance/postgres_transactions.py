@@ -268,6 +268,67 @@ def test_a_category_edit_changes_only_the_owners_answer(
     assert str(mine) not in {r["id"] for r in call(1, "GET", LIST)["items"]}
 
 
+def test_leaving_a_transaction_out_and_bringing_it_back(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    call: Call,
+) -> None:
+    with admin.begin() as conn:
+        mine, theirs = (record(conn, owner, "a") for owner in owners.values())
+        record(conn, owners[1], "b")
+
+    def url(row: UUID) -> str:
+        return f"{LIST}/{row}/left-out"
+
+    def spending(user: int) -> str:
+        total: str = call(user, "GET", "/v1/cash-flow")["total"]["spending"]
+        return total
+
+    before = everything(admin)
+    [original] = [r for r in call(1, "GET", LIST)["items"] if r["id"] == str(mine)]
+    assert original["exclusion"] is None and spending(1) == "150"
+    # It stays in the list, marked, and saving it again changes nothing.
+    marked = {"kind": "left_out_by_owner", "counterpart_account_id": None}
+    for _ in range(2):
+        saved = call(1, "PUT", url(mine), json={"left_out": True})
+        assert saved == original | {"exclusion": marked}
+        assert saved in call(1, "GET", LIST)["items"]
+        assert len(call(1, "GET", LIST)["items"]) == 2 and spending(1) == "75"
+        after = everything(admin)
+        assert after.pop("left_out_transactions") == [(owners[1], mine)]
+        assert after == {k: v for k, v in before.items() if k in after}
+    # Choosing a category does not bring it back.
+    category = f"{LIST}/{mine}/category"
+    assert call(1, "PUT", category, json={"category": "housing"})["exclusion"] == marked
+    call(1, "PUT", category, json={"category": None})
+
+    # Another owner's row looks the same as one that does not exist.
+    saved_rows = everything(admin)
+    for user, row in ((1, theirs), (2, mine), (1, uuid4())):
+        for choice in (True, False):
+            assert call(user, "PUT", url(row), 404, json={"left_out": choice}) == {
+                "detail": "Transaction not found"
+            }
+    for body in (
+        {},
+        {"left_out": None},
+        {"left_out": "yes"},
+        {"left_out": 1},
+        {"left_out": True, "amount": "1"},
+    ):
+        call(1, "PUT", url(mine), 422, json=body)
+    assert everything(admin) == saved_rows and spending(2) == "75"
+
+    for _ in range(2):
+        assert call(1, "PUT", url(mine), json={"left_out": False}) == original
+    assert everything(admin) == before and spending(1) == "150"
+
+    # An old screen cannot save a choice for a row that was replaced.
+    with admin.begin() as conn:
+        record(conn, owners[1], "new", predecessor_source_id="a")
+    call(1, "PUT", url(mine), 404, json={"left_out": True})
+
+
 def test_matched_transfers_name_the_other_account(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],
@@ -299,8 +360,12 @@ def test_private_routes_need_a_full_sign_in(
     owners: dict[int, UUID], token: Callable[..., str]
 ) -> None:
     with TestClient(app) as client:
-        for method, path in (("GET", LIST), ("PUT", f"{LIST}/{uuid4()}/category")):
-            body = {"category": None} if method == "PUT" else None
+        requests: tuple[tuple[str, str, Any], ...] = (
+            ("GET", LIST, None),
+            ("PUT", f"{LIST}/{uuid4()}/category", {"category": None}),
+            ("PUT", f"{LIST}/{uuid4()}/left-out", {"left_out": True}),
+        )
+        for method, path, body in requests:
             assert client.request(method, path, json=body).status_code == 401
             partial = {"Authorization": "Bearer " + token(1, aal="aal1")}
             result = client.request(method, path, json=body, headers=partial)
@@ -350,7 +415,8 @@ def test_demo_reads_only_the_synthetic_owner(
         assert page == found[: len(page)] and page
         # There is no demo route that writes, and the private one needs a session.
         body = {"category": "health"}
-        for path in (DEMO_LIST, f"{DEMO_LIST}/{found[0]['id']}/category"):
+        demo_row = f"{DEMO_LIST}/{found[0]['id']}"
+        for path in (DEMO_LIST, f"{demo_row}/category", f"{demo_row}/left-out"):
             for method in ("POST", "PUT", "PATCH", "DELETE"):
                 result = client.request(method, path, json=body)
                 assert result.status_code in (404, 405)
@@ -358,6 +424,7 @@ def test_demo_reads_only_the_synthetic_owner(
         assert result.status_code == 401
     # A real session cannot reach the demo owner's rows through the private route.
     call(1, "PUT", f"{LIST}/{found[0]['id']}/category", 404, json=body)
+    call(1, "PUT", f"{LIST}/{found[0]['id']}/left-out", 404, json={"left_out": True})
     assert everything(admin) == before
     with admin.begin() as conn:
         conn.execute(sa.text("REVOKE SELECT ON transactions FROM finance_demo_reader"))

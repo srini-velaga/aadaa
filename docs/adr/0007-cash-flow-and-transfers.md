@@ -24,6 +24,8 @@ An uncategorized inflow could be income, a refund or a card payment, so it is
 never guessed. An uncategorized outflow is treated as spending unless it might
 be half of a transfer waiting for review.
 
+The owner can also [leave out single rows](0019-leaving-transactions-out.md).
+
 Pending rows and other currencies never enter the totals. Their IDs are
 returned with the result, as are unclassified and one-sided rows. A zero total
 does not prove that an account covered the period. An owner's

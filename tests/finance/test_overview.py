@@ -206,6 +206,7 @@ def row(
     category: Category | None = Category.GROCERIES,
     account_id: UUID = CHECKING,
     pending: bool = False,
+    left_out: bool = False,
 ) -> Transaction:
     return Transaction(
         owner_id=OWNER,
@@ -216,6 +217,7 @@ def row(
         pending=pending,
         merchant=None,
         provider_category=category,
+        left_out=left_out,
     )
 
 
@@ -289,6 +291,23 @@ def test_partial_months() -> None:
     assert partial(rows, [*accounts, account(BROKERAGE)], late) == [True] * 3
     archived = [*accounts, account(BROKERAGE, datetime(2026, 1, 1, tzinfo=UTC))]
     assert partial(rows, archived, late) == [False] * 3
+    # The owner's own choice leaves no gap, whatever the row was.
+    chosen = [
+        row("-30", FEB, category, pending=pending, left_out=True)
+        for category in (Category.DINING, Category.TRANSFER, None)
+        for pending in (True, False)
+    ]
+    assert partial([*rows, *chosen], accounts, late) == [False] * 3
+
+
+def test_a_month_with_only_left_out_rows_is_zero_and_not_unknown() -> None:
+    """The account did report that month, and the owner chose what counts."""
+    rows = [row("-10", JAN), row("-10", FEB, left_out=True)]
+    report = monthly_cash_flow(OWNER, [account(CHECKING)], rows, (), [JAN, FEB], MAR)
+    january, february = report.months
+    assert february.flow and february.flow.spending == usd("0")
+    assert not february.partial and report.included == (CHECKING,)
+    assert report.total is not None and report.total.spending == usd("10")
 
 
 def test_archiving_later_keeps_earlier_gaps() -> None:

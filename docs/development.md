@@ -130,6 +130,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0010 | Which transactions the owner left out of their totals. The transactions stay | Any is left out |
 | 0009 | The record of refresh jobs and their outbox. Due connections are found again | Never |
 | 0008 | Source times of balances from providers, and the state of each connection. Balances stay | Never |
 | 0007 | Provider connections, their account links, sync cursors and gaps | Any connection is stored |
@@ -147,8 +148,9 @@ grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private l
 only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0010](adr/0010-holdings-storage.md) for 0005,
 [ADR 0014](adr/0014-csv-imports.md) for 0006 (private login only),
-[ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only) and
-[ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins). After rolling back 0002 or 0001,
+[ADR 0017](adr/0017-balance-snapshots.md) for 0008 (private login only),
+[ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins) and
+[ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins). After rolling back 0002 or 0001,
 drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

@@ -1,4 +1,4 @@
-"""Record source transactions and load the ledger. See ADRs 0007 and 0009."""
+"""Record source transactions and load the ledger. See ADRs 0007, 0009 and 0019."""
 
 from datetime import date
 from decimal import Decimal
@@ -11,7 +11,12 @@ from financial_core.ledger import Category, Transaction
 from sqlalchemy import Connection, select
 from sqlalchemy.dialects.postgresql import insert
 
-from database.models import CategoryOverride, TransactionRow, TransferLink
+from database.models import (
+    CategoryOverride,
+    LeftOutTransaction,
+    TransactionRow,
+    TransferLink,
+)
 
 
 def record_transaction(
@@ -205,6 +210,29 @@ def set_category(
     return True
 
 
+def set_left_out(
+    conn: Connection, owner_id: UUID, transaction_id: UUID, left_out: bool
+) -> bool:
+    """Leave a row out of the totals, or bring it back. False if it is not current."""
+    lock_ledger(conn, owner_id)
+    if not _current(conn, owner_id, transaction_id):
+        return False
+    if left_out:
+        conn.execute(
+            insert(LeftOutTransaction)
+            .values(owner_id=owner_id, transaction_id=transaction_id)
+            .on_conflict_do_nothing()
+        )
+    else:
+        conn.execute(
+            sa.delete(LeftOutTransaction).where(
+                LeftOutTransaction.owner_id == owner_id,
+                LeftOutTransaction.transaction_id == transaction_id,
+            )
+        )
+    return True
+
+
 def answer_transfer(
     conn: Connection, owner_id: UUID, pair: TransferPair, accepted: bool | None
 ) -> bool:
@@ -284,6 +312,20 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
             .values(owner_id=owner_id, transaction_id=new_id, category=category)
             .on_conflict_do_nothing()
         )
+    left_out = conn.scalar(
+        sa.delete(LeftOutTransaction)
+        .where(
+            LeftOutTransaction.owner_id == owner_id,
+            LeftOutTransaction.transaction_id == old_id,
+        )
+        .returning(LeftOutTransaction.transaction_id)
+    )
+    if left_out is not None:
+        conn.execute(
+            insert(LeftOutTransaction)
+            .values(owner_id=owner_id, transaction_id=new_id)
+            .on_conflict_do_nothing()
+        )
     links = conn.execute(
         sa.delete(TransferLink)
         .where(
@@ -314,12 +356,16 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
 
 
 def load_ledger(
-    conn: Connection, owner_id: UUID
+    conn: Connection, owner_id: UUID, *, left_out: bool = True
 ) -> tuple[list[Transaction], list[TransferDecision]]:
-    """Load every current row and transfer answer, as cash_flow expects them."""
+    """Load every current row and transfer answer, as cash_flow expects them.
+
+    Only the demo passes left_out=False. Its database can be older than 0010, and
+    its login has no access to that table.
+    """
     # One statement sees one moment. With two, a sync could commit in between and
     # leave an answer pointing at a row that the first read did not return.
-    found = conn.execute(
+    query = (
         select(
             # Name them. The hosted demo can run without the newest migration.
             TransactionRow.owner_id,
@@ -356,6 +402,17 @@ def load_ledger(
         )
         .order_by(TransactionRow.posted_on, TransactionRow.id, TransferLink.inflow_id)
     )
+    if left_out:
+        query = query.add_columns(
+            LeftOutTransaction.transaction_id.is_not(None).label("left_out")
+        ).outerjoin(
+            LeftOutTransaction,
+            sa.and_(
+                LeftOutTransaction.owner_id == TransactionRow.owner_id,
+                LeftOutTransaction.transaction_id == TransactionRow.id,
+            ),
+        )
+    found = conn.execute(query)
     # A row repeats once for each answer about it as the outflow.
     transactions: dict[UUID, Transaction] = {}
     decisions: list[TransferDecision] = []
@@ -371,6 +428,7 @@ def load_ledger(
                 merchant=row.merchant,
                 provider_category=_category(row.provider_category),
                 user_category=_category(row.user_category),
+                left_out=left_out and row.left_out,
             )
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)

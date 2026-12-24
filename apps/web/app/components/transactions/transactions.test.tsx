@@ -299,6 +299,7 @@ describe("transaction detail", () => {
     ["pending", "left out until it posts"],
     ["unsupported_currency", "left out because its currency is not supported"],
     ["uncategorized", "left out until it has a category"],
+    ["left_out_by_owner", "You left this transaction out"],
   ] as const)("explains %s in the list and detail", (kind, reason) => {
     const transaction = record({
       exclusion: { kind, counterpartAccountId: null },

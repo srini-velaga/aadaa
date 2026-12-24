@@ -495,6 +495,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transactions/{transaction_id}/left-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Left Out
+         * @description Leave a transaction out of income and spending, or bring it back.
+         *
+         *     It stays in the list with the exclusion left_out_by_owner. Balances, net worth
+         *     and other transactions never change. Repeating a save is safe. A 404 can mean
+         *     that a newer version replaced the transaction, so reload then.
+         */
+        put: operations["choose_left_out_v1_transactions__transaction_id__left_out_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -756,7 +780,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**
@@ -835,13 +859,13 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized";
+            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized" | "left_out_by_owner";
         };
         /**
          * ExclusionKind
          * @enum {string}
          */
-        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized";
+        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
         /** Flow */
         Flow: {
             /**
@@ -1006,6 +1030,14 @@ export interface components {
              */
             posted_on: string;
         };
+        /** LeftOutChoice */
+        LeftOutChoice: {
+            /**
+             * Left Out
+             * @description True leaves it out of income and spending. False brings it back.
+             */
+            left_out: boolean;
+        };
         /** LinkedAccount */
         LinkedAccount: {
             /**
@@ -1043,7 +1075,7 @@ export interface components {
             net: string | null;
             /**
              * Partial
-             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out.
+             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out. The owner's own choice to leave one out does not count as a gap.
              */
             partial: boolean;
             /**
@@ -2729,6 +2761,69 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CategoryChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_left_out_v1_transactions__transaction_id__left_out_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeftOutChoice"];
             };
         };
         responses: {

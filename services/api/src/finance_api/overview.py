@@ -1,4 +1,4 @@
-"""Net worth and monthly cash flow with their gaps. See ADRs 0007 and 0011."""
+"""Net worth and monthly cash flow with their gaps. See ADRs 0007, 0011 and 0019."""
 
 import re
 from collections.abc import Collection, Iterable, Mapping
@@ -110,6 +110,7 @@ class DataWarning(BaseModel):
         "change_unavailable",
         "percent_unavailable",
         "transactions_left_out",
+        "left_out_by_owner",
         "transfers_to_review",
         "transfer_answers_not_applied",
     ]
@@ -170,7 +171,11 @@ class LedgerRow(BaseModel):
 
 class ExcludedRow(LedgerRow):
     reason: Literal[
-        "pending", "unsupported_currency", "one_sided_transfer", "uncategorized"
+        "pending",
+        "unsupported_currency",
+        "one_sided_transfer",
+        "uncategorized",
+        "left_out_by_owner",
     ]
 
 
@@ -195,7 +200,8 @@ class MonthlyFlow(Flow):
     partial: bool = Field(
         description=(
             "True when the month is unknown or unfinished, an account does not cover "
-            "it, or a transaction in it was left out."
+            "it, or a transaction in it was left out. The owner's own choice to leave "
+            "one out does not count as a gap."
         )
     )
 
@@ -442,9 +448,11 @@ def _months(query: CashFlowRange, rows: list[Transaction]) -> list[date]:
     return months
 
 
-def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
+def _cash_flow(
+    conn: Connection, owner: UUID, query: CashFlowRange, *, left_out: bool = True
+) -> CashFlow:
     as_of = datetime.now(UTC)
-    ledger, decisions = load_ledger(conn, owner)
+    ledger, decisions = load_ledger(conn, owner, left_out=left_out)
     accounts = accounts_on(conn, owner, today())
     months = _months(query, ledger)
     report = monthly_cash_flow(owner, accounts, ledger, decisions, months, as_of.date())
@@ -478,10 +486,13 @@ def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
             ("unsupported_currency", period.unsupported),
             ("one_sided_transfer", period.one_sided),
             ("uncategorized", period.unclassified),
+            ("left_out_by_owner", period.left_out),
         )
         for row_id in row_ids
     ]
     excluded.sort(key=lambda row: (row.posted_on, row.id), reverse=True)
+    chosen = [row.id for row in excluded if row.reason == "left_out_by_owner"]
+    uncounted = [row.id for row in excluded if row.reason != "left_out_by_owner"]
 
     review = transfers(period.transfers.review)
     finish = next_month(months[-1])
@@ -518,10 +529,17 @@ def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
             ),
             *_warn(
                 "transactions_left_out",
-                excluded,
+                uncounted,
                 "{} transaction is not counted as income or spending.",
                 "{} transactions are not counted as income or spending.",
-                transaction_ids=[row.id for row in excluded],
+                transaction_ids=uncounted,
+            ),
+            *_warn(
+                "left_out_by_owner",
+                chosen,
+                "You left {} transaction out of income and spending.",
+                "You left {} transactions out of income and spending.",
+                transaction_ids=chosen,
             ),
             *_warn(
                 "transfers_to_review",
@@ -584,4 +602,4 @@ def demo_cash_flow(
     access: DemoAccess, query: Annotated[CashFlowRange, Query()]
 ) -> CashFlow:
     """The cash flow of the synthetic owner. No sign-in is needed."""
-    return _cash_flow(*access, query)
+    return _cash_flow(*access, query, left_out=False)
