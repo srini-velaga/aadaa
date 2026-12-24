@@ -26,14 +26,14 @@ All need a full sign-in ([0004](0004-verified-sessions.md)).
 | `POST /v1/connections/{id}/resume` | Updates a repaired or paused connection again |
 
 **The page never gets the bank's token.** It gets a link token, which opens one sign-in,
-and passes on a public token, which works once and for 30 minutes. It must keep both in
-memory only. Bank tokens are never logged or returned, and tests check that.
+and passes on a public token, which the API can exchange for 30 minutes. It must keep both
+in memory only. Bank tokens are never logged or returned, and tests check that.
 
 **The first sync cannot get lost.** The connection, its sealed token, its accounts and a
 job with its outbox entry ([0018](0018-bank-events-and-jobs.md)) are stored in one
-transaction. If that fails, the API removes the new Item at Plaid. If the removal fails
-too, or if only the commit failed and the Item may be stored after all, it logs the Item's
-ID, because nothing else leads back to it.
+transaction. If that fails, the API looks whether the Item was stored after all, and
+removes it at Plaid if not. If it cannot look or remove, it logs the Item's ID, because
+nothing else leads back to it.
 
 **A repeated request links once.** A request claims the consent before it asks Plaid.
 Another one with the same consent gets a 409 until the first is done, and then the same
@@ -166,6 +166,11 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
 - **Linking again after access ended.** This makes new accounts, so the old history stays
   on the old ones. The warning about duplicates appears here as well.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
+- **An account that gets a new ID.** Plaid can
+  [do this](https://plaid.com/docs/api/accounts/), for example when the bank renames the
+  account. Resuming then adds it as a second account, and the old one keeps its last
+  balance, so the money counts twice until the owner archives one. This needs a fix before
+  real banks.
 - **An Item that nobody knows.** If the API is killed between the exchange and the save, or
   Plaid's answer to the exchange is lost, the Item stays at Plaid and nothing here can end its
   access. The owner sees that the sign-in expired and starts again.

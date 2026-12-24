@@ -251,7 +251,8 @@ def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
             return _connection(conn, owner, consent.connection_id)
         if consent.version != TERMS.version:
             raise HTTPException(422, "Agree to the current terms first")
-        if not claim_consent(conn, owner, body.consent_id):
+        claim = claim_consent(conn, owner, body.consent_id)
+        if claim is None:
             raise _Refused("This bank is still being linked. Try again in a minute")
         if not body.link_duplicate:
             reported = [(a.name, a.mask and a.mask[-4:]) for a in body.accounts]
@@ -267,7 +268,7 @@ def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
                 ) from None
     except BaseException:
         with suppress(HTTPException), private_transaction(claims) as (conn, owner):
-            release_consent(conn, owner, body.consent_id)
+            release_consent(conn, owner, body.consent_id, claim)
         raise
 
 
@@ -277,16 +278,13 @@ def _store(
     """Save the new connection with its first job, or end the access again."""
     source_id = link.connection.id
     institution = link.connection.institution_id
-    maybe_stored = False
     try:
         accounts = bank.provider.fetch_accounts(link.credential)
         with private_transaction(claims) as (conn, owner):
             # Sign-ins that finish together take turns, so the second sees the first.
             lock_ledger(conn, owner)
             connection_id = find_connection(conn, owner, PROVIDER, source_id)
-            if connection_id is not None:
-                maybe_stored = True
-            else:
+            if connection_id is None:
                 if not body.link_duplicate:
                     # The page may have reported other accounts than Plaid does.
                     actual = [(a.name, a.mask) for a in accounts]
@@ -306,14 +304,9 @@ def _store(
             if not use_consent(conn, owner, body.consent_id, connection_id):
                 raise _Refused("This sign-in was finished already", start_again=True)
             result = _connection(conn, owner, connection_id)
-            # Only the commit is left, and its failure can hide that it worked.
-            maybe_stored = True
         return result
     except BaseException:
-        if maybe_stored:
-            logger.error("Plaid Item %s is linked but may not be stored", source_id)
-        else:
-            _remove(bank.provider, link.credential, source_id)
+        _remove_unless_stored(claims, bank, link)
         raise
 
 
@@ -341,12 +334,13 @@ def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConn
         # Fails while the bank still asks for a sign-in, whatever the page says.
         accounts = bank.provider.fetch_accounts(credential)
     with private_transaction(claims) as (conn, owner):
-        # A sync locks the ledger first too. The other order could deadlock.
+        # A sync locks the ledger before the connection, and a sweep the job. Another
+        # order could deadlock.
         lock_ledger(conn, owner)
+        add_job(conn, owner, connection_id, JobCause.OWNER)
         if not resume_connection(conn, owner, connection_id):
             raise HTTPException(409, "Access ended. Link the bank as new")
         link_new_accounts(conn, owner, connection_id, map(_source, accounts))
-        add_job(conn, owner, connection_id, JobCause.OWNER)
         return _connection(conn, owner, connection_id)
 
 
@@ -410,9 +404,17 @@ def _source(account: ProviderAccount) -> SourceAccount:
     )
 
 
-def _remove(provider: Provider, credential: Secret, source_id: str) -> None:
-    """Close a new connection that was not saved, so that none is left unknown."""
+def _remove_unless_stored(claims: Claims, bank: Bank, link: Link) -> None:
+    """End the access of a sign-in that failed, so that none is left unknown.
+
+    A commit can fail after it worked, and another request may have stored the same
+    Item. Removing it then would break a connection that the owner has.
+    """
+    source_id = link.connection.id
     try:
-        provider.disconnect(credential)
-    except ProviderError:
-        logger.error("Plaid Item %s was linked but not removed", source_id)
+        with private_transaction(claims) as (conn, owner):
+            if find_connection(conn, owner, PROVIDER, source_id) is not None:
+                return
+        bank.provider.disconnect(link.credential)
+    except HTTPException, ProviderError:
+        logger.error("Plaid Item %s was linked but may not be stored", source_id)

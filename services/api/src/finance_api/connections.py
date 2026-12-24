@@ -50,9 +50,8 @@ class BankConnection(BaseModel):
     )
     action: Literal["reconnect", "retry"] | None = Field(
         description=(
-            "What the owner can do. To reconnect, open Link with a token from "
-            "link-token and then call resume. To retry updates that stopped after a "
-            "long outage, call resume."
+            "What the owner can do. For both, call resume. If that answers 409 to a "
+            "reconnect, open Link with a token from link-token and call resume again."
         )
     )
     last_update_failed: bool = Field(

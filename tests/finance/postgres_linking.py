@@ -86,6 +86,8 @@ class FakePlaid:
     # Sign-ins that the owner finished and nobody has exchanged yet.
     waiting: dict[str, Item] = field(default_factory=dict)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    # Whether a public token can be exchanged again, for the same Item.
+    reusable: bool = False
     # Endpoints that are down.
     down: set[str] = field(default_factory=set)
     before: Callable[[str], None] = lambda path: None
@@ -120,10 +122,12 @@ class FakePlaid:
         if path in self.down:
             return httpx.Response(503)
         if path == "/item/public_token/exchange":
-            item = self.waiting.pop(body["public_token"], None)
+            item = self.waiting.get(body["public_token"])
             if item is None:
                 return self.refuse("INVALID_PUBLIC_TOKEN")
-            token = f"access-sandbox-{token_hex(8)}"
+            if not self.reusable:
+                del self.waiting[body["public_token"]]
+            token = f"access-sandbox-{item.id}"
             self.items[token] = item
             return self.reply(access_token=token, item_id=item.id)
         if path == "/link/token/create" and "access_token" not in body:
@@ -214,9 +218,12 @@ def send(
     ) -> Any:
         headers = {"Authorization": "Bearer " + token(user)}
         result = client.request(method, path, headers=headers, json=body)
-        assert result.status_code == status, result.text
+        # Never show an answer that may hold a token. The Sandbox check uses this too.
+        shown = result.text if result.status_code >= 400 else "(answer not shown)"
+        assert result.status_code == status, shown
         assert "no-store" in result.headers["cache-control"]
-        assert "access-sandbox" not in result.text
+        leaked = "access-sandbox" in result.text
+        assert not leaked
         return result.json()
 
     return request
@@ -488,17 +495,71 @@ def test_an_item_that_may_be_stored_is_kept(
     plaid: FakePlaid,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """When only the commit fails, nobody knows whether the token was stored."""
-    with admin.begin() as conn:
-        conn.exec_driver_sql("""
-            CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
-                $$ BEGIN RAISE 'synthetic'; END $$;
-            CREATE CONSTRAINT TRIGGER refuse AFTER INSERT ON job_outbox
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse()
-        """)
     body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def cut(path: str) -> None:
+        if path == "/accounts/get":
+            with admin.begin() as conn:
+                conn.exec_driver_sql("ALTER ROLE finance_private NOLOGIN")
+                conn.exec_driver_sql(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE usename = 'finance_private'"
+                )
+
+    plaid.before = cut
     send(1, "POST", CONNECTIONS, 503, body)
     assert plaid.items and "item-1" in caplog.text
+
+
+@pytest.mark.parametrize("same_consent", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_requests_with_the_same_public_token_share_one_connection(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    same_consent: bool,
+    fails: bool,
+) -> None:
+    """Plaid does not say whether it exchanges a token twice, so assume that it can."""
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first if same_consent else first | {"consent_id": agree(send)}
+    finished: list[Any] = []
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            late = sa.func.clock_timestamp() - timedelta(minutes=10)
+            with admin.begin() as conn:
+                conn.execute(sa.update(BankConsent).values(claimed_at=late))
+            finished.append(send(1, "POST", CONNECTIONS, 201, second))
+            if fails:
+                plaid.down = {"/accounts/get"}
+
+    plaid.before = overlap
+    answer = send(1, "POST", CONNECTIONS, 503 if fails else 201, first)
+    assert fails or answer == finished[0]
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.source_id == plaid.item().id
+
+
+def test_only_its_own_claim_is_released(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def take_over(path: str) -> None:
+        with admin.begin() as conn:
+            now = sa.func.clock_timestamp()
+            conn.execute(sa.update(BankConsent).values(claimed_at=now))
+
+    plaid.before = take_over
+    plaid.down = {"/item/public_token/exchange"}
+    send(1, "POST", CONNECTIONS, 503, body)
+    [consent] = rows(admin, BankConsent)
+    assert consent.claimed_at is not None
 
 
 def test_a_bank_that_asks_again_at_once_needs_a_new_sign_in(
