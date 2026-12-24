@@ -7,6 +7,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.ledger import Category
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -95,10 +96,17 @@ class TransactionRow(Base):
     provider_category: Mapped[str | None]
     removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     current: Mapped[bool] = mapped_column(server_default=sa.true())
+    # The file import that added the row. Null for a row from a provider.
+    import_id: Mapped[UUID | None]
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id", "currency"],
             ["accounts.owner_id", "accounts.id", "accounts.currency"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id", "import_id"],
+            ["imports.owner_id", "imports.account_id", "imports.id"],
+            name="transaction_import",
         ),
         sa.UniqueConstraint(
             "owner_id", "account_id", "source_id", name="transaction_source"
@@ -131,6 +139,66 @@ class TransactionRow(Base):
             "account_id",
             "predecessor_source_id",
             postgresql_where=sa.text("predecessor_source_id IS NOT NULL"),
+        ),
+        sa.Index(
+            "transactions_import",
+            "owner_id",
+            "import_id",
+            postgresql_where=sa.text("import_id IS NOT NULL"),
+        ),
+    )
+
+
+class ImportPreviewRow(Base):
+    """A raw file that waits for the owner to confirm it, one for each account.
+
+    It is deleted when they confirm or cancel, or after expires_at."""
+
+    __tablename__ = "import_previews"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID]
+    file_name: Mapped[str]
+    content: Mapped[bytes]
+    mapping: Mapped[dict[str, str]] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True),
+        server_default=sa.text("now() + interval '24 hours'"),
+    )
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"], ["accounts.owner_id", "accounts.id"]
+        ),
+        sa.UniqueConstraint("owner_id", "account_id", name="one_preview_per_account"),
+        sa.CheckConstraint(
+            "octet_length(content) BETWEEN 1 AND 1000000", name="preview_size"
+        ),
+        sa.CheckConstraint(
+            "char_length(file_name) BETWEEN 1 AND 255", name="preview_name_length"
+        ),
+    )
+
+
+class ImportRecord(Base):
+    """A confirmed import. Undoing it hides its transactions and keeps this record."""
+
+    __tablename__ = "imports"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID]
+    file_name: Mapped[str]
+    skipped_lines: Mapped[list[int]] = mapped_column(ARRAY(sa.Integer))
+    confirmed_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+    undone_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"], ["accounts.owner_id", "accounts.id"]
+        ),
+        sa.UniqueConstraint("owner_id", "account_id", "id", name="import_account"),
+        sa.CheckConstraint(
+            "char_length(file_name) BETWEEN 1 AND 255", name="import_name_length"
         ),
     )
 

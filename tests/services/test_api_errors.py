@@ -29,7 +29,7 @@ def body_fields() -> Iterator[tuple[str, str, list[str]]]:
                 body = operation["requestBody"]["content"]["application/json"]
                 name = body["schema"]["$ref"].rsplit("/", 1)[1]
                 fields = SCHEMA["components"]["schemas"][name]["properties"]
-                url = path.format(account_id=ID, transaction_id=ID)
+                url = path.format(account_id=ID, transaction_id=ID, import_id=ID)
                 yield method.upper(), url, list(fields)
 
 
@@ -71,6 +71,8 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("POST", "/v1/accounts") in ENDPOINTS
     assert ("POST", RENAME + "/balances") in ENDPOINTS
     assert ("PUT", f"/v1/transactions/{ID}/category") in ENDPOINTS
+    assert ("POST", "/v1/imports/preview") in ENDPOINTS
+    assert ("POST", f"/v1/imports/{ID}/confirm") in ENDPOINTS
 
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])

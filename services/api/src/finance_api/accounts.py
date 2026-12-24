@@ -49,9 +49,13 @@ def _iso_day(value: object) -> object:
     raise ValueError("Use a calendar date written as YYYY-MM-DD")
 
 
-def _not_future(value: date) -> date:
+def _latest_day() -> date:
     # UTC+14 is the furthest ahead any local calendar can be.
-    if value > (datetime.now(UTC) + timedelta(hours=14)).date():
+    return (datetime.now(UTC) + timedelta(hours=14)).date()
+
+
+def _not_future(value: date) -> date:
+    if value > _latest_day():
         raise ValueError("A balance date cannot be in the future")
     return value
 

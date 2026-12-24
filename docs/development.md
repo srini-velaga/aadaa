@@ -88,6 +88,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-migrate` | Upgrade to the latest revision |
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
 | `make db-demo` | Create the read-only login that the overview uses |
+| `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0013](adr/0013-csv-imports.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
 
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a
@@ -120,6 +121,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0006 | Uploaded CSV files that wait for confirmation. Transactions stay | Any confirmed import is stored, even an undone one |
 | 0005 | All holdings, past ones included, and securities. Accounts and balances stay | Never |
 | 0004 | All transactions. Accounts and balances stay | Any category override or transfer link is stored |
 | 0003 | Institution names, archive state, notes, balance dates and request IDs | It would lose any of these, apart from request IDs, or an account uses a type added in 0003, as the seeded brokerage account does |
@@ -130,8 +132,9 @@ Run `make db-migrate db-seed` to recreate the examples.
 
 Logins created before one of these revisions, or before rolling it back, need its
 grants again: [ADR 0005](adr/0005-manual-balance-entries.md) for 0003 (private login
-only), [ADR 0009](adr/0009-ledger-storage.md) for 0004 and
-[ADR 0010](adr/0010-holdings-storage.md) for 0005. After rolling back 0002 or 0001,
+only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
+[ADR 0010](adr/0010-holdings-storage.md) for 0005 and
+[ADR 0013](adr/0013-csv-imports.md) for 0006 (private login only). After rolling back 0002 or 0001,
 drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
