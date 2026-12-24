@@ -148,7 +148,7 @@ It ends with the address for Vercel. Use `/health` from outside. Cloud Run answe
 ## 4. Vercel
 
 1. Import the GitHub repository and set **Root Directory** to `apps/web`.
-2. Add these environment variables for Production and Preview:
+2. Add these environment variables for Production:
    - `API_BASE_URL`: the address the script printed.
    - `ENABLE_EXPERIMENTAL_COREPACK`: `1`, so that Vercel uses the pinned pnpm.
 3. Deploy. The first build can fail on Vercel's newer default Node version.
@@ -160,7 +160,11 @@ Under **Environment Variables**, keep **Enable access to System Environment Vari
 selected. The build uses Vercel's `VERCEL` variable to hide the `/preview` pages. If you
 change this setting, redeploy.
 
-Add no database setting here. Every push to main then updates the site.
+Add no database setting here. Every push to main then updates the site. Other branches
+are not built, because each preview counts toward Hobby's
+[100 deployments a day](https://vercel.com/docs/limits). Once they are used up, updates
+to the site are refused too. Vercel reads this rule in `vercel.json` from the pushed
+branch, so a branch from before it needs an update from main first.
 
 ## Check it
 
