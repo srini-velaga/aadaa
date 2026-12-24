@@ -5,7 +5,7 @@ const SIX_DIGIT_PATTERN = /^\d{6}$/;
 const RECOVERY_CODE_PATTERN = /^[A-Z0-9]+(?:-[A-Z0-9]+){1,4}$/;
 
 /**
- * Pure format validation for synthetic preview inputs.
+ * Pure format validation, shared by the preview and live sign-in.
  * Does not perform authentication decisions or touch external services.
  */
 export function validateSignInIdentifier(
@@ -15,13 +15,13 @@ export function validateSignInIdentifier(
   if (!trimmed) {
     return {
       ok: false,
-      error: "Enter a synthetic email address to continue.",
+      error: "Enter an email address to continue.",
     };
   }
   if (!SIMPLE_EMAIL_PATTERN.test(trimmed)) {
     return {
       ok: false,
-      error: "Enter a valid email format, such as alex.mercer@example.test.",
+      error: "Enter a full email address, such as name@example.com.",
     };
   }
   return { ok: true, value: trimmed };
@@ -44,7 +44,7 @@ export function validateMfaCode(
       ok: false,
       error:
         method === "authenticator"
-          ? "Enter the 6-digit synthetic verification code."
+          ? "Enter the 6-digit verification code."
           : "Enter a synthetic recovery code.",
     };
   }
@@ -67,6 +67,14 @@ export function validateMfaCode(
     };
   }
   return { ok: true, value: normalized };
+}
+
+/** Supabase can send emailed codes of six to ten digits. */
+export function validateEmailCode(rawCode: string): AuthFieldValidationResult {
+  const value = rawCode.replace(/\s+/g, "");
+  return /^\d{6,10}$/.test(value)
+    ? { ok: true, value }
+    : { ok: false, error: "Enter the digits from the email." };
 }
 
 export function maskEmailForDisplay(rawEmail: string): string {
