@@ -38,8 +38,8 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         expect(unknown.get_by_role("slider")).to_have_count(0)
         account = main.get_by_role("region", name="Brokerage", exact=True)
         expect(account).to_contain_text("$17,786.20")
-        expect(account).to_contain_text("Account value as of 2026-01-01")
-        expect(account).to_contain_text("Positions and cash as of 2025-12-31")
+        expect(account).to_contain_text("Account value as of Jan 1, 2026")
+        expect(account).to_contain_text("Positions and cash as of Dec 31, 2025")
         response = page.request.get(f"{api_url}/v1/demo/accounts/{BROKERAGE}/holdings")
         assert response.ok
         # The chart rounds partial coverage away from 100% to one decimal.

@@ -49,7 +49,7 @@ it("keeps a dated account value when holdings have never been reported", async (
   const text = await page();
   expect(text).toContain("Holdings are unknown");
   expect(text).toContain("$500.00");
-  expect(text).toContain("2026-01-01");
+  expect(text).toContain("Jan 1, 2026");
   expect(text).not.toMatch(/Allocation|holds nothing/);
 });
 
@@ -72,7 +72,7 @@ it("recognizes an empty snapshot with reported zero cash", async () => {
   );
   const text = await page();
   expect(text).toContain("This account holds nothing");
-  expect(text).toContain("2025-12-31");
+  expect(text).toContain("Dec 31, 2025");
 });
 
 it("offers a retry when account discovery fails", async () => {
@@ -141,8 +141,8 @@ it("reads only demo investments and isolates a failed account", async () => {
 });
 
 it.each([
-  ["2025-12-24T01:30:00Z", "2025-12-23"],
-  ["2025-07-01T04:30:00Z", "2025-07-01"],
+  ["2025-12-24T01:30:00Z", "Dec 23, 2025"],
+  ["2025-07-01T04:30:00Z", "Jul 1, 2025"],
 ])("dates holdings of %s by the day in New York", async (as_of, day) => {
   const holdings = { as_of, cash: null, positions: [] };
   vi.stubGlobal("fetch", async (request: Request) =>

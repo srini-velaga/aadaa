@@ -213,7 +213,7 @@ def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
     page.get_by_role("button", name="Close details").click()
     alert = page.get_by_role("alert").filter(has_text="may not have been saved")
     expect(alert).to_contain_text("Willow Street Cafe (Dec 23, 2026, ")
-    expect(alert).to_contain_text("-6.75 USD")
+    expect(alert).to_contain_text("-$6.75")
     # The transaction stays within reach after its row is filtered away.
     page.get_by_label("Status").select_option("posted")
     summary(page, "Showing 10 transactions. More are available.")
