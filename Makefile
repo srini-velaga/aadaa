@@ -88,9 +88,9 @@ ALEMBIC = alembic -c database/alembic.ini
 db-migrate:
 	uv run --no-sync --env-file $(ENV_FILE) $(ALEMBIC) upgrade head
 
-# Always local. It can delete data.
+# Always local, because it can delete data. A shell value overrides the file.
 db-rollback:
-	uv run --no-sync --env-file .env $(ALEMBIC) downgrade -1
+	POSTGRES_HOST=127.0.0.1 uv run --no-sync --env-file .env $(ALEMBIC) downgrade -1
 
 .PHONY: db-seed
 db-seed:
