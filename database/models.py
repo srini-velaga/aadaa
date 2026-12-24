@@ -56,3 +56,16 @@ class Observation(Base):
             name="finite_amount",
         ),
     )
+
+
+class Identity(Base):
+    __tablename__ = "identities"
+    issuer: Mapped[str] = mapped_column(primary_key=True)
+    subject: Mapped[UUID] = mapped_column(primary_key=True)
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), unique=True)
+    __table_args__ = (
+        sa.CheckConstraint(
+            "owner_id <> '00000000-0000-0000-0000-000000000001'",
+            name="exclude_demo",
+        ),
+    )

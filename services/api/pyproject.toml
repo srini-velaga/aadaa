@@ -2,7 +2,15 @@
 name = "finance-api"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["service-runtime", "financial-core", "providers", "uvicorn", "personal-finance-platform"]
+dependencies = [
+    "service-runtime",
+    "financial-core",
+    "providers",
+    "uvicorn",
+    "personal-finance-platform",
+    "pyjwt[crypto]>=2.12,<3",
+    "httpx>=0.28,<1",
+]
 
 [build-system]
 requires = ["uv_build>=0.9.28,<0.10"]

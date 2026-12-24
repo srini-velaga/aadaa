@@ -1,0 +1,60 @@
+from collections.abc import Callable
+from importlib import import_module
+from unittest.mock import patch
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+app = import_module("finance_api").app
+
+
+def test_private_accounts_require_authentication() -> None:
+    response = TestClient(app).get("/v1/accounts")
+    assert response.status_code == 401
+    assert "no-store" in response.headers["cache-control"]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"exp": 1},
+        {"aud": "other"},
+        {"iss": "https://other.supabase.co/auth/v1"},
+        {"role": "service_role"},
+        {"sub": "invalid"},
+        {"session_id": None},
+        {"is_anonymous": True},
+        {"aal": "invalid"},
+    ],
+)
+def test_api_rejects_invalid_claims(
+    token: Callable[..., str], override: dict[str, object]
+) -> None:
+    with TestClient(app) as client:
+        result = client.get(
+            "/v1/accounts", headers={"Authorization": "Bearer " + token(**override)}
+        )
+        assert result.status_code == 401
+
+
+def test_api_signature_and_mfa(token: Callable[..., str]) -> None:
+    with TestClient(app) as client:
+        bad = token().rsplit(".", 1)[0] + ".AAAA"
+        assert (
+            client.get(
+                "/v1/accounts", headers={"Authorization": "Bearer " + bad}
+            ).status_code
+            == 401
+        )
+        headers = {"Authorization": "Bearer " + token(aal="aal1")}
+        assert client.get("/v1/accounts", headers=headers).status_code == 403
+        path = "/v1/accounts/00000000-0000-0000-0000-000000000001"
+        assert client.get(path, headers=headers).status_code == 403
+        assert (
+            client.patch(path, headers=headers, json={"name": "New"}).status_code == 403
+        )
+        with patch("httpx.post", side_effect=httpx.TimeoutException("private")):
+            result = client.post("/v1/auth/sign-out", headers=headers)
+            assert result.status_code == 503
+            assert "private" not in result.text
