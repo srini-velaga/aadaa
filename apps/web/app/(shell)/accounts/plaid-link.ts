@@ -47,6 +47,8 @@ export type PlaidResult =
   | { state: "closed"; outside: boolean }
   | { state: "failed"; reason: "load" | "outage" | "expired" | "refused" };
 
+const LOAD_MS = 20_000;
+
 let loading: Promise<Plaid> | null = null;
 
 /** Loads Plaid's script when somebody first connects a bank, and never before. */
@@ -57,6 +59,8 @@ function load(): Promise<Plaid> {
     script.onload = () =>
       window.Plaid ? resolve(window.Plaid) : reject(new Error("No Plaid"));
     script.onerror = () => reject(new Error("Not loaded"));
+    // Some networks swallow the request without an error.
+    setTimeout(() => reject(new Error("Too slow")), LOAD_MS);
     document.head.append(script);
   }).catch((error) => {
     // So that the next try loads it again.
@@ -64,6 +68,11 @@ function load(): Promise<Plaid> {
     throw error;
   });
   return loading;
+}
+
+/** The API takes null for what the bank left out, but nothing blank. */
+function text(value: string | null) {
+  return value?.trim().slice(0, 255) || null;
 }
 
 function failure({ error_type, error_code }: PlaidError): PlaidResult {
@@ -85,19 +94,15 @@ export async function openPlaid(
   token: string,
   signal: AbortSignal,
 ): Promise<PlaidResult> {
-  let plaid: Plaid;
-  try {
-    plaid = await load();
-  } catch {
-    return { state: "failed", reason: "load" };
-  }
-  if (signal.aborted) return { state: "closed", outside: false };
+  const closed: PlaidResult = { state: "closed", outside: false };
+  if (signal.aborted) return closed;
+  const stopped = new Promise<PlaidResult>((resolve) =>
+    signal.addEventListener("abort", () => resolve(closed)),
+  );
   let handler: PlaidHandler | undefined;
-  try {
-    return await new Promise<PlaidResult>((resolve) => {
-      signal.addEventListener("abort", () =>
-        resolve({ state: "closed", outside: false }),
-      );
+  const opened = load().then((plaid) => {
+    if (signal.aborted) return closed;
+    return new Promise<PlaidResult>((resolve) => {
       handler = plaid.create({
         token,
         onSuccess: (publicToken, { institution, accounts }) =>
@@ -105,7 +110,10 @@ export async function openPlaid(
             state: "finished",
             publicToken,
             institutionId: institution?.institution_id ?? null,
-            accounts: accounts.map(({ name, mask }) => ({ name, mask })),
+            accounts: accounts.map(({ name, mask }) => ({
+              name: text(name),
+              mask: text(mask),
+            })),
           }),
         onExit: (error, { status }) =>
           resolve(
@@ -116,6 +124,9 @@ export async function openPlaid(
       });
       handler.open();
     });
+  });
+  try {
+    return await Promise.race([opened, stopped]);
   } catch {
     return { state: "failed", reason: "load" };
   } finally {

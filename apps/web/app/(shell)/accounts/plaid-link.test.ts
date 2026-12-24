@@ -62,6 +62,26 @@ it("hands over only what the API needs, and removes the window", async () => {
   expect(handler.destroy).toHaveBeenCalledTimes(1);
 });
 
+it("gives up on a script that never arrives", async () => {
+  vi.useFakeTimers();
+  const { result } = start();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await result).toEqual({ state: "failed", reason: "load" });
+  vi.useRealTimers();
+});
+
+it("sends null for what the bank left blank", async () => {
+  const { result } = await opened();
+  options.onSuccess("public-sandbox-1", {
+    institution: null,
+    accounts: [{ name: " ", mask: "" }],
+  });
+  expect(await result).toMatchObject({
+    institutionId: null,
+    accounts: [{ name: null, mask: null }],
+  });
+});
+
 it.each([
   [null, "requires_credentials", { state: "closed", outside: false }],
   [null, "requires_oauth", { state: "closed", outside: true }],
@@ -93,8 +113,10 @@ it("loads Plaid's script again after it failed, but only once when it worked", a
 it("can be stopped before and after the window opens", async () => {
   const early = start();
   early.stop.abort();
-  scripts[0].onload();
+  // Without waiting for a script that may never arrive.
   expect(await early.result).toEqual({ state: "closed", outside: false });
+  scripts[0].onload();
+  await Promise.resolve();
   expect(handler.open).not.toHaveBeenCalled();
   const late = await opened();
   late.stop.abort();

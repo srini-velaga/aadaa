@@ -34,8 +34,8 @@ const working = no(409, {
   start_again: false,
 });
 
-function source() {
-  const snapshot = { sessionId: "first" };
+function source(sessionId = "first") {
+  const snapshot = { sessionId };
   const api = {
     GET: vi.fn(async (): Promise<unknown> => ok([bank])),
     POST: vi.fn(async (): Promise<unknown> => ok(bank)),
@@ -70,7 +70,7 @@ afterEach(() => void vi.useRealTimers());
 it("stores the consent, opens Plaid and hands the sign-in over once", async () => {
   const s = source();
   s.POST.mockResolvedValueOnce(started);
-  expect(await s.connect("v1", false, s.plaid)).toEqual({
+  expect(await s.connect("v1", null, s.plaid)).toEqual({
     state: "connected",
     bank,
   });
@@ -100,7 +100,7 @@ it.each([
     const s = source();
     s.POST.mockResolvedValueOnce(started);
     s.plaid.mockResolvedValueOnce(result);
-    expect(await s.connect("v1", false, s.plaid)).toEqual({
+    expect(await s.connect("v1", null, s.plaid)).toEqual({
       state: "stopped",
       message: expect.stringMatching(words),
     });
@@ -111,11 +111,11 @@ it.each([
 it("never opens Plaid when the start fails, and asks to read changed terms", async () => {
   const s = source();
   s.POST.mockResolvedValueOnce(no(503));
-  expect(await s.connect("v1", false, s.plaid)).toMatchObject({
+  expect(await s.connect("v1", null, s.plaid)).toMatchObject({
     state: "stopped",
   });
   s.POST.mockResolvedValueOnce(no(422));
-  expect(await s.connect("v1", false, s.plaid)).toEqual({ state: "terms" });
+  expect(await s.connect("v1", null, s.plaid)).toEqual({ state: "terms" });
   expect(s.plaid).not.toHaveBeenCalled();
 });
 
@@ -125,7 +125,7 @@ it("repeats the same request until it knows, so nothing is linked twice", async 
     .mockRejectedValueOnce(new Error("lost"))
     .mockResolvedValueOnce(no(503))
     .mockResolvedValueOnce(working);
-  const connecting = s.connect("v1", false, s.plaid);
+  const connecting = s.connect("v1", null, s.plaid);
   await vi.runAllTimersAsync();
   expect(await connecting).toEqual({ state: "connected", bank });
   expect(s.posts()).toHaveLength(5);
@@ -136,12 +136,19 @@ it("repeats the same request until it knows, so nothing is linked twice", async 
 it("says that it does not know, and can ask again with the same sign-in", async () => {
   const s = source();
   s.POST.mockResolvedValue(working).mockResolvedValueOnce(started);
-  const connecting = s.connect("v1", false, s.plaid);
+  const connecting = s.connect("v1", null, s.plaid);
   await vi.runAllTimersAsync();
   const result = await connecting;
   if (result.state !== "unsure") throw new Error(result.state);
+  // It may turn up for this owner, also after the page was left, but not for ever.
+  expect(s.mayTurnUp()).toBe(true);
+  expect(source().mayTurnUp()).toBe(true);
+  expect(source("second").mayTurnUp()).toBe(false);
+  vi.advanceTimersByTime(5 * 60_000);
+  expect(s.mayTurnUp()).toBe(false);
   s.POST.mockResolvedValue(ok(bank));
   expect(await s.finish(result.request)).toEqual({ state: "connected", bank });
+  expect(s.mayTurnUp()).toBe(false);
   expect(s.body(s.posts().length - 1)).toEqual(s.body(1));
 });
 
@@ -152,7 +159,7 @@ it.each([
 ])("asks for a new sign-in when this one is used up", async (reply, words) => {
   const s = source();
   s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(reply);
-  expect(await s.connect("v1", false, s.plaid)).toEqual({
+  expect(await s.connect("v1", null, s.plaid)).toEqual({
     state: "stopped",
     message: expect.stringMatching(words),
   });
@@ -160,11 +167,15 @@ it.each([
 
 it("links a possible duplicate only after a separate choice", async () => {
   const s = source();
-  const duplicate = { connection_id: "bank-1", start_again: false };
+  const duplicate = {
+    detail: "Seems to be linked already.",
+    connection_id: "bank-1",
+    start_again: false,
+  };
   s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(
     no(409, duplicate),
   );
-  const result = await s.connect("v1", false, s.plaid);
+  const result = await s.connect("v1", null, s.plaid);
   expect(result).toMatchObject({ state: "duplicate", existing: "bank-1" });
   expect(s.posts()).toHaveLength(2);
   if (result.state !== "duplicate" || !result.request) throw new Error();
@@ -175,14 +186,22 @@ it("links a possible duplicate only after a separate choice", async () => {
   s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(
     no(409, { ...duplicate, start_again: true }),
   );
-  expect(await s.connect("v1", false, s.plaid)).toEqual({
+  expect(await s.connect("v1", null, s.plaid)).toEqual({
     state: "duplicate",
     existing: "bank-1",
+    institution: "ins_1",
+    detail: "Seems to be linked already.",
     request: null,
   });
   s.POST.mockResolvedValueOnce(started);
-  await s.connect("v1", true, s.plaid);
+  await s.connect("v1", "ins_1", s.plaid);
   expect(s.body(s.posts().length - 1)).toMatchObject({ link_duplicate: true });
+
+  // That choice was about one bank, so another one gets its own warning.
+  s.POST.mockResolvedValueOnce(started);
+  s.plaid.mockResolvedValueOnce({ ...signedIn, institutionId: "ins_2" });
+  await s.connect("v1", "ins_1", s.plaid);
+  expect(s.body(s.posts().length - 1)).toMatchObject({ link_duplicate: false });
 });
 
 it("never sends a sign-in under another session", async () => {
@@ -192,7 +211,7 @@ it("never sends a sign-in under another session", async () => {
     s.snapshot.sessionId = "second";
     return signedIn;
   });
-  await expect(s.connect("v1", false, s.plaid)).rejects.toMatchObject({
+  await expect(s.connect("v1", null, s.plaid)).rejects.toMatchObject({
     name: "AbortError",
   });
   expect(s.posts()).toEqual(["/v1/connections/link-token"]);
@@ -237,8 +256,52 @@ it("explains a repair that stopped", async () => {
   expect(await s.repair("b", s.plaid)).toEqual(stopped(/nothing changed/i));
   opened().mockResolvedValueOnce(no(409));
   expect(await s.repair("b", s.plaid)).toEqual(stopped(/still asks/));
+  opened().mockResolvedValueOnce(no(409));
+  s.GET.mockResolvedValueOnce(
+    ok([{ ...bank, id: "b", state: "disconnected" }]),
+  );
+  expect(await s.repair("b", s.plaid)).toEqual({ state: "ended" });
   opened().mockRejectedValueOnce(new Error("lost"));
   expect(await s.repair("b", s.plaid)).toEqual(stopped(/signed in, but/));
+});
+
+it("finds out what became of a repair whose answer was cut off", async () => {
+  const s = source();
+  const paused = { ...bank, state: "paused" };
+  s.POST.mockImplementation(async () => {
+    vi.setSystemTime(Date.now() + 10_000);
+    return no(503);
+  });
+  s.GET.mockResolvedValueOnce(ok([paused])).mockResolvedValueOnce(ok([bank]));
+  const worked = s.repair("bank-1", s.plaid);
+  await vi.runAllTimersAsync();
+  expect(await worked).toEqual({ state: "resumed", bank });
+  expect(s.plaid).not.toHaveBeenCalled();
+  s.GET.mockResolvedValue(ok([paused]));
+  const failed = s.repair("bank-1", s.plaid);
+  await vi.runAllTimersAsync();
+  expect((await failed).state).toBe("stopped");
+});
+
+it("keeps looking for a sign-in while an earlier one gets its answer", async () => {
+  const s = source();
+  let answer: (value: unknown) => void = () => {};
+  s.POST.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const request = {
+    consent_id: "consent-1",
+    public_token: "public-sandbox-1",
+    institution_id: "ins_1",
+    accounts: [{ name: null, mask: null }],
+    link_duplicate: false,
+  };
+  const earlier = s.finish(request);
+  s.POST.mockResolvedValue(no(503));
+  const later = s.finish(request);
+  await vi.runAllTimersAsync();
+  expect((await later).state).toBe("unsure");
+  answer(ok(bank));
+  expect((await earlier).state).toBe("connected");
+  expect(s.mayTurnUp()).toBe(true);
 });
 
 it("disconnects one bank with a new code", async () => {

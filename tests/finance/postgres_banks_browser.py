@@ -313,7 +313,7 @@ def test_browser_bank_connections(
         assert kept.withdrawn_at is None
         code.fill(MFA_CODE)
         page.keyboard.press("Enter")
-        expect(done).to_contain_text("no longer reads it")
+        expect(done).to_contain_text("its access is being ended")
         expect(done).to_be_focused()
         expect(card).to_contain_text("Disconnecting")
         expect(card.get_by_role("button")).to_have_count(0)
@@ -392,6 +392,104 @@ def test_browser_duplicate_choices(
         expect(window).to_be_visible()
         page.evaluate("history.back()")
         expect(window).to_have_count(0)
+        browser.close()
+
+
+def test_browser_late_answers(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slow or lost answers never leave the page stuck, or showing what is over."""
+    _, issuer = auth
+    connections = "**/api/private/v1/connections"
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, 390, [CHECKING])
+        page.clock.install()
+        page.reload()
+        main = page.get_by_role("main")
+        section = main.get_by_role("region", name="Your banks")
+        card = main.get_by_role("article", name=BANK)
+        alert = main.get_by_role("alert")
+        window = page.get_by_role("dialog", name="Pretend Plaid")
+        connect = main.get_by_role("button", name="Connect a bank")
+        agree = main.get_by_role("button", name="I agree")
+
+        def until(done: Callable[[], object]) -> None:
+            for _ in range(60):
+                if done():
+                    return
+                page.clock.run_for(2_000)
+                page.wait_for_timeout(50)
+
+        # Plaid's script never arrives, and stopping does not wait for it.
+        held: list[Route] = []
+        page.route(CDN, held.append, times=1)
+        connect.click()
+        agree.click()
+        main.get_by_role("button", name="Stop connecting").click()
+        expect(alert).to_contain_text("Nothing was connected")
+        held[0].fulfill(body=PRETEND_LINK, content_type="text/javascript")
+        page.wait_for_function("window.Plaid")
+        expect(window).to_have_count(0)
+
+        # The bank is stored, but neither an answer nor the list says so for a while.
+        asked: list[Route] = []
+        stored: list[int] = []
+        silent = True
+
+        def keep_silent(route: Route) -> None:
+            if not silent:
+                route.fallback()
+            elif route.request.method == "GET":
+                route.fulfill(json=[])
+            else:
+                asked.append(route)
+                if len(asked) == 1:
+                    stored.append(route.fetch().status)
+                route.fulfill(status=503, json={"detail": "Try again later."})
+
+        page.route(connections, keep_silent)
+        agree.click()
+        window.get_by_role("button", name="Finish").click()
+        expect(section).to_contain_text("This can take a minute")
+        until(alert.count)
+        expect(alert).to_contain_text("We don’t know yet")
+        shot(page, "unsure")
+        assert stored == [201] and len(asked) > 1
+        main.get_by_role("button", name="Close").click()
+        expect(section).to_contain_text("No bank is connected")
+        silent = False
+        until(card.count)
+        expect(card).to_contain_text("First update in progress")
+        assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
+
+        # It is named as a duplicate on a page that did not know about it.
+        page.route(connections, lambda route: route.fulfill(json=[]), times=1)
+        page.reload()
+        expect(section).to_contain_text("No bank is connected")
+        connect.click()
+        agree.click()
+        window.get_by_role("button", name="Finish").click()
+        expect(alert).to_contain_text(f"{BANK} seems to be connected already")
+        main.get_by_role("button", name="Don’t connect it").click()
+
+        # A list that was read before a disconnect arrives after it.
+        slow: list[Any] = []
+        page.route(connections, lambda r: slow.append((r, r.fetch())), times=1)
+        until(lambda: slow)
+        card.get_by_role("button", name=f"Disconnect {BANK}").click()
+        card.get_by_label("New code from your authenticator app").fill(MFA_CODE)
+        page.keyboard.press("Enter")
+        expect(card).to_contain_text("Disconnecting")
+        [(route, response)] = slow
+        with page.expect_response(connections):
+            route.fulfill(response=response)
+        page.wait_for_timeout(300)
+        expect(card).to_contain_text("Disconnecting")
         browser.close()
 
 

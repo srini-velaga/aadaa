@@ -118,8 +118,9 @@ linked. The owner starts again.
 
 **An unclear answer is asked again.** Our server waits ten seconds and a bank can take
 longer, so the page repeats the same request for about a minute, then offers **Check
-again**. The consent makes this safe. A sign-in that began in one session is never sent in
-another.
+again**. The consent makes this safe. For five minutes, as long as a claim lasts, the page
+also looks for the new connection by itself. A sign-in that began in one session is never
+sent in another.
 
 **Plaid's script runs on our page.** Plaid allows it only from its own address and has no
 fixed version, so we cannot pin it. It could read whatever the page can, including the

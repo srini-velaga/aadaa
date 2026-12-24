@@ -17,7 +17,7 @@ const LATEST_MS = 60_000;
 
 type Task =
   | { kind: "connect" }
-  | { kind: "repair"; id: string }
+  | { kind: "repair"; id: string; step: "asking" | "plaid" }
   | { kind: "disconnect"; id: string };
 
 /** Everything that shows up in the bank's accounts when it changes. */
@@ -38,12 +38,12 @@ function contents(banks: readonly Bank[] | null | undefined) {
 export function useBanks(source: BankSource, onNewContents: () => void) {
   const [banks, setBanks] = useState<BankView[] | null>();
   const shown = useRef<readonly Bank[] | null>(undefined);
-  // Rises with every answer, so that a slow read can't undo a newer change.
-  const answers = useRef(0);
+  // Reads can overlap. One that began before what is shown is out of date.
+  const reads = useRef({ begun: 0, shown: 0 });
 
   const show = useCallback(
-    (next: readonly Bank[] | null) => {
-      answers.current += 1;
+    (next: readonly Bank[] | null, begun: number) => {
+      if (next) reads.current.shown = begun;
       const before = shown.current;
       shown.current = next;
       setBanks(next && next.map(bankView));
@@ -54,19 +54,23 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
   );
 
   const read = useCallback(async () => {
-    const seen = answers.current;
+    const mine = ++reads.current.begun;
     const next = await source.list();
     // A failed refresh keeps what is already on screen.
-    if (seen === answers.current && (next || !shown.current)) show(next);
+    if (mine > reads.current.shown && (next || !shown.current))
+      show(next, mine);
+    return next !== null;
   }, [source, show]);
 
   useEffect(() => {
     read().catch(ignoreEnded);
   }, [read]);
 
-  const waiting = banks?.some(
-    (bank) => bank.updating || bank.state === "disconnecting",
-  );
+  // After a sign-in without a clear answer, also one from before this page opened.
+  const [watching, setWatching] = useState(() => source.mayTurnUp());
+  const waiting =
+    watching ||
+    banks?.some((bank) => bank.updating || bank.state === "disconnecting");
   useEffect(() => {
     if (!waiting) return;
     let wait = SOONEST_MS;
@@ -74,9 +78,15 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
     let current = true;
     const next = () => {
       timer = setTimeout(async () => {
-        if (!document.hidden) await read().catch(ignoreEnded);
+        if (!document.hidden) {
+          // Asked first, so that one more read follows whatever ends the wait.
+          const more = source.mayTurnUp();
+          const answered = await read().catch(ignoreEnded);
+          if (!current) return;
+          setWatching(more || !answered);
+        }
         wait = Math.min(wait * 1.5, LATEST_MS);
-        if (current) next();
+        next();
       }, wait);
     };
     next();
@@ -84,11 +94,12 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       current = false;
       clearTimeout(timer);
     };
-  }, [waiting, read]);
+  }, [waiting, read, source]);
 
   return {
     banks,
     read,
+    watch: () => setWatching(true),
     retry() {
       setBanks(undefined);
       read().catch(ignoreEnded);
@@ -99,6 +110,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
         rows.some(({ id }) => id === bank.id)
           ? rows.map((row) => (row.id === bank.id ? bank : row))
           : [...rows, bank],
+        ++reads.current.begun,
       );
     },
   };
@@ -107,7 +119,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
 export function BankConnections({
   source,
   accounts,
-  state: { banks, read, retry, put },
+  state: { banks, read, watch, retry, put },
 }: {
   source: BankSource;
   /** Undefined until they have loaded. */
@@ -161,13 +173,16 @@ export function BankConnections({
   }
 
   async function repair(id: string) {
-    begin({ kind: "repair", id });
+    begin({ kind: "repair", id, step: "asking" });
     setBusy(true);
     const stop = new AbortController();
     stopRef.current = stop;
-    const result = await source.repair(id, (token) =>
-      openPlaid(token, stop.signal),
-    );
+    const result = await source.repair(id, async (token) => {
+      setTask({ kind: "repair", id, step: "plaid" });
+      const signIn = await openPlaid(token, stop.signal);
+      setTask({ kind: "repair", id, step: "asking" });
+      return signIn;
+    });
     setBusy(false);
     if (result.state === "resumed") {
       put(result.bank);
@@ -183,7 +198,7 @@ export function BankConnections({
           ? "This access has ended for good. Archive the old accounts below, then connect the bank as new."
           : result.message,
     });
-    if (result.state === "ended") await read();
+    await read();
   }
 
   async function disconnect(id: string, code: string) {
@@ -194,7 +209,7 @@ export function BankConnections({
     if (result.state === "refused") return setRefusal(result.problem);
     put(result.bank);
     finishWith(
-      `${bankName(result.bank)} is disconnected. aadaa no longer reads it. Your accounts and history stay.`,
+      `aadaa stopped reading ${bankName(result.bank)}, and its access is being ended. Your accounts and history stay.`,
     );
   }
 
@@ -239,6 +254,8 @@ export function BankConnections({
           source={source}
           banks={banks}
           onBusy={setBusy}
+          onDuplicate={read}
+          onUnsure={watch}
           onConnected={(bank) => {
             put(bank);
             finishWith(`${bankName(bank)} is connected.`);
@@ -274,11 +291,7 @@ export function BankConnections({
                     else headings.current.delete(bank.id);
                   }}
                   locked={busy}
-                  repairing={
-                    mine && task.kind === "repair"
-                      ? "Asking your bank. If Plaid’s window opens, sign in there. If your bank opens its own page or app, finish there, then come back to this page."
-                      : null
-                  }
+                  repairing={mine && task.kind === "repair" ? task.step : null}
                   message={message?.id === bank.id ? message.text : null}
                   disconnect={
                     mine && task.kind === "disconnect"

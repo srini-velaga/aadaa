@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ManualAccountsWorkspace } from "../../components/manual-accounts/manual-accounts-workspace";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { Loading, Retry } from "../../components/report";
 import type { Session } from "../../session/session";
 import { BankConnections, useBanks } from "./bank-connections";
-import { bankSource } from "./banks";
+import { bankSource, isOver } from "./banks";
 import { privateSource } from "./private";
 import { withBankAccounts } from "./with-bank-accounts";
 
@@ -20,30 +20,38 @@ export default function SignedInAccounts({ session }: { session: Session }) {
   const [bank] = useState(() => bankSource(session));
   const [outdated, setOutdated] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Reads can overlap. One that began before the last one shown is out of date.
+  const reads = useRef({ begun: 0, shown: 0, failed: 0 });
+  const readAccounts = useCallback(async () => {
+    const mine = ++reads.current.begun;
+    const rows = await source.loadAccounts().catch(() => null);
+    if (mine < reads.current.shown) return null;
+    reads.current[rows ? "shown" : "failed"] = mine;
+    return { rows };
+  }, [source]);
   useEffect(() => {
     let current = true;
-    void source
-      .loadAccounts()
-      .catch(() => null)
-      .then((rows) => {
-        if (current) setAccounts(rows);
-      });
+    void readAccounts().then((read) => {
+      if (current && read) setAccounts(read.rows);
+    });
     return () => {
       current = false;
     };
-  }, [source, attempt]);
+  }, [readAccounts, attempt]);
 
   const readBankAccounts = useCallback(async () => {
-    const found = await source.loadAccounts().catch(() => null);
-    setOutdated(!found);
+    const read = await readAccounts();
+    if (!read) return;
+    const found = read.rows;
+    setOutdated(reads.current.failed > reads.current.shown);
     if (found)
       setAccounts((rows) => (rows ? withBankAccounts(rows, found) : found));
-  }, [source]);
+  }, [readAccounts]);
   const banks = useBanks(bank, readBankAccounts);
 
   const over = new Set(
     banks.banks
-      ?.filter(({ state }) => /^disconnect/.test(state))
+      ?.filter(isOver)
       .flatMap((row) => row.accounts.map(({ account_id }) => account_id)),
   );
   return (

@@ -9,10 +9,14 @@ import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "../../components/transactions/transactions.styles";
+import { isOver } from "./banks";
 import { bankName, bankStatus, type BankView } from "./bank-status";
 
 export const HEADING_CLASS =
   "w-fit rounded-lg font-semibold tracking-tight wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink";
+
+export const PLAID_HINT =
+  "Continue in Plaid’s window. If your bank opens its own page or app, finish there, then come back to this page.";
 
 const BADGES = {
   good: "bg-mint text-ink",
@@ -103,7 +107,8 @@ export function BankCard({
   headingRef: (heading: HTMLHeadingElement | null) => void;
   /** While something else is going on. */
   locked: boolean;
-  repairing: string | null;
+  /** Set while it is being repaired. Only Plaid's window can be stopped. */
+  repairing: "asking" | "plaid" | null;
   /** Why the last repair stopped. */
   message: string | null;
   /** Set while the person is asked to confirm a disconnect. */
@@ -124,7 +129,12 @@ export function BankCard({
   useEffect(() => {
     if (message) messageRef.current?.focus();
   }, [message]);
-  const connected = !["disconnecting", "disconnected"].includes(bank.state);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // The button that was pressed is gone, and Plaid gives the focus back to this.
+    if (repairing) statusRef.current?.focus();
+  }, [repairing]);
+  const connected = !isOver(bank);
   return (
     <article
       aria-labelledby={id}
@@ -163,24 +173,34 @@ export function BankCard({
         </p>
       ) : null}
       <p
+        ref={statusRef}
         role="status"
-        className={repairing ? `${NOTICE_BOX_CLASS} mt-4` : "sr-only"}
+        tabIndex={-1}
+        className={
+          repairing
+            ? `${NOTICE_BOX_CLASS} mt-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink`
+            : "sr-only"
+        }
       >
-        {repairing}
+        {repairing === "plaid"
+          ? PLAID_HINT
+          : repairing
+            ? "Asking your bank for an update…"
+            : ""}
       </p>
       {disconnect ? (
         <DisconnectPanel name={name} {...disconnect} />
-      ) : connected ? (
+      ) : repairing === "plaid" ? (
+        <button
+          type="button"
+          onClick={onStopRepair}
+          className={`${SECONDARY_BUTTON_CLASS} mt-4`}
+        >
+          Stop
+        </button>
+      ) : connected && !repairing ? (
         <div className="mt-4 flex flex-wrap gap-2">
-          {repairing ? (
-            <button
-              type="button"
-              onClick={onStopRepair}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-              Stop
-            </button>
-          ) : bank.action ? (
+          {bank.action ? (
             <button
               type="button"
               aria-disabled={locked || undefined}

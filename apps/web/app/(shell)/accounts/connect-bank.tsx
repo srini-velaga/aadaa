@@ -8,9 +8,15 @@ import {
   SECONDARY_BUTTON_CLASS,
 } from "../../components/transactions/transactions.styles";
 import { Loading, Retry } from "../../components/report";
-import { HEADING_CLASS } from "./bank-card";
+import { HEADING_CLASS, PLAID_HINT } from "./bank-card";
 import { bankName, type BankView } from "./bank-status";
-import type { Bank, BankSource, Connected, Terms } from "./banks";
+import {
+  isOver,
+  type Bank,
+  type BankSource,
+  type Connected,
+  type Terms,
+} from "./banks";
 import { openPlaid } from "./plaid-link";
 
 type Question = Extract<Connected, { state: "duplicate" | "unsure" }>;
@@ -26,6 +32,8 @@ export function ConnectBank({
   source,
   banks,
   onBusy,
+  onDuplicate,
+  onUnsure,
   onConnected,
   onRepair,
   onClose,
@@ -33,17 +41,23 @@ export function ConnectBank({
   source: BankSource;
   banks: readonly BankView[];
   onBusy: (busy: boolean) => void;
+  /** Reads the banks again, because the page may not know the one that exists. */
+  onDuplicate: () => Promise<unknown>;
+  onUnsure: () => void;
   onConnected: (bank: Bank) => void;
   onRepair: (id: string) => void;
   onClose: () => void;
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const stopRef = useRef<AbortController | null>(null);
   const [terms, setTerms] = useState<Terms | null>();
   const [attempt, setAttempt] = useState(0);
-  const [step, setStep] = useState<"plaid" | "finishing" | null>(null);
+  const [step, setStep] = useState<"starting" | "plaid" | "finishing" | null>(
+    null,
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
 
@@ -66,6 +80,11 @@ export function ConnectBank({
     if (message || question) answerRef.current?.focus();
   }, [message, question]);
 
+  useEffect(() => {
+    // The button that was pressed is gone, and Plaid gives the focus back to this.
+    if (step) statusRef.current?.focus();
+  }, [step]);
+
   function readTerms() {
     setTerms(undefined);
     setAttempt((n) => n + 1);
@@ -78,6 +97,8 @@ export function ConnectBank({
     setQuestion(null);
     onBusy(true);
     const result = await work(stop.signal);
+    if (result.state === "duplicate") await onDuplicate();
+    if (result.state === "unsure") onUnsure();
     onBusy(false);
     setStep(null);
     if (result.state === "connected") return onConnected(result.bank);
@@ -87,11 +108,12 @@ export function ConnectBank({
     readTerms();
   }
 
-  function start(linkDuplicate: boolean) {
+  function start(duplicateOf: string | null) {
     if (!terms) return;
     run((signal) => {
-      setStep("plaid");
-      return source.connect(terms.version, linkDuplicate, async (token) => {
+      setStep("starting");
+      return source.connect(terms.version, duplicateOf, async (token) => {
+        setStep("plaid");
         const result = await openPlaid(token, signal);
         if (result.state === "finished") setStep("finishing");
         return result;
@@ -99,27 +121,35 @@ export function ConnectBank({
     }).catch(ignoreEnded);
   }
 
-  function goOn({ request }: Question) {
+  function goOn(asked: Question) {
+    const { request } = asked;
     // Without a request that sign-in is used up, so it takes another one.
-    if (!request) return start(true);
+    if (!request)
+      return start(asked.state === "duplicate" ? asked.institution : null);
     run(() => {
       setStep("finishing");
       return source.finish(request);
     }).catch(ignoreEnded);
   }
 
-  const existing =
-    question?.state === "duplicate"
-      ? banks.find((bank) => bank.id === question.existing)
-      : undefined;
-  const name = existing ? bankName(existing) : "This bank";
-  const over =
-    existing?.state === "disconnected" || existing?.state === "disconnecting";
+  const duplicate = question?.state === "duplicate" ? question : null;
+  const existing = banks.find((bank) => bank.id === duplicate?.existing);
+  const name = existing && bankName(existing);
+  let warning =
+    "We don’t know yet whether your bank is connected. Checking again is safe and never connects it twice.";
+  if (duplicate) {
+    if (!existing) warning = duplicate.detail;
+    else if (isOver(existing))
+      warning = `${name} was connected before, and its old accounts still count in your totals. Connecting it again would count the same money twice. Archive those accounts first, then connect the bank again.`;
+    else
+      warning = `${name} seems to be connected already. Connecting it again would count the same accounts twice.${existing.action ? " It needs your attention, so repair that connection instead." : ""}`;
+    if (!duplicate.request)
+      warning += " To connect it anyway, you sign in once more.";
+  }
 
   return (
     <section
       aria-labelledby={id}
-      aria-busy={step !== null || undefined}
       className="mt-5 rounded-3xl border border-ink/10 bg-white p-4 text-ink sm:p-6"
     >
       <h3
@@ -132,14 +162,22 @@ export function ConnectBank({
       </h3>
 
       <p
+        ref={statusRef}
         role="status"
-        className={step ? "mt-4 max-w-prose leading-7" : "sr-only"}
+        tabIndex={-1}
+        className={
+          step
+            ? "mt-4 max-w-prose rounded-lg leading-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            : "sr-only"
+        }
       >
-        {step === "plaid"
-          ? "Continue in Plaid’s window. If your bank opens its own page or app, finish there, then come back to this page."
-          : step === "finishing"
-            ? "Connecting your bank. This can take a minute or two…"
-            : ""}
+        {step === "starting"
+          ? "Opening Plaid…"
+          : step === "plaid"
+            ? PLAID_HINT
+            : step === "finishing"
+              ? "Connecting your bank. This can take a minute or two. Stay on this page…"
+              : ""}
       </p>
 
       {message || question ? (
@@ -149,14 +187,7 @@ export function ConnectBank({
           tabIndex={-1}
           className={`${message ? ERROR_BOX_CLASS : NOTICE_BOX_CLASS} mt-4 max-w-prose wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink`}
         >
-          {message ??
-            (question?.state === "unsure"
-              ? "We don’t know yet whether your bank is connected. Checking again is safe and never connects it twice."
-              : over
-                ? `${name} was connected before, and its old accounts still count in your totals. Connecting it again would count the same money twice. Archive those accounts first, then connect the bank again.`
-                : existing?.action
-                  ? `${name} seems to be connected already, but it needs your attention. Connecting it again would count the same accounts twice. Repair that connection instead.`
-                  : `${name} seems to be connected already. Connecting it again would count the same accounts twice.`)}
+          {message ?? warning}
         </div>
       ) : null}
 
@@ -234,7 +265,7 @@ export function ConnectBank({
             {terms ? (
               <button
                 type="button"
-                onClick={() => start(false)}
+                onClick={() => start(null)}
                 className={PRIMARY_BUTTON_CLASS}
               >
                 I agree, continue to Plaid

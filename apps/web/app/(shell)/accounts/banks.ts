@@ -15,7 +15,14 @@ type Stopped = { state: "stopped"; message: string };
 export type Finished =
   | { state: "connected"; bank: Bank }
   /** Only going on with this request links it. Null when that needs a new sign-in. */
-  | { state: "duplicate"; existing: string; request: SignIn | null }
+  | {
+      state: "duplicate";
+      existing: string;
+      institution: string;
+      /** The API's own words, for a connection that the page does not know. */
+      detail: string;
+      request: SignIn | null;
+    }
   /** No clear answer yet. Sending the same request again is safe. */
   | { state: "unsure"; request: SignIn }
   | Stopped;
@@ -36,10 +43,23 @@ const WAITS_MS = [2_000, 5_000, 10_000, 15_000, 15_000];
 // So that a clock which is a little off does not hide an update that is due.
 const CLOCK_MS = 60_000;
 
+// The API gives up on a request that long after it began.
+const UNCLEAR_MS = 5 * 60_000;
+// A request that ran this long was cut off here, and may still go on at the API.
+const CUT_OFF_MS = 9_000;
+
 const UNREACHABLE = "The bank service could not be reached. Try again.";
 const USED_UP = "That sign-in can’t be used any more. Start again.";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The last sign-in handed over without a clear answer. It outlives the page. */
+let unclear: { ownerSession: string | null; until: number } | null = null;
+
+/** Whether it is never read again, so that the bank must be connected as new. */
+export function isOver({ state }: Pick<Bank, "state">) {
+  return state === "disconnecting" || state === "disconnected";
+}
 
 /** Whether the API plans to read this bank now, or never has. */
 export function isUpdating(bank: Bank, now: number) {
@@ -101,6 +121,14 @@ export function bankSource(session: Session) {
   });
 
   async function finish(request: SignIn): Promise<Finished> {
+    const mine = { ownerSession, until: Date.now() + UNCLEAR_MS };
+    unclear = mine;
+    const result = await send(request);
+    if (result.state !== "unsure" && unclear === mine) unclear = null;
+    return result;
+  }
+
+  async function send(request: SignIn): Promise<Finished> {
     for (const wait of [...WAITS_MS, null]) {
       const result = await ask((api, options) =>
         api.POST("/v1/connections", { ...options, body: request }),
@@ -108,13 +136,14 @@ export function bankSource(session: Session) {
       if (result?.data) return { state: "connected", bank: result.data };
       const status = result?.response.status;
       if (status === 409) {
-        const { connection_id, start_again } = (result?.error ?? {}) as Partial<
-          components["schemas"]["LinkRefused"]
-        >;
+        const { connection_id, start_again, detail } = (result?.error ??
+          {}) as Partial<components["schemas"]["LinkRefused"]>;
         if (connection_id)
           return {
             state: "duplicate",
             existing: connection_id,
+            institution: request.institution_id,
+            detail: detail ?? "",
             request: start_again ? null : { ...request, link_duplicate: true },
           };
         if (start_again) return { state: "stopped", message: USED_UP };
@@ -134,7 +163,8 @@ export function bankSource(session: Session) {
 
   async function connect(
     consent_version: string,
-    link_duplicate: boolean,
+    /** The institution that the owner chose to connect a second time. */
+    duplicateOf: string | null,
     openPlaid: OpenPlaid,
   ): Promise<Connected> {
     const started = await ask((api, options) =>
@@ -163,23 +193,42 @@ export function bankSource(session: Session) {
       institution_id: institutionId,
       // The API needs one, and treats what is missing as a possible duplicate.
       accounts: accounts.length ? accounts : [{ name: null, mask: null }],
-      link_duplicate,
+      // They may pick another bank this time, which then needs its own warning.
+      link_duplicate: institutionId === duplicateOf,
     });
   }
 
-  function resume(id: string) {
-    return ask((api, options) =>
+  /** Null when it is not clear what became of it. */
+  async function resume(id: string): Promise<Bank | "refused" | null> {
+    const began = Date.now();
+    const result = await ask((api, options) =>
       api.POST("/v1/connections/{connection_id}/resume", {
         ...options,
         ...at(id),
       }),
     );
+    if (result?.data) return result.data;
+    if (result?.response.status === 409) return "refused";
+    // It may have worked, or still be at work, so look at the connection itself.
+    const cutOff = Date.now() - began >= CUT_OFF_MS;
+    for (const wait of cutOff ? [0, 5_000, 10_000] : [0]) {
+      if (wait) await pause(wait);
+      const now = (await list())?.find((bank) => bank.id === id);
+      if (now?.state === "active") return now;
+    }
+    return null;
   }
 
   return {
     list,
     finish,
     connect,
+
+    /** Whether a bank may still turn up from a sign-in that got no clear answer. */
+    mayTurnUp: () =>
+      unclear !== null &&
+      unclear.ownerSession === ownerSession &&
+      Date.now() < unclear.until,
 
     async terms(): Promise<Terms | null> {
       const result = await ask((api, options) =>
@@ -194,9 +243,8 @@ export function bankSource(session: Session) {
      */
     async repair(id: string, openPlaid: OpenPlaid): Promise<Repaired> {
       const first = await resume(id);
-      if (first?.data) return { state: "resumed", bank: first.data };
-      if (first?.response.status !== 409)
-        return { state: "stopped", message: UNREACHABLE };
+      if (first === null) return { state: "stopped", message: UNREACHABLE };
+      if (first !== "refused") return { state: "resumed", bank: first };
       const link = await ask((api, options) =>
         api.POST("/v1/connections/{connection_id}/link-token", {
           ...options,
@@ -210,13 +258,19 @@ export function bankSource(session: Session) {
       if (signIn.state !== "finished")
         return whyPlaidStopped(signIn, "Nothing changed.");
       const second = await resume(id);
-      if (second?.data) return { state: "resumed", bank: second.data };
+      if (second === null)
+        return {
+          state: "stopped",
+          message:
+            "You signed in, but we could not confirm that updates started. Try again. You may not have to sign in a second time.",
+        };
+      if (second !== "refused") return { state: "resumed", bank: second };
+      const now = (await list())?.find((bank) => bank.id === id);
+      if (now && isOver(now)) return { state: "ended" };
       return {
         state: "stopped",
         message:
-          second?.response.status === 409
-            ? "Your bank still asks for a new sign-in. Wait a few minutes, then try again."
-            : "You signed in, but updates did not start yet. Try again. You may not have to sign in a second time.",
+          "Your bank still asks for a new sign-in. Wait a few minutes, then try again.",
       };
     },
 
