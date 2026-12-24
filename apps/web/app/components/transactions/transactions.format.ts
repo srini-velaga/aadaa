@@ -76,6 +76,8 @@ export function describeExclusion(
     return "Not final yet, so it is left out until it posts.";
   if (exclusion.kind === "unsupported_currency")
     return "This transaction is left out because its currency is not supported.";
+  if (exclusion.kind === "left_out_by_owner")
+    return "You left this transaction out of income and spending.";
   if (exclusion.kind === "uncategorized")
     return "This transaction is left out until it has a category.";
   if (exclusion.kind === "card_payment") {

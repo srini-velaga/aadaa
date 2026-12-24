@@ -39,6 +39,7 @@ def row(
     override: Category | None = None,
     pending: bool = False,
     currency: str = "USD",
+    left_out: bool = False,
 ) -> Transaction:
     return Transaction(
         owner_id=OWNER,
@@ -50,6 +51,7 @@ def row(
         merchant="Synthetic merchant",
         provider_category=category,
         user_category=override,
+        left_out=left_out,
     )
 
 
@@ -447,3 +449,48 @@ def test_owner_isolation_and_distinct_rows() -> None:
     ):
         with pytest.raises(ValueError):
             match_transfers(owner, accounts, transactions)
+
+
+def test_rows_the_owner_left_out_count_in_no_total() -> None:
+    result = flow(
+        [
+            row(1, CHECKING, "2000", INCOME),
+            row(2, CHECKING, "500", INCOME, left_out=True),
+            row(3, CARD, "-75", SHOPPING),
+            row(4, CARD, "-40", Category.DINING, left_out=True),
+            row(5, CARD, "20", SHOPPING, left_out=True),
+            row(6, CARD, "-9", None, left_out=True),
+        ]
+    )
+    assert_totals(result, "2000", "75")
+    assert result.categories == ((SHOPPING, Money(Decimal(75), "USD")),)
+    assert result.left_out == ids(2, 4, 5, 6)
+
+
+def test_a_left_out_row_has_no_other_reason() -> None:
+    """Otherwise the same row would be counted twice in what the totals miss."""
+    result = flow(
+        [
+            row(1, CHECKING, "-1", SHOPPING, pending=True, left_out=True),
+            row(2, CHECKING, "-2", SHOPPING, currency="EUR", left_out=True),
+            row(3, CHECKING, "-3", TRANSFER, left_out=True),
+            row(4, CHECKING, "4", None, left_out=True),
+        ]
+    )
+    assert result.left_out == ids(1, 2, 3, 4)
+    assert not (result.pending or result.unsupported)
+    assert not (result.one_sided or result.unclassified)
+
+
+@pytest.mark.parametrize("left_out", [1, 2])
+def test_leaving_out_one_side_keeps_the_other_uncounted(left_out: int) -> None:
+    """Without its partner, an accepted row would start to count as income."""
+    rows = [
+        row(1, CHECKING, "-60", Category.OTHER, left_out=left_out == 1),
+        row(2, SAVINGS, "60", INCOME, left_out=left_out == 2),
+    ]
+    result = flow(rows, [TransferDecision(pair(1, 2), True)])
+    assert_totals(result, "0", "0")
+    assert result.transfers.matched == (pair(1, 2),)
+    assert not result.transfers.unapplied
+    assert result.left_out == ids(left_out)

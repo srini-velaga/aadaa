@@ -1,6 +1,7 @@
 """Posted USD cash flow that counts neither side of an owned transfer.
 
-The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md.
+The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md and
+0019-leaving-transactions-out.md.
 """
 
 from collections import Counter, defaultdict
@@ -52,6 +53,9 @@ class CashFlow:
     unsupported: tuple[UUID, ...]
     one_sided: tuple[UUID, ...]
     unclassified: tuple[UUID, ...]
+    # Rows the owner left out. They are in none of the lists above, but keep their
+    # place in transfers, so that leaving one out never changes another row.
+    left_out: tuple[UUID, ...]
     # Spending split by category, largest first. None is an uncategorized outflow.
     categories: tuple[tuple[Category | None, Money], ...]
 
@@ -279,10 +283,13 @@ def _total(
     unsupported: list[UUID] = []
     one_sided: list[UUID] = []
     unclassified: list[UUID] = []
+    left_out: list[UUID] = []
     for row in rows.values():
         if not in_period(row):
             continue
-        if row.pending:
+        if row.left_out:
+            left_out.append(row.id)
+        elif row.pending:
             pending.append(row.id)
         elif row.amount.currency != "USD":
             unsupported.append(row.id)
@@ -310,6 +317,7 @@ def _total(
         unsupported=tuple(unsupported),
         one_sided=tuple(one_sided),
         unclassified=tuple(unclassified),
+        left_out=tuple(left_out),
         categories=tuple(
             sorted(categories.items(), key=lambda c: (-c[1].amount, c[0] or ""))
         ),

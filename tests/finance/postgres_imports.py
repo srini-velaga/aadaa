@@ -31,12 +31,14 @@ from database.ledger import (
     load_ledger,
     lock_ledger,
     set_category,
+    set_left_out,
 )
 from database.models import (
     AccountRow,
     CategoryOverride,
     ImportPreviewRow,
     ImportRecord,
+    LeftOutTransaction,
     TransactionRow,
 )
 from database.portfolio import seed_portfolio
@@ -482,6 +484,8 @@ def test_undo_removes_the_answers_about_its_rows_only(
         assert set_category(conn, owners[1], back, Category.TRANSFER)
         assert answer_transfer(conn, owners[1], TransferPair(shop, back), True)
         assert answer_transfer(conn, owners[1], TransferPair(out, kept), True)
+        assert set_left_out(conn, owners[1], shop, True)
+        assert set_left_out(conn, owners[1], kept, True)
     send(1, "DELETE", f"{IMPORTS}/{preview['id']}", 204)
     with admin.begin() as conn:
         ledger, decisions = load_ledger(conn, owners[1])
@@ -492,6 +496,8 @@ def test_undo_removes_the_answers_about_its_rows_only(
         }
         # An answer left behind would be reported as unapplied forever.
         assert [d.pair for d in decisions] == [TransferPair(out, kept)]
+        marks = conn.scalars(select(LeftOutTransaction.transaction_id)).all()
+        assert marks == [kept]
 
 
 def test_the_private_login_changes_imported_rows_only(

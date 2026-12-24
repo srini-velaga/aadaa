@@ -16,6 +16,7 @@ class ExclusionKind(StrEnum):
     PENDING = "pending"
     UNSUPPORTED_CURRENCY = "unsupported_currency"
     UNCATEGORIZED = "uncategorized"
+    LEFT_OUT_BY_OWNER = "left_out_by_owner"
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,10 @@ def exclusions(
         kind = _transfer(target in cards)
         found[pair.outflow_id] = Exclusion(kind, target)
         found[pair.inflow_id] = Exclusion(kind, source)
-    return found
+    # Last, because the owner's choice is the reason to show for a matched row too.
+    return found | dict.fromkeys(
+        flow.left_out, Exclusion(ExclusionKind.LEFT_OUT_BY_OWNER)
+    )
 
 
 def _transfer(paid_card: bool) -> ExclusionKind:

@@ -12,6 +12,9 @@ from [0002](0002-money-and-ownership.md).
 | `category_overrides` | The owner's category for a row | The owner |
 | `transfer_links` | The owner's accept or reject for a pair | The owner |
 
+[0019](0019-leaving-transactions-out.md) adds a fourth, `left_out_transactions`, with the
+same rules.
+
 The private login can read all three but can only change the last two, apart from
 the rows of the owner's own CSV imports ([0014](0014-csv-imports.md)). A sync can
 therefore never overwrite an answer, and an answer never edits a fact. Remove an
