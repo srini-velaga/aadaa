@@ -143,6 +143,8 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
   Link without a browser, so the last step of update mode needs a check by hand, and so
   does Robinhood itself.
 - **Investment activity, tax lots and returns** are not fetched.
+- **An account that waits for the owner's answer** ([0021](0021-linking-a-bank.md)) also
+  leaves its connection `failed` if the old account had holdings.
 - **A closed account** keeps its last holdings, and its connection stays `failed` until the
   bank is disconnected, because an account cannot be archived before that. Its other
   accounts are still saved.

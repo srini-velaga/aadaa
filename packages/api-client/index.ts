@@ -323,6 +323,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection_id}/possible-copies/{copy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Possible Copy
+         * @description Say whether an account is one that is already here, and update the connection.
+         *
+         *     The answer is final. A question that was answered or settled is not found.
+         */
+        post: operations["answer_possible_copy_v1_connections__connection_id__possible_copies__copy_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection_id}/resume": {
         parameters: {
             query?: never;
@@ -336,7 +358,8 @@ export interface paths {
          * Resume
          * @description Update a repaired or paused connection again, if the bank lets us in.
          *
-         *     Accounts keep their IDs. An account that the owner shared since is added.
+         *     Accounts keep their IDs. An account that the owner shared since is added, unless it
+         *     may be one that is already here. Then it is in possible_copies.
          */
         post: operations["resume_v1_connections__connection_id__resume_post"];
         delete?: never;
@@ -925,6 +948,11 @@ export interface components {
              */
             next_attempt_at: string | null;
             /**
+             * Possible Copies
+             * @description Accounts that count in no total, because the bank may have given an account that is already here a new ID. Ask the owner about each one.
+             */
+            possible_copies: components["schemas"]["PossibleCopy"][];
+            /**
              * Revocation
              * @description Whether the provider confirmed the end of access after the owner disconnected the bank. When it is unconfirmed we stopped asking and deleted our key, so suggest that they also remove access at the bank.
              */
@@ -1063,6 +1091,14 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** CopyAnswer */
+        CopyAnswer: {
+            /**
+             * Same As
+             * @description The account from may_be that this is, which then goes on with its history. Null if it is another account, which is then added.
+             */
+            same_as: string | null;
+        };
         /** Coverage */
         Coverage: {
             /**
@@ -1097,7 +1133,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsaved_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "possible_copies" | "missing_transactions" | "unsaved_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**
@@ -1678,6 +1714,32 @@ export interface components {
          * @enum {string}
          */
         PositiveAmounts: "money_in" | "money_out";
+        /**
+         * PossibleCopy
+         * @description An account that the bank lists as new and that the owner may have already.
+         */
+        PossibleCopy: {
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["AccountType"];
+            /**
+             * Mask
+             * @description The last digits of its number.
+             */
+            mask: string | null;
+            /**
+             * May Be
+             * @description The accounts it may be. The bank no longer lists these.
+             */
+            may_be: string[];
+            /** Name */
+            name: string | null;
+        };
         /**
          * PossibleDuplicate
          * @description The row repeats either a saved transaction or an earlier line of the file.
@@ -2909,6 +2971,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    answer_possible_copy_v1_connections__connection_id__possible_copies__copy_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                copy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, or not one of the accounts it may be */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not set up, or the bank service is unavailable */
             503: {

@@ -123,6 +123,8 @@ class TransactionRow(Base):
     provider_category: Mapped[str | None]
     removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     current: Mapped[bool] = mapped_column(server_default=sa.true())
+    # That of the provider account when it last listed the row. See ADR 0021.
+    link_number: Mapped[int] = mapped_column(server_default="0")
     # The file import that added the row. Null for a row from a provider.
     import_id: Mapped[UUID | None]
     __table_args__ = (
@@ -391,14 +393,20 @@ class BankConsent(Base):
 class ProviderAccountRow(Base):
     """Which account holds a provider account's rows.
 
-    Null when the ledger cannot hold them, for example in another currency."""
+    Null when the ledger cannot hold them, for example in another currency, or when it
+    may be a copy of an account."""
 
     __tablename__ = "provider_accounts"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
     connection_id: Mapped[UUID] = mapped_column(primary_key=True)
     source_id: Mapped[str] = mapped_column(primary_key=True)
     account_id: Mapped[UUID | None]
-    # What the provider called it when it was linked, to recognize a duplicate.
+    # The provider gave the account another ID or stopped listing it. If it lists this
+    # one again, the sync stops until the connection is resumed. See ADR 0021.
+    retired: Mapped[bool] = mapped_column(server_default=sa.false())
+    # Counts how often the account had gone on under another ID when it got this one.
+    link_number: Mapped[int] = mapped_column(server_default="0")
+    # What the provider called it last time, to recognize a duplicate.
     name: Mapped[str | None]
     mask: Mapped[str | None]
     __table_args__ = (
@@ -409,7 +417,44 @@ class ProviderAccountRow(Base):
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id"], ["accounts.owner_id", "accounts.id"]
         ),
-        sa.UniqueConstraint("owner_id", "account_id", name="one_source_per_account"),
+        sa.Index(
+            "one_source_per_account",
+            "owner_id",
+            "account_id",
+            unique=True,
+            postgresql_where=sa.text("NOT retired"),
+        ),
+    )
+
+
+class PossibleCopy(Base):
+    """A provider account that may be one of the owner's accounts under a new ID.
+
+    It counts nowhere until the owner decides. The row goes when they have. If it is
+    another account, that account gets this row's ID. See ADR 0021."""
+
+    __tablename__ = "possible_copies"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    connection_id: Mapped[UUID]
+    source_id: Mapped[str]
+    kind: Mapped[str]
+    currency: Mapped[str]
+    # The accounts that the provider no longer reports under their old IDs.
+    may_be: Mapped[list[UUID]] = mapped_column(ARRAY(sa.Uuid()))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "connection_id", "source_id"],
+            [
+                "provider_accounts.owner_id",
+                "provider_accounts.connection_id",
+                "provider_accounts.source_id",
+            ],
+        ),
+        sa.UniqueConstraint(
+            "owner_id", "connection_id", "source_id", name="one_question_per_account"
+        ),
+        sa.CheckConstraint("cardinality(may_be) > 0", name="names_an_account"),
     )
 
 

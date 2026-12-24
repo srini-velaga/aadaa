@@ -1,5 +1,7 @@
 """Store provider connections, and each sync together with its cursor. See ADR 0016."""
 
+from bisect import bisect_right
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -14,11 +16,13 @@ from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.ledger import (
+    answered_transactions,
     load_ledger,
     lock_ledger,
     move_transaction,
     record_transaction,
     remove_transaction,
+    renumber_transaction,
 )
 from database.models import (
     AccountRow,
@@ -27,6 +31,9 @@ from database.models import (
     TransactionRow,
     UnreadableRow,
 )
+
+# Few accounts go longer without a transaction. See ADR 0021.
+COVERS = timedelta(days=31)
 
 
 @dataclass(frozen=True)
@@ -152,8 +159,9 @@ def link_account(
 ) -> None:
     """Say which account holds a provider account's rows.
 
-    None means that the ledger cannot hold it, so its rows are kept as gaps. Giving
-    it an account later clears the cursor, and the next sync fetches them again.
+    None means that the ledger cannot hold it or that the owner has to decide, so its
+    rows are kept as gaps. Giving it an account later clears the cursor, and the next
+    sync fetches them again. A retired ID starts anew.
     """
     lock_ledger(conn, owner_id)
     this_link = (
@@ -162,7 +170,9 @@ def link_account(
         ProviderAccountRow.source_id == source_id,
     )
     known = conn.execute(
-        select(ProviderAccountRow.account_id).where(*this_link)
+        select(ProviderAccountRow.account_id, ProviderAccountRow.retired).where(
+            *this_link
+        )
     ).one_or_none()
     if known is None:
         conn.execute(
@@ -175,24 +185,66 @@ def link_account(
                 mask=mask,
             )
         )
-    elif known.account_id == account_id:
+    elif not known.retired and known.account_id == account_id:
         return
-    elif known.account_id is not None:
+    elif not known.retired and known.account_id is not None:
         raise ValueError("The provider account is already linked")
     else:
         conn.execute(
             sa.update(ProviderAccountRow)
             .where(*this_link)
-            .values(account_id=account_id)
+            .values(account_id=account_id, retired=False)
         )
-        conn.execute(
-            sa.update(ProviderConnection)
-            .where(
-                ProviderConnection.owner_id == owner_id,
-                ProviderConnection.id == connection_id,
-            )
-            .values(cursor=None)
+        start_over(conn, owner_id, connection_id)
+
+
+def start_over(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    """Let the next sync fetch the whole history."""
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.id == connection_id,
         )
+        .values(cursor=None)
+    )
+
+
+def continue_account(
+    conn: Connection,
+    owner_id: UUID,
+    connection_id: UUID,
+    old_source_id: str,
+    new_source_id: str,
+) -> None:
+    """Keep an account whose provider now reports it under another ID.
+
+    Both IDs must be known, and no account may be linked to the new one. The next sync
+    fetches the whole history, which replaces what came under the old ID. That one stays
+    with the account, because its rows and gaps still name it.
+    """
+    lock_ledger(conn, owner_id)
+    old_link = (
+        ProviderAccountRow.owner_id == owner_id,
+        ProviderAccountRow.connection_id == connection_id,
+        ProviderAccountRow.source_id == old_source_id,
+    )
+    old = conn.execute(
+        select(ProviderAccountRow.account_id, ProviderAccountRow.link_number).where(
+            *old_link
+        )
+    ).one()
+    conn.execute(sa.update(ProviderAccountRow).where(*old_link).values(retired=True))
+    link_account(conn, owner_id, connection_id, new_source_id, old.account_id)
+    conn.execute(
+        sa.update(ProviderAccountRow)
+        .where(
+            ProviderAccountRow.owner_id == owner_id,
+            ProviderAccountRow.connection_id == connection_id,
+            ProviderAccountRow.source_id == new_source_id,
+        )
+        .values(link_number=old.link_number + 1)
+    )
 
 
 def load_cursor(conn: Connection, owner_id: UUID, connection_id: UUID) -> str | None:
@@ -219,7 +271,7 @@ def save_sync(
     """
     lock_ledger(conn, owner_id)
     require_consent(conn, owner_id, connection_id)
-    accounts = linked_accounts(conn, owner_id, connection_id)
+    accounts = linked_accounts(conn, owner_id, connection_id, retired=True)
     for page in changes.pages:
         reported = {row.source_account_id for row in page.rows}
         if not reported | {g.source_account_id for g in page.gaps} <= accounts.keys():
@@ -238,6 +290,7 @@ def save_sync(
 
     stored = _stored_rows(conn, owner_id, connection_id)
     saved_gaps = _saved_gaps(conn, owner_id, connection_id)
+    live = {(r.account_id, r.source_id): r for r in stored if r.removed_at is None}
     # A row that moved leaves a hidden copy in each account it was in.
     copies: dict[str, set[UUID]] = {}
     for stored_row in stored:
@@ -257,7 +310,7 @@ def save_sync(
                     row.source_id, row.source_account_id, posted_on
                 )
                 continue
-            _record(conn, owner_id, account.id, row)
+            _record(conn, owner_id, account, row)
             known = copies.setdefault(row.source_id, set())
             for other in known - {account.id}:
                 move_transaction(conn, owner_id, row.source_id, other, account.id)
@@ -273,12 +326,18 @@ def save_sync(
             closed.add(source_id)
 
     if changes.full:
-        existing = [row for row in stored if row.removed_at is None]
-        missing_rows, missing_gaps = _missing(existing, saved_gaps, rows, gaps)
-        for source_id in missing_rows:
-            for account_id in copies[source_id]:
-                remove_transaction(conn, owner_id, account_id, source_id)
+        missing_rows, missing_gaps = _missing(
+            list(live.values()), saved_gaps, rows, gaps, accounts
+        )
+        _hide(conn, owner_id, [r for r in live.values() if r.source_id in missing_rows])
         closed |= missing_gaps
+    after = _stored_rows(conn, owner_id, connection_id)
+    open_gaps = {g.source_id: g for g in saved_gaps if g.source_id not in closed} | gaps
+    old_rows, old_gaps = _outdated(after, open_gaps, accounts)
+    _hide(conn, owner_id, old_rows)
+    closed |= old_gaps - gaps.keys()
+    counted = {r.id for r in after if r.removed_at is None} - {r.id for r in old_rows}
+    _keep_answers(conn, owner_id, stored, after, counted, accounts)
     _save_gaps(
         conn,
         owner_id,
@@ -289,13 +348,23 @@ def save_sync(
     return True
 
 
+def _hide(conn: Connection, owner_id: UUID, rows: Iterable[Row[Any]]) -> None:
+    # A pending row whose posted one goes first would count for a moment, and keep the
+    # owner's answers.
+    for row in sorted(rows, key=lambda row: not row.pending):
+        remove_transaction(conn, owner_id, row.account_id, row.source_id)
+
+
 def _record(
-    conn: Connection, owner_id: UUID, account_id: UUID, row: SourceTransaction
+    conn: Connection,
+    owner_id: UUID,
+    account: Row[Any],
+    row: SourceTransaction,
 ) -> None:
     record_transaction(
         conn,
         owner_id=owner_id,
-        account_id=account_id,
+        account_id=account.id,
         source_id=row.source_id,
         currency=row.amount.currency,
         amount=row.amount.amount,
@@ -304,6 +373,7 @@ def _record(
         merchant=row.merchant,
         provider_category=row.category,
         predecessor_source_id=row.predecessor_source_id,
+        link_number=account.link_number,
     )
 
 
@@ -312,8 +382,19 @@ def _missing(
     saved_gaps: Sequence[Row[Any]],
     rows: Mapping[str, SourceTransaction],
     gaps: Mapping[str, Gap],
+    accounts: Mapping[str, Row[Any]],
 ) -> tuple[set[str], set[str]]:
-    """Find the stored IDs that a full history no longer has. See ADR 0006."""
+    """Find the stored IDs that a full history no longer has. See ADR 0006.
+
+    What an account has from an earlier ID is left to _outdated, because this history
+    can be the first part of a new one.
+    """
+    current = _link_numbers(accounts)
+
+    def place(source_account_id: str) -> UUID | str:
+        # An account can have had several IDs. One that we do not hold has only its own.
+        return accounts[source_account_id].id or source_account_id
+
     returned = rows.keys() | gaps.keys()
     posted: list[tuple[str, date]] = [
         (gap.source_account_id, gap.posted_on)
@@ -326,24 +407,158 @@ def _missing(
         # An unreadable change is newer than the row, and may have another date.
         if not row.pending and row.source_id not in gaps
     ]
-    oldest: dict[str, date] = {}
+    oldest: dict[UUID | str, date] = {}
     for account, day in posted:
-        oldest[account] = min(day, oldest.get(account, day))
+        oldest[place(account)] = min(day, oldest.get(place(account), day))
 
-    def is_missing(item: Row[Any], posted_on: date | None) -> bool:
+    def is_missing(source_id: str, held_by: UUID | str, posted_on: date | None) -> bool:
         # The provider may offer less history than is stored.
-        predates = posted_on is not None and posted_on < oldest.get(
-            item.source_account_id, date.max
-        )
-        return item.source_id not in returned and not predates
+        predates = posted_on is not None and posted_on < oldest.get(held_by, date.max)
+        return source_id not in returned and not predates
 
-    lost = {r.source_id for r in stored if is_missing(r, _posted_on(r))}
-    kept = {r.source_id for r in stored} - lost
-    return lost, {
-        g.source_id
-        for g in saved_gaps
-        if g.source_id not in kept and is_missing(g, g.posted_on)
+    lost = {
+        r.source_id
+        for r in stored
+        if r.link_number == current[r.account_id]
+        and is_missing(r.source_id, r.account_id, _posted_on(r))
     }
+    kept = {r.source_id for r in stored} - lost
+
+    def is_closed(gap: Row[Any]) -> bool:
+        account = accounts[gap.source_account_id]
+        if account.retired:
+            # Without a place, no later history can cover it.
+            return account.id is None and gap.source_id not in returned
+        return gap.source_id not in kept and is_missing(
+            gap.source_id, place(gap.source_account_id), gap.posted_on
+        )
+
+    return lost, {gap.source_id for gap in saved_gaps if is_closed(gap)}
+
+
+def _outdated(
+    stored: Sequence[Row[Any]],
+    open_gaps: Mapping[str, Row[Any] | Gap],
+    accounts: Mapping[str, Row[Any]],
+) -> tuple[list[Row[Any]], set[str]]:
+    """Find what an account still has from an old ID and its new history covers.
+
+    That history can arrive in parts. A day is covered if the new ID lists a posted
+    row on it or shortly before, so one late row does not hide months that the
+    provider no longer offers.
+    """
+    current = _link_numbers(accounts)
+    listed = [row for row in stored if row.removed_at is None]
+    days: dict[UUID, list[date]] = {}
+    for row in listed:
+        if row.link_number == current[row.account_id] and not row.pending:
+            days.setdefault(row.account_id, []).append(row.posted_on)
+    for found in days.values():
+        found.sort()
+
+    def covered(account_id: UUID | None, posted_on: date | None) -> bool:
+        if account_id is None or account_id not in days:
+            return False
+        if posted_on is None:
+            return True
+        earlier = bisect_right(days[account_id], posted_on)
+        last = days[account_id][earlier - 1] if earlier else None
+        return last is not None and posted_on - last <= COVERS
+
+    # The provider still lists these, in a version that cannot be read.
+    unreadable = {
+        source_id
+        for source_id, gap in open_gaps.items()
+        if not accounts[gap.source_account_id].retired
+    }
+    rows = [
+        row
+        for row in listed
+        if row.link_number < current[row.account_id]
+        and row.source_id not in unreadable
+        and covered(row.account_id, _posted_on(row))
+    ]
+    return rows, {
+        source_id
+        for source_id, gap in open_gaps.items()
+        if source_id not in unreadable
+        and covered(accounts[gap.source_account_id].id, gap.posted_on)
+    }
+
+
+def _link_numbers(accounts: Mapping[str, Row[Any]]) -> dict[UUID, int]:
+    return {a.id: a.link_number for a in accounts.values() if a.id and not a.retired}
+
+
+def _keep_answers(
+    conn: Connection,
+    owner_id: UUID,
+    earlier: Sequence[Row[Any]],
+    stored: Sequence[Row[Any]],
+    counted: Collection[UUID],
+    accounts: Mapping[str, Row[Any]],
+) -> None:
+    """Pass the owner's answers on when an account's history comes under another ID.
+
+    Its transactions can get new IDs as well. Each new row is paired with a hidden one
+    of the same facts, the last that counted first. Without an answer, that one still
+    takes the pair, so an answer about a duplicate does not reach the real charge. For
+    the same reason, a row that comes back under its own ID can pair with itself.
+    """
+    removed_at = {row.id: row.removed_at for row in earlier}
+    before = {row.id for row in earlier if row.removed_at is None}
+    moved = {account_id: n for account_id, n in _link_numbers(accounts).items() if n}
+    new = [
+        row
+        for row in stored
+        if row.account_id in moved and row.id in counted and row.id not in before
+    ]
+    if not new:
+        return
+    answered = answered_transactions(conn, owner_id)
+    added: dict[tuple[Any, ...], list[str]] = {}
+    for row in new:
+        if row.id not in answered:
+            added.setdefault(_facts(row), []).append(row.source_id)
+
+    def last_counted(row: Row[Any]) -> tuple[bool, float, bool]:
+        if row.id in before:
+            return True, 0, row.id not in answered
+        return False, removed_at[row.id].timestamp(), row.id not in answered
+
+    # Rows of the new history that an earlier sync has paired already.
+    paired = Counter(
+        _facts(row)
+        for row in stored
+        if row.link_number == moved.get(row.account_id)
+        and row.id in counted
+        and row.id in before
+    )
+    # One that this sync added and hid at once never counted, and has no answer. One
+    # that it listed again and hid keeps its earlier time.
+    hidden = [
+        row
+        for row in stored
+        if row.account_id in moved and row.id in removed_at and row.id not in counted
+    ]
+    back = {row.id for row in new}
+    hidden += [row for row in earlier if row.id in back]
+    for old in sorted(hidden, key=last_counted, reverse=True):
+        if old.id in back:
+            if old.source_id in added.get(_facts(old), ()):
+                added[_facts(old)].remove(old.source_id)
+        elif old.link_number < moved[old.account_id] and paired[_facts(old)]:
+            paired[_facts(old)] -= 1
+        elif new_ids := added.get(_facts(old)):
+            new_id = new_ids.pop(0)
+            if old.id in answered:
+                renumber_transaction(
+                    conn, owner_id, old.account_id, old.source_id, new_id
+                )
+
+
+def _facts(row: Row[Any]) -> tuple[Any, ...]:
+    return (row.account_id, row.posted_on, row.pending, row.amount, row.merchant)
 
 
 def _posted_on(row: Row[Any]) -> date | None:
@@ -351,12 +566,18 @@ def _posted_on(row: Row[Any]) -> date | None:
 
 
 def linked_accounts(
-    conn: Connection, owner_id: UUID, connection_id: UUID
+    conn: Connection, owner_id: UUID, connection_id: UUID, *, retired: bool = False
 ) -> dict[str, Row[Any]]:
-    """Load each provider account with our ID, currency and type, or None for all."""
+    """Load each provider account with our ID, currency and type, or None for all.
+
+    Without the retired ones, because a provider that lists one of those again needs
+    the owner to resume the connection.
+    """
     found = conn.execute(
         select(
             ProviderAccountRow.source_id,
+            ProviderAccountRow.retired,
+            ProviderAccountRow.link_number,
             AccountRow.id,
             AccountRow.currency,
             AccountRow.kind,
@@ -371,6 +592,7 @@ def linked_accounts(
         .where(
             ProviderAccountRow.owner_id == owner_id,
             ProviderAccountRow.connection_id == connection_id,
+            *(() if retired else (~ProviderAccountRow.retired,)),
         )
     )
     return {row.source_id: row for row in found}
@@ -382,12 +604,15 @@ def _stored_rows(
     """Load the connection's rows, also the withdrawn ones."""
     return conn.execute(
         select(
+            TransactionRow.id,
             TransactionRow.source_id,
             TransactionRow.account_id,
             TransactionRow.posted_on,
             TransactionRow.pending,
+            TransactionRow.amount,
+            TransactionRow.merchant,
             TransactionRow.removed_at,
-            ProviderAccountRow.source_id.label("source_account_id"),
+            TransactionRow.link_number,
         )
         .join(
             ProviderAccountRow,
@@ -399,6 +624,7 @@ def _stored_rows(
         .where(
             TransactionRow.owner_id == owner_id,
             ProviderAccountRow.connection_id == connection_id,
+            ~ProviderAccountRow.retired,
             # A file that was imported into the account is not the provider's.
             TransactionRow.import_id.is_(None),
         )

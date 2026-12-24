@@ -23,6 +23,7 @@ const bank: Bank = {
   holdings: "not_shared",
   holdings_updated_at: null,
   accounts: [],
+  possible_copies: [],
 };
 const ok = (data: unknown) => ({ data, response: new Response() });
 const no = (status: number, error: object = {}) => ({

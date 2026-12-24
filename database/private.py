@@ -57,6 +57,7 @@ def verified_transaction(
                 AND row_security_active('public.unreadable_transactions')
                 AND row_security_active('public.confirmations')
                 AND row_security_active('public.erasures')
+                AND row_security_active('public.possible_copies')
                 AND row_security_active('public.connection_credentials')
                 AND row_security_active('public.bank_consents')
                 AND row_security_active('public.sync_jobs')
