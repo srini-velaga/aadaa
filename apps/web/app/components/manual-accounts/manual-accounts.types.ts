@@ -1,36 +1,40 @@
 export type AccountClassification = "asset" | "debt";
 
-export type ManualAssetAccountType =
-  "checking" | "savings" | "cash" | "investment" | "other_asset";
-
-export type ManualDebtAccountType =
-  "credit_card" | "loan" | "mortgage" | "other_debt";
-
-export type ManualAccountType = ManualAssetAccountType | ManualDebtAccountType;
-
-/** Explicit 3-letter uppercase ISO 4217 currency code (e.g. "USD", "EUR"). */
-export type CurrencyCode = string;
+export type ManualAccountType =
+  | "checking"
+  | "savings"
+  | "cash"
+  | "investment"
+  | "other_asset"
+  | "credit_card"
+  | "loan"
+  | "mortgage"
+  | "other_debt";
 
 export interface ManualBalanceSnapshot {
   /** Exact decimal string (e.g. "0.00", "4285.50", "-312.40"). Never a JS number. */
-  amount: string;
+  amount: string | null;
   /** Explicit ISO 4217 currency code tied to the account. */
-  currency: CurrencyCode;
+  currency: string;
   /** ISO calendar date (YYYY-MM-DD). */
   asOfDate: string;
   /** Optional note describing this snapshot or correction. */
   note?: string;
 }
 
+export type EnteredBalance = ManualBalanceSnapshot & { amount: string };
+
 export interface ManualAccountRecord {
+  readOnly?: boolean;
+  historyFailed?: boolean;
   id: string;
   name: string;
   classification: AccountClassification;
   accountType: ManualAccountType;
-  currency: CurrencyCode;
+  currency: string;
   /** Null means no balance has been recorded yet (distinct from "0.00"). */
   currentBalance: ManualBalanceSnapshot | null;
-  /** Dated balance snapshots retained for history preview (newest first recommended). */
+  /** Dated balance snapshots retained for history (newest first). */
   balanceHistory: readonly ManualBalanceSnapshot[];
   /** ISO date or timestamp when archived; null while active. */
   archivedAt: string | null;
@@ -42,7 +46,7 @@ export interface CreateManualAccountDraft {
   name: string;
   classification: AccountClassification;
   accountType: ManualAccountType;
-  currency: CurrencyCode;
+  currency: string;
   institutionName: string;
   openingBalanceAmount: string;
   openingBalanceDate: string;
@@ -59,10 +63,10 @@ export interface CreateManualAccountInput {
   name: string;
   classification: AccountClassification;
   accountType: ManualAccountType;
-  currency: CurrencyCode;
+  currency: string;
   institutionName?: string;
   /** Explicit null when omitted; exact decimal snapshot when provided (including "0" / "0.00"). */
-  openingBalance: ManualBalanceSnapshot | null;
+  openingBalance: EnteredBalance | null;
 }
 
 export interface RenameManualAccountInput {
@@ -73,7 +77,7 @@ export interface RenameManualAccountInput {
 export interface RecordDatedBalanceInput {
   accountId: string;
   amount: string;
-  currency: CurrencyCode;
+  currency: string;
   asOfDate: string;
   note?: string;
 }
@@ -83,20 +87,20 @@ export interface ArchiveManualAccountInput {
 }
 
 export type ManualAccountActionResult =
-  | { ok: true; message?: string }
+  | { ok: true; message: string }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 export interface ManualAccountCallbacks {
-  onCreateAccount?: (
+  onCreateAccount: (
     input: CreateManualAccountInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
-  onRenameAccount?: (
+  ) => Promise<ManualAccountActionResult>;
+  onRenameAccount: (
     input: RenameManualAccountInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
-  onRecordBalance?: (
+  ) => Promise<ManualAccountActionResult>;
+  onRecordBalance: (
     input: RecordDatedBalanceInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
-  onArchiveAccount?: (
+  ) => Promise<ManualAccountActionResult>;
+  onArchiveAccount: (
     input: ArchiveManualAccountInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
+  ) => Promise<ManualAccountActionResult>;
 }

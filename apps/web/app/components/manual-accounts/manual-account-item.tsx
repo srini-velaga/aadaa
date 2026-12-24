@@ -5,6 +5,7 @@ import {
   useId,
   useRef,
   useState,
+  useTransition,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
@@ -17,17 +18,17 @@ import {
   History,
   Pencil,
 } from "lucide-react";
+import { balanceLabel } from "../accounts/balance-label";
+import { formatTransactionDate } from "../transactions/transactions.format";
+import { Loading, Retry } from "../report";
+import { BalanceGuidance, creditConfirmed } from "./balance-guidance";
 import type {
-  ArchiveManualAccountInput,
+  ManualAccountCallbacks,
   DatedBalanceDraft,
-  ManualAccountActionResult,
   ManualAccountRecord,
-  RecordDatedBalanceInput,
-  RenameManualAccountInput,
 } from "./manual-accounts.types";
 import {
-  formatExactDecimal,
-  formatSnapshotDate,
+  today,
   getAccountTypeLabel,
   isValidDecimalString,
   isZeroDecimalString,
@@ -35,31 +36,19 @@ import {
   validateRenameAccount,
 } from "./manual-accounts.validation";
 
-export type AccountActionPanel = "none" | "rename" | "balance" | "archive";
+type AccountActionPanel = "none" | "rename" | "balance" | "archive";
 
-export interface ManualAccountItemProps {
+interface ManualAccountItemProps extends Omit<
+  ManualAccountCallbacks,
+  "onCreateAccount"
+> {
   account: ManualAccountRecord;
-  onRenameAccount?: (
-    input: RenameManualAccountInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
-  onRecordBalance?: (
-    input: RecordDatedBalanceInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
-  onArchiveAccount?: (
-    input: ArchiveManualAccountInput,
-  ) => ManualAccountActionResult | Promise<ManualAccountActionResult>;
   onCancelPanel?: (panel: Exclude<AccountActionPanel, "none">) => void;
-  initialPanel?: AccountActionPanel;
-  initialRenameDraft?: string;
-  initialBalanceDraft?: Partial<DatedBalanceDraft>;
-  initialPanelError?: string | null;
-  initialHistoryOpen?: boolean;
-  initialBusy?: boolean;
-  defaultBalanceDate?: string;
+  onRetryHistory?: (id: string) => Promise<void>;
 }
 
 const INPUT_CLASS =
-  "mt-1.5 block w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
+  "mt-1.5 block min-h-11 min-w-0 w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
 
 const LABEL_CLASS = "block text-sm font-medium text-ink";
 const ERROR_CLASS = "mt-1.5 text-xs font-medium text-error";
@@ -70,40 +59,31 @@ export function ManualAccountItem({
   onRecordBalance,
   onArchiveAccount,
   onCancelPanel,
-  initialPanel = "none",
-  initialRenameDraft,
-  initialBalanceDraft,
-  initialPanelError = null,
-  initialHistoryOpen = false,
-  initialBusy = false,
-  defaultBalanceDate = "",
+  onRetryHistory,
 }: ManualAccountItemProps) {
   const idPrefix = useId();
   const isArchived = account.archivedAt !== null;
 
-  const [activePanel, setActivePanel] =
-    useState<AccountActionPanel>(initialPanel);
-  const [historyOpen, setHistoryOpen] = useState(initialHistoryOpen);
-  const [renameDraft, setRenameDraft] = useState(
-    initialRenameDraft ?? account.name,
-  );
+  const [activePanel, setActivePanel] = useState<AccountActionPanel>("none");
+  const [loadingHistory, retryHistory] = useTransition();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(account.name);
   const [balanceDraft, setBalanceDraft] = useState<DatedBalanceDraft>({
-    amount: initialBalanceDraft?.amount ?? "",
-    asOfDate: initialBalanceDraft?.asOfDate ?? defaultBalanceDate,
-    note: initialBalanceDraft?.note ?? "",
+    amount: "",
+    asOfDate: today(),
+    note: "",
   });
-  const [panelError, setPanelError] = useState<string | null>(
-    initialPanelError,
-  );
+  const [panelError, setPanelError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(initialBusy);
+  const [busy, setBusy] = useState(false);
   const [focusInvalidSeq, setFocusInvalidSeq] = useState(0);
 
   const renameTriggerRef = useRef<HTMLButtonElement>(null);
   const balanceTriggerRef = useRef<HTMLButtonElement>(null);
   const archiveTriggerRef = useRef<HTMLButtonElement>(null);
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const renameFormRef = useRef<HTMLFormElement>(null);
   const balanceFormRef = useRef<HTMLFormElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +97,8 @@ export function ManualAccountItem({
   const isMountedRef = useRef(true);
   const operationIdRef = useRef(0);
   const inFlightRef = useRef(false);
+  const panelSubmitRef = useRef<HTMLButtonElement>(null);
+  const wasBusyRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -156,9 +138,18 @@ export function ManualAccountItem({
       if (target === "rename") renameTriggerRef.current?.focus();
       if (target === "balance") balanceTriggerRef.current?.focus();
       if (target === "archive") archiveTriggerRef.current?.focus();
-      if (target === "history") historyTriggerRef.current?.focus();
+      // A history that could not load has no History button.
+      if (target === "history")
+        (historyTriggerRef.current ?? headingRef.current)?.focus();
     }
   }, [activePanel]);
+
+  useEffect(() => {
+    // Saving disables the focused control, and some browsers then drop focus.
+    if (wasBusyRef.current && !busy && document.activeElement === document.body)
+      panelSubmitRef.current?.focus();
+    wasBusyRef.current = busy;
+  }, [busy]);
 
   function openPanel(panel: Exclude<AccountActionPanel, "none">) {
     if (isArchived || busy || inFlightRef.current) return;
@@ -175,7 +166,7 @@ export function ManualAccountItem({
     if (panel === "balance") {
       setBalanceDraft({
         amount: "",
-        asOfDate: defaultBalanceDate,
+        asOfDate: today(),
         note: "",
       });
     }
@@ -223,11 +214,6 @@ export function ManualAccountItem({
     }
 
     setFieldErrors({});
-    if (!onRenameAccount) {
-      setStatusMessage(`Validated rename to "${validation.value}".`);
-      closePanel(true);
-      return;
-    }
 
     const submittedOpId = ++operationIdRef.current;
     inFlightRef.current = true;
@@ -241,23 +227,24 @@ export function ManualAccountItem({
       if (!result.ok) {
         if (operationIdRef.current !== submittedOpId) return;
         setPanelError(result.error);
-        if (result.fieldErrors) setFieldErrors(result.fieldErrors);
+        if (result.fieldErrors) {
+          setFieldErrors(result.fieldErrors);
+          invalidPanelRef.current = "rename";
+          setFocusInvalidSeq((prev) => prev + 1);
+        }
         return;
       }
-      setStatusMessage(result.message ?? `Renamed to ${validation.value}.`);
+      setStatusMessage(result.message);
       // Do not close or reset if the user switched panels or started a newer draft.
       if (operationIdRef.current === submittedOpId) {
         closePanel(true, "rename", "complete");
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
         return;
       }
-      setPanelError(
-        error instanceof Error
-          ? error.message
-          : "Could not rename account. Your input was kept.",
-      );
+      setPanelError("Could not rename account. Your input was kept.");
     } finally {
       inFlightRef.current = false;
       if (isMountedRef.current) {
@@ -281,13 +268,14 @@ export function ManualAccountItem({
     }
 
     setFieldErrors({});
-    if (!onRecordBalance) {
-      setStatusMessage(
-        `Validated ${formatExactDecimal(validation.value.amount, validation.value.currency)} on ${validation.value.asOfDate}.`,
-      );
-      closePanel(true);
+    if (
+      !creditConfirmed(
+        event.currentTarget,
+        account.accountType,
+        validation.value.amount,
+      )
+    )
       return;
-    }
 
     const submittedOpId = ++operationIdRef.current;
     inFlightRef.current = true;
@@ -301,25 +289,23 @@ export function ManualAccountItem({
       if (!result.ok) {
         if (operationIdRef.current !== submittedOpId) return;
         setPanelError(result.error);
-        if (result.fieldErrors) setFieldErrors(result.fieldErrors);
+        if (result.fieldErrors) {
+          setFieldErrors(result.fieldErrors);
+          invalidPanelRef.current = "balance";
+          setFocusInvalidSeq((prev) => prev + 1);
+        }
         return;
       }
-      setStatusMessage(
-        result.message ??
-          `Recorded ${formatExactDecimal(validation.value.amount, validation.value.currency)} for ${formatSnapshotDate(validation.value.asOfDate)}.`,
-      );
+      setStatusMessage(result.message);
       if (operationIdRef.current === submittedOpId) {
         closePanel(true, "balance", "complete");
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
         return;
       }
-      setPanelError(
-        error instanceof Error
-          ? error.message
-          : "Could not record balance update. Your entries were kept.",
-      );
+      setPanelError("Could not record balance update. Your entries were kept.");
     } finally {
       inFlightRef.current = false;
       if (isMountedRef.current) {
@@ -332,12 +318,6 @@ export function ManualAccountItem({
     if (busy || inFlightRef.current) return;
     setPanelError(null);
 
-    if (!onArchiveAccount) {
-      setStatusMessage(`Archive confirmed for ${account.name}.`);
-      closePanel(true, "history");
-      return;
-    }
-
     const submittedOpId = ++operationIdRef.current;
     inFlightRef.current = true;
     setBusy(true);
@@ -349,21 +329,18 @@ export function ManualAccountItem({
         setPanelError(result.error);
         return;
       }
-      setStatusMessage(
-        result.message ?? `${account.name} archived. History is retained.`,
-      );
+      setStatusMessage(result.message);
       // If the card stays mounted (e.g. All filter), focus the surviving History button.
       if (operationIdRef.current === submittedOpId) {
         closePanel(true, "history", "complete");
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
         return;
       }
       setPanelError(
-        error instanceof Error
-          ? error.message
-          : "Could not archive account. No changes were saved.",
+        "Could not confirm the archive. Reload and check the account.",
       );
     } finally {
       inFlightRef.current = false;
@@ -375,12 +352,11 @@ export function ManualAccountItem({
 
   const currentBalance = account.currentBalance;
   const isZeroBalance =
-    currentBalance !== null && isZeroDecimalString(currentBalance.amount);
+    currentBalance?.amount != null &&
+    isZeroDecimalString(currentBalance.amount);
   const trimmedDraftAmount = balanceDraft.amount.trim();
   const draftAmountValid =
     trimmedDraftAmount.length > 0 && isValidDecimalString(trimmedDraftAmount);
-  const draftAmountZero =
-    draftAmountValid && isZeroDecimalString(trimmedDraftAmount);
 
   const headingId = `${idPrefix}-heading`;
   const renameInputId = `${idPrefix}-rename-input`;
@@ -429,7 +405,9 @@ export function ManualAccountItem({
 
           <h3
             id={headingId}
-            className="mt-2.5 font-semibold text-2xl tracking-tight text-ink"
+            ref={headingRef}
+            tabIndex={-1}
+            className="mt-2.5 w-fit rounded-lg font-semibold text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
           >
             {account.name}
           </h3>
@@ -443,26 +421,16 @@ export function ManualAccountItem({
         <div className="min-w-0 sm:text-right">
           {currentBalance === null ? (
             <div>
-              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                <span className="text-lg font-medium text-muted">
-                  No balance recorded
-                </span>
-                <span className="rounded-full bg-ivory px-2 py-0.5 text-xs font-medium text-warning">
-                  Missing
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-muted">
-                Not treated as zero until entered
-              </p>
+              <p className="text-lg font-medium text-muted">Unavailable</p>
+              {!account.historyFailed && (
+                <p className="text-xs text-muted">No balance recorded</p>
+              )}
             </div>
           ) : (
             <div>
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                 <span className="text-2xl font-medium tracking-tight text-ink tabular-nums">
-                  {formatExactDecimal(
-                    currentBalance.amount,
-                    currentBalance.currency,
-                  )}
+                  {balanceLabel(account.accountType, currentBalance)}
                 </span>
                 {isZeroBalance ? (
                   <span className="rounded-full bg-mint px-2 py-0.5 text-xs font-medium text-ink">
@@ -471,9 +439,9 @@ export function ManualAccountItem({
                 ) : null}
               </div>
               <p className="mt-1 text-xs text-muted">
-                As of{" "}
+                {currentBalance.amount === null ? "Unknown on " : "As of "}
                 <time dateTime={currentBalance.asOfDate}>
-                  {formatSnapshotDate(currentBalance.asOfDate)}
+                  {formatTransactionDate(currentBalance.asOfDate)}
                 </time>
                 {currentBalance.note ? ` · ${currentBalance.note}` : ""}
               </p>
@@ -486,10 +454,16 @@ export function ManualAccountItem({
         <p className="mt-3 rounded-2xl border border-ink/10 bg-ivory px-3.5 py-2.5 text-xs leading-5 text-muted">
           Archived on{" "}
           <time dateTime={account.archivedAt}>
-            {formatSnapshotDate(account.archivedAt)}
+            {account.archivedAt.length === 10
+              ? formatTransactionDate(account.archivedAt)
+              : new Date(account.archivedAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
           </time>
-          . Historical snapshots remain available below and this account is
-          excluded from current totals once connected.
+          . Its history is kept below and this account is excluded from current
+          totals.
         </p>
       ) : null}
 
@@ -504,64 +478,86 @@ export function ManualAccountItem({
       ) : null}
 
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink/8 pt-4">
-        <button
-          ref={renameTriggerRef}
-          type="button"
-          disabled={isArchived || busy}
-          aria-expanded={activePanel === "rename"}
-          onClick={() =>
-            activePanel === "rename" ? closePanel(false) : openPanel("rename")
-          }
-          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-        >
-          <Pencil size={14} aria-hidden />
-          Rename
-        </button>
+        {!account.readOnly && !isArchived && (
+          <>
+            <button
+              ref={renameTriggerRef}
+              type="button"
+              disabled={busy}
+              aria-expanded={activePanel === "rename"}
+              onClick={() =>
+                activePanel === "rename"
+                  ? closePanel(false)
+                  : openPanel("rename")
+              }
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+            >
+              <Pencil size={14} aria-hidden />
+              Rename
+            </button>
 
-        <button
-          ref={balanceTriggerRef}
-          type="button"
-          disabled={isArchived || busy}
-          aria-expanded={activePanel === "balance"}
-          onClick={() =>
-            activePanel === "balance" ? closePanel(false) : openPanel("balance")
-          }
-          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-        >
-          <CalendarClock size={14} aria-hidden />
-          Update balance
-        </button>
+            <button
+              ref={balanceTriggerRef}
+              type="button"
+              disabled={busy}
+              aria-expanded={activePanel === "balance"}
+              onClick={() =>
+                activePanel === "balance"
+                  ? closePanel(false)
+                  : openPanel("balance")
+              }
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+            >
+              <CalendarClock size={14} aria-hidden />
+              Update balance
+            </button>
 
-        <button
-          ref={archiveTriggerRef}
-          type="button"
-          disabled={isArchived || busy}
-          aria-expanded={activePanel === "archive"}
-          onClick={() =>
-            activePanel === "archive" ? closePanel(false) : openPanel("archive")
-          }
-          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-warning bg-white px-3.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-        >
-          <Archive size={14} aria-hidden />
-          Archive
-        </button>
-
-        <button
-          ref={historyTriggerRef}
-          type="button"
-          aria-expanded={historyOpen}
-          aria-controls={historyOpen ? historyPanelId : undefined}
-          onClick={() => setHistoryOpen((prev) => !prev)}
-          className="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        >
-          <History size={14} aria-hidden />
-          History ({account.balanceHistory.length})
-          {historyOpen ? (
-            <ChevronUp size={14} aria-hidden />
-          ) : (
-            <ChevronDown size={14} aria-hidden />
-          )}
-        </button>
+            <button
+              ref={archiveTriggerRef}
+              type="button"
+              disabled={busy}
+              aria-expanded={activePanel === "archive"}
+              onClick={() =>
+                activePanel === "archive"
+                  ? closePanel(false)
+                  : openPanel("archive")
+              }
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-warning bg-white px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+            >
+              <Archive size={14} aria-hidden />
+              Archive
+            </button>
+          </>
+        )}
+        {loadingHistory ? (
+          <Loading name="History" />
+        ) : account.historyFailed && onRetryHistory ? (
+          <Retry
+            name={`History for ${account.name}`}
+            retry={() => {
+              // This button goes away while the history loads.
+              headingRef.current?.focus();
+              retryHistory(() => onRetryHistory(account.id));
+            }}
+          />
+        ) : (
+          <button
+            ref={historyTriggerRef}
+            type="button"
+            aria-expanded={historyOpen}
+            aria-controls={historyOpen ? historyPanelId : undefined}
+            onClick={() => setHistoryOpen((prev) => !prev)}
+            className="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            <History size={14} aria-hidden />
+            History ({account.balanceHistory.length})
+            {historyOpen ? (
+              <ChevronUp size={14} aria-hidden />
+            ) : (
+              <ChevronDown size={14} aria-hidden />
+            )}
+          </button>
+        )}
       </div>
 
       {activePanel === "rename" ? (
@@ -582,7 +578,7 @@ export function ManualAccountItem({
               <span>{panelError}</span>
             </div>
           ) : null}
-          <fieldset disabled={busy} className="mt-3">
+          <fieldset disabled={busy} className="min-w-0 mt-3">
             <label htmlFor={renameInputId} className={LABEL_CLASS}>
               New account name
             </label>
@@ -609,9 +605,10 @@ export function ManualAccountItem({
           </fieldset>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
+              ref={panelSubmitRef}
               type="submit"
               disabled={busy}
-              className="min-h-10 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              className="min-h-11 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
             >
               {busy ? "Saving…" : "Save name"}
             </button>
@@ -619,7 +616,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-10 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className="min-h-11 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
             >
               Cancel
             </button>
@@ -636,16 +633,14 @@ export function ManualAccountItem({
           className="mt-4 rounded-2xl border border-ink/15 bg-ivory p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold text-ink">
-              Enter dated balance update
-            </h4>
+            <h4 className="text-sm font-semibold text-ink">Update balance</h4>
             <span className="rounded-full border border-ink/15 bg-white px-2.5 py-0.5 text-xs font-medium text-ink">
               Currency: {account.currency}
             </span>
           </div>
           <p className="mt-1 text-xs leading-5 text-muted">
-            Earlier daily snapshots are preserved. Sign rules and totals are
-            applied by the domain layer.
+            An entry on the same date corrects that balance. Other dates stay in
+            history.
           </p>
 
           {panelError ? (
@@ -658,7 +653,7 @@ export function ManualAccountItem({
             </div>
           ) : null}
 
-          <fieldset disabled={busy} className="mt-3 space-y-3">
+          <fieldset disabled={busy} className="min-w-0 mt-3 space-y-3">
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <div>
                 <label htmlFor={balanceAmountId} className={LABEL_CLASS}>
@@ -669,7 +664,6 @@ export function ManualAccountItem({
                   id={balanceAmountId}
                   required
                   type="text"
-                  inputMode="decimal"
                   value={balanceDraft.amount}
                   onChange={(event) => {
                     setBalanceDraft((prev) => ({
@@ -692,9 +686,10 @@ export function ManualAccountItem({
                 />
                 {draftAmountValid ? (
                   <p className="mt-1 text-xs text-muted tabular-nums">
-                    Preview:{" "}
-                    {formatExactDecimal(trimmedDraftAmount, account.currency)}
-                    {draftAmountZero ? " (explicit zero)" : ""}
+                    {balanceLabel(account.accountType, {
+                      amount: trimmedDraftAmount,
+                      currency: account.currency,
+                    })}
                   </p>
                 ) : null}
                 {fieldErrors.amount ? (
@@ -716,6 +711,7 @@ export function ManualAccountItem({
                   id={balanceDateId}
                   required
                   type="date"
+                  max={today()}
                   value={balanceDraft.asOfDate}
                   onChange={(event) => {
                     setBalanceDraft((prev) => ({
@@ -747,6 +743,14 @@ export function ManualAccountItem({
             </div>
 
             <div>
+              <div className="mb-3 text-sm text-muted">
+                <BalanceGuidance
+                  kind={account.accountType}
+                  amount={balanceDraft.amount}
+                  currency={account.currency}
+                  name={account.name}
+                />
+              </div>
               <label htmlFor={balanceNoteId} className={LABEL_CLASS}>
                 Note <span className="font-normal text-muted">(optional)</span>
               </label>
@@ -783,9 +787,10 @@ export function ManualAccountItem({
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
+              ref={panelSubmitRef}
               type="submit"
               disabled={busy}
-              className="min-h-10 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              className="min-h-11 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
             >
               {busy ? "Saving…" : "Save balance update"}
             </button>
@@ -793,7 +798,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-10 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className="min-h-11 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
             >
               Cancel
             </button>
@@ -820,8 +825,7 @@ export function ManualAccountItem({
             className="mt-1.5 text-xs leading-5 text-warning"
           >
             History is retained. Archiving removes this account from current
-            totals once connected, while keeping all dated balance snapshots
-            intact for audit and review.
+            totals.
           </p>
 
           {panelError ? (
@@ -840,15 +844,16 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-10 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className="min-h-11 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
             >
               Cancel
             </button>
             <button
+              ref={panelSubmitRef}
               type="button"
               disabled={busy}
               onClick={handleArchiveConfirm}
-              className="min-h-10 cursor-pointer rounded-full bg-warning px-4 py-2 text-xs font-medium text-white hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:bg-muted"
+              className="min-h-11 cursor-pointer rounded-full bg-warning px-4 py-2 text-xs font-medium text-white hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:bg-muted"
             >
               {busy ? "Archiving…" : "Confirm archive"}
             </button>
@@ -856,18 +861,17 @@ export function ManualAccountItem({
         </div>
       ) : null}
 
-      {historyOpen ? (
+      {historyOpen && !account.historyFailed ? (
         <div
           id={historyPanelId}
           className="mt-4 rounded-2xl border border-ink/10 bg-ivory p-4"
         >
           <p className="text-xs font-medium text-muted">
-            Dated balance snapshots — earlier entries are preserved when
-            corrections are added.
+            Balance history shows the latest entry for each date.
           </p>
           {account.balanceHistory.length === 0 ? (
             <p className="mt-2.5 text-xs text-muted">
-              No snapshots recorded yet. Current balance is missing, not zero.
+              No balances recorded yet.
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-ink/8">
@@ -881,7 +885,7 @@ export function ManualAccountItem({
                       dateTime={snapshot.asOfDate}
                       className="font-medium text-ink tabular-nums"
                     >
-                      {formatSnapshotDate(snapshot.asOfDate)}
+                      {formatTransactionDate(snapshot.asOfDate)}
                     </time>
                     {snapshot.note ? (
                       <p className="text-xs text-muted">{snapshot.note}</p>
@@ -889,9 +893,10 @@ export function ManualAccountItem({
                   </div>
                   <div className="flex items-center gap-2 sm:justify-end">
                     <span className="font-medium text-ink tabular-nums">
-                      {formatExactDecimal(snapshot.amount, snapshot.currency)}
+                      {balanceLabel(account.accountType, snapshot)}
                     </span>
-                    {isZeroDecimalString(snapshot.amount) ? (
+                    {snapshot.amount !== null &&
+                    isZeroDecimalString(snapshot.amount) ? (
                       <span className="rounded-full bg-mint px-2 py-0.5 text-[11px] font-medium text-ink">
                         Zero
                       </span>
