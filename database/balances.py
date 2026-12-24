@@ -67,10 +67,10 @@ def shown_balances(owner_id: UUID) -> Select[Any]:
     )
 
 
-def accounts_on(conn: Connection, owner_id: UUID, day: date) -> list[Account]:
-    """Load every account with its balance as of a day, archived ones included."""
-    shown = (
-        select(Observation.account_id, Observation.amount)
+def latest_balances(owner_id: UUID, day: date) -> Select[Any]:
+    """Select the entry that counts for each account on a day."""
+    return (
+        select(*Observation.__table__.columns)
         .where(Observation.owner_id == owner_id, Observation.as_of <= day)
         .distinct(Observation.account_id)
         .order_by(
@@ -78,8 +78,12 @@ def accounts_on(conn: Connection, owner_id: UUID, day: date) -> list[Account]:
             Observation.as_of.desc(),
             Observation.observed_at.desc(),
         )
-        .subquery()
     )
+
+
+def accounts_on(conn: Connection, owner_id: UUID, day: date) -> list[Account]:
+    """Load every account with its balance as of a day, archived ones included."""
+    shown = latest_balances(owner_id, day).subquery()
     rows = conn.execute(
         select(
             AccountRow.id,
