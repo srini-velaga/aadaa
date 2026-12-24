@@ -65,7 +65,8 @@ number. Confirming again returns the same batch, or 409 if the skipped lines dif
 batch was undone.
 
 Undo sets `removed_at` on the rows of one batch, as 0009 does for withdrawn rows. It deletes
-the owner's categories and transfer answers for them, because the rows never return and an
+the owner's categories, transfer answers and [choices to leave them
+out](0019-leaving-transactions-out.md), because the rows never return and an
 answer without its row would be reported as unapplied forever. An undone batch stays in the
 list. To bring the rows back, import the file again.
 

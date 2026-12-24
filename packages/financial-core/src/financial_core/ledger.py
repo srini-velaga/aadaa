@@ -39,6 +39,8 @@ class Transaction:
     merchant: str | None
     provider_category: Category | None
     user_category: Category | None = None
+    # The owner keeps this row out of income and spending. See ADR 0019.
+    left_out: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Money):
@@ -48,6 +50,8 @@ class Transaction:
             raise TypeError("Expected a calendar date")
         if not isinstance(self.pending, bool):
             raise TypeError("Expected a known pending state")
+        if not isinstance(self.left_out, bool):
+            raise TypeError("Expected whether the owner left it out")
         for category in (self.provider_category, self.user_category):
             if category is not None and not isinstance(category, Category):
                 raise TypeError("Expected Category")

@@ -57,6 +57,9 @@ or a loan without transactions therefore keeps every month partial. We chose tha
 over guessing which accounts should have some. An archived account is expected in
 the months that began before the UTC day it was archived.
 
+A row that [the owner left out](0019-leaving-transactions-out.md) is their own choice and
+not a gap, so it does not make a month partial.
+
 Every row left out is returned with its reason, next to matched transfers and the
 pairs waiting for review. Saved transfer answers that no longer fit are listed in a
 warning.
