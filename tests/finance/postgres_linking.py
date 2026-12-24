@@ -8,6 +8,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import count
@@ -270,9 +271,10 @@ def shut(descriptor: int) -> None:
 
 
 def set_state(engine: Engine, state: str) -> None:
+    due = sa.func.clock_timestamp() if state == "active" else None
     with engine.begin() as conn:
         conn.execute(
-            sa.update(ProviderConnection).values(state=state, next_attempt_at=None)
+            sa.update(ProviderConnection).values(state=state, next_attempt_at=due)
         )
 
 
@@ -406,27 +408,25 @@ def test_two_sign_ins_that_save_at_the_same_time_still_warn(
     send: Send,
     plaid: FakePlaid,
     owners: dict[int, UUID],  # noqa: F811
+    token: Callable[..., str],
 ) -> None:
-    results: list[int] = []
-
-    def finish(body: dict[str, Any]) -> None:
-        try:
-            send(1, "POST", CONNECTIONS, 201, body)
-            results.append(201)
-        except AssertionError:
-            send(1, "GET", CONNECTIONS, 200)
-            results.append(409)
-
     bodies = [plaid.sign_in(CHECKING) | {"consent_id": agree(send)} for _ in range(2)]
-    both = [Thread(target=finish, args=(body,)) for body in bodies]
-    with admin.begin() as saving:
-        lock_ledger(saving, owners[1])
-        for thread in both:
-            thread.start()
-        wait_for_locks(admin, 2)
-    for thread in both:
-        thread.join()
-    assert sorted(results) == [201, 409]
+    headers = {"Authorization": "Bearer " + token()}
+    client = TestClient(app)
+
+    def finish(body: dict[str, Any]) -> Any:
+        return client.post(CONNECTIONS, headers=headers, json=body)
+
+    with ThreadPoolExecutor() as pool:
+        with admin.begin() as saving:
+            lock_ledger(saving, owners[1])
+            both = [pool.submit(finish, body) for body in bodies]
+            wait_for_locks(admin, 2)
+        answers = sorted((f.result() for f in both), key=lambda r: r.status_code)
+    linked, warned = answers
+    assert (linked.status_code, warned.status_code) == (201, 409)
+    assert warned.json()["connection_id"] == linked.json()["id"]
+    assert warned.json()["start_again"]
     assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
 
 
@@ -733,6 +733,19 @@ def test_a_paused_connection_can_turn_out_to_need_a_sign_in(
     send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
     [listed] = send(1, "GET", CONNECTIONS, 200)
     assert (listed["state"], listed["action"]) == ("reauth_required", "reconnect")
+
+
+def test_a_late_answer_does_not_undo_a_repair(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    connection = link(send, plaid)
+    set_state(admin, "reauth_required")
+    plaid.item().error = "ITEM_LOGIN_REQUIRED"
+    plaid.before = lambda path: set_state(admin, "active")
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
+    assert state(admin) == "active"
 
 
 def test_an_account_shared_later_is_linked_on_resume(

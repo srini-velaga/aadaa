@@ -45,7 +45,7 @@ from database.linking import (
     release_consent,
     use_consent,
 )
-from database.refresh import end_connection, resume_connection
+from database.refresh import ask_for_sign_in, end_connection, resume_connection
 from database.sync import add_connection, find_connection
 
 from .accounts import NOT_FOUND, _storable, _text
@@ -370,12 +370,13 @@ def _noting_the_end(claims: Claims, connection_id: UUID) -> Iterator[None]:
     """Store that access has ended, so that the owner is offered what can still help."""
     try:
         yield
-    except (ConnectionClosed, ReauthRequired) as error:
-        state = ConnectionState.DISCONNECTED
-        if isinstance(error, ReauthRequired):
-            state = ConnectionState.REAUTH_REQUIRED
+    except ConnectionClosed:
         with private_transaction(claims) as (conn, owner):
-            end_connection(conn, owner, connection_id, state)
+            end_connection(conn, owner, connection_id)
+        raise
+    except ReauthRequired:
+        with private_transaction(claims) as (conn, owner):
+            ask_for_sign_in(conn, owner, connection_id)
         raise
 
 
