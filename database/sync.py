@@ -191,8 +191,10 @@ def save_sync(
 
     stored = _stored_rows(conn, owner_id, connection_id)
     saved_gaps = _saved_gaps(conn, owner_id, connection_id)
-    # The last copy wins if a row has moved, which is the one still there if any is.
-    located = {row.source_id: row.account_id for row in stored}
+    # A row that moved leaves a hidden copy in each account it was in.
+    copies: dict[str, set[UUID]] = {}
+    for stored_row in stored:
+        copies.setdefault(stored_row.source_id, set()).add(stored_row.account_id)
     # What exists once every page is applied. An unreadable change to a stored row
     # adds a gap and leaves the row as it was.
     rows: dict[str, SourceTransaction] = {}
@@ -209,16 +211,16 @@ def save_sync(
                 )
                 continue
             _record(conn, owner_id, account.id, row)
-            before = located.get(row.source_id, account.id)
-            if before != account.id:
-                move_transaction(conn, owner_id, row.source_id, before, account.id)
-            located[row.source_id] = account.id
+            known = copies.setdefault(row.source_id, set())
+            for other in known - {account.id}:
+                move_transaction(conn, owner_id, row.source_id, other, account.id)
+            known.add(account.id)
             rows[row.source_id] = row
             gaps.pop(row.source_id, None)
             closed.add(row.source_id)
         for source_id in page.removed:
-            if source_id in located:
-                remove_transaction(conn, owner_id, located[source_id], source_id)
+            for account_id in copies.get(source_id, ()):
+                remove_transaction(conn, owner_id, account_id, source_id)
             rows.pop(source_id, None)
             gaps.pop(source_id, None)
             closed.add(source_id)
@@ -227,7 +229,8 @@ def save_sync(
         existing = [row for row in stored if row.removed_at is None]
         missing_rows, missing_gaps = _missing(existing, saved_gaps, rows, gaps)
         for source_id in missing_rows:
-            remove_transaction(conn, owner_id, located[source_id], source_id)
+            for account_id in copies[source_id]:
+                remove_transaction(conn, owner_id, account_id, source_id)
         closed |= missing_gaps
     _save_gaps(
         conn,
@@ -324,7 +327,7 @@ def _accounts(
 def _stored_rows(
     conn: Connection, owner_id: UUID, connection_id: UUID
 ) -> Sequence[Row[Any]]:
-    """Load the connection's rows, the withdrawn ones first."""
+    """Load the connection's rows, also the withdrawn ones."""
     return conn.execute(
         select(
             TransactionRow.source_id,
@@ -347,7 +350,7 @@ def _stored_rows(
             # A file that was imported into the account is not the provider's.
             TransactionRow.import_id.is_(None),
         )
-        .order_by(TransactionRow.removed_at.asc().nulls_last(), TransactionRow.id)
+        .order_by(TransactionRow.id)
     ).all()
 
 

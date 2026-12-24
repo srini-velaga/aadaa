@@ -718,6 +718,34 @@ def test_a_row_that_moves_between_accounts_counts_once(
     assert rows["a"].user_category == Category.DINING
 
 
+def test_answers_return_with_rows_that_moved_and_were_withdrawn(
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    # Row IDs are random. Several rows make both orders of the two copies appear.
+    ids = [f"row-{n}" for n in range(10)]
+    here = tuple(row(id) for id in ids)
+    there = tuple(row(id, account="card") for id in ids)
+    bank = Bank(
+        (Delta(added=here),),
+        (Delta(modified=there), Delta(removed=tuple(ids))),
+        (Delta(added=here),),
+    )
+    connection, credential = connect(runtime, bank.scenario, bank)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    with owner_transaction(runtime, DEMO) as conn:
+        for stored_row in load_ledger(conn, DEMO)[0]:
+            if stored_row.account_id == CHECKING:
+                assert set_category(conn, DEMO, stored_row.id, Category.DINING)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert not ledger(runtime)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    rows = ledger(runtime)
+    assert rows.keys() == set(ids)
+    assert {r.account_id for r in rows.values()} == {CHECKING}
+    assert {r.user_category for r in rows.values()} == {Category.DINING}
+
+
 MOVED = row("hold", day=None, account="card")
 POSTED = row("posted", account="card", replaces="hold")
 
