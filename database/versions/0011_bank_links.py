@@ -54,6 +54,7 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.func.clock_timestamp(),
         ),
+        sa.Column("claimed_at", sa.DateTime(timezone=True)),
         sa.PrimaryKeyConstraint("owner_id", "id"),
         sa.ForeignKeyConstraint(["owner_id"], ["owners.id"]),
         sa.ForeignKeyConstraint(

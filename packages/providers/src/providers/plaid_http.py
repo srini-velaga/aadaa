@@ -29,7 +29,7 @@ class HttpTransport:
     pauses: Sequence[float] = (0.5, 1)
 
     def post(self, path: str, body: Mapping[str, object]) -> Reply:
-        """Every request that the adapter makes is safe to repeat."""
+        """No request that the adapter makes does harm when it is repeated."""
         for pause in self.pauses:
             try:
                 reply = self._send(path, body)

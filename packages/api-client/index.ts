@@ -243,7 +243,8 @@ export interface paths {
          * Start Repair
          * @description Open the bank's sign-in again for a connection that is already linked.
          *
-         *     Call resume when Link reports success. There is no public token to send.
+         *     Try resume first, and call this if it answers 409: the owner may have finished an
+         *     earlier repair. Call resume again when Link reports success.
          */
         post: operations["start_repair_v1_connections__connection_id__link_token_post"];
         delete?: never;
@@ -933,17 +934,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** DuplicateBank */
-        DuplicateBank: {
-            /**
-             * Connection Id
-             * Format: uuid
-             * @description The existing connection. Offer to reconnect it if it is broken.
-             */
-            connection_id: string;
-            /** Detail */
-            detail: string;
-        };
         /** ExcludedRow */
         ExcludedRow: {
             /**
@@ -1204,6 +1194,22 @@ export interface components {
              * @description True when that is longer ago than an account of this type should be. The balance still counts in every total, so show its age.
              */
             stale: boolean;
+        };
+        /** LinkRefused */
+        LinkRefused: {
+            /**
+             * Connection Id
+             * @description The existing connection, if the bank seems to be linked already. Offer to reconnect it if it is broken, or to go on with link_duplicate.
+             */
+            connection_id?: string | null;
+            /** Detail */
+            detail: string;
+            /**
+             * Start Again
+             * @description True if this sign-in is used up, so going on needs a new one.
+             * @default false
+             */
+            start_again: boolean;
         };
         /** LinkToken */
         LinkToken: {
@@ -2370,16 +2376,16 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description It seems to be linked already */
+            /** @description The bank was not linked */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DuplicateBank"];
+                    "application/json": components["schemas"]["LinkRefused"];
                 };
             };
-            /** @description Invalid request, or the bank sign-in expired */
+            /** @description Invalid request, other terms, or the bank sign-in expired */
             422: {
                 headers: {
                     [name: string]: unknown;

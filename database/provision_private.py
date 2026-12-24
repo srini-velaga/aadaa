@@ -65,7 +65,8 @@ def provision_private() -> None:
         # Leaving out granted_at keeps the time of a consent under the database clock.
         conn.execute("""
             GRANT SELECT, INSERT (owner_id, id, provider, version, scopes),
-                UPDATE (connection_id) ON public.bank_consents TO finance_private
+                UPDATE (connection_id, claimed_at)
+                ON public.bank_consents TO finance_private
         """)
         conn.execute("""
             GRANT INSERT (owner_id, id, connection_id, cause)

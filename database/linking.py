@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,6 +21,8 @@ from database.sync import link_account
 
 # accounts.institution_name holds no more.
 LONGEST_INSTITUTION = 80
+# Longer than a request can take when every call to the provider times out.
+CLAIM_ENDS = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -47,23 +50,59 @@ def record_consent(
     return consent_id
 
 
-def lock_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> Row[Any] | None:
-    """Load a consent. Requests that use the same one take turns."""
+def load_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> Row[Any] | None:
     return conn.execute(
-        select(BankConsent.connection_id)
-        .where(BankConsent.owner_id == owner_id, BankConsent.id == consent_id)
-        .with_for_update()
+        select(BankConsent.connection_id, BankConsent.version).where(
+            BankConsent.owner_id == owner_id, BankConsent.id == consent_id
+        )
     ).one_or_none()
+
+
+def claim_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> bool:
+    """Let one request at a time finish a sign-in, without a lock while it waits."""
+    now = sa.func.clock_timestamp()
+    return _update_unused(
+        conn,
+        owner_id,
+        consent_id,
+        sa.or_(
+            BankConsent.claimed_at.is_(None), BankConsent.claimed_at < now - CLAIM_ENDS
+        ),
+        claimed_at=now,
+    )
+
+
+def release_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> None:
+    _update_unused(conn, owner_id, consent_id, claimed_at=None)
 
 
 def use_consent(
     conn: Connection, owner_id: UUID, consent_id: UUID, connection_id: UUID
-) -> None:
-    conn.execute(
-        sa.update(BankConsent)
-        .where(BankConsent.owner_id == owner_id, BankConsent.id == consent_id)
-        .values(connection_id=connection_id)
+) -> bool:
+    """Return False if another connection has used it already."""
+    return _update_unused(
+        conn, owner_id, consent_id, connection_id=connection_id, claimed_at=None
     )
+
+
+def _update_unused(
+    conn: Connection,
+    owner_id: UUID,
+    consent_id: UUID,
+    *conditions: sa.ColumnElement[bool],
+    **values: object,
+) -> bool:
+    updated = conn.execute(
+        sa.update(BankConsent)
+        .where(
+            BankConsent.owner_id == owner_id,
+            BankConsent.id == consent_id,
+            BankConsent.connection_id.is_(None),
+            *conditions,
+        )
+        .values(**values)
+    )
+    return updated.rowcount == 1
 
 
 def find_duplicate(
