@@ -7,12 +7,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("renders a local overview without inventing balances", async () => {
+it("shows both loading states without inventing balances", () => {
   vi.stubGlobal("fetch", async () => Response.json(null));
-  const html = renderToStaticMarkup(await Overview());
+  const html = renderToStaticMarkup(<Overview />);
   expect(html).toContain("Overview");
-  expect(html).toContain("No accounts yet");
   expect(html).toContain("Check API");
+  expect(html).toContain("Loading net worth");
+  expect(html).toContain("Loading cash flow");
+  expect(html).not.toMatch(/local/i);
   expect(html).not.toMatch(/\$\d/);
 });
 

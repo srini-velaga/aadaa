@@ -1,0 +1,114 @@
+"""The overview through Next.js, the demo API and PostgreSQL."""
+
+import os
+import re
+import sys
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+from playwright.sync_api import expect, sync_playwright
+from postgres import admin, demo, server, web_server  # noqa: F401
+from sqlalchemy import Engine
+
+from database.balances import record_balance
+from database.demo import DEMO
+from database.history import seed_history
+from database.seed import seed
+
+
+def test_browser_overview(demo: Engine) -> None:  # noqa: F811
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    with (
+        server(api, dict(os.environ)) as api_url,
+        web_server(api_url) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page.goto(url)
+        main = page.get_by_role("main")
+        expect(main.get_by_role("heading", name="No accounts yet")).to_be_visible()
+        for role in ("article", "table", "link"):
+            expect(main.get_by_role(role)).to_have_count(0)
+        expect(main).not_to_contain_text("Unavailable")
+        seed(demo)
+        seed_history(demo)
+        page.reload()
+        balances = main.get_by_role("region", name="Balances", exact=True)
+        flow = main.get_by_role("region", name="Cash flow", exact=True)
+        headline = balances.locator(".scene")
+        expect(headline).to_contain_text("$3,643.32")
+        expect(headline).to_contain_text("Jan 1, 2026")
+        expect(headline).to_contain_text("3 of 4 accounts included")
+        expect(headline).to_contain_text("Synthetic savings 104")
+        expect(headline).to_contain_text("UTC")
+        expect(flow).to_contain_text("$31,200.00")
+        expect(flow).to_contain_text("3 transactions are not counted")
+        expect(flow.get_by_role("slider")).to_have_count(2)
+        trend = balances.get_by_role("slider")
+        trend.press("Home")
+        trend.press("ArrowRight")
+        expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
+        trend.press("Escape")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        link = "/transactions?start=2025-01-01&end=2026-01-01"
+        income = flow.get_by_role("link", name=re.compile("^Income"))
+        spending = flow.get_by_role("link", name=re.compile("^Spending"))
+        expect(income).to_have_attribute("href", link + "&category=income")
+        expect(spending).to_have_attribute("href", link)
+        income.focus()
+        page.keyboard.press("Tab")
+        expect(spending).to_be_focused()
+        groceries = flow.get_by_role("link", name=re.compile("^Groceries"))
+        page.evaluate("window.overviewNavigation = true")
+        groceries.press("Enter")
+        expect(page).to_have_url(url + link + "&category=groceries")
+        expect(main.locator("[data-transaction-id]:visible").first).to_be_visible()
+        assert page.evaluate("window.overviewNavigation")
+
+        with demo.begin() as conn:
+            conn.exec_driver_sql(
+                "REVOKE SELECT ON transactions FROM finance_demo_reader"
+            )
+        page.goto(url)
+        expect(headline).to_contain_text("$3,643.32")
+        retry = main.get_by_role("button", name="Try again: Cash flow")
+        expect(retry).to_be_visible()
+        with demo.begin() as conn:
+            conn.exec_driver_sql("GRANT SELECT ON transactions TO finance_demo_reader")
+        retry.press("Enter")
+        expect(flow).to_contain_text("$31,200.00")
+
+        # Two assets and a card with a positive amount owed.
+        def update(day: int, amounts: tuple[int | None, ...]) -> None:
+            with demo.begin() as conn:
+                for number, amount in enumerate(amounts, 101):
+                    value = None if amount is None else Decimal(amount)
+                    record_balance(
+                        conn, DEMO, UUID(int=number), "USD", value, date(2026, 2, day)
+                    )
+            page.reload()
+
+        update(1, (1000, 500, 200))
+        expect(headline).to_contain_text("$1,300.00")
+        expect(balances.get_by_text("$1,500.00", exact=True)).to_be_visible()
+        expect(balances.get_by_text("$200.00", exact=True)).to_be_visible()
+        update(2, (0, 0, 0))
+        expect(headline).to_contain_text("$0.00")
+        update(3, (None, None, None))
+        expect(headline).to_contain_text("Unavailable")
+        expect(headline).not_to_contain_text("$0.00")
+        expect(headline).to_contain_text("4 accounts have no known balance")
+
+        with demo.begin() as conn:
+            conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")
+        page.reload()
+        alerts = main.get_by_role("alert")
+        expect(alerts.filter(has_text="Net worth could not be loaded.")).to_be_visible()
+        expect(balances).to_have_count(0)
+        expect(alerts.filter(has_text="Cash flow could not be loaded.")).to_be_visible()
+        expect(main.locator("time")).to_have_count(0)
+        expect(main).not_to_contain_text("$")
+        browser.close()
