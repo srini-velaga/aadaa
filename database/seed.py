@@ -53,6 +53,7 @@ def seed(engine: Engine) -> None:
                     account_id=account.id,
                     currency=account.currency,
                     observed_at=OBSERVED,
+                    as_of=OBSERVED.date(),
                     amount=account.balance,
                 )
                 .on_conflict_do_nothing()

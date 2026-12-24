@@ -64,7 +64,7 @@ builds synthetic Auth tables in disposable PostgreSQL, tests 0001 → 0002 →
 No hosted account is needed. The demo remains on its separate read-only
 login. Never point demo credentials at a private database.
 
-For a separate local Auth-compatible database, apply 0002 and run
+For a separate local Auth-compatible database, apply the latest revision and run
 `uv run --no-sync --env-file .env python -m database.provision_private`
 once as a local administrator with a distinct PRIVATE_DB_PASSWORD. The
 provisioner requires auth.users and auth.sessions. An administrator assigns
@@ -84,6 +84,6 @@ key rotation, TLS, timeout policy and real MFA/logout behavior in staging.
 
 Stop private traffic and preserve invitation mappings before downgrading.
 On a disposable instance drop finance_auth.active_session, then finance_auth,
-revoke the account and identity grants and drop finance_private. Run
+revoke the account, balance and identity grants and drop finance_private. Run
 `make db-rollback` at 0002, revert the change and run `make setup`.
 Downgrade removes identity mappings and leaves owners and accounts intact.

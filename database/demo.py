@@ -58,7 +58,7 @@ def checking(engine: Engine) -> Checking | None:
             AccountRow.kind == "checking",
             AccountRow.id == UUID(int=101),
         )
-        .order_by(Observation.observed_at.desc())
+        .order_by(Observation.as_of.desc(), Observation.observed_at.desc())
         .limit(1)
     )
     with owner_transaction(engine, DEMO) as connection:

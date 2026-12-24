@@ -1,7 +1,8 @@
-"""Owner-scoped account snapshots. Positive card balances are amounts owed."""
+"""Owner-scoped account snapshots. Positive debt balances are amounts owed."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, Inexact, localcontext
 from enum import StrEnum
 from uuid import UUID
@@ -50,7 +51,27 @@ class Money:
 class AccountType(StrEnum):
     CHECKING = "checking"
     SAVINGS = "savings"
+    CASH = "cash"
+    INVESTMENT = "investment"
+    OTHER_ASSET = "other_asset"
     CREDIT_CARD = "credit_card"
+    LOAN = "loan"
+    MORTGAGE = "mortgage"
+    OTHER_DEBT = "other_debt"
+
+    @property
+    def is_debt(self) -> bool:
+        return self in DEBTS
+
+
+DEBTS = frozenset(
+    {
+        AccountType.CREDIT_CARD,
+        AccountType.LOAN,
+        AccountType.MORTGAGE,
+        AccountType.OTHER_DEBT,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -60,6 +81,7 @@ class Account:
     kind: AccountType
     currency: str
     balance: Decimal | None
+    archived_at: datetime | None = None
 
     def __post_init__(self) -> None:
         _validate(self.balance, self.currency)
@@ -70,7 +92,7 @@ class Account:
     def contribution(self) -> Money | None:
         if self.balance is None:
             return None
-        if self.kind == AccountType.CREDIT_CARD:
+        if self.kind.is_debt:
             return Money(self.balance.copy_negate(), self.currency)
         return Money(self.balance, self.currency)
 
@@ -83,7 +105,10 @@ class NetWorth:
 
 
 def usd_net_worth(owner_id: UUID, accounts: Iterable[Account]) -> NetWorth:
-    """Sum known USD contributions once per account and report coverage gaps."""
+    """Sum known USD contributions once per account and report coverage gaps.
+
+    Archived accounts are neither counted nor reported as gaps.
+    """
     total = None
     unavailable = []
     unsupported = []
@@ -92,6 +117,8 @@ def usd_net_worth(owner_id: UUID, accounts: Iterable[Account]) -> NetWorth:
         if account.owner_id != owner_id or account.id in seen:
             raise ValueError("Expected distinct accounts for a single owner")
         seen.add(account.id)
+        if account.archived_at is not None:
+            continue
         value = account.contribution
         if value is None:
             unavailable.append(account.id)

@@ -47,6 +47,7 @@ def verified_transaction(
                 AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
                 AND row_security_active('public.accounts')
                 AND row_security_active('public.identities')
+                AND row_security_active('public.balance_observations')
             FROM pg_roles r WHERE rolname = current_user
         """),
                 {"login": LOGIN},
