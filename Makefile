@@ -110,6 +110,8 @@ db-rename-samples:
 PROVIDER_TESTS = $(shell find tests/providers -name '*.py' 2>/dev/null)
 DATABASE_TESTS = tests/finance $(if $(PROVIDER_TESTS),tests/providers)
 POSTGRES_TESTS = $(shell find tests -name 'postgres*.py')
+# These wait for containers and browsers most of the time. Each test has its own.
+PARALLEL = -n 4
 
 .PHONY: check-database
 check-database:
@@ -117,7 +119,7 @@ check-database:
 	.venv/bin/ruff format --check database packages/financial-core packages/providers $(DATABASE_TESTS)
 	.venv/bin/mypy database packages/financial-core/src packages/providers/src packages/service-runtime/src services/*/src $(DATABASE_TESTS)
 	.venv/bin/python -m pytest -q $(DATABASE_TESTS)
-	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k "not browser"
+	.venv/bin/python -m pytest -q $(PARALLEL) $(POSTGRES_TESTS) -k "not browser"
 
 # Creates the logins of the private sync worker and the webhook receiver. See ADR 0018.
 .PHONY: db-worker
@@ -155,9 +157,9 @@ db-demo:
 check-demo: build-web test-demo
 
 test-demo:
-	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k browser
+	.venv/bin/python -m pytest -q $(PARALLEL) $(POSTGRES_TESTS) -k browser
 
 # Needs make build-web and Chromium. Runs every test_*.py kept beside the web code.
 .PHONY: test-previews
 test-previews:
-	.venv/bin/python -m pytest -q apps/web/app
+	.venv/bin/python -m pytest -q $(PARALLEL) apps/web/app

@@ -228,6 +228,8 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
   recovery with its own PostgreSQL container.
 - `make check-dev` needs free default ports and a stopped web dev server. It uses
   its own Compose project and removes only its own test volume.
+- The PostgreSQL and browser suites run four tests at a time. Each test must start its own
+  container or server on a free port. Add `PARALLEL=` to run one at a time.
 - Browser tests need `.venv/bin/playwright install chromium --only-shell` once. On
   Linux add `--with-deps` if browser libraries are missing.
 
