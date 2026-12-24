@@ -26,6 +26,7 @@ dev = [
     "ruff",
     "mypy",
     "pytest",
+    "pytest-xdist",
     "httpx",
     "playwright",
     "alembic>=1.14,<2",
