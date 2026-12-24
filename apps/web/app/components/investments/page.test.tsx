@@ -140,12 +140,15 @@ it("reads only demo investments and isolates a failed account", async () => {
   ]);
 });
 
-it("dates holdings by the day in New York, like the account value", async () => {
-  const holdings = { as_of: "2025-12-24T01:30:00Z", cash: null, positions: [] };
+it.each([
+  ["2025-12-24T01:30:00Z", "2025-12-23"],
+  ["2025-07-01T04:30:00Z", "2025-07-01"],
+])("dates holdings of %s by the day in New York", async (as_of, day) => {
+  const holdings = { as_of, cash: null, positions: [] };
   vi.stubGlobal("fetch", async (request: Request) =>
     Response.json(
       request.url.endsWith("/accounts") ? [fund] : { ...report, holdings },
     ),
   );
-  expect(await page()).toContain("Positions and cash as of 2025-12-23");
+  expect(await page()).toContain(`Positions and cash as of ${day}`);
 });

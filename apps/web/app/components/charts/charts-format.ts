@@ -75,6 +75,11 @@ export function roundAmount(
   const rounded = new Intl.NumberFormat("en-US", {
     useGrouping: false,
     maximumFractionDigits: digits ?? usual,
+    // A very low price keeps that many digits after its zeros.
+    ...(digits !== undefined && {
+      maximumSignificantDigits: digits,
+      roundingPriority: "morePrecision" as const,
+    }),
   }).format(amount.trim() as Intl.StringNumericLiteral);
   return /[1-9]/.test(rounded) ? rounded : amount;
 }

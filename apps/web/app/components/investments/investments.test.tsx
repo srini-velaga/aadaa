@@ -88,6 +88,14 @@ describe("Investments", () => {
     expect(text).toContain("Price $123.456 Value $1,296.29 Share");
     expect(text).toContain("Valued holdings cover 100.0%");
     expect(text).not.toContain("9.99");
+    const low = position("d", "1000000", "0.0000045", "4.5000000");
+    expect(content(render({ ...data, positions: [low] }))).toContain(
+      "Price $0.0000045 Value $4.50 Share",
+    );
+    const short = position("e", "-3", "3.333333333333", "-9.999999999999");
+    expect(content(render({ ...data, positions: [short] }))).toContain(
+      "Price $3.333333 Value -$10.00 Share",
+    );
     // Something that is worth a little never reads as nothing.
     const little = position("c", "1", "0.00000012", "0.00000012");
     expect(content(render({ ...data, positions: [little] }))).toContain(
@@ -153,5 +161,15 @@ describe("Investments", () => {
     const html = renderToStaticMarkup(<Investments state={state} />);
     expect(html).toContain(message);
     expect(html).not.toContain("Allocation");
+  });
+
+  it.each([
+    ["JPY", "999.999999999999", "¥1,000 Share"],
+    ["KWD", "9.99949", "KWD 9.999 Share"],
+  ])("rounds to the digits of %s", (currency, amount, expected) => {
+    const money = { amount, currency };
+    const positions = [{ ...data.positions[0], price: money, value: money }];
+    const text = content(render({ ...data, currency, positions }));
+    expect(text.replace(/\u00a0/g, " ")).toContain(`Value ${expected}`);
   });
 });
