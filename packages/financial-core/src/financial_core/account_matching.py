@@ -5,6 +5,9 @@ from dataclasses import dataclass
 
 from financial_core.accounts import AccountType
 
+# What a provider's adapter calls an account that has no name.
+UNNAMED = "Unnamed account"
+
 
 @dataclass(frozen=True)
 class Description:
@@ -55,10 +58,7 @@ def _may_be(old: Description, new: Description) -> bool:
     """A bank can change the name and the number at once, as with a replaced card."""
     if old.currency != new.currency or old.kind.is_debt != new.kind.is_debt:
         return False
-    if old.kind == new.kind:
-        return True
-    return not _differ(old.name, new.name) and not _differ(old.mask, new.mask)
-
-
-def _differ(one: str | None, other: str | None) -> bool:
-    return one is not None and other is not None and one != other
+    return old.kind == new.kind or any(
+        one is not None and one == other
+        for one, other in ((old.name, new.name), (old.mask, new.mask))
+    )

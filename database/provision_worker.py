@@ -65,7 +65,7 @@ GRANTS = """
 GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
 GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
-    pending, merchant, provider_category, removed_at, current)
+    pending, merchant, provider_category, removed_at, current, source_account_id)
     ON public.transactions TO finance_worker;
 CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
     FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);

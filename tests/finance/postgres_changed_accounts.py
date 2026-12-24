@@ -95,11 +95,23 @@ class Linked:
         report = self.send(1, "GET", "/v1/cash-flow", 200)
         return report["total"]["spending"], codes(report)
 
+    def update(self) -> None:
+        """Let the next planned update run."""
+        make_due(self.engine)
+        self.deliver()
+
+    def categorize(self, source_id: str, category: str) -> None:
+        [row] = [
+            r for r in rows(self.engine, TransactionRow) if r.source_id == source_id
+        ]
+        path = f"/v1/transactions/{row.id}/category"
+        self.send(1, "PUT", path, 200, {"category": category})
+
     def source_of(self, account_id: str) -> str:
         [found] = [
             row.source_id
             for row in rows(self.engine, ProviderAccountRow)
-            if row.account_id == UUID(account_id)
+            if row.account_id == UUID(account_id) and not row.retired
         ]
         return str(found)
 
@@ -138,10 +150,7 @@ def test_a_changed_id_keeps_the_account_and_its_history(
     before = linked.link(CHECKING, CARD)
     totals, spent = linked.total(), linked.spending()
     assert spent[0] == "12.34"
-    [row] = [r for r in rows(admin, TransactionRow) if r.source_id == "purchase"]
-    linked.send(
-        1, "PUT", f"/v1/transactions/{row.id}/category", 200, {"category": "shopping"}
-    )
+    linked.categorize("purchase", "shopping")
 
     # Plaid may give the transactions new IDs as well, and offer fewer of them.
     linked.report(SAME_ACCOUNT, CARD)
@@ -149,10 +158,9 @@ def test_a_changed_id_keeps_the_account_and_its_history(
         food(transaction_id="purchase-2", account_id="chk-2"),
         food(transaction_id="foreign-2", account_id="chk-2", iso_currency_code="EUR"),
     ]
-    make_due(admin)
     with admin.begin() as conn:
         conn.execute(sa.update(ProviderConnection).values(cursor=None))
-    linked.deliver()
+    linked.update()
     assert (linked.total()[0], linked.spending()[0]) == (totals[0], spent[0])
 
     resumed = linked.resume()
@@ -180,6 +188,101 @@ def test_a_changed_id_keeps_the_account_and_its_history(
     assert linked.spending() == spent
 
 
+@pytest.mark.parametrize("first_part", [[], ["purchase"]])
+def test_history_that_arrives_in_parts_counts_once(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+    first_part: list[str],
+) -> None:
+    linked.plaid.history = [
+        food(),
+        food(transaction_id="older", date="2026-11-01", amount=50),
+        food(transaction_id="foreign", date="2026-11-02", iso_currency_code="EUR"),
+    ]
+    linked.link(CHECKING)
+    assert linked.spending()[0] == "62.34"
+    linked.report(SAME_ACCOUNT)
+    new = [
+        shape
+        | {"transaction_id": f"{shape['transaction_id']}-2", "account_id": "chk-2"}
+        for shape in linked.plaid.history
+    ]
+    old_ids = [shape["transaction_id"] for shape in linked.plaid.history]
+    ready = [n for n, old in zip(new, old_ids, strict=True) if old in first_part]
+    linked.plaid.history = ready
+    linked.resume()
+    linked.deliver()
+    assert linked.spending()[0] == "62.34"
+    linked.plaid.added = [shape for shape in new if shape not in ready]
+    linked.update()
+    assert linked.spending()[0] == "62.34"
+    assert set(current(admin)) == {"purchase-2", "older-2"}
+    assert [gap.source_id for gap in rows(admin, UnreadableRow)] == ["foreign-2"]
+
+
+def test_answers_survive_every_change(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    """A transfer is no spending, so a lost answer would change the total."""
+    [first] = linked.link(CHECKING)
+    linked.categorize("purchase", "transfer")
+    spent = linked.spending()[0]
+    assert spent != "12.34"
+
+    # The old rows go while the owner is asked.
+    linked.report(RENAMED)
+    [copy] = linked.resume()["possible_copies"]
+    linked.plaid.removed = ["purchase"]
+    linked.update()
+    linked.plaid.history = [food(transaction_id="second", account_id="chk-2")]
+    linked.answer(copy["id"], first)
+    linked.deliver()
+    assert (linked.spending()[0], set(current(admin))) == (spent, {"second"})
+
+    # Plaid changes the transactions later than the account.
+    linked.report(RENAMED | {"account_id": "chk-3"})
+    linked.plaid.history = [food(transaction_id="second", account_id="chk-3")]
+    linked.resume()
+    linked.deliver()
+    linked.plaid.removed = ["second"]
+    linked.plaid.added = [food(transaction_id="third", account_id="chk-3")]
+    linked.update()
+    assert (linked.spending()[0], set(current(admin))) == (spent, {"third"})
+
+    # Everything is as it was at first.
+    linked.report(RENAMED | {"account_id": "chk"})
+    linked.plaid.history = [food()]
+    linked.resume()
+    linked.deliver()
+    assert (linked.spending()[0], set(current(admin))) == (spent, {"purchase"})
+    assert linked.accounts() == [first]
+
+
+def test_an_old_id_that_comes_back_stops_the_updates(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    """The balance would freeze otherwise, and nobody would know."""
+    [first] = linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [food(transaction_id="purchase-2", account_id="chk-2")]
+    linked.resume()
+    linked.deliver()
+
+    linked.report(CHECKING | {"balances": {"current": 99, "iso_currency_code": "USD"}})
+    linked.plaid.added = [food()]
+    linked.update()
+    [connection] = linked.send(1, "GET", CONNECTIONS, 200)
+    assert connection["last_update_failed"]
+    assert (linked.total()[0], linked.spending()[0]) == ("10.5", "12.34")
+    linked.plaid.history = [food()]
+    linked.resume()
+    linked.deliver()
+    assert (linked.total()[0], linked.spending()[0]) == ("99", "12.34")
+    assert linked.accounts() == [first] and set(current(admin)) == {"purchase"}
+
+
 def test_an_unclear_match_counts_nowhere_until_the_owner_answers(
     admin: Engine,  # noqa: F811
     linked: Linked,
@@ -197,7 +300,7 @@ def test_an_unclear_match_counts_nowhere_until_the_owner_answers(
         "currency": "USD",
         "may_be": [first],
     }
-    # Asking again keeps the question, and syncs go on.
+    # Asking again keeps the question, and updates go on.
     question = rows(admin, PossibleCopy)
     linked.resume()
     assert rows(admin, PossibleCopy) == question
@@ -306,10 +409,17 @@ def test_a_question_ends_when_plaid_settles_it(
 
     linked.report(CHECKING | {"account_id": "chk-4", "mask": None})
     assert len(linked.resume()["possible_copies"]) == 1
-    # The account in question is gone.
+    # The account in question is gone. If it comes back, it is not left out silently.
     linked.report(CHECKING, RENAMED)
     assert linked.resume()["possible_copies"] == []
     assert not rows(admin, PossibleCopy)
+    linked.deliver()
+    unnamed = CHECKING | {"account_id": "chk-4", "mask": None}
+    linked.report(CHECKING, RENAMED, unnamed)
+    linked.update()
+    [connection] = linked.send(1, "GET", CONNECTIONS, 200)
+    assert connection["last_update_failed"]
+    assert len(linked.resume()["accounts"]) == 3
 
 
 def test_questions_are_private_and_need_a_real_answer(
@@ -333,21 +443,43 @@ def test_questions_are_private_and_need_a_real_answer(
     linked.send(1, "POST", url, 404, {"same_as": first})
 
 
-def test_rollback_forgets_the_question_and_the_next_resume_asks_again(
+def test_rollback_keeps_the_accounts_and_the_next_resume_asks_again(
     admin: Engine,  # noqa: F811
     linked: Linked,
 ) -> None:
     linked.link(CHECKING)
-    linked.report(RENAMED)
+    linked.report(SAME_ACCOUNT)
     linked.resume()
+    linked.report(RENAMED | {"account_id": "chk-3"})
+    assert len(linked.resume()["possible_copies"]) == 1
     command.downgrade(CONFIG, "0012")
     assert "possible_copies" not in sa.inspect(admin).get_table_names()
-    assert len(rows(admin, ProviderAccountRow)) == 2
+    held = "SELECT source_id, account_id IS NOT NULL FROM provider_accounts ORDER BY 1"
+    with admin.connect() as conn:
+        found = [tuple(row) for row in conn.exec_driver_sql(held)]
+    assert found == [("chk", False), ("chk-2", True), ("chk-3", False)]
     command.upgrade(CONFIG, "head")
     with admin.begin() as conn:
         # As ADR 0021 says for a login from before this revision.
         conn.exec_driver_sql(
+            "GRANT UPDATE (account_id, retired, name, mask) "
+            "ON public.provider_accounts TO finance_private;"
             "GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be) "
             "ON public.possible_copies TO finance_private"
         )
     assert len(linked.resume()["possible_copies"]) == 1
+
+
+def test_accounts_without_a_name_are_never_matched_by_it(linked: Linked) -> None:
+    linked.link(CHECKING | {"name": None})
+    linked.report(SAME_ACCOUNT | {"name": None})
+    assert len(linked.resume()["possible_copies"]) == 1
+
+
+def test_the_question_uses_the_latest_name(linked: Linked) -> None:
+    linked.link(CHECKING)
+    linked.report(RENAMED)
+    linked.resume()
+    linked.report(RENAMED | {"name": "Third Name", "mask": "0009"})
+    [copy] = linked.resume()["possible_copies"]
+    assert (copy["name"], copy["mask"]) == ("Third Name", "0009")

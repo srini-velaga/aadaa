@@ -1,13 +1,13 @@
 """Store consents, and the connection that each one leads to. See ADR 0021."""
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
-from financial_core.account_matching import Description, match_accounts
+from financial_core.account_matching import UNNAMED, Description, match_accounts
 from financial_core.accounts import AccountType
 from financial_core.connections import ConnectionState
 from sqlalchemy import Connection, Row, select
@@ -172,7 +172,7 @@ def link_new_accounts(
     conn: Connection,
     owner_id: UUID,
     connection_id: UUID,
-    found: Iterable[SourceAccount],
+    found: Collection[SourceAccount],
 ) -> None:
     """Give each account that the provider reports a place, if it has none yet.
 
@@ -187,6 +187,7 @@ def link_new_accounts(
             select(
                 ProviderAccountRow.source_id,
                 ProviderAccountRow.account_id,
+                ProviderAccountRow.retired,
                 ProviderAccountRow.name,
                 ProviderAccountRow.mask,
                 AccountRow.kind,
@@ -210,26 +211,32 @@ def link_new_accounts(
     everything = set()
     for account in found:
         everything.add(account.source_id)
-        if account.source_id not in stored:
+        row = stored.get(account.source_id)
+        name, mask = account.name, account.mask
+        if row is None or row.retired:
+            # A place for its rows. One that was retired is compared like a new one.
             link_account(
-                conn,
-                owner_id,
-                connection_id,
-                account.source_id,
-                None,
-                account.name,
-                account.mask,
+                conn, owner_id, connection_id, account.source_id, None, name, mask
+            )
+        if row is not None and (row.name, row.mask) != (name, mask):
+            _update_link(
+                conn, owner_id, connection_id, account.source_id, name=name, mask=mask
             )
         if account.kind is not None and account.currency is not None:
-            reported[account.source_id] = Description(
-                account.name, account.mask, account.kind, account.currency
+            reported[account.source_id] = _description(
+                name, mask, account.kind, account.currency
             )
-    linked = {i: row for i, row in stored.items() if row.account_id is not None}
+    linked = {
+        source_id: row
+        for source_id, row in stored.items()
+        if row.account_id is not None and not row.retired
+    }
     gone = {
-        source_id: Description(row.name, row.mask, AccountType(row.kind), row.currency)
+        source_id: _description(row.name, row.mask, AccountType(row.kind), row.currency)
         for source_id, row in linked.items()
         if source_id not in everything
     }
+    names = {account.source_id: account.name for account in found}
     new = [source_id for source_id in reported if source_id not in linked]
     matches = match_accounts(gone, reported, new)
 
@@ -247,6 +254,9 @@ def link_new_accounts(
                 PossibleCopy.owner_id == owner_id, PossibleCopy.id == asked[source_id]
             )
         )
+        if source_id not in everything:
+            # If it comes back, it must not be left out without a question.
+            _update_link(conn, owner_id, connection_id, source_id, retired=True)
     for source_id in new:
         this = reported[source_id]
         # A question keeps its ID, because the owner may be answering it right now.
@@ -272,7 +282,32 @@ def link_new_accounts(
                 .on_conflict_do_update(index_elements=["owner_id", "id"], set_=facts)
             )
         else:
-            _add_account(conn, owner_id, connection_id, source_id, question, this)
+            facts = {
+                "name": names[source_id],
+                "kind": this.kind.value,
+                "currency": this.currency,
+            }
+            _add_account(conn, owner_id, connection_id, source_id, question, facts)
+
+
+def _description(
+    name: str | None, mask: str | None, kind: AccountType, currency: str
+) -> Description:
+    return Description(None if name == UNNAMED else name, mask, kind, currency)
+
+
+def _update_link(
+    conn: Connection, owner_id: UUID, connection_id: UUID, source_id: str, **values: Any
+) -> None:
+    conn.execute(
+        sa.update(ProviderAccountRow)
+        .where(
+            ProviderAccountRow.owner_id == owner_id,
+            ProviderAccountRow.connection_id == connection_id,
+            ProviderAccountRow.source_id == source_id,
+        )
+        .values(**values)
+    )
 
 
 def _add_account(
@@ -281,7 +316,7 @@ def _add_account(
     connection_id: UUID,
     source_id: str,
     account_id: UUID,
-    this: Description,
+    facts: dict[str, Any],
 ) -> None:
     bank = conn.execute(
         select(ProviderConnection.provider, ProviderConnection.institution_name).where(
@@ -293,9 +328,7 @@ def _add_account(
         sa.insert(AccountRow).values(
             owner_id=owner_id,
             id=account_id,
-            name=this.name,
-            kind=this.kind.value,
-            currency=this.currency,
+            **facts,
             source=bank.provider,
             institution_name=(bank.institution_name or "")[:LONGEST_INSTITUTION]
             or None,
@@ -382,14 +415,15 @@ def _close(
     )
     source = (copy.connection_id, copy.source_id)
     if same_as is None:
-        this = Description(copy.name, copy.mask, AccountType(copy.kind), copy.currency)
-        _add_account(conn, owner_id, *source, copy.id, this)
+        facts = {"name": copy.name, "kind": copy.kind, "currency": copy.currency}
+        _add_account(conn, owner_id, *source, copy.id, facts)
         return
     old_source_id = conn.execute(
         select(ProviderAccountRow.source_id).where(
             ProviderAccountRow.owner_id == owner_id,
             ProviderAccountRow.connection_id == copy.connection_id,
             ProviderAccountRow.account_id == same_as,
+            ~ProviderAccountRow.retired,
         )
     ).scalar_one()
     continue_account(conn, owner_id, copy.connection_id, old_source_id, copy.source_id)

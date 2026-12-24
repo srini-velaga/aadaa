@@ -53,7 +53,7 @@ def provision_private() -> None:
                 TO finance_private
         """)
         # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. It cannot
-        # read the sync cursor, only clear it.
+        # read the sync cursor. It sets it only to clear it.
         conn.execute("""
             GRANT SELECT (owner_id, id, provider, source_id, institution_id,
                 institution_name, state, failures, next_attempt_at, last_success_at,
@@ -64,13 +64,8 @@ def provision_private() -> None:
                 ON public.provider_connections TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT, UPDATE (account_id)
+            GRANT INSERT, UPDATE (account_id, retired, name, mask)
                 ON public.provider_accounts TO finance_private
-        """)
-        # An account can continue under a new ID from the provider, ADR 0021.
-        conn.execute("""
-            GRANT UPDATE (source_account_id)
-                ON public.unreadable_transactions TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, DELETE, UPDATE (kind, currency, may_be)

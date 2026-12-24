@@ -104,8 +104,11 @@ class FakePlaid:
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     # Whether a public token can be exchanged again, for the same Item.
     reusable: bool = False
-    # Every transaction there is. A sync with a cursor finds nothing new.
+    # Every transaction there is.
     history: list[dict[str, Any]] = field(default_factory=lambda: [purchase()])
+    # What the next sync with a cursor finds.
+    added: list[dict[str, Any]] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
     # Endpoints that are down.
     down: set[str] = field(default_factory=set)
     before: Callable[[str], None] = lambda path: None
@@ -176,10 +179,14 @@ class FakePlaid:
         if path == "/accounts/get":
             return self.reply(accounts=item.accounts)
         assert path == "/transactions/sync"
+        added, removed = self.history, []
+        if body.get("cursor"):
+            added, removed = self.added, self.removed
+            self.added, self.removed = [], []
         return self.reply(
-            added=[] if body.get("cursor") else self.history,
+            added=added,
             modified=[],
-            removed=[],
+            removed=[{"transaction_id": id_} for id_ in removed],
             next_cursor="cursor-1",
             has_more=False,
         )

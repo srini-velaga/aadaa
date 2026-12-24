@@ -1,4 +1,4 @@
-"""Store accounts that may be copies of one the owner has, until they decide."""
+"""Let an account go on under a new ID from its provider, or ask its owner first."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -9,6 +9,19 @@ down_revision = "0012"
 
 
 def upgrade() -> None:
+    op.add_column(
+        "provider_accounts",
+        sa.Column("retired", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    op.drop_constraint("one_source_per_account", "provider_accounts", type_="unique")
+    op.create_index(
+        "one_source_per_account",
+        "provider_accounts",
+        ["owner_id", "account_id"],
+        unique=True,
+        postgresql_where=sa.text("NOT retired"),
+    )
+    op.add_column("transactions", sa.Column("source_account_id", sa.String()))
     op.create_table(
         "possible_copies",
         sa.Column("owner_id", sa.Uuid(), nullable=False),
@@ -45,3 +58,14 @@ def downgrade() -> None:
     # The accounts stay known and uncounted, and the next resume after an upgrade asks
     # again.
     op.drop_table("possible_copies")
+    op.drop_column("transactions", "source_account_id")
+    op.drop_index("one_source_per_account", "provider_accounts")
+    # An old ID had the account of the new one. The older code allows one ID for each.
+    # Without FORCE, the owner of the table sees every row.
+    op.execute("ALTER TABLE provider_accounts NO FORCE ROW LEVEL SECURITY")
+    op.execute("UPDATE provider_accounts SET account_id = NULL WHERE retired")
+    op.execute("ALTER TABLE provider_accounts FORCE ROW LEVEL SECURITY")
+    op.drop_column("provider_accounts", "retired")
+    op.create_unique_constraint(
+        "one_source_per_account", "provider_accounts", ["owner_id", "account_id"]
+    )

@@ -108,13 +108,18 @@ that Plaid no longer lists for this connection:
 | Compared with one that is gone | What happens |
 | --- | --- |
 | Name, last digits, type and currency are known and equal, and no other account looks the same | It is the same account and goes on under the new ID |
-| The type is the same, or the name and last digits do not differ | We cannot know, so the owner is asked |
-| Anything else, or the currency differs, or one is a debt and the other is not | It is another account and is added |
+| The type, the name or the last digits are equal | We cannot know, so the owner is asked |
+| None of these, or the currency differs, or one is a debt and the other is not | It is another account and is added |
 
 Plaid's most common reason for a new ID is a new name, so most changes lead to a question.
 We chose that over matching by last digits alone, because some banks give all accounts of a
 member the same digits, and two different accounts must never be merged. An owner who shares
 another account of the same type instead of the first one is asked too.
+
+One risk is left: if an owner stops sharing one account and in the same step shares another
+with the same name, digits, type and currency, the second goes on as the first. Plaid gives
+us nothing to tell this from a new ID, except at Chase, PNC and US Bank, where
+`persistent_account_id` could. We left that out until real banks show how often it matters.
 
 **The question.** Until the owner answers, the new account counts in no total and its
 transactions are kept as gaps ([0016](0016-transaction-sync.md)). The old account keeps
@@ -127,16 +132,26 @@ warning with that name.
   under the new ID.
 - **Another account:** it is added and counts from then on. The old one stays.
 
-An answer is final and starts an update. If only one of the old accounts was left for
-another question, that one is settled too. A later resume asks again only if Plaid's list
-has changed, and drops a question that the list has settled.
+An answer also asks for an update, which runs once the connection works. If only one of the
+old accounts was left for another question, that one is settled too. A later resume drops a
+question that Plaid's list has settled.
+
+**An answer is final, so the screen must ask the owner to confirm it.** After a wrong
+"another account" the same money counts twice, and after a wrong "the same account" two
+histories are mixed. Nothing here can undo that yet. Disconnecting the bank and archiving
+the old account corrects the balances, but not the income and spending of past months.
 
 **The history.** Either way the next sync fetches everything again. For an account that goes
-on, the new history replaces the old one, so a transaction counts once even if its ID
-changed too. Rows from before the new history begins stay.
+on, Plaid may send its history in parts and with new transaction IDs. `source_account_id` on
+each transaction says under which ID it was last confirmed. After every sync, a row from an
+old ID stays only if it is older than all rows of the current one. So each transaction
+counts once at any moment, and history that Plaid no longer offers is kept.
 
-Where the bank lists `persistent_account_id` (Chase, PNC and US Bank), it could answer more
-of these questions. We left it out until real banks show how often they come up.
+**An old ID that comes back** makes updates fail until the connection is resumed, instead of
+leaving the account frozen. Resuming then goes through the same comparison.
+
+If access ends while a question is open, the question and its warning go, and the account
+stays out of the totals like any other that was never added.
 
 ## Protecting the tokens
 
@@ -184,8 +199,8 @@ And this for one created before 0014:
 
 ```sql
 GRANT UPDATE (cursor) ON public.provider_connections TO finance_private;
-GRANT UPDATE (account_id) ON public.provider_accounts TO finance_private;
-GRANT UPDATE (source_account_id) ON public.unreadable_transactions TO finance_private;
+GRANT UPDATE (account_id, retired, name, mask) ON public.provider_accounts
+    TO finance_private;
 GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be)
     ON public.possible_copies TO finance_private;
 ```
@@ -194,6 +209,7 @@ And for the worker's login, the first statement for 0011 and the others for 0014
 
 ```sql
 GRANT SELECT ON public.connection_credentials TO finance_worker;
+GRANT UPDATE (source_account_id) ON public.transactions TO finance_worker;
 GRANT SELECT (owner_id), DELETE ON public.possible_copies TO finance_worker;
 CREATE POLICY worker_erases ON public.possible_copies AS RESTRICTIVE
     FOR DELETE TO finance_worker USING (EXISTS (
@@ -201,8 +217,8 @@ CREATE POLICY worker_erases ON public.possible_copies AS RESTRICTIVE
 ```
 
 The private login can read sealed tokens, because a repair needs them, but it cannot
-change or delete one. It cannot read jobs or the sync cursor. It can clear the cursor, so
-that the next sync fetches everything.
+change or delete one. It cannot read jobs or the sync cursor. It can set
+the cursor, and does so only to clear it, so that the next sync fetches everything.
 
 ## Running it
 
@@ -227,10 +243,8 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
-- **An account that gets a new ID and another type,** and also a new name or number. It is
-  added as another account. The old one keeps its last balance, with the warning for old
-  balances, so that money counts twice until the bank is disconnected and the old account
-  archived.
+- **An account whose ID, type, name and number all change at once.** It is added as another
+  account. The old one keeps its last balance, with the warning for old balances.
 - **A new ID before the owner resumes.** The connection retries for about a week and only then
   asks the owner to act. Nothing counts twice meanwhile, but balances get old.
 - **Investments** have no warning yet about an account that waits for an answer.

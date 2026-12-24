@@ -50,7 +50,8 @@ for every account when it links a connection.
 Giving an account to one that had none clears the cursor, so that the next sync fetches the
 history that was skipped. A link never moves from one account to another. An account can
 continue under a new ID from the provider, though, and [0021](0021-linking-a-bank.md) says
-when.
+when. Its old ID is then retired. If the provider lists that one again, the update counts as
+failed, as with an ID that is not linked at all.
 
 If the provider moves a transaction to another account, the old copy is hidden and the
 owner's answers go with it. A posted row in one account does not take over the answers of a
@@ -69,10 +70,9 @@ the connection. 0006 lists which rows stay. Rows that did not return are hidden,
 deleted, and come back with the owner's answers if the provider lists them again. Rows from
 a [CSV import](0014-csv-imports.md) are never touched.
 
-A provider may list the same transaction under a new ID. If a stored row did not return and
-a new one has the same account, date, amount, merchant and status, the owner's answers move
-to the new row. When several rows are equal, this happens only if as many are new as are
-gone.
+In any sync, a transaction can come back under a new ID. If a row with an answer from the
+owner is gone, now or since an earlier sync, and a new one has the same account, date,
+amount, merchant and status, the answer moves to the new row.
 
 ## Pending charges that never post
 

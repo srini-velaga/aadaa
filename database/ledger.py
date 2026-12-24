@@ -32,6 +32,7 @@ def record_transaction(
     merchant: str | None,
     provider_category: Category | None,
     predecessor_source_id: str | None = None,
+    source_account_id: str | None = None,
 ) -> UUID:
     """Store the source's latest version of a row and return its stable ID.
 
@@ -55,6 +56,8 @@ def record_transaction(
         "provider_category": provider_category,
         "removed_at": None,
     }
+    if source_account_id is not None:
+        facts["source_account_id"] = source_account_id
     row_id: UUID = conn.execute(
         insert(TransactionRow)
         .values(
@@ -318,6 +321,18 @@ def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
         )
     )
     return set(found) == set(transaction_ids)
+
+
+def answered_transactions(conn: Connection, owner_id: UUID) -> set[UUID]:
+    """Every row that holds an answer of the owner, also a hidden one."""
+    held = (
+        (CategoryOverride.owner_id, CategoryOverride.transaction_id),
+        (LeftOutTransaction.owner_id, LeftOutTransaction.transaction_id),
+        (TransferLink.owner_id, TransferLink.outflow_id),
+        (TransferLink.owner_id, TransferLink.inflow_id),
+    )
+    rows = (select(row_id).where(owner == owner_id) for owner, row_id in held)
+    return set(conn.scalars(sa.union(*rows)))
 
 
 def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:

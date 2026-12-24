@@ -123,6 +123,8 @@ class TransactionRow(Base):
     provider_category: Mapped[str | None]
     removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     current: Mapped[bool] = mapped_column(server_default=sa.true())
+    # The provider's ID of the account when it last confirmed the row. See ADR 0021.
+    source_account_id: Mapped[str | None]
     # The file import that added the row. Null for a row from a provider.
     import_id: Mapped[UUID | None]
     __table_args__ = (
@@ -375,15 +377,18 @@ class BankConsent(Base):
 class ProviderAccountRow(Base):
     """Which account holds a provider account's rows.
 
-    Null when the ledger cannot hold them, for example in another currency, when it may
-    be a copy of an account, or when the provider gave the account a new ID."""
+    Null when the ledger cannot hold them, for example in another currency, or when it
+    may be a copy of an account."""
 
     __tablename__ = "provider_accounts"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
     connection_id: Mapped[UUID] = mapped_column(primary_key=True)
     source_id: Mapped[str] = mapped_column(primary_key=True)
     account_id: Mapped[UUID | None]
-    # What the provider called it when it was linked, to recognize a duplicate.
+    # The provider gave the account another ID or stopped listing it. If it lists this
+    # one again, the sync stops until the connection is resumed. See ADR 0021.
+    retired: Mapped[bool] = mapped_column(server_default=sa.false())
+    # What the provider called it last time, to recognize a duplicate.
     name: Mapped[str | None]
     mask: Mapped[str | None]
     __table_args__ = (
@@ -394,7 +399,13 @@ class ProviderAccountRow(Base):
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id"], ["accounts.owner_id", "accounts.id"]
         ),
-        sa.UniqueConstraint("owner_id", "account_id", name="one_source_per_account"),
+        sa.Index(
+            "one_source_per_account",
+            "owner_id",
+            "account_id",
+            unique=True,
+            postgresql_where=sa.text("NOT retired"),
+        ),
     )
 
 

@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
+from financial_core.account_matching import UNNAMED
 from financial_core.accounts import CURRENCIES, Money
 from financial_core.ledger import Category
 
@@ -441,7 +442,7 @@ def _account(account: Payload) -> ProviderAccount:
         name=(
             _optional_text(account, "name")
             or _optional_text(account, "official_name")
-            or "Unnamed account"
+            or UNNAMED
         ),
         kind=_account_type(account),
         currency=_currency(_object(account, "balances")),

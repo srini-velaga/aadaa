@@ -304,7 +304,9 @@ def _store(
                 )
                 token = link.credential.reveal()
                 store_credential(conn, bank.keys, owner, connection_id, token)
-                link_new_accounts(conn, owner, connection_id, map(_source, accounts))
+                link_new_accounts(
+                    conn, owner, connection_id, [_source(a) for a in accounts]
+                )
                 add_job(conn, owner, connection_id, JobCause.OWNER)
             if not use_consent(conn, owner, body.consent_id, connection_id):
                 raise _Refused("This sign-in was finished already", start_again=True)
@@ -346,7 +348,7 @@ def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConn
         add_job(conn, owner, connection_id, JobCause.OWNER)
         if not resume_connection(conn, owner, connection_id):
             raise HTTPException(409, "Access ended. Link the bank as new")
-        link_new_accounts(conn, owner, connection_id, map(_source, accounts))
+        link_new_accounts(conn, owner, connection_id, [_source(a) for a in accounts])
         return _connection(conn, owner, connection_id)
 
 

@@ -148,7 +148,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
-| 0014 | Open questions about accounts that may be copies. The accounts stay out of the totals | Never |
+| 0014 | Open questions about accounts that may be copies, and which IDs an account had before. Those accounts stay out of the totals | Never |
 | 0012 | When consent was withdrawn, confirmed actions and the record of deletions | A bank is still disconnecting, or any deletion is recorded |
 | 0011 | Bank names, consents, sealed bank tokens and the jobs that owners started | Any token or consent is stored |
 | 0010 | Which transactions the owner left out of their totals. The transactions stay | Any is left out |

@@ -30,6 +30,8 @@ def test_the_same_account_under_a_new_id_is_recognized() -> None:
         {"mask": None, "name": "Main Checking"},
         # A replaced card or a changed product can get both.
         {"name": "Main Checking", "mask": "0009"},
+        {"name": "Main Savings", "kind": AccountType.SAVINGS},
+        {"mask": "0009", "kind": AccountType.SAVINGS},
     ],
 )
 @pytest.mark.parametrize("swapped", [False, True])
@@ -52,9 +54,7 @@ def test_two_unknown_masks_prove_nothing() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        # Some banks give all accounts of a member the same last digits.
-        {"name": "Holiday Savings", "kind": AccountType.SAVINGS},
-        {"mask": "0009", "kind": AccountType.SAVINGS},
+        {"name": "Savings", "mask": "0009", "kind": AccountType.SAVINGS},
         {"currency": "EUR"},
         {"kind": AccountType.CREDIT_CARD},
     ],
