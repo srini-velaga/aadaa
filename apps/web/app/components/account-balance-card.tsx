@@ -162,7 +162,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
           <div className="min-w-0">
             <Heading
               id={headingId}
-              className="font-serif text-2xl tracking-tight text-ink sm:text-3xl"
+              className="font-semibold text-2xl tracking-tight text-ink sm:text-3xl"
             >
               {title}
             </Heading>
@@ -228,7 +228,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
         </div>
 
         <div className="mt-5">
-          <p className="font-serif text-2xl tracking-tight text-ink sm:text-3xl">
+          <p className="font-semibold text-2xl tracking-tight text-ink sm:text-3xl">
             Balance unavailable
           </p>
           <p
@@ -317,7 +317,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
 
         {formattedBalance ? (
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <p className="break-words font-serif text-3xl leading-tight tracking-tight text-ink tabular-nums sm:text-4xl">
+            <p className="break-words font-semibold text-3xl leading-tight tracking-tight text-ink tabular-nums sm:text-4xl">
               {formattedBalance}
             </p>
             <span className="text-xs font-medium uppercase tracking-wide text-muted">
@@ -327,7 +327,7 @@ export function AccountBalanceCard(props: AccountBalanceCardProps) {
         ) : (
           <p
             role="status"
-            className="mt-1.5 font-serif text-2xl tracking-tight text-ink sm:text-3xl"
+            className="mt-1.5 font-semibold text-2xl tracking-tight text-ink sm:text-3xl"
           >
             Balance unavailable
           </p>

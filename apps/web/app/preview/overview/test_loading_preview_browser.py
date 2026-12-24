@@ -154,7 +154,7 @@ def test_unknown_route_has_no_report_placeholder(page: Page) -> None:
     expect(page.get_by_role("status").filter(has_text="Loading")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("width", [1440, 390, 360])
 def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce" if width == 390 else "no-preference")
@@ -170,6 +170,8 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
         status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
         expect(status).to_have_count(1)
     height = scene.evaluate("el => el.offsetHeight")
+    card = scene.get_by_role("heading", name="Net worth", exact=True).locator("..")
+    card_height = card.evaluate("el => el.offsetHeight")
     gates["overview"].set()
     balances = main.get_by_role("region", name="Balances", exact=True)
     amount = balances.locator(".scene").get_by_text("$1,300.00", exact=True)
@@ -187,10 +189,15 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     for region in (balances, flow):
         expect(region).to_contain_text("Accounts: Synthetic savings")
     assert scene.evaluate("el => el.offsetHeight") == height
+    assert card.evaluate("el => el.offsetHeight") == card_height
     assert_stable_layout(page)
 
 
-def test_retry_preserves_landscape(page: Page, gates: dict[str, Event]) -> None:
+@pytest.mark.parametrize("width", [1440, 390])
+def test_retry_preserves_landscape(
+    page: Page, gates: dict[str, Event], width: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
     gates["fail_once"] = Event()
     page.goto("/", wait_until="commit")
     main = page.get_by_role("main")

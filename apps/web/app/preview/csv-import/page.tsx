@@ -25,7 +25,7 @@ export default function CsvImportPreviewPage() {
 
       <main className="wrap py-9 sm:py-12">
         <section className="mb-8 max-w-2xl">
-          <h1 className="font-serif text-3xl tracking-tight text-ink sm:text-5xl">
+          <h1 className="font-semibold text-3xl tracking-tight text-ink sm:text-5xl">
             Import transactions
           </h1>
           <p className="mt-3 text-sm leading-6 text-muted sm:text-base">

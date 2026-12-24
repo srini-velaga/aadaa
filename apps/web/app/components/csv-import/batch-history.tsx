@@ -39,7 +39,7 @@ export function BatchHistory({
         id="history"
         ref={heading}
         tabIndex={-1}
-        className="font-serif text-2xl"
+        className="font-semibold text-2xl"
       >
         Import history
       </h2>
@@ -73,7 +73,7 @@ export function BatchHistory({
         aria-describedby="undo-summary"
         className="m-auto w-[90%] max-w-md rounded-3xl bg-white p-6 text-ink backdrop:bg-ink/40"
       >
-        <h3 id="undo-title" className="font-serif text-2xl">
+        <h3 id="undo-title" className="font-semibold text-2xl">
           Undo this import?
         </h3>
         <p id="undo-summary" className="my-4">

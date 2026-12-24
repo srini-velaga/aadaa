@@ -470,7 +470,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Sign in to aadaa
           </h2>
@@ -588,7 +588,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             {copy.verify.title}
           </h2>
@@ -756,7 +756,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Multi-factor verification
           </h2>
@@ -996,7 +996,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-serif text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             {copy.signedIn.title}
           </h2>
@@ -1065,7 +1065,7 @@ export function AuthPanel({
             >
               <h3
                 id={signOutTitleId}
-                className="font-serif text-2xl tracking-tight text-ink"
+                className="font-semibold text-2xl tracking-tight text-ink"
               >
                 Sign out of aadaa?
               </h3>

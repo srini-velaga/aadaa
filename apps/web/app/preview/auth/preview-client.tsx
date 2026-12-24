@@ -156,7 +156,7 @@ export function AuthPreviewClient() {
                 className="mt-0.5 shrink-0 text-ink"
               />
               <div>
-                <h2 className="font-serif text-2xl tracking-tight text-ink">
+                <h2 className="font-semibold text-2xl tracking-tight text-ink">
                   Boundary notes
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-muted">

@@ -98,6 +98,10 @@ def test_every_chart_fits_its_viewport(
     for summary in page.locator("summary").all():
         summary.click()
     expect(page.get_by_role("table")).to_have_count(6)
+    assert page.locator("tbody th, tbody td").evaluate_all(
+        """cells => cells.every(cell =>
+            getComputedStyle(cell).fontVariantNumeric === 'tabular-nums')"""
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 

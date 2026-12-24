@@ -5,7 +5,7 @@ import {
 } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import Overview from "../../(shell)/(overview)/page";
-import { Balances, CashFlow } from "./overview";
+import { Balances, CashFlow, NetWorthCard } from "./overview";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -46,20 +46,55 @@ const balances: components["schemas"]["Overview"] = {
 };
 it("dates a partial subtotal even when the trend has a gap", () => {
   const html = render(<Balances report={balances} accounts={accounts} />);
-  expect(html).toContain("$1,300.00");
-  expect(html).toContain("$300.00");
-  expect(html).toContain("30.00%");
-  expect(html).toContain("Nov 30, 2025");
-  expect(html).toContain("Dec 31, 2025");
-  expect(html).toContain("Dec 29, 2025");
-  expect(html).toContain("1:25 PM UTC");
-  expect(html).toContain("Stale");
-  expect(html).toContain("One balance is missing.");
-  expect(html).toContain("Accounts: Synthetic savings");
-  expect(html).toContain("1 of 2 accounts");
+  const [headline, details] = html.split("</details>")[0].split("<details");
+  expect(headline).toMatch(
+    /Net worth.*\$1,300\.00.*Change since Nov 30, 2025.*\$300\.00.*30\.00%.*As of .*Dec 31, 2025.*Stale/,
+  );
+  expect(details).toContain("Partial: 1 of 2 accounts included</summary>");
+  expect(details).toContain("Oldest included balance Dec 29, 2025");
+  expect(details).toContain("1:25 PM UTC");
+  expect(details).toContain("One balance is missing.");
+  expect(details).toContain("Accounts: Synthetic savings");
   expect(html).toContain("$200.00");
   expect(html).not.toContain("-$200");
   expect(html).not.toContain("href=");
+});
+
+it.each([balances.day, "2025-12-29"])(
+  "keeps complete coverage neutral for %s",
+  (oldest_balance) => {
+    const report = {
+      ...balances,
+      oldest_balance,
+      warnings: [],
+      coverage: { ...common.coverage, included: 2, unavailable: [] },
+    };
+    const html = render(<NetWorthCard report={report} accounts={accounts} />);
+    expect(html).toMatch(
+      /<summary[^>]*>2 of 2 accounts included<\/summary>.*1:25 PM UTC/,
+    );
+    expect(html).not.toContain("Partial");
+    expect(html.split("<details")[0].includes("Stale")).toBe(
+      oldest_balance < balances.day,
+    );
+  },
+);
+
+it("explains unsupported currencies inside coverage", () => {
+  const report = {
+    ...balances,
+    coverage: { ...common.coverage, unavailable: [], unsupported: ["a"] },
+    warnings: [
+      {
+        ...common.warnings[0],
+        code: "unsupported_currency" as const,
+        message: "Currency not supported.",
+      },
+    ],
+  };
+  expect(render(<Balances report={report} accounts={accounts} />)).toMatch(
+    /Partial: 1 of 2 accounts included.*Currency not supported.*Accounts: Synthetic savings.*<\/details>/,
+  );
 });
 
 it.each([
@@ -94,7 +129,9 @@ it("keeps missing balances and change unavailable", () => {
       }}
     />,
   );
-  expect(html).toContain("Unavailable");
+  expect(html).toMatch(
+    /Unavailable.*Change since .*Unavailable.*Partial: 0 of 1 accounts included/,
+  );
   expect(html).toContain("One balance is missing.");
   expect(html).not.toContain("Stale");
   expect(html).not.toMatch(/\$\d/);
@@ -179,6 +216,9 @@ it("shows a single empty state without report content", async () => {
 
 it("links the same signed categories as the chart and shows transfer details", () => {
   const html = render(<CashFlow report={flow} accounts={accounts} />);
+  expect(html).toMatch(
+    /<summary[^>]*>Partial: 1 of 2 accounts included<\/summary>.*Check this pair.*<\/details>.*Transfers to review/,
+  );
   expect(html).toMatch(/<h3[^>]*>Transactions by category<\/h3>/);
   const range = "/transactions?start=2025-12-01&amp;end=2026-01-01";
   for (const category of ["income", "uncategorized", "dining"])
