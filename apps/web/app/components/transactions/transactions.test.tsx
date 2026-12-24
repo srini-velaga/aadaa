@@ -212,13 +212,21 @@ describe("transaction list", () => {
 
   it("names accounts with missing data even when nothing matched", () => {
     const coverageGaps = [
-      { accountId: "acct-synth-credit-card", lastUpdatedDate: "2026-12-19" },
+      { accountId: "acct-synth-credit-card", count: 2 },
+      { accountId: null, count: 1 },
     ];
     for (const items of [[], [record({})]]) {
       const html = renderResults(ready(items, { coverageGaps }));
       expect(html).toContain("Some transactions may be missing");
-      expect(html).toContain("Harbor Rewards Card");
-      expect(html).toContain("Dec 19, 2026");
+      expect(html).toContain(
+        "Harbor Rewards Card: 2 bank transactions could not be saved",
+      );
+      expect(html).toContain(
+        "An account that was not added here: 1 bank transaction could not be saved",
+      );
+      // The status must not claim that the list is complete.
+      expect(html).not.toContain("Showing all");
+      expect(html).not.toContain("once an account has activity");
     }
   });
 

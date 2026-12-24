@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 
 import httpx
 import pytest
@@ -106,3 +107,34 @@ def test_only_complete_sandbox_settings_are_accepted(
     with pytest.raises(ValueError) as error:
         plaid_from_env()
     assert SECRET not in str(error.value)
+
+
+def test_holdings_get_the_minute_that_plaid_can_need() -> None:
+    waits: dict[str, float] = {}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, content=b"{}")
+
+    client = httpx.Client(transport=httpx.MockTransport(answer), timeout=10)
+    plaid = HttpTransport(SANDBOX, "synthetic-client", SECRET, client)
+    for path in ("/item/get", "/investments/holdings/get"):
+        plaid.post(path, {})
+    assert waits == {"/item/get": 10, "/investments/holdings/get": 90}
+
+
+@pytest.mark.parametrize("status", [503, None])
+def test_a_slow_request_is_not_repeated_at_once(status: int | None) -> None:
+    """Three long waits in each round could outlast the worker's time."""
+    calls = 0
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if status is None:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(status)
+
+    with nullcontext() if status else pytest.raises(OSError):
+        transport(answer).post("/investments/holdings/get", {})
+    assert calls == 1

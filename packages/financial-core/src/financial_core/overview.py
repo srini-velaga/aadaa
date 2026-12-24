@@ -15,8 +15,13 @@ from operator import attrgetter
 from uuid import UUID
 
 from financial_core.accounts import Account, Money, NetWorth, usd_net_worth
-from financial_core.cash_flow import CashFlow, TransferDecision, cash_flows
-from financial_core.ledger import Transaction
+from financial_core.cash_flow import (
+    MATCH_WINDOW,
+    CashFlow,
+    TransferDecision,
+    cash_flows,
+)
+from financial_core.ledger import Transaction, Unsaved
 
 
 @dataclass(frozen=True)
@@ -175,6 +180,8 @@ class CashFlowReport:
     included: tuple[UUID, ...]
     unavailable: tuple[UUID, ...]
     unsupported: tuple[UUID, ...]
+    # What could not be stored, with only the places that these months include.
+    unsaved: tuple[Unsaved, ...]
 
 
 def next_month(day: date) -> date:
@@ -188,15 +195,22 @@ def monthly_cash_flow(
     decisions: Iterable[TransferDecision],
     months: Sequence[date],
     today: date,
+    unsaved: Iterable[Unsaved] = (),
 ) -> CashFlowReport:
     """Report consecutive months, each given as its first day.
 
     Pass the whole ledger. An account covers the months from its first posted row
-    to its last, because nothing shows that it reported outside them.
+    to its last, because nothing shows that it reported outside them. A transaction
+    that could not be stored makes every month partial in which it or the other side
+    of its transfer can be, however far away the owner accepted one. It can also
+    decide a match further away, through other transfers of the same amount, and that
+    is not marked. Without a date, it could belong to any month before its account
+    was archived.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")
     accounts, transactions = list(accounts), list(transactions)
+    decisions = list(decisions)
     periods = [(month, next_month(month)) for month in months]
     start, end = periods[0][0], periods[-1][1]
     period, *flows = cash_flows(
@@ -216,10 +230,13 @@ def monthly_cash_flow(
     unavailable: list[UUID] = []
     unsupported: list[UUID] = []
     uncovered: set[date] = set()
+    last_open: dict[UUID | None, date] = {}
     for account in accounts:
         seen = posted.get(account.id)
         covered = [m for m in months if seen and min(seen) <= m <= max(seen)]
         archived = account.archived_at
+        if archived:
+            last_open[account.id] = archived.astimezone(UTC).date()
         # Archiving later does not complete the months before it.
         expected = [
             m for m in months if not archived or m < archived.astimezone(UTC).date()
@@ -236,6 +253,41 @@ def monthly_cash_flow(
             uncovered.update(expected)
         else:
             uncovered.update(set(expected) - set(covered))
+
+    dates = {row.id: row.posted_on for row in transactions}
+    accepted: dict[UUID, set[UUID]] = defaultdict(set)
+    for decision in decisions:
+        if decision.accepted:
+            accepted[decision.pair.outflow_id].add(decision.pair.inflow_id)
+            accepted[decision.pair.inflow_id].add(decision.pair.outflow_id)
+
+    missing: list[Unsaved] = []
+    for gap in unsaved:
+        # Accepted transfers can compete for a row, so follow them all.
+        linked, waiting = set(gap.stored), list(gap.stored)
+        while waiting:
+            found = accepted[waiting.pop()] - linked
+            linked |= found
+            waiting += found
+        far = {dates[i].replace(day=1) for i in linked if i in dates} & set(months)
+        uncovered |= far
+        places = set()
+        for account_id, day in gap.places:
+            # It may also be the other side of a transfer in a month close by.
+            touched = [
+                month
+                for month, finish in periods
+                if (
+                    month - MATCH_WINDOW <= last_open.get(account_id, end)
+                    if day is None
+                    else month - MATCH_WINDOW <= day < finish + MATCH_WINDOW
+                )
+            ]
+            if touched:
+                uncovered.update(touched)
+                places.add((account_id, day))
+        if places or far:
+            missing.append(replace(gap, places=frozenset(places) or gap.places))
 
     return CashFlowReport(
         months=tuple(
@@ -260,4 +312,5 @@ def monthly_cash_flow(
         included=tuple(included),
         unavailable=tuple(unavailable),
         unsupported=tuple(unsupported),
+        unsaved=tuple(missing),
     )

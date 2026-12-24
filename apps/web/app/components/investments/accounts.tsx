@@ -1,23 +1,61 @@
 "use client";
 
+import type { components } from "@finance/api-client";
 import { ChartLine } from "lucide-react";
-import { loadHoldings, loadInvestments } from "../../investments";
+import Link from "next/link";
 import { Report } from "../report";
 import { EmptyState } from "../shell/page-parts";
 import { Investments } from "./index";
 
+type Holdings = Promise<components["schemas"]["AccountHoldings"] | null>;
+
+/** The day in New York, which is the one that account values close on. */
+function closingDay(time: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(time));
+}
+
+/** Null means that something could not be loaded. */
+export interface InvestmentsSource {
+  loadInvestments: () => Promise<
+    { id: string; name: string; holdings: Holdings }[] | null
+  >;
+  loadHoldings: (id: string) => Holdings;
+}
+
 export function InvestmentAccounts({
+  source,
   accounts,
+  signedIn = false,
 }: {
-  accounts: ReturnType<typeof loadInvestments>;
+  source: InvestmentsSource;
+  accounts: ReturnType<InvestmentsSource["loadInvestments"]>;
+  signedIn?: boolean;
 }) {
   return (
-    <Report initial={accounts} load={loadInvestments} name="Investments">
+    <Report initial={accounts} load={source.loadInvestments} name="Investments">
       {(items) =>
         items.length === 0 ? (
           <EmptyState icon={ChartLine} title="No investment accounts">
-            Positions and cash will appear here when you have an investment
-            account.
+            {signedIn ? (
+              <>
+                <span className="block">
+                  Add one with its value to see it here.
+                </span>
+                <Link
+                  href="/accounts"
+                  className="inline-flex min-h-11 items-center font-medium text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  Add an investment account
+                </Link>
+              </>
+            ) : (
+              "Positions and cash will appear here when you have an investment account."
+            )}
           </EmptyState>
         ) : (
           <div className="space-y-10 wrap-anywhere">
@@ -28,7 +66,7 @@ export function InvestmentAccounts({
                 </h2>
                 <Report
                   initial={holdings}
-                  load={() => loadHoldings(id)}
+                  load={() => source.loadHoldings(id)}
                   name={`Holdings for ${name}`}
                 >
                   {(report) => (
@@ -39,7 +77,7 @@ export function InvestmentAccounts({
                         accountValue: report.account_value?.amount ?? null,
                         accountAsOf: report.account_value?.as_of ?? null,
                         holdingsAsOf:
-                          report.holdings?.as_of.slice(0, 10) ?? null,
+                          report.holdings && closingDay(report.holdings.as_of),
                         positions: report.holdings?.positions ?? [],
                         cash: report.holdings?.cash?.amount ?? null,
                       }}

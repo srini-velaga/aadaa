@@ -28,7 +28,8 @@ another's. Adapters must give a security the same ID each time. Only the newest
 snapshot that holds it, in any of the owner's accounts, can change its name or symbol.
 
 All three tables force row-level security, and every foreign key includes the owner.
-The private and demo logins can only read them.
+The private and demo logins can only read them. The worker can add to them
+([0025](0025-brokerage-holdings.md)).
 
 ## The endpoint
 

@@ -1,6 +1,8 @@
 import { InvestmentAccounts } from "../../components/investments/accounts";
 import { PageTitle } from "../../components/shell";
-import { loadInvestments } from "../../investments";
+import { loadHoldings, loadInvestments } from "../../investments";
+import { signInConfig } from "../../session/config";
+import { PrivateInvestments } from "./private-investments";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +12,18 @@ export const metadata = {
 };
 
 export default function InvestmentsPage() {
+  const config = signInConfig();
   return (
     <>
       <PageTitle>Investments</PageTitle>
-      <InvestmentAccounts accounts={loadInvestments()} />
+      {config ? (
+        <PrivateInvestments config={config} />
+      ) : (
+        <InvestmentAccounts
+          source={{ loadInvestments, loadHoldings }}
+          accounts={loadInvestments()}
+        />
+      )}
     </>
   );
 }

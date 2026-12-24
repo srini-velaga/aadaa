@@ -6,7 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
-from financial_core.connections import ConnectionState
+from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import Category
 from financial_core.privacy import Action
@@ -308,6 +308,13 @@ class ProviderConnection(Base):
     # When the owner withdrew consent, and when the provider confirmed it.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # The last attempt to fetch holdings, which never counts in state or failures. Null
+    # until the first one after the owner agreed. See ADR 0025.
+    holdings_state: Mapped[str | None]
+    holdings_failures: Mapped[int] = mapped_column(server_default="0")
+    holdings_success_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True)
+    )
     __table_args__ = (
         sa.UniqueConstraint(
             "owner_id", "provider", "source_id", name="connection_source"
@@ -321,6 +328,15 @@ class ProviderConnection(Base):
             name="only_open_is_scheduled",
         ),
         sa.CheckConstraint("failures >= 0", name="failure_count"),
+        sa.CheckConstraint(
+            sa.column("holdings_state").in_([s.value for s in HoldingsState]),
+            name="holdings_state",
+        ),
+        sa.CheckConstraint(
+            "holdings_failures >= 0 AND (holdings_failures > 0) = "
+            "(holdings_state IS NOT DISTINCT FROM 'failed')",
+            name="holdings_failure_count",
+        ),
     )
 
 

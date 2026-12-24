@@ -188,11 +188,54 @@ def test_a_changed_id_keeps_the_account_and_its_history(
 
     # Plaid can also go back to the first ID.
     linked.report(CHECKING, CARD)
-    linked.plaid.history = [food()]
+    linked.plaid.history = [
+        food(),
+        food(transaction_id="foreign", iso_currency_code="EUR"),
+    ]
     assert linked.resume()["possible_copies"] == []
     linked.deliver()
     assert linked.accounts() == before and linked.total() == totals
     assert linked.spending() == spent
+
+
+def test_transactions_that_wait_for_an_answer_are_not_called_broken(
+    admin: Engine,  # noqa: F811
+    linked: Linked,
+) -> None:
+    """The question says why they are left out. The old account is complete."""
+    linked.link(CHECKING)
+    linked.report(RENAMED)
+    linked.plaid.history = [
+        food(account_id="chk-2"),
+        food(transaction_id="new", account_id="chk-2"),
+        food(transaction_id="eur", account_id="chk-2", iso_currency_code="EUR"),
+    ]
+    [copy] = linked.resume()["possible_copies"]
+    with admin.begin() as conn:
+        conn.execute(sa.update(ProviderConnection).values(cursor=None))
+    linked.update()
+    assert len(rows(admin, UnreadableRow)) == 3
+
+    def unsaved() -> tuple[bool, ...]:
+        accounts = linked.send(1, "GET", "/v1/accounts", 200)
+        found = linked.send(1, "GET", "/v1/transactions", 200)["unsaved"]
+        codes = linked.total()[1], linked.spending()[1]
+        return (
+            any(account["unsaved_transactions"] for account in accounts),
+            bool(found),
+            *("unsaved_transactions" in found for found in codes),
+        )
+
+    assert unsaved() == (False,) * 4
+    assert "possible_copies" in linked.total()[1]
+    # Once access has ended nobody is asked, so they are missing like any others.
+    set_state(admin, "disconnected")
+    assert unsaved() == (True,) * 4
+    set_state(admin, "active")
+    linked.answer(copy["id"], None)
+    linked.deliver()
+    # Only the one in another currency is left.
+    assert len(rows(admin, UnreadableRow)) == 1 and unsaved() == (True,) * 4
 
 
 @pytest.mark.parametrize("first_part", [[], ["purchase"]])
@@ -675,7 +718,7 @@ def test_rollback_keeps_the_accounts_and_the_next_resume_asks_again(
     linked.resume()
     linked.report(RENAMED | {"account_id": "chk-3"})
     assert len(linked.resume()["possible_copies"]) == 1
-    command.downgrade(CONFIG, "0012")
+    command.downgrade(CONFIG, "0013")
     assert "possible_copies" not in sa.inspect(admin).get_table_names()
     held = "SELECT source_id, account_id IS NOT NULL FROM provider_accounts ORDER BY 1"
     with admin.connect() as conn:

@@ -254,6 +254,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{connection_id}/investments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share Investments
+         * @description Start reading holdings after the owner approved it in Link.
+         *
+         *     Sending the same consent again changes nothing. If holdings then says unsupported,
+         *     the institution shares none or the owner did not approve it there.
+         */
+        post: operations["share_investments_v1_connections__connection_id__investments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection_id}/investments/link-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Sharing Investments
+         * @description Store the owner's consent and ask the bank to share investments as well.
+         *
+         *     The connection and its accounts stay as they are. Once Link reports success, send
+         *     the consent to the investments endpoint of this connection.
+         */
+        post: operations["start_sharing_investments_v1_connections__connection_id__investments_link_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{connection_id}/link-token": {
         parameters: {
             query?: never;
@@ -334,6 +380,26 @@ export interface paths {
          * @description Read what the owner has to agree to before linking a bank.
          */
         get: operations["consent_terms_v1_connections_consent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/consent/investments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Investment Terms
+         * @description Read what the owner has to agree to before sharing a bank's investments.
+         */
+        get: operations["investment_terms_v1_connections_consent_investments_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -751,6 +817,11 @@ export interface components {
              * @description Only "manual" accounts can be edited.
              */
             source: string;
+            /**
+             * Unsaved Transactions
+             * @description How many of its bank transactions could not be saved. Above zero, its transactions and every total of them are partial.
+             */
+            unsaved_transactions: number;
         };
         /** AccountHoldings */
         AccountHoldings: {
@@ -846,6 +917,17 @@ export interface components {
              * @description What the owner can do. For both, call resume. If that answers 409, read the connection again. If its action is reconnect, open Link with a token from link-token and call resume again.
              */
             action: ("reconnect" | "retry") | null;
+            /**
+             * Holdings
+             * @description How the last update of investments went. It never sets last_update_failed. Not shared: the owner has not agreed yet, so offer it. Waiting: agreed, and not fetched yet. Failed: at least one account was not saved, keeps any earlier holdings and is tried again. That includes an account that had holdings and is no longer listed. Unsupported: the institution shares none, or it was not approved there.
+             * @enum {string}
+             */
+            holdings: "not_shared" | "waiting" | "updated" | "failed" | "unsupported";
+            /**
+             * Holdings Updated At
+             * @description When every account that shares holdings was last saved.
+             */
+            holdings_updated_at: string | null;
             /**
              * Id
              * Format: uuid
@@ -1051,7 +1133,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "stale_balances" | "possible_copies" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "possible_copies" | "missing_transactions" | "unsaved_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**
@@ -1165,6 +1247,14 @@ export interface components {
              * @description From Link's onSuccess.
              */
             public_token: string;
+        };
+        /** FinishedSharing */
+        FinishedSharing: {
+            /**
+             * Consent Id
+             * Format: uuid
+             */
+            consent_id: string;
         };
         /** Flow */
         Flow: {
@@ -1399,7 +1489,7 @@ export interface components {
             net: string | null;
             /**
              * Partial
-             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out. The owner's own choice to leave one out does not count as a gap.
+             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out or could not be saved. The owner's own choice to leave one out does not count as a gap.
              */
             partial: boolean;
             /**
@@ -1428,7 +1518,7 @@ export interface components {
             day: string;
             /**
              * Partial
-             * @description True when at least one account is left out.
+             * @description True when an account is left out, or an included one has bank transactions that could not be saved.
              */
             partial: boolean;
             /**
@@ -1602,6 +1692,21 @@ export interface components {
             oldest_balance: string | null;
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** OwnTransactionPage */
+        OwnTransactionPage: {
+            /** Items */
+            items: components["schemas"]["TransactionItem"][];
+            /**
+             * Next Cursor
+             * @description Null on the last page.
+             */
+            next_cursor: string | null;
+            /**
+             * Unsaved
+             * @description Bank transactions that could not be saved, so the list is partial. One whose older version is in another account counts in both. Every page has them all. Only the account and date filters apply to them.
+             */
+            unsaved: components["schemas"]["UnsavedTransactions"][];
         };
         /**
          * PositiveAmounts
@@ -1817,6 +1922,16 @@ export interface components {
         Transfer: {
             inflow: components["schemas"]["LedgerRow"];
             outflow: components["schemas"]["LedgerRow"];
+        };
+        /** UnsavedTransactions */
+        UnsavedTransactions: {
+            /**
+             * Account Id
+             * @description Null for a bank account that was not added here.
+             */
+            account_id: string | null;
+            /** Count */
+            count: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -2664,6 +2779,142 @@ export interface operations {
             };
         };
     };
+    share_investments_v1_connections__connection_id__investments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishedSharing"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not possible for this connection as it is now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not the current terms */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_sharing_investments_v1_connections__connection_id__investments_link_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedLink"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not possible for this connection as it is now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not the current terms */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     start_repair_v1_connections__connection_id__link_token_post: {
         parameters: {
             query?: never;
@@ -2859,6 +3110,47 @@ export interface operations {
         };
     };
     consent_terms_v1_connections_consent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentTerms"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    investment_terms_v1_connections_consent_investments_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3677,7 +3969,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransactionPage"];
+                    "application/json": components["schemas"]["OwnTransactionPage"];
                 };
             };
             /** @description Invalid session */

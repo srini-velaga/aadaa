@@ -1,4 +1,4 @@
-"""Provision a fresh login on local Postgres with Supabase Auth tables."""
+"""Provision a fresh login on a database with Supabase Auth tables."""
 
 import os
 
@@ -6,6 +6,7 @@ import psycopg
 from psycopg import sql
 
 from database.connection import maintenance_url
+from database.provision_demo import close_api_roles
 
 LOGIN = "finance_private"
 
@@ -57,10 +58,12 @@ def provision_private() -> None:
         conn.execute("""
             GRANT SELECT (owner_id, id, provider, source_id, institution_id,
                 institution_name, state, failures, next_attempt_at, last_success_at,
-                withdrawn_at, revoked_at),
+                withdrawn_at, revoked_at, holdings_state, holdings_failures,
+                holdings_success_at),
                 INSERT (owner_id, id, provider, source_id, institution_id,
                     institution_name),
-                UPDATE (state, failures, next_attempt_at, withdrawn_at, cursor)
+                UPDATE (state, failures, next_attempt_at, withdrawn_at, cursor,
+                    holdings_state, holdings_failures)
                 ON public.provider_connections TO finance_private
         """)
         conn.execute("""
@@ -151,6 +154,7 @@ def provision_private() -> None:
             CREATE POLICY private_hides_imports ON public.transactions AS RESTRICTIVE
                 FOR UPDATE TO finance_private USING (import_id IS NOT NULL)
         """)
+        close_api_roles(conn)
 
 
 if __name__ == "__main__":

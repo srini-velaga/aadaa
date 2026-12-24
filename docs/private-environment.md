@@ -1,0 +1,247 @@
+# Private environment
+
+How to set up the copy of aadaa that holds real accounts. It has its own Supabase,
+Google Cloud and Vercel projects and shares nothing with the public demo. The reasons are
+in [ADR 0023](adr/0023-private-environment.md), and the parts both use are explained in
+the [deployment guide](deployment.md).
+
+**None of this has run against the real services yet.** The scripts were tested against
+Supabase's own sign-in server on a local computer, and stand-ins for Google and Vercel.
+Use made-up data until the first check in
+[RKI-92](https://linear.app/rkive15/issue/RKI-92) has passed.
+
+Nothing here updates by itself. A merge to main changes only the demo.
+
+## Cost
+
+Expected: USD 0 a month, checked on 2026-12-24.
+
+- **Supabase Free** allows two active projects. The demo and this one use both.
+- **Google** counts its free limits across both projects. This one adds two secret
+  versions to the demo's two, out of [six free](https://cloud.google.com/secret-manager/pricing).
+  Old API images are deleted, because more than 0.5 GB costs about USD 0.10 per GB.
+- **[Resend](https://resend.com/pricing)** sends 100 emails a day for free. Without a
+  domain of your own it
+  [sends only to your own address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain),
+  so nobody else can sign in yet.
+
+## Secrets
+
+Never put one in chat, a commit, an issue or a Vercel setting. Never reuse one from the
+demo.
+
+| Secret | Where it goes |
+| --- | --- |
+| Supabase database password | Your password manager and `.env.private` on your computer |
+| Private login password | `.env.private`, and Secret Manager as `private-db-password` |
+| Resend API key | Supabase's email settings only |
+| Supabase secret key, for the check in step 5 | `.env.private`. Delete the key after the check |
+
+The project ref, the publishable key and the signing key's public half are not secret.
+
+## 1. Accounts and sign-in settings
+
+**Resend.** Sign up with the address you will sign in to aadaa with. Under **API Keys**,
+create a key that can only send.
+
+**Supabase.** Create a project named `aadaa-private` and follow
+[step 1 of the deployment guide](deployment.md#1-supabase), with these names. Then, under
+**Authentication**:
+
+1. **Sign In / Providers:** turn off **Allow new users to sign up**. Email is the only
+   provider that stays on, with **Confirm email** and **Secure email change**. Phone stays
+   off.
+2. **Emails → SMTP Settings:** turn on custom SMTP. Sender `onboarding@resend.dev`, name
+   `aadaa`, host `smtp.resend.com`, port `465`, user `resend`. The password is the Resend
+   key.
+3. **Emails → Templates:** in both **Magic link or OTP** and **Confirm sign up**, replace
+   the body with `<p>Your aadaa code is {{ .Token }}</p>`.
+4. **Emails:** turn on the notices for an MFA method that was added or removed.
+5. **Multi-Factor:** turn on enrolling and verifying **TOTP**. Keep every other method
+   and passkeys off.
+6. **Audit Logs:** turn off **Write audit logs to the database**. That copy would keep the
+   email address of a deleted person ([ADR 0022](adr/0022-export-and-deletion.md)).
+
+Under **Project Settings → JWT Keys**, the current key must be **ECC (P-256)**. If it is a
+shared secret, select **Migrate JWT secret**, then **Rotate keys**.
+
+**Google Cloud.** In the [console](https://console.cloud.google.com), create a second
+project, connect it to your billing account and add its own USD 5
+[budget alert](https://docs.cloud.google.com/billing/docs/how-to/budgets). An alert does
+not stop spending.
+
+## 2. Tables and the private login
+
+On your computer, in a clone where `make setup` has worked, create `.env.private`.
+Generate the login password with `openssl rand -hex 24`.
+
+```sh
+POSTGRES_HOST=aws-0-us-east-2.pooler.supabase.com
+POSTGRES_PORT=5432
+POSTGRES_DB=postgres
+POSTGRES_USER=postgres.PROJECT_REF
+POSTGRES_PASSWORD=
+PRIVATE_DB_PASSWORD=
+PGSSLMODE=verify-full
+PGSSLROOTCERT=/full/path/to/prod-ca-2021.crt
+```
+
+```sh
+chmod 600 .env.private
+make db-migrate db-private ENV_FILE=.env.private
+```
+
+Never run `db-seed` or `db-demo` with this file. `db-private` creates the login that the
+API uses and removes the access of Supabase's own API roles. It refuses to run twice.
+
+Count the passwords that `.env.demo` and `.env.private` share. The answer must be 0. No
+answer means that the path is wrong:
+
+```sh
+DEMO=PATH_TO/.env.demo
+test -r "$DEMO" && cat "$DEMO" .env.private | grep PASSWORD= | cut -d= -f2- |
+    sort | uniq -d | wc -l
+```
+
+## 3. The API
+
+Open Cloud Shell. If the certificate is not there from the demo, upload it with the
+**Upload** menu. Choose the project first. The second line must print the ID of your private
+project, never `aadaa-demo`. If it prints an error or another ID, stop.
+
+```sh
+export CLOUDSDK_CORE_PROJECT=YOUR_PRIVATE_PROJECT REGION=us-east5
+gcloud projects describe "$CLOUDSDK_CORE_PROJECT" --format 'value(projectId)'
+```
+
+Then run this once. Paste the private login password when it waits. It will not appear on
+screen.
+
+```sh
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+    secretmanager.googleapis.com
+gcloud artifacts repositories create aadaa --repository-format docker \
+    --location "$REGION"
+gcloud iam service-accounts create aadaa-api
+gcloud secrets create supabase-ca --data-file "$HOME/prod-ca-2021.crt"
+read -rs PASSWORD
+printf %s "$PASSWORD" | gcloud secrets create private-db-password --data-file -
+unset PASSWORD
+for secret in supabase-ca private-db-password; do
+    gcloud secrets add-iam-policy-binding "$secret" --role roles/secretmanager.secretAccessor \
+        --member "serviceAccount:aadaa-api@$CLOUDSDK_CORE_PROJECT.iam.gserviceaccount.com"
+done
+cd ~/aadaa && git pull
+gcloud artifacts repositories set-cleanup-policies aadaa --location "$REGION" \
+    --policy infrastructure/image-cleanup.json --no-dry-run
+```
+
+If a line fails because an account or API does not exist yet, wait a minute and repeat it.
+For the password, repeat all three lines from `read` to `unset`. In a new Cloud Shell
+session, run the `export` line first, or the command could reach the demo's project. When
+everything has worked, run `unset CLOUDSDK_CORE_PROJECT`.
+
+Deploy now, and again whenever you want a newer API. If the newer version has a new
+migration, first run `git pull` and `make db-migrate ENV_FILE=.env.private` on your
+computer, and then any `GRANT` that the migration's ADR lists, in Supabase's SQL editor.
+Without them the private pages stop working, and the script cannot see that.
+
+The publishable key is what makes this the private environment, so never leave it out.
+
+```sh
+cd ~/aadaa && git pull
+sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLISHABLE_KEY
+```
+
+The script pins the public half of Supabase's signing key, refuses to deploy into the
+demo's project, and checks that the API refuses a made-up session and has no demo data.
+It ends with the address for step 4.
+
+If you rotate the signing key later, deploy again, because the API refuses sessions signed
+by any other key. While Supabase lists more than one key, set `SUPABASE_KEY_ID` to the ID
+of the current one.
+
+## 4. The website
+
+Still in Cloud Shell. The Vercel project has no Git connection, so a push cannot change
+it.
+
+```sh
+vc() { npx --yes vercel@69.10.0 "$@"; }
+vc login
+vc project create aadaa-private
+vc project update aadaa-private --framework nextjs --root-directory apps/web \
+    --node-version 24.x
+add() { vc env add "$1" --value "$2" --environment production --no-sensitive --yes \
+    --project aadaa-private; }
+add ENABLE_EXPERIMENTAL_COREPACK 1
+add API_BASE_URL ADDRESS_FROM_STEP_3
+add SUPABASE_ISSUER https://PROJECT_REF.supabase.co/auth/v1
+add SUPABASE_PUBLISHABLE_KEY PUBLISHABLE_KEY
+```
+
+Find the website's address on the Vercel project's **Domains** page. If there is none yet,
+publish once with a guess, read the address in the output, and run it again. Publish now,
+and again whenever you want a newer website:
+
+```sh
+cd ~/aadaa && git pull
+sh infrastructure/deploy-web.sh aadaa-private https://WEBSITE_ADDRESS
+```
+
+It uploads one commit, and then checks that sign-in is on and that a made-up session is
+refused. If a change touches the API too, deploy the API first.
+
+## 5. Check it
+
+**With test users.** In Supabase, create a secret key under **Project Settings → API
+Keys**. Add three lines to `.env.private`:
+
+```sh
+API_BASE_URL=
+SUPABASE_PUBLISHABLE_KEY=
+SUPABASE_SECRET_KEY=
+```
+
+Run `make check-private ENV_FILE=.env.private`. It makes two test users and proves on the
+real services that sign-ups are off, an email code alone opens nothing, neither user can
+see or change the other's account, a reset or sign-out ends a session at once, and an
+export needs a new authenticator code. Then it deletes them. It never reads or changes other accounts. If it is interrupted, fails or
+names a test user that is left, delete the `delivered+aadaa-…` users in Supabase.
+Afterwards, delete the secret key in Supabase and its line in the file.
+
+**That nothing is shared.** In Cloud Shell:
+
+```sh
+cd ~/aadaa
+python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
+    PRIVATE_PROJECT https://WEBSITE_ADDRESS
+```
+
+**By hand**, as yourself:
+
+1. Follow [Invite someone](deployment.md#invite-someone) for your own address.
+2. Go through the checks in [ADR 0020](adr/0020-authenticator-setup.md#check-on-a-real-project)
+   and the duplicated tab in [ADR 0015](adr/0015-browser-sign-in.md#hosted-setup). The
+   script already covers the third check and the session part of the fifth.
+3. Open `/preview/charts` on the website. It must answer 404.
+4. Try going back once, as below.
+
+## Going back
+
+- **API:** as in the deployment guide's [Rollback](deployment.md#rollback), with
+  `--project YOUR_PRIVATE_PROJECT` added to each command.
+- **Website:** use **Instant Rollback** on the Vercel project. The free plan goes back one
+  version. After that, a newly published version
+  [does not go live by itself](https://vercel.com/docs/instant-rollback#undo-a-rollback).
+  Run `npx --yes vercel@69.10.0 promote ADDRESS_OF_THE_NEW_VERSION` once.
+- **Database:** never roll it back, because that can delete data. Fix it with a new
+  migration. After restoring a backup, follow
+  [ADR 0022](adr/0022-export-and-deletion.md), or deleted people come back.
+- **Take everything offline:** `npx --yes vercel@69.10.0 project pause aadaa-private` stops
+  the website, and
+  `gcloud run services delete aadaa-api --region us-east5 --project YOUR_PRIVATE_PROJECT`
+  stops the API. The data stays in Supabase.
+
+If Supabase [pauses the project](deployment.md#if-supabase-pauses-the-demo), resume it the
+same way as the demo. Unlike the demo, its data cannot be generated again.

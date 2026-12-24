@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,7 +73,12 @@ class PretendAuth:
         }
 
     def session(self, user: int, aal: str, session: str) -> dict[str, Any]:
-        access = self.token(user, aal=aal, session_id=session)
+        now = int(time.time())
+        # How the person signed in, with the time of the latest code of each kind.
+        methods = [{"method": "otp", "timestamp": now}]
+        if aal == "aal2":
+            methods.append({"method": "totp", "timestamp": now})
+        access = self.token(user, aal=aal, session_id=session, amr=methods)
         self.sessions[access] = (user, session, aal)
         self.refresh_tokens.append("refresh-" + token_hex(8))
         return {
@@ -143,6 +149,11 @@ class PretendAuth:
         self.end(user, lambda s, level: s != session and level == "aal1")
         factor["status"] = "verified"
         factors[:] = [f for f in factors if f["status"] == "verified"]
+        with self.admin.begin() as conn:
+            conn.execute(
+                text("UPDATE auth.sessions SET factor_id = :factor WHERE id = :id"),
+                {"factor": UUID(int=200 + user), "id": UUID(session)},
+            )
         return 200, self.session(user, "aal2", session)
 
     def answer(
@@ -617,7 +628,7 @@ def test_browser_demo_has_no_sign_in() -> None:
                 else None
             ),
         )
-        for path in ("/transactions", "/settings"):
+        for path in ("/", "/investments", "/transactions", "/settings"):
             page.goto(url + path, wait_until="networkidle")
             expect(page.get_by_text("Demo", exact=True)).to_be_visible()
             expect(page.get_by_role("link", name="Sign in")).to_have_count(0)

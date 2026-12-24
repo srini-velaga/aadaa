@@ -15,9 +15,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import JSONResponse
 from financial_core.accounts import AccountType
-from financial_core.connections import ConnectionState
+from financial_core.connections import INVESTMENTS, ConnectionState
 from financial_core.jobs import JobCause
 from providers.contracts import (
+    Capability,
     ConnectionClosed,
     Link,
     LinkRejected,
@@ -50,7 +51,12 @@ from database.linking import (
     use_consent,
 )
 from database.private import private_engine
-from database.refresh import ask_for_sign_in, end_connection, resume_connection
+from database.refresh import (
+    ask_for_sign_in,
+    await_holdings,
+    end_connection,
+    resume_connection,
+)
 from database.sync import add_connection, find_connection
 
 from .accounts import NOT_FOUND, _storable, _text
@@ -118,6 +124,20 @@ TERMS = ConsentTerms(
     ],
 )
 
+# Agreed to apart from the terms above, for a bank that is already linked.
+INVESTMENT_TERMS = ConsentTerms(
+    version="2026-12-24-investments",
+    scopes=[INVESTMENTS],
+    summary=[
+        "aadaa reads what your investment accounts at this institution hold: the name, "
+        "quantity, price and value of each investment, and your cash there.",
+        "Plaid or the institution may ask you to approve this. Your accounts stay "
+        "linked as they are.",
+        "It keeps reading new holdings until you disconnect.",
+        "aadaa can only read. It cannot trade, move money or change anything there.",
+    ],
+)
+
 
 class NewLink(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -164,6 +184,11 @@ class FinishedLink(BaseModel):
     )
 
 
+class FinishedSharing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    consent_id: UUID
+
+
 class LinkRefused(BaseModel):
     detail: str
     connection_id: UUID | None = Field(
@@ -208,6 +233,12 @@ def consent_terms(claims: MfaClaims) -> ConsentTerms:
     return TERMS
 
 
+@router.get("/consent/investments")
+def investment_terms(claims: MfaClaims) -> ConsentTerms:
+    """Read what the owner has to agree to before sharing a bank's investments."""
+    return INVESTMENT_TERMS
+
+
 @router.post(
     "/link-token",
     status_code=201,
@@ -215,10 +246,7 @@ def consent_terms(claims: MfaClaims) -> ConsentTerms:
 )
 def start_link(body: NewLink, claims: MfaClaims, bank: Configured) -> StartedLink:
     """Store the owner's consent and start a bank sign-in."""
-    if body.consent_version != TERMS.version:
-        raise HTTPException(422, "Agree to the current terms first")
-    with private_transaction(claims) as (conn, owner):
-        consent_id = record_consent(conn, owner, PROVIDER, TERMS.version, TERMS.scopes)
+    owner, consent_id = _agree(claims, body, TERMS)
     with _explained():
         token = bank.provider.start_link(owner)
     return StartedLink(consent_id=consent_id, link_token=token.reveal())
@@ -345,6 +373,65 @@ def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConn
     Accounts keep their IDs. An account that the owner shared since is added, unless it
     may be one that is already here. Then it is in possible_copies.
     """
+    return _resume(claims, bank, connection_id)
+
+
+@router.post(
+    "/{connection_id}/investments/link-token",
+    status_code=201,
+    responses=NOT_FOUND | ENDED | {422: {"description": "Not the current terms"}},
+)
+def start_sharing_investments(
+    connection_id: UUID, body: NewLink, claims: MfaClaims, bank: Configured
+) -> StartedLink:
+    """Store the owner's consent and ask the bank to share investments as well.
+
+    The connection and its accounts stay as they are. Once Link reports success, send
+    the consent to the investments endpoint of this connection.
+    """
+    _, credential = _credential(claims, bank, connection_id)
+    owner, consent_id = _agree(claims, body, INVESTMENT_TERMS)
+    with _explained(), _noting_the_end(claims, connection_id):
+        token = bank.provider.start_link(owner, credential, Capability.POSITIONS)
+    return StartedLink(consent_id=consent_id, link_token=token.reveal())
+
+
+@router.post(
+    "/{connection_id}/investments",
+    responses=NOT_FOUND | ENDED | {422: {"description": "Not the current terms"}},
+)
+def share_investments(
+    connection_id: UUID, body: FinishedSharing, claims: MfaClaims, bank: Configured
+) -> BankConnection:
+    """Start reading holdings after the owner approved it in Link.
+
+    Sending the same consent again changes nothing. If holdings then says unsupported,
+    the institution shares none or the owner did not approve it there.
+    """
+    with private_transaction(claims) as (conn, owner):
+        connection = _connection(conn, owner, connection_id)
+        consent = load_consent(conn, owner, body.consent_id)
+        if consent is None:
+            raise HTTPException(404, "Consent not found")
+        if consent.version != INVESTMENT_TERMS.version:
+            raise HTTPException(422, "Agree to the current terms first")
+        if consent.connection_id == connection_id:
+            return connection
+    return _resume(claims, bank, connection_id, body.consent_id)
+
+
+def _agree(claims: Claims, body: NewLink, terms: ConsentTerms) -> tuple[UUID, UUID]:
+    """Store a consent. Return the owner and its ID."""
+    if body.consent_version != terms.version:
+        raise HTTPException(422, "Agree to the current terms first")
+    with private_transaction(claims) as (conn, owner):
+        return owner, record_consent(conn, owner, PROVIDER, terms.version, terms.scopes)
+
+
+def _resume(
+    claims: Claims, bank: Bank, connection_id: UUID, consent_id: UUID | None = None
+) -> BankConnection:
+    """Start updates again, under one more consent if there is one."""
     _, credential = _credential(claims, bank, connection_id)
     with _explained(), _noting_the_end(claims, connection_id):
         # Fails while the bank still asks for a sign-in, whatever the page says.
@@ -356,6 +443,10 @@ def resume(connection_id: UUID, claims: MfaClaims, bank: Configured) -> BankConn
         add_job(conn, owner, connection_id, JobCause.OWNER)
         if not resume_connection(conn, owner, connection_id):
             raise HTTPException(409, "Access ended. Link the bank as new")
+        if consent_id:
+            if not use_consent(conn, owner, consent_id, connection_id):
+                raise HTTPException(409, "This consent was used for another bank")
+            await_holdings(conn, owner, connection_id)
         link_new_accounts(conn, owner, connection_id, [_source(a) for a in accounts])
         return _connection(conn, owner, connection_id)
 

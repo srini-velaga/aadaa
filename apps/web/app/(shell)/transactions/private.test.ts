@@ -46,6 +46,32 @@ it("reads the signed-in list, never the demo one", async () => {
   });
 });
 
+it("passes on which accounts have transactions that were not saved", async () => {
+  const filters = readFilters(new URLSearchParams());
+  const read = async (page: object) =>
+    source(new Response(), { items: [], next_cursor: null, ...page }).loadPage({
+      filters,
+      cursor: null,
+    });
+  expect(
+    await read({
+      unsaved: [
+        { account_id: "a", count: 2 },
+        { account_id: null, count: 1 },
+      ],
+    }),
+  ).toMatchObject({
+    page: {
+      coverageGaps: [
+        { accountId: "a", count: 2 },
+        { accountId: null, count: 1 },
+      ],
+    },
+  });
+  // The demo's answer has no such list.
+  expect(await read({})).toMatchObject({ page: { coverageGaps: [] } });
+});
+
 it.each(["dining", null])("saves the category %s", async (category) => {
   const { send, updateCategory } = source(new Response(), row);
   expect(

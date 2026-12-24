@@ -1,6 +1,6 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019, 0021 and 0022.
+The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022 and 0025.
 """
 
 import os
@@ -99,10 +99,16 @@ GRANT EXECUTE ON FUNCTION finance_sync.route(text, text) TO finance_webhooks;
 GRANT INSERT (owner_id, id, connection_id, cause)
     ON public.sync_jobs TO finance_webhooks;
 GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_webhooks;
+-- Holdings, ADR 0025. A stored snapshot never changes.
+GRANT SELECT, INSERT ON public.securities, public.holding_snapshots, public.holdings
+    TO finance_worker;
+GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
+GRANT UPDATE (holdings_state, holdings_failures, holdings_success_at)
+    ON public.provider_connections TO finance_worker;
 -- Withdrawn consent and deletion, ADR 0022.
 GRANT UPDATE (withdrawn_at, revoked_at) ON public.provider_connections
     TO finance_worker;
-GRANT SELECT (owner_id, connection_id, withdrawn_at), UPDATE (withdrawn_at)
+GRANT SELECT (owner_id, connection_id, withdrawn_at, scopes), UPDATE (withdrawn_at)
     ON public.bank_consents TO finance_worker;
 GRANT SELECT, UPDATE (erased_at, completed_at) ON public.erasures TO finance_worker;
 -- A token can go only after its connection has ended.

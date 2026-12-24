@@ -88,6 +88,7 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("POST", "/v1/me/export") in ENDPOINTS
     assert ("POST", "/v1/connections") in ENDPOINTS
     assert ("POST", "/v1/connections/link-token") in ENDPOINTS
+    assert ("POST", f"/v1/connections/{ID}/investments") in ENDPOINTS
 
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])

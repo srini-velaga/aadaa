@@ -95,8 +95,9 @@ PLAID_SECRET=
 Fill in the client ID and the **Sandbox** secret from
 [Plaid's dashboard](https://dashboard.plaid.com/developers/keys). Git ignores the file.
 Then run `make check-plaid-sandbox` with Docker running. It uses its own database, never
-prints a key or token, and removes the pretend connections at the end. It does not test
-Plaid's sign-in window or webhooks. See [ADR 0021](adr/0021-linking-a-bank.md).
+prints a key or token, and removes the pretend connections at the end. It covers a bank and a
+brokerage, but not Plaid's sign-in window or webhooks. See
+[ADR 0021](adr/0021-linking-a-bank.md) and [ADR 0025](adr/0025-brokerage-holdings.md).
 
 ### The web app without Python or a database
 
@@ -114,6 +115,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-rename-samples` | Give rows from an older seed their readable names. It leaves names you changed alone |
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
+| `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make db-rollback` | Go back one revision. **This can delete data** |
@@ -149,6 +151,7 @@ revision from the current one.
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
 | 0014 | Open questions about accounts that may be copies, and which IDs an account had before. Those accounts stay out of the totals | Never |
+| 0013 | How the last holdings update of each connection went. Holdings stay | Never |
 | 0012 | When consent was withdrawn, confirmed actions and the record of deletions | A bank is still disconnecting, or any deletion is recorded |
 | 0011 | Bank names, consents, sealed bank tokens and the jobs that owners started | Any token or consent is stored |
 | 0010 | Which transactions the owner left out of their totals. The transactions stay | Any is left out |
@@ -174,7 +177,8 @@ only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins),
 and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 and 0014 (private and
 worker logins). For 0012, create the logins again as described in
-[ADR 0022](adr/0022-export-and-deletion.md). After
+[ADR 0022](adr/0022-export-and-deletion.md).
+[ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
@@ -226,6 +230,8 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
   recovery with its own PostgreSQL container.
 - `make check-dev` needs free default ports and a stopped web dev server. It uses
   its own Compose project and removes only its own test volume.
+- The PostgreSQL and browser suites run four tests at a time. Each test must start its own
+  container or server on a free port. Add `PARALLEL=` to run one at a time.
 - Browser tests need `.venv/bin/playwright install chromium --only-shell` once. On
   Linux add `--with-deps` if browser libraries are missing.
 

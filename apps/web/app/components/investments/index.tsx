@@ -4,12 +4,15 @@ import { useMemo } from "react";
 import { AllocationChart } from "../charts";
 import {
   formatExactAmount,
+  roundAmount,
   sharesOfTotal,
   UNAVAILABLE,
 } from "../charts/charts-format";
 import type { InvestmentsData, InvestmentsProps } from "./investments.types";
 
 export type { InvestmentsData, InvestmentsProps } from "./investments.types";
+
+const PRICE_DIGITS = 6;
 
 function allocation({
   currency,
@@ -23,8 +26,12 @@ function allocation({
       id: "security-" + position.security_id,
       name: position.name,
       quantity: position.quantity,
+      // A value is quantity times price, so it can miss the reported one by less
+      // than a cent.
       amount:
-        position.status === "valued" ? (position.value?.amount ?? null) : null,
+        position.status === "valued" && position.value
+          ? roundAmount(position.value.amount, currency)
+          : null,
       position,
     }));
   return {
@@ -110,7 +117,7 @@ function Holdings({ data }: { data: InvestmentsData }) {
                   )}
                   {position?.status === "unpriced" && (
                     <p className="text-sm text-muted">
-                      Unpriced. No price was reported.
+                      Unpriced. There is no price we can use.
                     </p>
                   )}
                   {!position && amount === null && (
@@ -122,11 +129,18 @@ function Holdings({ data }: { data: InvestmentsData }) {
                         <Figure label="Quantity" value={position.quantity} />
                         <Figure
                           label="Price"
-                          value={formatExactAmount(
-                            position.price?.amount ?? null,
-                            position.price?.currency ?? data.currency,
-                            "en-US",
-                          )}
+                          value={
+                            position.price &&
+                            formatExactAmount(
+                              roundAmount(
+                                position.price.amount,
+                                position.price.currency,
+                                PRICE_DIGITS,
+                              ),
+                              position.price.currency,
+                              "en-US",
+                            )
+                          }
                         />
                       </>
                     )}

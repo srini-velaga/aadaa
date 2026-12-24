@@ -10,8 +10,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from financial_core.accounts import Account, Money
-from financial_core.cash_flow import TransferPair
-from financial_core.ledger import Category, Transaction
+from financial_core.cash_flow import TransferDecision, TransferPair
+from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import (
     DatedBalance,
     DayTotals,
@@ -26,6 +26,7 @@ from sqlalchemy import Connection, Row
 from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
 from database.linking import possible_copies
+from database.sync import load_ledger_and_gaps, unsaved_transactions
 
 from .accounts import Access, Day, _invalid, today
 from .connections import stale_balances
@@ -107,6 +108,7 @@ class DataWarning(BaseModel):
         "stale_balances",
         "possible_copies",
         "missing_transactions",
+        "unsaved_transactions",
         "unsupported_currency",
         "unknown_periods",
         "change_unavailable",
@@ -146,7 +148,12 @@ class NetWorthPoint(BaseModel):
     period: str = Field(description="YYYY-MM for months and YYYY-MM-DD for days.")
     day: date = Field(description="The day this total applies to.")
     amount: Amount
-    partial: bool = Field(description="True when at least one account is left out.")
+    partial: bool = Field(
+        description=(
+            "True when an account is left out, or an included one has bank "
+            "transactions that could not be saved."
+        )
+    )
 
 
 class Overview(Report):
@@ -202,8 +209,8 @@ class MonthlyFlow(Flow):
     partial: bool = Field(
         description=(
             "True when the month is unknown or unfinished, an account does not cover "
-            "it, or a transaction in it was left out. The owner's own choice to leave "
-            "one out does not count as a gap."
+            "it, or a transaction in it was left out or could not be saved. The "
+            "owner's own choice to leave one out does not count as a gap."
         )
     )
 
@@ -362,6 +369,7 @@ def _overview(
     owner: UUID,
     query: OverviewRange,
     stale: Mapping[UUID, date] | None = None,
+    unsaved: Collection[Unsaved] = (),
     copies: Collection[Row[Any]] = (),
 ) -> Overview:
     """Pass the day of the last reading for each account whose balance is stale."""
@@ -386,13 +394,16 @@ def _overview(
         for account_id, last in (stale or {}).items()
         if account_id in now.included and last <= now.day
     ]
+    # Balances do not depend on transactions, but no total may look complete then.
+    gaps = {account_id for gap in unsaved for account_id, _ in gap.places}
+    incomplete = sorted(now.included & gaps)
     change = net_worth_change(before, now)
     history = [
         NetWorthPoint(
             period=period,
             day=total.day,
             amount=_text(total.trend),
-            partial=total.partial,
+            partial=total.partial or not total.included.isdisjoint(gaps),
         )
         for period, total in zip(periods, totals, strict=True)
     ]
@@ -414,6 +425,15 @@ def _overview(
                 "{} accounts have not been updated recently. Their last balances "
                 "count.",
                 account_ids=outdated,
+            ),
+            *_warn(
+                "unsaved_transactions",
+                incomplete,
+                "{} account has bank transactions that could not be saved. Its balance "
+                "comes from the bank and is included.",
+                "{} accounts have bank transactions that could not be saved. Their "
+                "balances come from the bank and are included.",
+                account_ids=incomplete,
             ),
             *_possible_copies(copies),
             *_unsupported(now.unsupported),
@@ -441,12 +461,15 @@ def _overview(
     )
 
 
-def _months(query: CashFlowRange, rows: list[Transaction]) -> list[date]:
+def _months(
+    query: CashFlowRange, rows: list[Transaction], unsaved: Iterable[Unsaved]
+) -> list[date]:
     if _future(query.start):
         raise _invalid("query", "start", "The range cannot reach into the future")
     end = query.end
     if end is None:
-        dates = (row.posted_on for row in rows)
+        dates = [row.posted_on for row in rows]
+        dates += [day for gap in unsaved for _, day in gap.places if day]
         latest = min(max(dates, default=datetime.now(UTC).date()), today())
         end = next_month(max(latest, query.start or EARLIEST))
     if end > next_month(today()):
@@ -466,15 +489,32 @@ def _cash_flow(
     conn: Connection,
     owner: UUID,
     query: CashFlowRange,
+    ledger: list[Transaction],
+    decisions: list[TransferDecision],
+    unsaved: Collection[Unsaved] = (),
     copies: Collection[Row[Any]] = (),
-    *,
-    left_out: bool = True,
 ) -> CashFlow:
     as_of = datetime.now(UTC)
-    ledger, decisions = load_ledger(conn, owner, left_out=left_out)
     accounts = accounts_on(conn, owner, today())
-    months = _months(query, ledger)
-    report = monthly_cash_flow(owner, accounts, ledger, decisions, months, as_of.date())
+    months = _months(query, ledger, unsaved)
+    report = monthly_cash_flow(
+        owner, accounts, ledger, decisions, months, as_of.date(), unsaved
+    )
+    incomplete = {
+        account_id
+        for gap in report.unsaved
+        for account_id, _ in gap.places
+        if account_id
+    }
+    finish = next_month(months[-1])
+    # An account whose transactions in the range could not be saved does have some.
+    unsaved_here = {
+        account_id
+        for gap in report.unsaved
+        for account_id, day in gap.places
+        if day is None or months[0] <= day < finish
+    }
+    silent = [i for i in report.unavailable if i not in unsaved_here]
     rows = {row.id: row for row in ledger}
     period = report.period
 
@@ -514,7 +554,6 @@ def _cash_flow(
     uncounted = [row.id for row in excluded if row.reason != "left_out_by_owner"]
 
     review = transfers(period.transfers.review)
-    finish = next_month(months[-1])
     ignored = [
         row_id
         for answer in period.transfers.unapplied
@@ -534,10 +573,19 @@ def _cash_flow(
         warnings=[
             *_warn(
                 "missing_transactions",
-                report.unavailable,
+                silent,
                 "{} account has no transactions in this range.",
                 "{} accounts have no transactions in this range.",
-                account_ids=report.unavailable,
+                account_ids=silent,
+            ),
+            *_warn(
+                "unsaved_transactions",
+                report.unsaved,
+                "{} bank transaction could not be saved, so these totals may be "
+                "incomplete.",
+                "{} bank transactions could not be saved, so these totals may be "
+                "incomplete.",
+                account_ids=sorted(incomplete),
             ),
             *_possible_copies(copies),
             *_unsupported(report.unsupported),
@@ -600,13 +648,17 @@ def _cash_flow(
 @router.get("/overview", responses=SIGN_IN)
 def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
     """Read net worth, its change and its history, with what they leave out."""
-    return _overview(*access, query, stale_balances(*access), possible_copies(*access))
+    unsaved = unsaved_transactions(*access).values()
+    copies = possible_copies(*access)
+    return _overview(*access, query, stale_balances(*access), unsaved, copies)
 
 
 @router.get("/cash-flow", responses=SIGN_IN)
 def cash_flow(access: Access, query: Annotated[CashFlowRange, Query()]) -> CashFlow:
     """Read income and spending by month and category, with what they leave out."""
-    return _cash_flow(*access, query, possible_copies(*access))
+    ledger, decisions, unsaved = load_ledger_and_gaps(*access)
+    copies = possible_copies(*access)
+    return _cash_flow(*access, query, ledger, decisions, unsaved, copies)
 
 
 @router.get("/demo/overview")
@@ -622,4 +674,5 @@ def demo_cash_flow(
     access: DemoAccess, query: Annotated[CashFlowRange, Query()]
 ) -> CashFlow:
     """The cash flow of the synthetic owner. No sign-in is needed."""
-    return _cash_flow(*access, query, left_out=False)
+    ledger, decisions = load_ledger(*access, left_out=False)
+    return _cash_flow(*access, query, ledger, decisions)

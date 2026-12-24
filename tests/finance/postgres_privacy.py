@@ -286,7 +286,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
                 owner_id=owner,
                 connection_id=connection,
                 source_id="reward",
-                source_account_id="savings",
+                source_account_id="checking",
             )
         )
         conn.execute(
