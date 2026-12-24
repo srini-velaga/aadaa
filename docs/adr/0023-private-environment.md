@@ -49,8 +49,6 @@ prints a password.
 - The demo and this environment use both of Supabase's free projects. There is no staging.
 - The API's address is public, as the demo's is. Every private endpoint checks the session
   itself.
-- Pages that only know the demo's data show it as unavailable until
-  [RKI-86](https://linear.app/rkive15/issue/RKI-86).
 - The nightly backup is [RKI-90](https://linear.app/rkive15/issue/RKI-90) and the bank worker
   [RKI-91](https://linear.app/rkive15/issue/RKI-91). No real data goes in before
   [RKI-92](https://linear.app/rkive15/issue/RKI-92).
