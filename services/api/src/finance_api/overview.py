@@ -485,6 +485,14 @@ def _cash_flow(
     report = monthly_cash_flow(
         owner, accounts, ledger, decisions, months, as_of.date(), unsaved
     )
+    incomplete = {
+        account_id
+        for gap in report.unsaved
+        for account_id, _ in gap.places
+        if account_id
+    }
+    # An account whose transactions could not be saved does have some.
+    silent = [i for i in report.unavailable if i not in incomplete]
     rows = {row.id: row for row in ledger}
     period = report.period
 
@@ -544,10 +552,10 @@ def _cash_flow(
         warnings=[
             *_warn(
                 "missing_transactions",
-                report.unavailable,
+                silent,
                 "{} account has no transactions in this range.",
                 "{} accounts have no transactions in this range.",
-                account_ids=report.unavailable,
+                account_ids=silent,
             ),
             *_warn(
                 "unsaved_transactions",
@@ -556,14 +564,7 @@ def _cash_flow(
                 "incomplete.",
                 "{} bank transactions could not be saved, so these totals may be "
                 "incomplete.",
-                account_ids=sorted(
-                    {
-                        account_id
-                        for gap in report.unsaved
-                        for account_id, _ in gap.places
-                        if account_id
-                    }
-                ),
+                account_ids=sorted(incomplete),
             ),
             *_unsupported(report.unsupported),
             *_warn(

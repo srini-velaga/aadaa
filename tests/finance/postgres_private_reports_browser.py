@@ -271,6 +271,8 @@ def test_browser_marks_what_could_not_be_saved(
             summary.press("Enter")
             warning = section.locator("p").filter(has_text=message)
             expect(warning).to_contain_text("Accounts: Birch")
+        silent = flow.locator("p").filter(has_text="have no transactions")
+        expect(silent).not_to_contain_text("Birch")
         assert fits(page)
 
         page.goto(url + "/transactions")

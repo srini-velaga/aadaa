@@ -15,7 +15,12 @@ from operator import attrgetter
 from uuid import UUID
 
 from financial_core.accounts import Account, Money, NetWorth, usd_net_worth
-from financial_core.cash_flow import CashFlow, TransferDecision, cash_flows
+from financial_core.cash_flow import (
+    MATCH_WINDOW,
+    CashFlow,
+    TransferDecision,
+    cash_flows,
+)
 from financial_core.ledger import Transaction, Unsaved
 
 
@@ -196,8 +201,9 @@ def monthly_cash_flow(
 
     Pass the whole ledger. An account covers the months from its first posted row
     to its last, because nothing shows that it reported outside them. A transaction
-    that could not be stored makes its month partial. Without a date, it could belong
-    to any month in which its account is expected.
+    that could not be stored makes every month partial in which it or the other side
+    of its transfer can be. Without a date, it could belong to any month in which its
+    account is expected.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")
@@ -248,7 +254,15 @@ def monthly_cash_flow(
     for gap in unsaved:
         places = set()
         for account_id, day in gap.places:
-            touched = open_in[account_id] if day is None else [day.replace(day=1)]
+            # It may also be the other side of a transfer that is counted as spending.
+            touched = (
+                open_in[account_id]
+                if day is None
+                else [
+                    near.replace(day=1)
+                    for near in (day - MATCH_WINDOW, day, day + MATCH_WINDOW)
+                ]
+            )
             if not set(touched).isdisjoint(months):
                 uncovered.update(touched)
                 places.add((account_id, day))

@@ -472,8 +472,9 @@ export function ManualAccountItem({
 
       {account.unsavedTransactions ? (
         <p className="mt-3 rounded-2xl bg-caution px-3.5 py-2.5 text-sm text-warning">
-          Partial: {unsavedTransactions(account.unsavedTransactions)}. The
-          balance comes from the bank.
+          Partial: {unsavedTransactions(account.unsavedTransactions)}.
+          {currentBalance?.amount != null &&
+            " The balance comes from the bank."}
         </p>
       ) : null}
 

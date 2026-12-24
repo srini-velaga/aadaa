@@ -409,60 +409,49 @@ def unsaved_transactions(
     The keys are only for comparing two reads. They hold the provider's own IDs, so
     never return or log them.
     """
-    stored = (
+    gaps = conn.execute(
+        select(
+            UnreadableRow.connection_id,
+            UnreadableRow.source_id,
+            UnreadableRow.source_account_id,
+            UnreadableRow.posted_on,
+        ).where(UnreadableRow.owner_id == owner_id)
+    ).all()
+    if not gaps:
+        return {}
+    links = conn.execute(
         select(
             ProviderAccountRow.connection_id,
+            ProviderAccountRow.source_id,
+            ProviderAccountRow.account_id,
+        ).where(ProviderAccountRow.owner_id == owner_id)
+    ).all()
+    accounts = {(row.connection_id, row.source_id): row.account_id for row in links}
+    found = {
+        (row.connection_id, row.source_id): _with_places(
+            None,
+            {(accounts[row.connection_id, row.source_account_id], row.posted_on)},
+        )
+        for row in gaps
+    }
+    # Match the older versions here. Right after a first sync, the database has no
+    # statistics for this owner and would compare every gap with every row.
+    connections = {row.account_id: row.connection_id for row in links}
+    stored = conn.execute(
+        select(
             TransactionRow.source_id,
             TransactionRow.account_id,
             TransactionRow.posted_on,
-        )
-        .join(
-            ProviderAccountRow,
-            sa.and_(
-                ProviderAccountRow.owner_id == TransactionRow.owner_id,
-                ProviderAccountRow.account_id == TransactionRow.account_id,
-            ),
-        )
-        .where(
+        ).where(
             TransactionRow.owner_id == owner_id,
             TransactionRow.current,
             TransactionRow.import_id.is_(None),
         )
-        .subquery()
     )
-    rows = conn.execute(
-        select(
-            UnreadableRow.connection_id,
-            UnreadableRow.source_id,
-            ProviderAccountRow.account_id,
-            UnreadableRow.posted_on,
-            stored.c.account_id.label("older_account_id"),
-            stored.c.posted_on.label("older_posted_on"),
-        )
-        .join(
-            ProviderAccountRow,
-            sa.and_(
-                ProviderAccountRow.owner_id == UnreadableRow.owner_id,
-                ProviderAccountRow.connection_id == UnreadableRow.connection_id,
-                ProviderAccountRow.source_id == UnreadableRow.source_account_id,
-            ),
-        )
-        .outerjoin(
-            stored,
-            sa.and_(
-                stored.c.connection_id == UnreadableRow.connection_id,
-                stored.c.source_id == UnreadableRow.source_id,
-            ),
-        )
-        .where(UnreadableRow.owner_id == owner_id)
-    )
-    found: dict[tuple[UUID, str], Unsaved] = {}
-    for row in rows:
-        places = {(row.account_id, row.posted_on)}
-        if row.older_account_id is not None:
-            places.add((row.older_account_id, row.older_posted_on))
-        key = (row.connection_id, row.source_id)
-        found[key] = _with_places(found.get(key), places)
+    for row in stored:
+        key = (connections.get(row.account_id), row.source_id)
+        if key in found:
+            found[key] = _with_places(found[key], {(row.account_id, row.posted_on)})
     return found
 
 

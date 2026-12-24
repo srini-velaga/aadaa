@@ -343,16 +343,20 @@ def test_months_with_unsaved_transactions_are_partial() -> None:
     def gap(*places: tuple[UUID | None, date | None]) -> Unsaved:
         return Unsaved(frozenset(places))
 
-    before, after = date(2025, 12, 31), date(2026, 4, 1)
+    before, after = date(2025, 12, 25), date(2026, 4, 7)
     assert partial() == ([False, False, False], 0)
-    assert partial(gap((CHECKING, date(2026, 2, 28)))) == ([False, True, False], 1)
+    assert partial(gap((CHECKING, date(2026, 2, 20)))) == ([False, True, False], 1)
     assert partial(gap((CHECKING, before)), gap((None, after))) == (
         [False, False, False],
         0,
     )
+    # The other side of its transfer can be six days away, and is counted without it.
+    assert partial(gap((CHECKING, date(2026, 2, 6)))) == ([True, True, False], 1)
+    assert partial(gap((CHECKING, date(2026, 1, 26)))) == ([True, True, False], 1)
+    assert partial(gap((CHECKING, date(2025, 12, 26)))) == ([True, False, False], 1)
     # An older version is still counted, so its month may be wrong as well.
-    moved = gap((CHECKING, FEB), (CARD, date(2026, 1, 31)))
-    assert partial(moved) == ([True, True, False], 1)
+    moved = gap((CHECKING, date(2026, 3, 15)), (CARD, date(2026, 1, 15)))
+    assert partial(moved) == ([True, False, True], 1)
     # Without a date, it can belong to any month in which its account was open.
     assert partial(gap((CHECKING, None))) == ([True, True, True], 1)
     assert partial(gap((None, None))) == ([True, True, True], 1)
