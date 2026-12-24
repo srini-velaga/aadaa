@@ -75,6 +75,7 @@ from database.provision_worker import WORKER, provision_worker
 from database.refresh import record_revoked, resume_connection
 
 LOGINS_AGAIN = """
+GRANT finance_worker, finance_webhooks, finance_private TO postgres;
 DROP SCHEMA finance_sync, finance_auth CASCADE;
 DROP OWNED BY finance_worker, finance_webhooks, finance_private;
 DROP ROLE finance_worker, finance_webhooks, finance_private;
@@ -465,7 +466,8 @@ def test_a_sync_that_is_running_stores_nothing_after_the_request(
     after = rows_of(two.admin, two.ids[1])
     for table in ("transactions", "balance_observations", "balance_snapshots"):
         assert before[table] == after[table]
-    assert ("999" in repr(after["balance_observations"])) == (moment != "balances")
+    saved = "Decimal('999" in "".join(after["balance_observations"])
+    assert saved == (moment != "balances")
     assert system.jobs()[-1][1:3] == ("blocked", "disconnected")
     two.work()
     assert system.bank.connection_status(system.credential) == "disconnected"

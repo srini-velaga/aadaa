@@ -40,7 +40,7 @@ def erase_requested(conn: Connection, owner_id: UUID) -> bool:
     ).one_or_none()
     if asked is None:
         return False
-    # Repeated, in case a link was stored just after the owner asked.
+    # The request did this already. Nothing may be deleted while a bank is still open.
     withdraw_consent(conn, owner_id)
     _delete(conn, owner_id, _owned() - UNTIL_REVOKED)
     conn.execute(text("SELECT finance_sync.erase_login(:owner)"), {"owner": owner_id})

@@ -154,7 +154,12 @@ does, or after rolling 0012 back and applying it again, an administrator removes
 logins with the statements below. Then run `make db-worker` and
 `database.provision_private` to create them again.
 
+The first statement names the administrator, which is `postgres` on Supabase. It is not a
+superuser there, so it can only drop what belongs to roles it is a member of. Write the
+name out: `TO CURRENT_USER` crashed Supabase's 17.6 database image in our tests.
+
 ```sql
+GRANT finance_worker, finance_webhooks, finance_private TO postgres;
 DROP SCHEMA finance_sync, finance_auth CASCADE;
 DROP OWNED BY finance_worker, finance_webhooks, finance_private;
 DROP ROLE finance_worker, finance_webhooks, finance_private;

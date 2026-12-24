@@ -177,6 +177,9 @@ class LinkRefused(BaseModel):
     )
 
 
+NO_ACCESS = (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
+
+
 class _Refused(Exception):
     def __init__(self, detail: str, **more: Any) -> None:
         self.answer = LinkRefused(detail=detail, **more)
@@ -307,6 +310,11 @@ def _store(
             if not use_consent(conn, owner, body.consent_id, connection_id):
                 raise _Refused("This sign-in was finished already", start_again=True)
             result = _connection(conn, owner, connection_id)
+            if result.state in NO_ACCESS:
+                # Another request stored it, and the owner disconnected it since.
+                raise _Refused(
+                    "This bank was disconnected. Start again", start_again=True
+                )
         return result
     except BaseException:
         _remove_unless_stored(owner, bank, link)
@@ -358,10 +366,7 @@ def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, 
     """Return the owner and the token of a connection that can still be repaired."""
     with private_transaction(claims) as (conn, owner):
         connection = _connection(conn, owner, connection_id)
-        if connection.state in (
-            ConnectionState.DISCONNECTING,
-            ConnectionState.DISCONNECTED,
-        ):
+        if connection.state in NO_ACCESS:
             raise HTTPException(409, "Access ended. Link the bank as new")
         try:
             token = load_credential(conn, bank.keys, owner, connection_id)

@@ -920,6 +920,51 @@ def disconnect(engine: Engine, connection_id: str) -> None:
         withdraw_consent(conn, found.owner_id, found.id)
 
 
+@pytest.mark.parametrize("error", ["ITEM_LOGIN_REQUIRED", "ITEM_NOT_FOUND"])
+@pytest.mark.parametrize("state_", ["paused", "reauth_required"])
+def test_a_late_answer_does_not_undo_a_disconnect(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    error: str,
+    state_: str,
+) -> None:
+    connection = link(send, plaid)
+    set_state(admin, state_)
+    plaid.item().error = error
+
+    def leave(path: str) -> None:
+        plaid.before = lambda path: None
+        disconnect(admin, connection["id"])
+
+    plaid.before = leave
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.state == "disconnecting" and stored.next_attempt_at
+
+
+def test_a_slow_repeat_does_not_join_a_disconnected_bank(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
+
+    def overtake(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            disconnect(admin, send(1, "POST", CONNECTIONS, 201, second)["id"])
+
+    plaid.before = overtake
+    assert send(1, "POST", CONNECTIONS, 409, first)["start_again"]
+    consents = {str(c.id): c for c in rows(admin, BankConsent)}
+    assert consents[second["consent_id"]].withdrawn_at
+    assert consents[first["consent_id"]].connection_id is None
+    assert plaid.items and state(admin) == "disconnecting"
+
+
 def test_a_disconnected_bank_loses_its_token_and_can_be_linked_again(
     admin: Engine,  # noqa: F811
     send: Send,
