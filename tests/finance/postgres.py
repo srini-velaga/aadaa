@@ -435,7 +435,7 @@ def test_manual_account_api(
             entries = call(user, "GET", url(account, "/balances"), 200, params=params)
             return [(e["as_of"], e["amount"]) for e in entries]
 
-        # Both owners use the same IDs, so a missing owner filter shows up.
+        # Both owners use the same IDs, which must never collide.
         savings, card, unknown = UUID(int=500), UUID(int=501), UUID(int=502)
         opening = {
             "request_id": str(savings),
@@ -636,6 +636,7 @@ def test_manual_account_api(
         assert call(1, "PATCH", url(card), 200, json={"name": "Old card"})["name"] == (
             "Old card"
         )
+        call(1, "POST", "/v1/accounts", 409, json=debt)
         archived = call(1, "POST", url(card, "/archive"), 200)
         assert archived["archived_at"]
         assert call(1, "POST", url(card, "/archive"), 200) == archived
@@ -645,6 +646,29 @@ def test_manual_account_api(
         call(1, "POST", url(card, "/balances"), 409, json=entry | fresh)
         assert call(1, "POST", url(card, "/balances"), 201, json=entry) == saved
         assert call(2, "GET", url(savings), 200)["archived_at"] is None
+
+        # A balance that overlaps an archive waits for it and is then refused.
+        with ThreadPoolExecutor(1) as pool:
+            with admin.begin() as conn:
+                conn.execute(
+                    sa.update(AccountRow)
+                    .where(AccountRow.id == savings)
+                    .values(archived_at=sa.func.now())
+                )
+                late = pool.submit(
+                    call, 1, "POST", url(savings, "/balances"), 409, json=entry | fresh
+                )
+                waiting = text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
+                )
+                for _ in range(100):
+                    with admin.connect() as watcher:
+                        if watcher.scalar(waiting):
+                            break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("The balance did not wait for the archive")
+            late.result()
         assert (count(AccountRow), count(Observation)) == before
     private_engine().dispose()
     private_engine.cache_clear()

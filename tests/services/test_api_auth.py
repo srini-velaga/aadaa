@@ -1,10 +1,12 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 from importlib import import_module
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 app = import_module("finance_api").app
 
@@ -77,3 +79,21 @@ def test_manual_accounts_require_mfa(
         assert client.request(method, path).status_code == 401
         headers = {"Authorization": "Bearer " + token(aal="aal1")}
         assert client.request(method, path, headers=headers).status_code == 403
+
+
+def test_api_balance_date_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = import_module("finance_api.accounts")
+    clock = Mock()
+    monkeypatch.setattr(accounts, "datetime", clock)
+
+    def accepts(hour: int, minute: int) -> bool:
+        clock.now.return_value = datetime(2026, 3, 1, hour, minute, tzinfo=UTC)
+        try:
+            accounts.OpeningBalance(amount="1", as_of="2026-03-02")
+        except ValidationError:
+            return False
+        return True
+
+    # March 2 starts in UTC+14 at 10:00 UTC on March 1.
+    assert not accepts(9, 59)
+    assert accepts(10, 0)

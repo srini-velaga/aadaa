@@ -56,6 +56,8 @@ export interface paths {
         /**
          * Create
          * @description Create a manual account. The request ID becomes the account ID.
+         *
+         *     Retrying after the account was renamed returns 409 and creates nothing.
          */
         post: operations["create_v1_accounts_post"];
         delete?: never;

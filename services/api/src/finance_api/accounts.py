@@ -165,17 +165,23 @@ CONFLICT: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _account(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
-    row = conn.execute(
-        select(*fields).where(AccountRow.owner_id == owner, AccountRow.id == account_id)
-    ).one_or_none()
+def _account(
+    conn: Connection, owner: UUID, account_id: UUID, lock: bool = False
+) -> Row[Any]:
+    query = select(*fields).where(
+        AccountRow.owner_id == owner, AccountRow.id == account_id
+    )
+    if lock:
+        query = query.with_for_update(key_share=True)
+    row = conn.execute(query).one_or_none()
     if row is None:
         raise HTTPException(404, "Account not found")
     return row
 
 
 def _manual(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
-    row = _account(conn, owner, account_id)
+    """Load an editable account and lock it, so archiving cannot overlap an edit."""
+    row = _account(conn, owner, account_id, lock=True)
     if row.source != "manual":
         raise HTTPException(409, "Only manual accounts can be edited")
     return row
@@ -243,7 +249,10 @@ def accounts(access: Access) -> list[Account]:
 
 @router.post("/accounts", status_code=201, responses=CONFLICT)
 def create(body: NewAccount, access: Access) -> Account:
-    """Create a manual account. The request ID becomes the account ID."""
+    """Create a manual account. The request ID becomes the account ID.
+
+    Retrying after the account was renamed returns 409 and creates nothing.
+    """
     conn, owner = access
     values = {
         "name": body.name,
@@ -255,7 +264,8 @@ def create(body: NewAccount, access: Access) -> Account:
     row = conn.execute(
         insert(AccountRow)
         .values(owner_id=owner, id=body.request_id, **values)
-        .on_conflict_do_nothing(index_elements=["owner_id", "id"])
+        # Name no index. Overlapping retries can hit either unique constraint.
+        .on_conflict_do_nothing()
         .returning(*fields)
     ).one_or_none()
     if row is None:
