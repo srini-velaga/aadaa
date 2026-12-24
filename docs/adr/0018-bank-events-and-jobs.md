@@ -2,8 +2,9 @@
 
 Proposed for [RKI-10](https://linear.app/rkive15/issue/RKI-10). Plaid tells us when
 something changed, and a private worker then runs the refresh from
-[0017](0017-balance-snapshots.md). Nothing here is deployed. Only tests build the two
-apps, with generated keys, the mock provider and a stand-in for Cloud Tasks.
+[0017](0017-balance-snapshots.md). Nothing here is deployed. Tests build the two apps with
+generated keys, the mock provider and a stand-in for Cloud Tasks.
+[0021](0021-linking-a-bank.md) builds them with Plaid.
 
 ```text
 Plaid → receiver (public) → job and outbox entry in PostgreSQL

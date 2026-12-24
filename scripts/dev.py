@@ -18,12 +18,14 @@ PORTS = {
     "api": int(os.getenv("API_PORT", "8000")),
     "worker": int(os.getenv("WORKER_PORT", "8001")),
 }
-# The one app that receives each database login. The webhook receiver does not run here.
-LOGINS = {
-    "DEMO_DB_": "api",
-    "PRIVATE_DB_": "api",
-    "WORKER_DB_": "worker",
-    "WEBHOOK_DB_": "receiver",
+# The apps that receive each secret. The webhook receiver does not run here.
+SECRETS = {
+    "DEMO_DB_": ("api",),
+    "PRIVATE_DB_": ("api",),
+    "WORKER_DB_": ("worker",),
+    "WEBHOOK_DB_": ("receiver",),
+    "PLAID_": ("api", "worker"),
+    "BANK_TOKEN_": ("api", "worker"),
 }
 DB_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
 COMPOSE = [
@@ -71,7 +73,7 @@ def start_database() -> None:
 
 def launch(name: str) -> subprocess.Popen[bytes]:
     port = str(PORTS[name])
-    others = tuple(prefix for prefix, app in LOGINS.items() if app != name)
+    others = tuple(prefix for prefix, apps in SECRETS.items() if name not in apps)
     env = {k: v for k, v in os.environ.items() if not k.startswith(others)}
     if name == "web":
         env = {k: v for k, v in env.items() if not k.startswith("POSTGRES_")}

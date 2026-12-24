@@ -76,24 +76,40 @@ class UnknownAccount(Exception):
         return "A provider account is not linked yet."
 
 
-def add_connection(
+def find_connection(
     conn: Connection, owner_id: UUID, provider: str, source_id: str
-) -> UUID:
-    """Return our ID for the provider's connection, which stays the same on repeats."""
-    lock_ledger(conn, owner_id)
-    found = conn.scalar(
+) -> UUID | None:
+    return conn.scalar(
         select(ProviderConnection.id).where(
             ProviderConnection.owner_id == owner_id,
             ProviderConnection.provider == provider,
             ProviderConnection.source_id == source_id,
         )
     )
+
+
+def add_connection(
+    conn: Connection,
+    owner_id: UUID,
+    provider: str,
+    source_id: str,
+    institution_id: str | None = None,
+    institution_name: str | None = None,
+) -> UUID:
+    """Return our ID for the provider's connection, which stays the same on repeats."""
+    lock_ledger(conn, owner_id)
+    found = find_connection(conn, owner_id, provider, source_id)
     if found is not None:
         return found
     connection_id = uuid4()
     conn.execute(
         sa.insert(ProviderConnection).values(
-            owner_id=owner_id, id=connection_id, provider=provider, source_id=source_id
+            owner_id=owner_id,
+            id=connection_id,
+            provider=provider,
+            source_id=source_id,
+            institution_id=institution_id,
+            institution_name=institution_name,
         )
     )
     return connection_id
@@ -105,6 +121,8 @@ def link_account(
     connection_id: UUID,
     source_id: str,
     account_id: UUID | None,
+    name: str | None = None,
+    mask: str | None = None,
 ) -> None:
     """Say which account holds a provider account's rows.
 
@@ -127,6 +145,8 @@ def link_account(
                 connection_id=connection_id,
                 source_id=source_id,
                 account_id=account_id,
+                name=name,
+                mask=mask,
             )
         )
     elif known.account_id == account_id:

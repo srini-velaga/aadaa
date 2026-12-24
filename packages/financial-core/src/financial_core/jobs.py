@@ -15,6 +15,8 @@ class JobCause(StrEnum):
     REPAIRED = "repaired"
     # The connection's next planned attempt was due.
     SCHEDULED = "scheduled"
+    # The owner linked, repaired or retried the connection in this app.
+    OWNER = "owner"
 
 
 class JobState(StrEnum):

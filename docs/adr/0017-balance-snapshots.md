@@ -3,7 +3,7 @@
 Proposed for [RKI-13](https://linear.app/rkive15/issue/RKI-13). It extends the balance
 rules of [0005](0005-manual-balance-entries.md) to bank connections and adds to the sync
 from [0016](0016-transaction-sync.md). `finance_worker.refresh` fetches and
-`database.refresh` stores. Only tests with the mock provider call it today.
+`database.refresh` stores. The worker calls both ([0018](0018-bank-events-and-jobs.md)).
 
 ## One snapshot a day
 
@@ -81,7 +81,7 @@ refresh fail, but the balances of the others are saved.
 - **RKI-10** calls `refresh_connection` for each of `due_connections`, or at the returned
   `next_attempt_at`. A run that is killed records nothing, so its queue needs a retry
   limit too. A webhook may refresh an active connection before its next attempt is due.
-- Both buttons need an endpoint. The private login can only read connections.
+- Both buttons need an endpoint. [0021](0021-linking-a-bank.md) adds them.
 
 ## Access
 
@@ -98,8 +98,8 @@ GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
     ON public.balance_snapshots TO finance_worker;
 ```
 
-The private login reads connections, without the sync cursor or the provider's own ID. Run
-this for one provisioned before 0008, and again after a downgrade and upgrade:
+The private login reads connections, without the sync cursor.
+[0021](0021-linking-a-bank.md) lets it do more. Run this for one provisioned before 0008, and again after a downgrade and upgrade:
 
 ```sql
 GRANT SELECT ON public.provider_accounts, public.balance_snapshots TO finance_private;

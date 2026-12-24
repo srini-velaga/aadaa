@@ -46,10 +46,35 @@ def provision_private() -> None:
                 public.imports, public.provider_accounts, public.balance_snapshots,
                 public.left_out_transactions TO finance_private
         """)
-        # Leaves out the sync cursor and the provider's own ID.
+        # Linking and repairing a bank, ADR 0021. Leaves out the sync cursor.
         conn.execute("""
-            GRANT SELECT (owner_id, id, state, failures, next_attempt_at,
-                last_success_at) ON public.provider_connections TO finance_private
+            GRANT SELECT (owner_id, id, provider, source_id, institution_id,
+                institution_name, state, failures, next_attempt_at, last_success_at),
+                INSERT (owner_id, id, provider, source_id, institution_id,
+                    institution_name),
+                UPDATE (state, failures, next_attempt_at)
+                ON public.provider_connections TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT ON public.provider_accounts TO finance_private
+        """)
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, connection_id, key_id, sealed)
+                ON public.connection_credentials TO finance_private
+        """)
+        # Leaving out granted_at keeps the time of a consent under the database clock.
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, id, provider, version, scopes),
+                UPDATE (connection_id, claimed_at)
+                ON public.bank_consents TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, id, connection_id, cause)
+                ON public.sync_jobs TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, job_id, number)
+                ON public.job_outbox TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, UPDATE (name, archived_at)
