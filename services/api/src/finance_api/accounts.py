@@ -20,7 +20,12 @@ from pydantic import (
 from sqlalchemy import Connection, Row, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from database.balances import RequestConflict, record_balance, shown_balances
+from database.balances import (
+    RequestConflict,
+    latest_balances,
+    record_balance,
+    shown_balances,
+)
 from database.models import AccountRow, Observation
 
 from .auth import authorized, sign_out
@@ -49,9 +54,13 @@ def _iso_day(value: object) -> object:
     raise ValueError("Use a calendar date written as YYYY-MM-DD")
 
 
-def _not_future(value: date) -> date:
+def today() -> date:
     # UTC+14 is the furthest ahead any local calendar can be.
-    if value > (datetime.now(UTC) + timedelta(hours=14)).date():
+    return (datetime.now(UTC) + timedelta(hours=14)).date()
+
+
+def _not_future(value: date) -> date:
+    if value > today():
         raise ValueError("A balance date cannot be in the future")
     return value
 
@@ -125,6 +134,15 @@ class Balance(BaseModel):
     as_of: date = Field(description="Calendar date the balance applies to.")
     observed_at: datetime = Field(description="When this entry was saved.")
     note: str | None
+
+
+class DemoAccount(Account):
+    balance: Balance | None = Field(
+        description=(
+            "The entry that counts today, as in the overview. Null when the account "
+            "has none. A null amount inside it is unknown too."
+        )
+    )
 
 
 class Rename(BaseModel):
@@ -250,9 +268,15 @@ def accounts(access: Access) -> list[Account]:
 
 
 @demo_router.get("/accounts")
-def demo_accounts(access: DemoAccess) -> list[Account]:
-    """List the synthetic owner's accounts. No sign-in, and nothing to save."""
-    return _accounts(*access)
+def demo_accounts(access: DemoAccess) -> list[DemoAccount]:
+    """List the synthetic owner's accounts and balances. No sign-in, read only."""
+    conn, owner = access
+    rows = conn.execute(latest_balances(owner, today()))
+    balances = {row.account_id: _balance(row) for row in rows}
+    return [
+        DemoAccount(**account.model_dump(), balance=balances.get(account.id))
+        for account in _accounts(conn, owner)
+    ]
 
 
 @router.post("/accounts", status_code=201, responses=CONFLICT)

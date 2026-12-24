@@ -107,7 +107,9 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         conn.exec_driver_sql(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, balance_observations, "
             "transactions, category_overrides, transfer_links, securities, "
-            "holding_snapshots, holdings TO app"
+            "holding_snapshots, holdings, import_previews, imports, "
+            "provider_connections, provider_accounts, unreadable_transactions, "
+            "balance_snapshots TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -281,6 +283,11 @@ def test_private_sessions(
         "securities",
         "holding_snapshots",
         "holdings",
+        "import_previews",
+        "imports",
+        "provider_connections",
+        "provider_accounts",
+        "balance_snapshots",
     ):
         with admin.begin() as conn:
             conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
@@ -1136,7 +1143,7 @@ def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             )
             assert response.status_code == 200
             assert response.json() == {
-                "name": "Synthetic checking 101",
+                "name": "Main checking",
                 "currency": "USD",
                 "amount": "4285.50",
                 "as_of": "2026-01-01T12:00:00Z",
@@ -1150,6 +1157,56 @@ def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             assert failed.json() is None
 
     asyncio.run(exercise())
+
+
+def test_demo_connections_are_reused_without_an_owner(
+    demo: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(demo)
+    engine = reader_engine()
+    assert reader_engine() is engine
+    pid = text("SELECT pg_backend_pid()")
+    accounts = select(AccountRow.owner_id)
+
+    def visit(owner: UUID) -> int:
+        with owner_transaction(engine, owner) as conn:
+            assert set(conn.scalars(accounts)) == {owner}
+            return int(conn.scalar(pid) or 0)
+
+    # One connection serves both owners in turn, and nobody between them.
+    first = visit(DEMO)
+    for failing in (False, True):
+        if failing:
+            with pytest.raises(sa.exc.DBAPIError), owner_transaction(engine, DEMO) as c:
+                assert c.scalars(accounts).all()
+                c.exec_driver_sql("SELECT 1 / 0")
+        with engine.begin() as conn:
+            assert conn.scalar(pid) == first
+            assert not conn.scalar(text("SELECT current_setting('finance.owner_id')"))
+            assert not conn.scalars(accounts).all()
+        assert visit(SECOND) == first
+        assert visit(DEMO) == first
+
+    # Two revisions can overlap while deploying. Supabase Free allows 15.
+    held = [engine.connect() for _ in range(5)]
+    with pytest.raises(sa.exc.TimeoutError):
+        engine.connect()
+    for conn in held:
+        conn.close()
+
+    # A pooler restart or a paused container leaves dead connections behind.
+    with demo.begin() as conn:
+        conn.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE usename = 'finance_demo_reader'"
+            )
+        )
+    assert visit(DEMO) != first
+    # A new password or server gets its own pool.
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    assert reader_engine() is not engine
+    engine.dispose()
 
 
 @contextmanager

@@ -204,6 +204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bank Connections
+         * @description List bank connections, what to do about broken ones and how old balances are.
+         */
+        get: operations["bank_connections_v1_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/accounts": {
         parameters: {
             query?: never;
@@ -213,7 +233,7 @@ export interface paths {
         };
         /**
          * Demo Accounts
-         * @description List the synthetic owner's accounts. No sign-in, and nothing to save.
+         * @description List the synthetic owner's accounts and balances. No sign-in, read only.
          */
         get: operations["demo_accounts_v1_demo_accounts_get"];
         put?: never;
@@ -315,6 +335,96 @@ export interface paths {
         get: operations["demo_transactions_v1_demo_transactions_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Imports
+         * @description List confirmed imports, newest first, including undone ones.
+         */
+        get: operations["imports_v1_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo
+         * @description Undo a confirmed import, or cancel a preview and delete its file.
+         *
+         *     Undoing hides the transactions of this import only, and removes the owner's
+         *     categories and transfer answers for them. Undoing again changes nothing.
+         */
+        delete: operations["undo_v1_imports__import_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/{import_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm
+         * @description Add the previewed rows, all or none, and delete the uploaded file.
+         *
+         *     Confirming again returns the same import and adds nothing. A 409 can mean that a
+         *     row still needs a choice, for example because another import added it meanwhile.
+         *     Preview the file again then.
+         */
+        post: operations["confirm_v1_imports__import_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/imports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description Check a file and show what it would add. No transaction is saved.
+         *
+         *     The file is kept until it is confirmed, cancelled or replaced by another preview
+         *     for the same account, and for 24 hours at most.
+         */
+        post: operations["preview_v1_imports_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -474,6 +584,38 @@ export interface components {
              */
             observed_at: string;
         };
+        /** BankConnection */
+        BankConnection: {
+            /**
+             * Accounts
+             * @description Without archived accounts.
+             */
+            accounts: components["schemas"]["LinkedAccount"][];
+            /**
+             * Action
+             * @description What the owner can do. To reconnect is to sign in to the institution again. To retry is to start updates that stopped after a long outage.
+             */
+            action: ("reconnect" | "retry") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Success At */
+            last_success_at: string | null;
+            /**
+             * Last Update Failed
+             * @description True from a failed update until one succeeds.
+             */
+            last_update_failed: boolean;
+            /**
+             * Next Attempt At
+             * @description Null when no further update is planned.
+             */
+            next_attempt_at: string | null;
+            /** @description Only an active connection is refreshed. A disconnected one lost its access for good, so the institution must be linked as new. */
+            state: components["schemas"]["ConnectionState"];
+        };
         /** CashFlow */
         CashFlow: {
             /**
@@ -560,6 +702,26 @@ export interface components {
              */
             since: string;
         };
+        /** Choices */
+        Choices: {
+            /**
+             * Keep Lines
+             * @description Lines that need a choice and are right, so add them.
+             * @default []
+             */
+            keep_lines: number[];
+            /**
+             * Skip Lines
+             * @description Lines to leave out. Every rejected line must be listed.
+             * @default []
+             */
+            skip_lines: number[];
+        };
+        /**
+         * ConnectionState
+         * @enum {string}
+         */
+        ConnectionState: "active" | "paused" | "reauth_required" | "disconnected";
         /** Coverage */
         Coverage: {
             /**
@@ -594,7 +756,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "transfers_to_review" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**
@@ -602,6 +764,35 @@ export interface components {
              * @default []
              */
             transaction_ids: string[];
+        };
+        /**
+         * DateFormat
+         * @enum {string}
+         */
+        DateFormat: "YYYY-MM-DD" | "MM/DD/YYYY" | "MM/DD/YY";
+        /** DemoAccount */
+        DemoAccount: {
+            /** Archived At */
+            archived_at: string | null;
+            /** @description The entry that counts today, as in the overview. Null when the account has none. A null amount inside it is unknown too. */
+            balance: components["schemas"]["Balance"] | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Institution Name */
+            institution_name: string | null;
+            kind: components["schemas"]["AccountType"];
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @description Only "manual" accounts can be edited.
+             */
+            source: string;
         };
         /** DemoChecking */
         DemoChecking: {
@@ -722,6 +913,72 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Import */
+        Import: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Added
+             * @description Transactions the import added, even if undone.
+             */
+            added: number;
+            /**
+             * Confirmed At
+             * Format: date-time
+             */
+            confirmed_at: string;
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Skipped Lines */
+            skipped_lines: number[];
+            /** Undone At */
+            undone_at: string | null;
+        };
+        /** ImportPreview */
+        ImportPreview: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the uploaded file is deleted if nobody confirms it.
+             */
+            expires_at: string;
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Money In
+             * @description Total of the usable rows that add money.
+             */
+            money_in: string;
+            /**
+             * Money Out
+             * @description Total of the others, as a negative number.
+             */
+            money_out: string;
+            /** Rejected */
+            rejected: components["schemas"]["RejectedLines"][];
+            /** Rows */
+            rows: components["schemas"]["PreviewRow"][];
+        };
         /** LedgerRow */
         LedgerRow: {
             /**
@@ -748,6 +1005,29 @@ export interface components {
              * Format: date
              */
             posted_on: string;
+        };
+        /** LinkedAccount */
+        LinkedAccount: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * As Of
+             * @description The day that the last reading closes. Null when there is none.
+             */
+            as_of: string | null;
+            /**
+             * Source At
+             * @description When the institution says that balance was true.
+             */
+            source_at: string | null;
+            /**
+             * Stale
+             * @description True when that is longer ago than an account of this type should be. The balance still counts in every total, so show its age.
+             */
+            stale: boolean;
         };
         /** MonthlyFlow */
         MonthlyFlow: {
@@ -848,6 +1128,40 @@ export interface components {
              */
             request_id: string;
         };
+        /** NewImport */
+        NewImport: {
+            /**
+             * Account Id
+             * Format: uuid
+             * @description A manual account that is not archived.
+             */
+            account_id: string;
+            /**
+             * Amount Column
+             * @description A name from the file's first row, as written there.
+             */
+            amount_column: string;
+            /**
+             * Content
+             * @description The original file, Base64 encoded. UTF-8 text of at most 1000000 bytes and 5000 rows, separated by commas.
+             */
+            content: string;
+            /**
+             * Date Column
+             * @description A name from the file's first row, as written there.
+             */
+            date_column: string;
+            date_format: components["schemas"]["DateFormat"];
+            /** File Name */
+            file_name: string;
+            /**
+             * Merchant Column
+             * @description A name from the file's first row, as written there.
+             */
+            merchant_column: string;
+            /** @description What an amount without a minus sign means in this file. Ask the owner, because many card files list purchases as positive numbers. */
+            positive_amounts: components["schemas"]["PositiveAmounts"];
+        };
         /** OpeningBalance */
         OpeningBalance: {
             /**
@@ -916,12 +1230,82 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
         };
+        /**
+         * PositiveAmounts
+         * @description What a number without a minus sign means. Card files often use money_out.
+         * @enum {string}
+         */
+        PositiveAmounts: "money_in" | "money_out";
+        /**
+         * PossibleDuplicate
+         * @description The row repeats either a saved transaction or an earlier line of the file.
+         */
+        PossibleDuplicate: {
+            /**
+             * Line
+             * @description The earlier line of this file with the same values.
+             */
+            line: number | null;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Transaction Id
+             * @description The saved transaction with the same date and amount.
+             */
+            transaction_id: string | null;
+        };
+        /** PreviewRow */
+        PreviewRow: {
+            /**
+             * Amount
+             * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
+             */
+            amount: string;
+            /**
+             * Last Line
+             * @description Later than line when a quoted value spans lines. A stray quote can hide whole rows this way, so show the owner which lines this row took in.
+             */
+            last_line: number;
+            /**
+             * Line
+             * @description The first line of the row. Use it for choices.
+             */
+            line: number;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Needs Choice
+             * @description Whether the owner must keep or skip this line, because it may be a duplicate or spans several lines.
+             */
+            needs_choice: boolean;
+            possible_duplicate: components["schemas"]["PossibleDuplicate"] | null;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+        };
         /** Price */
         Price: {
             /** Amount */
             amount: string;
             /** Currency */
             currency: string;
+        };
+        /** RejectedLines */
+        RejectedLines: {
+            /**
+             * Last Line
+             * @description Differs when a quoted value spans lines.
+             */
+            last_line: number;
+            /**
+             * Line
+             * @description The first line of the row. Use it to skip the row.
+             */
+            line: number;
+            /** Reasons */
+            reasons: string[];
         };
         /** Rename */
         Rename: {
@@ -1690,6 +2074,47 @@ export interface operations {
             };
         };
     };
+    bank_connections_v1_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_accounts_v1_demo_accounts_get: {
         parameters: {
             query?: never;
@@ -1705,7 +2130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Account"][];
+                    "application/json": components["schemas"]["DemoAccount"][];
                 };
             };
             /** @description Unavailable */
@@ -1921,6 +2346,242 @@ export interface operations {
                 };
             };
             /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    imports_v1_imports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Import"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    undo_v1_imports__import_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_v1_imports__import_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Choices"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Import"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not possible for this account or import as it is now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_v1_imports_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not possible for this account or import as it is now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

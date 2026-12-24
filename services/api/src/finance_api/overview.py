@@ -1,7 +1,7 @@
 """Net worth and monthly cash flow with their gaps. See ADRs 0007 and 0011."""
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -26,7 +26,8 @@ from sqlalchemy import Connection
 from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
 
-from .accounts import Access, Day, _invalid
+from .accounts import Access, Day, _invalid, today
+from .connections import stale_balances
 from .demo import DemoAccess
 from .transactions import SIGN_IN
 
@@ -102,6 +103,7 @@ class Coverage(BaseModel):
 class DataWarning(BaseModel):
     code: Literal[
         "missing_balances",
+        "stale_balances",
         "missing_transactions",
         "unsupported_currency",
         "unknown_periods",
@@ -232,13 +234,8 @@ def _percent(ratio: Fraction | None) -> str | None:
     return format(Decimal(f"{round(ratio * 10_000)}E-2"), "f")
 
 
-def _today() -> date:
-    # UTC+14 is the furthest ahead any local calendar can be.
-    return (datetime.now(UTC) + timedelta(hours=14)).date()
-
-
 def _future(value: date | None) -> bool:
-    return value is not None and value > _today()
+    return value is not None and value > today()
 
 
 def _warn(
@@ -302,7 +299,7 @@ def _overview_range(
             a.archived_at.astimezone(UTC).date() for a in accounts if a.archived_at
         ]
         dates = [b.as_of for b in balances] + archived
-        latest = min(max(dates, default=datetime.now(UTC).date()), _today())
+        latest = min(max(dates, default=datetime.now(UTC).date()), today())
         end = max(latest, query.start or EARLIEST) + timedelta(days=1)
     last = end - timedelta(days=1)
     if _future(last):
@@ -342,7 +339,13 @@ def _change_warning(before: DayTotals, now: DayTotals) -> list[DataWarning]:
     return _warn(code, [change], message, message, account_ids=ids)
 
 
-def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
+def _overview(
+    conn: Connection,
+    owner: UUID,
+    query: OverviewRange,
+    stale: Mapping[UUID, date] | None = None,
+) -> Overview:
+    """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
     # Accounts come second. One added in between is harmless, but a balance whose
     # account is missing is not.
@@ -350,7 +353,7 @@ def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
         DatedBalance(row.account_id, row.as_of, row.amount)
         for row in conn.execute(shown_balances(owner))
     ]
-    accounts = accounts_on(conn, owner, _today())
+    accounts = accounts_on(conn, owner, today())
     start, end = _overview_range(query, accounts, balances)
     since = start - timedelta(days=1)
     periods = _periods(start, end, query.interval)
@@ -358,6 +361,12 @@ def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
         owner, accounts, balances, [since, *periods.values()]
     )
     now = totals[-1]
+    # A range that ends before the last reading counts an earlier, settled balance.
+    outdated = [
+        account_id
+        for account_id, last in (stale or {}).items()
+        if account_id in now.included and last <= now.day
+    ]
     change = net_worth_change(before, now)
     history = [
         NetWorthPoint(
@@ -378,6 +387,14 @@ def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
                 "{} account has no known balance and is left out.",
                 "{} accounts have no known balance and are left out.",
                 account_ids=now.unavailable,
+            ),
+            *_warn(
+                "stale_balances",
+                outdated,
+                "{} account has not been updated recently. Its last balance counts.",
+                "{} accounts have not been updated recently. Their last balances "
+                "count.",
+                account_ids=outdated,
             ),
             *_unsupported(now.unsupported),
             *_warn(
@@ -410,9 +427,9 @@ def _months(query: CashFlowRange, rows: list[Transaction]) -> list[date]:
     end = query.end
     if end is None:
         dates = (row.posted_on for row in rows)
-        latest = min(max(dates, default=datetime.now(UTC).date()), _today())
+        latest = min(max(dates, default=datetime.now(UTC).date()), today())
         end = next_month(max(latest, query.start or EARLIEST))
-    if end > next_month(_today()):
+    if end > next_month(today()):
         raise _invalid("query", "end", "The range cannot reach into the future")
     start = query.start or max(date(end.year - 1, end.month, 1), EARLIEST)
     if end <= start:
@@ -428,7 +445,7 @@ def _months(query: CashFlowRange, rows: list[Transaction]) -> list[date]:
 def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
     as_of = datetime.now(UTC)
     ledger, decisions = load_ledger(conn, owner)
-    accounts = accounts_on(conn, owner, _today())
+    accounts = accounts_on(conn, owner, today())
     months = _months(query, ledger)
     report = monthly_cash_flow(owner, accounts, ledger, decisions, months, as_of.date())
     rows = {row.id: row for row in ledger}
@@ -545,7 +562,7 @@ def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
 @router.get("/overview", responses=SIGN_IN)
 def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
     """Read net worth, its change and its history, with what they leave out."""
-    return _overview(*access, query)
+    return _overview(*access, query, stale_balances(*access))
 
 
 @router.get("/cash-flow", responses=SIGN_IN)

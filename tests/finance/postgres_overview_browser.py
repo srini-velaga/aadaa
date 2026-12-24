@@ -41,7 +41,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(headline).to_contain_text("$3,643.32")
         expect(headline).to_contain_text("Jan 1, 2026")
         expect(headline).to_contain_text("3 of 4 accounts included")
-        expect(headline).to_contain_text("Synthetic savings 104")
+        expect(headline).to_contain_text("Vacation savings")
         expect(headline).to_contain_text("UTC")
         expect(flow).to_contain_text("$31,200.00")
         expect(flow).to_contain_text("3 transactions are not counted")

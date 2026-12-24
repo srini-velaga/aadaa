@@ -684,7 +684,9 @@ def test_runtime_logins(
         sa.update(TransactionRow).values(amount=0),
         sa.update(TransactionRow).values(provider_category="other"),
         sa.delete(TransactionRow),
-        sa.insert(TransactionRow).values(owner_id=DEMO, id=uuid4()),
+        sa.insert(TransactionRow).values(
+            owner_id=DEMO, id=uuid4(), provider_category="other"
+        ),
     )
     moves = (
         sa.update(CategoryOverride).values(transaction_id=rows[1].id),

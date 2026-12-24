@@ -10,8 +10,10 @@ from starlette.middleware.base import RequestResponseEndpoint
 from database.demo import checking, reader_engine
 
 from .accounts import demo_router, router
+from .connections import router as connections
 from .errors import handle_errors
 from .holdings import router as holdings
+from .imports import router as imports
 from .overview import router as overview
 from .transactions import router as transactions
 
@@ -21,6 +23,8 @@ app.include_router(demo_router)
 app.include_router(transactions)
 app.include_router(holdings)
 app.include_router(overview)
+app.include_router(imports)
+app.include_router(connections)
 handle_errors(app)
 
 

@@ -96,6 +96,16 @@ db-rollback:
 db-seed:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.seed
 
+# Deletes uploaded CSV files after their 24 hours. Schedule it daily. See ADR 0014.
+.PHONY: db-expire-imports
+db-expire-imports:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.imports
+
+# For databases seeded before the sample names became readable. Safe to repeat.
+.PHONY: db-rename-samples
+db-rename-samples:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.rename_samples
+
 # Suites that start PostgreSQL have no test_ prefix, so plain pytest skips them.
 PROVIDER_TESTS = $(shell find tests/providers -name '*.py' 2>/dev/null)
 DATABASE_TESTS = tests/finance $(if $(PROVIDER_TESTS),tests/providers)
@@ -105,7 +115,7 @@ POSTGRES_TESTS = $(shell find tests -name 'postgres*.py')
 check-database:
 	.venv/bin/ruff check database packages/financial-core packages/providers $(DATABASE_TESTS)
 	.venv/bin/ruff format --check database packages/financial-core packages/providers $(DATABASE_TESTS)
-	.venv/bin/mypy database packages/financial-core/src packages/providers/src packages/service-runtime/src services/api/src $(DATABASE_TESTS)
+	.venv/bin/mypy database packages/financial-core/src packages/providers/src packages/service-runtime/src services/*/src $(DATABASE_TESTS)
 	.venv/bin/python -m pytest -q $(DATABASE_TESTS)
 	.venv/bin/python -m pytest -q $(POSTGRES_TESTS) -k "not browser"
 

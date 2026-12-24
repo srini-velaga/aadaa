@@ -1,0 +1,96 @@
+"""Refresh one connection's balances and transactions, and record how it went.
+
+The rules are in docs/adr/0017-balance-snapshots.md.
+"""
+
+from uuid import UUID
+
+from financial_core.connections import ConnectionState
+from providers.contracts import (
+    ConnectionClosed,
+    Provider,
+    ProviderError,
+    ProviderUnavailable,
+    ReauthRequired,
+    Secret,
+    Unsupported,
+)
+from sqlalchemy import Engine
+
+from database.connection import owner_transaction
+from database.refresh import (
+    BalanceReading,
+    ConnectionHealth,
+    load_health,
+    record_ended,
+    record_failure,
+    record_success,
+    save_balances,
+)
+from database.sync import UnknownAccount
+
+from .sync import sync_connection
+
+
+def refresh_connection(
+    engine: Engine,
+    provider: Provider,
+    owner_id: UUID,
+    connection_id: UUID,
+    credential: Secret,
+) -> ConnectionHealth:
+    """Try once, and return the state that the connection is in afterwards.
+
+    Schedule the next call for its next_attempt_at. When that is None, stop: the
+    provider is not asked again until resume_connection is called. Failures of the
+    provider are recorded and not raised. Any other error is recorded and raised.
+    """
+    with owner_transaction(engine, owner_id) as conn:
+        seen = load_health(conn, owner_id, connection_id)
+    if seen.state != ConnectionState.ACTIVE:
+        return seen
+    try:
+        _refresh(engine, provider, owner_id, connection_id, credential)
+    except Exception as error:
+        with owner_transaction(engine, owner_id) as conn:
+            if isinstance(error, ReauthRequired):
+                state = ConnectionState.REAUTH_REQUIRED
+                record_ended(conn, owner_id, connection_id, seen, state)
+            elif isinstance(error, ConnectionClosed):
+                state = ConnectionState.DISCONNECTED
+                record_ended(conn, owner_id, connection_id, seen, state)
+            else:
+                wait = (
+                    error.retry_after
+                    if isinstance(error, ProviderUnavailable)
+                    else None
+                )
+                record_failure(conn, owner_id, connection_id, seen, wait)
+        if not isinstance(error, ProviderError | UnknownAccount):
+            raise
+    else:
+        with owner_transaction(engine, owner_id) as conn:
+            record_success(conn, owner_id, connection_id, seen)
+    with owner_transaction(engine, owner_id) as conn:
+        return load_health(conn, owner_id, connection_id)
+
+
+def _refresh(
+    engine: Engine,
+    provider: Provider,
+    owner_id: UUID,
+    connection_id: UUID,
+    credential: Secret,
+) -> None:
+    # Balances come first and commit alone. A sync that fails must not hold them back.
+    balances = provider.fetch_balances(credential)
+    unlinked: set[str] = set()
+    if not isinstance(balances, Unsupported):
+        readings = [
+            BalanceReading(b.account_id, b.current, b.observed_at) for b in balances
+        ]
+        with owner_transaction(engine, owner_id) as conn:
+            unlinked = save_balances(conn, owner_id, connection_id, readings)
+    sync_connection(engine, provider, owner_id, connection_id, credential)
+    if unlinked:
+        raise UnknownAccount
