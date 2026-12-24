@@ -167,6 +167,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cash-flow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Flow
+         * @description Read income and spending by month and category, with what they leave out.
+         */
+        get: operations["cash_flow_v1_cash_flow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/accounts/{account_id}/holdings": {
         parameters: {
             query?: never;
@@ -179,6 +199,26 @@ export interface paths {
          * @description Read the same for the synthetic owner, without signing in.
          */
         get: operations["demo_holdings_v1_demo_accounts__account_id__holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/cash-flow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Cash Flow
+         * @description The cash flow of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_cash_flow_v1_demo_cash_flow_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -204,6 +244,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Overview
+         * @description The overview of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_overview_v1_demo_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/transactions": {
         parameters: {
             query?: never;
@@ -216,6 +276,26 @@ export interface paths {
          * @description List the synthetic owner's transactions. No sign-in, and nothing to save.
          */
         get: operations["demo_transactions_v1_demo_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Overview
+         * @description Read net worth, its change and its history, with what they leave out.
+         */
+        get: operations["overview_v1_overview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -357,6 +437,47 @@ export interface components {
              */
             observed_at: string;
         };
+        /** CashFlow */
+        CashFlow: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these figures were read.
+             */
+            as_of: string;
+            /**
+             * Categories
+             * @description Spending in the whole range, largest first. Adds up to the total.
+             */
+            categories: components["schemas"]["CategorySpending"][];
+            coverage: components["schemas"]["Coverage"];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Excluded
+             * @description Transactions in the range that no total counts.
+             */
+            excluded: components["schemas"]["ExcludedRow"][];
+            /**
+             * Matched Transfers
+             * @description Moves between the owner's accounts, which no total counts.
+             */
+            matched_transfers: components["schemas"]["Transfer"][];
+            /** Months */
+            months: components["schemas"]["MonthlyFlow"][];
+            total: components["schemas"]["Flow"];
+            /**
+             * Transfers To Review
+             * @description Possible transfers. A side with an income or spending category still counts until the owner accepts the match.
+             */
+            transfers_to_review: components["schemas"]["Transfer"][];
+            /** Warnings */
+            warnings: components["schemas"]["DataWarning"][];
+        };
         /**
          * Category
          * @description Provider adapters map their own taxonomy onto these values.
@@ -367,6 +488,83 @@ export interface components {
         CategoryChoice: {
             /** @description Null removes the override and returns to the original category. */
             category: components["schemas"]["Category"] | null;
+        };
+        /** CategorySpending */
+        CategorySpending: {
+            /**
+             * Amount
+             * @description Negative when refunds exceed purchases.
+             */
+            amount: string;
+            /** @description Null is uncategorized spending. */
+            category: components["schemas"]["Category"] | null;
+        };
+        /** Change */
+        Change: {
+            /**
+             * Amount
+             * @description Null unless both days are known and total the same accounts.
+             */
+            amount: string | null;
+            /**
+             * Baseline
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            baseline: string | null;
+            /**
+             * Percent
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the baseline is zero or negative.
+             */
+            percent: string | null;
+            /**
+             * Since
+             * Format: date
+             * @description The day before the range starts.
+             */
+            since: string;
+        };
+        /** Coverage */
+        Coverage: {
+            /**
+             * Included
+             * @description Accounts that the figures include.
+             */
+            included: number;
+            /**
+             * Total
+             * @description Included, unavailable and unsupported accounts.
+             */
+            total: number;
+            /**
+             * Unavailable
+             * @description Accounts without data to include.
+             */
+            unavailable: string[];
+            /**
+             * Unsupported
+             * @description Accounts left out because they are not in this currency.
+             */
+            unsupported: string[];
+        };
+        /** DataWarning */
+        DataWarning: {
+            /**
+             * Account Ids
+             * @default []
+             */
+            account_ids: string[];
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "missing_balances" | "missing_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "transfers_to_review" | "transfer_answers_not_applied";
+            /** Message */
+            message: string;
+            /**
+             * Transaction Ids
+             * @default []
+             */
+            transaction_ids: string[];
         };
         /** DemoChecking */
         DemoChecking: {
@@ -379,11 +577,61 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ExcludedRow */
+        ExcludedRow: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money out is negative.
+             */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized";
+        };
         /**
          * ExclusionKind
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized";
+        /** Flow */
+        Flow: {
+            /**
+             * Income
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            income: string | null;
+            /**
+             * Net
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            net: string | null;
+            /**
+             * Spending
+             * @description Positive when money is spent.
+             */
+            spending: string | null;
+        };
         /** HeldCash */
         HeldCash: {
             /**
@@ -436,6 +684,85 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LedgerRow */
+        LedgerRow: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money out is negative.
+             */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+        };
+        /** MonthlyFlow */
+        MonthlyFlow: {
+            /**
+             * Income
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            income: string | null;
+            /**
+             * Net
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            net: string | null;
+            /**
+             * Partial
+             * @description True when the month is unknown or unfinished, an account does not cover it, or a transaction in it was left out.
+             */
+            partial: boolean;
+            /**
+             * Period
+             * @description YYYY-MM
+             */
+            period: string;
+            /**
+             * Spending
+             * @description Positive when money is spent.
+             */
+            spending: string | null;
+        };
+        /** NetWorthPoint */
+        NetWorthPoint: {
+            /**
+             * Amount
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            amount: string | null;
+            /**
+             * Day
+             * Format: date
+             * @description The day this total applies to.
+             */
+            day: string;
+            /**
+             * Partial
+             * @description True when at least one account is left out.
+             */
+            partial: boolean;
+            /**
+             * Period
+             * @description YYYY-MM for months and YYYY-MM-DD for days.
+             */
+            period: string;
         };
         /** NewAccount */
         NewAccount: {
@@ -499,6 +826,58 @@ export interface components {
             as_of: string;
             /** Note */
             note?: string | null;
+        };
+        /** Overview */
+        Overview: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these figures were read.
+             */
+            as_of: string;
+            /**
+             * Assets
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            assets: string | null;
+            change: components["schemas"]["Change"];
+            coverage: components["schemas"]["Coverage"];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Day
+             * Format: date
+             * @description The day the totals apply to, the last in range.
+             */
+            day: string;
+            /**
+             * Debts
+             * @description Positive when money is owed.
+             */
+            debts: string | null;
+            /** History */
+            history: components["schemas"]["NetWorthPoint"][];
+            /**
+             * Interval
+             * @enum {string}
+             */
+            interval: "day" | "month";
+            /**
+             * Net Worth
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            net_worth: string | null;
+            /**
+             * Oldest Balance
+             * @description Date of the oldest balance that is included.
+             */
+            oldest_balance: string | null;
+            /** Warnings */
+            warnings: components["schemas"]["DataWarning"][];
         };
         /** Price */
         Price: {
@@ -593,6 +972,11 @@ export interface components {
              * @description Null on the last page.
              */
             next_cursor: string | null;
+        };
+        /** Transfer */
+        Transfer: {
+            inflow: components["schemas"]["LedgerRow"];
+            outflow: components["schemas"]["LedgerRow"];
         };
         /** ValidationError */
         ValidationError: {
@@ -1192,6 +1576,61 @@ export interface operations {
             };
         };
     };
+    cash_flow_v1_cash_flow_get: {
+        parameters: {
+            query?: {
+                /** @description First month to leave out. Defaults to the month after the latest transaction. */
+                end?: string | null;
+                /** @description First month to include. Defaults to 12 months before the end. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFlow"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_holdings_v1_demo_accounts__account_id__holdings_get: {
         parameters: {
             query?: never;
@@ -1218,6 +1657,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_cash_flow_v1_demo_cash_flow_get: {
+        parameters: {
+            query?: {
+                /** @description First month to leave out. Defaults to the month after the latest transaction. */
+                end?: string | null;
+                /** @description First month to include. Defaults to 12 months before the end. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFlow"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -1264,6 +1744,48 @@ export interface operations {
             };
         };
     };
+    demo_overview_v1_demo_overview_get: {
+        parameters: {
+            query?: {
+                /** @description First date to leave out. Defaults to the day after the latest balance or archived account. */
+                end?: string | null;
+                interval?: "day" | "month";
+                /** @description First date to include. Defaults to the start of the same month a year before the last date. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_transactions_v1_demo_transactions_get: {
         parameters: {
             query?: {
@@ -1298,6 +1820,62 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    overview_v1_overview_get: {
+        parameters: {
+            query?: {
+                /** @description First date to leave out. Defaults to the day after the latest balance or archived account. */
+                end?: string | null;
+                interval?: "day" | "month";
+                /** @description First date to include. Defaults to the start of the same month a year before the last date. */
+                start?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

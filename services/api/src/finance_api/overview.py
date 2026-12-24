@@ -1,0 +1,570 @@
+"""Net worth and monthly cash flow with their gaps. See ADRs 0007 and 0011."""
+
+import re
+from collections.abc import Collection, Iterable
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from fractions import Fraction
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+from financial_core.accounts import Account, Money
+from financial_core.cash_flow import TransferPair
+from financial_core.ledger import Category, Transaction
+from financial_core.overview import (
+    DatedBalance,
+    DayTotals,
+    monthly_cash_flow,
+    net_worth_by_day,
+    net_worth_change,
+    next_month,
+)
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
+from sqlalchemy import Connection
+
+from database.balances import accounts_on, shown_balances
+from database.ledger import load_ledger
+
+from .accounts import Access, Day, _invalid
+from .demo import DemoAccess
+from .transactions import SIGN_IN
+
+router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
+EARLIEST = date(1900, 1, 1)
+MAX_DAYS, MAX_MONTHS = 400, 120
+
+
+def _first_day(value: object) -> date:
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value):
+        if value >= f"{EARLIEST:%Y-%m}":
+            return date.fromisoformat(value + "-01")
+    raise ValueError("Use a calendar month written as YYYY-MM, from 1900 onwards")
+
+
+Month = Annotated[
+    date,
+    BeforeValidator(_first_day),
+    WithJsonSchema({"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"}),
+]
+
+
+class OverviewRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: Day | None = Field(
+        None,
+        ge=EARLIEST,
+        description=(
+            "First date to include. Defaults to the start of the same month a year "
+            "before the last date."
+        ),
+    )
+    end: Day | None = Field(
+        None,
+        ge=EARLIEST,
+        description=(
+            "First date to leave out. Defaults to the day after the latest balance "
+            "or archived account."
+        ),
+    )
+    interval: Literal["day", "month"] = "month"
+
+
+class CashFlowRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: Month | None = Field(
+        None,
+        description="First month to include. Defaults to 12 months before the end.",
+    )
+    end: Month | None = Field(
+        None,
+        description=(
+            "First month to leave out. Defaults to the month after the latest "
+            "transaction."
+        ),
+    )
+
+
+Amount = Annotated[
+    str | None, Field(description="Exact decimal string. Null means unknown, not zero.")
+]
+
+
+class Coverage(BaseModel):
+    included: int = Field(description="Accounts that the figures include.")
+    total: int = Field(description="Included, unavailable and unsupported accounts.")
+    unavailable: list[UUID] = Field(description="Accounts without data to include.")
+    unsupported: list[UUID] = Field(
+        description="Accounts left out because they are not in this currency."
+    )
+
+
+class DataWarning(BaseModel):
+    code: Literal[
+        "missing_balances",
+        "missing_transactions",
+        "unsupported_currency",
+        "unknown_periods",
+        "change_unavailable",
+        "percent_unavailable",
+        "transactions_left_out",
+        "transfers_to_review",
+        "transfer_answers_not_applied",
+    ]
+    message: str
+    account_ids: list[UUID] = []
+    transaction_ids: list[UUID] = []
+
+
+class Report(BaseModel):
+    as_of: datetime = Field(description="When these figures were read.")
+    currency: Literal["USD"] = "USD"
+    coverage: Coverage
+    warnings: list[DataWarning]
+
+
+class Change(BaseModel):
+    since: date = Field(description="The day before the range starts.")
+    baseline: Amount
+    amount: Amount = Field(
+        description="Null unless both days are known and total the same accounts."
+    )
+    percent: Amount = Field(
+        description=(
+            "Rounded to two decimals, so 12.5% is 12.50. Also null when the baseline "
+            "is zero or negative."
+        )
+    )
+
+
+class NetWorthPoint(BaseModel):
+    period: str = Field(description="YYYY-MM for months and YYYY-MM-DD for days.")
+    day: date = Field(description="The day this total applies to.")
+    amount: Amount
+    partial: bool = Field(description="True when at least one account is left out.")
+
+
+class Overview(Report):
+    day: date = Field(description="The day the totals apply to, the last in range.")
+    oldest_balance: date | None = Field(
+        description="Date of the oldest balance that is included."
+    )
+    net_worth: Amount
+    assets: Amount
+    debts: Amount = Field(description="Positive when money is owed.")
+    change: Change
+    interval: Literal["day", "month"]
+    history: list[NetWorthPoint]
+
+
+class LedgerRow(BaseModel):
+    id: UUID
+    account_id: UUID
+    posted_on: date
+    merchant: str | None
+    amount: str = Field(description="Exact decimal string. Money out is negative.")
+    currency: str
+
+
+class ExcludedRow(LedgerRow):
+    reason: Literal[
+        "pending", "unsupported_currency", "one_sided_transfer", "uncategorized"
+    ]
+
+
+class Transfer(BaseModel):
+    outflow: LedgerRow
+    inflow: LedgerRow
+
+
+class CategorySpending(BaseModel):
+    category: Category | None = Field(description="Null is uncategorized spending.")
+    amount: str = Field(description="Negative when refunds exceed purchases.")
+
+
+class Flow(BaseModel):
+    income: Amount
+    spending: Amount = Field(description="Positive when money is spent.")
+    net: Amount
+
+
+class MonthlyFlow(Flow):
+    period: str = Field(description="YYYY-MM")
+    partial: bool = Field(
+        description=(
+            "True when the month is unknown or unfinished, an account does not cover "
+            "it, or a transaction in it was left out."
+        )
+    )
+
+
+class CashFlow(Report):
+    total: Flow
+    months: list[MonthlyFlow]
+    categories: list[CategorySpending] = Field(
+        description="Spending in the whole range, largest first. Adds up to the total."
+    )
+    excluded: list[ExcludedRow] = Field(
+        description="Transactions in the range that no total counts."
+    )
+    matched_transfers: list[Transfer] = Field(
+        description="Moves between the owner's accounts, which no total counts."
+    )
+    transfers_to_review: list[Transfer] = Field(
+        description=(
+            "Possible transfers. A side with an income or spending category still "
+            "counts until the owner accepts the match."
+        )
+    )
+
+
+def _text(amount: Money | None) -> str | None:
+    if amount is None:
+        return None
+    # Negating a zero balance leaves a sign that would read as "-0.00".
+    value = amount.amount if amount.amount else amount.amount.copy_abs()
+    return format(value, "f")
+
+
+def _percent(ratio: Fraction | None) -> str | None:
+    if ratio is None:
+        return None
+    return format(Decimal(f"{round(ratio * 10_000)}E-2"), "f")
+
+
+def _today() -> date:
+    # UTC+14 is the furthest ahead any local calendar can be.
+    return (datetime.now(UTC) + timedelta(hours=14)).date()
+
+
+def _future(value: date | None) -> bool:
+    return value is not None and value > _today()
+
+
+def _warn(
+    code: str, items: Collection[object], one: str, many: str, **ids: Iterable[UUID]
+) -> list[DataWarning]:
+    """Warn about the items, if there are any, with their number in the message."""
+    if not items:
+        return []
+    message = (one if len(items) == 1 else many).format(len(items))
+    listed = {name: list(values) for name, values in ids.items()}
+    return [DataWarning.model_validate({"code": code, "message": message, **listed})]
+
+
+def _unsupported(account_ids: Collection[UUID]) -> list[DataWarning]:
+    return _warn(
+        "unsupported_currency",
+        account_ids,
+        "{} account is not in USD and is left out.",
+        "{} accounts are not in USD and are left out.",
+        account_ids=account_ids,
+    )
+
+
+def _coverage(
+    included: Collection[UUID],
+    unavailable: Collection[UUID],
+    unsupported: Collection[UUID],
+) -> Coverage:
+    return Coverage(
+        included=len(included),
+        total=len(included) + len(unavailable) + len(unsupported),
+        unavailable=list(unavailable),
+        unsupported=list(unsupported),
+    )
+
+
+def _periods(start: date, end: date, interval: str) -> dict[str, date]:
+    """Each period's label and its last day inside the range."""
+    if interval == "day":
+        count = (end - start).days
+        days = [start + timedelta(days=i) for i in range(count)]
+        return {day.isoformat(): day for day in days}
+    periods = {}
+    first = start
+    while first < end:
+        after = next_month(first)
+        periods[f"{first:%Y-%m}"] = min(after, end) - timedelta(days=1)
+        first = after
+    return periods
+
+
+def _overview_range(
+    query: OverviewRange, accounts: list[Account], balances: list[DatedBalance]
+) -> tuple[date, date]:
+    if _future(query.start):
+        raise _invalid("query", "start", "The range cannot reach into the future")
+    end = query.end
+    if end is None:
+        # The day an account was archived is the first that leaves it out.
+        archived = [
+            a.archived_at.astimezone(UTC).date() for a in accounts if a.archived_at
+        ]
+        dates = [b.as_of for b in balances] + archived
+        latest = min(max(dates, default=datetime.now(UTC).date()), _today())
+        end = max(latest, query.start or EARLIEST) + timedelta(days=1)
+    last = end - timedelta(days=1)
+    if _future(last):
+        raise _invalid("query", "end", "The range cannot reach into the future")
+    start = query.start or date(max(last.year - 1, EARLIEST.year), last.month, 1)
+    if end <= start:
+        raise _invalid("query", "end", "The end date must be after the start date")
+    if query.interval == "day" and (end - start).days > MAX_DAYS:
+        raise _invalid("query", "interval", f"Use months above {MAX_DAYS} days")
+    if (last.year - start.year) * 12 + last.month - start.month >= MAX_MONTHS:
+        raise _invalid("query", "start", f"Use at most {MAX_MONTHS} months")
+    return start, end
+
+
+def _change_warning(before: DayTotals, now: DayTotals) -> list[DataWarning]:
+    change = net_worth_change(before, now)
+    if change.percent is not None:
+        return []
+    differ = sorted(before.included ^ now.included)
+    if change.amount is not None:
+        code = "percent_unavailable"
+        reason = "The percentage is left out because net worth was zero or negative"
+        message = f"{reason} at the start."
+    elif differ:
+        code = "change_unavailable"
+        message = (
+            "The change is left out because the start and the end of this range "
+            "include different accounts."
+        )
+    else:
+        code = "change_unavailable"
+        message = (
+            "The change is left out because a balance is missing at the start or the "
+            "end of this range."
+        )
+    ids = differ if change.amount is None else []
+    return _warn(code, [change], message, message, account_ids=ids)
+
+
+def _overview(conn: Connection, owner: UUID, query: OverviewRange) -> Overview:
+    as_of = datetime.now(UTC)
+    # Accounts come second. One added in between is harmless, but a balance whose
+    # account is missing is not.
+    balances = [
+        DatedBalance(row.account_id, row.as_of, row.amount)
+        for row in conn.execute(shown_balances(owner))
+    ]
+    accounts = accounts_on(conn, owner, _today())
+    start, end = _overview_range(query, accounts, balances)
+    since = start - timedelta(days=1)
+    periods = _periods(start, end, query.interval)
+    before, *totals = net_worth_by_day(
+        owner, accounts, balances, [since, *periods.values()]
+    )
+    now = totals[-1]
+    change = net_worth_change(before, now)
+    history = [
+        NetWorthPoint(
+            period=period,
+            day=total.day,
+            amount=_text(total.trend),
+            partial=total.partial,
+        )
+        for period, total in zip(periods, totals, strict=True)
+    ]
+    return Overview(
+        as_of=as_of,
+        coverage=_coverage(now.included, now.unavailable, now.unsupported),
+        warnings=[
+            *_warn(
+                "missing_balances",
+                now.unavailable,
+                "{} account has no known balance and is left out.",
+                "{} accounts have no known balance and are left out.",
+                account_ids=now.unavailable,
+            ),
+            *_unsupported(now.unsupported),
+            *_warn(
+                "unknown_periods",
+                [point for point in history if point.amount is None],
+                "Net worth is unknown in {} period of this range.",
+                "Net worth is unknown in {} periods of this range.",
+            ),
+            *_change_warning(before, now),
+        ],
+        day=now.day,
+        oldest_balance=now.oldest_balance,
+        net_worth=_text(now.total),
+        assets=_text(now.assets),
+        debts=_text(now.debts),
+        change=Change(
+            since=since,
+            baseline=_text(before.trend),
+            amount=_text(change.amount),
+            percent=_percent(change.percent),
+        ),
+        interval=query.interval,
+        history=history,
+    )
+
+
+def _months(query: CashFlowRange, rows: list[Transaction]) -> list[date]:
+    if _future(query.start):
+        raise _invalid("query", "start", "The range cannot reach into the future")
+    end = query.end
+    if end is None:
+        dates = (row.posted_on for row in rows)
+        latest = min(max(dates, default=datetime.now(UTC).date()), _today())
+        end = next_month(max(latest, query.start or EARLIEST))
+    if end > next_month(_today()):
+        raise _invalid("query", "end", "The range cannot reach into the future")
+    start = query.start or max(date(end.year - 1, end.month, 1), EARLIEST)
+    if end <= start:
+        raise _invalid("query", "end", "The end month must be after the start month")
+    months = [start]
+    while (month := next_month(months[-1])) < end:
+        months.append(month)
+        if len(months) > MAX_MONTHS:
+            raise _invalid("query", "start", f"Use at most {MAX_MONTHS} months")
+    return months
+
+
+def _cash_flow(conn: Connection, owner: UUID, query: CashFlowRange) -> CashFlow:
+    as_of = datetime.now(UTC)
+    ledger, decisions = load_ledger(conn, owner)
+    accounts = accounts_on(conn, owner, _today())
+    months = _months(query, ledger)
+    report = monthly_cash_flow(owner, accounts, ledger, decisions, months, as_of.date())
+    rows = {row.id: row for row in ledger}
+    period = report.period
+
+    def fields(row_id: UUID) -> dict[str, Any]:
+        row = rows[row_id]
+        return {
+            "id": row.id,
+            "account_id": row.account_id,
+            "posted_on": row.posted_on,
+            "merchant": row.merchant,
+            "amount": _text(row.amount),
+            "currency": row.amount.currency,
+        }
+
+    def transfers(pairs: Iterable[TransferPair]) -> list[Transfer]:
+        return [
+            Transfer(
+                outflow=LedgerRow(**fields(pair.outflow_id)),
+                inflow=LedgerRow(**fields(pair.inflow_id)),
+            )
+            for pair in pairs
+        ]
+
+    excluded = [
+        ExcludedRow.model_validate({**fields(row_id), "reason": reason})
+        for reason, row_ids in (
+            ("pending", period.pending),
+            ("unsupported_currency", period.unsupported),
+            ("one_sided_transfer", period.one_sided),
+            ("uncategorized", period.unclassified),
+        )
+        for row_id in row_ids
+    ]
+    excluded.sort(key=lambda row: (row.posted_on, row.id), reverse=True)
+
+    review = transfers(period.transfers.review)
+    finish = next_month(months[-1])
+    ignored = [
+        row_id
+        for answer in period.transfers.unapplied
+        for row_id in (answer.pair.outflow_id, answer.pair.inflow_id)
+        if row_id in rows and months[0] <= rows[row_id].posted_on < finish
+    ]
+
+    def flow(total: Any) -> dict[str, str | None]:
+        return {
+            name: None if total is None else _text(getattr(total, name))
+            for name in ("income", "spending", "net")
+        }
+
+    return CashFlow(
+        as_of=as_of,
+        coverage=_coverage(report.included, report.unavailable, report.unsupported),
+        warnings=[
+            *_warn(
+                "missing_transactions",
+                report.unavailable,
+                "{} account has no transactions in this range.",
+                "{} accounts have no transactions in this range.",
+                account_ids=report.unavailable,
+            ),
+            *_unsupported(report.unsupported),
+            *_warn(
+                "unknown_periods",
+                [month for month in report.months if month.flow is None],
+                "Cash flow is unknown in {} month without posted USD transactions.",
+                "Cash flow is unknown in {} months without posted USD transactions.",
+            ),
+            *_warn(
+                "transactions_left_out",
+                excluded,
+                "{} transaction is not counted as income or spending.",
+                "{} transactions are not counted as income or spending.",
+                transaction_ids=[row.id for row in excluded],
+            ),
+            *_warn(
+                "transfers_to_review",
+                review,
+                "{} possible transfer needs a review and can change these totals.",
+                "{} possible transfers need a review and can change these totals.",
+                transaction_ids=dict.fromkeys(
+                    row.id for pair in review for row in (pair.outflow, pair.inflow)
+                ),
+            ),
+            *_warn(
+                "transfer_answers_not_applied",
+                ignored,
+                "A saved transfer answer no longer fits its transactions.",
+                "Some saved transfer answers no longer fit their transactions.",
+                transaction_ids=dict.fromkeys(ignored),
+            ),
+        ],
+        total=Flow(**flow(report.total)),
+        months=[
+            MonthlyFlow(
+                period=f"{month.month:%Y-%m}", partial=month.partial, **flow(month.flow)
+            )
+            for month in report.months
+        ],
+        categories=[
+            CategorySpending.model_validate(
+                {"category": category, "amount": _text(amount)}
+            )
+            for category, amount in period.categories
+        ],
+        excluded=excluded,
+        matched_transfers=transfers(period.transfers.matched),
+        transfers_to_review=review,
+    )
+
+
+@router.get("/overview", responses=SIGN_IN)
+def overview(access: Access, query: Annotated[OverviewRange, Query()]) -> Overview:
+    """Read net worth, its change and its history, with what they leave out."""
+    return _overview(*access, query)
+
+
+@router.get("/cash-flow", responses=SIGN_IN)
+def cash_flow(access: Access, query: Annotated[CashFlowRange, Query()]) -> CashFlow:
+    """Read income and spending by month and category, with what they leave out."""
+    return _cash_flow(*access, query)
+
+
+@router.get("/demo/overview")
+def demo_overview(
+    access: DemoAccess, query: Annotated[OverviewRange, Query()]
+) -> Overview:
+    """The overview of the synthetic owner. No sign-in is needed."""
+    return _overview(*access, query)
+
+
+@router.get("/demo/cash-flow")
+def demo_cash_flow(
+    access: DemoAccess, query: Annotated[CashFlowRange, Query()]
+) -> CashFlow:
+    """The cash flow of the synthetic owner. No sign-in is needed."""
+    return _cash_flow(*access, query)
