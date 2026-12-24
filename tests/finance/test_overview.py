@@ -291,6 +291,23 @@ def test_partial_months() -> None:
     assert partial(rows, archived, late) == [False] * 3
 
 
+def test_archiving_later_keeps_earlier_gaps() -> None:
+    rows = [row("-10", month) for month in (JAN, FEB, MAR)]
+    rows.append(row("-10", JAN, account_id=CARD))
+    months = [JAN, FEB, MAR]
+
+    def report(archived: datetime | None) -> list[bool]:
+        accounts = [account(CHECKING), account(CARD, archived)]
+        today = date(2026, 5, 1)
+        found = monthly_cash_flow(OWNER, accounts, rows, (), months, today)
+        return [month.partial for month in found.months]
+
+    assert report(None) == [False, True, True]
+    assert report(datetime(2026, 4, 1, tzinfo=UTC)) == [False, True, True]
+    assert report(datetime(2026, 3, 1, tzinfo=UTC)) == [False, True, False]
+    assert report(datetime(2026, 2, 1, tzinfo=UTC)) == [False, False, False]
+
+
 def test_accounts_without_transactions_are_listed() -> None:
     accounts = [account(i) for i in (CHECKING, BROKERAGE, CARD, EURO)]
     rows = [

@@ -54,7 +54,8 @@ from its first posted row to its last, because nothing shows that it reported
 outside them. A month is partial when it is unknown, has not ended, is not covered
 by every account, or has a row that was left out or a transfer to review. A house
 or a loan without transactions therefore keeps every month partial. We chose that
-over guessing which accounts should have some.
+over guessing which accounts should have some. An archived account is expected in
+the months that began before the UTC day it was archived.
 
 Every row left out is returned with its reason, next to matched transfers and the
 pairs waiting for review. Saved transfer answers that no longer fit are listed in a

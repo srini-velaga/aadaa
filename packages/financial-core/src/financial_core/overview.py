@@ -219,7 +219,12 @@ def monthly_cash_flow(
     for account in accounts:
         seen = posted.get(account.id)
         covered = [m for m in months if seen and min(seen) <= m <= max(seen)]
-        if account.archived_at is not None and not covered:
+        archived = account.archived_at
+        # Archiving later does not complete the months before it.
+        expected = [
+            m for m in months if not archived or m < archived.astimezone(UTC).date()
+        ]
+        if not expected and not covered:
             continue
         if account.currency != "USD":
             unsupported.append(account.id)
@@ -228,9 +233,9 @@ def monthly_cash_flow(
         else:
             unavailable.append(account.id)
         if account.currency != "USD":
-            uncovered.update(months)
-        elif account.archived_at is None:
-            uncovered.update(set(months) - set(covered))
+            uncovered.update(expected)
+        else:
+            uncovered.update(set(expected) - set(covered))
 
     return CashFlowReport(
         months=tuple(
