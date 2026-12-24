@@ -86,7 +86,8 @@ refresh fail, but the balances of the others are saved.
 ## Access
 
 `balance_snapshots` forces row-level security. The worker's login needs this in addition
-to the statements in 0016, and the tests run with it:
+to the statements in 0016. `database.provision_worker` runs both
+([0018](0018-bank-events-and-jobs.md)):
 
 ```sql
 GRANT UPDATE (state, failures, next_attempt_at, last_success_at)

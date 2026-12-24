@@ -87,8 +87,10 @@ screen. That needs no change to storage or totals.
 
 All three tables force row-level security, and their foreign keys include the owner. The API's
 private login can only read which connections and accounts exist
-([0017](0017-balance-snapshots.md)), and the demo login has no access. RKI-10 creates the worker's login, which must be neither a
-superuser nor able to bypass row security. It needs only this, and the tests run with it.
+([0017](0017-balance-snapshots.md)), and the demo login has no access.
+`database.provision_worker` creates the worker's login
+([0018](0018-bank-events-and-jobs.md)), which must be neither a superuser nor able to
+bypass row security. A sync needs only this, and the tests run with that login.
 The two policies keep it away from rows that came from a CSV import:
 
 ```sql

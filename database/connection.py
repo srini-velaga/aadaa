@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from sqlalchemy import URL, Connection, Engine, text
+from sqlalchemy import URL, Connection, Engine, create_engine, text
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
@@ -32,6 +32,18 @@ def runtime_url(role: str, password: str) -> URL:
     """Supabase's pooler expects role.project, so follow POSTGRES_USER's suffix."""
     _, dot, project = os.getenv("POSTGRES_USER", "").partition(".")
     return _url(f"{role}{dot}{project}", password)
+
+
+def service_engine(role: str, password: str) -> Engine:
+    """Connect as a background service. Its errors never quote stored values."""
+    return create_engine(
+        runtime_url(role, password),
+        pool_size=5,
+        max_overflow=0,
+        pool_timeout=3,
+        hide_parameters=True,
+        connect_args={"connect_timeout": 3},
+    )
 
 
 @contextmanager
