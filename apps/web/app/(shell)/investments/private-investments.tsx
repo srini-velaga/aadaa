@@ -1,27 +1,19 @@
 "use client";
 
-import { InvestmentAccounts } from "../../components/investments/accounts";
-import { Loading } from "../../components/report";
+import { lazy, Suspense } from "react";
+import { Loading, Retry } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
-import type { Session } from "../../session/session";
 import { SessionStatus } from "../../session/session-status";
 import { SignInPrompt } from "../../session/sign-in-prompt";
-import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
-import { privateSource } from "./private";
 
-function load(session: Session) {
-  const source = privateSource(session);
-  return { source, accounts: source.loadInvestments() };
-}
+// Loaded only for someone who is signed in, so the demo never gets the bank code.
+const SignedInInvestments = lazy(() =>
+  import("./signed-in-investments").catch(() => ({ default: NotLoaded })),
+);
 
-function SignedInInvestments({ session }: { session: Session }) {
-  const investments = useFirstLoad(session, load);
-  return investments ? (
-    <InvestmentAccounts {...investments} signedIn />
-  ) : (
-    <Loading name="Investments" announce={false} />
-  );
+function NotLoaded() {
+  return <Retry name="Investments" retry={() => window.location.reload()} />;
 }
 
 export function PrivateInvestments({ config }: { config: SignInConfig }) {
@@ -29,6 +21,10 @@ export function PrivateInvestments({ config }: { config: SignInConfig }) {
   if (!snapshot.flow) return <SessionStatus error={snapshot.error} />;
   // The key drops everything on screen when the session changes.
   if (session && snapshot.sessionId)
-    return <SignedInInvestments key={snapshot.sessionId} session={session} />;
+    return (
+      <Suspense fallback={<Loading name="Investments" announce={false} />}>
+        <SignedInInvestments key={snapshot.sessionId} session={session} />
+      </Suspense>
+    );
   return <SignInPrompt subject="investments" />;
 }

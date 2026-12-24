@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
-import { bankSource, isUpdating, type Bank } from "./banks";
+import { type Bank, isUpdating } from "./bank-state";
+import { bankSource } from "./banks";
 import type { PlaidResult } from "./plaid-link";
 
 const LINK_TOKEN = "link-sandbox-1";
@@ -314,6 +315,84 @@ it("keeps looking for a sign-in while an earlier one gets its answer", async () 
   answer(ok(bank));
   expect((await earlier).state).toBe("connected");
   expect(s.mayTurnUp()).toBe(true);
+});
+
+it("shares the investments of the same connection", async () => {
+  const s = source();
+  const shared = { ...bank, holdings: "waiting" };
+  s.POST.mockResolvedValueOnce(started)
+    .mockResolvedValueOnce(no(503))
+    .mockResolvedValueOnce(ok(shared));
+  const result = s.share("bank-1", "v1-investments", s.plaid);
+  await vi.runAllTimersAsync();
+  expect(await result).toEqual({ state: "shared", bank: shared });
+  expect(s.plaid).toHaveBeenCalledWith(LINK_TOKEN);
+  // The lost answer is asked for again with the same consent.
+  const finish = "/v1/connections/{connection_id}/investments";
+  expect(s.posts()).toEqual([`${finish}/link-token`, finish, finish]);
+  expect(s.body(0)).toEqual({ consent_version: "v1-investments" });
+  expect(s.body(1)).toEqual({ consent_id: "consent-1" });
+  expect(s.body(2)).toEqual(s.body(1));
+});
+
+it("explains why investments were not shared", async () => {
+  const s = source();
+  const share = async () => {
+    const result = s.share("bank-1", "v1", s.plaid);
+    await vi.runAllTimersAsync();
+    return result;
+  };
+  const stopped = (words: RegExp) => ({
+    state: "stopped",
+    message: expect.stringMatching(words),
+  });
+  s.POST.mockResolvedValueOnce(no(422));
+  expect(await share()).toEqual({ state: "terms" });
+  s.POST.mockResolvedValueOnce(no(503));
+  expect(await share()).toEqual(stopped(/not available.*not affected/));
+  s.POST.mockResolvedValueOnce(no(409));
+  s.GET.mockResolvedValueOnce(ok([{ ...bank, state: "disconnected" }]));
+  expect(await share()).toEqual({ state: "ended" });
+  s.POST.mockResolvedValueOnce(started);
+  s.plaid.mockResolvedValueOnce({ state: "closed", outside: false });
+  expect(await share()).toEqual(stopped(/You closed.*not affected/));
+  s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(no(409));
+  expect(await share()).toEqual(stopped(/did not accept.*not affected/));
+  // The first answer is repeated for a consent, whatever became of the bank since.
+  const over = { ...bank, state: "disconnecting", holdings: "waiting" };
+  s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(ok(over));
+  expect(await share()).toEqual({ state: "ended", bank: over });
+  s.POST.mockResolvedValueOnce(started).mockResolvedValue(no(503));
+  expect(await share()).toEqual({ state: "unsure", consent: "consent-1" });
+});
+
+it.each([
+  { state: "closed", outside: false },
+  { state: "closed", outside: true },
+  { state: "failed", reason: "load" },
+  { state: "failed", reason: "outage" },
+  { state: "failed", reason: "expired" },
+  { state: "failed", reason: "refused" },
+] as const)("sends no consent after Plaid reports %j", async (signIn) => {
+  // Plaid may hand out holdings that nobody approved, so only this holds aadaa back.
+  const s = source();
+  s.POST.mockResolvedValueOnce(started);
+  s.plaid.mockResolvedValueOnce(signIn);
+  expect((await s.share("bank-1", "v1", s.plaid)).state).toBe("stopped");
+  expect(s.posts()).toEqual([
+    "/v1/connections/{connection_id}/investments/link-token",
+  ]);
+});
+
+it("shares nothing for whoever signed in since", async () => {
+  const s = source();
+  s.POST.mockResolvedValueOnce(started);
+  s.plaid.mockImplementationOnce(async () => {
+    s.snapshot.sessionId = "second";
+    return signedIn;
+  });
+  await expect(s.share("bank-1", "v1", s.plaid)).rejects.toThrow("Session");
+  expect(s.posts()).toHaveLength(1);
 });
 
 it("disconnects one bank with a new code", async () => {

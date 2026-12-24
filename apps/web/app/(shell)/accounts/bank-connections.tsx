@@ -14,16 +14,24 @@ import type { ManualAccountRecord } from "../../components/manual-accounts/manua
 import { PRIMARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
-import { type Bank, type BankSource, isOver } from "./banks";
-import { ConnectBank, ignoreEnded } from "./connect-bank";
+import { type Bank, isOver } from "./bank-state";
+import type { BankSource } from "./banks";
+import { ConnectBank } from "./connect-bank";
 import { openPlaid } from "./plaid-link";
+import { ignoreEnded } from "./plaid-steps";
+import { ShareInvestments } from "./share-investments";
 
 const SOONEST_MS = 4_000;
 const LATEST_MS = 60_000;
 
+const ENDED =
+  "This access has ended for good. Archive the old accounts below, then connect the bank as new.";
+
 type Task =
   | { kind: "connect" }
   | { kind: "repair"; id: string; step: "asking" | "plaid" }
+  /** What the list said about its investments when the panel opened. */
+  | { kind: "share"; id: string; was: Bank["holdings"] }
   | { kind: "disconnect"; id: string };
 
 interface Message {
@@ -31,6 +39,8 @@ interface Message {
   text: string;
   /** What the bank's state is, if a change makes this message out of date. */
   was?: Bank["state"];
+  /** Whether it is true whatever the list still says. */
+  stays?: boolean;
 }
 
 /** Everything that shows up in the bank's accounts when it changes. */
@@ -96,8 +106,9 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       (bank) =>
         bank.updating ||
         bank.state === "disconnecting" ||
-        // It is tried again by itself.
-        (bank.state === "active" && bank.last_update_failed),
+        // A failed update is tried again by itself.
+        (bank.state === "active" &&
+          (bank.last_update_failed || bank.holdings === "waiting")),
     );
   useEffect(() => {
     if (!waiting) return;
@@ -176,6 +187,11 @@ export function BankConnections({
       ?.filter((account) => !account.archivedAt)
       .map((account) => [account.id, account.name]),
   );
+  const investments = new Set(
+    accounts
+      ?.filter((row) => !row.archivedAt && row.accountType === "investment")
+      .map(({ id }) => id),
+  );
   const accountNames = (bank: Bank) =>
     bank.accounts
       .flatMap(({ account_id }) => names.get(account_id) ?? [])
@@ -209,11 +225,22 @@ export function BankConnections({
   const left = (bank: Bank) =>
     `aadaa stopped reading ${bankName(bank)}, and its access is being ended. Your accounts and history stay.`;
 
+  function agreed(bank: Bank) {
+    if (bank.holdings === "unsupported")
+      return `You agreed to share investments from ${bankName(bank)}, but its last update found none.`;
+    const next = bank.state === "active" && bank.holdings === "waiting";
+    return `Investments from ${bankName(bank)} are shared${next ? ", and an update is on its way" : ""}.`;
+  }
+
   // Something that was cut off went through after all, or the bank changed since.
   const changed = banks?.find(
     (bank) =>
       (task?.kind === "disconnect" && bank.id === task.id && isOver(bank)) ||
+      (task?.kind === "share" &&
+        bank.id === task.id &&
+        (isOver(bank) || bank.holdings !== task.was)) ||
       (bank.id === message?.id &&
+        !message.stays &&
         (bank.state === "active" ||
           (message.was && bank.state !== message.was))),
   );
@@ -223,6 +250,8 @@ export function BankConnections({
     const focus = !!heading
       ?.closest("article")
       ?.contains(document.activeElement);
+    if (task?.kind === "share" && !isOver(bank))
+      return finishWith(agreed(bank), focus);
     if (bank.state === "active") return finishWith(resumed(bank), focus);
     if (bank.withdrawn_at) return finishWith(left(bank), focus);
     flushSync(() => begin(null));
@@ -259,10 +288,8 @@ export function BankConnections({
     setTask(null);
     const mine: Message = {
       id,
-      text:
-        result.state === "ended"
-          ? "This access has ended for good. Archive the old accounts below, then connect the bank as new."
-          : result.message,
+      text: result.state === "ended" ? ENDED : result.message,
+      stays: result.state === "ended",
     };
     setMessage(mine);
     if (late) watch();
@@ -271,6 +298,36 @@ export function BankConnections({
       const was = current(id)?.state;
       setMessage((shown) => (shown === mine ? { ...mine, was } : shown));
     }
+  }
+
+  function sharePanel(bank: Bank) {
+    return (
+      <ShareInvestments
+        source={source}
+        bank={bank}
+        onBusy={setBusy}
+        onShared={(shared) => {
+          put(shared);
+          finishWith(agreed(shared));
+        }}
+        onStopped={() => {
+          read().catch(ignoreEnded);
+        }}
+        onUnsure={watch}
+        onEnded={(ended) => {
+          if (ended) put(ended);
+          setTask(null);
+          setMessage({ id: bank.id, text: ENDED, stays: true });
+          read().catch(ignoreEnded);
+        }}
+        onClose={() => {
+          begin(null);
+          headings.current.get(bank.id)?.focus();
+          // They may be shared after all.
+          read().catch(ignoreEnded);
+        }}
+      />
+    );
   }
 
   async function disconnect(id: string, code: string) {
@@ -359,6 +416,9 @@ export function BankConnections({
                   key={bank.id}
                   bank={bank}
                   accountNames={accountNames(bank)}
+                  holdsInvestments={bank.accounts.some(({ account_id }) =>
+                    investments.has(account_id),
+                  )}
                   headingRef={(heading) => {
                     if (heading) headings.current.set(bank.id, heading);
                     else headings.current.delete(bank.id);
@@ -381,9 +441,15 @@ export function BankConnections({
                         }
                       : null
                   }
+                  sharing={
+                    mine && task.kind === "share" ? sharePanel(bank) : null
+                  }
                   onRepair={() => {
                     repair(bank.id).catch(ignoreEnded);
                   }}
+                  onShare={() =>
+                    begin({ kind: "share", id: bank.id, was: bank.holdings })
+                  }
                   onStopRepair={() => stopRef.current?.abort()}
                   onDisconnect={() =>
                     begin({ kind: "disconnect", id: bank.id })

@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
-import { bankStatus, type BankView } from "./bank-status";
+import {
+  bankStatus,
+  canShare,
+  investmentsText,
+  type BankView,
+} from "./bank-status";
 import { withBankAccounts } from "./with-bank-accounts";
 
 const bank: BankView = {
@@ -49,6 +54,38 @@ it.each([
     });
   },
 );
+
+it.each([
+  [{}, true, /not shared/],
+  [{ holdings: "unsupported" }, true, /found no investments/],
+  [{ holdings: "waiting" }, false, /on the way.*next update/],
+  [
+    { holdings: "updated", holdings_updated_at: "2026-12-20T12:00:00Z" },
+    false,
+    /last updated Dec 20, 2026/,
+  ],
+  [
+    { holdings: "failed", holdings_updated_at: "2026-12-20T12:00:00Z" },
+    false,
+    /tries again.*last updated Dec 20/,
+  ],
+  // A repair comes first.
+  [{ state: "reauth_required" }, false, null],
+  [{ state: "disconnecting" }, false, null],
+] as [Partial<BankView>, boolean, RegExp | null][])(
+  "offers investments and says how they are for %j",
+  (change, offered, text) => {
+    const now = { ...bank, ...change };
+    expect(canShare(now, true)).toBe(offered);
+    if (text) expect(investmentsText(now, true)).toMatch(text);
+    else expect(investmentsText(now, true)).toBeNull();
+  },
+);
+
+it("does not mention investments for a bank without such an account", () => {
+  expect(canShare(bank, false)).toBe(false);
+  expect(investmentsText(bank, false)).toBeNull();
+});
 
 it("updates the bank's accounts and leaves newer changes to others alone", () => {
   const row = (id: string, name: string, more = {}) =>

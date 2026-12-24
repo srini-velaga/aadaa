@@ -1,9 +1,9 @@
 import type { components } from "@finance/api-client";
 import { codeRefusal, confirmWithCode } from "../../session/new-code";
 import type { Session } from "../../session/session";
+import { type Bank, isOver } from "./bank-state";
 import type { PlaidResult } from "./plaid-link";
 
-export type Bank = components["schemas"]["BankConnection"];
 export type Terms = components["schemas"]["ConsentTerms"];
 /** A finished sign-in, kept in memory until the API has answered. */
 type SignIn = components["schemas"]["FinishedLink"];
@@ -40,14 +40,20 @@ export type Repaired =
   /** Access is over, so the bank must be connected as new. */
   | { state: "ended" }
   | Stopped;
+export type Shared =
+  | { state: "shared"; bank: Bank }
+  /** No clear answer yet. Sending the same consent again is safe. */
+  | { state: "unsure"; consent: string }
+  | { state: "terms" }
+  /** With the bank when the API said what became of it. */
+  | { state: "ended"; bank?: Bank }
+  | Stopped;
 export type Disconnected =
   | { state: "disconnected"; bank: Bank }
   | { state: "refused"; problem: string; late?: boolean };
 
 // A bank can take a minute to answer the API, and a request here ends after ten seconds.
 const WAITS_MS = [2_000, 5_000, 10_000, 15_000, 15_000];
-// So that a clock which is a little off does not hide an update that is due.
-const CLOCK_MS = 60_000;
 
 // The API gives up on a request that long after it began.
 const UNCLEAR_MS = 5 * 60_000;
@@ -55,6 +61,8 @@ const UNCLEAR_MS = 5 * 60_000;
 const CUT_OFF_MS = 9_000;
 
 const UNREACHABLE = "The bank service could not be reached. Try again.";
+const NOT_SHARED =
+  "Nothing new was shared. Your balances and transactions are not affected.";
 const USED_UP = "That sign-in can’t be used any more. Start again.";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -67,20 +75,6 @@ const expected = new Map<
   string,
   { ownerSession: string | null; until: number; signIn: boolean }
 >();
-
-/** Whether it is never read again, so that the bank must be connected as new. */
-export function isOver({ state }: Pick<Bank, "state">) {
-  return state === "disconnecting" || state === "disconnected";
-}
-
-/** Whether the API plans to read this bank now, or never has. */
-export function isUpdating(bank: Bank, now: number) {
-  if (bank.state !== "active") return false;
-  const due =
-    bank.next_attempt_at !== null &&
-    Date.parse(bank.next_attempt_at) <= now + CLOCK_MS;
-  return due || (bank.last_success_at === null && !bank.last_update_failed);
-}
 
 function whyPlaidStopped(
   result: Exclude<PlaidResult, { state: "finished" }>,
@@ -143,13 +137,21 @@ export function bankSource(session: Session) {
       (one) => one.ownerSession === ownerSession && Date.now() < one.until,
     );
 
-  async function finish(request: SignIn): Promise<Finished> {
-    const mine = expectMore(request.consent_id, true);
-    const result = await send(request);
-    if (result.state !== "unsure" && expected.get(request.consent_id) === mine)
-      expected.delete(request.consent_id);
+  /** Remembers what was handed over until its answer is clear. */
+  async function noting<T extends { state: string }>(
+    consent: string,
+    signIn: boolean,
+    answer: Promise<T>,
+  ) {
+    const mine = expectMore(consent, signIn);
+    const result = await answer;
+    if (result.state !== "unsure" && expected.get(consent) === mine)
+      expected.delete(consent);
     return result;
   }
+
+  const finish = (request: SignIn) =>
+    noting(request.consent_id, true, send(request));
 
   async function send(request: SignIn): Promise<Finished> {
     for (const wait of [...WAITS_MS, null]) {
@@ -262,9 +264,48 @@ export function bankSource(session: Session) {
     return bank ?? (late ? "late" : "unreached");
   }
 
+  /** Whether a refusal means that access is over, so nothing can be repaired. */
+  async function hasEnded(id: string) {
+    const now = (await list())?.find((bank) => bank.id === id);
+    return now !== undefined && isOver(now);
+  }
+
+  const finishSharing = (id: string, consent: string) =>
+    noting(consent, false, sendConsent(id, consent));
+
+  async function sendConsent(id: string, consent_id: string): Promise<Shared> {
+    for (const wait of [...WAITS_MS, null]) {
+      const result = await ask((api, options) =>
+        api.POST("/v1/connections/{connection_id}/investments", {
+          ...options,
+          ...at(id),
+          body: { consent_id },
+        }),
+      );
+      // The API repeats its answer even if access has ended since.
+      if (result?.data)
+        return {
+          state: isOver(result.data) ? "ended" : "shared",
+          bank: result.data,
+        };
+      const status = result?.response.status;
+      if (status === 422) return { state: "terms" };
+      if (status && status < 500)
+        return (await hasEnded(id))
+          ? { state: "ended" }
+          : {
+              state: "stopped",
+              message: `Your bank did not accept this yet. ${NOT_SHARED} Wait a few minutes, then try again.`,
+            };
+      if (wait !== null) await pause(wait);
+    }
+    return { state: "unsure", consent: consent_id };
+  }
+
   return {
     list,
     finish,
+    finishSharing,
     connect,
 
     /** Whether the list may still change because of something without a clear answer. */
@@ -317,13 +358,47 @@ export function bankSource(session: Session) {
             "You signed in, but we could not confirm that updates started. Try again. You may not have to sign in a second time.",
         };
       if (second !== "refused") return { state: "resumed", bank: second };
-      const now = (await list())?.find((bank) => bank.id === id);
-      if (now && isOver(now)) return { state: "ended" };
+      if (await hasEnded(id)) return { state: "ended" };
       return {
         state: "stopped",
         message:
           "Your bank still asks for a new sign-in. Wait a few minutes, then try again.",
       };
+    },
+
+    async investmentTerms(): Promise<Terms | null> {
+      const result = await ask((api, options) =>
+        api.GET("/v1/connections/consent/investments", options),
+      );
+      return result?.data ?? null;
+    },
+
+    /** Adds investments to the same connection. Its accounts stay as they are. */
+    async share(
+      id: string,
+      consent_version: string,
+      openPlaid: OpenPlaid,
+    ): Promise<Shared> {
+      const started = await ask((api, options) =>
+        api.POST("/v1/connections/{connection_id}/investments/link-token", {
+          ...options,
+          ...at(id),
+          body: { consent_version },
+        }),
+      );
+      if (started?.response.status === 422) return { state: "terms" };
+      if (!started?.data)
+        return (await hasEnded(id))
+          ? { state: "ended" }
+          : {
+              state: "stopped",
+              message: `Sharing investments is not available right now. ${NOT_SHARED} Try again later.`,
+            };
+      const signIn = await openPlaid(started.data.link_token);
+      checkSession();
+      if (signIn.state !== "finished")
+        return whyPlaidStopped(signIn, NOT_SHARED);
+      return finishSharing(id, started.data.consent_id);
     },
 
     async disconnect(id: string, code: string): Promise<Disconnected> {
