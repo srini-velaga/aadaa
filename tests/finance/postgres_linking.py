@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
+from importlib import import_module
 from itertools import count
 from os import dup
 from secrets import token_bytes, token_hex
@@ -37,8 +38,8 @@ from providers.plaid import PlaidProvider
 from providers.plaid_http import SANDBOX, HttpTransport
 from sqlalchemy import Engine, select, text
 
-from database.connection import service_engine
-from database.credentials import KeyRing
+from database.connection import owner_transaction, service_engine
+from database.credentials import KeyRing, store_credential
 from database.ledger import lock_ledger
 from database.models import (
     AccountRow,
@@ -51,9 +52,12 @@ from database.models import (
     SyncJob,
     TransactionRow,
 )
+from database.privacy import request_erasure
 from database.private import private_engine
 from database.provision_worker import WORKER, provision_worker
+from database.refresh import withdraw_consent
 
+linking = import_module("finance_api.linking")
 CONNECTIONS = "/v1/connections"
 SECRET = "synthetic-plaid-secret"
 WEBHOOK = "https://hooks.example/webhooks/plaid"
@@ -620,6 +624,28 @@ def test_requests_with_the_same_public_token_share_one_connection(
     assert stored.source_id == plaid.item().id
 
 
+def test_signing_out_does_not_remove_what_another_request_stored(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            send(1, "POST", CONNECTIONS, 201, second)
+            with admin.begin() as conn:
+                conn.execute(text("DELETE FROM auth.sessions"))
+
+    plaid.before = overlap
+    send(1, "POST", CONNECTIONS, 401, first)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.source_id == plaid.item().id
+
+
 def test_only_its_own_claim_is_released(
     admin: Engine,  # noqa: F811
     send: Send,
@@ -885,6 +911,158 @@ def test_the_worker_uses_the_stored_token(
     assert stored.count("purchase") == 1
 
 
+def disconnect(engine: Engine, connection_id: str) -> None:
+    """Withdraw consent as the API does once a new code is entered. See ADR 0022."""
+    [found] = [
+        r for r in rows(engine, ProviderConnection) if r.id == UUID(connection_id)
+    ]
+    with owner_transaction(private_engine(), found.owner_id) as conn:
+        withdraw_consent(conn, found.owner_id, found.id)
+
+
+@pytest.mark.parametrize("error", ["ITEM_LOGIN_REQUIRED", "ITEM_NOT_FOUND"])
+@pytest.mark.parametrize("state_", ["paused", "reauth_required"])
+def test_a_late_answer_does_not_undo_a_disconnect(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    error: str,
+    state_: str,
+) -> None:
+    connection = link(send, plaid)
+    set_state(admin, state_)
+    plaid.item().error = error
+
+    def leave(path: str) -> None:
+        plaid.before = lambda path: None
+        disconnect(admin, connection["id"])
+
+    plaid.before = leave
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 409)
+    [stored] = rows(admin, ProviderConnection)
+    assert stored.state == "disconnecting" and stored.next_attempt_at
+
+
+def test_a_slow_repeat_does_not_join_a_disconnected_bank(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    plaid.reusable = True
+    first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
+
+    def overtake(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            disconnect(admin, send(1, "POST", CONNECTIONS, 201, second)["id"])
+
+    plaid.before = overtake
+    assert send(1, "POST", CONNECTIONS, 409, first)["start_again"]
+    consents = {str(c.id): c for c in rows(admin, BankConsent)}
+    assert consents[second["consent_id"]].withdrawn_at
+    assert consents[first["consent_id"]].connection_id is None
+    assert plaid.items and state(admin) == "disconnecting"
+
+
+def test_a_disconnected_bank_loses_its_token_and_can_be_linked_again(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    # The wallet has a type that no account here can have, so it cannot be archived.
+    first = link(send, plaid, CHECKING, WALLET)
+    other = link(send, plaid, CARD, user=2)
+    deliver()
+    disconnect(admin, first["id"])
+    asked = len(plaid.calls)
+    for action in ("link-token", "resume"):
+        send(1, "POST", f"{CONNECTIONS}/{first['id']}/{action}", 409)
+    assert len(plaid.calls) == asked
+    consents = {str(c.connection_id): c.withdrawn_at for c in rows(admin, BankConsent)}
+    assert consents[first["id"]] and consents[other["id"]] is None
+
+    plaid.down = {"/item/remove"}
+    deliver()
+    assert len(plaid.items) == len(rows(admin, ConnectionCredential)) == 2
+    plaid.down = set()
+    make_due(admin)
+    deliver()
+    [kept] = rows(admin, ConnectionCredential)
+    assert str(kept.connection_id) == other["id"] and len(plaid.items) == 1
+
+    # Its last balance still counts, so linking it again would count it twice.
+    again = plaid.sign_in(CHECKING, WALLET) | {"consent_id": agree(send)}
+    assert send(1, "POST", CONNECTIONS, 409, again)["connection_id"] == first["id"]
+    [account_] = first["accounts"]
+    send(1, "POST", f"/v1/accounts/{account_['account_id']}/archive", 200)
+    assert send(1, "POST", CONNECTIONS, 201, again)["id"] != first["id"]
+
+
+@pytest.mark.parametrize("leaving", ["delete", "sign out"])
+@pytest.mark.parametrize("moment", ["/item/public_token/exchange", "/accounts/get"])
+def test_a_sign_in_that_outlives_the_session_is_closed(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    owners: dict[int, UUID],  # noqa: F811
+    leaving: str,
+    moment: str,
+) -> None:
+    """Nobody can store it any more, so its access must not stay open."""
+
+    def meanwhile(path: str) -> None:
+        if path != moment:
+            return
+        if leaving == "delete":
+            with owner_transaction(private_engine(), owners[1]) as conn:
+                request_erasure(conn, owners[1])
+        else:
+            with admin.begin() as conn:
+                conn.execute(text("DELETE FROM auth.sessions"))
+
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    plaid.before = meanwhile
+    send(1, "POST", CONNECTIONS, 401, body)
+    assert "/item/remove" in plaid.paths() and not plaid.items
+    assert not rows(admin, ProviderConnection)
+
+
+def test_a_link_that_is_being_stored_is_found_by_a_deletion(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    owners: dict[int, UUID],  # noqa: F811
+    deliver: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deletion waits for it, and then ends its access like any other."""
+    deleting: list[Thread] = []
+
+    def delete() -> None:
+        with owner_transaction(private_engine(), owners[1]) as conn:
+            request_erasure(conn, owners[1])
+
+    def store(*args: Any) -> None:
+        store_credential(*args)
+        deleting.append(Thread(target=delete))
+        deleting[0].start()
+        deleting[0].join(0.5)
+        assert deleting[0].is_alive()
+
+    monkeypatch.setattr(linking, "store_credential", store)
+    link(send, plaid)
+    deleting[0].join()
+    [added] = rows(admin, ProviderConnection)
+    assert added.state == "disconnecting" and added.withdrawn_at
+    deliver()
+    deliver()
+    assert not plaid.items
+    for model in (ConnectionCredential, BankConsent, ProviderConnection):
+        assert not rows(admin, model)
+
+
 def test_rollback_stops_while_a_token_or_consent_is_stored(
     admin: Engine,  # noqa: F811
     send: Send,
@@ -899,7 +1077,7 @@ def test_rollback_stops_while_a_token_or_consent_is_stored(
         command.downgrade(CONFIG, "0010")
     with admin.begin() as conn:
         conn.execute(sa.delete(BankConsent))
-    # The jobs that only this revision knows go. Connections stay.
+    # The jobs that only 0011 knows go. Connections stay.
     command.downgrade(CONFIG, "0010")
     command.upgrade(CONFIG, "head")
     assert not rows(admin, SyncJob) and len(rows(admin, ProviderConnection)) == 1

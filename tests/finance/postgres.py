@@ -110,7 +110,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "holding_snapshots, holdings, import_previews, imports, "
             "provider_connections, provider_accounts, unreadable_transactions, "
             "balance_snapshots, sync_jobs, job_outbox, left_out_transactions, "
-            "connection_credentials, bank_consents TO app"
+            "connection_credentials, bank_consents, confirmations, erasures TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -164,7 +164,10 @@ def invite_two_owners(conn: sa.Connection) -> dict[int, UUID]:
         id uuid PRIMARY KEY, email_confirmed_at timestamptz,
         deleted_at timestamptz, banned_until timestamptz)""")
     conn.exec_driver_sql("""CREATE TABLE auth.sessions(
-        id uuid PRIMARY KEY, user_id uuid, not_after timestamptz)""")
+        id uuid PRIMARY KEY, user_id uuid, not_after timestamptz,
+        created_at timestamptz DEFAULT now(), factor_id uuid)""")
+    conn.exec_driver_sql("""CREATE TABLE auth.mfa_factors(
+        id uuid PRIMARY KEY, user_id uuid, created_at timestamptz)""")
     owners = {i: UUID(int=10 + i) for i in (1, 2)}
     for i, owner in owners.items():
         conn.execute(sa.insert(Owner).values(id=owner))
@@ -177,8 +180,12 @@ def invite_two_owners(conn: sa.Connection) -> dict[int, UUID]:
             text("INSERT INTO auth.users VALUES (:id,now())"), {"id": UUID(int=i)}
         )
         conn.execute(
-            text("INSERT INTO auth.sessions VALUES (:sid,:id)"),
-            {"sid": UUID(int=100 + i), "id": UUID(int=i)},
+            text("INSERT INTO auth.sessions VALUES (:sid,:id,NULL,now(),:factor)"),
+            {"sid": UUID(int=100 + i), "id": UUID(int=i), "factor": UUID(int=200 + i)},
+        )
+        conn.execute(
+            text("INSERT INTO auth.mfa_factors VALUES (:factor,:id,'2026-01-01')"),
+            {"factor": UUID(int=200 + i), "id": UUID(int=i)},
         )
     return owners
 
@@ -290,6 +297,9 @@ def test_private_sessions(
         "provider_connections",
         "provider_accounts",
         "balance_snapshots",
+        "unreadable_transactions",
+        "confirmations",
+        "erasures",
         "connection_credentials",
         "bank_consents",
         "sync_jobs",

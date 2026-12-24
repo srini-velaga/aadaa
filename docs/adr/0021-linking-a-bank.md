@@ -66,8 +66,8 @@ A change to this text needs a new version, and the old text stays here. A consen
 a connection means that the owner agreed but did not finish. It cannot be used once the
 version has changed.
 
-**Before real users,** the text needs a legal review, and RKI-20 has to make "until you
-disconnect" true.
+**Before real users,** the text needs a legal review.
+[0022](0022-export-and-deletion.md) covers how an owner disconnects.
 
 ## Which products are asked for
 
@@ -93,6 +93,10 @@ after it. The owner can still go ahead with `link_duplicate`, for example for tw
 that only look alike. A duplicate found late is removed at Plaid and its sign-in is used
 up. The answer then says `start_again`, and the next request needs `link_duplicate` from
 the start.
+
+One gap is left: if the same sign-in is sent twice under two consents, one request fails,
+and the other stores the bank just while the first removes it at Plaid, the stored
+connection no longer works. The owner then disconnects it and links the bank again.
 
 ## Protecting the tokens
 
@@ -165,7 +169,8 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
 - **The screens.** On phones, some banks open their own app and need a return address,
   which is not set up.
 - **Linking again after access ended.** This makes new accounts, so the old history stays
-  on the old ones. The warning about duplicates appears here as well.
+  on the old ones. The warning about duplicates appears here as well, until the owner
+  archives the old account.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
 - **An account that gets a new ID.** Plaid can
   [do this](https://plaid.com/docs/api/accounts/), for example when the bank renames the

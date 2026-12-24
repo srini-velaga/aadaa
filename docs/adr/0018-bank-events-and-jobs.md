@@ -108,7 +108,8 @@ be asked for one owner, so each has a function that runs with the administrator'
 | `finance_sync.route` | Receiver | The owner and connection IDs for one provider ID |
 | `finance_sync.owners_with_work` | Worker | The IDs of owners with something to send |
 
-They return IDs only, and no other login can call them. The migration does not create
+They return IDs only, and no other login can call them. The second one also returns owners
+who [asked to be deleted](0022-export-and-deletion.md). The migration does not create
 them, so the demo database never has them.
 
 ## Hosting settings

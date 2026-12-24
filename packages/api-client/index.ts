@@ -114,7 +114,8 @@ export interface paths {
          * Archive
          * @description Remove an account from current totals and keep its history.
          *
-         *     Archiving again keeps the original time.
+         *     An account from a bank can be archived once that bank is disconnected. Archiving
+         *     again keeps the original time.
          */
         post: operations["archive_v1_accounts__account_id__archive_post"];
         delete?: never;
@@ -225,6 +226,29 @@ export interface paths {
          */
         post: operations["finish_link_v1_connections_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect
+         * @description Withdraw consent for one bank. It is not used again from this moment.
+         *
+         *     Accounts and their history stay, and the accounts can be archived. The background
+         *     worker then ends access at the provider. Repeating this changes nothing.
+         */
+        delete: operations["disconnect_v1_connections__connection_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -522,6 +546,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete
+         * @description Delete the owner and all their data. This cannot be undone.
+         *
+         *     Every later request gets 401. The data is gone within minutes, once the background
+         *     worker has run. A bank connection can stay for up to about a week, until the bank
+         *     has confirmed the end of access.
+         */
+        delete: operations["delete_v1_me_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmation
+         * @description Start an export, a disconnect or a deletion.
+         *
+         *     Then ask for a new authenticator code, verify it with Supabase, and call the action
+         *     with the new access token. A code that was entered before this request does not
+         *     count, and each code allows one action. An authenticator that was added in this
+         *     session counts only after signing in again.
+         */
+        post: operations["confirmation_v1_me_confirmations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export
+         * @description Download everything stored about the owner. No copy is kept.
+         */
+        post: operations["export_v1_me_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/overview": {
         parameters: {
             query?: never;
@@ -675,6 +768,25 @@ export interface components {
              */
             observed_at: string;
         };
+        /**
+         * Action
+         * @enum {string}
+         */
+        Action: "export" | "disconnect" | "delete";
+        /** ActionConfirmation */
+        ActionConfirmation: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description Enter the code and call the action before this time.
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** Balance */
         Balance: {
             /**
@@ -722,7 +834,7 @@ export interface components {
             last_success_at: string | null;
             /**
              * Last Update Failed
-             * @description True from a failed update until one succeeds.
+             * @description True from a failed update until one succeeds. False once the owner has disconnected the bank.
              */
             last_update_failed: boolean;
             /**
@@ -730,8 +842,18 @@ export interface components {
              * @description Null when no further update is planned.
              */
             next_attempt_at: string | null;
-            /** @description Only an active connection is refreshed. A disconnected one lost its access for good, so the institution must be linked as new. */
+            /**
+             * Revocation
+             * @description Whether the provider confirmed the end of access after the owner disconnected the bank. When it is unconfirmed we stopped asking and deleted our key, so suggest that they also remove access at the bank.
+             */
+            revocation: ("pending" | "confirmed" | "unconfirmed") | null;
+            /** @description Only an active connection is refreshed. A disconnecting one is no longer used and waits for the provider to end access. A disconnected one lost its access for good, so the institution must be linked as new. */
             state: components["schemas"]["ConnectionState"];
+            /**
+             * Withdrawn At
+             * @description When the owner disconnected the bank.
+             */
+            withdrawn_at: string | null;
         };
         /** CashFlow */
         CashFlow: {
@@ -834,11 +956,19 @@ export interface components {
              */
             skip_lines: number[];
         };
+        /** ConfirmedExport */
+        ConfirmedExport: {
+            /**
+             * Confirmation Id
+             * Format: uuid
+             */
+            confirmation_id: string;
+        };
         /**
          * ConnectionState
          * @enum {string}
          */
-        ConnectionState: "active" | "paused" | "reauth_required" | "disconnected";
+        ConnectionState: "active" | "paused" | "reauth_required" | "disconnecting" | "disconnected";
         /**
          * ConsentTerms
          * @description Show every line of the summary before the owner agrees.
@@ -1317,6 +1447,15 @@ export interface components {
              * @description Create one for each new save and send the same one when retrying it. A retry returns the original. Different details return 409.
              */
             request_id: string;
+        };
+        /** NewConfirmation */
+        NewConfirmation: {
+            action: components["schemas"]["Action"];
+            /**
+             * Connection Id
+             * @description Required to disconnect a bank, and only then.
+             */
+            connection_id?: string | null;
         };
         /** NewImport */
         NewImport: {
@@ -2401,6 +2540,68 @@ export interface operations {
             };
         };
     };
+    disconnect_v1_connections__connection_id__delete: {
+        parameters: {
+            query: {
+                /** @description From POST /v1/me/confirmations. It works once. */
+                confirmation_id: string;
+            };
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     start_repair_v1_connections__connection_id__link_token_post: {
         parameters: {
             query?: never;
@@ -3093,6 +3294,172 @@ export interface operations {
                 };
             };
             /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_v1_me_delete: {
+        parameters: {
+            query: {
+                /** @description From POST /v1/me/confirmations. It works once. */
+                confirmation_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmation_v1_me_confirmations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionConfirmation"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_v1_me_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmedExport"];
+            };
+        };
+        responses: {
+            /** @description A ZIP file with one CSV file for each kind of record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
