@@ -6,6 +6,8 @@ import { TransactionDetail } from "./transaction-detail";
 import {
   explorerReducer,
   initialExplorerState,
+  latestVersion,
+  type TransactionChange,
 } from "./transaction-explorer.state";
 import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, TransactionResults } from "./transaction-results";
@@ -17,10 +19,11 @@ import {
   sameFilters,
   type DateProblem,
 } from "./transactions.filters";
-import { formatTransactionDate } from "./transactions.format";
+import { formatTransactionDate, isLeftOut } from "./transactions.format";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   CategorySaveStatus,
+  LeftOutSaveStatus,
   LoadTransactionsResult,
   TransactionAccountOption,
   TransactionCategoryOption,
@@ -29,6 +32,8 @@ import type {
   TransactionRecord,
   UpdateCategoryInput,
   UpdateCategoryResult,
+  UpdateLeftOutInput,
+  UpdateLeftOutResult,
 } from "./transactions.types";
 
 /** Typed values wait for a pause. Choices from a list apply at once. */
@@ -47,6 +52,76 @@ export interface TransactionExplorerProps {
   onUpdateCategory?: (
     input: UpdateCategoryInput,
   ) => Promise<UpdateCategoryResult>;
+  /** Without it, transactions cannot be left out here. */
+  onUpdateLeftOut?: (input: UpdateLeftOutInput) => Promise<UpdateLeftOutResult>;
+}
+
+/** The latest save of each transaction, which can outlive its dialog. */
+function useSaves<Status extends { status: string }>() {
+  type Save = Status & { transaction: TransactionRecord };
+  const [saves, setSaves] = useState<Readonly<Record<string, Save>>>({});
+  return {
+    saves,
+    record: (transaction: TransactionRecord, status: Status) =>
+      setSaves((previous) => ({
+        ...previous,
+        [transaction.id]: { ...status, transaction },
+      })),
+    dismiss: (id: string) =>
+      setSaves((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(([key]) => key !== id),
+        ),
+      ),
+  };
+}
+
+/** A choice whose save failed, unless the transaction already shows it was saved. */
+function unsettled(
+  save: LeftOutSaveStatus | undefined,
+  transaction: TransactionRecord,
+): LeftOutSaveStatus | undefined {
+  return save?.status === "failed" && save.leftOut === isLeftOut(transaction)
+    ? undefined
+    : save;
+}
+
+function UnsavedChange({
+  subject,
+  transaction,
+  onReview,
+  onDismiss,
+}: {
+  subject: string;
+  transaction: TransactionRecord;
+  onReview: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div role="alert" className={`${ERROR_BOX_CLASS} flex-wrap items-center`}>
+      <AlertCircle size={18} className="shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+        {subject} {transaction.merchant ?? "Unknown merchant"} (
+        {formatTransactionDate(transaction.date)},{" "}
+        <TransactionAmount transaction={transaction} />) may not have been
+        saved.
+      </p>
+      <button
+        type="button"
+        onClick={onReview}
+        className={SECONDARY_BUTTON_CLASS}
+      >
+        Review
+      </button>
+      <button
+        type="button"
+        onClick={onDismiss}
+        className={SECONDARY_BUTTON_CLASS}
+      >
+        Dismiss
+      </button>
+    </div>
+  );
 }
 
 /** Loads its first page on mount. Give it a new key to start over with another source. */
@@ -57,6 +132,7 @@ export function TransactionExplorer({
   initialFilters = EMPTY_TRANSACTION_FILTERS,
   onFiltersChange,
   onUpdateCategory,
+  onUpdateLeftOut,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
   const [settledDateProblem, setSettledDateProblem] =
@@ -65,11 +141,8 @@ export function TransactionExplorer({
   const [state, dispatch] = useReducer(explorerReducer, initialExplorerState);
   // A copy, so the dialog survives the list being replaced behind it.
   const [selected, setSelected] = useState<TransactionRecord | null>(null);
-  const [saves, setSaves] = useState<
-    Readonly<
-      Record<string, CategorySaveStatus & { transaction: TransactionRecord }>
-    >
-  >({});
+  const categorySaves = useSaves<CategorySaveStatus>();
+  const leftOutSaves = useSaves<LeftOutSaveStatus>();
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const requestIdRef = useRef(0);
@@ -161,17 +234,22 @@ export function TransactionExplorer({
     headingRef.current?.focus();
   }
 
+  function showSaved(id: string, change: TransactionChange) {
+    dispatch({ type: "changeSaved", transactionId: id, change });
+    setSelected((previous) =>
+      previous?.id === id ? { ...previous, ...change } : previous,
+    );
+  }
+
   async function saveCategory(
     transaction: TransactionRecord,
     categoryOverride: string | null,
   ) {
     const { id } = transaction;
-    if (!onUpdateCategory || saves[id]?.status === "saving") return;
+    if (!onUpdateCategory || categorySaves.saves[id]?.status === "saving")
+      return;
     const record = (status: CategorySaveStatus) =>
-      setSaves((previous) => ({
-        ...previous,
-        [id]: { ...status, transaction },
-      }));
+      categorySaves.record(transaction, status);
 
     // Always send, even if the value looks unchanged. An earlier save may have
     // succeeded without its response arriving, and repeating one is harmless.
@@ -190,10 +268,7 @@ export function TransactionExplorer({
       record({ status: "failed", categoryOverride, error: result.error });
       return;
     }
-    dispatch({ type: "overrideSaved", transactionId: id, categoryOverride });
-    setSelected((previous) =>
-      previous?.id === id ? { ...previous, categoryOverride } : previous,
-    );
+    showSaved(id, { categoryOverride });
     const stillMatches = matchesCategoryFilter(
       { ...transaction, categoryOverride },
       stateRef.current.applied.categoryId,
@@ -206,16 +281,43 @@ export function TransactionExplorer({
     });
   }
 
-  function dismissSave(id: string) {
-    setSaves((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).filter(([key]) => key !== id),
-      ),
-    );
+  async function saveLeftOut(transaction: TransactionRecord, leftOut: boolean) {
+    const { id } = transaction;
+    if (!onUpdateLeftOut || leftOutSaves.saves[id]?.status === "saving") return;
+    leftOutSaves.record(transaction, { status: "saving", leftOut });
+    let result: UpdateLeftOutResult;
+    try {
+      result = await onUpdateLeftOut({ transactionId: id, leftOut });
+    } catch {
+      result = {
+        ok: false,
+        error:
+          "We could not confirm that your choice was saved. Try it again to be sure.",
+      };
+    }
+    if (!result.ok) {
+      leftOutSaves.record(transaction, {
+        status: "failed",
+        leftOut,
+        error: result.error,
+      });
+      return;
+    }
+    const { exclusion } = result;
+    showSaved(id, { exclusion });
+    leftOutSaves.record(transaction, {
+      status: "saved",
+      message: leftOut
+        ? "Left out of income and spending."
+        : exclusion
+          ? "Brought back. It is still not counted, for the reason above."
+          : "Brought back into income and spending.",
+    });
   }
 
   function openTransaction(transaction: TransactionRecord) {
-    if (saves[transaction.id]?.status === "saved") dismissSave(transaction.id);
+    for (const { saves, dismiss } of [categorySaves, leftOutSaves])
+      if (saves[transaction.id]?.status === "saved") dismiss(transaction.id);
     setSelected(transaction);
   }
 
@@ -230,8 +332,25 @@ export function TransactionExplorer({
     };
   }, [isOpen]);
 
-  const unseenFailures = Object.entries(saves).filter(
-    ([id, save]) => save.status === "failed" && id !== selected?.id,
+  const unseenFailures = [
+    ...Object.values(categorySaves.saves).map((save) => ({
+      subject: "The category for",
+      status: save.status,
+      transaction: latestVersion(state, save.transaction),
+      dismiss: categorySaves.dismiss,
+    })),
+    ...Object.values(leftOutSaves.saves).map((save) => {
+      const transaction = latestVersion(state, save.transaction);
+      return {
+        subject: "Your choice to leave out or bring back",
+        status: unsettled(save, transaction)?.status,
+        transaction,
+        dismiss: leftOutSaves.dismiss,
+      };
+    }),
+  ].filter(
+    ({ status, transaction }) =>
+      status === "failed" && transaction.id !== selected?.id,
   );
 
   return (
@@ -251,41 +370,17 @@ export function TransactionExplorer({
         onClear={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
       />
 
-      {unseenFailures.map(([id, save]) => (
-        <div
-          key={id}
-          role="alert"
-          className={`${ERROR_BOX_CLASS} flex-wrap items-center`}
-        >
-          <AlertCircle size={18} className="shrink-0" aria-hidden />
-          <p className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
-            The category for {save.transaction.merchant ?? "Unknown merchant"} (
-            {formatTransactionDate(save.transaction.date)},{" "}
-            <TransactionAmount transaction={save.transaction} />) may not have
-            been saved.
-          </p>
-          <button
-            type="button"
-            onClick={() =>
-              openTransaction(
-                state.items.find((item) => item.id === id) ?? save.transaction,
-              )
-            }
-            className={SECONDARY_BUTTON_CLASS}
-          >
-            Review
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              dismissSave(id);
-              headingRef.current?.focus();
-            }}
-            className={SECONDARY_BUTTON_CLASS}
-          >
-            Dismiss
-          </button>
-        </div>
+      {unseenFailures.map(({ subject, transaction, dismiss }) => (
+        <UnsavedChange
+          key={subject + transaction.id}
+          subject={subject}
+          transaction={transaction}
+          onReview={() => openTransaction(transaction)}
+          onDismiss={() => {
+            dismiss(transaction.id);
+            headingRef.current?.focus();
+          }}
+        />
       ))}
 
       <TransactionResults
@@ -313,11 +408,17 @@ export function TransactionExplorer({
           transaction={selected}
           accounts={accounts}
           categories={categories}
-          save={saves[selected.id]}
+          save={categorySaves.saves[selected.id]}
           onSave={
             onUpdateCategory
               ? (categoryOverride) =>
                   void saveCategory(selected, categoryOverride)
+              : undefined
+          }
+          leftOutSave={unsettled(leftOutSaves.saves[selected.id], selected)}
+          onLeaveOut={
+            onUpdateLeftOut
+              ? (leftOut) => void saveLeftOut(selected, leftOut)
               : undefined
           }
           onClose={() => setSelected(null)}

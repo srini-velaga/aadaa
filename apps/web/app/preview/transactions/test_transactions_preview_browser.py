@@ -180,7 +180,7 @@ def test_keyboard_edits_a_category_and_returns_to_the_row(page: Page) -> None:
     save = dialog.get_by_role("button", name="Save category")
     expect(save).to_be_focused()
     page.keyboard.press("Enter")
-    expect(dialog.get_by_role("status")).to_have_text("Category saved.")
+    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
     expect(save).to_be_focused()
     expect(dialog.get_by_role("definition").filter(has_text="Dining")).to_be_visible()
     page.keyboard.press("Escape")
@@ -199,7 +199,7 @@ def test_saved_category_outside_the_filter_says_so(page: Page) -> None:
     rows(page).first.click()
     page.get_by_label("Your category").select_option("dining")
     page.get_by_role("button", name="Save category").click()
-    expect(page.get_by_role("dialog").get_by_role("status")).to_contain_text(
+    expect(page.locator("dialog form").get_by_role("status")).to_contain_text(
         "no longer matches your category filter"
     )
 
@@ -221,7 +221,7 @@ def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
     expect(page.get_by_role("dialog", name="Willow Street Cafe")).to_be_visible()
     expect(page.get_by_label("Your category")).to_have_value("travel")
     page.get_by_role("button", name="Save category").click()
-    expect(page.get_by_role("dialog").get_by_role("status")).to_have_text(
+    expect(page.locator("dialog form").get_by_role("status")).to_have_text(
         "Category saved."
     )
 
@@ -236,7 +236,7 @@ def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
     expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
     page.get_by_label("Your category").select_option("")
     page.get_by_role("button", name="Save category").click()
-    expect(dialog.get_by_role("status")).to_have_text("Category saved.")
+    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     # The source had kept the first save. Undoing it must have reached the source.
@@ -244,9 +244,113 @@ def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
     summary(page, "Showing all 2 transactions.")
 
 
+def test_keyboard_leaves_a_transaction_out_and_brings_it_back(page: Page) -> None:
+    row = page.get_by_role("listitem").filter(has_text="Cedar Market").first
+    row.get_by_role("button").focus()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Cedar Market")
+    choice = dialog.get_by_role("button", name=re.compile("Leave out|Bring back"))
+    status = dialog.get_by_role("status").last
+    for _ in range(3):
+        page.keyboard.press("Tab")
+    expect(choice).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(status).to_have_text("Left out of income and spending.")
+    expect(choice).to_have_text("Bring back")
+    expect(choice).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(row).to_contain_text("Left out")
+    summary(page, "Showing 10 transactions. More are available.")
+
+    # The choice is the source's own answer, not only what the page remembers.
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    summary(page, "Showing all 5 transactions.")
+    marked = page.get_by_role("listitem").filter(has_text="Left out")
+    expect(marked).to_have_count(1)
+    marked.get_by_role("button").click()
+    choice.click()
+    expect(status).to_have_text("Brought back into income and spending.")
+    page.keyboard.press("Escape")
+    expect(marked).to_have_count(0)
+    summary(page, "Showing all 5 transactions.")
+
+
+def test_bringing_a_transfer_back_says_it_is_still_not_counted(page: Page) -> None:
+    rows(page).filter(has_text="Transfer to Birch").first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog).to_contain_text("You left this transaction out")
+    dialog.get_by_role("button", name="Bring back").click()
+    expect(dialog.get_by_role("status").last).to_contain_text("still not counted")
+    expect(dialog).to_contain_text("Moved between your own accounts")
+
+
+def test_a_failed_choice_is_reported_after_closing(page: Page) -> None:
+    scenario(page, "Leaving out fails once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("not saved")
+    page.keyboard.press("Escape")
+    alert = page.get_by_role("alert").filter(has_text="leave out or bring back")
+    expect(alert).to_contain_text("Willow Street Cafe (Dec 23, 2026, ")
+    alert.get_by_role("button", name="Review").click()
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog.get_by_role("status").last).to_have_text(
+        "Left out of income and spending."
+    )
+    page.keyboard.press("Escape")
+    expect(alert).to_have_count(0)
+
+
+def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
+    scenario(page, "Leaving out loses its response once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
+    page.keyboard.press("Escape")
+    alert = page.get_by_role("alert").filter(has_text="leave out or bring back")
+    expect(alert).to_have_count(1)
+
+    # The source did save it. Asking to try again would now bring it back.
+    page.get_by_role("searchbox", name="Search").fill("willow")
+    row = page.get_by_role("listitem").filter(has_text="Left out")
+    expect(row).to_have_count(1)
+    expect(alert).to_have_count(0)
+    row.get_by_role("button").click()
+    expect(dialog.get_by_role("button", name="Bring back")).to_be_visible()
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    page.keyboard.press("Escape")
+
+    # It stays settled when the row leaves the list.
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    summary(page, "Showing all 5 transactions.")
+    expect(alert).to_have_count(0)
+
+
+def test_review_keeps_a_change_saved_after_the_failed_one(page: Page) -> None:
+    scenario(page, "Leaving out fails once")
+    summary(page, "Showing 10 transactions. More are available.")
+    rows(page).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Leave out").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    page.get_by_label("Your category").select_option("travel")
+    page.get_by_role("button", name="Save category").click()
+    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
+    page.keyboard.press("Escape")
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    summary(page, "Showing all 5 transactions.")
+    page.get_by_role("button", name="Review").click()
+    expect(page.get_by_label("Your category")).to_have_value("travel")
+
+
 def test_a_new_choice_is_not_described_as_saved(page: Page) -> None:
     rows(page).first.click()
-    status = page.get_by_role("dialog").get_by_role("status")
+    status = page.locator("dialog form").get_by_role("status")
     page.get_by_label("Your category").select_option("travel")
     page.get_by_role("button", name="Save category").click()
     expect(status).to_have_text("Category saved.")
@@ -257,7 +361,7 @@ def test_a_new_choice_is_not_described_as_saved(page: Page) -> None:
 def test_only_a_press_on_the_backdrop_closes_the_dialog(page: Page) -> None:
     rows(page).first.click()
     dialog = page.get_by_role("dialog")
-    heading = dialog.get_by_role("heading").bounding_box()
+    heading = dialog.get_by_role("heading", level=2).bounding_box()
     assert heading is not None
     page.mouse.move(heading["x"] + 20, heading["y"] + 10)
     page.mouse.down()

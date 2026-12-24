@@ -10,7 +10,7 @@ export interface TransactionCategoryOption {
   label: string;
 }
 
-/** Why the finance rules leave a transaction out of income and spending. */
+/** Why a transaction is not in income and spending: a finance rule or the owner. */
 export interface TransactionExclusion {
   kind:
     | "internal_transfer"
@@ -86,6 +86,21 @@ export interface UpdateCategoryInput {
 }
 
 export type UpdateCategoryResult = { ok: true } | { ok: false; error: string };
+
+export interface UpdateLeftOutInput {
+  transactionId: string;
+  leftOut: boolean;
+}
+
+/** Bringing a transaction back can uncover another reason to exclude it. */
+export type UpdateLeftOutResult =
+  | { ok: true; exclusion: TransactionExclusion | null }
+  | { ok: false; error: string };
+
+export type LeftOutSaveStatus =
+  | { status: "saving"; leftOut: boolean }
+  | { status: "failed"; leftOut: boolean; error: string }
+  | { status: "saved"; message: string };
 
 export type CategorySaveStatus =
   | { status: "saving"; categoryOverride: string | null }

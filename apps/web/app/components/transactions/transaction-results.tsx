@@ -13,6 +13,7 @@ import {
   amountDirection,
   categoryLabel,
   describeExclusion,
+  exclusionLabel,
   formatTransactionAmount,
   formatTransactionDate,
 } from "./transactions.format";
@@ -114,7 +115,7 @@ function TransactionRow({
       {exclusion ? (
         <p id={`${id}-exclusion`} className="mt-2 text-sm leading-6 text-muted">
           <span className="mr-2 rounded-full bg-mint px-2.5 py-0.5 text-xs font-medium text-ink">
-            Not counted
+            {exclusionLabel(transaction)}
           </span>
           {exclusion}
         </p>
