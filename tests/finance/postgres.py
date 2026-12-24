@@ -4,7 +4,6 @@ import os
 import re
 import socket
 import subprocess
-import sys
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -124,6 +123,8 @@ def runtime(admin: Engine) -> Iterator[Engine]:
 def test_web_server_credentials() -> None:
     from unittest.mock import MagicMock, patch
 
+    from postgres_overview_browser import test_browser_overview
+
     env = {
         "POSTGRES_PASSWORD": "synthetic-postgres",
         "DEMO_DB_PASSWORD": "synthetic-demo",
@@ -141,7 +142,7 @@ def test_web_server_credentials() -> None:
         pytest.raises(OSError, match="stop before web"),
     ):
         sock.return_value.__enter__.return_value.connect_ex.return_value = 0
-        test_browser_demo(MagicMock())
+        test_browser_overview(MagicMock())
     assert start.call_args_list[0].kwargs["env"]["DEMO_DB_PASSWORD"] == "synthetic-demo"
     web = start.call_args_list[1].kwargs["env"]
     assert "API_BASE_URL" in web
@@ -1187,60 +1188,6 @@ def web_server(api_url: str) -> AbstractContextManager[str]:
         if not k.startswith(("POSTGRES_", "DEMO_DB_", "PRIVATE_DB_"))
     }
     return server(web, {**env, "API_BASE_URL": api_url})
-
-
-def test_browser_demo(demo: Engine) -> None:
-    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
-    with (
-        server(api, dict(os.environ)) as api_url,
-        web_server(api_url) as url,
-        sync_playwright() as playwright,
-    ):
-        browser = playwright.chromium.launch()
-        page = browser.new_page()
-        page.goto(url)
-        expect(page.get_by_text("No accounts yet")).to_be_visible()
-        seed(demo)
-        page.reload()
-        expect(page.get_by_text("Synthetic checking 101")).to_be_visible()
-        expect(page.get_by_text("$4,285.50")).to_be_visible()
-        expect(page.locator("time")).to_be_visible()
-        expect(page.locator("time")).to_contain_text("12:00 PM UTC")
-        expect(page.locator("time")).to_have_attribute(
-            "datetime", "2026-01-01T12:00:00.000Z"
-        )
-        page.set_viewport_size({"width": 375, "height": 812})
-        for days, amount in [(1, Decimal("0.00")), (2, None)]:
-            with demo.begin() as conn:
-                conn.execute(
-                    sa.insert(Observation).values(
-                        owner_id=DEMO,
-                        account_id=UUID(int=101),
-                        currency="USD",
-                        amount=amount,
-                        observed_at=OBSERVED + timedelta(days=days),
-                        as_of=OBSERVED.date() + timedelta(days=days),
-                    )
-                )
-            page.reload()
-            expect(page.locator("time")).to_have_attribute(
-                "datetime", f"2026-01-0{days + 1}T12:00:00.000Z"
-            )
-            expect(page.get_by_text("$4,285.50")).to_have_count(0)
-            if amount is None:
-                expect(page.get_by_text("Balance unavailable")).to_be_visible()
-                expect(page.get_by_text("$0.00")).to_have_count(0)
-            else:
-                expect(page.get_by_text("$0.00")).to_be_visible()
-        with demo.begin() as conn:
-            conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")
-        page.reload()
-        expect(page.get_by_text("Balance unavailable")).to_be_visible()
-        expect(
-            page.get_by_text("The local demo could not be reached.", exact=False)
-        ).to_be_visible()
-        expect(page.locator("time")).to_have_count(0)
-        browser.close()
 
 
 def test_browser_manual_preview() -> None:

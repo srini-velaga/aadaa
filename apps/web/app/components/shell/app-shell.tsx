@@ -18,7 +18,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <span className="mr-[5%] flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last lg:mt-auto lg:mr-0 lg:self-start">
             <Monitor size={15} aria-hidden />
-            Local preview
+            Demo
           </span>
           <MainNav />
         </header>

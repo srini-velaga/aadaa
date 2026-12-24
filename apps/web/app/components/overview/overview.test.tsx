@@ -1,0 +1,233 @@
+import type { components } from "@finance/api-client";
+import {
+  renderToStaticMarkup as render,
+  renderToReadableStream,
+} from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import Overview from "../../(shell)/page";
+import { Balances, CashFlow } from "./overview";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const accounts = [{ id: "a", name: "Synthetic savings" }];
+const common = {
+  currency: "USD" as const,
+  as_of: "2026-02-01T13:25:00Z",
+  coverage: { included: 1, total: 2, unavailable: ["a"], unsupported: [] },
+  warnings: [
+    {
+      code: "missing_balances" as const,
+      message: "One balance is missing.",
+      account_ids: ["a"],
+      transaction_ids: [],
+    },
+  ],
+};
+const balances: components["schemas"]["Overview"] = {
+  ...common,
+  day: "2025-12-31",
+  oldest_balance: "2025-12-29",
+  net_worth: "1300",
+  assets: "1500",
+  debts: "200",
+  change: {
+    since: "2025-11-30",
+    baseline: "1000",
+    amount: "300",
+    percent: "30.00",
+  },
+  interval: "month",
+  history: [
+    { period: "2025-12", day: "2025-12-31", amount: null, partial: true },
+  ],
+};
+it("dates a partial subtotal even when the trend has a gap", () => {
+  const html = render(<Balances report={balances} accounts={accounts} />);
+  expect(html).toContain("$1,300.00");
+  expect(html).toContain("$300.00");
+  expect(html).toContain("30.00%");
+  expect(html).toContain("Nov 30, 2025");
+  expect(html).toContain("Dec 31, 2025");
+  expect(html).toContain("Dec 29, 2025");
+  expect(html).toContain("1:25 PM UTC");
+  expect(html).toContain("Stale");
+  expect(html).toContain("One balance is missing.");
+  expect(html).toContain("Accounts: Synthetic savings");
+  expect(html).toContain("1 of 2 accounts");
+  expect(html).toContain("$200.00");
+  expect(html).not.toContain("-$200");
+  expect(html).not.toContain("href=");
+});
+
+it.each([
+  ["9007199254740993.25", "30.00", "+$9,007,199,254,740,993.25 (+30.00%)"],
+  ["-300", "-30.00", "-$300.00 (-30.00%)"],
+  ["0.00", "0.00", "$0.00 (0.00%)"],
+  ["-0.00", "-0.00", "$0.00 (0.00%)"],
+])("shows the direction of %s exactly", (amount, percent, expected) => {
+  const change = { ...balances.change, amount, percent };
+  expect(
+    render(<Balances report={{ ...balances, change }} accounts={accounts} />),
+  ).toContain(expected);
+});
+
+it("keeps missing balances and change unavailable", () => {
+  const html = render(
+    <Balances
+      accounts={null}
+      report={{
+        ...balances,
+        coverage: {
+          included: 0,
+          total: 1,
+          unavailable: ["a"],
+          unsupported: [],
+        },
+        oldest_balance: null,
+        net_worth: null,
+        assets: null,
+        debts: null,
+        change: { ...balances.change, amount: null, percent: null },
+      }}
+    />,
+  );
+  expect(html).toContain("Unavailable");
+  expect(html).toContain("One balance is missing.");
+  expect(html).not.toContain("Stale");
+  expect(html).not.toMatch(/\$\d/);
+});
+
+it("does not age the sample against the read time or invent a percentage", () => {
+  const html = render(
+    <Balances
+      accounts={accounts}
+      report={{
+        ...balances,
+        oldest_balance: balances.day,
+        change: { ...balances.change, percent: null },
+      }}
+    />,
+  );
+  expect(html).not.toContain("Stale");
+  expect(html).not.toContain("null%");
+  expect(html).toContain("$300.00");
+});
+const row = {
+  id: "1",
+  account_id: "a",
+  posted_on: "2025-12-01",
+  merchant: null,
+  amount: "-50",
+  currency: "USD",
+};
+const flow: components["schemas"]["CashFlow"] = {
+  ...common,
+  warnings: [
+    {
+      code: "transfers_to_review",
+      message: "Check this pair.",
+      account_ids: [],
+      transaction_ids: ["1", "2"],
+    },
+  ],
+  total: { income: "100", spending: "-5", net: "105" },
+  months: [
+    {
+      period: "2025-12",
+      income: "100",
+      spending: "-5",
+      net: "105",
+      partial: true,
+    },
+  ],
+  categories: [
+    { category: null, amount: "5" },
+    { category: "dining", amount: "-10" },
+  ],
+  excluded: [{ ...row, reason: "one_sided_transfer" }],
+  matched_transfers: [],
+  transfers_to_review: [
+    {
+      outflow: row,
+      inflow: { ...row, id: "2", amount: "50", posted_on: "2025-12-02" },
+    },
+  ],
+};
+it("shows a single empty state without report content", async () => {
+  const coverage = { included: 0, total: 0, unavailable: [], unsupported: [] };
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(
+      request.url.endsWith("/accounts")
+        ? []
+        : {
+            ...(request.url.endsWith("/overview") ? balances : flow),
+            coverage,
+          },
+    ),
+  );
+  const stream = await renderToReadableStream(<Overview />);
+  await stream.allReady;
+  const html = await new Response(stream).text();
+  expect(html.match(/No accounts yet/g)).toHaveLength(1);
+  expect(html).not.toMatch(
+    /Unavailable|<article|<table|href=|One balance|Check this pair|\$\d/,
+  );
+});
+
+it("links the same signed categories as the chart and shows transfer details", () => {
+  const html = render(<CashFlow report={flow} accounts={accounts} />);
+  expect(html).toMatch(/<h3[^>]*>Transactions by category<\/h3>/);
+  const range = "/transactions?start=2025-12-01&amp;end=2026-01-01";
+  for (const category of ["income", "uncategorized", "dining"])
+    expect(html).toContain(range + "&amp;category=" + category);
+  expect(html).toContain(range + '"');
+  expect(html.match(/-\$10\.00/g)).toHaveLength(2);
+  expect(html).toContain("Uncategorized");
+  expect(html).toContain("Check this pair.");
+  expect(html).toContain("Dec 2, 2025");
+  expect(html).toContain("Synthetic savings");
+  expect(html).toContain("One-sided");
+  expect(html).toContain("$105.00");
+});
+
+it.each([
+  ["/v1/demo/overview", "Net worth", "$105.00", "$1,300.00"],
+  ["/v1/demo/cash-flow", "Cash flow", "$1,300.00", "$105.00"],
+])(
+  "keeps the other report when %s fails",
+  async (failed, name, visible, absent) => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const fetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === failed) return new Response(null, { status: 503 });
+      return Response.json(
+        path === "/v1/demo/accounts"
+          ? accounts
+          : path === "/v1/demo/overview"
+            ? balances
+            : flow,
+      );
+    });
+    vi.stubGlobal("fetch", fetch);
+    const stream = await renderToReadableStream(<Overview />);
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html).toContain("Try again: " + name);
+    expect(html).toContain(visible);
+    expect(html).not.toContain(absent);
+    expect(timeout.mock.calls).toEqual([[10000], [10000], [10000]]);
+    expect(
+      fetch.mock.calls
+        .map(([request]) => {
+          expect(request.cache).toBe("no-store");
+          expect(request.headers.has("authorization")).toBe(false);
+          const url = new URL(request.url);
+          return url.pathname + url.search;
+        })
+        .sort(),
+    ).toEqual(["/v1/demo/accounts", "/v1/demo/cash-flow", "/v1/demo/overview"]);
+  },
+);
