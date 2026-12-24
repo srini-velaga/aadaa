@@ -66,7 +66,7 @@ def test_demo_accounts_belong_to_the_synthetic_owner(
     assert sorted(found) == ["065", "066", "067", "068", "069", "06a"]
     assert found["065"] == {
         "id": "00000000-0000-0000-0000-000000000065",
-        "name": "Synthetic checking 101",
+        "name": "Main checking",
         "kind": "checking",
         "currency": "USD",
         "source": "synthetic",

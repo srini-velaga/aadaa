@@ -36,7 +36,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         unknown = main.get_by_role("region", name="Synthetic manual 106", exact=True)
         expect(unknown).to_contain_text("Holdings are unknown")
         expect(unknown.get_by_role("slider")).to_have_count(0)
-        account = main.get_by_role("region", name="Synthetic brokerage 105", exact=True)
+        account = main.get_by_role("region", name="Brokerage", exact=True)
         expect(account).to_contain_text("$17,786.20")
         expect(account).to_contain_text("Account value as of 2026-01-01")
         expect(account).to_contain_text("Positions and cash as of 2025-12-31")
@@ -50,11 +50,11 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         expect(allocation).to_contain_text(f"Valued holdings cover {percent}%")
 
         rows = account.get_by_role("listitem")
-        fund = rows.filter(has_text="Synthetic total market fund")
+        fund = rows.filter(has_text="Total market fund")
         for value in ("84.125", "$129.20", "$10,868.95", "66.7%"):
             expect(fund).to_contain_text(value)
         expect(rows.filter(has_text="Cash")).to_contain_text("$2,420.25")
-        note = rows.filter(has_text="Synthetic private note")
+        note = rows.filter(has_text="Private note")
         expect(note).to_contain_text("Unpriced")
         expect(note.get_by_text("Unavailable", exact=True)).to_have_count(3)
         expect(note).not_to_contain_text("%")
@@ -67,7 +67,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         page.keyboard.press("Enter")
         table = allocation.get_by_role("table")
         expect(table).to_be_visible()
-        market = table.get_by_role("row").filter(has_text="Synthetic total market fund")
+        market = table.get_by_role("row").filter(has_text="Total market fund")
         expect(market).to_contain_text("66.7%")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -76,7 +76,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         try:
             page.reload()
             retry = account.get_by_role(
-                "button", name="Try again: Holdings for Synthetic brokerage 105"
+                "button", name="Try again: Holdings for Brokerage"
             )
             expect(retry).to_be_visible()
         finally:

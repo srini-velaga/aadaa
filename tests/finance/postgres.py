@@ -1136,7 +1136,7 @@ def test_api_demo(demo: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
             )
             assert response.status_code == 200
             assert response.json() == {
-                "name": "Synthetic checking 101",
+                "name": "Main checking",
                 "currency": "USD",
                 "amount": "4285.50",
                 "as_of": "2026-01-01T12:00:00Z",

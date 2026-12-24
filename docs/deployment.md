@@ -81,6 +81,10 @@ roles get by default. It refuses to run twice. To change the password later, run
 `ALTER ROLE finance_demo_reader PASSWORD '…'` as the administrator and add a new
 version of the secret.
 
+A database seeded before 2026-12-25 shows names such as "Synthetic checking 101". Run
+`make db-rename-samples ENV_FILE=.env.demo` once to replace them. It changes only the
+names of sample rows.
+
 ## 3. Google Cloud
 
 In the [console](https://console.cloud.google.com), create a billing account and a
@@ -114,14 +118,14 @@ git clone https://github.com/srini-velaga/aadaa.git
 If a command says that a new account or API does not exist yet, wait a minute and run
 it again. For the password, repeat all three lines from `read` to `unset`.
 
-Deploy now, and again after each change to `services/api/`, `packages/`, `database/` or
-`uv.lock`. If the change has a new migration, apply it first: in the clone on your
+Deploy now, and again after each change to `services/api/`, `packages/`, `database/`,
+`pyproject.toml`, `uv.lock` or the Dockerfile. If the change has a new migration, apply it first: in the clone on your
 computer that holds `.env.demo`, run `git pull` and
 `make db-migrate ENV_FILE=.env.demo`. Then, in Cloud Shell:
 
 ```sh
 cd ~/aadaa && git pull
-sh infrastructure/deploy-api.sh aadaa-demo POOLER_HOST PROJECT_REF
+sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF
 ```
 
 The script uses region `us-east5`. If you exported another `REGION` above, export it

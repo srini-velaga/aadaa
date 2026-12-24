@@ -22,6 +22,14 @@ ACCOUNTS = (
     Account(SECOND, UUID(int=201), AccountType.CHECKING, "EUR", Decimal("950.00")),
     Account(SECOND, UUID(int=202), AccountType.CREDIT_CARD, "USD", Decimal("-5.20")),
 )
+NAMES = {
+    UUID(int=101): "Main checking",
+    UUID(int=102): "Emergency savings",
+    UUID(int=103): "Rewards card",
+    UUID(int=104): "Vacation savings",
+    UUID(int=201): "Euro checking",
+    UUID(int=202): "Travel card",
+}
 
 
 def seed(engine: Engine) -> None:
@@ -39,7 +47,7 @@ def seed(engine: Engine) -> None:
                 .values(
                     owner_id=account.owner_id,
                     id=account.id,
-                    name=f"Synthetic {account.kind.value} {account.id.int}",
+                    name=NAMES[account.id],
                     currency=account.currency,
                     kind=account.kind.value,
                     source="synthetic",
