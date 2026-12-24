@@ -1,0 +1,447 @@
+[
+  [
+    {
+      "accounts": [],
+      "added": [
+        {
+          "account_id": "aBv7checkingQ1x",
+          "account_owner": null,
+          "amount": -2400,
+          "authorized_date": null,
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-02",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": null,
+          "name": "PAYROLL",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": false,
+          "pending_transaction_id": null,
+          "personal_finance_category": {
+            "confidence_level": "HIGH",
+            "detailed": "INCOME_SALARY",
+            "primary": "INCOME",
+            "version": "v2"
+          },
+          "transaction_code": null,
+          "transaction_id": "tPayrollB2",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        },
+        {
+          "account_id": "aBv7cardS3z",
+          "account_owner": null,
+          "amount": 75,
+          "authorized_date": null,
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-03",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": "Corner Grocery",
+          "name": "CORNER GROCERY",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": false,
+          "pending_transaction_id": null,
+          "personal_finance_category": {
+            "confidence_level": "HIGH",
+            "detailed": "FOOD_AND_DRINK_GROCERIES",
+            "primary": "FOOD_AND_DRINK",
+            "version": "v2"
+          },
+          "transaction_code": null,
+          "transaction_id": "tGroceryA1",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        },
+        {
+          "account_id": "aBv7cardS3z",
+          "account_owner": null,
+          "amount": -20.1,
+          "authorized_date": null,
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-04",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": "Corner Grocery",
+          "name": "CORNER GROCERY REFUND",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": false,
+          "pending_transaction_id": null,
+          "personal_finance_category": {
+            "confidence_level": "HIGH",
+            "detailed": "FOOD_AND_DRINK_GROCERIES",
+            "primary": "FOOD_AND_DRINK",
+            "version": "v2"
+          },
+          "transaction_code": null,
+          "transaction_id": "tRefundC3",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        }
+      ],
+      "modified": [],
+      "removed": [],
+      "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+      "request_id": "synthetic"
+    },
+    {
+      "accounts": [],
+      "added": [
+        {
+          "account_id": "aBv7cardS3z",
+          "account_owner": null,
+          "amount": 4.75,
+          "authorized_date": "2026-11-05",
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-05",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": "Harbor Coffee",
+          "name": "HARBOR COFFEE",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": true,
+          "pending_transaction_id": null,
+          "personal_finance_category": null,
+          "transaction_code": null,
+          "transaction_id": "tCoffeePendingD4",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        },
+        {
+          "account_id": "aBv7checkingQ1x",
+          "account_owner": null,
+          "amount": 100,
+          "authorized_date": null,
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-05",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": null,
+          "name": "FUEL HOLD",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": true,
+          "pending_transaction_id": null,
+          "personal_finance_category": null,
+          "transaction_code": null,
+          "transaction_id": "tFuelHoldE5",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        },
+        {
+          "account_id": "aBv7savingsR2y",
+          "account_owner": null,
+          "amount": -0.001,
+          "authorized_date": null,
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-04",
+          "datetime": null,
+          "iso_currency_code": null,
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": null,
+          "name": "TOKEN REWARD",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": false,
+          "pending_transaction_id": null,
+          "personal_finance_category": null,
+          "transaction_code": null,
+          "transaction_id": "tTokenRewardF6",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": "BTC",
+          "website": null
+        }
+      ],
+      "modified": [],
+      "removed": [],
+      "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+      "request_id": "synthetic"
+    }
+  ],
+  [
+    {
+      "accounts": [],
+      "added": [
+        {
+          "account_id": "aBv7cardS3z",
+          "account_owner": null,
+          "amount": 5.25,
+          "authorized_date": "2026-11-05",
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-06",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": "Harbor Coffee",
+          "name": "HARBOR COFFEE",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": false,
+          "pending_transaction_id": "tCoffeePendingD4",
+          "personal_finance_category": {
+            "confidence_level": "HIGH",
+            "detailed": "FOOD_AND_DRINK_COFFEE",
+            "primary": "FOOD_AND_DRINK",
+            "version": "v2"
+          },
+          "transaction_code": null,
+          "transaction_id": "tCoffeePostedG7",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        }
+      ],
+      "modified": [],
+      "removed": [],
+      "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+      "request_id": "synthetic"
+    },
+    {
+      "accounts": [],
+      "added": [],
+      "modified": [],
+      "removed": [
+        {
+          "account_id": "aBv7cardS3z",
+          "transaction_id": "tCoffeePendingD4"
+        }
+      ],
+      "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+      "request_id": "synthetic"
+    }
+  ],
+  [
+    {
+      "accounts": [],
+      "added": [],
+      "modified": [
+        {
+          "account_id": "aBv7cardS3z",
+          "account_owner": null,
+          "amount": 74.3,
+          "authorized_date": null,
+          "authorized_datetime": null,
+          "check_number": null,
+          "counterparties": [],
+          "date": "2026-11-03",
+          "datetime": null,
+          "iso_currency_code": "USD",
+          "location": {
+            "address": null,
+            "city": null,
+            "country": null,
+            "lat": null,
+            "lon": null,
+            "postal_code": null,
+            "region": null,
+            "store_number": null
+          },
+          "logo_url": null,
+          "merchant_entity_id": null,
+          "merchant_name": "Corner Grocery",
+          "name": "CORNER GROCERY",
+          "payment_channel": "other",
+          "payment_meta": {
+            "by_order_of": null,
+            "payee": null,
+            "payer": null,
+            "payment_method": null,
+            "payment_processor": null,
+            "ppd_id": null,
+            "reason": null,
+            "reference_number": null
+          },
+          "pending": false,
+          "pending_transaction_id": null,
+          "personal_finance_category": {
+            "confidence_level": "HIGH",
+            "detailed": "FOOD_AND_DRINK_GROCERIES",
+            "primary": "FOOD_AND_DRINK",
+            "version": "v2"
+          },
+          "transaction_code": null,
+          "transaction_id": "tGroceryA1",
+          "transaction_type": "unresolved",
+          "unofficial_currency_code": null,
+          "website": null
+        }
+      ],
+      "removed": [
+        {
+          "account_id": "aBv7checkingQ1x",
+          "transaction_id": "tFuelHoldE5"
+        }
+      ],
+      "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+      "request_id": "synthetic"
+    }
+  ]
+]

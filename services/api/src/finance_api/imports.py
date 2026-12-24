@@ -44,10 +44,10 @@ from .accounts import (
     NOT_FOUND,
     Access,
     _invalid,
-    _latest_day,
     _manual,
     _storable,
     _text,
+    today,
 )
 
 router = APIRouter(
@@ -211,7 +211,7 @@ def _check(
     if account.archived_at is not None:
         raise HTTPException(409, "Archived accounts cannot take imports")
     try:
-        parsed = parse_csv(content, mapping, account.currency, _latest_day())
+        parsed = parse_csv(content, mapping, account.currency, today())
     except InvalidFile as error:
         raise _invalid("body", error.field, str(error)) from None
     ledger, _ = load_ledger(conn, owner)

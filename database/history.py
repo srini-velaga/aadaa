@@ -61,15 +61,15 @@ def _row(
     category: Category,
     pending: bool = False,
 ) -> Transaction:
-    merchant = f"Synthetic {merchant}"
     return Transaction(
         owner_id=DEMO,
-        id=uuid5(NAMESPACE_URL, f"{account_id}/{posted_on}/{merchant}"),
+        # Stored rows have this ID, so its text must not change with the name.
+        id=uuid5(NAMESPACE_URL, f"{account_id}/{posted_on}/Synthetic {merchant}"),
         account_id=account_id,
         amount=Money(amount, "USD"),
         posted_on=posted_on,
         pending=pending,
-        merchant=merchant,
+        merchant=merchant.capitalize(),
         provider_category=category,
     )
 
