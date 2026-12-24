@@ -1,0 +1,187 @@
+# Development guide
+
+Start with the [README](../README.md) to get the app running. This page covers
+the rest: other ways to install the tools, every command, tests, the database and
+the API client. Use synthetic data only. No cloud account or provider credentials
+are needed.
+
+## Installing the tools
+
+You need a POSIX shell, GNU Make and these exact versions. `make doctor` checks
+them, plus the Docker engine and Compose plugin.
+
+| Tool | Version | Pinned in |
+| --- | --- | --- |
+| Node | 24.24.0 | `.node-version` |
+| pnpm | 11.25.0 | `package.json` |
+| uv | 0.9.28 | `pyproject.toml` |
+| Python | 3.14.2 | `.python-version` |
+
+Any Node version manager works. On Linux, install
+[fnm](https://github.com/Schniz/fnm#installation) and
+[Docker Engine with Compose](https://docs.docker.com/engine/install/), then
+follow the README from the uv step.
+
+To use Colima instead of Docker Desktop, run
+`brew install colima docker docker-compose`, make the Compose plugin discoverable
+as `brew info docker-compose` describes, and run `colima start`. Check
+`docker info` and `docker compose version`.
+
+`make setup` installs both locked workspaces and creates `.env` if it is missing.
+It works without Docker and never overwrites your `.env`.
+
+## Running the app
+
+`make dev` starts PostgreSQL 17 on 127.0.0.1:5432, waits up to 30 seconds for it
+to be healthy, then starts the web app, API and worker on loopback.
+
+| Address | What it is |
+| --- | --- |
+| http://127.0.0.1:3000 | Web app |
+| http://127.0.0.1:8000/readyz | API readiness |
+| http://127.0.0.1:8001/readyz | Worker readiness |
+| http://127.0.0.1:8000/v1/demo/checking | The demo account that the overview shows |
+
+| Command | Effect |
+| --- | --- |
+| `make dev` | Run all three apps in the foreground with PostgreSQL |
+| `make dev-web` | Run Next.js alone with hot reload |
+| `make dev-api` / `make dev-worker` | Run one Python service. Restart after Python edits |
+| `make db-up` / `make db-down` | Start or stop the database independently |
+| `make down` | Stop supervised apps and Compose in this project, preserving the volume |
+
+Ctrl-C stops the foreground group. If a child exits, its siblings stop too. A
+database already running before `make dev` stays running in either case. For
+separate terminals, start with `make db-up` and run each app individually. Use
+`make down` from the same checkout with the same Compose project name.
+
+`GET /healthz` returns 200 independently of PostgreSQL. `GET /readyz` runs
+`SELECT 1` with a two-second timeout and returns 503 on database failure. Both are
+operational checks outside the /v1 business API. **Check API** in the web app
+requests /healthz from the Next.js server, so it checks process health only.
+
+### Settings
+
+Settings live in `.env`. Shell values take precedence, for example
+`WEB_PORT=3100 make dev`. Use distinct free ports for WEB_PORT, API_PORT,
+WORKER_PORT and POSTGRES_PORT.
+
+Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings. Keep these
+credentials out of the web application's environment files. Set API_BASE_URL in the
+web server's environment to override http://127.0.0.1:8000.
+
+### The web app without Python or a database
+
+Run `pnpm install --frozen-lockfile` and `make build-web`, then
+`pnpm --filter @finance/web start --hostname 127.0.0.1`. The build uses the
+committed TypeScript client. The overview shows **Balance unavailable** without
+the API.
+
+## Database
+
+| Command | Effect |
+| --- | --- |
+| `make db-migrate` | Upgrade to the latest revision |
+| `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
+| `make db-demo` | Create the read-only login that the overview uses |
+| `make db-rollback` | Go back one revision. **This can delete data** |
+
+The [seed](../database/seed.py) inserts two owners and six accounts, each with a
+balance dated 2026-01-01. The demo checking account (UUID integer 101 for owner 1)
+has USD 4285.50.
+
+To find a current balance, take the latest `as_of` date on or before the requested
+day, then the latest `observed_at` among the entries for that date. A null amount
+means unknown, so never fall back to an older entry. `database.balances` applies
+this rule. See [ADR 0005](adr/0005-manual-balance-entries.md).
+
+`make db-demo` needs DEMO_DB_PASSWORD in `.env` and refuses to replace an existing
+login, so keep the same password for as long as you keep the database. See
+[ADR 0003](adr/0003-local-checking.md) for isolation and how to remove the demo.
+
+Compose credentials are for maintenance. Read
+[ADR 0002](adr/0002-money-and-ownership.md) before connecting an application.
+
+### Rolling back
+
+Run `make db-rollback` on a disposable database only. Each run goes back one
+revision from the current one.
+
+| From | Removes | Stops without changes when |
+| --- | --- | --- |
+| 0003 | Institution names, archive state, notes, balance dates and request IDs | It would lose any of these, apart from request IDs, or an account uses a type added in 0003 |
+| 0002 | The mapping from sign-in identities to owners | Never |
+| 0001 | Balances, accounts and owners | Never |
+
+Run `make db-migrate db-seed` to recreate the examples.
+
+A private login created before revision 0003, or before rolling it back, needs the
+grants in [ADR 0005](adr/0005-manual-balance-entries.md) again. After rolling back
+0002 or 0001, drop the logins and create them again as described in ADRs
+[0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
+
+### Start again with an empty database
+
+The database lives in a Docker volume that keeps the credentials from its first
+start. If they no longer match `.env`, either restore the original `.env` or start
+again. **This deletes everything in the local database**, including for any other
+clone that uses the same Compose project name.
+
+```sh
+make down
+docker compose --env-file .env -f infrastructure/compose.yaml down --volumes
+make db-up db-migrate db-demo db-seed
+```
+
+To keep the old database and use a separate one, set a new COMPOSE_PROJECT_NAME in
+`.env` instead.
+
+If the database does not start, check
+`docker compose --env-file .env -f infrastructure/compose.yaml logs db`.
+
+## Tests and checks
+
+From a fresh clone, run `make doctor`, `make setup`, `make check` and `make build`.
+To test a running stack, start `make dev` in one terminal and run `make smoke` then
+`make down` in another.
+
+| Command | Scope |
+| --- | --- |
+| `make lint` | Check Ruff, ESLint and formatting |
+| `make format` | Rewrite Python and frontend formatting |
+| `make typecheck` | Check strict Python and TypeScript types |
+| `make test` | Run pytest and Vitest |
+| `make check` | Run lint, types, tests and OpenAPI drift detection |
+| `make check-web` | Run ESLint, formatting, types and Vitest for the web app |
+| `make check-api` / `make check-worker` | Run Ruff, strict mypy, health tests and import boundaries for one service |
+| `make check-database` | Run domain tests and a disposable PostgreSQL 17 suite on random loopback ports |
+| `make build` | Build the web app and both service images independently |
+| `make build-web` / `make build-api` / `make build-worker` | Build one of them |
+| `make smoke` | Read the running overview, probe both services and execute SELECT 1 |
+| `make smoke-web` / `make smoke-services` | Start and verify the previously built targets with default ports free |
+| `make check-dev` | Exercise the full development lifecycle and a real PostgreSQL outage |
+| `make check-demo` | Build the web app and test the overview in Chromium with a fresh database |
+| `make test-previews` | Run the browser tests beside the web code. Needs `make build-web` |
+
+- `make smoke-services` checks package isolation and tests database loss and
+  recovery with its own PostgreSQL container.
+- `make check-dev` needs free default ports and a stopped web dev server. It uses
+  its own Compose project and removes only its own test volume.
+- Browser tests need `.venv/bin/playwright install chromium --only-shell` once. On
+  Linux add `--with-deps` if browser libraries are missing.
+
+[Contributing](../CONTRIBUTING.md#what-ci-selects) explains which checks CI runs.
+
+## API client
+
+Keep web data access behind `@finance/api-client`. After a Python contract change,
+run `make setup`, then `make generate-client`, and commit the updated
+`packages/api-client/index.ts`. `make check-client` compares it with the in-memory
+FastAPI schema without writing files or starting services.
+
+## Code boundaries
+
+The API and worker share only library packages, and never import each other. Keep
+the financial core standard-library only. See
+[ADR 0001](adr/0001-monorepo-and-local-development.md) for the workspace and build
+decisions.
