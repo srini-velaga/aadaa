@@ -1,5 +1,8 @@
-import { ChartLine } from "lucide-react";
-import { EmptyState, PageTitle } from "../../components/shell";
+import { InvestmentAccounts } from "../../components/investments/accounts";
+import { PageTitle } from "../../components/shell";
+import { loadInvestments } from "../../investments";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Investments · aadaa",
@@ -10,10 +13,7 @@ export default function InvestmentsPage() {
   return (
     <>
       <PageTitle>Investments</PageTitle>
-      <EmptyState icon={ChartLine} title="No investments to show">
-        Investments are not available yet. This page is not connected to any
-        holdings, so there are no values to show.
-      </EmptyState>
+      <InvestmentAccounts accounts={loadInvestments()} />
     </>
   );
 }

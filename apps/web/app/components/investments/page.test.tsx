@@ -1,0 +1,141 @@
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import InvestmentsPage from "../../(shell)/investments/page";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const checking = { id: "a", name: "Checking", kind: "checking" };
+const fund = { id: "b", name: "Birch", kind: "investment" };
+const report = {
+  account_id: fund.id,
+  currency: "USD",
+  account_value: {
+    amount: "500",
+    as_of: "2026-01-01",
+    observed_at: "2026-01-01T12:00:00Z",
+  },
+  holdings: null,
+};
+
+async function page() {
+  const stream = await renderToReadableStream(<InvestmentsPage />);
+  await stream.allReady;
+  return (await new Response(stream).text())
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+it("shows loading while waiting for investment accounts", () => {
+  vi.stubGlobal("fetch", async () => Response.json([]));
+  const html = renderToStaticMarkup(<InvestmentsPage />);
+  expect(html.match(/<h1\b/g)).toHaveLength(1);
+  expect(html).toMatch(/<h1[^>]*>Investments<\/h1>/);
+  expect(html).toContain("Loading investments");
+  expect(html).not.toMatch(/local|\$\d/i);
+});
+
+it("distinguishes no investment accounts from missing holdings", async () => {
+  vi.stubGlobal("fetch", async () => Response.json([checking]));
+  expect(await page()).toContain("No investment accounts");
+});
+
+it("keeps a dated account value when holdings have never been reported", async () => {
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(request.url.endsWith("/accounts") ? [fund] : report),
+  );
+  const text = await page();
+  expect(text).toContain("Holdings are unknown");
+  expect(text).toContain("$500.00");
+  expect(text).toContain("2026-01-01");
+  expect(text).not.toMatch(/Allocation|holds nothing/);
+});
+
+it("recognizes an empty snapshot with reported zero cash", async () => {
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(
+      request.url.endsWith("/accounts")
+        ? [fund]
+        : {
+            ...report,
+            holdings: {
+              as_of: "2025-12-31T21:00:00Z",
+              cash: { amount: "0.00", share: null },
+              positions: [],
+              valued: "0",
+              coverage: "0.000000",
+            },
+          },
+    ),
+  );
+  const text = await page();
+  expect(text).toContain("This account holds nothing");
+  expect(text).toContain("2025-12-31");
+});
+
+it("offers a retry when account discovery fails", async () => {
+  vi.stubGlobal("fetch", async () => {
+    throw new Error("Timeout");
+  });
+  expect(await page()).toContain("Investments could not be loaded. Try again");
+});
+
+it("reads only demo investments and isolates a failed account", async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  const fetch = vi.fn(async (request: Request) => {
+    if (request.url.endsWith("/accounts"))
+      return Response.json([
+        checking,
+        fund,
+        { ...fund, id: "c", name: "Maple" },
+      ]);
+    if (request.url.endsWith("/c/holdings"))
+      return new Response(null, { status: 503 });
+    return Response.json({
+      ...report,
+      holdings: {
+        as_of: "2025-12-31T21:00:00Z",
+        cash: null,
+        valued: "300",
+        coverage: "0.600000",
+        positions: [
+          {
+            security_id: "d",
+            name: "Oak",
+            symbol: null,
+            quantity: "3",
+            price: { amount: "100", currency: "USD" },
+            value: { amount: "300", currency: "USD" },
+            status: "valued",
+            share: "1.000000",
+          },
+        ],
+      },
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const text = await page();
+  expect(text).toContain("Birch");
+  expect(text).toContain("Holdings for Maple could not be loaded. Try again");
+  expect(text).toContain("Valued holdings cover 60.0%");
+  expect(text).toContain(
+    "Oak Quantity 3 Price $100.00 Value $300.00 Share 100.0%",
+  );
+  expect(text).toContain("Cash was not reported");
+  expect(text).not.toMatch(/Price as of|return|performance|\bgain\b|local/i);
+  expect(timeout.mock.calls).toEqual([[10000], [10000], [10000]]);
+  expect(
+    fetch.mock.calls.map(([request]) => {
+      expect(request.method).toBe("GET");
+      expect(request.cache).toBe("no-store");
+      expect(request.headers.has("authorization")).toBe(false);
+      return new URL(request.url).pathname;
+    }),
+  ).toEqual([
+    "/v1/demo/accounts",
+    "/v1/demo/accounts/b/holdings",
+    "/v1/demo/accounts/c/holdings",
+  ]);
+});

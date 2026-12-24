@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ShellLayout from "../../(shell)/layout";
 import Accounts from "../../(shell)/accounts/page";
-import Investments from "../../(shell)/investments/page";
 import Settings from "../../(shell)/settings/page";
 import Transactions from "../../(shell)/transactions/page";
 
@@ -79,7 +78,6 @@ describe("pages without data", () => {
   it.each([
     ["Accounts", Accounts],
     ["Transactions", Transactions],
-    ["Investments", Investments],
     ["Settings", Settings],
   ])("%s says so without inventing numbers", (title, Page) => {
     const html = renderToStaticMarkup(<Page />);
