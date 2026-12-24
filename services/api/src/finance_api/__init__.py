@@ -10,9 +10,11 @@ from starlette.middleware.base import RequestResponseEndpoint
 from database.demo import checking, reader_engine
 
 from .accounts import router
+from .errors import handle_errors
 
 app = create_app("Finance api")
 app.include_router(router)
+handle_errors(app)
 
 
 @app.middleware("http")
