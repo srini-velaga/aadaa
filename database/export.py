@@ -1,6 +1,6 @@
 """Read everything that an owner can download. See ADR 0022."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -56,8 +56,12 @@ def columns_of(table: str) -> list[str]:
 
 def load_export(
     conn: Connection, owner_id: UUID
-) -> Iterator[tuple[str, list[str], Sequence[Mapping[Any, Any]]]]:
-    """Yield the name, the columns and the rows of each file."""
+) -> Iterator[tuple[str, list[str], Iterable[Mapping[Any, Any]]]]:
+    """Yield the name, the columns and the rows of each file.
+
+    Read the rows of a file before asking for the next one. They arrive in batches, so
+    that a long history does not fill the memory.
+    """
     # Keeps transactions and the answers about them consistent across the files.
     lock_ledger(conn, owner_id)
     for name, table_name in FILES.items():
@@ -66,6 +70,7 @@ def load_export(
         rows = conn.execute(
             select(*(table.c[column] for column in columns))
             .where(table.c.owner_id == owner_id)
-            .order_by(*table.primary_key.columns)
+            .order_by(*table.primary_key.columns),
+            execution_options={"yield_per": 2000},
         )
-        yield name, columns, rows.mappings().all()
+        yield name, columns, rows.mappings()

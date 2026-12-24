@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GET, PUT } from "./route";
+import { GET, POST, PUT } from "./route";
 
 const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 
@@ -117,4 +117,26 @@ it("hides why the API could not be reached", async () => {
   expect(response.status).toBe(503);
   expect(await response.text()).not.toContain("internal");
   expect(response.headers.get("cache-control")).toBe("private, no-store");
+});
+
+it("waits longer for an export, which can hold a long history", async () => {
+  const limit = vi.spyOn(AbortSignal, "timeout");
+  fetch.mockImplementation(async () => new Response("zip"));
+  await send(POST, ["v1", "me", "export"]);
+  await send(GET, ["v1", "accounts"]);
+  expect(limit.mock.calls).toEqual([[30_000], [10_000]]);
+});
+
+it("does not end a file that was cut off as if it were complete", async () => {
+  const pieces = [new Uint8Array([80, 75])];
+  const cut = new ReadableStream({
+    pull(controller) {
+      const piece = pieces.pop();
+      if (piece) controller.enqueue(piece);
+      else controller.error(new Error("terminated"));
+    },
+  });
+  fetch.mockResolvedValue(new Response(cut));
+  const response = await send(POST, ["v1", "me", "export"]);
+  await expect(response.arrayBuffer()).rejects.toThrow("terminated");
 });
