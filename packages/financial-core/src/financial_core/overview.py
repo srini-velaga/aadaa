@@ -1,0 +1,258 @@
+"""Net worth over time and monthly cash flow, with what each figure leaves out.
+
+The rules and their reasons are in docs/adr/0011-overview-and-coverage.md.
+"""
+
+from bisect import bisect_right
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, date
+from decimal import Decimal
+from fractions import Fraction
+from itertools import pairwise
+from operator import attrgetter
+from uuid import UUID
+
+from financial_core.accounts import Account, Money, NetWorth, usd_net_worth
+from financial_core.cash_flow import CashFlow, TransferDecision, cash_flows
+from financial_core.ledger import Transaction
+
+
+@dataclass(frozen=True)
+class DatedBalance:
+    """The balance shown for one account and date. None means unknown."""
+
+    account_id: UUID
+    as_of: date
+    amount: Decimal | None
+
+
+@dataclass(frozen=True)
+class DayTotals:
+    """USD totals at the end of one day. Debts are positive amounts owed."""
+
+    day: date
+    total: Money | None
+    assets: Money | None
+    debts: Money | None
+    included: frozenset[UUID]
+    unavailable: tuple[UUID, ...]
+    unsupported: tuple[UUID, ...]
+    # Unavailable USD accounts whose balance was known on an earlier day.
+    gaps: tuple[UUID, ...]
+    oldest_balance: date | None
+
+    @property
+    def partial(self) -> bool:
+        return bool(self.unavailable or self.unsupported)
+
+    @property
+    def trend(self) -> Money | None:
+        """The total to compare with other days. A gap would read as a loss."""
+        return None if self.gaps else self.total
+
+
+@dataclass(frozen=True)
+class NetWorthChange:
+    """None means the two days cannot be compared."""
+
+    amount: Money | None
+    percent: Fraction | None  # A ratio, so 1/4 is 25%.
+
+
+def _side(owner_id: UUID, accounts: list[Account]) -> Money | None:
+    """One side's total. It is zero only when nothing on it was left out."""
+    found = usd_net_worth(owner_id, accounts)
+    if found.total is None and not found.unavailable and not found.unsupported:
+        return Money(Decimal(0), "USD")
+    return found.total
+
+
+def net_worth_by_day(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    balances: Iterable[DatedBalance],
+    days: Sequence[date],
+) -> list[DayTotals]:
+    """Total the latest balance of every account on each day, in order.
+
+    Pass every shown balance up to the last day. The balances replace the one
+    each account carries. An archived account counts on the days before the UTC
+    day it was archived.
+    """
+    if any(a >= b for a, b in pairwise(days)):
+        raise ValueError("Expected distinct days in order")
+    owned = list(accounts)
+    usd_net_worth(owner_id, owned)  # Rejects duplicates and other owners.
+    history: dict[UUID, list[DatedBalance]] = {a.id: [] for a in owned}
+    for entry in sorted(balances, key=attrgetter("as_of")):
+        if entry.account_id not in history:
+            raise ValueError("Expected balances in the owner's accounts")
+        entries = history[entry.account_id]
+        if entries and entries[-1].as_of == entry.as_of:
+            raise ValueError("Expected one balance per account and date")
+        entries.append(entry)
+    return [_on(owner_id, owned, history, day) for day in days]
+
+
+def _on(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    history: dict[UUID, list[DatedBalance]],
+    day: date,
+) -> DayTotals:
+    counted: list[Account] = []
+    gaps: list[UUID] = []
+    dates: dict[UUID, date] = {}
+    for account in accounts:
+        archived = account.archived_at
+        if archived is not None and archived.astimezone(UTC).date() <= day:
+            continue
+        entries = history[account.id]
+        position = bisect_right(entries, day, key=attrgetter("as_of"))
+        latest = entries[position - 1] if position else None
+        amount = None if latest is None else latest.amount
+        counted.append(replace(account, balance=amount, archived_at=None))
+        if latest is not None and amount is not None:
+            dates[account.id] = latest.as_of
+        elif account.currency == "USD" and any(
+            entry.amount is not None for entry in entries[:position]
+        ):
+            gaps.append(account.id)
+    net: NetWorth = usd_net_worth(owner_id, counted)
+    left_out = {*net.unavailable, *net.unsupported}
+    included = frozenset(a.id for a in counted if a.id not in left_out)
+    assets = debts = None
+    if net.total is not None:
+        assets = _side(owner_id, [a for a in counted if not a.kind.is_debt])
+        negated = _side(owner_id, [a for a in counted if a.kind.is_debt])
+        if negated is not None:
+            debts = Money(Decimal(0), "USD") - negated
+    return DayTotals(
+        day=day,
+        total=net.total,
+        assets=assets,
+        debts=debts,
+        included=included,
+        unavailable=net.unavailable,
+        unsupported=net.unsupported,
+        gaps=tuple(gaps),
+        oldest_balance=min((dates[i] for i in included), default=None),
+    )
+
+
+def net_worth_change(earlier: DayTotals, later: DayTotals) -> NetWorthChange:
+    """Compare two days that total the same accounts.
+
+    An account counted on one day only would show up as a gain or a loss.
+    """
+    first, last = earlier.trend, later.trend
+    if first is None or last is None or earlier.included != later.included:
+        return NetWorthChange(None, None)
+    amount = last - first
+    base = first.amount
+    # A percentage of zero does not exist, and one of a net debt misleads.
+    percent = Fraction(amount.amount) / Fraction(base) if base > 0 else None
+    return NetWorthChange(amount, percent)
+
+
+@dataclass(frozen=True)
+class MonthFlow:
+    """One calendar month. The flow is None when no USD row was posted in it."""
+
+    month: date
+    flow: CashFlow | None
+    partial: bool
+
+
+@dataclass(frozen=True)
+class CashFlowReport:
+    months: tuple[MonthFlow, ...]
+    # All months together, including what was left out of them.
+    total: CashFlow | None
+    period: CashFlow
+    included: tuple[UUID, ...]
+    unavailable: tuple[UUID, ...]
+    unsupported: tuple[UUID, ...]
+
+
+def next_month(day: date) -> date:
+    return date(day.year + day.month // 12, day.month % 12 + 1, 1)
+
+
+def monthly_cash_flow(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    transactions: Iterable[Transaction],
+    decisions: Iterable[TransferDecision],
+    months: Sequence[date],
+    today: date,
+) -> CashFlowReport:
+    """Report consecutive months, each given as its first day.
+
+    Pass the whole ledger. An account covers the months from its first posted row
+    to its last, because nothing shows that it reported outside them.
+    """
+    if not months or any(next_month(a) != b for a, b in pairwise(months)):
+        raise ValueError("Expected consecutive months")
+    accounts, transactions = list(accounts), list(transactions)
+    periods = [(month, next_month(month)) for month in months]
+    start, end = periods[0][0], periods[-1][1]
+    period, *flows = cash_flows(
+        owner_id, accounts, transactions, decisions, [(start, end), *periods]
+    )
+
+    posted: dict[UUID, set[date]] = defaultdict(set)
+    active: set[date] = set()
+    for row in transactions:
+        if not row.pending:
+            month = row.posted_on.replace(day=1)
+            posted[row.account_id].add(month)
+            if row.amount.currency == "USD":
+                active.add(month)
+
+    included: list[UUID] = []
+    unavailable: list[UUID] = []
+    unsupported: list[UUID] = []
+    uncovered: set[date] = set()
+    for account in accounts:
+        seen = posted.get(account.id)
+        covered = [m for m in months if seen and min(seen) <= m <= max(seen)]
+        if account.archived_at is not None and not covered:
+            continue
+        if account.currency != "USD":
+            unsupported.append(account.id)
+        elif covered:
+            included.append(account.id)
+        else:
+            unavailable.append(account.id)
+        if account.currency != "USD":
+            uncovered.update(months)
+        elif account.archived_at is None:
+            uncovered.update(set(months) - set(covered))
+
+    return CashFlowReport(
+        months=tuple(
+            MonthFlow(
+                month=month,
+                flow=flow if month in active else None,
+                partial=month in uncovered
+                or month not in active
+                or today < finish
+                or bool(
+                    flow.pending
+                    or flow.unsupported
+                    or flow.one_sided
+                    or flow.unclassified
+                    or flow.transfers.review
+                ),
+            )
+            for (month, finish), flow in zip(periods, flows, strict=True)
+        ),
+        total=period if active & set(months) else None,
+        period=period,
+        included=tuple(included),
+        unavailable=tuple(unavailable),
+        unsupported=tuple(unsupported),
+    )

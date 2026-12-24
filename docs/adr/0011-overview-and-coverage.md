@@ -1,0 +1,65 @@
+# 0011 · Overview, cash flow and their gaps
+
+Proposed for [RKI-45](https://linear.app/rkive15/issue/RKI-45). It puts the rules
+from [0002](0002-money-and-ownership.md), [0005](0005-manual-balance-entries.md)
+and [0007](0007-cash-flow-and-transfers.md) on a timeline. The code is
+`financial_core.overview`.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /v1/overview` | Net worth, assets, debts, change and history |
+| `GET /v1/cash-flow` | Income, spending and net by month, and spending by category |
+| `GET /v1/demo/overview`, `GET /v1/demo/cash-flow` | The same for the synthetic owner, without sign-in |
+
+All four share `as_of` (when the figures were read), `currency`, `coverage` and
+`warnings`. Nothing is stored or cached. A range includes its start and leaves out
+its end. Without a range, each opens on the latest data and not on today, and
+covers about a year.
+
+## Net worth on a day
+
+Each account counts with its latest shown balance on or before that day. An
+archived account counts on the days before the UTC day it was archived. Totals are
+the known USD subtotal from 0002, returned with the accounts it leaves out.
+
+Assets and debts are split by account type, so an overdraft lowers assets and a
+card credit lowers debts. A side is zero only when nothing on it was left out, and
+unknown when it has accounts but no known balance.
+
+## Unknown points in the history
+
+A point is null in two cases:
+
+- No balance is known yet.
+- An account whose balance was known before now has none. The subtotal without it
+  would look like a loss.
+
+An account that never had a known balance does not hide the history. Its points
+are marked partial instead, because otherwise one such account would hide every
+other. The headline figure still shows the subtotal during a gap, with a warning,
+as 0002 requires.
+
+## Change
+
+The baseline is the total on the day before the range starts. The amount is null
+unless both totals are known and include the same accounts, so adding or archiving
+an account never shows as a gain or a loss. The percentage is also null when the
+baseline is zero or negative. This is a change in balances, not an investment
+return.
+
+## Cash flow
+
+A month without a posted USD row is unknown, not zero. An account covers the months
+from its first posted row to its last, because nothing shows that it reported
+outside them. A month is partial when it is unknown, has not ended, is not covered
+by every account, or has a row that was left out or a transfer to review. A house
+or a loan without transactions therefore keeps every month partial. We chose that
+over guessing which accounts should have some.
+
+Every row left out is returned with its reason, next to matched transfers and the
+pairs waiting for review. Saved transfer answers that no longer fit are listed in a
+warning.
+
+## Rollback
+
+There is no migration. Revert the change and regenerate the API client.

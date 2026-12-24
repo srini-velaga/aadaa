@@ -52,6 +52,12 @@ class CashFlow:
     unsupported: tuple[UUID, ...]
     one_sided: tuple[UUID, ...]
     unclassified: tuple[UUID, ...]
+    # Spending split by category, largest first. None is an uncategorized outflow.
+    categories: tuple[tuple[Category | None, Money], ...]
+
+    @property
+    def net(self) -> Money:
+        return self.income - self.spending
 
 
 def _ledger(
@@ -226,10 +232,31 @@ def cash_flow(
     Matched and review pairs are reported when either row falls in the period.
     Zero totals do not prove that the period was covered by an account.
     """
-    if start is not None and end is not None and start >= end:
-        raise ValueError("Expected start before end")
+    (flow,) = cash_flows(owner_id, accounts, transactions, decisions, [(start, end)])
+    return flow
+
+
+def cash_flows(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    transactions: Iterable[Transaction],
+    decisions: Iterable[TransferDecision],
+    periods: Iterable[tuple[date | None, date | None]],
+) -> list[CashFlow]:
+    """Match transfers once, then sum each period as cash_flow does."""
     owned, rows = _ledger(owner_id, accounts, transactions)
     transfers = _match(owned, rows, decisions)
+    return [_total(rows, transfers, start, end) for start, end in periods]
+
+
+def _total(
+    rows: Mapping[UUID, Transaction],
+    transfers: TransferMatches,
+    start: date | None,
+    end: date | None,
+) -> CashFlow:
+    if start is not None and end is not None and start >= end:
+        raise ValueError("Expected start before end")
     matched = _count(transfers.matched)
     in_review = _count(transfers.review)
 
@@ -245,7 +272,9 @@ def cash_flow(
             if in_period(rows[pair.outflow_id]) or in_period(rows[pair.inflow_id])
         )
 
-    income = spent = Money(Decimal(0), "USD")
+    zero = Money(Decimal(0), "USD")
+    income = spending = zero
+    categories: dict[Category | None, Money] = {}
     pending: list[UUID] = []
     unsupported: list[UUID] = []
     one_sided: list[UUID] = []
@@ -267,10 +296,11 @@ def cash_flow(
             income += row.amount
         else:
             # Refunds are inflows in a spending category, so they net off here.
-            spent += row.amount
+            spending -= row.amount
+            categories[row.category] = categories.get(row.category, zero) - row.amount
     return CashFlow(
         income=income,
-        spending=Money(Decimal(0), "USD") - spent,
+        spending=spending,
         transfers=TransferMatches(
             touching(transfers.matched),
             touching(transfers.review),
@@ -280,4 +310,7 @@ def cash_flow(
         unsupported=tuple(unsupported),
         one_sided=tuple(one_sided),
         unclassified=tuple(unclassified),
+        categories=tuple(
+            sorted(categories.items(), key=lambda c: (-c[1].amount, c[0] or ""))
+        ),
     )
