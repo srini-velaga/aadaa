@@ -6,8 +6,8 @@ in [ADR 0023](adr/0023-private-environment.md), and the parts both use are expla
 the [deployment guide](deployment.md).
 
 **Steps 1 to 5 ran on the real services on 2026-12-24,** and the checks with test users
-and for anything shared passed. Going back has not been tried, and neither have some of the
-checks by hand. Use made-up data until the first check in
+and for anything shared passed. The owner did the sign-in checks by hand on 2026-12-25. Going
+back has not been tried. Use made-up data until the first check in
 [RKI-92](https://linear.app/rkive15/issue/RKI-92) has passed.
 
 Nothing here updates by itself. A merge to main changes only the demo. Once it all works,
