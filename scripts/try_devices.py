@@ -1,8 +1,9 @@
 """Link pretend banks by hand as a test user, on a computer and on phones.
 
 Makes a test user, shows the codes to sign in with, and then has the hosted worker end
-the access at the banks and delete everything. No email is sent, and real accounts are
-never read or changed. See docs/bank-updates.md.
+the access at the banks and delete everything. The site's own emails go to Resend's test
+address, which nobody reads. Real accounts are never read or changed. See
+docs/bank-updates.md.
 """
 
 import os

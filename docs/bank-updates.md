@@ -211,8 +211,10 @@ make try-devices ENV_FILE=.env.private
 ```
 
 It makes a test user and shows their address and, each time you press Enter, the two codes
-for signing in. No email arrives. On a computer, an iPhone and an Android phone, and in
-the app on a phone's home screen:
+for signing in. The site's emails go to
+[Resend's test address](https://resend.com/docs/dashboard/emails/send-test-emails), so none
+arrives. On a computer, an iPhone and an Android phone, and in the app on a phone's home
+screen:
 
 1. **Leave your own account first.** Sign out, or use a private window. Then wait a minute
    and sign in on the private site as the test user. When the site asks for the code from
