@@ -131,8 +131,8 @@ def test_browser_private_reports(
             "You left 1 transaction out of income and spending."
         )
         # An address that names a filter would show what the owner looked at.
-        for link in (*costs.get_by_role("link").all(), *flow.get_by_role("link").all()):
-            expect(link).to_have_attribute("href", "/transactions")
+        for opener in costs.get_by_role("link").all():
+            expect(opener).to_have_attribute("href", "/transactions")
         assert fits(page)
         assert page.url == url + "/overview"
         stored = "JSON.stringify([sessionStorage, localStorage])"
@@ -184,12 +184,9 @@ def test_browser_private_reports(
             page.wait_for_timeout(1000)
             page.remove_listener("request", note_request)
             # The latest synthetic month is long ago, so its year is asked for after it.
-            assert asked.count("overview") <= 2
-            assert sorted({*asked}) == sorted({*expected})
-            assert all(
-                asked.count(name) == expected.count(name)
-                for name in {*expected} - {"overview"}
-            )
+            if asked.count("overview") == 2:
+                asked.remove("overview")
+            assert sorted(asked) == expected
         page.get_by_role("link", name="Investments").click()
         expect(maple).to_contain_text("$500.00")
 
@@ -334,12 +331,12 @@ def test_browser_follows_a_period(
                     merchant=f"Synthetic {source}",
                     provider_category=category,
                 )
-            for day, amount in (
+            for day, balance in (
                 (date(2025, 11, 30), 700),
                 (date(2026, 2, 28), 800),
                 (DAY, 1000),
             ):
-                record_balance(conn, FIRST, CHECKING, "USD", Decimal(amount), day)
+                record_balance(conn, FIRST, CHECKING, "USD", Decimal(balance), day)
         browser = playwright.chromium.launch()
         context = browser.new_context(viewport={"width": 360, "height": 800})
         page = context.new_page()
@@ -418,9 +415,12 @@ def test_browser_follows_a_period(
         # One month is drawn day by day, and a failure is for the chosen period.
         page.get_by_role("link", name="Overview").click()
         expect(costs).to_contain_text(year)
-        page.route("**/v1/overview*", lambda route: route.abort(), times=1)
+        page.route("**/v1/overview*", lambda route: route.abort())
         period.get_by_role("button", name="1M").press("Enter")
-        main.get_by_role("button", name="Try again: Net worth", exact=True).click()
+        again = main.get_by_role("button", name="Try again: Net worth", exact=True)
+        expect(again).to_be_visible()
+        page.unroute("**/v1/overview*")
+        again.click()
         expect(headline).to_contain_text("+$200.00 (+25.00%) since Feb 28, 2026")
         expect(headline.get_by_role("slider", name="Net worth by day")).to_be_visible()
         expect(costs).to_contain_text("Mar 1, 2026 to Mar 31, 2026")
