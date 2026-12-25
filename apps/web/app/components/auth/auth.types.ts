@@ -2,7 +2,8 @@ export type MfaMethod = "authenticator" | "recovery_code";
 
 export type MfaChallengeStatus = "active" | "invalid" | "expired";
 
-export type SignedOutReason = "user_signed_out" | "session_expired";
+export type SignedOutReason =
+  "user_signed_out" | "session_expired" | "inactive";
 
 export interface AuthPreviewUser {
   /** Synthetic display name (never real user data). Preview only. */

@@ -155,6 +155,8 @@ def open_accounts(
         return done | {"institution": institution}
 
     page.expose_function("finishAtBank", finish_at_bank)
+    # On an open page it would read 1970 for a moment, which signs people out.
+    page.clock.install()
     page.goto(url + "/sign-in")
     sign_in(page, next(iter(USERS)))
     page.goto(url + "/accounts")
@@ -499,7 +501,6 @@ def test_browser_late_answers(
         # Without an open account, the page starts with the question.
         with admin.begin() as conn:
             conn.execute(sa.text("UPDATE accounts SET archived_at = now()"))
-        page.clock.install()
         page.reload()
         main = page.get_by_role("main")
         ways = main.get_by_role("heading", name="How do you want to add an account?")
@@ -1088,8 +1089,6 @@ def test_browser_unclear_sharing(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, 390, [BROKERAGE])
-        page.clock.install()
-        page.reload()
         card = page.get_by_role("main").get_by_role("article", name=BANK)
         window = page.get_by_role("dialog", name="Pretend Plaid")
         pick(page, "Connect a bank")
