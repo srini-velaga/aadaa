@@ -18,13 +18,13 @@ const choice = (notBank: string | null, onCancel?: () => void) =>
 const byHand = (
   way: "file" | "type" | null,
   accounts = [syntheticPinecrestChecking],
-  hasBankAccounts = false,
+  bankAccounts = { read: false, ended: false },
 ) =>
   renderToStaticMarkup(
     <AddByHand
       way={way}
       accounts={accounts}
-      hasBankAccounts={hasBankAccounts}
+      bankAccounts={bankAccounts}
       onCreateAccount={vi.fn()}
       onSaved={vi.fn()}
       onBack={vi.fn()}
@@ -63,7 +63,12 @@ it("keeps the ways apart", () => {
 });
 
 it("says that an account from a bank needs no file", () => {
-  expect(byHand("file", [], true)).toContain("An account from a bank gets its");
-  expect(byHand("file", [])).not.toContain("from a bank");
-  expect(byHand("type", [], true)).not.toContain("from a bank");
+  const read = { read: true, ended: false };
+  const ended = { read: false, ended: true };
+  expect(byHand("file", [], read)).toContain("from a connected bank gets its");
+  expect(byHand("file", [], read)).not.toContain("archive it");
+  expect(byHand("file", [], ended)).toContain("archive it before you add it");
+  expect(byHand("file", [], ended)).not.toContain("gets its transactions");
+  expect(byHand("file", [])).not.toContain("An account from a");
+  expect(byHand("type", [], read)).not.toContain("An account from a");
 });

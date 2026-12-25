@@ -371,7 +371,8 @@ def test_browser_manual_accounts(
         )
         upload.get_by_role("button", name="Save and choose the file").click()
         expect(upload.get_by_role("link", name="Choose the file")).to_be_focused()
-        expect(upload).to_contain_text("Second owner")
+        expect(upload).to_contain_text("Saved Second owner.")
+        expect(upload.get_by_role("button")).to_have_count(0)
         expect(named).to_be_hidden()
         expect(upload.get_by_role("button", name="Save")).to_have_count(0)
         # Then the import opens by itself.

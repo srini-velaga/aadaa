@@ -227,8 +227,20 @@ def test_browser_bank_connections(
             window.get_by_role("button", name=choice).click()
 
         # Without a bank, only the question which way to pick speaks of one.
+        loading: list[Route] = []
+        page.route(LIST, loading.append, times=1)
+        page.reload()
         expect(opener).to_be_visible()
         expect(section).to_have_count(0)
+        loading[0].abort()
+        expect(section).to_be_visible()
+        opener.click()
+        expect(connect).to_have_accessible_description(
+            re.compile("could not be loaded")
+        )
+        section.get_by_role("button", name="Try again").click()
+        expect(section).to_have_count(0)
+        main.get_by_role("button", name="Cancel").click()
         expect(main.get_by_text(re.compile("Connect a bank|Plaid"))).to_have_count(0)
         opener.click()
         expect(ways).to_be_focused()
@@ -314,6 +326,7 @@ def test_browser_bank_connections(
         page.reload()
         # The accounts have been read, but they get their place with the banks.
         expect(main.locator(".scene")).to_contain_text("in 1 account")
+        expect(section).to_be_visible()
         expect(account).to_have_count(0)
         deliver()
         held[0].continue_()

@@ -52,6 +52,7 @@ export function AddChoice({
   notBank,
   onPick,
   onCancel,
+  onFocus,
 }: {
   headingRef: Ref<HTMLHeadingElement>;
   /** Why no bank can be connected right now. */
@@ -59,10 +60,16 @@ export function AddChoice({
   onPick: (way: Way) => void;
   /** Left out on a page that has nothing else to show. */
   onCancel?: () => void;
+  /** Once someone is about to answer. */
+  onFocus?: () => void;
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={`${TILE_CLASS} min-w-0`}>
+    <section
+      aria-labelledby={id}
+      onFocus={onFocus}
+      className={`${TILE_CLASS} min-w-0`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2
           id={id}
@@ -149,7 +156,7 @@ export function BackToWays({
 export function AddByHand({
   way,
   accounts,
-  hasBankAccounts,
+  bankAccounts,
   onCreateAccount,
   onSaved,
   onBack,
@@ -159,8 +166,8 @@ export function AddByHand({
   way: "file" | "type" | null;
   /** The open accounts that take a file. */
   accounts: readonly ManualAccountRecord[];
-  /** Whether there are open accounts from a bank, which take none. */
-  hasBankAccounts: boolean;
+  /** Whether open accounts are from a bank that is read, or was. They take no file. */
+  bankAccounts: { read: boolean; ended: boolean };
   onCreateAccount: ManualAccountCallbacks["onCreateAccount"];
   /** After a save that leaves the owner on this page. */
   onSaved: (message: string) => void;
@@ -175,6 +182,8 @@ export function AddByHand({
   const nextRef = useRef<HTMLAnchorElement>(null);
   const forFile = way === "file";
   const existing = forFile && accounts.find((row) => row.id === chosen);
+  // Saved just now. The import opens by itself, so there is nothing to change here.
+  const opening = existing && told;
 
   function saved({ message, created }: ManualAccountSaved) {
     // An earlier save has other details than those just typed, so it is told instead.
@@ -192,13 +201,21 @@ export function AddByHand({
   return (
     <CreateManualAccountForm
       open={way !== null}
-      back={<BackToWays locked={saving} onBack={onBack} />}
+      back={opening ? null : <BackToWays locked={saving} onBack={onBack} />}
       title={forFile ? "Upload a file" : "Type in an account"}
       intro={
         existing
-          ? `${told} The file adds transactions to this account. It does not change the balance.`.trim()
+          ? "The file adds transactions to this account. It does not change the balance."
           : forFile
-            ? `A file adds transactions to an account that you keep by hand. It does not change the balance, so enter that here. You choose the file next.${hasBankAccounts ? " An account from a bank gets its transactions from the bank, so don’t add it again here." : ""}`
+            ? [
+                "A file adds transactions to an account that you keep by hand. It does not change the balance, so enter that here. You choose the file next.",
+                bankAccounts.read &&
+                  "An account from a connected bank gets its transactions from the bank, so don’t add it again here.",
+                bankAccounts.ended &&
+                  "An account from a bank that you disconnected still counts, so archive it before you add it again here.",
+              ]
+                .filter(Boolean)
+                .join(" ")
             : undefined
       }
       submit={forFile ? "Save and choose the file" : undefined}
@@ -214,8 +231,14 @@ export function AddByHand({
       onClose={onClose}
       instead={
         existing ? (
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            {opening ? (
+              <p id={`${id}-told`} className="w-full leading-7">
+                {told} The page for the file opens now.
+              </p>
+            ) : null}
             <Link
+              aria-describedby={opening ? `${id}-told` : undefined}
               ref={nextRef}
               href={IMPORT}
               onClick={() => startWith(existing.id)}
@@ -223,18 +246,20 @@ export function AddByHand({
             >
               Choose the file
             </Link>
-            <button
-              type="button"
-              onClick={onClose}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
+            {opening ? null : (
+              <button
+                type="button"
+                onClick={onClose}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                Cancel
+              </button>
+            )}
           </div>
         ) : null
       }
     >
-      {forFile && accounts.length > 0 ? (
+      {forFile && accounts.length > 0 && !opening ? (
         <div className="mt-5 max-w-md">
           <label htmlFor={`${id}-into`} className={LABEL_CLASS}>
             Which account is the file from?
@@ -243,10 +268,7 @@ export function AddByHand({
             id={`${id}-into`}
             value={existing ? chosen : ""}
             disabled={saving}
-            onChange={({ target }) => {
-              setChosen(target.value);
-              setTold("");
-            }}
+            onChange={({ target }) => setChosen(target.value)}
             className={INPUT_CLASS}
           >
             <option value="">A new account</option>

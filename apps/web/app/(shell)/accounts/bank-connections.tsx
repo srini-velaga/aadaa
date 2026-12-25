@@ -598,7 +598,7 @@ export function BankConnections({
   const asking = way === "ask" || (way === null && first);
   // While the banks load at first, the page may still turn out to be empty.
   const canAdd = accounts && !(none && banks === undefined && !failed);
-  const hasBankAccounts = !!accounts?.some(
+  const fromBanks = (accounts ?? []).filter(
     ({ readOnly, archivedAt }) => readOnly && !archivedAt,
   );
   // The panel that connects a bank tells about its own sign-in.
@@ -606,7 +606,7 @@ export function BankConnections({
   const noBanks = visible
     ? !visible.length && !done && !questions.length && !reopened && !mayConnect
     : // Without a sign of a bank, the first load doesn't announce any.
-      banks === undefined && !failed && !none && !hasBankAccounts;
+      banks === undefined && !failed && !none && !fromBanks.length;
 
   return (
     <>
@@ -636,6 +636,7 @@ export function BankConnections({
                 ? "Not possible until the change to your bank is done."
                 : null
           }
+          onFocus={() => setWay((open) => open ?? "ask")}
           onPick={show}
           onCancel={first ? undefined : () => show(null)}
         />
@@ -644,7 +645,11 @@ export function BankConnections({
         <AddByHand
           way={way === "file" || way === "type" ? way : null}
           accounts={accounts.filter((row) => !row.readOnly && !row.archivedAt)}
-          hasBankAccounts={hasBankAccounts}
+          // Only accounts of a bank that is over can be archived.
+          bankAccounts={{
+            read: fromBanks.some(({ archivable }) => !archivable),
+            ended: fromBanks.some(({ archivable }) => archivable),
+          }}
           onCreateAccount={onCreateAccount}
           onSaved={(message) => {
             setWay(null);
