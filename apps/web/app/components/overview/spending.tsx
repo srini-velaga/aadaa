@@ -211,7 +211,7 @@ function Transfers({
   );
 }
 
-/** What the owner left out, and what may still change the totals. */
+/** What the owner left out, and transfers that may still change the totals. */
 export function SpendingNotes({
   report,
   accounts,
@@ -224,7 +224,6 @@ export function SpendingNotes({
     <>
       {leftOut && <p className="text-sm">{leftOut.message}</p>}
       <Transfers report={report} accounts={accounts} />
-      <Coverage report={report} accounts={accounts} />
     </>
   );
 }
@@ -273,6 +272,7 @@ export function Spending({
       <div className="mt-auto space-y-3 pt-4">
         <PossibleCopies warnings={report.warnings} />
         <SpendingNotes report={report} accounts={accounts} />
+        <Coverage report={report} accounts={accounts} />
       </div>
     </Tile>
   );

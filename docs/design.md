@@ -59,8 +59,8 @@ The five colors were checked together for color vision deficiency. The gray was 
 Net worth and monthly spending are drawn as hills under a sky. The hills are the data, not decoration.
 
 - Curve between months without rising above or dipping below the real figures.
-- Start spending at zero. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
-- Draw a month without data as a pale gap marked “No data”, with no line across it.
+- Start spending at zero, or lower when refunds make a month negative. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
+- Draw a month without data as a pale gap marked “No data” (`mist` on mint, ink at 25% on peach), with no line across it.
 - Label the highest month with its amount.
 - On hover, touch or arrow keys, show one vertical line and change the figure above to that month. Net worth adds its change from the month before, and spending what came in. Show **no circles**, on hover or at rest.
 - Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.

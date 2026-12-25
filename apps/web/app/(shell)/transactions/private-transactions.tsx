@@ -41,18 +41,13 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
   const { refresh, ...monthly } = useSpending(source, spending);
   // Both changes can move money in or out of a month, so its figures are read again.
   const thenRefresh =
-    <Input, Result extends { ok: boolean }>(
-      update: (input: Input) => Promise<Result>,
-    ) =>
+    <Input, Result>(update: (input: Input) => Promise<Result>) =>
     async (input: Input) => {
-      let refused = false;
       try {
-        const result = await update(input);
-        refused = !result.ok;
-        return result;
+        return await update(input);
       } finally {
-        // A lost answer throws, and the change may have been saved.
-        if (!refused) refresh();
+        // Even after a failure, because the change may have been saved without an answer.
+        refresh();
       }
     };
   return (

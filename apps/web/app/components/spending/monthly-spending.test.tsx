@@ -52,7 +52,7 @@ describe("spending by month", () => {
     expect(html).toMatch(/<h2[^>]*>Spent in Dec 2025<\/h2>/);
     expect(text(html)).toContain("$20.50$200.00 came in");
     expect(html).toContain(
-      "All accounts. The search and filters below do not change it.",
+      ", all accounts. The search and filters below do not change it.",
     );
     expect(html).toContain("2 of 2 accounts included");
     expect(html).toContain("View monthly cash flow as a table");
@@ -72,7 +72,7 @@ describe("spending by month", () => {
       months: report.months.map((month) => ({ ...month, partial: true })),
     };
     const html = render(<SpendingScene report={partial} />);
-    expect(text(html)).toContain("Spent in Dec 2025 so far (partial)");
+    expect(text(html)).toMatch(/Spent in Dec 2025 so far\$20/);
     expect(html).toContain("Partial: 1 of 2 accounts included");
     const went = render(
       <MonthCategories
@@ -80,13 +80,37 @@ describe("spending by month", () => {
         accounts={accounts}
       />,
     );
-    expect(went).toContain("Where December 2025 went so far (partial)");
+    expect(went).toContain("Where December 2025 went so far</h2>");
+  });
+
+  it("says that a finished month is partial", () => {
+    const months = report.months.map((month) => ({ ...month, partial: true }));
+    const html = render(<SpendingScene report={{ ...report, months }} />);
+    expect(text(html)).toContain("Spent in Dec 2025 (partial)$20");
+  });
+
+  it("keeps what is left out in sight, in any of the months", () => {
+    const warning = {
+      code: "left_out_by_owner" as const,
+      message: "You left 1 transaction out of income and spending.",
+      account_ids: [],
+      transaction_ids: ["t"],
+    };
+    const html = render(
+      <SpendingScene report={{ ...report, warnings: [warning] }} />,
+    );
+    expect(html.split("<details")[0]).toContain(warning.message);
   });
 
   it("never shows an unknown month as zero", () => {
     const unknown = {
       ...report,
-      months: report.months.map((month) => ({ ...month, ...none })),
+      // The API calls an unknown month partial as well.
+      months: report.months.map((month) => ({
+        ...month,
+        ...none,
+        partial: true,
+      })),
     };
     const html = render(<SpendingScene report={unknown} />);
     expect(text(html)).toMatch(

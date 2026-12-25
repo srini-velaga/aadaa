@@ -18,7 +18,7 @@ import {
   type AccountNames,
 } from "../overview/coverage";
 import { money } from "../overview/format";
-import { transactionsLink } from "../overview/period";
+import { coveredDates, transactionsLink } from "../overview/period";
 import { Categories, SpendingNotes } from "../overview/spending";
 import { FailedTile, LoadingTile, SceneAmount, Tile } from "../overview/tile";
 import { Section } from "../report";
@@ -36,13 +36,12 @@ const tile =
   "relative flex min-h-[23rem] flex-col overflow-hidden rounded-[1.75rem] bg-peach sm:min-h-[27rem]";
 const head = "relative z-10 p-5 pb-0 sm:p-8 sm:pb-0";
 
-/** What goes after a month that is not over, or that lacks something. */
-function monthState({ as_of }: CashFlow, { period, partial }: Month) {
-  // The report is read during the month, or before it for a date in the future.
-  return (
-    (as_of.slice(0, 7) <= period ? " so far" : "") +
-    (partial ? " (partial)" : "")
-  );
+/** What goes after the name of a month that is not over, or that lacks something. */
+function monthState({ as_of }: CashFlow, { period, partial, spending }: Month) {
+  // The report is read during the month, or before it for a date in the future. The API
+  // calls every such month partial.
+  if (as_of.slice(0, 7) <= period) return " so far";
+  return partial && spending !== null ? " (partial)" : "";
 }
 
 function Frame({ children }: { children: ReactNode }) {
@@ -144,11 +143,15 @@ export function SpendingScene({
         {report && (
           <>
             <p className="basis-full">
-              All accounts. The search and filters below do not change it.
+              {coveredDates(report.months)}, all accounts. The search and
+              filters below do not change it.
               {!drawn &&
                 " No spending is known for these months yet. The hills appear once an account has posted transactions in USD."}
             </p>
-            <PossibleCopies warnings={report.warnings} />
+            <div className="basis-full space-y-3 text-ink empty:hidden">
+              <PossibleCopies warnings={report.warnings} />
+              <SpendingNotes report={report} accounts={accounts} />
+            </div>
             <Coverage report={report} accounts={accounts} />
             {drawn && view && (
               <ChartTable
@@ -207,8 +210,8 @@ export function MonthCategories({
             : `No spending is counted in ${name}.`}
         </p>
       )}
-      <div className="mt-auto space-y-3 pt-4">
-        <SpendingNotes report={report} accounts={accounts} />
+      <div className="mt-auto pt-4">
+        <Coverage report={report} accounts={accounts} />
       </div>
     </Tile>
   );
@@ -238,7 +241,10 @@ export function useSpending(source: SpendingSource, initial: SpendingRequests) {
     retryFlow: () => ask(loadSpending(source)),
     retryMonth: () => {
       const { flow } = newest.current;
-      ask({ flow, month: loadLatestMonth(source, flow) });
+      const again = () => ask({ flow, month: loadLatestMonth(source, flow) });
+      // While a refresh waits, the hills stay as they are.
+      if (flow === requests.flow) again();
+      else startTransition(again);
     },
     /** After a change to a transaction. The old figures stay until the new ones arrive. */
     refresh: () => startTransition(() => ask(loadSpending(source))),
