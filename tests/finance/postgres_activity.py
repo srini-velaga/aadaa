@@ -70,6 +70,7 @@ from database.refresh import load_health, record_ended, resume_connection
 EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/browser-errors": "Records an error, not a change.",
     "POST /v1/auth/sign-out": "Supabase ends the session. Nothing is stored here.",
+    "POST /v1/page-openings": "Opening a page changes nothing. It has its own record.",
     "POST /v1/me/confirmations": "Only asks for a code. The action writes the event.",
     # They only open the bank's page, but may notice that access has ended.
     "POST /v1/connections/{connection_id}/link-token": {Activity.BANK_ACCESS_ENDED},
@@ -996,23 +997,23 @@ def test_the_command_shows_one_person(
 
 
 def access(engine: Engine) -> list[str]:
-    """What the logins may do with the log, its policies and the function's text."""
+    """What the logins may do with the log and the openings, the policies there, and the
+    functions that delete what is too old."""
+    tables = "('activity_events', 'page_openings', 'page_totals')"
     with engine.connect() as conn:
         return sorted(
             conn.scalars(
-                text("""
-                SELECT concat_ws(' ', grantee, privilege_type, column_name)
-                FROM information_schema.column_privileges
-                WHERE table_name = 'activity_events'
-                UNION ALL SELECT concat_ws(' ', grantee, privilege_type)
-                FROM information_schema.table_privileges
-                WHERE table_name = 'activity_events'
-                UNION ALL SELECT concat_ws(' ', policyname, permissive, roles::text,
-                    cmd, qual, with_check)
-                FROM pg_policies WHERE tablename = 'activity_events'
+                text(f"""
+                SELECT concat_ws(' ', table_name, grantee, privilege_type, column_name)
+                FROM information_schema.column_privileges WHERE table_name IN {tables}
+                UNION ALL SELECT concat_ws(' ', table_name, grantee, privilege_type)
+                FROM information_schema.table_privileges WHERE table_name IN {tables}
+                UNION ALL SELECT concat_ws(' ', tablename, policyname, permissive,
+                    roles::text, cmd, qual, with_check)
+                FROM pg_policies WHERE tablename IN {tables}
                 UNION ALL SELECT concat_ws(' ', regexp_replace(
                     pg_get_functiondef(p.oid), '\\s+', ' ', 'g'), p.proacl::text)
-                FROM pg_proc p WHERE p.proname = 'expire_activity'
+                FROM pg_proc p WHERE p.proname IN ('expire_activity', 'expire_pages')
                 """)
             )
         )
@@ -1025,7 +1026,7 @@ def test_an_update_gives_the_same_access_as_a_new_login(
 ) -> None:
     person.request("GET", "/v1/accounts", 200)
     fresh = access(admin)
-    assert any("expire_activity" in line for line in fresh)
+    assert all(any(f"expire_{n}" in x for x in fresh) for n in ("activity", "pages"))
     command.downgrade(CONFIG, "0018")
     assert access(admin) == []
     upgrade_with_log(admin)

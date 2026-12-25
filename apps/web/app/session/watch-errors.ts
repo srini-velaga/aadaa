@@ -1,19 +1,9 @@
 import type { paths } from "@finance/api-client";
+import { pageName } from "./page-name";
 import type { Session } from "./session";
 
 type Report =
   paths["/v1/browser-errors"]["post"]["requestBody"]["content"]["application/json"];
-
-const PAGES = new Map<string, Report["page"]>([
-  ["/", "home"],
-  ["/overview", "overview"],
-  ["/accounts", "accounts"],
-  ["/transactions", "transactions"],
-  ["/transactions/import", "import"],
-  ["/investments", "investments"],
-  ["/settings", "settings"],
-  ["/sign-in", "sign-in"],
-]);
 
 /** Code can give an error any name, so only these are passed on. */
 const TYPES: Report["type"][] = [
@@ -68,7 +58,7 @@ export function describeError(
   pathname: string,
   origin: string,
 ): Report {
-  const page = PAGES.get(pathname.replace(/(.)\/$/, "$1")) ?? "other";
+  const page = pageName(pathname);
   try {
     if (error instanceof Error)
       return {

@@ -26,6 +26,7 @@ from finance_api import app
 from finance_api.export import write_zip
 from finance_worker.bank import stored_access
 from financial_core.accounts import Money
+from financial_core.activity import Page
 from financial_core.cash_flow import TransferPair
 from financial_core.connections import RETRY_DELAYS
 from financial_core.investments import HoldingsSnapshot, Position, Security
@@ -84,6 +85,7 @@ from database.private import private_engine
 from database.provision_private import provision_private
 from database.provision_worker import WORKER, provision_worker
 from database.refresh import record_revoked, resume_connection
+from database.usage import record_page
 
 LOGINS_AGAIN = """
 GRANT finance_worker, finance_webhooks, finance_private TO postgres;
@@ -209,6 +211,10 @@ class Owners:
             )
 
 
+# These tables hold totals without any person.
+OF_NOBODY = {"page_totals"}
+
+
 def owned(engine: Engine, owner: UUID) -> dict[str, int]:
     """Count an owner's rows in every table, and their sign-in."""
     with engine.connect() as conn:
@@ -220,6 +226,7 @@ def owned(engine: Engine, owner: UUID) -> dict[str, int]:
             )
             or 0
             for t in Base.metadata.tables.values()
+            if t.name not in OF_NOBODY
         }
         users = text("SELECT count(*) FROM auth.users WHERE id = :id")
         found["auth.users"] = conn.scalar(users, {"id": UUID(int=owner.int - 10)}) or 0
@@ -243,6 +250,7 @@ def rows_of(engine: Engine, owner: UUID) -> dict[str, list[str]]:
                 )
             )
             for t in Base.metadata.tables.values()
+            if t.name not in OF_NOBODY
         }
 
 
@@ -256,6 +264,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         assert save_rule(conn, owner, out, Category.HEALTH, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
+        record_page(conn, owner, Page.OVERVIEW)
         record_holdings(
             conn,
             HoldingsSnapshot(

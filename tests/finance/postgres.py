@@ -103,7 +103,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         conn.exec_driver_sql(
             f"CREATE ROLE app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}'"
         )
-        conn.exec_driver_sql("GRANT SELECT ON owners, identities TO app")
+        conn.exec_driver_sql("GRANT SELECT ON owners, identities, page_totals TO app")
         conn.exec_driver_sql(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, balance_observations, "
             "transactions, category_overrides, transfer_links, securities, "
@@ -111,7 +111,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "provider_connections, provider_accounts, unreadable_transactions, "
             "balance_snapshots, sync_jobs, job_outbox, left_out_transactions, "
             "connection_credentials, bank_consents, confirmations, erasures, "
-            "possible_copies, category_rules, activity_events TO app"
+            "possible_copies, category_rules, activity_events, page_openings TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -309,6 +309,7 @@ def test_private_sessions(
         "sync_jobs",
         "job_outbox",
         "activity_events",
+        "page_openings",
     ):
         with admin.begin() as conn:
             conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")

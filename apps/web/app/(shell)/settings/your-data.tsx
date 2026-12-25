@@ -132,8 +132,8 @@ export function YourData({
           <p>
             You get one ZIP file with your accounts, balances, transactions,
             your changes to them, holdings, bank connections, a list of your
-            uploads, and our records of what you did. Each opens in a
-            spreadsheet.
+            uploads, and our records of what you did and which pages you opened.
+            Each opens in a spreadsheet.
           </p>
           <p>
             It leaves out your sign-in details, the keys to your bank
@@ -213,7 +213,8 @@ export function YourData({
                     apps.
                   </li>
                   <li>
-                    Our records of what you changed and when you signed in.
+                    Our records of what you changed, when you signed in and
+                    which pages you opened.
                   </li>
                 </ul>
               </div>
@@ -225,6 +226,9 @@ export function YourData({
                     has no name, email, bank or amount.
                   </li>
                   <li>Backups, which keep a copy for up to 7 days.</li>
+                  <li>
+                    Totals of how often each page was opened. They name nobody.
+                  </li>
                   <li>
                     Sign-in and server logs until they expire. They can hold
                     your email address, internet addresses, words you searched

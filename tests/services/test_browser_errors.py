@@ -116,10 +116,13 @@ def test_nobody_can_send_thousands(
     assert len(browser_errors.reports) == 1
 
 
-def test_signing_in_allows_no_large_report(token: Callable[..., str]) -> None:
+@pytest.mark.parametrize("path", [PATH, "/v1/page-openings"])
+def test_signing_in_allows_no_large_report(
+    token: Callable[..., str], path: str
+) -> None:
     def post(size: int) -> int:
         answer = TestClient(app).post(
-            PATH,
+            path,
             content=b" " * size,
             headers={"Authorization": "Bearer " + token()},
         )

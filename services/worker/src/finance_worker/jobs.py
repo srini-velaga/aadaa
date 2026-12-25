@@ -36,6 +36,7 @@ from database.jobs import (
 )
 from database.linking import carry_out_changes
 from database.refresh import ConnectionHealth, load_health, resume_connection
+from database.usage import expire_pages
 
 from .refresh import refresh_connection, revoke_connection
 
@@ -69,6 +70,7 @@ def sweep(engine: Engine, queue: Queue) -> bool:
         [
             _expire(engine, "files", expire_files),
             _expire(engine, "events", expire_events),
+            _expire(engine, "page openings", expire_pages),
             *(_erase(engine, owner_id) for owner_id in owners),
         ]
     )

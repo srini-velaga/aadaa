@@ -1,6 +1,7 @@
 """What a person can do that changes something, and what happens to their bank.
 
-Each one is stored as an event. The rules are in docs/adr/0031-activity-log.md.
+Each one is stored as an event. The rules are in docs/adr/0031-activity-log.md. Opening
+a page changes nothing and is recorded apart from them, see docs/adr/0032-usage.md.
 """
 
 from enum import StrEnum
@@ -66,3 +67,28 @@ class Activity(StrEnum):
     TRANSACTIONS_DOWNLOADED = "transactions_downloaded"
     # No record. These events are deleted with everything else, minutes later.
     DELETION_REQUESTED = "deletion_requested"
+
+
+# What aadaa or the bank did, also when a request of the person led to it.
+NOT_BY_THE_PERSON = frozenset(
+    {
+        Activity.BANK_NEEDS_SIGN_IN,
+        Activity.BANK_ACCESS_ENDED,
+        Activity.BANK_PAUSED,
+        Activity.BANK_END_UNCONFIRMED,
+        Activity.COPY_SETTLED,
+        Activity.COPY_CHANGE_DONE,
+        Activity.COPY_CHANGE_DROPPED,
+    }
+)
+
+
+class Page(StrEnum):
+    """The pages behind the sign-in. The same rule for names as above."""
+
+    OVERVIEW = "overview"
+    ACCOUNTS = "accounts"
+    TRANSACTIONS = "transactions"
+    IMPORT = "import"
+    INVESTMENTS = "investments"
+    SETTINGS = "settings"

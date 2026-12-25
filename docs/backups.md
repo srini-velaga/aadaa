@@ -210,6 +210,9 @@ data is wrong. Use a new one if the project is gone.
    make db-private db-worker db-backup ENV_FILE=.env.private
    ```
 
+   Run `make db-usage ENV_FILE=.env.private` too if you print the
+   [usage numbers](adr/0032-usage.md).
+
    In Cloud Shell, store the new password and then delete its line from the file:
 
    ```sh
@@ -306,7 +309,8 @@ DO $$
 DECLARE login text;
 BEGIN
     FOR login IN SELECT rolname FROM pg_roles WHERE rolname IN
-        ('finance_private', 'finance_worker', 'finance_webhooks', 'finance_backup')
+        ('finance_private', 'finance_worker', 'finance_webhooks', 'finance_backup',
+         'finance_usage')
     LOOP
         -- Supabase's administrator may only do the rest as a member.
         EXECUTE format('GRANT %I TO %I', login, current_user);

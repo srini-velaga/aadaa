@@ -17,8 +17,8 @@ SIGNED_IN = 1_500_000
 # The website and Plaid send a body in one go. A slower one would hold one of the few
 # requests that the service answers at a time, and Google bills for the wait.
 BODY_SECONDS = 10
-# Signing in allows no more here, because a report is a few short values.
-SHORT = {"/v1/browser-errors"}
+# Signing in allows no more here, because these are a few short values.
+SHORT = {"/v1/browser-errors", "/v1/page-openings"}
 
 
 def _limit(headers: Headers) -> int:
