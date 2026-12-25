@@ -16,9 +16,8 @@ import type {
   SignedOutReason,
 } from "../components/auth/auth.types";
 import type { SignInConfig } from "./config";
-import { LOADING, type SessionSnapshot } from "./snapshot";
+import { LOADING, SESSION_KEY as KEY, type SessionSnapshot } from "./snapshot";
 
-const KEY = "aadaa-session";
 const TIMEOUT_MS = 10_000;
 
 type Api = ReturnType<typeof createApiClient>;

@@ -14,34 +14,44 @@ const heading =
 const footerLink =
   "inline-flex min-h-11 items-center text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
-function Header({ signIn }: { signIn: string | null }) {
+/** Null leaves out every link to that place. */
+interface Places {
+  signIn: string | null;
+  /** What goes before a demo page's path. Empty on the demo itself. */
+  demo: string | null;
+}
+
+function Header({ signIn, demo }: Places) {
   return (
     <header className="bg-soft">
       <div className="wrap flex flex-wrap items-center justify-between gap-3 py-5">
         <Wordmark />
         <nav aria-label="Main" className="flex flex-wrap items-center gap-1">
           {signIn && (
-            <a
+            <Link
               href={signIn}
+              prefetch={false}
               className="inline-flex min-h-11 items-center rounded-full px-4 font-medium hover:bg-white focus-visible:outline-2 focus-visible:outline-ink"
             >
               Sign in
-            </a>
+            </Link>
           )}
-          <Link
-            href="/overview"
-            prefetch={false}
-            className="inline-flex min-h-11 items-center rounded-full bg-action px-5 font-semibold text-white hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            Try the demo
-          </Link>
+          {demo !== null && (
+            <Link
+              href={demo + "/overview"}
+              prefetch={false}
+              className="inline-flex min-h-11 items-center rounded-full bg-action px-5 font-semibold text-white hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              Try the demo
+            </Link>
+          )}
         </nav>
       </div>
     </header>
   );
 }
 
-function Opening() {
+function Opening({ signIn, demo }: Places) {
   return (
     <div className="isolate overflow-hidden bg-soft">
       <div className="wrap pt-[clamp(2rem,6vw,5.25rem)]">
@@ -52,14 +62,28 @@ function Opening() {
           {homeIntroduction} aadaa only looks. It can’t move your money.
         </p>
         <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
-          <Link
-            href="/overview"
-            prefetch={false}
-            className={`${pill} w-full bg-action text-white hover:bg-ink focus-visible:outline-ink sm:w-auto`}
-          >
-            Try the demo
-          </Link>
-          <p className="text-muted">Made-up data. No sign-in needed.</p>
+          {demo !== null ? (
+            <>
+              <Link
+                href={demo + "/overview"}
+                prefetch={false}
+                className={`${pill} w-full bg-action text-white hover:bg-ink focus-visible:outline-ink sm:w-auto`}
+              >
+                Try the demo
+              </Link>
+              <p className="text-muted">Made-up data. No sign-in needed.</p>
+            </>
+          ) : (
+            signIn && (
+              <Link
+                href={signIn}
+                prefetch={false}
+                className={`${pill} w-full bg-action text-white hover:bg-ink focus-visible:outline-ink sm:w-auto`}
+              >
+                Sign in
+              </Link>
+            )
+          )}
         </div>
       </div>
       <HomeLandscape />
@@ -67,7 +91,7 @@ function Opening() {
   );
 }
 
-function Demo() {
+function Demo({ demo }: { demo: string }) {
   return (
     <section
       aria-labelledby="demo"
@@ -85,20 +109,20 @@ function Demo() {
             </p>
           </div>
           <Link
-            href="/overview"
+            href={demo + "/overview"}
             prefetch={false}
             className={`${pill} bg-mint text-ink hover:bg-white focus-visible:outline-ivory`}
           >
             Open the demo
           </Link>
         </div>
-        <Excerpts />
+        <Excerpts demo={demo} />
       </div>
     </section>
   );
 }
 
-function Accounts({ signIn }: { signIn: string | null }) {
+function Accounts({ signIn, demo }: Places) {
   return (
     <section
       aria-labelledby="accounts"
@@ -117,34 +141,37 @@ function Accounts({ signIn }: { signIn: string | null }) {
         </div>
         <div className="flex flex-wrap gap-3">
           {signIn && (
-            <a
+            <Link
               href={signIn}
+              prefetch={false}
               className={`${pill} bg-ink text-white hover:bg-action focus-visible:outline-ink`}
             >
               Sign in
-            </a>
+            </Link>
           )}
-          <Link
-            href="/overview"
-            prefetch={false}
-            className={`${pill} border border-ink hover:bg-white focus-visible:outline-ink`}
-          >
-            Try the demo
-          </Link>
+          {demo !== null && (
+            <Link
+              href={demo + "/overview"}
+              prefetch={false}
+              className={`${pill} border border-ink hover:bg-white focus-visible:outline-ink`}
+            >
+              Try the demo
+            </Link>
+          )}
         </div>
       </div>
     </section>
   );
 }
 
-export function Home({ signIn }: { signIn: string | null }) {
+export function Home(places: Places) {
   return (
     <>
-      <Header signIn={signIn} />
+      <Header {...places} />
       <main>
-        <Opening />
-        <Demo />
-        <Accounts signIn={signIn} />
+        <Opening {...places} />
+        {places.demo !== null && <Demo demo={places.demo} />}
+        <Accounts {...places} />
       </main>
       <footer className="wrap flex flex-wrap items-center gap-x-8 gap-y-4 pt-9 pb-11">
         <Wordmark />

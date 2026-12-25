@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { Home, homeIntroduction } from "./components/home/home";
-import { signInAddress } from "./components/home/sign-in-address";
+import { demoAddress, signInAddress } from "./components/home/other-site";
+import { SignedOutOnly } from "./components/home/signed-out-only";
 import { sharePreview } from "./components/share-preview";
 import { signInConfig } from "./session/config";
 
 // The settings are read on each request, as in the shell.
 export const dynamic = "force-dynamic";
 
+/** A private address gets no preview, as in the shell. */
 export function generateMetadata(): Metadata {
   if (signInConfig()) return {};
   return {
@@ -18,7 +19,10 @@ export function generateMetadata(): Metadata {
 }
 
 export default function HomePage() {
-  // The private site keeps opening on Overview until RKI-106.
-  if (signInConfig()) redirect("/overview");
-  return <Home signIn={signInAddress()} />;
+  if (!signInConfig()) return <Home signIn={signInAddress()} demo="" />;
+  return (
+    <SignedOutOnly>
+      <Home signIn="/sign-in" demo={demoAddress()} />
+    </SignedOutOnly>
+  );
 }

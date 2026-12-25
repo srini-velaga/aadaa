@@ -21,6 +21,7 @@ from playwright.sync_api import (
     Page,
     Request,
     Response,
+    Route,
     expect,
     sync_playwright,
 )
@@ -34,6 +35,7 @@ from database.provision_private import provision_private
 USERS = {"alex.mercer@example.test": 1, "sam.rivera@example.test": 2}
 EMAIL_CODE, MFA_CODE = "24681012", "135791"
 SETUP_KEY = "JBSWY3DPEHPK3PXP"
+HOME = "Your money, in one clear view"
 # The API only trusts supabase.co, so send its sign-out request to the pretend server.
 API = """
 import os, httpx, uvicorn
@@ -256,6 +258,10 @@ def running(
         yield url
 
 
+def menu(page: Page) -> Locator:
+    return page.get_by_role("link", name="Settings")
+
+
 def email_code(page: Page, email: str) -> None:
     page.get_by_label("Email address").fill(email)
     page.get_by_role("button", name="Email me a code").click()
@@ -267,7 +273,7 @@ def sign_in(page: Page, email: str) -> None:
     email_code(page, email)
     page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
     page.get_by_role("button", name="Verify code").click()
-    expect(page.get_by_role("heading", name="You are signed in")).to_be_focused()
+    expect(page.get_by_role("link", name="Signed in")).to_be_visible()
 
 
 def test_browser_sign_in(
@@ -291,6 +297,7 @@ def test_browser_sign_in(
         )
         alert = page.locator("main [role=alert]")
         rows = page.locator("[data-transaction-id]")
+        email = page.get_by_label("Email address")
 
         # Another tab hears when a session ends, but never sees its tokens.
         listener = context.new_page()
@@ -301,14 +308,15 @@ def test_browser_sign_in(
             channel.onmessage = ({ data }) => window.heard.push(JSON.stringify(data));
         }""")
 
+        # Signing in takes the place of the page that was asked for.
         page.goto(url + "/transactions")
-        page.get_by_role("main").get_by_role("link", name="Sign in").click()
-        page.get_by_label("Email address").fill("nobody@example.test")
+        email.fill("nobody@example.test")
+        expect(menu(page)).to_have_count(0)
         page.get_by_role("button", name="Email me a code").click()
         expect(page.get_by_text("If this address has an account")).to_be_visible()
         page.get_by_role("button", name="Use a different email").click()
 
-        page.get_by_label("Email address").fill("alex.mercer@example.test")
+        email.fill("alex.mercer@example.test")
         page.keyboard.press("Enter")
         code = page.get_by_label("Code from the email")
         code.fill("999999")
@@ -326,10 +334,11 @@ def test_browser_sign_in(
         assert not private
         mfa.fill(MFA_CODE)
         page.keyboard.press("Enter")
-        expect(page.get_by_role("heading", name="You are signed in")).to_be_focused()
+        expect(page.get_by_role("main")).to_be_focused()
         assert all(sent["create_user"] is False for sent in pretend.sent)
 
-        page.get_by_role("link", name="See your transactions").click()
+        expect(page).to_have_url(url + "/transactions")
+        expect(menu(page)).to_be_visible()
         expect(rows).to_have_count(1)
         expect(rows).to_contain_text("Synthetic shop of owner 1")
         expect(page.get_by_text("Demo", exact=True)).to_have_count(0)
@@ -370,7 +379,7 @@ def test_browser_sign_in(
         # A new tab is not signed in. A duplicated one is, and ends with this one.
         other = context.new_page()
         other.goto(url + "/transactions")
-        expect(other.get_by_text("to see your transactions")).to_be_visible()
+        expect(other.get_by_label("Email address")).to_be_visible()
         copy = page.evaluate("JSON.stringify(sessionStorage)")
         other.evaluate(
             "copy => Object.entries(JSON.parse(copy))"
@@ -386,24 +395,27 @@ def test_browser_sign_in(
         page.get_by_role("button", name="Confirm sign out").click()
         expect(alert).to_contain_text("did not confirm that the session ended")
         assert page.evaluate("sessionStorage.length") == 0
-        expect(other.get_by_text("to see your transactions")).to_be_visible()
+        expect(other.get_by_label("Email address")).to_be_visible()
         expect(other.locator("[data-transaction-id]")).to_have_count(0)
+        expect(menu(other)).to_have_count(0)
+        expect(page).to_have_url(url + "/sign-in")
         with admin.connect() as conn:
             left = text("SELECT count(*) FROM auth.sessions WHERE id NOT IN (:a, :b)")
             seeded = {"a": UUID(int=101), "b": UUID(int=102)}
             assert conn.scalar(left, seeded) == 1
             pretend.logout_status = 204
             page.get_by_role("button", name="Retry").click()
-            expect(alert).to_have_count(0)
-            expect(page.get_by_text("You have signed out")).to_be_visible()
+            expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
+            expect(page).to_have_url(url + "/")
             assert conn.scalar(left, seeded) == 0
 
         page.go_back()
-        expect(page.get_by_text("to see your transactions")).to_be_visible()
+        expect(page).to_have_url(url + "/sign-in")
+        page.go_back()
+        expect(page).to_have_url(url + "/transactions")
+        expect(email).to_be_visible()
         expect(rows).to_have_count(0)
-        page.get_by_role("main").get_by_role("link", name="Sign in").click()
         sign_in(page, "sam.rivera@example.test")
-        page.get_by_role("link", name="See your transactions").click()
         expect(rows).to_have_count(1)
         expect(rows).to_contain_text("Synthetic shop of owner 2")
 
@@ -411,7 +423,8 @@ def test_browser_sign_in(
         with admin.begin() as conn:
             conn.execute(text("DELETE FROM auth.sessions"))
         page.get_by_role("searchbox").fill("shop")
-        expect(page.get_by_text("to see your transactions")).to_be_visible()
+        expect(email).to_be_visible()
+        expect(page.get_by_role("main")).to_be_focused()
         assert page.evaluate("sessionStorage.length") == 0
 
         assert private
@@ -425,6 +438,113 @@ def test_browser_sign_in(
     logs = "".join(capfd.readouterr()) + "".join(console)
     assert "/v1/transactions" in logs
     assert not re.search(rf"eyJ|refresh-|{EMAIL_CODE}|{MFA_CODE}", logs)
+
+
+def test_browser_private_homepage(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend, issuer = auth
+    monkeypatch.setenv("DEMO_URL", "https://demo.example")
+    with (
+        running(admin, issuer, monkeypatch) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        asked: list[str] = []
+        page.on("request", lambda r: asked.append(r.url))
+        # Note what the browser is about to draw, in every frame of every page.
+        page.expose_function("drew", (drawn := set[str]()).add)
+        page.add_init_script("""
+            const seen = selector => [...document.querySelectorAll(selector)]
+                .some(e => e.checkVisibility({ visibilityProperty: true }));
+            (function look() {
+                if (seen("#demo")) drew("homepage");
+                if (seen("nav a[href='/settings']")) drew("menu");
+                requestAnimationFrame(look);
+            })();
+        """)
+        title = page.get_by_role("heading", level=1)
+        page.goto(url, wait_until="networkidle")
+        expect(title).to_have_text(HOME)
+        assert drawn == {"homepage"}
+        assert page.locator("meta[property^='og:']").count() == 0
+        demo = page.get_by_role("link", name="Try the demo").first
+        expect(demo).to_have_attribute("href", "https://demo.example/overview")
+        assert all(r.startswith((url, "data:")) for r in asked), asked
+        assert not any("/api/" in r for r in asked)
+        assert page.evaluate("document.documentElement.scrollWidth") <= 360
+
+        # Giving up half-way stays here, also when that needs a second try.
+        page.get_by_role("link", name="Sign in").first.click()
+        email_code(page, next(iter(USERS)))
+        pretend.logout_status = 500
+        page.get_by_role("button", name="Back to sign in").click()
+        retry = page.get_by_role("button", name="Retry")
+        expect(retry).to_be_visible()
+        pretend.logout_status = 204
+        retry.click()
+        expect(retry).to_have_count(0)
+        expect(page.get_by_label("Email address")).to_be_visible()
+        expect(page).to_have_url(url + "/sign-in")
+
+        # The homepage's sign-in ends on Overview.
+        email_code(page, next(iter(USERS)))
+        assert drawn == {"homepage"}
+        page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
+        page.get_by_role("button", name="Verify code").click()
+        expect(title).to_have_text("Overview")
+        expect(page).to_have_url(url + "/overview")
+        expect(page.get_by_role("main")).to_be_focused()
+
+        # Someone who is signed in never sees the homepage, however they come.
+        drawn.clear()
+        page.go_back()
+        page.wait_for_url(url + "/overview")
+        expect(title).to_have_text("Overview")
+        page.goto(url)
+        page.wait_for_url(url + "/overview")
+        expect(title).to_have_text("Overview")
+        page.get_by_role("link", name="Signed in").click()
+        expect(page.get_by_role("heading", name="You are signed in")).to_be_visible()
+        page.get_by_role("link", name="aadaa", exact=True).click()
+        expect(title).to_have_text("Overview")
+        expect(menu(page)).to_be_visible()
+        assert drawn == {"menu"}
+
+        page.get_by_role("link", name="Signed in").click()
+        page.get_by_role("button", name="Sign out").click()
+        page.get_by_role("button", name="Confirm sign out").click()
+        expect(title).to_have_text(HOME)
+        expect(page).to_have_url(url + "/")
+        assert page.evaluate("sessionStorage.length") == 0
+
+        # Without a session no page draws the menu, not even for a moment.
+        drawn.clear()
+        for path in ("/overview", "/accounts", "/settings"):
+            page.goto(url + path)
+            expect(page.get_by_label("Email address")).to_be_visible()
+        assert "menu" not in drawn
+
+        # Someone who opens another page while signing out stays there.
+        page.goto(url + "/overview")
+        sign_in(page, next(iter(USERS)))
+        page.get_by_role("link", name="Signed in").click()
+        held: list[Route] = []
+        page.route("**/auth/sign-out", held.append)
+        page.get_by_role("button", name="Sign out").click()
+        with page.expect_request("**/auth/sign-out"):
+            page.get_by_role("button", name="Confirm sign out").click()
+        page.go_back()
+        expect(page).to_have_url(url + "/overview")
+        expect(page.get_by_label("Email address")).to_be_visible()
+        with page.expect_response("**/auth/sign-out"):
+            held.pop().continue_()
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(url + "/overview")
+        browser.close()
 
 
 def test_browser_authenticator_setup_backup_and_reset(
@@ -468,8 +588,9 @@ def test_browser_authenticator_setup_backup_and_reset(
         assert SETUP_KEY not in page.evaluate("JSON.stringify({...localStorage})")
 
         # Leaving the page hides the key, also when coming back.
-        page.get_by_role("link", name="Back to aadaa").click()
-        page.wait_for_url(url + "/transactions")
+        page.get_by_role("link", name="aadaa", exact=True).click()
+        # Half a sign-in is not one, so the homepage shows.
+        expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
         page.go_back()
         expect(heading).to_be_visible()
         expect(page.get_by_text(SETUP_KEY)).to_have_count(0)
@@ -548,6 +669,7 @@ def test_browser_authenticator_setup_backup_and_reset(
             pretend.codes[second["id"]]
         )
         page.get_by_role("button", name="Verify code").click()
+        page.get_by_role("link", name="Signed in").click()
         page.get_by_role("button", name=f"Remove {first['friendly_name']}").click()
         keep = page.get_by_label("Code from the one you are keeping")
         expect(keep).to_be_focused()
@@ -567,9 +689,10 @@ def test_browser_authenticator_setup_backup_and_reset(
         expect(page.get_by_text("Authenticator 1 was removed")).to_be_visible()
         assert pretend.factors[1] == [second]
         old = lost.pages[0]
-        old.get_by_role("link", name="See your transactions").click()
-        expect(old.get_by_text("to see your transactions")).to_be_visible()
-        page.get_by_role("link", name="See your transactions").click()
+        old.get_by_role("link", name="Go to Overview").click()
+        expect(old.get_by_label("Email address")).to_be_visible()
+        page.get_by_role("link", name="Go to Overview").click()
+        page.get_by_role("link", name="Transactions", exact=True).click()
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(1)
 
@@ -578,7 +701,7 @@ def test_browser_authenticator_setup_backup_and_reset(
         with admin.begin() as conn:
             conn.execute(text("DELETE FROM auth.sessions"))
         page.get_by_role("searchbox").fill("shop")
-        expect(page.get_by_text("to see your transactions")).to_be_visible()
+        expect(page.get_by_label("Email address")).to_be_visible()
         page.goto(url + "/sign-in")
         email_code(page, email)
         expect(heading_on(page)).to_be_visible()
@@ -612,6 +735,8 @@ def test_browser_sign_in_says_when_it_cannot_start(
             alert = page.get_by_role("main").get_by_role("alert")
             expect(alert).to_contain_text("Sign-in could not start")
             expect(alert.get_by_role("button", name="Reload")).to_be_visible()
+        page.goto(url)
+        expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
         browser.close()
 
 
@@ -632,7 +757,8 @@ def test_browser_demo_has_no_sign_in() -> None:
             page.goto(url + path, wait_until="networkidle")
             expect(page.get_by_text("Demo", exact=True)).to_be_visible()
             expect(page.get_by_role("link", name="Sign in")).to_have_count(0)
-        assert scripts and not any("GoTrueClient" in script for script in scripts)
+        for code in ("GoTrueClient", "Email me a code"):
+            assert scripts and not any(code in script for script in scripts), code
         for path in ("/sign-in", "/api/private/v1/accounts"):
             response = page.goto(url + path)
             assert response and response.status == 404

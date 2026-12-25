@@ -10,10 +10,13 @@ export const demoIntroduction =
 export function AppShell({
   children,
   session,
+  hideMenu = false,
 }: {
   children: React.ReactNode;
   /** Replaces the demo label and introduction where people sign in. */
   session?: React.ReactNode;
+  /** Keeps the menu's place until it is known that someone is signed in. */
+  hideMenu?: boolean;
 }) {
   return (
     <>
@@ -37,13 +40,15 @@ export function AppShell({
               </Link>
             )}
           </div>
-          {session || (
-            <span className="mr-[5%] flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last lg:mt-auto lg:mr-0 lg:self-start">
-              <Monitor size={15} aria-hidden />
-              Demo
-            </span>
-          )}
-          <MainNav />
+          <div className={`contents ${hideMenu ? "invisible" : ""}`}>
+            {session || (
+              <span className="mr-[5%] flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last lg:mt-auto lg:mr-0 lg:self-start">
+                <Monitor size={15} aria-hidden />
+                Demo
+              </span>
+            )}
+            <MainNav />
+          </div>
         </header>
         <main id="main-content" tabIndex={-1} className="pb-6 outline-none">
           <div className="wrap">

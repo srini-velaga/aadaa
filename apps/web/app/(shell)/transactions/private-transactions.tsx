@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
 import type { TransactionAccountOption } from "../../components/transactions/transactions.types";
 import type { SignInConfig } from "../../session/config";
@@ -41,19 +40,8 @@ function SignedInTransactions({ session }: { session: Session }) {
 
 export function PrivateTransactions({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
-  if (!snapshot.flow) return <SessionStatus error={snapshot.error} />;
   // The key drops everything on screen when the session changes.
   if (session && snapshot.sessionId)
     return <SignedInTransactions key={snapshot.sessionId} session={session} />;
-  return (
-    <p role="status">
-      <Link
-        href="/sign-in"
-        className="font-medium underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      >
-        Sign in
-      </Link>{" "}
-      to see your transactions.
-    </p>
-  );
+  return <SessionStatus error={snapshot.error} />;
 }

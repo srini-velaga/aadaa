@@ -66,3 +66,14 @@ export const lastDeletion = () => current;
 
 export const useDeletion = () =>
   useSyncExternalStore(subscribe, lastDeletion, () => null);
+
+export type ShownDeletion = "waiting" | "started" | "unsure";
+
+/** What to tell someone about the deletion once the account no longer opens. */
+export function shownDeletion(
+  request: DeletionRequest | null,
+): ShownDeletion | null {
+  const state = request?.state;
+  if (state === "waiting" || state === "started") return state;
+  return isUnsure(request) ? "unsure" : null;
+}

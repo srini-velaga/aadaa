@@ -1,11 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomePage, { generateMetadata } from "../../page";
 
 vi.mock("next/navigation", () => ({
-  redirect: (address: string) => {
-    throw new Error(`redirect ${address}`);
-  },
+  useRouter: () => ({ replace: () => {} }),
 }));
 
 const SIGN_IN = "https://private.example/sign-in";
@@ -95,9 +93,45 @@ it("has its own link preview", () => {
   });
 });
 
-it("stays off the private site for now", () => {
-  vi.stubEnv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1");
-  vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic");
-  expect(html).toThrow("redirect /overview");
-  expect(generateMetadata()).toEqual({});
+describe("the private site", () => {
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic");
+    // The demo's setting means nothing here.
+    vi.stubEnv("SIGN_IN_URL", SIGN_IN);
+  });
+
+  it("links to its own sign-in and to the demo site", () => {
+    vi.stubEnv("DEMO_URL", "https://demo.example");
+    const app = links().filter(([, href]) => !href.includes("github.com"));
+    expect(new Set(app.map(([, href]) => href))).toEqual(
+      new Set([
+        "/sign-in",
+        "https://demo.example/overview",
+        "https://demo.example/transactions",
+        "https://demo.example/accounts",
+        "https://demo.example/investments",
+      ]),
+    );
+    expect(text()).toContain("Made-up data.");
+  });
+
+  it.each([undefined, "http://demo.example", "https://demo.example/x", "/"])(
+    "shows no demo without a usable address: %j",
+    (address) => {
+      vi.stubEnv("DEMO_URL", address);
+      expect(links().map(([label]) => label)).toEqual([
+        "Sign in",
+        "Sign in",
+        "Sign in",
+        "How it was built",
+        "Code on GitHub",
+      ]);
+      expect(text()).not.toMatch(/demo|made-up|\$/i);
+    },
+  );
+
+  it("has no link preview", () => {
+    expect(generateMetadata()).toEqual({});
+  });
 });
