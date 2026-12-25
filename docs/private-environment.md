@@ -5,9 +5,9 @@ Google Cloud and Vercel projects and shares nothing with the public demo. The re
 in [ADR 0023](adr/0023-private-environment.md), and the parts both use are explained in
 the [deployment guide](deployment.md).
 
-**None of this has run against the real services yet.** The scripts were tested against
-Supabase's own sign-in server on a local computer, and stand-ins for Google and Vercel.
-Use made-up data until the first check in
+**Steps 1 to 5 ran on the real services on 2026-12-24,** and the checks with test users
+and for anything shared passed. Going back has not been tried, and neither have some of the
+checks by hand. Use made-up data until the first check in
 [RKI-92](https://linear.app/rkive15/issue/RKI-92) has passed.
 
 Nothing here updates by itself. A merge to main changes only the demo. Once it all works,
@@ -96,6 +96,9 @@ chmod 600 .env.private
 make db-migrate db-private ENV_FILE=.env.private
 ```
 
+If Supabase refuses the password, reset it under **Database → Settings** and put the new
+one into the file. After a few wrong tries it may block your address for a while.
+
 Never run `db-seed` or `db-demo` with this file. `db-private` creates the login that the
 API uses and removes the access of Supabase's own API roles. It refuses to run twice.
 
@@ -148,8 +151,9 @@ everything has worked, run `unset CLOUDSDK_CORE_PROJECT`.
 
 Deploy now, and again whenever you want a newer API. If the newer version has a new
 migration, first run `git pull` and `make db-migrate ENV_FILE=.env.private` on your
-computer, and then any `GRANT` that the migration's ADR lists, in Supabase's SQL editor.
-Without them the private pages stop working, and the script cannot see that.
+computer. Then do in Supabase's SQL editor what the migration's ADR lists for
+`finance_private`. Repeating a `GRANT` does no harm. Without this the private pages stop
+working, and the script cannot see that.
 
 The publishable key is what makes this the private environment, so never leave it out.
 
@@ -177,6 +181,7 @@ vc login
 vc project create aadaa-private
 vc project update aadaa-private --framework nextjs --root-directory apps/web \
     --node-version 24.x
+vc api /v9/projects/aadaa-private -X PATCH -F autoExposeSystemEnvs=true --silent
 add() { vc env add "$1" --value "$2" --environment production --no-sensitive --yes \
     --project aadaa-private; }
 add ENABLE_EXPERIMENTAL_COREPACK 1
@@ -185,9 +190,19 @@ add SUPABASE_ISSUER https://PROJECT_REF.supabase.co/auth/v1
 add SUPABASE_PUBLISHABLE_KEY PUBLISHABLE_KEY
 ```
 
-Find the website's address on the Vercel project's **Domains** page. If there is none yet,
-publish once with a guess, read the address in the output, and run it again. Publish now,
-and again whenever you want a newer website:
+The `api` line lets the build see that it runs on Vercel, which hides the `/preview` pages.
+To change a value later, define `vc` and `add` again, this time with `--force` after
+`--yes`. Then run `add` for that value and publish.
+
+This prints the website's address. If it stops with an error, publish once with
+`https://aadaa-private.vercel.app` and read the address in the output:
+
+```sh
+vc api /v9/projects/aadaa-private/domains --raw |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["domains"][0]["name"])'
+```
+
+Publish now, and again whenever you want a newer website:
 
 ```sh
 cd ~/aadaa && git pull
