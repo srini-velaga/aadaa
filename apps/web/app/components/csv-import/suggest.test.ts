@@ -81,6 +81,7 @@ describe("suggesting the columns of a bank's file", () => {
       "Money,Got\n1.50,\n2.50,\n,9.50",
       "DR Amount,CR Amount\n40.50,\n60.00,\n,9.00",
       "Transaction Amount,Billing Amount\n75.50,80.10\n9.00,9.55",
+      "Transaction Amount,Account Amount\n75.50,80.10\n9.00,9.55",
     ])
       expect(suggest(read(text)).amount).toBe("");
   });
@@ -142,6 +143,25 @@ describe("suggesting the sign", () => {
     expect(suggestSign(refunds, "Refunds", "credit_card")).toBeNull();
   });
 
+  it("reads no more into a merchant's name than it says", () => {
+    const text = (...merchants: string[]) =>
+      ["Date,Amount,Description,Way", ...merchants].join("\n2026-03-01,9.00,");
+    const both = ["Debit card - Oak,Debit", "Deposit from Fir,Credit"];
+    expect(sign(text(...both), "checking")).toBe("Way");
+    const fees = ["LATE FEE,", "INTEREST CHARGE ON PURCHASES,", "OAK,"];
+    expect(sign(text(...fees), "credit_card")).toMatchObject({
+      positive: "money_out",
+    });
+    expect(
+      sign(text("OAK,", "FIR,", "ONLINE PAYMENT,"), "credit_card"),
+    ).toBeNull();
+  });
+
+  it("gives none when most amounts can't be read", () => {
+    const file = read("Amount\n75.00-\n250.00\n5.00-");
+    expect(suggestSign(file, "Amount", "credit_card")).toBeNull();
+  });
+
   it("gives none where either could be right", () => {
     expect(sign(files.DISCOVER, "checking")).toBeNull();
     expect(sign(files.CHASE_CARD, "savings")).toBeNull();
@@ -166,6 +186,10 @@ describe("suggesting the sign", () => {
       const text = ["Date,Amount,Kind,Way", ...rows].join("\n");
       expect(sign(text, "credit_card")).toBe("Way");
     }
+    // Without a name of its own it can't be called by one.
+    const unnamed =
+      "Date,Amount,\n2026-03-01,1.00,DR\n2026-03-02,2.00,CR\n2026-03-03,3.00,DR";
+    expect(sign(unnamed, "credit_card")).toBeNull();
     // With one word throughout, the rows could all be payments or all purchases.
     expect(
       sign("Date,Amount,Type\n2026-03-01,1.00,Credit", "credit_card"),

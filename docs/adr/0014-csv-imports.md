@@ -68,7 +68,8 @@ rules without AI. What is not clear stays empty.
 - **Sign:** never filled in. The page gives a reason, such as “Most amounts are positive, and
   this is a card”, and a button to agree. Another amount column asks again. When no amount
   is negative and another column holds words such as debit and credit, the page names that
-  column and suggests nothing, because one sign for every row may be wrong for some.
+  column and suggests nothing, because one sign for every row may be wrong for some. It
+  suggests nothing either when a merchant's name speaks of a payment or a refund.
 
 A name above two columns, columns without a name, rows that don't line up with the names
 and a file that starts with a transaction are explained before anything is sent. The rules
