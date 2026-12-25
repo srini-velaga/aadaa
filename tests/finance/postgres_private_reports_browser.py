@@ -471,13 +471,14 @@ def test_browser_answers_transfers(
         received = main.get_by_role("row").filter(has_text="Received in")
         expect(received).not_to_contain_text("Not counted")
         # Its first response is lost. The answer is sent again for what else changed.
-        page.route(
-            "**/api/private/v1/transfers/**",
-            lambda route: (route.fetch(), route.abort())[1],
-            times=1,
-        )
+        page.route("**/api/private/v1/transfers/**", held.append)
         first.get_by_role("button", name=yes).click()
+        lost = take(page, held)
+        lost.fetch()
+        lost.abort()
+        take(page, held).continue_()
         expect(received).to_contain_text("Not counted, card payment")
+        page.unroute("**/api/private/v1/transfers/**")
         expect(scene).to_contain_text("$40.00 came in")
         expect(scene).not_to_contain_text("(partial)")
 
