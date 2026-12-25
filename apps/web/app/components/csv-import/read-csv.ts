@@ -90,7 +90,10 @@ export function readCsv(content: Uint8Array): CsvFile | string {
   const [header = [], ...rows] = all.map((cells) =>
     cells.map((cell) => cell.trim()),
   );
-  if (header.some(isDate) && header.some((name) => readAmount(name)))
+  // The account can still change, so an amount in any currency counts.
+  const isAmount = (name: string) =>
+    readAmount(name, "USD") || readAmount(name, "KWD");
+  if (header.some(isDate) && header.some(isAmount))
     return "The first row of this file is a transaction, not column names. Add a row above it with a name for each column, such as Date, Amount and Merchant, and choose the file again.";
   const names = [...new Set(header)].filter(Boolean);
   if (!names.length)

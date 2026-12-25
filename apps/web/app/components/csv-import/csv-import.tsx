@@ -30,7 +30,13 @@ import { count, money, ReviewRows } from "./review-rows";
 import { suggest } from "./suggest";
 
 type Step = "choose" | "columns" | "review" | "done";
-type ChosenFile = { name: string; content: Uint8Array; csv: CsvFile };
+type ChosenFile = {
+  name: string;
+  content: Uint8Array;
+  csv: CsvFile;
+  /** The currency in which its columns were suggested, once they were. */
+  matchedIn?: string;
+};
 type Checked = {
   request: ImportRequest;
   preview: ImportPreview;
@@ -202,9 +208,6 @@ export function CsvImport({
     // A file that was chosen later wins.
     if (mine !== reading.current) return;
     setNotice(null);
-    const found = typeof csv === "string" ? null : suggest(csv);
-    setMapping({ ...NO_MAPPING, ...found });
-    setSuggested(FILLED.filter((field) => found?.[field]));
     if (typeof csv === "string") {
       setFile(null);
       setProblem(`${chosen.name}: ${csv}`);
@@ -212,6 +215,19 @@ export function CsvImport({
       setFile({ name: chosen.name, content, csv });
       setProblem(null);
     }
+  }
+
+  /** Fills in what the file makes clear, unless that was done in the same currency. */
+  function matchColumns() {
+    if (!file || !account) return;
+    const { currency } = account;
+    if (file.matchedIn !== currency) {
+      const found = suggest(file.csv, currency);
+      setMapping({ ...NO_MAPPING, ...found });
+      setSuggested(FILLED.filter((field) => found[field]));
+      setFile({ ...file, matchedIn: currency });
+    }
+    go("columns");
   }
 
   function focusProblem() {
@@ -470,7 +486,7 @@ export function CsvImport({
             <button
               type="button"
               disabled={!file || !account}
-              onClick={() => go("columns")}
+              onClick={matchColumns}
               className={`${PRIMARY_BUTTON_CLASS} ${DISABLED_CLASS} mt-5`}
             >
               Continue

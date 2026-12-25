@@ -87,7 +87,7 @@ function Sample({
           const value =
             positive &&
             !isCutOff(cells.slice(file.header.indexOf(amount))) &&
-            readAmount(cell(cells, amount) ?? "", positive, currency);
+            readAmount(cell(cells, amount) ?? "", currency, positive);
           return (
             <li
               key={at}
@@ -154,8 +154,8 @@ export function MatchColumns({
   ) => void;
 }) {
   const sign = useMemo(
-    () => suggestSign(file, mapping.amount, account.kind),
-    [file, mapping.amount, account.kind],
+    () => suggestSign(file, mapping.amount, account),
+    [file, mapping.amount, account],
   );
   const way =
     sign && typeof sign !== "string" && sign.positive === "money_in"

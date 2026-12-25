@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as files from "./bank-files.fixtures";
+import type { AccountKind } from "./csv-import.types";
 import { readCsv, type CsvFile } from "./read-csv";
 import {
   formatOf,
@@ -8,8 +9,11 @@ import {
   readAmount,
   readDate,
 } from "./read-values";
-import { isUneven, suggest, suggestFormat, suggestSign } from "./suggest";
+import * as suggestions from "./suggest";
 
+const { isUneven, suggestFormat, suggestSign } = suggestions;
+const suggest = (file: CsvFile, currency = "USD") =>
+  suggestions.suggest(file, currency);
 const read = (text: string) =>
   readCsv(new TextEncoder().encode(text)) as CsvFile;
 const NOTHING = { date: "", amount: "", merchant: "", format: "" };
@@ -52,6 +56,14 @@ describe("suggesting the columns of a bank's file", () => {
         ),
       ),
     ).toEqual({ date: "A", amount: "C", merchant: "B", format: "MM/DD/YY" });
+  });
+
+  it("reads amounts in the currency of the account", () => {
+    const file = read(
+      "Date,Amount,Merchant\n2026-03-01,1.125,Oak\n2026-03-02,2.250,Fern",
+    );
+    expect(suggest(file, "KWD").amount).toBe("Amount");
+    expect(suggest(file, "USD").amount).toBe("");
   });
 
   it("leaves what is not clear empty", () => {
@@ -115,10 +127,11 @@ describe("suggesting the date format", () => {
 });
 
 describe("suggesting the sign", () => {
-  const sign = (text: string, kind: Parameters<typeof suggestSign>[2]) => {
+  const sign = (text: string, kind: AccountKind) => {
     const file = read(text);
-    return suggestSign(file, suggest(file).amount, kind);
+    return suggestSign(file, suggest(file).amount, { kind, currency: "USD" });
   };
+  const card = { kind: "credit_card", currency: "USD" } as const;
 
   it("gives its reason", () => {
     for (const text of [files.DISCOVER, files.AMEX, files.APPLE_CARD])
@@ -140,12 +153,12 @@ describe("suggesting the sign", () => {
   it("gives none for a column that holds one way only", () => {
     const file = read("Credit,Refunds\n9.00,9.00\n9.00,9.00\n-1.00,-1.00");
     for (const column of ["Credit", "Refunds"])
-      expect(suggestSign(file, column, "credit_card")).toBeNull();
+      expect(suggestSign(file, column, card)).toBeNull();
   });
 
   it("gives none when most amounts can't be read", () => {
     const file = read("Amount\n75.00-\n250.00\n5.00-");
-    expect(suggestSign(file, "Amount", "credit_card")).toBeNull();
+    expect(suggestSign(file, "Amount", card)).toBeNull();
   });
 
   it("gives none where either could be right", () => {
@@ -161,8 +174,16 @@ describe("suggesting the sign", () => {
     const text = files.SIGN_IN_ANOTHER_COLUMN;
     for (const kind of ["checking", "credit_card"] as const)
       expect(sign(text, kind)).toBe("none negative");
-    const card = read(files.CAPITAL_ONE_CARD);
-    expect(suggestSign(card, "Debit", "credit_card")).toBe("none negative");
+    const file = read(files.CAPITAL_ONE_CARD);
+    expect(suggestSign(file, "Debit", card)).toBe("none negative");
+  });
+
+  it("counts the amounts that the account's currency allows", () => {
+    const file = read("Amount\n10.125\n20.125\n30.00\n-5.00\n-6.00");
+    const sign = (currency: string) =>
+      suggestSign(file, "Amount", { ...card, currency });
+    expect(sign("KWD")).toMatchObject({ positive: "money_out" });
+    expect(sign("JPY")).toBeNull();
   });
 });
 
@@ -194,7 +215,7 @@ describe("reading single values as the API does", () => {
     ["", null],
     ["12 USD", null],
   ])("reads the amount %s", (text, amount) => {
-    expect(readAmount(text)).toBe(amount);
+    expect(readAmount(text, "USD")).toBe(amount);
   });
 
   it("finds an amount without quotes that a comma cut off", () => {
@@ -206,9 +227,9 @@ describe("reading single values as the API does", () => {
   });
 
   it("turns the amount around and minds the currency", () => {
-    expect(readAmount("75.00", "money_out")).toBe("-75.00");
-    expect(readAmount("(75.00)", "money_out")).toBe("75.00");
-    expect(readAmount("$5", "money_in", "EUR")).toBeNull();
-    expect(readAmount("5.5", "money_in", "JPY")).toBeNull();
+    expect(readAmount("75.00", "USD", "money_out")).toBe("-75.00");
+    expect(readAmount("(75.00)", "USD", "money_out")).toBe("75.00");
+    expect(readAmount("$5", "EUR")).toBeNull();
+    expect(readAmount("5.5", "JPY")).toBeNull();
   });
 });

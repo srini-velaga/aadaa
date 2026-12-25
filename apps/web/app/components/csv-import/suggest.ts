@@ -1,4 +1,9 @@
-import type { AccountKind, Mapping, PositiveAmounts } from "./csv-import.types";
+import type {
+  AccountKind,
+  ImportAccount,
+  Mapping,
+  PositiveAmounts,
+} from "./csv-import.types";
 import { fits, type CsvFile } from "./read-csv";
 import { formatOf, isDate, readAmount } from "./read-values";
 
@@ -76,7 +81,7 @@ const only = (
 ) => (columns.length === 1 && test(columns[0]) ? columns[0].name : "");
 
 /** What the names and values of a file make clear. The rest stays empty. */
-export function suggest(file: CsvFile): Suggestions {
+export function suggest(file: CsvFile, currency: string): Suggestions {
   if (isUneven(file)) return { date: "", amount: "", merchant: "", format: "" };
   const rows = file.rows.filter((cells) => fits(cells, file));
   // Also those that can't be chosen, because the right one may be among them.
@@ -106,11 +111,11 @@ export function suggest(file: CsvFile): Suggestions {
       : all.filter(
           ({ name, values }) =>
             !NOT_A_RIVAL.test(name) &&
-            values.some((value) => readAmount(value)),
+            values.some((value) => readAmount(value, currency)),
         ),
     ({ name, values }) =>
       !NOT_AMOUNT.test(name) &&
-      most(values, (value) => readAmount(value)) &&
+      most(values, (value) => readAmount(value, currency)) &&
       // Whole numbers alone could count anything.
       (/amount/i.test(name) || values.some((value) => /\.\d/.test(value))),
   );
@@ -134,12 +139,12 @@ export function suggest(file: CsvFile): Suggestions {
 export function suggestSign(
   file: CsvFile,
   column: string,
-  kind: AccountKind,
+  { kind, currency }: Pick<ImportAccount, "kind" | "currency">,
 ): SignSuggestion | "none negative" | null {
   if (!column) return null;
   const values = valuesOf(file, column);
-  if (!most(values, (value) => readAmount(value))) return null;
-  const amounts = values.flatMap((value) => readAmount(value) ?? []);
+  const amounts = values.flatMap((value) => readAmount(value, currency) ?? []);
+  if (amounts.length * 2 <= values.length) return null;
   const isMinus = (amount: string) => amount.startsWith("-");
   if (!amounts.some(isMinus)) return "none negative";
   // It holds only a part of the amounts, which can need the opposite of the rest.

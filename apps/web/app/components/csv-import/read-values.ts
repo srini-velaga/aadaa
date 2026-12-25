@@ -47,8 +47,8 @@ export const isCutOff = (cells: readonly string[]) =>
 /** The exact amount with money in as positive, or null if it can't be used. */
 export function readAmount(
   text: string,
+  currency: string,
   positive: PositiveAmounts = "money_in",
-  currency = "USD",
 ): string | null {
   const plain = text.replaceAll("\u2212", "-");
   const bracketed = plain.startsWith("(") && plain.endsWith(")");

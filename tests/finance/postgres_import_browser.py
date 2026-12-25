@@ -574,6 +574,21 @@ def test_browser_import_problems(
         expect(heading(page, "5,000 transactions added")).to_be_focused()
         assert imported(admin) == 5012
 
+        # Amounts are read in the account's currency, also for what is suggested.
+        with admin.begin() as conn:
+            add_account(conn, FIRST, 799, kind="credit_card", currency="KWD")
+        open_import()
+        rows = b"10.125,Oak\n20.125,Fir\n30.250,Elm\n-5.00,Ash\n-6.00,Yew\n"
+        upload(page, b"Amount,Payee\n" + rows, BANK)
+        expect(amount).to_have_value("")
+        button(page, "Back").click()
+        page.get_by_label("Account", exact=True).select_option(
+            label="Synthetic manual 799"
+        )
+        button(page, "Continue").click()
+        expect(amount).to_have_value("Amount")
+        expect(button(page, "Use money out")).to_be_visible()
+
         # Without an account there is nowhere to import to, but undoing still works.
         with admin.begin() as conn:
             conn.execute(
