@@ -1,6 +1,6 @@
-import { Loading } from "../../components/report";
-import { PageTitle } from "../../components/shell";
-import { PendingSpending } from "../../components/spending/monthly-spending";
+import { Loading } from "../../../components/report";
+import { PageTitle } from "../../../components/shell";
+import { PendingSpending } from "../../../components/spending/monthly-spending";
 
 export default function LoadingTransactions() {
   return (

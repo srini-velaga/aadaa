@@ -153,6 +153,7 @@ export default function SignedInAccounts({ session }: { session: Session }) {
       {status}
       {rows && (
         <AccountLists
+          canImport
           accounts={rows.filter((row) => !fromBank(row))}
           // While the banks load at first, their accounts may still get a tile.
           fromBanks={

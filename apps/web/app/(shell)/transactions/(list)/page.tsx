@@ -1,12 +1,12 @@
 import { Suspense } from "react";
-import { Loading } from "../../components/report";
-import { PageTitle } from "../../components/shell";
-import { loadSpending } from "../../components/spending/source";
-import { loadCashFlow, loadMonth } from "../../overview";
-import { signInConfig } from "../../session/config";
-import { loadAccounts } from "../../transactions";
-import { PrivateTransactions } from "./private-transactions";
-import { DemoSpending, TransactionsClient } from "./transactions-client";
+import { Loading } from "../../../components/report";
+import { PageTitle } from "../../../components/shell";
+import { loadSpending } from "../../../components/spending/source";
+import { loadCashFlow, loadMonth } from "../../../overview";
+import { signInConfig } from "../../../session/config";
+import { loadAccounts } from "../../../transactions";
+import { PrivateTransactions } from "../private-transactions";
+import { DemoSpending, TransactionsClient } from "../transactions-client";
 
 export const metadata = {
   title: "Transactions · aadaa",

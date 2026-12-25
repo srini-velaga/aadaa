@@ -86,9 +86,15 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 - “Add account” and “Connect a bank” are beside the page's title, and below the scene on phones. What they open is directly below the scene or under “Your banks”.
 - The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
 
+### Importing a file
+
+- [The import](../apps/web/app/components/csv-import/csv-import.tsx) is one white tile that goes through its steps, with “Earlier imports” below it on the first step and at the end. Each step says its number and takes the focus.
+- The review leads with money in and money out, so that a wrong sign shows. Rows that need a decision come next, in one panel for each kind with buttons for all of them at once. Rows that are ready come last.
+- A long list shows 25 rows and then 100 more at a time. The button that adds the rows says how many, and waits until nothing is left to decide.
+
 ### Menu and rows
 
-On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only.
+On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
 
 A row that does not count says “Not counted” and the reason in a few words, or “Left out by you”. The full sentence goes in the details window.
 
