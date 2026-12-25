@@ -1,6 +1,6 @@
 # Designing for aadaa
 
-Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/overview.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
+Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
 
 ## The new look
 
@@ -10,7 +10,7 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 | --- | --- | --- |
 | Colors, category icons and menu | New | RKI-119 |
 | Net worth on Overview | New | RKI-120 |
-| The rest of Overview | Old | RKI-122 |
+| The rest of Overview | New | RKI-122 |
 | Transactions | Old | RKI-123 |
 | Accounts, Investments, Settings and sign-in | Old | RKI-124 |
 | Homepage | Old | RKI-125 |
@@ -20,6 +20,10 @@ Update this table in the pull request that moves a page.
 ### Tiles
 
 Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
+
+Build Overview tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
+
+A list that a tile cuts short ends in one entry for the rest, such as “4 more”, with the exact sum. Pressing it lists them.
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -48,7 +52,7 @@ A category has one icon and one color everywhere, whatever its rank. Both come f
 | Dining | `#D6336C` | `#A32150` | `#FBE0EA` |
 | Every other | `#6B7A73` | `#3C4843` | `#E6EBE8` |
 
-The five colors were checked together for color vision deficiency. The gray was not separable from every one of them, so keep 2px gaps between the parts of a split bar and list each name with its amount. Don't print text on the fills: white is too faint on Transport and Groceries.
+The five colors were checked together for color vision deficiency. The gray was not separable from every one of them, so keep 2px gaps between the parts of a split bar and list each name with its amount. Leave a category that refunds made negative out of the bar, and keep it in the list. Don't print text on the fills: white is too faint on Transport and Groceries.
 
 ### Hills
 
@@ -92,17 +96,17 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 
 | Token | Use | Avoid |
 | --- | --- | --- |
-| `ink` | Main text, focus outlines, net line | Fading important figures |
+| `ink` | Main text, focus outlines, the ink tile | Fading important figures |
 | `ivory` | Background of the homepage and sign-in, labels on dark fills | Text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
-| `mint` | Backgrounds and decorative hills only | Text, borders, chart marks |
+| `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links, net worth hills | Income series |
 | `muted` | Supporting text, placeholders, input borders, axes | Text on mint |
 | `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
 | `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
-| `series-primary` | Green for income and single series | Action buttons |
-| `series-secondary` | Orange for spending on white cards only | Text or data marks on tinted surfaces |
+| `series-primary` | Green for single series on white | Action buttons |
+| `series-secondary` | Orange of the decorative sun | Text or data marks |
 
 Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/hills-scene.tsx), the homepage and the auth preview also uses orange. It carries no data.
 
@@ -116,7 +120,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 ## Charts and motion
 
-Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, shade unknown gaps and break lines across them.
+Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
 
 Charts stay still, apart from the hills. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 

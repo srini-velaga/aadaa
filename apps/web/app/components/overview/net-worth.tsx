@@ -4,11 +4,12 @@ import type { components } from "@finance/api-client";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChartTable } from "../charts/chart-panel";
 import { axisFormatter, toPlotNumber } from "../charts/charts-format";
-import { buildNetWorthView } from "../charts/charts-views";
+import { readNetWorth } from "../charts/charts-views";
 import { Ground, HillsScene } from "../hills/hills-scene";
 import { scaleOf } from "../hills/hills";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
 import { money, signed } from "./format";
+import { BigAmount } from "./tile";
 
 type Overview = components["schemas"]["Overview"];
 type Change = components["schemas"]["PointChange"];
@@ -36,22 +37,6 @@ export function NetWorthFrame({ children }: { children: ReactNode }) {
         <Ground />
       </div>
     </div>
-  );
-}
-
-function Amount({ amount }: { amount: string | null }) {
-  const text = money(amount);
-  const cents = text.lastIndexOf(".");
-  // Long amounts are smaller, so that they stay on one line.
-  const size =
-    text.length > 14 ? "text-[min(7cqi,3.5rem)]" : "text-[min(14cqi,5.25rem)]";
-  return (
-    <span
-      className={`figure ${size} leading-none font-extrabold tracking-tight tabular-nums`}
-    >
-      {cents < 0 ? text : text.slice(0, cents)}
-      {cents >= 0 && <span className="text-[0.5em]">{text.slice(cents)}</span>}
-    </span>
   );
 }
 
@@ -131,8 +116,7 @@ export function NetWorth({
   const interval = report?.interval ?? "month";
   const view = useMemo(
     () =>
-      history &&
-      buildNetWorthView({ currency, interval, points: history }, "en-US"),
+      history && readNetWorth({ currency, interval, points: history }, "en-US"),
     [history, currency, interval],
   );
   const from = Math.max((history?.length ?? 0) - range.figures, 0);
@@ -178,7 +162,17 @@ export function NetWorth({
         <div className={head + " @container"}>
           <h2 className="font-semibold sm:pr-48 sm:text-lg">{title}</h2>
           <p className="mt-1 flex min-h-[min(14cqi,5.25rem)] items-end">
-            {report && <Amount amount={amount} />}
+            {report && (
+              <BigAmount
+                amount={amount}
+                // Long amounts are smaller, so that they stay on one line.
+                className={
+                  money(amount).length > 14
+                    ? "text-[min(7cqi,3.5rem)]"
+                    : "text-[min(14cqi,5.25rem)]"
+                }
+              />
+            )}
           </p>
           {change ? (
             <p className="figure mt-2 min-h-[2lh] sm:text-lg lg:min-h-lh">

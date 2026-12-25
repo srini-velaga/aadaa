@@ -98,11 +98,14 @@ export function ChartPanel<
 >({
   defaultTitle,
   buildView,
+  bare = false,
   ...props
 }: ChartProps<Data> & {
   defaultTitle: string;
   /** Must be a stable function. Returns null for data it cannot trust. */
   buildView: (data: Data, locale: string) => ChartView | null;
+  /** Without a card of its own. The title is then for screen readers only. */
+  bare?: boolean;
 }) {
   const id = useId();
   // Tied to one view, so new data gets another attempt at drawing.
@@ -121,11 +124,15 @@ export function ChartPanel<
     return (
       <article
         aria-labelledby={`${id}-title`}
-        className={`w-full min-w-0 rounded-3xl border border-ink/10 bg-white p-4 text-ink sm:p-6 ${props.className ?? ""}`}
+        className={`w-full min-w-0 ${bare ? "" : "rounded-3xl border border-ink/10 bg-white p-4 text-ink sm:p-6"} ${props.className ?? ""}`}
       >
         <Heading
           id={`${id}-title`}
-          className="font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
+          className={
+            bare
+              ? "sr-only"
+              : "font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
+          }
         >
           {title}
         </Heading>
@@ -210,7 +217,10 @@ export function ChartPanel<
             describedBy={`${id}-coverage ${id}-hint`}
             onError={() => setFailedView(view)}
           />
-          <p id={`${id}-hint`} className="mt-2 text-xs text-muted">
+          <p
+            id={`${id}-hint`}
+            className={bare ? "sr-only" : "mt-2 text-xs text-muted"}
+          >
             Point at the chart, or focus it and use the arrow keys, to read each
             value.
           </p>

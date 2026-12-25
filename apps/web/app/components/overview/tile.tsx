@@ -1,0 +1,110 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { money } from "./format";
+
+export const linkClass =
+  "text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
+/** An amount with its cents at half the size. */
+export function BigAmount({
+  amount,
+  className,
+}: {
+  amount: string | null;
+  className: string;
+}) {
+  const text = money(amount);
+  const cents = text.lastIndexOf(".");
+  return (
+    <span
+      className={`figure ${className} leading-none font-extrabold tracking-tight tabular-nums`}
+    >
+      {cents < 0 ? text : text.slice(0, cents)}
+      {cents >= 0 && <span className="text-[0.5em]">{text.slice(cents)}</span>}
+    </span>
+  );
+}
+
+const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
+/** About as tall as with figures, so that a tile that loads or fails moves no other. */
+const heights: Record<string, string> = {
+  Spending: "min-h-152 sm:min-h-120 lg:min-h-134",
+  Accounts: "min-h-147 lg:min-h-134",
+  Latest: "min-h-134 lg:min-h-152",
+  "Cash flow": "min-h-152",
+};
+
+/** One tile below the hills. */
+export function Tile({
+  name,
+  note,
+  link,
+  ink = false,
+  children,
+}: {
+  name: string;
+  /** The dates that it covers. */
+  note?: ReactNode;
+  link?: { href: string; label: string };
+  /** At most one on a page. Everything in it changes to its colors for ink. */
+  ink?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={name}
+      className={`${shape} ${heights[name]} ${ink ? "bg-ink" : "bg-white"}`}
+    >
+      <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 className="text-xl font-bold tracking-tight">{name}</h2>
+          {link && (
+            <Link
+              href={link.href}
+              className={
+                linkClass +
+                " -my-3 inline-flex min-h-11 items-center text-sm font-medium"
+              }
+            >
+              {link.label}
+            </Link>
+          )}
+        </div>
+        {note && <p className="text-sm leading-6 text-muted">{note}</p>}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+export function FailedTile({
+  name,
+  children,
+}: {
+  name: string;
+  children: ReactNode;
+}) {
+  return <div className={`${shape} ${heights[name]} bg-white`}>{children}</div>;
+}
+
+/** Route fallbacks show the same tile. Only the page announces it. */
+export function LoadingTile({
+  name,
+  ink,
+  announce = true,
+}: {
+  name: string;
+  ink?: boolean;
+  announce?: boolean;
+}) {
+  return (
+    <Tile name={name} ink={ink}>
+      <p
+        className="text-sm leading-6 text-muted"
+        role={announce ? "status" : undefined}
+      >
+        Loading {name.toLowerCase()}…
+      </p>
+    </Tile>
+  );
+}

@@ -7,6 +7,7 @@ import {
 import type {
   TransactionAccountOption,
   TransactionCategoryOption,
+  TransactionExclusion,
   TransactionRecord,
 } from "./transactions.types";
 
@@ -79,6 +80,20 @@ export function isLeftOut({ exclusion }: TransactionRecord): boolean {
 
 export function exclusionLabel(transaction: TransactionRecord): string {
   return isLeftOut(transaction) ? "Left out" : "Not counted";
+}
+
+const shortReasons: Record<TransactionExclusion["kind"], string> = {
+  internal_transfer: "Not counted, own transfer",
+  card_payment: "Not counted, card payment",
+  pending: "Not counted, still pending",
+  unsupported_currency: "Not counted, other currency",
+  uncategorized: "Not counted, no category",
+  left_out_by_owner: "Left out by you",
+};
+
+/** A few words for a list. The details have the full sentence. Empty when it counts. */
+export function shortExclusion({ exclusion }: TransactionRecord): string {
+  return exclusion ? shortReasons[exclusion.kind] : "";
 }
 
 /** Explains why a transaction is left out of income and spending. Empty when it counts. */

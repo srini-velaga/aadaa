@@ -1,0 +1,98 @@
+import type { components } from "@finance/api-client";
+import Link from "next/link";
+import { formatTimestamp } from "../account-balance-card-format";
+import {
+  accountName,
+  formatTransactionDate as date,
+} from "../transactions/transactions.format";
+import type { TransactionAccountOption } from "../transactions/transactions.types";
+
+type Schema = components["schemas"];
+type Report = Schema["Overview"] | Schema["CashFlow"];
+
+/** Null when the names are not known. */
+export type AccountNames = readonly TransactionAccountOption[] | null;
+
+/** The owner's own choice to leave transactions out is not a problem with the data. */
+export function isProblem({ code }: { code: string }) {
+  return code !== "left_out_by_owner";
+}
+
+/** Money that only the owner's answer can bring back, so it never hides in the count. */
+export function PossibleCopies({ warnings }: Pick<Report, "warnings">) {
+  const copies = warnings.find(({ code }) => code === "possible_copies");
+  if (!copies) return null;
+  return (
+    <div className="rounded-2xl border border-warning bg-caution px-4 py-3 text-sm leading-6 text-warning">
+      <p>{copies.message}</p>
+      <Link
+        href="/accounts"
+        className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        Answer the question on Accounts
+      </Link>
+    </div>
+  );
+}
+
+/** These are about everything that the API sent, whatever range is on screen. */
+export const ABOUT_THE_RANGE = new Set([
+  "change_unavailable",
+  "percent_unavailable",
+  "unknown_periods",
+]);
+
+export function Coverage({
+  report,
+  accounts,
+  range,
+}: {
+  report: Report;
+  accounts: AccountNames;
+  /** Its longest range, where the reader can pick a shorter one. */
+  range?: string;
+}) {
+  const { included, total } = report.coverage;
+  const unsaved = report.warnings.some(
+    ({ code }) => code === "unsaved_transactions",
+  );
+  const copies = report.warnings.some(({ code }) => code === "possible_copies");
+  const read = formatTimestamp(report.as_of);
+  const oldest = "oldest_balance" in report && report.oldest_balance;
+  return (
+    <details className="text-sm leading-6 text-muted open:space-y-1">
+      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+        {(included < total || copies || unsaved) && "Partial: "}
+        {included} of {total} accounts included
+        {copies && ", possible copies left out"}
+        {unsaved && ", some transactions missing"}
+      </summary>
+      {oldest && <p>Oldest included balance {date(oldest)}</p>}
+      {read && (
+        <p>
+          Read <time dateTime={read.dateTime}>{read.label}</time>
+        </p>
+      )}
+      {report.warnings
+        .filter(({ code }) => isProblem({ code }) && code !== "possible_copies")
+        .map((warning) => (
+          <p key={warning.code} className="text-warning">
+            {range && ABOUT_THE_RANGE.has(warning.code) && `${range}: `}
+            {warning.message}
+            {warning.account_ids.length > 0 && (
+              <span className="block min-h-lh">
+                {accounts && (
+                  <>
+                    Accounts:{" "}
+                    {warning.account_ids
+                      .map((id) => accountName(id, accounts))
+                      .join(", ")}
+                  </>
+                )}
+              </span>
+            )}
+          </p>
+        ))}
+    </details>
+  );
+}
