@@ -98,5 +98,5 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 - **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy, with made-up data.
 - **No custom alerts.** They are one of the reasons for building the app, and they are still to come.
 - **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.
-- **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging and a rehearsed rollback are still to do. Nightly backups and a restore are built, but have not run on a hosted database.
+- **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging and a rehearsed rollback are still to do. Nightly backups are set up on the private copy, and I restored its first one on my own computer.
 - **It runs on free hosting.** The database can pause after a quiet week and has to be resumed by hand.

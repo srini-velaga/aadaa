@@ -4,8 +4,9 @@ Every night at 07:10 UTC a small job copies the private database, encrypts the c
 stores it in the private Google project. The reasons are in
 [ADR 0024](adr/0024-backups.md).
 
-**None of this has run against the real services yet.** It was tested on a local
-computer, also with Supabase's own database image.
+The setup, both emails and a [rehearsal](#rehearse-a-restore) ran on the real services on
+2026-12-25, with made-up data. **A real restore has only been tried on a local computer,**
+also with Supabase's own database image.
 
 | Question | Answer |
 | --- | --- |
@@ -118,7 +119,10 @@ printf '%s\n' POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=55432 POSTGRES_DB=postgres \
 make db-restore ENV_FILE=.env.rehearsal COPY="$HOME/Downloads/FILE"
 ```
 
-It asks for the private key, so this also proves that you still have it. It must end with
+If Docker on a Mac cannot find `docker-credential-desktop`, run
+`export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"` and try again.
+
+The restore asks for the private key, so this also proves that you still have it. It must end with
 **Every table matches the copy.** Write the time it took and the age of the copy into
 ADR 0024. Then remove everything, because the copy holds real data:
 
@@ -139,6 +143,9 @@ gcloud logging read 'resource.type="cloud_run_job"' --limit 40 --freshness 2d \
     --format 'value(textPayload)' --project YOUR_PRIVATE_PROJECT
 ```
 
+- **Cloud Run was stopped by the [spend cap](deployment.md#stop-at-a-fixed-amount):** Google
+  emails that too. Find out what used so much, then lift the cap. Wait up to an hour and
+  make a copy by hand.
 - **The database has no owners:** the data is gone. Download the newest copy at once and
   restore it.
 - **It could not connect:** check in the dashboard whether Supabase

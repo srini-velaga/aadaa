@@ -60,8 +60,9 @@ create a key that can only send.
 2. **Emails → SMTP Settings:** turn on custom SMTP. Sender `onboarding@resend.dev`, name
    `aadaa`, host `smtp.resend.com`, port `465`, user `resend`. The password is the Resend
    key.
-3. **Emails → Templates:** in both **Magic link or OTP** and **Confirm sign up**, replace
-   the body with `<p>Your aadaa code is {{ .Token }}</p>`.
+3. **Emails → Templates:** in both **Magic link or OTP** and **Confirm sign up**, set
+   the subject to `Your aadaa sign-in code` and replace the body with
+   `<p>Your aadaa code is {{ .Token }}</p>`. The default subjects do not mention a code.
 4. **Emails:** turn on the notices for an MFA method that was added or removed.
 5. **Multi-Factor:** turn on enrolling and verifying **TOTP**. Keep every other method
    and passkeys off.
@@ -72,9 +73,10 @@ Under **Project Settings → JWT Keys**, the current key must be **ECC (P-256)**
 shared secret, select **Migrate JWT secret**, then **Rotate keys**.
 
 **Google Cloud.** In the [console](https://console.cloud.google.com), create a second
-project, connect it to your billing account and add its own USD 5
-[budget alert](https://docs.cloud.google.com/billing/docs/how-to/budgets). An alert does
-not stop spending.
+project, connect it to your billing account and set its own
+[spend cap](deployment.md#stop-at-a-fixed-amount). It also stops the
+bank worker and the [backup](backups.md#when-the-email-arrives). Old copies are still
+deleted after five days, so do not wait for the next month.
 
 ## 2. Tables and the private login
 

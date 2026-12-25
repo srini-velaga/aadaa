@@ -78,7 +78,8 @@ emailed code and an authenticator. Step 5 has not been tried. Before inviting an
    [cannot edit templates](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
    without one. Put `{{ .Token }}` in the **Magic link or OTP** template in place of
    the link. An address that was never confirmed may get the **Confirm sign up**
-   template instead, so give it the code too.
+   template instead, so give it the code too. Change both subjects as well, because the
+   default ones do not mention a code.
 4. Set the two variables on the web server and the API.
 5. Duplicate a signed-in tab and keep both open past one token's life. Both tabs hold
    the same refresh token, so Supabase's reuse detection may end the session in both.
