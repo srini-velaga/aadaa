@@ -70,7 +70,7 @@ class PretendSandbox(FakePlaid):
     """Adds Plaid's Sandbox endpoints, which act as the bank and its customer."""
 
     saved: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    send: Callable[[str], None] = lambda item_id: None
+    send: Callable[[str, str, str], None] = lambda item_id, kind, code: None
     link_webhook: str = WEBHOOK
 
     def answer(self, request: httpx.Request) -> httpx.Response:
@@ -84,10 +84,13 @@ class PretendSandbox(FakePlaid):
         if item is None or not path.startswith(("/sandbox/", "/transactions/")):
             return super().answer(request)
         if path == "/sandbox/item/fire_webhook":
+            if item.error:
+                return self.refuse(item.error)
             assert body["webhook_code"] == "SYNC_UPDATES_AVAILABLE"
-            self.send(item.id)
+            self.send(item.id, "TRANSACTIONS", "SYNC_UPDATES_AVAILABLE")
         elif path == "/sandbox/item/reset_login":
             item.error = "ITEM_LOGIN_REQUIRED"
+            self.send(item.id, "ITEM", "ERROR")
         elif path == "/sandbox/transactions/create":
             self._add(item, body["transactions"])
         elif item.error:
@@ -210,12 +213,8 @@ def hosting(
         jwk = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(key.public_key()))
         receiver = TestClient(create_receiver(hooks, lambda _: WebhookKey(jwk, None)))
 
-        def send(item_id: str) -> None:
-            event = {
-                "webhook_type": "TRANSACTIONS",
-                "webhook_code": "SYNC_UPDATES_AVAILABLE",
-                "item_id": item_id,
-            }
+        def send(item_id: str, kind: str, code: str) -> None:
+            event = {"webhook_type": kind, "webhook_code": code, "item_id": item_id}
             body = json.dumps(event).encode()
             digest = hashlib.sha256(body).hexdigest()
             claims = {"iat": int(time.time()), "request_body_sha256": digest}

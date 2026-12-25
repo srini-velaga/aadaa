@@ -5,8 +5,10 @@ How to run the bank worker and the receiver for Plaid's updates in the
 banks. The reasons are in [ADR 0018](adr/0018-bank-events-and-jobs.md) and
 [ADR 0021](adr/0021-linking-a-bank.md). The demo has none of this.
 
-**None of this has run against Google or Plaid yet.** The scripts were tested with
-stand-ins for both. Real banks are refused by the code until a separate decision.
+**Steps 1 to 3 ran on the real services on 2026-12-25.** In step 4, the access check ran
+and found the role described there, and the worker saved two pretend banks and a new
+purchase. Everything after that has only been tried with stand-ins. Real banks are refused
+by the code until a separate decision.
 
 ```text
 Plaid → aadaa-webhooks (public) → a job in the database

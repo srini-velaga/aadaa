@@ -343,8 +343,8 @@ def check_event(trial: Trial, connection_id: UUID, token: str) -> None:
 
 
 def check_repair(trial: Trial, connection_id: UUID, token: str) -> None:
+    # Plaid sends its own event about this, and refuses to send another one meanwhile.
     trial.sandbox.ask("/sandbox/item/reset_login", access_token=token)
-    trial.sandbox.send_event(token)
     trial.wait(
         "A sign-in that ended is noticed",
         lambda: trial.connection(connection_id).state == "reauth_required",
