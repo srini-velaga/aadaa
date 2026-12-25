@@ -50,7 +50,6 @@ it("keeps literal colors out of app sources including tests", () => {
 });
 it("reserves mint for backgrounds and decorative landscape hills", () => {
   const landscapes = new Set([
-    join("app", "(shell)", "overview", "frame.tsx"),
     join("app", "preview", "auth", "preview-client.tsx"),
     join("app", "components", "home", "landscape.tsx"),
   ]);

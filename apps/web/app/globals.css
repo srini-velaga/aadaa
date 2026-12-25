@@ -83,35 +83,6 @@ body {
   width: min(var(--wrap, 1120px), 90%);
   margin-inline: auto;
 }
-.balance-report {
-  /* The first row holds the card and the landscape through every request state. */
-  --landscape-space: 0px;
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(calc(21.5rem + var(--landscape-space)), auto);
-  align-items: start;
-  gap: 1rem;
-  isolation: isolate;
-}
-.scene {
-  display: grid;
-  align-self: stretch;
-  padding-bottom: var(--landscape-space);
-}
-@media (width < 40rem) {
-  .balance-report {
-    /* Allow the change and percentage to wrap on phones. */
-    grid-template-rows: minmax(calc(19rem + var(--landscape-space)), auto);
-  }
-}
-.landscape {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 62%;
-  z-index: -1;
-}
 /* The hills end in ink and run into the section below. */
 .home-landscape {
   display: block;
@@ -136,15 +107,7 @@ body {
 .home-landscape [data-hill="middle"] {
   fill: color-mix(in srgb, var(--color-action), var(--color-mint));
 }
-@media (max-width: 850px) {
-  .balance-report {
-    --landscape-space: 36vw;
-  }
-  .landscape {
-    width: 100%;
-  }
-}
-/* Distances are in Overview's 660 × 390 viewBox, and smaller on the homepage. */
+/* Distances are in the homepage's own units. */
 @keyframes rise-sun {
   from {
     transform: translateY(62.4px);
@@ -171,29 +134,56 @@ body {
     opacity: 0;
   }
 }
+/* The scene on Overview. Its ground hides the foot of the hills while they rise. */
+@keyframes settle-sun {
+  from {
+    transform: translateY(70%);
+    opacity: 0;
+  }
+}
+@keyframes settle-hills {
+  from {
+    transform: translateY(10%);
+  }
+}
+@keyframes settle-birds {
+  from {
+    transform: translate(-140%, 40%);
+    opacity: 0;
+  }
+}
 @keyframes reveal-figure {
   from {
     opacity: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.landscape, .home-landscape) {
+  .home-landscape {
     --settle: cubic-bezier(0.16, 1, 0.3, 1);
   }
-  :is(.landscape, .home-landscape) > circle {
+  .home-landscape > circle {
     animation: rise-sun 2.8s var(--settle);
   }
-  :is(.landscape, .home-landscape) [data-hill="far"] {
+  .home-landscape [data-hill="far"] {
     animation: rise-far 2s var(--settle);
   }
-  :is(.landscape, .home-landscape) [data-hill="middle"] {
+  .home-landscape [data-hill="middle"] {
     animation: rise-middle 2.2s var(--settle);
   }
-  :is(.landscape, .home-landscape) [data-hill="near"] {
+  .home-landscape [data-hill="near"] {
     animation: rise-near 2.4s var(--settle);
   }
-  :is(.landscape, .home-landscape) > g {
+  .home-landscape > g {
     animation: glide-birds 3.2s var(--settle);
+  }
+  .hills-sun > circle {
+    animation: settle-sun 2.8s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hills > g {
+    animation: settle-hills 2.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hills-birds > g {
+    animation: settle-birds 3.2s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .figure {
     animation: reveal-figure 200ms ease-out;

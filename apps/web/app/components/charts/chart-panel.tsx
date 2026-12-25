@@ -21,22 +21,28 @@ function coverageStatements(coverage: ChartCoverage | undefined): string[] {
   ];
 }
 
-function ChartTable({
+export function ChartTable({
   view,
   title,
   currency,
   open,
+  notes = [],
+  className = "mt-4 border-t border-ink/10 pt-3",
 }: {
-  view: ChartView;
+  view: Pick<ChartView, "rowHeading" | "columns" | "rows">;
   title: string;
   currency: string;
   open: boolean;
+  /** What is missing or partial, where nothing else on the page says so. */
+  notes?: readonly string[];
+  className?: string;
 }) {
   return (
-    <details open={open} className="mt-4 border-t border-ink/10 pt-3">
-      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ink">
+    <details open={open} className={className}>
+      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm leading-6 font-semibold focus-visible:outline-2 focus-visible:outline-ink">
         View {title.toLocaleLowerCase("en-US")} as a table
       </summary>
+      {notes.length > 0 && <p className="pb-2 text-sm">{notes.join(" ")}</p>}
       <div
         role="region"
         aria-label={`${title} table`}

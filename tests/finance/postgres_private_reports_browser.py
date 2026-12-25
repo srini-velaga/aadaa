@@ -114,12 +114,12 @@ def test_browser_private_reports(
         page.unroute("**/api/private/v1/overview")
         retry.press("Enter")
         expect(headline).to_contain_text("$1,500.00")
-        summary = headline.locator("summary")
+        summary = headline.locator("summary").first
         expect(summary).to_have_text("Partial: 2 of 4 accounts included")
         summary.press("Enter")
         expect(headline).to_contain_text("2 accounts have no known balance")
         expect(headline).to_contain_text("Accounts: Synthetic manual 702, Willow")
-        expect(headline.locator("strong").first).to_have_text("Unavailable")
+        expect(headline.locator("strong").first).to_have_text("Change unavailable")
         expect(balances).to_contain_text("DebtsUnavailable")
         expect(balances).not_to_contain_text("$0.00")
         expect(flow).to_contain_text(
