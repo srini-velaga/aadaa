@@ -66,7 +66,8 @@ homepage, or to Settings if there is something to say about a deletion. When the
 refuses a request for data, as for a session that it finds too old, every tab signs out and
 says that the session ended. Nothing signs in again by itself. The page also ends the
 session at Supabase, without a message if it can't. Tabs tell each other the reason for the
-end through localStorage, where it isn't kept.
+end through localStorage, where it isn't kept. A tab that missed it says that the
+session ended.
 
 **Sign-in takes the place of a private page.** Signed out, a private address shows the
 sign-in step instead of the page and the app's menu, and signing in shows that page. So no

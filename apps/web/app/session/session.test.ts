@@ -1459,3 +1459,89 @@ it("still ends an unconfirmed session when the next person signs in", async () =
     `Bearer ${tokens("aal2").access_token}`,
   );
 });
+
+it("does not say that someone signed out when a tab missed the reason", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  shared.items.clear();
+  first.page.dispatchEvent(new Event("pageshow"));
+  expect(first.shown().flow).toEqual({
+    step: "signed_out",
+    reason: "session_expired",
+  });
+});
+
+it("does not finish a sign-in whose answer comes after the limit", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { session, storage } = await open();
+  await session.signIn({ email: EMAIL });
+  await session.verifyEmail("246810");
+  answers["/auth/v1/factors/factor-1/verify"] = () => {
+    vi.setSystemTime(Date.now() + 31 * MINUTE);
+    return Response.json(tokens("aal2"));
+  };
+  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "inactive" },
+    sessionId: null,
+  });
+  expect(kept(storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("ends an unfinished sign-in that could not be opened when another starts", async () => {
+  answers["/auth/v1/user"] = () => fail(503, "unexpected_failure");
+  const { session } = await open(unfinished());
+  calls = [];
+  await session.signIn({ email: EMAIL });
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("ends the session at Supabase when it refuses to renew it", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2", "session-1", -10)));
+  answers["/auth/v1/token"] = () => fail(429, "over_request_rate_limit");
+  await read(first).catch(() => {});
+  expect(first.shown().flow?.step).toBe("signed_out");
+  expect(shared.items.size).toBe(0);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("sends the next email code after a late answer to an earlier one", async () => {
+  const { session } = await open();
+  await session.signIn({ email: EMAIL });
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  answers["/auth/v1/verify"] = () => {
+    const body = new ReadableStream({
+      async start(stream) {
+        await held;
+        stream.enqueue(
+          new TextEncoder().encode(JSON.stringify(tokens("aal1"))),
+        );
+        stream.close();
+      },
+    });
+    return new Response(body);
+  };
+  const late = session.verifyEmail("246810");
+  await vi.waitFor(() => expect(paths()).toContain("/auth/v1/verify"));
+  await sleep(20);
+  await session.back();
+  await session.signIn({ email: EMAIL });
+  go();
+  await late;
+  answers["/auth/v1/verify"] = () => Response.json(tokens("aal1", "session-2"));
+  await session.verifyEmail("135790");
+  expect(session.getSnapshot().flow?.step).toBe("mfa_challenge");
+});
