@@ -2,8 +2,8 @@
 
 Proposed for [RKI-9](https://linear.app/rkive15/issue/RKI-9). An owner links a bank
 through Plaid, and can repair the connection later without losing anything. This works
-with Plaid's free Sandbox only, and nothing here is deployed. The screens are on Accounts
-([RKI-88](https://linear.app/rkive15/issue/RKI-88)).
+with Plaid's free Sandbox only, and has run in the private environment since 2026-12-25.
+The screens are on Accounts ([RKI-88](https://linear.app/rkive15/issue/RKI-88)).
 
 ```text
 Page → API: agree to the terms          → consent stored, link token
@@ -346,10 +346,12 @@ repair and could not resume without one.
 
 ## Not covered yet
 
-- **A run in Plaid's real window.** Tests use a stand-in for it. The real script was
-  loaded once and opened its window with a made-up token, which it refused. Before real
-  banks, link a Sandbox bank that has its own page on a computer, an iPhone and an Android
-  phone, and also from the app on the home screen, where new tabs may behave differently.
+- **Our Accounts page with Plaid's real window.** Tests use a stand-in for it. On
+  2026-12-25 the owner repaired a pretend bank in the real window on a computer, but opened
+  by `make check-bank-updates`. The website's code only loaded it once, with a made-up
+  token, which it refused. Before real banks, link a Sandbox bank that has its own page on
+  a computer, an iPhone and an Android phone, and also from the app on the home screen,
+  where new tabs may behave differently.
 - **Linking again after access ended.** This makes new accounts, so the old history stays
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
@@ -376,7 +378,8 @@ repair and could not resume without one.
 - **Accounts opened later.** Resuming adds an account that the owner shared since, but the
   repair does not ask Plaid to show the choice of accounts again.
 - **Webhooks in the Sandbox.** Whether Plaid signs a repeated event again
-  ([0018](0018-bank-events-and-jobs.md)) needs a public receiver to find out.
+  ([0018](0018-bank-events-and-jobs.md)) is still unchecked. The public receiver in the
+  private environment would show it.
 - **A public token used twice at the same moment.** Twice in a row gives the same Item, but
   Plaid does not say what happens at the same moment. If that gives the same Item too, and
   Plaid fails for one of the two requests right after the exchange, that one ends the access

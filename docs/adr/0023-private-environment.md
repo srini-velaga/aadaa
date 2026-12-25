@@ -51,7 +51,7 @@ prints a password.
   itself.
 - The nightly backup is [RKI-90](https://linear.app/rkive15/issue/RKI-90) and the bank worker
   [RKI-91](https://linear.app/rkive15/issue/RKI-91). No real data goes in before
-  [RKI-92](https://linear.app/rkive15/issue/RKI-92).
+  the first check in [RKI-92](https://linear.app/rkive15/issue/RKI-92).
 
 ## Rollback
 
