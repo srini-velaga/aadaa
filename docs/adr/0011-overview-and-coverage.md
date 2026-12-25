@@ -47,6 +47,10 @@ an account never shows as a gain or a loss. The percentage is also null when the
 baseline is zero or negative. This is a change in balances, not an investment
 return.
 
+Each entry in the history also has its change from the entry before and its change to
+the end of the range, by the same rule. The website cannot work these out, because the
+history does not say which accounts each total includes.
+
 ## Cash flow
 
 A month without a posted USD row is unknown, not zero. An account covers the months

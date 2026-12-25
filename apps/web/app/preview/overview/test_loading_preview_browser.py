@@ -62,6 +62,8 @@ RESPONSES = {
                 "day": "2025-12-31",
                 "amount": "1300",
                 "partial": True,
+                "change": {"amount": "300", "percent": "30.00"},
+                "change_to_end": {"amount": "0", "percent": "0.00"},
             }
         ],
     },
