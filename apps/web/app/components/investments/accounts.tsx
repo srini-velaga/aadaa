@@ -3,7 +3,9 @@
 import type { components } from "@finance/api-client";
 import { ChartLine } from "lucide-react";
 import Link from "next/link";
+import { Suspense, use } from "react";
 import { Report } from "../report";
+import { NOTICE_BOX_CLASS } from "../transactions/transactions.styles";
 import { EmptyState } from "../shell/page-parts";
 import { Investments } from "./index";
 
@@ -19,12 +21,43 @@ function closingDay(time: string) {
   }).format(new Date(time));
 }
 
+export interface HoldingsNotice {
+  text: string;
+  /** Whether the owner can do something about it on Accounts. */
+  atBanks: boolean;
+}
+
 /** Null means that something could not be loaded. */
 export interface InvestmentsSource {
   loadInvestments: () => Promise<
-    { id: string; name: string; holdings: Holdings }[] | null
+    | {
+        id: string;
+        name: string;
+        holdings: Holdings;
+        /** Shown once it is known. The holdings do not wait for it. */
+        notice?: Promise<HoldingsNotice | null>;
+      }[]
+    | null
   >;
   loadHoldings: (id: string) => Holdings;
+}
+
+function Notice({ request }: { request: Promise<HoldingsNotice | null> }) {
+  const notice = use(request);
+  if (!notice) return null;
+  return (
+    <div className={NOTICE_BOX_CLASS}>
+      <p>{notice.text}</p>
+      {notice.atBanks ? (
+        <Link
+          href="/accounts"
+          className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          See your banks
+        </Link>
+      ) : null}
+    </div>
+  );
 }
 
 export function InvestmentAccounts({
@@ -59,11 +92,16 @@ export function InvestmentAccounts({
           </EmptyState>
         ) : (
           <div className="space-y-10 wrap-anywhere">
-            {items.map(({ id, name, holdings }) => (
+            {items.map(({ id, name, holdings, notice }) => (
               <section key={id} aria-label={name} className="space-y-4">
                 <h2 className="font-semibold text-3xl tracking-tight">
                   {name}
                 </h2>
+                {notice ? (
+                  <Suspense>
+                    <Notice request={notice} />
+                  </Suspense>
+                ) : null}
                 <Report
                   initial={holdings}
                   load={() => source.loadHoldings(id)}

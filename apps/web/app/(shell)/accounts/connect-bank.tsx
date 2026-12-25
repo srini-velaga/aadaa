@@ -7,25 +7,19 @@ import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "../../components/transactions/transactions.styles";
-import { Loading, Retry } from "../../components/report";
-import { HEADING_CLASS, PLAID_HINT } from "./bank-card";
+
+import { HEADING_CLASS } from "./bank-card";
 import { bankName, type BankView } from "./bank-status";
+import { type Bank, isOver } from "./bank-state";
+import type { BankSource, Connected } from "./banks";
 import {
-  isOver,
-  type Bank,
-  type BankSource,
-  type Connected,
-  type Terms,
-} from "./banks";
-import { openPlaid } from "./plaid-link";
+  Agreement,
+  ignoreEnded,
+  PlaidStatus,
+  usePlaidSteps,
+} from "./plaid-steps";
 
 type Question = Extract<Connected, { state: "duplicate" | "unsure" }>;
-
-/** Ignores work for a session that is over. Its page is gone by then. */
-export function ignoreEnded(error: unknown) {
-  if (!(error instanceof DOMException && error.name === "AbortError"))
-    throw error;
-}
 
 /** The terms, Plaid's sign-in and everything that can come of it. */
 export function ConnectBank({
@@ -50,56 +44,29 @@ export function ConnectBank({
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const statusRef = useRef<HTMLParagraphElement>(null);
+
   const answerRef = useRef<HTMLDivElement>(null);
-  const stopRef = useRef<AbortController | null>(null);
-  const [terms, setTerms] = useState<Terms | null>();
-  const [attempt, setAttempt] = useState(0);
-  const [step, setStep] = useState<"starting" | "plaid" | "finishing" | null>(
-    null,
-  );
+  const { step, setStep, start: openWindow, stop } = usePlaidSteps();
+  /** The version of the terms that the owner agreed to. */
+  const agreed = useRef("");
+  const [version, setVersion] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   /** The banks that were there when Plaid was opened. */
   const [known, setKnown] = useState<readonly string[]>([]);
 
-  useEffect(() => {
-    headingRef.current?.focus();
-    return () => stopRef.current?.abort();
-  }, []);
-
-  useEffect(() => {
-    let current = true;
-    source.terms().then((found) => {
-      if (current) setTerms(found);
-    }, ignoreEnded);
-    return () => {
-      current = false;
-    };
-  }, [source, attempt]);
+  useEffect(() => headingRef.current?.focus(), []);
 
   useEffect(() => {
     if (message || question) answerRef.current?.focus();
   }, [message, question]);
 
-  useEffect(() => {
-    // The button that was pressed is gone, and Plaid gives the focus back to this.
-    if (step) statusRef.current?.focus();
-  }, [step]);
-
-  function readTerms() {
-    setTerms(undefined);
-    setAttempt((n) => n + 1);
-  }
-
-  async function run(work: (signal: AbortSignal) => Promise<Connected>) {
-    const stop = new AbortController();
-    stopRef.current = stop;
+  async function run(work: Promise<Connected>) {
     setMessage(null);
     setQuestion(null);
     if (question?.state !== "unsure") setKnown(banks.map((bank) => bank.id));
     onBusy(true);
-    const result = await work(stop.signal);
+    const result = await work;
     if (result.state === "duplicate") await onDuplicate();
     if (result.state === "unsure") onUnsure();
     onBusy(false);
@@ -108,20 +75,13 @@ export function ConnectBank({
     if (result.state === "stopped") return setMessage(result.message);
     if (result.state !== "terms") return setQuestion(result);
     setMessage("The terms have changed. Read them again before you agree.");
-    readTerms();
+    setVersion((n) => n + 1);
   }
 
   function start(duplicateOf: string | null) {
-    if (!terms) return;
-    run((signal) => {
-      setStep("starting");
-      return source.connect(terms.version, duplicateOf, async (token) => {
-        setStep("plaid");
-        const result = await openPlaid(token, signal);
-        if (result.state === "finished") setStep("finishing");
-        return result;
-      });
-    }).catch(ignoreEnded);
+    run(source.connect(agreed.current, duplicateOf, openWindow())).catch(
+      ignoreEnded,
+    );
   }
 
   function goOn(asked: Question) {
@@ -129,10 +89,8 @@ export function ConnectBank({
     // Without a request that sign-in is used up, so it takes another one.
     if (!request)
       return start(asked.state === "duplicate" ? asked.institution : null);
-    run(() => {
-      setStep("finishing");
-      return source.finish(request);
-    }).catch(ignoreEnded);
+    setStep("finishing");
+    run(source.finish(request)).catch(ignoreEnded);
   }
 
   const duplicate = question?.state === "duplicate" ? question : null;
@@ -169,24 +127,10 @@ export function ConnectBank({
         Connect a bank
       </h3>
 
-      <p
-        ref={statusRef}
-        role="status"
-        tabIndex={-1}
-        className={
-          step
-            ? "mt-4 max-w-prose rounded-lg leading-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-            : "sr-only"
-        }
-      >
-        {step === "starting"
-          ? "Opening Plaid…"
-          : step === "plaid"
-            ? PLAID_HINT
-            : step === "finishing"
-              ? "Connecting your bank. This can take a minute or two. Stay on this page…"
-              : ""}
-      </p>
+      <PlaidStatus
+        step={step}
+        finishing="Connecting your bank. This can take a minute or two. Stay on this page…"
+      />
 
       {message || question ? (
         <div
@@ -202,7 +146,7 @@ export function ConnectBank({
       {step === "plaid" ? (
         <button
           type="button"
-          onClick={() => stopRef.current?.abort()}
+          onClick={stop}
           className={`${SECONDARY_BUTTON_CLASS} mt-4`}
         >
           Stop connecting
@@ -254,41 +198,18 @@ export function ConnectBank({
             Connect it anyway
           </button>
         </div>
-      ) : (
-        <>
-          <div className="mt-4">
-            {terms === undefined ? (
-              <Loading name="Terms" />
-            ) : terms === null ? (
-              <Retry name="The terms" retry={readTerms} />
-            ) : (
-              <ul className="max-w-prose list-disc space-y-2 pl-5 leading-7">
-                {terms.summary.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="mt-5 flex flex-wrap gap-2">
-            {terms ? (
-              <button
-                type="button"
-                onClick={() => start(null)}
-                className={PRIMARY_BUTTON_CLASS}
-              >
-                I agree, continue to Plaid
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-              Cancel
-            </button>
-          </div>
-        </>
-      )}
+      ) : null}
+      <Agreement
+        hidden={step !== null || question !== null}
+        key={version}
+        load={source.terms}
+        cancel="Cancel"
+        onAgree={(terms) => {
+          agreed.current = terms.version;
+          start(null);
+        }}
+        onCancel={onClose}
+      />
     </section>
   );
 }

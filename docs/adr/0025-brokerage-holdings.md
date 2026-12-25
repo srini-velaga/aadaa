@@ -3,8 +3,7 @@
 Proposed for [RKI-89](https://linear.app/rkive15/issue/RKI-89). A refresh also fetches
 what investment accounts hold, once the owner has agreed. It saves complete snapshots as
 in [0010](0010-holdings-storage.md), and nothing adds them to an account's value. This
-works with Plaid's Sandbox only. The Investments page shows saved holdings, but no screen
-offers the consent yet.
+works with Plaid's Sandbox only.
 
 ## Agreeing to share investments
 
@@ -38,9 +37,16 @@ here, and the text needs a legal review before real users.
 
 **The worker never asks Plaid for holdings without this consent.** The first request adds
 the Investments product to the connection, which Plaid
-[bills monthly](https://plaid.com/docs/account/billing/) outside the Sandbox. The worker
-must not rely on Plaid to refuse: on 2026-12-24 the Sandbox gave the holdings of a pretend
-bank that was linked without them.
+[bills monthly](https://plaid.com/docs/account/billing/) outside the Sandbox. Nothing
+else may hold it back: on 2026-12-24 the Sandbox gave the holdings of two pretend banks that
+nobody had approved, one of them its Robinhood. So the page must send the consent only after
+Link reports success, because Plaid may answer even if the owner closed Link.
+
+**The screens** ([RKI-94](https://linear.app/rkive15/issue/RKI-94)) reuse those of 0021.
+A bank's card on Accounts offers to share investments when it holds an active investment
+account and `holdings` is `not_shared` or `unsupported`. Investments says for each account
+what to expect of its holdings. If the page gets no clear answer after Link, it sends the
+same consent again, which changes nothing.
 
 ## What one refresh does
 
@@ -140,11 +146,11 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
 
 ## Not covered yet
 
-- **Checked against a stand-in only.** `make check-plaid-sandbox` takes a pretend
-  brokerage through the whole path. Its first run, on 2026-12-24, stopped before that part
-  because of a mistake in the check itself. Nobody can approve investments in
-  Link without a browser, so the last step of update mode needs a check by hand, and so
-  does Robinhood itself.
+- **Approving investments in Link** has not been tried, because nobody can do it without a
+  browser. It needs a check by hand, and so does Robinhood itself, because the Sandbox does
+  not ask for the approval that the real one requires. The rest passed against Plaid's
+  Sandbox on 2026-12-24: `make check-plaid-sandbox` linked a pretend brokerage, and its
+  positions and cash added up to the account's value.
 - **Investment activity, tax lots and returns** are not fetched.
 - **An account that waits for the owner's answer** ([0021](0021-linking-a-bank.md)) also
   leaves its connection `failed` if the old account had holdings.

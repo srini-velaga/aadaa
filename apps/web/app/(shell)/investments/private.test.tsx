@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
 import InvestmentsPage from "./page";
-import { privateSource } from "./private";
+import { holdingsNotice, privateSource } from "./private";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -25,6 +25,34 @@ function source(answers: Record<string, unknown>) {
 const HOLDINGS = "/v1/accounts/{account_id}/holdings";
 const fund = { id: "b", name: "Birch", kind: "investment", archived_at: null };
 
+const bank = {
+  institution_name: "Synthetic Harbor Bank",
+  state: "active",
+} as Parameters<typeof holdingsNotice>[0];
+
+it.each([
+  [{ holdings: "waiting" }, /on the way.*next update/, false],
+  [{ holdings: "not_shared" }, /does not share/, true],
+  [{ holdings: "unsupported" }, /found no investments/, true],
+  [{ holdings: "waiting", last_update_failed: true }, /last one failed/, false],
+  [{ holdings: "failed" }, /tries again by itself/, false],
+  [{ holdings: "waiting", state: "paused" }, /needs your attention/, true],
+] as [Partial<typeof bank>, RegExp, boolean][])(
+  "says what to expect of holdings for %j",
+  (change, text, atBanks) => {
+    expect(holdingsNotice({ ...bank, ...change })).toEqual({
+      text: expect.stringMatching(text),
+      atBanks,
+    });
+  },
+);
+
+it("says nothing about holdings that are current or over", () => {
+  expect(holdingsNotice({ ...bank, holdings: "updated" })).toBeNull();
+  const over = { ...bank, holdings: "not_shared", state: "disconnected" };
+  expect(holdingsNotice(over as typeof bank)).toBeNull();
+});
+
 it("reads the holdings of the owner's active investment accounts", async () => {
   const { GET, options, loadInvestments } = source({
     "/v1/accounts": [
@@ -32,16 +60,23 @@ it("reads the holdings of the owner's active investment accounts", async () => {
       fund,
       { ...fund, id: "c", archived_at: "2026-01-01T00:00:00Z" },
     ],
+    "/v1/connections": [
+      { ...bank, holdings: "waiting", accounts: [{ account_id: "b" }] },
+    ],
     [HOLDINGS]: { account_id: "b", holdings: null },
   });
   const accounts = await loadInvestments();
   expect(accounts).toMatchObject([{ id: "b", name: "Birch" }]);
+  expect(await accounts?.[0].notice).toMatchObject({
+    text: expect.stringContaining("on the way"),
+  });
   expect(await accounts?.[0].holdings).toEqual({
     account_id: "b",
     holdings: null,
   });
   expect(GET.mock.calls).toEqual([
     ["/v1/accounts", options],
+    ["/v1/connections", options],
     [HOLDINGS, { ...options, params: { path: { account_id: "b" } } }],
   ]);
 });
@@ -50,8 +85,19 @@ it("keeps an account whose holdings could not be loaded", async () => {
   const { loadInvestments } = source({ "/v1/accounts": [fund] });
   const accounts = await loadInvestments();
   expect(accounts).toMatchObject([{ id: "b" }]);
+  expect(await accounts?.[0].notice).toBeNull();
   expect(await accounts?.[0].holdings).toBeNull();
   expect(await source({}).loadInvestments()).toBeNull();
+});
+
+it("shows holdings before the banks have answered", async () => {
+  const s = source({ "/v1/accounts": [fund], [HOLDINGS]: { account_id: "b" } });
+  const answer = s.GET.getMockImplementation()!;
+  s.GET.mockImplementation((path, options) =>
+    path === "/v1/connections" ? new Promise(() => {}) : answer(path, options),
+  );
+  const accounts = await s.loadInvestments();
+  expect(await accounts?.[0].holdings).toEqual({ account_id: "b" });
 });
 
 it("asks for no sample holdings where people sign in", () => {

@@ -6,7 +6,8 @@ import type { ManualAccountRecord } from "../../components/manual-accounts/manua
 import { Loading, Retry } from "../../components/report";
 import type { Session } from "../../session/session";
 import { BankConnections, useBanks } from "./bank-connections";
-import { bankSource, isOver } from "./banks";
+import { isOver } from "./bank-state";
+import { bankSource } from "./banks";
 import { privateSource } from "./private";
 import { withBankAccounts } from "./with-bank-accounts";
 
