@@ -35,7 +35,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         page = browser.new_page(viewport={"width": 360, "height": 800})
         requests: list[str] = []
         page.on("request", lambda request: requests.append(request.url))
-        page.goto(url)
+        page.goto(url + "/overview")
         main = page.get_by_role("main")
         expect(main.get_by_role("heading", name="No accounts yet")).to_be_visible()
         for role in ("article", "table", "link"):
@@ -46,7 +46,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         for width in (1440, 390):
             tab = browser.new_page(viewport={"width": width, "height": 900})
             observe_layout_shifts(tab)
-            tab.goto(url)
+            tab.goto(url + "/overview")
             for label, text in (
                 ("Balances", "Vacation savings"),
                 ("Cash flow", "$31,200.00"),
@@ -134,7 +134,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             conn.exec_driver_sql(
                 "REVOKE SELECT ON transactions FROM finance_demo_reader"
             )
-        page.goto(url)
+        page.goto(url + "/overview")
         expect(headline).to_contain_text("$3,643.32")
         retry = main.get_by_role("button", name="Try again: Cash flow")
         expect(retry).to_be_visible()

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 const ROUTES = [
-  { href: "/", label: "Overview", icon: House },
+  { href: "/overview", label: "Overview", icon: House },
   { href: "/accounts", label: "Accounts", icon: Landmark },
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/investments", label: "Investments", icon: ChartLine },
@@ -21,7 +21,7 @@ const ROUTES = [
 /** "page" for the route itself, "true" for the section holding a nested route. */
 function currentState(pathname: string, href: string) {
   if (pathname === href) return "page";
-  return href !== "/" && pathname.startsWith(`${href}/`) ? "true" : undefined;
+  return pathname.startsWith(`${href}/`) ? "true" : undefined;
 }
 
 export function MainNav() {

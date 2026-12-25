@@ -4,8 +4,8 @@ import {
   renderToReadableStream,
 } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import OverviewLayout from "../../(shell)/(overview)/layout";
-import Overview from "../../(shell)/(overview)/page";
+import OverviewLayout from "../../(shell)/overview/layout";
+import Overview from "../../(shell)/overview/page";
 import { Balances, CashFlow, NetWorthCard } from "./overview";
 
 afterEach(() => {

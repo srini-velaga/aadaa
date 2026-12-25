@@ -5,7 +5,9 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "aadaa",
     short_name: "aadaa",
-    start_url: "/",
+    // Installed copies are known by their first address, so opening elsewhere keeps it.
+    id: "/",
+    start_url: "/overview",
     display: "standalone",
     background_color: palette.ivory,
     theme_color: palette.ivory,

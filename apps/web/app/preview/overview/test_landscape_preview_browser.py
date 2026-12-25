@@ -102,7 +102,7 @@ def test_settle_once(
     observe_layout_shifts(page)
     for gate in gates.values():
         gate.set()
-    page.goto("/", wait_until="commit")
+    page.goto("/overview", wait_until="commit")
     svg = page.locator("svg.landscape")
     capture_motion(svg)
     expect(svg).to_have_attribute("aria-hidden", "true")
@@ -185,7 +185,7 @@ def test_hill_edges(
     observe_motion(page, pause=True)
     for gate in gates.values():
         gate.set()
-    page.goto("/", wait_until="commit")
+    page.goto("/overview", wait_until="commit")
     svg = page.locator("svg.landscape")
     capture_motion(svg)
     starts = svg.evaluate("""svg => {
@@ -240,7 +240,7 @@ def test_menu_handover_and_retry(
     overview = nav.get_by_role("link", name="Overview")
     # Let Next prefetch the layout, then hold the page response at the menu click.
     held: list[Route] = []
-    page.route("**/?_rsc=*", lambda route: held.append(route))
+    page.route("**/overview?_rsc=*", lambda route: held.append(route))
     overview.click()
     loading = page.get_by_text("Loading net worth…", exact=True)
     expect(loading).to_be_visible()
@@ -249,7 +249,7 @@ def test_menu_handover_and_retry(
     capture_motion(svg)
     svg.evaluate("svg => window.original = svg")
     assert held
-    page.unroute("**/?_rsc=*")
+    page.unroute("**/overview?_rsc=*")
     expect(loading).to_have_attribute("role", "status")
     assert_same_visit(svg)
     gates["cash-flow"].set()
