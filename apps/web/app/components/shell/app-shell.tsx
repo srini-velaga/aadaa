@@ -22,7 +22,7 @@ export function AppShell({
     <div className="app-shell">
       <a
         href="#main-content"
-        className="fixed top-3 left-3 z-30 -translate-y-20 rounded-full bg-action px-4 py-2.5 text-sm font-medium text-white focus:translate-y-0 focus:outline-2 focus:outline-offset-2 focus:outline-ink"
+        className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] z-30 -translate-y-40 rounded-full bg-action px-4 py-2.5 text-sm font-medium text-white focus:translate-y-0 focus:outline-2 focus:outline-offset-2 focus:outline-ink print:hidden"
       >
         Skip to main content
       </a>
