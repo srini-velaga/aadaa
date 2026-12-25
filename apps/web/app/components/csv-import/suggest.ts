@@ -5,7 +5,7 @@ import type {
   PositiveAmounts,
 } from "./csv-import.types";
 import { fits, type CsvFile } from "./read-csv";
-import { formatOf, isDate, readAmount } from "./read-values";
+import { formatOf, isDate, readAmount, readOneOfTwo } from "./read-values";
 
 // Names in the order in which they are preferred. The ledger keeps the posted date.
 const DATE_NAMES = [/post|clear|settle/i, /^date$/i, /trans/i];
@@ -18,6 +18,8 @@ const PLAIN_AMOUNT = /^amount\b/i;
 /** Names of columns that hold money only one way, or money that did not move. */
 const NOT_AMOUNT =
   /balance|\bbal\b|debit|credit|\bdr\b|\bcr\b|withdraw|deposit|inflow|outflow|charge|payment|refund|paid|received|spent|income|expense|addition|subtraction|\bin\b|\bout\b|original|foreign|fee|tax|price|quantity|total/i;
+const MONEY_OUT = /debit|\bdr\b|withdraw|outflow|\bout\b|spent|expense/i;
+const MONEY_IN = /credit|\bcr\b|deposit|inflow|\bin\b|received|income/i;
 const NOT_DATE = /due|birth|expir|statement/i;
 const NOT_MERCHANT =
   /categor|type|status|address|city|\bstate\b|country|zip|postal|phone|\bid\b|code|number|reference|memo|account|card|currency/i;
@@ -33,7 +35,7 @@ const SPENDING: Partial<Record<AccountKind, string>> = {
 
 export type Suggestions = Pick<
   Mapping,
-  "date" | "amount" | "merchant" | "format"
+  "date" | "format" | "merchant" | "layout" | "amount" | "out" | "in"
 >;
 export type SignSuggestion = { positive: PositiveAmounts; reason: string };
 
@@ -101,9 +103,18 @@ const only = (
   test: (column: Column) => boolean = () => true,
 ) => (columns.length === 1 && test(columns[0]) ? columns[0].name : "");
 
+const NO_TWO = { layout: "one", out: "", in: "" } as const;
+const NOTHING: Suggestions = {
+  date: "",
+  format: "",
+  merchant: "",
+  amount: "",
+  ...NO_TWO,
+};
+
 /** What the names and values of a file make clear. The rest stays empty. */
 export function suggest(file: CsvFile, currency: string): Suggestions {
-  if (isUneven(file)) return { date: "", amount: "", merchant: "", format: "" };
+  if (isUneven(file)) return NOTHING;
   const rows = file.rows.filter((cells) => fits(cells, file));
   // Also those that can't be chosen, because the right one may be among them.
   const all = file.header.map((name, at) => ({
@@ -150,7 +161,40 @@ export function suggest(file: CsvFile, currency: string): Suggestions {
       // Two words that repeat are more likely a kind than a merchant.
       only(texts.filter(({ values }) => new Set(values).size > 2)));
 
-  return { date, amount, merchant, format: suggestFormat(file, date) };
+  return {
+    date,
+    format: suggestFormat(file, date),
+    merchant,
+    ...(amount
+      ? { ...NO_TWO, amount }
+      : { amount, ...suggestTwo(all, currency) }),
+  };
+}
+
+/** The columns for money out and money in, if most rows have an amount in one of them. */
+function suggestTwo(
+  all: readonly Column[],
+  currency: string,
+): Pick<Suggestions, "layout" | "out" | "in"> {
+  const named = (name: RegExp, other: RegExp) =>
+    all.filter(
+      (column) =>
+        name.test(column.name) &&
+        !other.test(column.name) &&
+        !NOT_A_RIVAL.test(column.name),
+    );
+  const [out, ...outs] = named(MONEY_OUT, MONEY_IN);
+  const [into, ...ins] = named(MONEY_IN, MONEY_OUT);
+  // More than one of a kind also covers a doubled name.
+  if (!out || !into || outs.length || ins.length) return NO_TWO;
+  if ([out, into].some(({ name }) => isForeign(name, all, currency)))
+    return NO_TWO;
+  const amounts = out.values.map((value, at) =>
+    readOneOfTwo(value, into.values[at], currency),
+  );
+  return most(amounts, Boolean)
+    ? { layout: "two", out: out.name, in: into.name }
+    : NO_TWO;
 }
 
 /**

@@ -7,17 +7,34 @@ import {
 import { Choice } from "./choice";
 import type { ImportAccount, Mapping, Problems } from "./csv-import.types";
 import { fits, type CsvFile } from "./read-csv";
-import { isAccepted, isCutOff, readAmount, readDate } from "./read-values";
+import {
+  isAccepted,
+  isCutOff,
+  readAmount,
+  readDate,
+  readOneOfTwo,
+} from "./read-values";
 import { count, money } from "./review-rows";
 import { isUneven, suggestFormat, suggestSign } from "./suggest";
 
 export type Suggested = readonly (keyof Mapping)[];
 
-export const COLUMNS = [
-  ["date", "Date"],
-  ["amount", "Amount"],
-  ["merchant", "Merchant"],
-] as const;
+const LABELS = {
+  date: "Date",
+  merchant: "Merchant",
+  amount: "Amount",
+  out: "Money out",
+  in: "Money in",
+};
+/** The columns that a file needs, in the order in which they are asked for. */
+export const columnsOf = ({ layout }: Mapping) =>
+  layout === "one"
+    ? (["date", "merchant", "amount"] as const)
+    : (["date", "merchant", "out", "in"] as const);
+const LAYOUTS = [
+  { value: "one", label: "In one column" },
+  { value: "two", label: "In two columns" },
+];
 const FORMATS = [
   { value: "YYYY-MM-DD", label: "YYYY-MM-DD, such as 2026-12-04" },
   { value: "MM/DD/YYYY", label: "MM/DD/YYYY, such as 12/04/2026" },
@@ -57,12 +74,14 @@ function Unusable({ file }: { file: CsvFile }) {
 function Sample({
   file,
   account: { currency },
-  mapping: { date, amount, merchant, format, positive },
+  mapping,
 }: {
   file: CsvFile;
   account: ImportAccount;
   mapping: Mapping;
 }) {
+  const { date, format, merchant, layout, amount, positive } = mapping;
+  const amountColumns = layout === "one" ? [amount] : [mapping.out, mapping.in];
   const unread = <span className="text-error">Can’t be read</span>;
   const cell = (cells: string[], name: string) =>
     cells[file.header.indexOf(name)];
@@ -84,10 +103,20 @@ function Sample({
             );
           const read = format && readDate(cell(cells, date) ?? "", format);
           const day = read && isAccepted(read) ? read : null;
-          const value =
-            positive &&
-            !isCutOff(cells.slice(file.header.indexOf(amount))) &&
-            readAmount(cell(cells, amount) ?? "", currency, positive);
+          const [first = "", second = ""] = amountColumns.map((name) =>
+            cell(cells, name),
+          );
+          const isSplit = amountColumns.some(
+            (name) =>
+              // Nothing or a zero leaves the amount to the other column.
+              (layout === "one" || /[^ $0.]/.test(cell(cells, name) ?? "")) &&
+              isCutOff(cells.slice(file.header.indexOf(name))),
+          );
+          const value = isSplit
+            ? null
+            : layout === "two"
+              ? readOneOfTwo(first, second, currency)
+              : positive && readAmount(first, currency, positive);
           return (
             <li
               key={at}
@@ -110,11 +139,11 @@ function Sample({
                 </p>
               </div>
               <p className="shrink-0 text-right font-semibold tabular-nums">
-                {!amount ? (
+                {!amountColumns.every(Boolean) ? (
                   <span className="text-sm font-normal">No amount yet</span>
-                ) : !positive ? (
+                ) : layout === "one" && !positive ? (
                   <>
-                    {cell(cells, amount) || "Empty"}
+                    {first || "Empty"}
                     <span className="block text-sm font-normal">
                       In or out?
                     </span>
@@ -163,7 +192,7 @@ export function MatchColumns({
       : "money out";
   const signChoice = useRef<HTMLDivElement>(null);
   const options = file.columns.map((name) => ({ value: name, label: name }));
-  const chosen = COLUMNS.map(([field]) => mapping[field]);
+  const chosen: string[] = columnsOf(mapping).map((field) => mapping[field]);
   const ignored = [...new Set(file.header)].filter(
     (name) => name && !chosen.includes(name),
   );
@@ -182,6 +211,21 @@ export function MatchColumns({
     onChange(field, next, marks);
   }
 
+  const column = (field: ReturnType<typeof columnsOf>[number]) => (
+    <Choice
+      label={LABELS[field]}
+      value={mapping[field]}
+      options={options}
+      suggested={suggested.includes(field)}
+      hint={
+        mapping[field] &&
+        `In the first row: ${file.rows[0]?.[file.header.indexOf(mapping[field])] || "empty"}`
+      }
+      problem={problems[field]}
+      onChange={(value) => change(field, value)}
+    />
+  );
+
   return (
     <>
       <p className="max-w-prose leading-7">
@@ -191,23 +235,7 @@ export function MatchColumns({
       </p>
       <Unusable file={file} />
       <div className="grid gap-5 sm:grid-cols-3">
-        {COLUMNS.map(([field, label]) => (
-          <Choice
-            key={field}
-            label={label}
-            value={mapping[field]}
-            options={options}
-            suggested={suggested.includes(field)}
-            hint={
-              mapping[field] &&
-              `In the first row: ${file.rows[0]?.[file.header.indexOf(mapping[field])] || "empty"}`
-            }
-            problem={problems[field]}
-            onChange={(value) => change(field, value)}
-          />
-        ))}
-      </div>
-      <div className="grid gap-5 sm:grid-cols-2">
+        {column("date")}
         <Choice
           label="Date format"
           value={mapping.format}
@@ -216,41 +244,65 @@ export function MatchColumns({
           problem={problems.format}
           onChange={(value) => change("format", value)}
         />
-        <div ref={signChoice} className="min-w-0">
-          <Choice
-            label="An amount without a minus sign is"
-            value={mapping.positive}
-            options={SIGNS}
-            hint={
-              typeof sign === "string" ? (
-                <span className="text-warning">
-                  No amount that can be read has a minus sign. Your choice
-                  counts for every row, so it fits only if all of them went the
-                  same way.
-                </span>
-              ) : sign ? (
-                `${sign.reason} So a plain one is probably ${way}.`
-              ) : (
-                "Card files often list purchases without one. Then choose money out."
-              )
-            }
-            problem={problems.positive}
-            onChange={(value) => change("positive", value)}
-          />
-          {sign && typeof sign !== "string" && !mapping.positive && (
-            <button
-              type="button"
-              className={`${SECONDARY_BUTTON_CLASS} mt-2`}
-              onClick={() => {
-                change("positive", sign.positive);
-                // The button goes away.
-                signChoice.current?.querySelector("select")?.focus();
-              }}
-            >
-              Use {way}
-            </button>
-          )}
-        </div>
+        {column("merchant")}
+        <Choice
+          label="Amounts are"
+          value={mapping.layout}
+          options={LAYOUTS}
+          suggested={suggested.includes("layout")}
+          settled
+          hint={
+            mapping.layout === "one"
+              ? "Choose two columns if money out and money in have one each, such as Debit and Credit."
+              : "Each row then has an amount in one of the two, without a minus sign."
+          }
+          onChange={(value) => change("layout", value)}
+        />
+        {mapping.layout === "two" ? (
+          <>
+            {column("out")}
+            {column("in")}
+          </>
+        ) : (
+          <>
+            {column("amount")}
+            <div ref={signChoice} className="min-w-0">
+              <Choice
+                label="An amount without a minus sign is"
+                value={mapping.positive}
+                options={SIGNS}
+                hint={
+                  typeof sign === "string" ? (
+                    <span className="text-warning">
+                      No amount that can be read has a minus sign. Your choice
+                      counts for every row, so it fits only if all of them went
+                      the same way.
+                    </span>
+                  ) : sign ? (
+                    `${sign.reason} So a plain one is probably ${way}.`
+                  ) : (
+                    "Card files often list purchases without one. Then choose money out."
+                  )
+                }
+                problem={problems.positive}
+                onChange={(value) => change("positive", value)}
+              />
+              {sign && typeof sign !== "string" && !mapping.positive && (
+                <button
+                  type="button"
+                  className={`${SECONDARY_BUTTON_CLASS} mt-2`}
+                  onClick={() => {
+                    change("positive", sign.positive);
+                    // The button goes away.
+                    signChoice.current?.querySelector("select")?.focus();
+                  }}
+                >
+                  Use {way}
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
       {file.rows.length > 0 && (
         <Sample file={file} account={account} mapping={mapping} />

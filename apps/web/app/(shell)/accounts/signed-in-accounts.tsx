@@ -1,8 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CreateManualAccountForm } from "../../components/manual-accounts/create-manual-account-form";
 import { ManualAccountItem } from "../../components/manual-accounts/manual-account-item";
 import {
   AccountLists,
@@ -10,7 +8,6 @@ import {
 } from "../../components/manual-accounts/manual-accounts-workspace";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { Retry } from "../../components/report";
-import { SECONDARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import type { Session } from "../../session/session";
 import { privateSource as reportSource } from "../overview/private";
 import { BankConnections, shownBanks, useBanks } from "./bank-connections";
@@ -61,11 +58,7 @@ export default function SignedInAccounts({ session }: { session: Session }) {
 
   const [{ loadOverview }] = useState(() => reportSource(session));
   const totals = useTotals(loadOverview, accounts);
-  const { status, archive } = useArchiving(source.onArchiveAccount);
-  const [adding, setAdding] = useState(false);
-  // The form says what became of a save, so it stays open until then.
-  const [saving, setSaving] = useState(false);
-  const addRef = useRef<HTMLButtonElement>(null);
+  const { status, say, archive } = useArchiving(source.onArchiveAccount);
   const actions = { ...source, onArchiveAccount: archive };
 
   const over = new Set(
@@ -108,40 +101,11 @@ export default function SignedInAccounts({ session }: { session: Session }) {
             {...actions}
           />
         )}
-        addAccount={
-          accounts && (
-            <button
-              ref={addRef}
-              type="button"
-              aria-expanded={adding}
-              aria-disabled={saving || undefined}
-              onClick={() => !saving && setAdding(!adding)}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-              <Plus size={16} aria-hidden />
-              Add account
-            </button>
-          )
-        }
-        addForm={
-          accounts && (
-            <CreateManualAccountForm
-              open={adding}
-              onCreateAccount={async (input) => {
-                setSaving(true);
-                try {
-                  return await source.onCreateAccount(input);
-                } finally {
-                  setSaving(false);
-                }
-              }}
-              onClose={() => {
-                setAdding(false);
-                addRef.current?.focus();
-              }}
-            />
-          )
-        }
+        onCreateAccount={(input) => {
+          say(null);
+          return source.onCreateAccount(input);
+        }}
+        onSaved={say}
         state={banks}
       />
       {outdated && accounts ? (
