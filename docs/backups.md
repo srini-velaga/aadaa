@@ -140,7 +140,8 @@ gcloud logging read 'resource.type="cloud_run_job"' --limit 40 --freshness 2d \
 ```
 
 - **Cloud Run was stopped by the [spend cap](deployment.md#stop-at-a-fixed-amount):** Google
-  emails that too. Find out what used so much, then lift the cap and make a copy by hand.
+  emails that too. Find out what used so much, then lift the cap. Wait up to an hour and
+  make a copy by hand.
 - **The database has no owners:** the data is gone. Download the newest copy at once and
   restore it.
 - **It could not connect:** check in the dashboard whether Supabase

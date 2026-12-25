@@ -84,6 +84,8 @@ Balances and transactions get older, and deletions wait. Nothing is lost.
   waits too.
 - **The database is paused:** see [If Supabase pauses
   the demo](deployment.md#if-supabase-pauses-the-demo). It works the same way here.
+- **Cloud Run was stopped by the [spend cap](deployment.md#stop-at-a-fixed-amount):** Google
+  emails that too. Find out what used so much, then lift the cap.
 - **Otherwise,** look at the errors above and at the last runs of the timer:
 
   ```sh
@@ -124,7 +126,8 @@ last place that was saved, and no transaction is lost or counted twice.
 ## An API error
 
 Look at the errors above. `503` means that the database, Supabase's sign-in or Plaid did
-not answer. That usually passes. If `Private data unavailable` repeats, the lines below it
+not answer. That usually passes, unless Google emailed that the
+[spend cap](deployment.md#stop-at-a-fixed-amount) was reached. If `Private data unavailable` repeats, the lines below it
 name the reason, such as a right that is missing after a migration. After `The bank
 service is unavailable`, anything but `ProviderUnavailable` means that Plaid refused the
 request, so check the Plaid keys. `500` is a mistake in our code, and the message names

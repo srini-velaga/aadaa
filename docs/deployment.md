@@ -157,7 +157,7 @@ project:
    amount could stop normal use.
 
 The list must then show the cap as **Configured**. At the amount, the API answers with
-`5xx` errors and the pages cannot load data. Nothing is deleted. It starts again on the
+`5xx` errors and the pages cannot load data. The cap itself deletes nothing. It starts again on the
 first of the next month, or up to an hour after you lift the cap by editing it. A lifted
 cap does not stop anything again that month unless you raise the amount.
 
