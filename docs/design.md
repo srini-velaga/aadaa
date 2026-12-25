@@ -2,6 +2,71 @@
 
 Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/overview.tsx), show “Net worth”, the amount, “Change since” with its start date and change, then “As of” with the report date. **Unknown is never zero.**
 
+## The new look
+
+The owner approved a new look on December 25, 2026. Pages move to it one ticket at a time under [RKI-117](https://linear.app/rkive15/issue/RKI-117). A page listed as old keeps the rules in the rest of this guide until its ticket. Where the two differ on a new page, this section wins. Everything about words, numbers, states, keyboard use, focus and target size holds for both.
+
+| Part | Look | Ticket |
+| --- | --- | --- |
+| Colors, category icons and menu | Old | RKI-119 |
+| Overview | Old | RKI-120 and RKI-122 |
+| Transactions | Old | RKI-123 |
+| Accounts, Investments, Settings and sign-in | Old | RKI-124 |
+| Homepage | Old | RKI-125 |
+
+Update this table in the pull request that moves a page.
+
+### Tiles
+
+Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `page` | `#EEF2F0` | Page background |
+| `mint` | `#A7E3C3` | Sky of the net worth scene, income bars on ink |
+| `peach` | `#FFD9BF` | Sky of the spending scene |
+| `action` | `#065B4C` | Net worth hills |
+| `mist` | `#6FB698` | Months without data in the net worth scene |
+| `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
+| `sun` | `#F26B21` | The sun only. It carries no data |
+| `on-ink-spending` | `#F08A4B` | Spending bars on ink |
+| `on-ink-muted` | `#B7C4BD` | Supporting text on ink |
+
+Use ink for text on mint, peach and mist, and `muted` for supporting text on white and on the page.
+
+### Categories
+
+A category has one icon and one color everywhere, whatever its rank. Always write its name beside the icon or color. Categories outside this table are gray, with their own icon.
+
+| Category | Fill | Icon and label text | Tint |
+| --- | --- | --- | --- |
+| Housing | `#3B5BDB` | `#2B45AE` | `#E3E8FB` |
+| Transport | `#E8590C` | `#A83F06` | `#FDE5D6` |
+| Groceries | `#0E9F6E` | `#08694A` | `#D8F3E7` |
+| Utilities | `#7048E8` | `#5433BD` | `#E9E3FD` |
+| Dining | `#D6336C` | `#A32150` | `#FBE0EA` |
+| Every other | `#6B7A73` | `#3C4843` | `#E6EBE8` |
+
+The five colors were checked together for color vision deficiency. The gray was not separable from every one of them, so keep 2px gaps between the parts of a split bar and list each name with its amount. Don't print text on the fills: white is too faint on Transport and Groceries.
+
+### Hills
+
+Net worth and monthly spending are drawn as hills under a sky. The hills are the data, not decoration.
+
+- Curve between months without rising above or dipping below the real figures.
+- Start spending at zero. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
+- Draw a month without data as a pale gap marked “No data”, with no line across it.
+- Label the highest month with its amount.
+- On hover, touch or arrow keys, show one vertical line and change the figure above to that month and its change from the month before. Show **no circles**, on hover or at rest.
+- The sun stays in one place. It never follows the pointer or the timeline.
+- The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
+
+### Menu and rows
+
+On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator.
+
+A row that does not count says “Not counted” and the reason in a few words. The full sentence goes in the details window.
+
 ## Words, numbers and states
 
 - **Unavailable** means a figure is missing or cannot be shown reliably. Show zero only for a known zero.
