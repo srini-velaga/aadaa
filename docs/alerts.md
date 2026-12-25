@@ -1,0 +1,130 @@
+# Alerts
+
+The private environment emails its owner when bank updates stop or fail, and when a request
+fails on our side. The emails name a problem and never an amount, a bank or a person. The
+reasons are in [ADR 0027](adr/0027-failure-alerts.md). The email for a missing backup is
+described in [Backups](backups.md#when-the-email-arrives).
+
+**None of this has run on Google Cloud yet.** The scripts were tested with stand-ins.
+
+| Email | When | How often |
+| --- | --- | --- |
+| aadaa bank updates have stopped | No run of the bank worker succeeded for 30 minutes | Daily until it is solved, and once when it is |
+| aadaa bank update failed | A bank did not answer five times in a row, which takes about 17 hours, or something failed that waiting cannot repair | At most every 12 hours |
+| aadaa API error | A request to any other service failed on our side | At most every 12 hours |
+
+A bank that wants a new sign-in sends no email. The Accounts page asks for it.
+
+## Set it up
+
+Do this once bank updates are on. First deploy the worker and the API again, as under "For
+a newer version" in [Bank updates](bank-updates.md#3-deploy-then-turn-on). Older versions
+write errors in a form that these alerts cannot read, and that can quote a row. Then, in
+Cloud Shell:
+
+```sh
+cd ~/aadaa
+sh infrastructure/deploy-alerts.sh YOUR_PRIVATE_PROJECT YOUR_EMAIL
+```
+
+It is safe to repeat. The email for a missing backup uses the same address, so running
+this or `deploy-backup.sh` with another one changes all of them.
+
+Then test all three emails. Wait five minutes first, until Google knows the new alerts.
+This writes two made-up errors, and an email about each must arrive within a few minutes:
+
+```sh
+for service in aadaa-worker aadaa-api; do
+    gcloud logging write aadaa-test "Synthetic error" --severity ERROR \
+        --monitored-resource-type cloud_run_revision \
+        --monitored-resource-labels "service_name=$service,location=us-east5" \
+        --project YOUR_PRIVATE_PROJECT
+done
+```
+
+An error sends at most one email in 12 hours. So if one does not come, first look under
+[Incidents](https://console.cloud.google.com/monitoring/alerting/incidents) for an earlier
+one from the last 12 hours, and test again after that time. A real error in the 12 hours
+after the test sends no email either, so do this well before real banks.
+
+For the third one, turn bank updates [off](bank-updates.md#to-turn-everything-off) and
+wait up to 45 minutes for the email. Turn them on again, and a second email must say that
+the problem is over. **If an email never comes, stop here** and fix that before real banks,
+because a real failure would look the same.
+
+Read the first email in full too. It must show no amount, bank or name.
+
+## See what happened
+
+Each email is about the first error it saw. This lists all of the last two days, newest
+first:
+
+```sh
+gcloud logging read 'resource.type="cloud_run_revision" AND
+    (severity>=ERROR OR httpRequest.status>=500)' --freshness 2d --limit 50 \
+    --format 'table(timestamp, resource.labels.service_name, httpRequest.status,
+        httpRequest.requestUrl, jsonPayload.message, textPayload)' --project YOUR_PRIVATE_PROJECT
+```
+
+The worker also writes one line for each update. It says how the update ended, how long it
+waited to start, how often the bank has failed in a row and when it last worked:
+
+```sh
+gcloud logging read 'resource.labels.service_name="aadaa-worker" AND
+    "for connection"' --freshness 2d --limit 50 \
+    --format 'value(timestamp, jsonPayload.message, textPayload)' --project YOUR_PRIVATE_PROJECT
+```
+
+## Bank updates have stopped
+
+Balances and transactions get older, and deletions wait. Nothing is lost.
+
+- **You turned them [off](bank-updates.md#to-turn-everything-off):** this email is the
+  reminder. Turn them on when you can, because someone's request to delete their account
+  waits too.
+- **The database is paused:** see [If Supabase pauses
+  the demo](deployment.md#if-supabase-pauses-the-demo). It works the same way here.
+- **Otherwise,** look at the errors above and at the last runs of the timer:
+
+  ```sh
+  gcloud scheduler jobs describe bank-sweep --location us-east4 \
+      --project YOUR_PRIVATE_PROJECT
+  ```
+
+The next run continues where the last one stopped. There is nothing to repeat by hand.
+
+## A bank update failed
+
+The line about the update says why:
+
+| It says | Meaning | What to do |
+| --- | --- | --- |
+| `failed, provider`, after a line with `ProviderUnavailable` | The bank or Plaid does not answer. It is tried again once a day | Look at [Plaid's status](https://status.plaid.com). Wait |
+| The same after `UnknownAccount` | The person has a new account at that bank | They choose **Try again**, which adds it |
+| `ProviderError`, `_InvalidField` or `_NotOffered`, with files and lines | Plaid refused our request, or we could not read its answer | Check the Plaid keys. Otherwise our code has to change |
+| `Job … failed:` with files and lines | Our own code failed | Fix it and [deploy the worker](bank-updates.md#3-deploy-then-turn-on). The update is tried again by itself |
+| `exhausted` | It failed for about a week, so nothing tries again | Run it again, as below. If the person had disconnected that bank, ask Plaid's support to end the access |
+| `No run of job … ever reported back` | The worker was killed or never called three times | Look for a crash, a timeout or a paused queue. If it ends in `now paused`, run it again, as below |
+| `The holdings of connection … failed` | Balances arrive, but Plaid has sent no investments for about 17 hours | Look at Plaid's status. Wait |
+| `Job … changed no answer` | Our own code could not carry out a [changed answer](adr/0021-linking-a-bank.md) about a possible copy. Totals follow the old answer | Fix it and deploy the worker. The bank's next update tries again. If the bank is not updated by itself, the person gives the answer again. If the bank is paused, run it again, as below |
+| `A run took too long` | It was stopped after almost 10 minutes and is tried again | If it repeats, our code has to change |
+| `Exception in ASGI application` with files and lines | A whole run failed, often because the database did not answer | Nothing if the next lines are fine. Otherwise as for a [paused database](#bank-updates-have-stopped) |
+| `may still be open after a deletion` | Plaid did not confirm that access ended | Ask Plaid's support to remove that Item |
+
+### Run a failed update again
+
+Open **Accounts** and choose **Try again** at the bank. Each person does this for their own
+banks, because nobody else can reach them.
+
+This is safe at any time and any number of times. An update saves its transactions
+together with its place in the bank's list, or neither. So a new run starts from the
+last place that was saved, and no transaction is lost or counted twice.
+
+## An API error
+
+Look at the errors above. `503` means that the database, Supabase's sign-in or Plaid did
+not answer. That usually passes. If `Private data unavailable` repeats, the lines below it
+name the reason, such as a right that is missing after a migration. After `The bank
+service is unavailable`, anything but `ProviderUnavailable` means that Plaid refused the
+request, so check the Plaid keys. `500` is a mistake in our code, and the message names
+the files and lines. It never holds the text of the error, because that can quote a row.

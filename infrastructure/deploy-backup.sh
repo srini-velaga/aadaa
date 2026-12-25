@@ -68,23 +68,9 @@ gc run jobs deploy aadaa-backup --region "$region" --image "$image" \
     --set-env-vars "POSTGRES_HOST=$host,POSTGRES_PORT=5432,POSTGRES_DB=postgres,POSTGRES_USER=finance_backup.$ref,PGSSLMODE=verify-full,PGSSLROOTCERT=/certs/supabase.crt,BACKUP_BUCKET=$project-backups,BACKUP_PUBLIC_KEY=$key" \
     --set-secrets "BACKUP_DB_PASSWORD=backup-db-password:latest,/certs/supabase.crt=supabase-ca:latest"
 
-channel=$(gc beta monitoring channels list --filter 'displayName="aadaa backup"' \
-    --format 'value(name)')
-if [ -n "$channel" ]; then
-    gc beta monitoring channels update "$channel" \
-        --update-channel-labels "email_address=$email"
-else
-    channel=$(gc beta monitoring channels create --display-name "aadaa backup" \
-        --type email --channel-labels "email_address=$email" --format 'value(name)')
-fi
-policy=$(gc monitoring policies list --filter 'displayName="aadaa backup is missing"' \
-    --format 'value(name)')
-alert=$(sed "s|CHANNEL|$channel|" infrastructure/backup-alert.json)
-if [ -n "$policy" ]; then
-    gc monitoring policies update "$policy" --policy "$alert"
-else
-    gc monitoring policies create --policy "$alert"
-fi
+. "$(dirname "$0")/alert.sh"
+channel=$(email_channel "$email")
+set_alert "$channel" infrastructure/backup-alert.json
 
 # The timer can start the job and nothing else.
 gc run jobs add-iam-policy-binding aadaa-backup --region "$region" \

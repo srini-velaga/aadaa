@@ -11,7 +11,8 @@ checks by hand. Use made-up data until the first check in
 [RKI-92](https://linear.app/rkive15/issue/RKI-92) has passed.
 
 Nothing here updates by itself. A merge to main changes only the demo. Once it all works,
-add the bank worker with [Bank updates](bank-updates.md).
+add the bank worker with [Bank updates](bank-updates.md) and the emails about failures
+with [Alerts](alerts.md).
 
 ## Cost
 

@@ -6,9 +6,10 @@ The rules are in docs/adr/0025-brokerage-holdings.md.
 import logging
 from uuid import UUID
 
-from financial_core.connections import HoldingsState
+from financial_core.connections import TROUBLE_AFTER, HoldingsState
 from providers.contracts import (
     PositionSource,
+    ProviderUnavailable,
     Secret,
     SecurityType,
     Unsupported,
@@ -24,10 +25,13 @@ from database.holdings import (
 )
 from database.refresh import (
     ConnectionHealth,
+    holdings_failures,
     record_holdings_state,
     shares_holdings,
 )
 from database.sync import ConsentWithdrawn
+
+from .reports import report
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +53,12 @@ def refresh_holdings(
         if not shares_holdings(conn, owner_id, connection_id):
             return
     state = HoldingsState.FAILED
+    unavailable = False
     try:
         readings = _fetch(provider, credential)
     except Exception as error:
-        _log(connection_id, error)
+        report(connection_id, error, " has no new holdings")
+        unavailable = isinstance(error, ProviderUnavailable)
     else:
         # Nobody may notice otherwise that an account dropped out of the answer.
         with owner_transaction(engine, owner_id) as conn:
@@ -69,6 +75,13 @@ def refresh_holdings(
             state = HoldingsState.UNSUPPORTED
     with owner_transaction(engine, owner_id) as conn:
         record_holdings_state(conn, owner_id, connection_id, seen, state)
+        failures = holdings_failures(conn, owner_id, connection_id)
+    if unavailable and failures >= TROUBLE_AFTER:
+        logger.error(
+            "The holdings of connection %s failed %s times in a row",
+            connection_id,
+            failures,
+        )
 
 
 def _save(
@@ -81,14 +94,8 @@ def _save(
     except ConsentWithdrawn:
         raise
     except Exception as error:
-        _log(connection_id, error)
+        report(connection_id, error, " has no new holdings")
         return HoldingsState.FAILED
-
-
-def _log(connection_id: UUID, error: Exception) -> None:
-    # The error's text could quote a holding.
-    name = type(error).__name__
-    logger.error("No new holdings for connection %s: %s", connection_id, name)
 
 
 def _fetch(provider: PositionSource, credential: Secret) -> list[HoldingsReading]:

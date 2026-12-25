@@ -1,0 +1,21 @@
+{
+  "displayName": "aadaa API error",
+  "combiner": "OR",
+  "notificationChannels": ["CHANNEL"],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "43200s" },
+    "autoClose": "1800s"
+  },
+  "conditions": [
+    {
+      "displayName": "A service other than the bank worker reported an error",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name!=\"aadaa-worker\" AND (severity>=ERROR OR httpRequest.status>=500) AND NOT httpRequest.requestUrl:(\"/v1/demo/\" OR \"/ready\")"
+      }
+    }
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Somebody's request to aadaa failed on our side. There is at most one such email every 12 hours, so look for other errors too. The steps are under \"An API error\" in docs/alerts.md."
+  }
+}

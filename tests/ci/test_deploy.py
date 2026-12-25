@@ -273,3 +273,75 @@ def test_no_copy_outlives_the_promise_of_seven_days(tmp_path: Path) -> None:
     (bucket,) = lines(log, "storage buckets create")
     assert "--soft-delete-duration 0" in bucket
     assert "--public-access-prevention" in bucket
+
+
+ALERTS = ("worker-silent", "worker-errors", "api-errors")
+
+
+def test_failures_send_an_email(tmp_path: Path) -> None:
+    code, log = run(
+        tmp_path, "deploy-alerts.sh", "aadaa-private", "me@x.test", gcloud=NEW_PROJECT
+    )
+    assert code == 0
+    assert len(lines(log, "beta monitoring channels create")) == 1
+    created = lines(log, "monitoring policies create")
+    assert len(created) == len(ALERTS)
+    assert log.count('"notificationChannels": ["channel-1"]') == len(ALERTS)
+    assert "CHANNEL" not in log and "email_address=me@x.test" in log
+    everything = NEW_PROJECT.replace(
+        '*"channels create "*) echo channel-1', '*" list "*) echo found'
+    )
+    code, log = run(
+        tmp_path, "deploy-alerts.sh", "aadaa-private", "me@x.test", gcloud=everything
+    )
+    assert code == 0 and " create " not in log
+    assert len(lines(log, "monitoring policies update")) == len(ALERTS)
+    # The backup may have made the channel under its own name.
+    (found,) = lines(log, "beta monitoring channels list")
+    assert '"aadaa alerts" OR displayName="aadaa backup"' in found
+    (kept,) = lines(log, "beta monitoring channels update")
+    assert "--display-name aadaa alerts" in kept
+    code, log = run(
+        tmp_path, "deploy-alerts.sh", "aadaa-demo", "me@x.test", gcloud="true"
+    )
+    assert code == 1 and "monitoring" not in log
+
+
+@pytest.mark.parametrize("script", [BACKUP, ("deploy-alerts.sh", "p", "me@x.test")])
+def test_no_alert_is_set_without_its_email(
+    tmp_path: Path, script: tuple[str, ...]
+) -> None:
+    refused = NEW_PROJECT.replace(
+        '*"channels create "*) echo channel-1', "*channels*) exit 1"
+    )
+    code, log = run(tmp_path, *script, gcloud=refused)
+    assert code != 0 and lines(log, "beta monitoring channels list")
+    assert "monitoring policies" not in log
+
+
+def test_an_alert_carries_no_data_and_does_not_flood() -> None:
+    policies = [
+        json.loads((INFRASTRUCTURE / f"{name}-alert.json").read_text())
+        for name in ALERTS
+    ]
+    silent, *errors = policies
+    query = silent["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
+    # A worker that was never called or never answered well raises it too.
+    assert "or vector(0)" in query and 'response_code_class="2xx"' in query
+    services = set()
+    for policy in errors:
+        (condition,) = policy["conditions"]
+        # Labels taken from a log line would be copied into the email.
+        assert set(condition["conditionMatchedLog"]) == {"filter"}
+        found = condition["conditionMatchedLog"]["filter"]
+        assert "severity>=ERROR OR httpRequest.status>=500" in found
+        services.add(found.split("service_name")[1].split(" ")[0])
+        assert policy["alertStrategy"]["notificationRateLimit"] == {"period": "43200s"}
+        # Anyone can ask for /ready, and the private API has no password for it.
+        assert ('"/ready"' in found) == ("!=" in found.split("service_name")[1])
+    # Together they cover every service, also a new one.
+    assert services == {'="aadaa-worker"', '!="aadaa-worker"'}
+    guide = (INFRASTRUCTURE.parent / "docs/alerts.md").read_text()
+    for policy in policies:
+        heading = policy["documentation"]["content"].split('under "')[1].split('"')[0]
+        assert f"\n## {heading}\n" in guide

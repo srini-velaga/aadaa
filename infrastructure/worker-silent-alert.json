@@ -1,0 +1,26 @@
+{
+  "displayName": "aadaa bank updates have stopped",
+  "combiner": "OR",
+  "notificationChannels": ["CHANNEL"],
+  "alertStrategy": {
+    "notificationPrompts": ["OPENED", "CLOSED"],
+    "notificationChannelStrategy": [
+      { "notificationChannelNames": ["CHANNEL"], "renotifyInterval": "86400s" }
+    ]
+  },
+  "conditions": [
+    {
+      "displayName": "The bank worker has done nothing for 30 minutes",
+      "conditionPrometheusQueryLanguage": {
+        "query": "(sum(increase({\"run.googleapis.com/request_count\", monitored_resource=\"cloud_run_revision\", service_name=\"aadaa-worker\", response_code_class=\"2xx\"}[30m])) or vector(0)) < 0.5",
+        "duration": "0s",
+        "evaluationInterval": "300s",
+        "disableMetricValidation": true
+      }
+    }
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "The bank worker of aadaa runs every five minutes, and no run has succeeded for half an hour. Balances and transactions are getting old, and deletions wait. The steps are under \"Bank updates have stopped\" in docs/alerts.md."
+  }
+}

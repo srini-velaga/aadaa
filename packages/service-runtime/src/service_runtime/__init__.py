@@ -6,6 +6,8 @@ import os
 import psycopg
 from fastapi import FastAPI, Response
 
+from .logs import write_for_google
+
 
 async def probe_database() -> None:
     async with asyncio.timeout(2):
@@ -22,6 +24,9 @@ async def probe_database() -> None:
 
 
 def create_app(title: str) -> FastAPI:
+    # Cloud Run sets this name.
+    if os.getenv("K_SERVICE"):
+        write_for_google()
     app = FastAPI(title=title)
 
     # Cloud Run keeps some paths ending in z for itself, so offer both.
