@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from itertools import batched
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,12 +17,15 @@ from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.ledger import (
+    BATCH,
+    Change,
+    Move,
+    Record,
+    Remove,
     answered_transactions,
+    apply_changes,
     load_ledger,
     lock_ledger,
-    move_transaction,
-    record_transaction,
-    remove_transaction,
     renumber_transaction,
 )
 from database.models import (
@@ -300,6 +304,7 @@ def save_sync(
     rows: dict[str, SourceTransaction] = {}
     gaps: dict[str, Gap] = {}
     closed: set[str] = set()
+    ledger: list[Change] = []
     for page in changes.pages:
         gaps |= {gap.source_id: gap for gap in page.gaps}
         for row in page.rows:
@@ -310,17 +315,17 @@ def save_sync(
                     row.source_id, row.source_account_id, posted_on
                 )
                 continue
-            _record(conn, owner_id, account, row)
+            ledger.append(_record(account, row))
             known = copies.setdefault(row.source_id, set())
-            for other in known - {account.id}:
-                move_transaction(conn, owner_id, row.source_id, other, account.id)
+            ledger += [
+                Move(row.source_id, other, account.id) for other in known - {account.id}
+            ]
             known.add(account.id)
             rows[row.source_id] = row
             gaps.pop(row.source_id, None)
             closed.add(row.source_id)
         for source_id in page.removed:
-            for account_id in copies.get(source_id, ()):
-                remove_transaction(conn, owner_id, account_id, source_id)
+            ledger += [Remove(held, source_id) for held in copies.get(source_id, ())]
             rows.pop(source_id, None)
             gaps.pop(source_id, None)
             closed.add(source_id)
@@ -329,12 +334,13 @@ def save_sync(
         missing_rows, missing_gaps = _missing(
             list(live.values()), saved_gaps, rows, gaps, accounts
         )
-        _hide(conn, owner_id, [r for r in live.values() if r.source_id in missing_rows])
+        ledger += _hide(r for r in live.values() if r.source_id in missing_rows)
         closed |= missing_gaps
+    apply_changes(conn, owner_id, ledger)
     after = _stored_rows(conn, owner_id, connection_id)
     open_gaps = {g.source_id: g for g in saved_gaps if g.source_id not in closed} | gaps
     old_rows, old_gaps = _outdated(after, open_gaps, accounts)
-    _hide(conn, owner_id, old_rows)
+    apply_changes(conn, owner_id, _hide(old_rows))
     closed |= old_gaps - gaps.keys()
     counted = {r.id for r in after if r.removed_at is None} - {r.id for r in old_rows}
     _keep_answers(conn, owner_id, stored, after, counted, accounts)
@@ -348,22 +354,15 @@ def save_sync(
     return True
 
 
-def _hide(conn: Connection, owner_id: UUID, rows: Iterable[Row[Any]]) -> None:
+def _hide(rows: Iterable[Row[Any]]) -> list[Change]:
     # A pending row whose posted one goes first would count for a moment, and keep the
     # owner's answers.
-    for row in sorted(rows, key=lambda row: not row.pending):
-        remove_transaction(conn, owner_id, row.account_id, row.source_id)
+    pending_first = sorted(rows, key=lambda row: not row.pending)
+    return [Remove(row.account_id, row.source_id) for row in pending_first]
 
 
-def _record(
-    conn: Connection,
-    owner_id: UUID,
-    account: Row[Any],
-    row: SourceTransaction,
-) -> None:
-    record_transaction(
-        conn,
-        owner_id=owner_id,
+def _record(account: Row[Any], row: SourceTransaction) -> Record:
+    return Record(
         account_id=account.id,
         source_id=row.source_id,
         currency=row.amount.currency,
@@ -736,28 +735,27 @@ def _save_gaps(
     closed: Collection[str],
     gaps: Iterable[Gap],
 ) -> None:
-    if closed:
+    for source_ids in batched(closed, BATCH, strict=False):
         conn.execute(
             sa.delete(UnreadableRow).where(
                 UnreadableRow.owner_id == owner_id,
                 UnreadableRow.connection_id == connection_id,
-                UnreadableRow.source_id.in_(closed),
+                UnreadableRow.source_id.in_(source_ids),
             )
         )
-    for gap in gaps:
-        facts = {
-            "source_account_id": gap.source_account_id,
-            "posted_on": gap.posted_on,
-        }
+    for batch in batched(gaps, BATCH, strict=False):
+        new = insert(UnreadableRow).values(
+            [
+                {"owner_id": owner_id, "connection_id": connection_id, **vars(gap)}
+                for gap in batch
+            ]
+        )
         conn.execute(
-            insert(UnreadableRow)
-            .values(
-                owner_id=owner_id,
-                connection_id=connection_id,
-                source_id=gap.source_id,
-                **facts,
-            )
-            .on_conflict_do_update(
-                index_elements=["owner_id", "connection_id", "source_id"], set_=facts
+            new.on_conflict_do_update(
+                index_elements=["owner_id", "connection_id", "source_id"],
+                set_={
+                    "source_account_id": new.excluded.source_account_id,
+                    "posted_on": new.excluded.posted_on,
+                },
             )
         )

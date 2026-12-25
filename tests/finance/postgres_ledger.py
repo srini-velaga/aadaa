@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
+from random import Random
 from secrets import token_hex
 from typing import Any
 from uuid import UUID, uuid4
@@ -27,7 +28,13 @@ from database.connection import maintenance_url, owner_transaction
 from database.demo import DEMO, reader_engine
 from database.history import seed_history
 from database.ledger import (
+    Change,
+    Move,
+    Record,
+    Remove,
     answer_transfer,
+    apply_changes,
+    apply_one,
     load_ledger,
     record_transaction,
     remove_transaction,
@@ -623,6 +630,142 @@ def test_removed_rows_can_return(runtime: Engine) -> None:  # noqa: F811
         [replacement], _ = load_ledger(conn, DEMO)
         assert replacement.id != row
         assert replacement.category == Category.HEALTH
+
+
+CHAIN = {"a": (None,), "b": (None, "a", "z"), "c": (None, "b"), "z": (None,)}
+
+
+def random_changes(pick: Random, known: dict[str, set[UUID]]) -> list[Change]:
+    """What a source can report: new, changed, replaced, moved and withdrawn rows."""
+    changes: list[Change] = []
+    for _ in range(pick.randint(1, 8)):
+        name, group = pick.choice("abcz"), pick.randint(1, 6)
+        source_id = f"{name}{group}"
+        copies = known.setdefault(source_id, set())
+        if pick.random() < 0.25:
+            changes += [Remove(account, source_id) for account in sorted(copies)]
+            continue
+        older = pick.choice(CHAIN[name])
+        account = CARD if pick.random() < 0.15 else CHECKING
+        changes.append(
+            Record(
+                account_id=account,
+                source_id=source_id,
+                currency="USD",
+                amount=Decimal(pick.randint(-9, 9)),
+                posted_on=DAY,
+                pending=pick.random() < 0.3,
+                merchant=pick.choice([None, "Synthetic shop"]),
+                provider_category=pick.choice([None, Category.DINING]),
+                predecessor_source_id=older and f"{older}{group}",
+                link_number=pick.randint(0, 2),
+            )
+        )
+        if pick.random() < 0.9:
+            # Without it, the answers wait on the old copy until a later move.
+            others = sorted(copies - {account})
+            changes += [Move(source_id, other, account) for other in others]
+        copies.add(account)
+    return changes
+
+
+def shape(conn: Connection, owner: UUID) -> list[object]:
+    """Every row and answer of an owner, by the source's IDs and not by ours."""
+    rows = conn.execute(
+        select(TransactionRow.__table__).where(TransactionRow.owner_id == owner)
+    ).all()
+    names = {row.id: (str(row.account_id), row.source_id) for row in rows}
+    ours = {"owner_id", "id", "removed_at"}
+    found: list[object] = [
+        sorted(
+            (
+                names[row.id],
+                row.removed_at is None,
+                repr({k: v for k, v in row._mapping.items() if k not in ours}),
+            )
+            for row in rows
+        )
+    ]
+    for model in ANSWERS:
+        table = model.__table__
+        found.append(
+            sorted(
+                repr([names.get(v, v) for k, v in r._mapping.items() if k not in ours])
+                for r in conn.execute(select(table).where(table.c.owner_id == owner))
+            )
+        )
+    return found
+
+
+def test_changes_in_one_batch_end_like_one_at_a_time(
+    runtime: Engine,  # noqa: F811
+) -> None:
+    for owner in (DEMO, SECOND):
+        with owner_transaction(runtime, owner) as conn:
+            add_accounts(conn, owner)
+    for seed_number in range(60):
+        pick = Random(seed_number)
+        known: dict[str, set[UUID]] = {}
+        rounds = [random_changes(pick, known) for _ in range(6)]
+        ends = []
+        for owner in (DEMO, SECOND):
+            chosen = Random(seed_number)
+            seen = []
+            with owner_transaction(runtime, owner) as conn:
+                for changes in rounds:
+                    if owner == DEMO:
+                        for change in changes:
+                            apply_one(conn, owner, change)
+                    else:
+                        apply_changes(conn, owner, changes)
+                    seen.append(shape(conn, owner))
+                    # The owner then answers for some of the rows that they see.
+                    rows, _ = load_ledger(conn, owner)
+                    ids = {
+                        row.source_id: row.id
+                        for row in conn.execute(
+                            select(TransactionRow.id, TransactionRow.source_id)
+                            .where(TransactionRow.current)
+                            .order_by(TransactionRow.account_id)
+                        )
+                    }
+                    names = sorted(ids)
+                    assert len(rows) >= len(names)
+                    for name in chosen.sample(names, min(3, len(names))):
+                        category = chosen.choice(list(Category))
+                        assert set_category(conn, owner, ids[name], category)
+                        assert set_left_out(conn, owner, ids[name], True)
+                    if len(names) > 1:
+                        out, into = chosen.sample(names, 2)
+                        pair = TransferPair(ids[out], ids[into])
+                        assert answer_transfer(conn, owner, pair, True)
+                for model in (*ANSWERS, TransactionRow):
+                    conn.execute(sa.delete(model).where(model.owner_id == owner))
+            ends.append(seen)
+        assert ends[0] == ends[1], f"Random case {seed_number}"
+
+
+def test_a_late_move_brings_the_waiting_answer(runtime: Engine) -> None:  # noqa: F811
+    listed = Record(
+        account_id=CARD,
+        source_id="a",
+        currency="USD",
+        amount=Decimal(-5),
+        posted_on=DAY,
+        pending=False,
+        merchant=None,
+        provider_category=None,
+    )
+    with owner_transaction(runtime, DEMO) as conn:
+        add_accounts(conn, DEMO)
+        old = record(conn, DEMO, "a")
+        assert set_category(conn, DEMO, old, Category.DINING)
+        apply_changes(conn, DEMO, [Remove(CHECKING, "a")])
+        apply_changes(conn, DEMO, [listed])
+        assert load_ledger(conn, DEMO)[0][0].user_category is None
+        apply_changes(conn, DEMO, [listed, Move("a", CHECKING, CARD)])
+        (row,), _ = load_ledger(conn, DEMO)
+        assert row.account_id == CARD and row.user_category == Category.DINING
 
 
 def test_history_seeds_once(admin: Engine) -> None:  # noqa: F811

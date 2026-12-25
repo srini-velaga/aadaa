@@ -313,6 +313,55 @@ def test_each_sync_and_its_replay(
     assert rows["grocery"].provider_category is None
 
 
+def test_a_long_history_is_saved_in_batches(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+) -> None:
+    def pages(amount: str) -> list[Delta]:
+        """Purchases that posted, most with an older version that can be listed."""
+        rows = [
+            row(f"r{i}", amount, day=1 + i % 28, replaces=f"p{i}" if i % 3 else None)
+            for i in range(1500)
+        ]
+        euros = [row(f"e{i}", currency="EUR") for i in range(500)]
+        rows += euros + [row(f"p{i}", amount, day=1) for i in range(500) if i % 3]
+        return [Delta(added=tuple(rows[i : i + 500])) for i in range(0, 2500, 500)]
+
+    bank = Bank(pages("-1"))
+    connection, credential = connect(runtime, bank.scenario, bank)
+    statements: list[str] = []
+    sa.event.listen(
+        worker,
+        "before_cursor_execute",
+        lambda _conn, _cursor, statement, *_: statements.append(statement),
+    )
+
+    def sync() -> int:
+        statements.clear()
+        sync_connection(worker, bank, DEMO, connection, credential)
+        return len(statements)
+
+    assert sync() < 40
+    rows = ledger(runtime)
+    assert len(rows) == 1500 and len(gaps(runtime)) == 500
+    with owner_transaction(runtime, DEMO) as conn:
+        for i in range(100):
+            assert set_category(conn, DEMO, rows[f"r{i}"].id, Category.DINING)
+    # Fetching everything again is just as quick, and changes nothing.
+    before = stored(admin)
+    rewind(admin, connection, None)
+    assert sync() < 40
+    assert stored(admin) == before
+    # So is a history that has lost most of its rows.
+    kept = pages("-1")[0].added[:100]
+    bank._scenarios = Bank([Delta(added=kept)])._scenarios
+    rewind(admin, connection, None)
+    assert sync() < 40
+    assert ledger(runtime).keys() == {f"r{i}" for i in range(100)}
+    assert not gaps(runtime)
+
+
 @pytest.mark.parametrize("first", [True, False])
 def test_a_change_during_paging_restarts_from_the_saved_cursor(
     runtime: Engine,  # noqa: F811

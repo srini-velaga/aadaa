@@ -1,14 +1,19 @@
 """Record source transactions and load the ledger. See ADRs 0007, 0009 and 0019."""
 
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from itertools import batched
+from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.cash_flow import TransferDecision, TransferPair
 from financial_core.ledger import Category, Transaction
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.models import (
@@ -17,6 +22,290 @@ from database.models import (
     TransactionRow,
     TransferLink,
 )
+
+# Rows in one statement. PostgreSQL takes at most 65,535 values in each.
+BATCH = 1000
+
+# An account and the source's ID for a row in it.
+type Key = tuple[UUID, str]
+
+
+@dataclass(frozen=True)
+class Record:
+    """The source's latest version of a row, as record_transaction takes it."""
+
+    account_id: UUID
+    source_id: str
+    currency: str
+    amount: Decimal
+    posted_on: date
+    pending: bool
+    merchant: str | None
+    provider_category: Category | None
+    predecessor_source_id: str | None = None
+    link_number: int = 0
+
+
+@dataclass(frozen=True)
+class Move:
+    """The source moved a row to an account where it has just been recorded."""
+
+    source_id: str
+    old_account_id: UUID
+    new_account_id: UUID
+
+
+@dataclass(frozen=True)
+class Remove:
+    """The source withdrew a row."""
+
+    account_id: UUID
+    source_id: str
+
+
+type Change = Record | Move | Remove
+
+
+def apply_one(conn: Connection, owner_id: UUID, change: Change) -> None:
+    match change:
+        case Record():
+            record_transaction(conn, owner_id=owner_id, **vars(change))
+        case Move(source_id, old_account_id, new_account_id):
+            move_transaction(conn, owner_id, source_id, old_account_id, new_account_id)
+        case Remove(account_id, source_id):
+            remove_transaction(conn, owner_id, account_id, source_id)
+
+
+def apply_changes(conn: Connection, owner_id: UUID, changes: Sequence[Change]) -> None:
+    """Apply a source's changes with the same result as one at a time, in order.
+
+    What is stored for a charge depends only on what the source last said about each
+    of its versions. Only the owner's answers depend on the order, because they move
+    from version to version when one of them is hidden, replaced or listed again. So
+    a charge where that can happen goes one change at a time. Everything else is
+    worked out here and written in batches.
+    """
+    if not changes:
+        return
+    lock_ledger(conn, owner_id)
+    stored = _stored_versions(conn, owner_id, changes)
+    charges = _Charges()
+    for key, row in stored.items():
+        charges.add(key, row.predecessor_source_id)
+    for change in changes:
+        charges.add(_key(change), getattr(change, "predecessor_source_id", None))
+        if isinstance(change, Move):
+            old = (change.old_account_id, change.source_id)
+            charges.join(old, _key(change))
+
+    answered = answered_transactions(conn, owner_id)
+    known = stored.keys() | {_key(c) for c in changes if isinstance(c, Record)}
+    versions = Counter(charges.find(key) for key in known)
+    altered = {
+        charges.find(_key(change))
+        for change in changes
+        if _may_move_answers(change, stored, answered)
+    }
+    in_order = {
+        charge
+        for key, row in stored.items()
+        if row.id in answered
+        and (charge := charges.find(key)) in altered
+        and versions[charge] > 1
+    }
+    together: list[Change] = []
+    for change in changes:
+        if charges.find(_key(change)) in in_order:
+            apply_one(conn, owner_id, change)
+        else:
+            together.append(change)
+    touched = {charges.find(_key(change)) for change in together}
+    _apply_together(
+        conn,
+        owner_id,
+        {key: row for key, row in stored.items() if charges.find(key) in touched},
+        together,
+    )
+
+
+def _key(change: Change) -> Key:
+    if isinstance(change, Move):
+        return change.new_account_id, change.source_id
+    return change.account_id, change.source_id
+
+
+def _may_move_answers(
+    change: Change, stored: Mapping[Key, Row[Any]], answered: Collection[UUID]
+) -> bool:
+    """Whether it can change which versions are current, or move a hidden answer."""
+    if isinstance(change, Record):
+        row = stored.get(_key(change))
+        return (
+            row is None
+            or row.removed_at is not None
+            or change.predecessor_source_id not in (None, row.predecessor_source_id)
+        )
+    if isinstance(change, Move):
+        row = stored.get((change.old_account_id, change.source_id))
+        return row is not None and (row.current or row.id in answered)
+    row = stored.get(_key(change))
+    # One that is not current is hidden already, or replaced by one that still stands.
+    return row is not None and row.current
+
+
+class _Charges:
+    """Group the versions of each charge, by the links that were ever reported."""
+
+    def __init__(self) -> None:
+        self._parents: dict[Key, Key] = {}
+
+    def find(self, key: Key) -> Key:
+        while (parent := self._parents.setdefault(key, key)) != key:
+            # Skip a step for the next search, so that long chains stay quick.
+            self._parents[key] = self._parents[parent]
+            key = parent
+        return key
+
+    def join(self, one: Key, other: Key) -> None:
+        self._parents[self.find(one)] = self.find(other)
+
+    def add(self, key: Key, predecessor_source_id: str | None) -> None:
+        if predecessor_source_id is not None:
+            self.join(key, (key[0], predecessor_source_id))
+
+
+def _stored_versions(
+    conn: Connection, owner_id: UUID, changes: Iterable[Change]
+) -> dict[Key, Row[Any]]:
+    """Load every version in the accounts that the changes are about."""
+    accounts = {_key(change)[0] for change in changes}
+    accounts |= {c.old_account_id for c in changes if isinstance(c, Move)}
+    found = conn.execute(
+        select(
+            TransactionRow.id,
+            TransactionRow.account_id,
+            TransactionRow.source_id,
+            TransactionRow.predecessor_source_id,
+            TransactionRow.removed_at,
+            TransactionRow.current,
+        ).where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.account_id.in_(accounts),
+        )
+    )
+    return {(row.account_id, row.source_id): row for row in found}
+
+
+def _apply_together(
+    conn: Connection,
+    owner_id: UUID,
+    stored: Mapping[Key, Row[Any]],
+    changes: Iterable[Change],
+) -> None:
+    """Write the final state of whole charges, none of whose answers can move."""
+    records: dict[Key, Record] = {}
+    predecessors = {key: row.predecessor_source_id for key, row in stored.items()}
+    listed = {key for key, row in stored.items() if row.removed_at is None}
+    withdrawn: set[Key] = set()
+    for change in changes:
+        key = _key(change)
+        if isinstance(change, Record):
+            # A later edit may leave the predecessor out. Keep the known one.
+            older = change.predecessor_source_id or predecessors.get(key)
+            predecessors[key] = older
+            number = max(change.link_number, records.get(key, change).link_number)
+            records[key] = replace(
+                change, predecessor_source_id=older, link_number=number
+            )
+            listed.add(key)
+            withdrawn.discard(key)
+            continue
+        if isinstance(change, Move):
+            key = (change.old_account_id, change.source_id)
+        if key in listed:
+            listed.remove(key)
+            withdrawn.add(key)
+
+    current = listed - _replaced(predecessors, listed)
+    ids = {key: stored[key].id if key in stored else uuid4() for key in predecessors}
+    for batch in batched(records.items(), BATCH, strict=False):
+        new = insert(TransactionRow).values(
+            [
+                {
+                    "owner_id": owner_id,
+                    "id": ids[key],
+                    "removed_at": None,
+                    "current": key in current,
+                    **vars(record),
+                }
+                for key, record in batch
+            ]
+        )
+        facts = (
+            "currency",
+            "amount",
+            "posted_on",
+            "pending",
+            "merchant",
+            "provider_category",
+            "predecessor_source_id",
+            "removed_at",
+            "current",
+        )
+        conn.execute(
+            new.on_conflict_do_update(
+                constraint="transaction_source",
+                set_={
+                    **{name: new.excluded[name] for name in facts},
+                    "link_number": sa.func.greatest(
+                        TransactionRow.link_number, new.excluded.link_number
+                    ),
+                },
+            )
+        )
+    _update(
+        conn,
+        owner_id,
+        [ids[key] for key in withdrawn],
+        {"removed_at": sa.func.now(), "current": False},
+    )
+    settled = [
+        (row.id, key in current)
+        for key, row in stored.items()
+        if key not in records
+        and key not in withdrawn
+        and row.current != (key in current)
+    ]
+    for is_current in (False, True):
+        changed = [row_id for row_id, value in settled if value is is_current]
+        _update(conn, owner_id, changed, {"current": is_current})
+
+
+def _update(
+    conn: Connection, owner_id: UUID, ids: Iterable[UUID], values: dict[str, Any]
+) -> None:
+    for batch in batched(ids, BATCH, strict=False):
+        conn.execute(
+            sa.update(TransactionRow)
+            .where(TransactionRow.owner_id == owner_id, TransactionRow.id.in_(batch))
+            .values(**values)
+        )
+
+
+def _replaced(
+    predecessors: Mapping[Key, str | None], listed: Iterable[Key]
+) -> set[Key]:
+    """Find the versions that a listed one replaces, directly or through others."""
+    replaced: set[Key] = set()
+    for account_id, source_id in listed:
+        older = predecessors[account_id, source_id]
+        while older is not None:
+            key = (account_id, older)
+            if key not in predecessors or key in replaced:
+                break
+            replaced.add(key)
+            older = predecessors[key]
+    return replaced
 
 
 def record_transaction(
@@ -183,26 +472,25 @@ def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) 
                     TransactionRow.predecessor_source_id.in_(linked),
                 ),
             )
-            .order_by(TransactionRow.id)
+            # Any fixed order will do. It decides whose answers win if several have one.
+            .order_by(TransactionRow.source_id)
         ).all()
-        versions = {row.source_id: row for row in found}
-        wider = linked | set(versions)
+        wider = linked | {row.source_id for row in found}
         wider |= {r.predecessor_source_id for r in found if r.predecessor_source_id}
         if wider == linked:
             break
         linked = wider
 
-    replaced: set[str] = set()
-    for row in found:
-        older = row.predecessor_source_id if row.removed_at is None else None
-        while older is not None and older in versions and older not in replaced:
-            replaced.add(older)
-            older = versions[older].predecessor_source_id
+    replaced = _replaced(
+        {(account_id, row.source_id): row.predecessor_source_id for row in found},
+        [(account_id, row.source_id) for row in found if row.removed_at is None],
+    )
 
     current: list[UUID] = []
     hidden: list[UUID] = []
     for row in found:
-        is_current = row.removed_at is None and row.source_id not in replaced
+        is_replaced = (account_id, row.source_id) in replaced
+        is_current = row.removed_at is None and not is_replaced
         (current if is_current else hidden).append(row.id)
         if row.current != is_current:
             conn.execute(
