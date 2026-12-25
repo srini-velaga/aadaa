@@ -3,7 +3,7 @@
 See ADRs 0008 and 0010, and 0025 for those that come from a provider.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -43,6 +43,10 @@ class SourceHolding:
     is_cash: bool
     quantity: Decimal | None
     price: Money | None  # For a single unit.
+    # Stored for later. See ADR 0028.
+    type: str | None = None
+    sector: str | None = None
+    cost_basis: Money | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,7 @@ class HoldingsReading:
     as_of: datetime | None = None
     holdings: Collection[SourceHolding] = ()
     complete: bool = False
+    margin_loan: Money | None = None
 
 
 def investment_accounts(
@@ -91,6 +96,7 @@ def save_reading(
     ).scalar_one()
     now = conn.execute(select(sa.func.clock_timestamp())).scalar_one()
     positions, cash = [], None
+    sources: dict[UUID, SourceHolding] = {}
     for held in reading.holdings:
         price, quantity = held.price, held.quantity or Decimal(0)
         # The same for every connection of this owner, and for no other owner.
@@ -105,6 +111,7 @@ def save_reading(
             cash = value if cash is None else cash + value
         elif position:
             positions.append(position)
+            sources[security_id] = held
     snapshot = HoldingsSnapshot(
         owner_id=owner_id,
         account_id=account.id,
@@ -115,12 +122,23 @@ def save_reading(
         cash=cash,
         complete=True,
     )
-    record_holdings(conn, snapshot)
+    loan = reading.margin_loan
+    if loan is not None and loan.currency != account.currency:
+        loan = None
+    record_holdings(conn, snapshot, sources, loan)
     return HoldingsState.UPDATED
 
 
-def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:
+def record_holdings(
+    conn: Connection,
+    snapshot: HoldingsSnapshot,
+    sources: Mapping[UUID, SourceHolding] | None = None,
+    margin_loan: Money | None = None,
+) -> None:
     """Add a complete snapshot. An incomplete or repeated one changes nothing.
+
+    Pass what the provider said of each security to store its details as well. They
+    are not compared, so an instant that was stored without them stays without.
 
     Raises ValueError if the instant is already stored with other contents.
     Commit it together with its sync checkpoint.
@@ -155,6 +173,9 @@ def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:
     for position in snapshot.positions:
         security = position.security
         labels = {"name": security.name, "symbol": security.symbol}
+        if sources is not None:
+            source = sources[security.id]
+            labels |= {"type": source.type, "sector": source.sector}
         add = insert(SecurityRow).values(owner_id=owner_id, id=security.id, **labels)
         # A late snapshot must not bring an old name back.
         if security.id not in labeled or labeled[security.id] < snapshot.as_of:
@@ -170,8 +191,17 @@ def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:
             **key,
             currency=snapshot.currency,
             cash=snapshot.cash.amount if snapshot.cash else None,
+            **({"margin_loan": margin_loan.amount} if margin_loan else {}),
         )
     )
+    # Left out without sources, so that a demo database can stay at an older revision.
+    costs = {
+        id: {
+            "cost_basis": source.cost_basis.amount if source.cost_basis else None,
+            "cost_currency": source.cost_basis.currency if source.cost_basis else None,
+        }
+        for id, source in (sources or {}).items()
+    }
     if snapshot.positions:
         conn.execute(
             insert(HoldingRow),
@@ -184,6 +214,7 @@ def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:
                     "price_currency": (
                         position.price.currency if position.price else None
                     ),
+                    **costs.get(position.security.id, {}),
                 }
                 for position in snapshot.positions
             ],
@@ -207,13 +238,14 @@ def move_holdings(
     copied = conn.scalars(
         insert(head)
         .from_select(
-            ["owner_id", "account_id", "as_of", "currency", "cash"],
+            ["owner_id", "account_id", "as_of", "currency", "cash", "margin_loan"],
             select(
                 head.owner_id,
                 sa.literal(new_account_id),
                 head.as_of,
                 head.currency,
                 head.cash,
+                head.margin_loan,
             ).where(*moving(head)),
         )
         # A snapshot of the same instant is already there, and never changes.
@@ -226,6 +258,8 @@ def move_holdings(
         held.quantity,
         held.price,
         held.price_currency,
+        held.cost_basis,
+        held.cost_currency,
     )
     conn.execute(
         insert(held).from_select(

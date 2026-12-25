@@ -49,6 +49,7 @@ class BalanceReading:
     source_account_id: str
     amount: Money | None  # None when the provider does not know it.
     source_at: datetime  # When the provider says that it was true.
+    credit_limit: Money | None = None
 
 
 @dataclass(frozen=True)
@@ -94,12 +95,21 @@ def save_balances(
         account = accounts.get(reading.source_account_id)
         if account is None or account.id is None:
             continue
-        amount = None
-        if reading.amount and reading.amount.currency == account.currency:
-            amount = reading.amount.amount
+        amount, limit = (
+            money.amount if money and money.currency == account.currency else None
+            for money in (reading.amount, reading.credit_limit)
+        )
         # A clock that runs ahead would otherwise block every later reading.
         source_at = min(reading.source_at, now)
-        _save(conn, owner_id, account, amount, source_at, answered.get(account.id))
+        _save(
+            conn,
+            owner_id,
+            account,
+            amount,
+            limit,
+            source_at,
+            answered.get(account.id),
+        )
     return {r.source_account_id for r in readings} - accounts.keys()
 
 
@@ -108,6 +118,7 @@ def _save(
     owner_id: UUID,
     account: Row[Any],
     amount: Decimal | None,
+    credit_limit: Decimal | None,
     source_at: datetime,
     answered_at: datetime | None,
 ) -> None:
@@ -147,7 +158,11 @@ def _save(
             conn, owner_id, account.id, account.currency, amount, day
         )
         observed_at = entry.observed_at
-    pointer = {"observed_at": observed_at, "source_at": source_at}
+    pointer = {
+        "observed_at": observed_at,
+        "source_at": source_at,
+        "credit_limit": credit_limit,
+    }
     conn.execute(
         insert(BalanceSnapshot)
         .values(owner_id=owner_id, account_id=account.id, as_of=day, **pointer)
@@ -180,10 +195,12 @@ def move_balances(
         snapshot.account_id == old_account_id,
         *(() if since is None else (snapshot.observed_at >= since,)),
     )
-    source_times = {
-        row.as_of: row.source_at
+    found = {
+        row.as_of: row
         for row in conn.execute(
-            select(snapshot.as_of, snapshot.source_at).where(*pointed)
+            select(snapshot.as_of, snapshot.source_at, snapshot.credit_limit).where(
+                *pointed
+            )
         )
     }
     readings = conn.execute(
@@ -196,26 +213,36 @@ def move_balances(
         moved = record_balance(
             conn, owner_id, new_account_id, row.currency, row.amount, row.as_of
         )
-        if row.as_of in source_times:
-            _point(conn, moved, source_times[row.as_of])
+        if day := found.get(row.as_of):
+            _point(conn, moved, day.source_at, day.credit_limit)
     conn.execute(sa.delete(snapshot).where(*pointed))
     conn.execute(sa.delete(entry).where(*stored))
     if since is None:
         return
     # A day can also have an earlier reading, which counts again. Nothing stores its
-    # source's time any more. The start of the day blocks no reading that is newer.
+    # source's time or its credit limit any more. The start of the day blocks no reading
+    # that is newer.
     for row in conn.execute(
         shown_balances(owner_id).where(
-            entry.account_id == old_account_id, entry.as_of.in_(source_times)
+            entry.account_id == old_account_id, entry.as_of.in_(found)
         )
     ).all():
         start = datetime.combine(row.as_of, time(), CLOSING_ZONE)
         _point(conn, row, start)
 
 
-def _point(conn: Connection, entry: Row[Any], source_at: datetime) -> None:
+def _point(
+    conn: Connection,
+    entry: Row[Any],
+    source_at: datetime,
+    credit_limit: Decimal | None = None,
+) -> None:
     """Make an entry the reading of its day."""
-    pointer = {"observed_at": entry.observed_at, "source_at": source_at}
+    pointer = {
+        "observed_at": entry.observed_at,
+        "source_at": source_at,
+        "credit_limit": credit_limit,
+    }
     conn.execute(
         insert(BalanceSnapshot)
         .values(
@@ -419,6 +446,21 @@ def record_ended(
         seen,
         state=state.value,
         next_attempt_at=None,
+    )
+
+
+def record_expiry(
+    conn: Connection, owner_id: UUID, connection_id: UUID, expires_at: datetime | None
+) -> None:
+    """Note when the owner's permission at the institution runs out. None if never."""
+    require_consent(conn, owner_id, connection_id)
+    conn.execute(
+        sa.update(ProviderConnection)
+        .where(
+            *_this(owner_id, connection_id),
+            ProviderConnection.access_expires_at.is_distinct_from(expires_at),
+        )
+        .values(access_expires_at=expires_at)
     )
 
 

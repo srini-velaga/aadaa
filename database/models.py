@@ -91,6 +91,8 @@ class BalanceSnapshot(Base):
     as_of: Mapped[date] = mapped_column(primary_key=True)
     observed_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     source_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    # In the account's currency. Null if not reported. See ADR 0028.
+    credit_limit: Mapped[Decimal | None] = mapped_column(sa.Numeric())
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id", "observed_at"],
@@ -99,6 +101,11 @@ class BalanceSnapshot(Base):
                 "balance_observations.account_id",
                 "balance_observations.observed_at",
             ],
+        ),
+        sa.CheckConstraint(
+            "credit_limit > '-Infinity'::numeric "
+            "AND credit_limit < 'Infinity'::numeric",
+            name="finite_credit_limit",
         ),
     )
 
@@ -121,6 +128,12 @@ class TransactionRow(Base):
     pending: Mapped[bool]
     merchant: Mapped[str | None]
     provider_category: Mapped[str | None]
+    # Nothing reads these four yet, and an import has none. See ADR 0028. The day of
+    # the purchase, the provider's ID of the merchant, and its own finer category.
+    authorized_on: Mapped[date | None]
+    merchant_source_id: Mapped[str | None]
+    category_detail: Mapped[str | None]
+    category_confidence: Mapped[str | None]
     removed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     current: Mapped[bool] = mapped_column(server_default=sa.true())
     # That of the provider account when it last listed the row. See ADR 0021.
@@ -308,6 +321,10 @@ class ProviderConnection(Base):
     # When the owner withdrew consent, and when the provider confirmed it.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # When the owner's permission at the institution runs out, if it says so.
+    access_expires_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True)
+    )
     # The last attempt to fetch holdings, which never counts in state or failures. Null
     # until the first one after the owner agreed. See ADR 0025.
     holdings_state: Mapped[str | None]
@@ -653,6 +670,9 @@ class SecurityRow(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     name: Mapped[str]
     symbol: Mapped[str | None]
+    # In the provider's words. See ADR 0028.
+    type: Mapped[str | None]
+    sector: Mapped[str | None]
 
 
 class HoldingSnapshotRow(Base):
@@ -668,6 +688,8 @@ class HoldingSnapshotRow(Base):
     )
     currency: Mapped[str]
     cash: Mapped[Decimal | None] = mapped_column(sa.Numeric())
+    # Borrowed to invest, in the account's currency. No total subtracts it.
+    margin_loan: Mapped[Decimal | None] = mapped_column(sa.Numeric())
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id", "currency"],
@@ -676,6 +698,10 @@ class HoldingSnapshotRow(Base):
         sa.CheckConstraint(
             "cash > '-Infinity'::numeric AND cash < 'Infinity'::numeric",
             name="finite_cash",
+        ),
+        sa.CheckConstraint(
+            "margin_loan > '-Infinity'::numeric AND margin_loan < 'Infinity'::numeric",
+            name="finite_margin_loan",
         ),
     )
 
@@ -693,6 +719,9 @@ class HoldingRow(Base):
     quantity: Mapped[Decimal] = mapped_column(sa.Numeric())
     price: Mapped[Decimal | None] = mapped_column(sa.Numeric())
     price_currency: Mapped[str | None]
+    # What the owner paid for the whole position, if known.
+    cost_basis: Mapped[Decimal | None] = mapped_column(sa.Numeric())
+    cost_currency: Mapped[str | None]
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "account_id", "as_of"],
@@ -719,6 +748,17 @@ class HoldingRow(Base):
         sa.CheckConstraint(
             sa.column("price_currency").in_(sorted(CURRENCIES)),
             name="price_currency_code",
+        ),
+        sa.CheckConstraint(
+            "cost_basis > '-Infinity'::numeric AND cost_basis < 'Infinity'::numeric",
+            name="finite_cost_basis",
+        ),
+        sa.CheckConstraint(
+            "(cost_basis IS NULL) = (cost_currency IS NULL)", name="cost_has_currency"
+        ),
+        sa.CheckConstraint(
+            sa.column("cost_currency").in_(sorted(CURRENCIES)),
+            name="cost_currency_code",
         ),
     )
 

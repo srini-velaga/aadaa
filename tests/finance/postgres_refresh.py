@@ -472,7 +472,7 @@ def test_an_expired_sign_in_stops_retries_until_it_is_repaired(
 
     before = stored(admin)
     with monkeypatch.context() as patch:
-        for name in ("fetch_balances", "sync_transactions", "connection_status"):
+        for name in ("fetch_balances", "sync_transactions", "fetch_access"):
             patch.setattr(bank, name, refuse)
         for _ in range(3):
             again = refresh_connection(refresher, bank, DEMO, connection, credential)

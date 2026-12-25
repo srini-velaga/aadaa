@@ -29,7 +29,8 @@ snapshot that holds it, in any of the owner's accounts, can change its name or s
 
 All three tables force row-level security, and every foreign key includes the owner.
 The private and demo logins can only read them. The worker can add to them
-([0025](0025-brokerage-holdings.md)).
+([0025](0025-brokerage-holdings.md)). What was paid, a margin loan, and a security's type
+and sector are stored too, but not loaded or compared yet ([0028](0028-provider-details.md)).
 
 ## The endpoint
 

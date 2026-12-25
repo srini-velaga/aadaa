@@ -121,7 +121,8 @@ def _refresh(
     unlinked: set[str] = set()
     if not isinstance(balances, Unsupported):
         readings = [
-            BalanceReading(b.account_id, b.current, b.observed_at) for b in balances
+            BalanceReading(b.account_id, b.current, b.observed_at, b.credit_limit)
+            for b in balances
         ]
         with owner_transaction(engine, owner_id) as conn:
             unlinked = save_balances(conn, owner_id, connection_id, readings)

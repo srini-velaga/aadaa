@@ -52,6 +52,10 @@ class SourceTransaction:
     merchant: str | None
     category: Category | None
     predecessor_source_id: str | None
+    authorized_on: date | None
+    merchant_source_id: str | None
+    category_detail: str | None
+    category_confidence: str | None
 
 
 @dataclass(frozen=True)
@@ -410,6 +414,10 @@ def _record(account: Row[Any], row: SourceTransaction) -> Record:
         provider_category=row.category,
         predecessor_source_id=row.predecessor_source_id,
         link_number=account.link_number,
+        authorized_on=row.authorized_on,
+        merchant_source_id=row.merchant_source_id,
+        category_detail=row.category_detail,
+        category_confidence=row.category_confidence,
     )
 
 

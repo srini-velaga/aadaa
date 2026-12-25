@@ -45,6 +45,11 @@ class Record:
     provider_category: Category | None
     predecessor_source_id: str | None = None
     link_number: int = 0
+    # Stored for later. See ADR 0028.
+    authorized_on: date | None = None
+    merchant_source_id: str | None = None
+    category_detail: str | None = None
+    category_confidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -249,6 +254,10 @@ def _apply_together(
             "pending",
             "merchant",
             "provider_category",
+            "authorized_on",
+            "merchant_source_id",
+            "category_detail",
+            "category_confidence",
             "predecessor_source_id",
             "removed_at",
             "current",
@@ -323,6 +332,10 @@ def record_transaction(
     provider_category: Category | None,
     predecessor_source_id: str | None = None,
     link_number: int = 0,
+    authorized_on: date | None = None,
+    merchant_source_id: str | None = None,
+    category_detail: str | None = None,
+    category_confidence: str | None = None,
 ) -> UUID:
     """Store the source's latest version of a row and return its stable ID.
 
@@ -344,6 +357,10 @@ def record_transaction(
         "pending": pending,
         "merchant": merchant,
         "provider_category": provider_category,
+        "authorized_on": authorized_on,
+        "merchant_source_id": merchant_source_id,
+        "category_detail": category_detail,
+        "category_confidence": category_confidence,
         "removed_at": None,
     }
     # Only an account that went on under another ID has a number.
@@ -555,6 +572,10 @@ def combine_transactions(
                     provider_category=_category(row.provider_category),
                     predecessor_source_id=row.predecessor_source_id,
                     link_number=link_number,
+                    authorized_on=row.authorized_on,
+                    merchant_source_id=row.merchant_source_id,
+                    category_detail=row.category_detail,
+                    category_confidence=row.category_confidence,
                 )
             )
         changes.append(Move(row.source_id, old_account_id, new_account_id))

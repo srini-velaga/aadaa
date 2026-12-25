@@ -54,6 +54,18 @@ class ConnectionStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class Access:
+    status: ConnectionStatus
+    # When the owner's permission at the institution runs out. None if the provider
+    # names no such time.
+    expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.expires_at is not None:
+            _require_aware(self.expires_at)
+
+
+@dataclass(frozen=True)
 class Connection:
     id: str
     institution_id: str
@@ -104,10 +116,11 @@ class ProviderBalance:
     observed_at: datetime
     current: Money | None
     available: Money | None
+    credit_limit: Money | None = None
 
     def __post_init__(self) -> None:
         _require_aware(self.observed_at)
-        _require_one_currency(self.current, self.available)
+        _require_one_currency(self.current, self.available, self.credit_limit)
 
 
 @dataclass(frozen=True)
@@ -123,7 +136,12 @@ class ProviderTransaction:
     # The pending transaction that this posted one replaces, when known.
     pending_id: str | None = None
     merchant: str | None = None
+    # The provider's ID for the merchant, the same at every bank.
+    merchant_id: str | None = None
     category: str | None = None
+    # The provider's own finer category, and how sure it is of it.
+    category_detail: str | None = None
+    category_confidence: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Money):
@@ -189,6 +207,9 @@ class Security:
     name: str
     kind: SecurityType
     ticker: str | None = None
+    # In the provider's words. The type is finer than ours, which knows no crypto.
+    type: str | None = None
+    sector: str | None = None
 
 
 @dataclass(frozen=True)
@@ -200,6 +221,8 @@ class Position:
     price: Money | None
     price_as_of: date | None
     value: Money | None
+    # What the owner paid for all of it.
+    cost_basis: Money | None = None
 
     def __post_init__(self) -> None:
         if self.quantity is not None:
@@ -217,6 +240,8 @@ class PositionSnapshot:
     # Only a complete snapshot shows that a missing position was sold.
     complete: bool
     positions: tuple[Position, ...]
+    # Money borrowed from the institution to invest. More debt is a larger amount.
+    margin_loan: Money | None = None
 
     def __post_init__(self) -> None:
         _require_aware(self.as_of)
@@ -305,7 +330,8 @@ class ConnectionLifecycle(Protocol):
     def complete_link(self, public_token: Secret) -> Link:
         """Exchange the token from a finished first sign-in."""
 
-    def connection_status(self, credential: Secret) -> ConnectionStatus: ...
+    def fetch_access(self, credential: Secret) -> Access:
+        """Say whether the sign-in still works. An ended one is an answer, no error."""
 
     def disconnect(self, credential: Secret) -> None:
         """Revoke access. Repeating it is safe."""

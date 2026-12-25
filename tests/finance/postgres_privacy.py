@@ -367,7 +367,7 @@ def test_disconnecting_ends_access_and_keeps_history(two: Owners) -> None:
         assert not resume_connection(conn, two.ids[1], system.connection)
     two.work()
     assert len(system.bank.asked) == synced, "A sync ran without consent"
-    assert system.bank.connection_status(system.credential) == "disconnected"
+    assert system.bank.fetch_access(system.credential).status == "disconnected"
     assert owned(two.admin, two.ids[1])["connection_credentials"] == 0
     done = two.connection()
     assert (done["state"], done["revocation"]) == ("disconnected", "confirmed")
@@ -509,7 +509,7 @@ def test_a_sync_that_is_running_stores_nothing_after_the_request(
     assert saved == (moment != "balances")
     assert system.jobs()[-1][1:3] == ("blocked", "disconnected")
     two.work()
-    assert system.bank.connection_status(system.credential) == "disconnected"
+    assert system.bank.fetch_access(system.credential).status == "disconnected"
 
 
 def test_an_action_needs_its_own_new_code(two: Owners) -> None:
@@ -682,7 +682,7 @@ def test_deleting_an_owner_leaves_only_the_record(
     assert f"Erased owner {one}" in caplog.text
     two.system.deliver()
     two.system.sweep()
-    assert two.system.bank.connection_status(two.system.credential) == "disconnected"
+    assert two.system.bank.fetch_access(two.system.credential).status == "disconnected"
     assert left(two, one) == {"erasures"}
     assert caplog.text.count("Erased") == 1 and "still be open" not in caplog.text
     with two.admin.connect() as conn:
@@ -812,7 +812,7 @@ def test_access_ends_even_if_the_data_cannot_be_deleted(two: Owners) -> None:
         conn.exec_driver_sql(f"REVOKE {erase} FROM finance_worker")
     assert two.system.sweep() == 503
     assert two.system.deliver() == [204]
-    assert two.system.bank.connection_status(two.system.credential) == "disconnected"
+    assert two.system.bank.fetch_access(two.system.credential).status == "disconnected"
     with two.admin.begin() as conn:
         conn.exec_driver_sql(f"GRANT {erase} TO finance_worker")
     two.system.sweep()

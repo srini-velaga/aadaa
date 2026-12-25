@@ -38,6 +38,9 @@ An uncategorized outflow still counts as spending unless it waits for transfer
 review, and an uncategorized inflow is reported as unclassified. On 2026-12-24
 the owner confirmed this for loan payments, cash, checks and payment apps.
 
+Plaid's own detailed category is stored next to ours, with the other details in
+[0028](0028-provider-details.md).
+
 ## Linking
 
 A first sign-in asks for transactions only, with the longest history Plaid allows,
