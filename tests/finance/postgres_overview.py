@@ -113,6 +113,8 @@ def test_overview_is_exact_and_private(
                 "day": "2026-02-28",
                 "amount": "1300",
                 "partial": False,
+                "change": {"amount": "1200", "percent": "1200.00"},
+                "change_to_end": {"amount": "0", "percent": "0.00"},
             }
         ],
     }
@@ -133,6 +135,58 @@ def test_overview_is_exact_and_private(
         None,
     )
     assert other["coverage"]["unavailable"] == [str(CARD), str(BROKERAGE)]
+
+
+def test_history_compares_only_months_that_count_the_same_accounts(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    readings: dict[UUID, dict[int, str | None]] = {
+        CHECKING: {1: "-50", 2: "100", 3: None, 4: "80", 5: "80", 6: "100", 7: "130"},
+        # Added later, which is not a gain.
+        BROKERAGE: {5: "500"},
+    }
+    with admin.begin() as conn:
+        for account, months in readings.items():
+            for month, amount in months.items():
+                value = None if amount is None else Decimal(amount)
+                day = date(2026, month, 1)
+                record_balance(conn, owners[1], account, "USD", value, day)
+    report = get(1, "/v1/overview", start="2026-02-01", end="2026-08-01")
+    unknown = (None, None)
+
+    def changes(name: str) -> dict[str, tuple[str | None, str | None]]:
+        return {
+            point["period"]: (point[name]["amount"], point[name]["percent"])
+            for point in report["history"]
+        }
+
+    assert [p["amount"] for p in report["history"]] == [
+        "100",
+        None,
+        "80",
+        "580",
+        "600",
+        "630",
+    ]
+    assert changes("change") == {
+        # Compared with the day before the range, when net worth was negative.
+        "2026-02": ("150", None),
+        "2026-03": unknown,
+        "2026-04": unknown,
+        "2026-05": unknown,
+        "2026-06": ("20", "3.45"),
+        "2026-07": ("30", "5.00"),
+    }
+    assert changes("change_to_end") == {
+        "2026-02": unknown,
+        "2026-03": unknown,
+        "2026-04": unknown,
+        "2026-05": ("50", "8.62"),
+        "2026-06": ("30", "5.00"),
+        "2026-07": ("0", "0.00"),
+    }
 
 
 def test_a_paid_off_card_is_plain_zero(
