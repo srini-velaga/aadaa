@@ -31,7 +31,15 @@ Confirm the active rules include pull_request, deletion and non_fast_forward. Th
 
 ## Required check
 
-Mark **Verify affected targets** as required. It is the job in `.github/workflows/ci.yml` and the only check that needs requiring. It has no path filters, so it reports on every PR, including documentation changes. Steps that a PR does not need are skipped inside the job, and any failed step fails it.
+Mark **Verify affected targets** as required. It is the last job in `.github/workflows/ci.yml` and the only check that needs requiring. It waits for the jobs that run side by side, and passes only if all of them passed:
+
+| Job | Runs |
+| --- | --- |
+| Code, images and previews | Formatting, types, unit tests, API client drift, web build, `make test-previews`, service images, local startup |
+| Database tests | `make check-database` |
+| Browser tests | `make check-demo` |
+
+No job has path filters, so the check reports on every PR, including documentation changes. Steps that a PR does not need are skipped inside the jobs. A new job must be added to `needs` of the last one, which `tests/ci/test_workflow.py` checks.
 
 The owner sets this in GitHub Settings → Rules → Rulesets. Edit the active ruleset for the default branch, select **Require status checks to pass**, add **Verify affected targets** and choose **GitHub Actions** as its source. `.github/default-branch.json` does not include this rule.
 
