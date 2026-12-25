@@ -88,7 +88,7 @@ def test_every_chart_fits_its_viewport(
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(preview_url)
     sliders = page.get_by_role("slider")
-    expect(sliders).to_have_count(6)
+    expect(sliders).to_have_count(4)
     for slider in sliders.all():
         svg = slider.locator("svg")
         expect(svg).to_be_visible()
@@ -97,7 +97,7 @@ def test_every_chart_fits_its_viewport(
         assert drawn["width"] <= card["width"] + 1
     for summary in page.locator("summary").all():
         summary.click()
-    expect(page.get_by_role("table")).to_have_count(6)
+    expect(page.get_by_role("table")).to_have_count(4)
     assert page.locator("tbody th, tbody td").evaluate_all(
         """cells => cells.every(cell =>
             getComputedStyle(cell).fontVariantNumeric === 'tabular-nums')"""
@@ -108,7 +108,7 @@ def test_every_chart_fits_its_viewport(
 def test_charts_redraw_when_the_viewport_narrows(page: Page, preview_url: str) -> None:
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(preview_url)
-    svg = page.get_by_role("slider", name="Net worth chart").locator("svg")
+    svg = page.get_by_role("slider", name="Monthly cash flow chart").locator("svg")
     expect(svg).to_be_visible()
     page.set_viewport_size({"width": 360, "height": 800})
     expect(svg).to_have_attribute("width", re.compile(r"^2\d\d$"))
@@ -116,25 +116,29 @@ def test_charts_redraw_when_the_viewport_narrows(page: Page, preview_url: str) -
 
 def test_arrow_keys_read_values_and_gaps(page: Page, preview_url: str) -> None:
     page.goto(preview_url)
-    chart = page.get_by_role("slider", name="Net worth chart")
+    chart = page.get_by_role("slider", name="Monthly cash flow chart")
     expect(chart.locator("svg")).to_be_visible()
     page.keyboard.press("Tab")
     expect(chart).to_be_focused()
-    expect(chart).to_have_attribute("aria-valuetext", re.compile("Dec 2026"))
-    assert "$47,655.18" in _tooltip(page, "Net worth chart")
+    expect(chart).to_have_attribute("aria-valuetext", re.compile("Jun 2026"))
+    assert "$2,875.30" in _tooltip(page, "Monthly cash flow chart")
 
     page.keyboard.press("ArrowLeft")
     expect(chart).to_have_attribute(
-        "aria-valuetext", "Nov 2026: Net worth $38,110.905, Coverage Partial"
+        "aria-valuetext",
+        "May 2026: Income $5,450.00, Spending $6,120.75, Net -$670.75, "
+        "Coverage Complete",
     )
     page.keyboard.press("Home")
-    for _ in range(3):
+    for _ in range(2):
         page.keyboard.press("ArrowRight")
     expect(chart).to_have_attribute(
-        "aria-valuetext", "Apr 2026: Net worth Unavailable, Coverage No data"
+        "aria-valuetext",
+        "Mar 2026: Income Unavailable, Spending Unavailable, Net Unavailable, "
+        "Coverage No data",
     )
-    tooltip = _tooltip(page, "Net worth chart")
-    assert "Apr 2026" in tooltip and "Unavailable" in tooltip
+    tooltip = _tooltip(page, "Monthly cash flow chart")
+    assert "Mar 2026" in tooltip and "Unavailable" in tooltip
     assert "$" not in tooltip
 
     page.keyboard.press("Escape")
@@ -190,8 +194,8 @@ def test_table_survives_a_failed_chart_download(page: Page, preview_url: str) ->
 
     page.route("**/*.js", block_echarts)
     page.goto(preview_url)
-    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(6)
-    expect(page.get_by_role("table")).to_have_count(6)
+    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(4)
+    expect(page.get_by_role("table")).to_have_count(4)
     expect(page.get_by_role("slider")).to_have_count(0)
 
 
@@ -208,7 +212,7 @@ def test_new_data_retries_a_failed_chart_download(page: Page, preview_url: str) 
     page.route("**/*.js", block_echarts)
     page.goto(preview_url)
     page.get_by_role("radio", name="ready").check()
-    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(7)
+    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(5)
     blocked = False
     page.get_by_role("radio", name="loading").check()
     page.get_by_role("radio", name="ready").check()
@@ -217,7 +221,7 @@ def test_new_data_retries_a_failed_chart_download(page: Page, preview_url: str) 
 
 
 @pytest.mark.parametrize("width", [320, 360])
-@pytest.mark.parametrize("name", ["Long category names chart", "Long amounts chart"])
+@pytest.mark.parametrize("name", ["Long fund names chart", "Long amounts chart"])
 def test_long_text_never_hides_the_tooltip_or_widens_the_page(
     page: Page, preview_url: str, name: str, width: int
 ) -> None:
@@ -235,20 +239,20 @@ def test_long_text_never_hides_the_tooltip_or_widens_the_page(
 
 def test_page_keys_move_the_same_way_as_arrows(page: Page, preview_url: str) -> None:
     page.goto(preview_url)
-    chart = page.get_by_role("slider", name="Net worth chart")
+    chart = page.get_by_role("slider", name="Monthly cash flow chart")
     expect(chart.locator("svg")).to_be_visible()
     chart.focus()
-    for key, position in (("Home", "1"), ("ArrowUp", "2"), ("PageUp", "12")):
+    for key, position in (("Home", "1"), ("ArrowUp", "2"), ("PageUp", "6")):
         page.keyboard.press(key)
         expect(chart).to_have_attribute("aria-valuenow", position)
     page.keyboard.press("PageDown")
-    expect(chart).to_have_attribute("aria-valuenow", "2")
+    expect(chart).to_have_attribute("aria-valuenow", "1")
 
 
 def test_tables_work_without_javascript(browser: Browser, preview_url: str) -> None:
     context = browser.new_context(java_script_enabled=False)
     page = context.new_page()
     page.goto(preview_url)
-    page.get_by_text("View net worth as a table").click()
-    expect(page.get_by_role("cell", name="$38,110.905")).to_be_visible()
+    page.get_by_text("View monthly cash flow as a table").click()
+    expect(page.get_by_role("cell", name="$6,120.75")).to_be_visible()
     context.close()

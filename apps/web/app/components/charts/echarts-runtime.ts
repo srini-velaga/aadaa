@@ -1,4 +1,4 @@
-import { BarChart, LineChart } from "echarts/charts";
+import { BarChart } from "echarts/charts";
 import {
   GridComponent,
   LegendComponent,
@@ -8,10 +8,9 @@ import {
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 
-// Registering only what the four charts use keeps the lazy chunk small.
+// Registering only what the two charts use keeps the lazy chunk small.
 echarts.use([
   BarChart,
-  LineChart,
   GridComponent,
   LegendComponent,
   MarkAreaComponent,

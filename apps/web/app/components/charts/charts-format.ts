@@ -190,6 +190,19 @@ function sum(values: readonly bigint[]): bigint {
 const isKnown = (amount: ChartAmount): amount is string =>
   amount !== null && isValidDecimalString(amount);
 
+/** Adds decimal strings exactly. The result keeps as many decimals as the longest. */
+export function addAmounts(amounts: readonly string[]): string {
+  const digits = Math.max(
+    0,
+    ...amounts.map((amount) => amount.trim().split(".")[1]?.length ?? 0),
+  );
+  const total = sum(toScaledIntegers(amounts));
+  const text = `${total < 0n ? -total : total}`.padStart(digits + 1, "0");
+  const whole = text.slice(0, text.length - digits);
+  const decimals = digits > 0 ? "." + text.slice(-digits) : "";
+  return (total < 0n ? "-" : "") + whole + decimals;
+}
+
 /**
  * Share of the known total, rounded half away from zero to one decimal place
  * with integer arithmetic. Follows ADR 0008: negative amounts keep their sign,

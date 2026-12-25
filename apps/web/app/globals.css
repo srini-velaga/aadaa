@@ -79,6 +79,14 @@ body {
 [role="slider"] svg text {
   font-variant-numeric: tabular-nums !important;
 }
+/* Inside a tile with an ink background, the same class names mean light colors. */
+.on-ink {
+  --color-action: var(--color-white);
+  --color-warning: var(--color-white);
+  --color-muted: var(--color-on-ink-muted);
+  --color-ink: var(--color-white);
+  color: var(--color-ink);
+}
 .wrap {
   width: min(var(--wrap, 1120px), 90%);
   margin-inline: auto;

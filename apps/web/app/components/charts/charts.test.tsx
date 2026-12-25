@@ -1,4 +1,3 @@
-import { palette } from "../../palette";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,25 +12,15 @@ import {
 } from "./charts-format";
 import { fillPeriods } from "./charts-periods";
 import {
+  buildAllocationView,
   buildCashFlowView,
-  buildNetWorthView,
-  buildRankedView,
+  readNetWorth,
   type ChartView,
 } from "./charts-views";
-import {
-  syntheticAllocation,
-  syntheticCashFlow,
-  syntheticNetWorth,
-  syntheticSpending,
-} from "./charts.fixtures";
-import type { NetWorthData } from "./charts.types";
+import { syntheticAllocation, syntheticCashFlow } from "./charts.fixtures";
+import type { CashFlowData, NetWorthData } from "./charts.types";
 import { echarts } from "./echarts-runtime";
-import {
-  AllocationChart,
-  CashFlowChart,
-  NetWorthChart,
-  SpendingChart,
-} from "./index";
+import { AllocationChart, CashFlowChart } from "./index";
 
 function draw(view: ChartView | null): string {
   if (!view) throw new Error("expected a drawable view");
@@ -47,48 +36,39 @@ function draw(view: ChartView | null): string {
   return svg;
 }
 
-/** Joined stretches of one line series, as lists of x and y positions. */
-function joinedRuns(svg: string, color: string): string[] {
-  const path = [...svg.matchAll(/<path [^>]*>/g)]
-    .map(([tag]) => tag)
-    .find((tag) => tag.includes('fill="none"') && tag.includes(color));
-  return (path?.match(/ d="([^"]+)"/)?.[1] ?? "")
-    .split("M")
-    .filter((part) => part.includes("L"));
+/** Months in a row, where one list gives the income and the rest follows from it. */
+function flow(amounts: (string | null)[], first = "2026-01"): CashFlowData {
+  const start = new Date(first + "-01");
+  return {
+    currency: "USD",
+    months: amounts.map((income, index) => {
+      const month = new Date(start);
+      month.setUTCMonth(start.getUTCMonth() + index);
+      const spending = income === null ? null : "0.00";
+      return {
+        period: month.toISOString().slice(0, 7),
+        income,
+        spending,
+        net: income,
+      };
+    }),
+  };
 }
 
 const cells = (html: string) =>
   [...html.matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/g)].map((match) => match[1]);
 
 describe("missing periods", () => {
-  it("breaks the net worth line at every gap instead of joining it", () => {
-    const view = buildNetWorthView(syntheticNetWorth, "en-US");
-    const svg = draw(view);
-    const runs = joinedRuns(svg, palette["series-primary"]);
-    // January to March, then October to December. Nothing joins across.
-    expect(runs.map((run) => run.split("L").length)).toEqual([3, 3]);
-    // June and August stand alone, so they need a visible marker. November
-    // is partial and December is the latest point.
-    const markers = [...svg.matchAll(/matrix[^>]* ecmeta_data_index="(\d+)"/g)];
-    expect(markers.map((match) => match[1])).toEqual(["5", "7", "10", "11"]);
-  });
-
   it.each([
-    ["a year of days", 365, [40, 41, 42, 200]],
-    ["a few days", 7, [3]],
+    ["ten years", 120, [40, 41, 42, 100]],
+    ["a few months", 7, [3]],
   ])("shades exactly the missing periods across %s", (_, count, missing) => {
-    const start = Date.UTC(2026, 0, 1);
-    const view = buildNetWorthView(
-      {
-        currency: "USD",
-        interval: "day",
-        points: Array.from({ length: count }, (_value, index) => ({
-          period: new Date(start + index * 86_400_000)
-            .toISOString()
-            .slice(0, 10),
-          amount: missing.includes(index) ? null : "100.00",
-        })),
-      },
+    const view = buildCashFlowView(
+      flow(
+        Array.from({ length: count }, (_value, index) =>
+          missing.includes(index) ? null : "100.00",
+        ),
+      ),
       "en-US",
     );
     const svg = draw(view);
@@ -113,17 +93,15 @@ describe("missing periods", () => {
   });
 
   it("keeps null, absent and unreadable values as gaps and zero as zero", () => {
-    const view = buildNetWorthView(
-      {
-        currency: "USD",
-        interval: "month",
-        points: [
-          { period: "2026-01", amount: "0.00" },
-          { period: "2026-02", amount: null },
-          { period: "2026-04", amount: "oops" },
-          { period: "2026-05", amount: "5" },
-        ],
-      },
+    const [zero, unknown, ...others] = flow([
+      "0.00",
+      null,
+      "1",
+      "oops",
+      "5",
+    ]).months;
+    const view = buildCashFlowView(
+      { currency: "USD", months: [zero, unknown, ...others.slice(1)] },
       "en-US",
     );
     expect(view?.rows.map((row) => row.cells[0])).toEqual([
@@ -167,15 +145,9 @@ describe("missing periods", () => {
   });
 
   it("orders periods that arrive out of order", () => {
-    const view = buildNetWorthView(
-      {
-        currency: "USD",
-        interval: "day",
-        points: [
-          { period: "2026-01-02", amount: "2" },
-          { period: "2026-01-01", amount: "1" },
-        ],
-      },
+    const [first, second] = flow(["1", "2"]).months;
+    const view = buildCashFlowView(
+      { currency: "USD", months: [second, first] },
       "en-US",
     );
     expect(view?.plotted[0]).toEqual([1, 2]);
@@ -197,14 +169,7 @@ describe("exact amounts", () => {
 
   it("puts exact values in the table even where drawing loses digits", () => {
     const html = renderToStaticMarkup(
-      <NetWorthChart
-        state="ready"
-        data={{
-          currency: "USD",
-          interval: "month",
-          points: [{ period: "2026-01", amount: "9007199254740993.25" }],
-        }}
-      />,
+      <CashFlowChart state="ready" data={flow(["9007199254740993.25"])} />,
     );
     expect(cells(html)).toContain("$9,007,199,254,740,993.25");
   });
@@ -250,32 +215,25 @@ describe("exact amounts", () => {
 
 describe("tables", () => {
   it("lists the same rows the chart draws", () => {
-    const flow = renderToStaticMarkup(
+    const table = renderToStaticMarkup(
       <CashFlowChart state="ready" data={syntheticCashFlow} />,
     );
-    // The spending series needs the white panel to reach 3:1.
-    expect(flow).toMatch(/<article\b[^>]*class="[^"]*\bbg-white\b/);
-    expect(cells(flow)).toEqual(
+    expect(cells(table)).toEqual(
       expect.arrayContaining(["May 2026", "$6,120.75", "-$670.75"]),
     );
-    expect(flow).toContain("<caption");
-    expect(flow).toContain('scope="row"');
-    expect(flow).toContain('scope="col"');
+    expect(table).toContain("<caption");
+    expect(table).toContain('scope="row"');
+    expect(table).toContain('scope="col"');
 
-    const view = buildRankedView(
-      { currency: "USD", items: syntheticSpending.categories },
-      "spending",
-      "en-US",
-    );
+    const view = buildAllocationView(syntheticAllocation, "en-US");
     expect(view?.rows.map((row) => row.label)).toEqual([
-      "Housing",
-      "Groceries",
-      "Dining and takeaway",
-      "Transport",
-      "Gifts",
-      "Travel",
+      "Synthetic US Stock Fund",
+      "Synthetic International Fund",
+      "Synthetic Bond Fund",
+      "Cash",
+      "Synthetic Private Note",
     ]);
-    expect(view?.plotted[0]).toEqual([1850, 642.18, 318.64, 204.07, 0, -45]);
+    expect(view?.plotted[0]).toEqual([16400.25, 8210.11, 5180.08, 3000, null]);
   });
 
   it("states allocation coverage and never gives an unpriced holding a share", () => {
@@ -313,36 +271,37 @@ describe("tables", () => {
   });
 
   it("marks a partial subtotal in the coverage statement and the table", () => {
+    const [first, ...months] = syntheticCashFlow.months;
     const html = renderToStaticMarkup(
-      <NetWorthChart state="ready" data={syntheticNetWorth} />,
+      <CashFlowChart
+        state="ready"
+        data={{
+          ...syntheticCashFlow,
+          months: [{ ...first, partial: true }, ...months],
+        }}
+      />,
     );
     expect(html).toContain("Covers all 4 accounts.");
-    expect(html).toContain("Partial figures for Nov 2026.");
-    expect(html).toContain(
-      "No data for Apr 2026 to May 2026, Jul 2026, and Sep 2026.",
-    );
+    expect(html).toContain("Partial figures for Jan 2026.");
+    expect(html).toContain("No data for Mar 2026.");
     expect(cells(html)).toContain("Partial");
   });
 });
 
 describe("coverage claims", () => {
-  const points = [
-    { period: "2026-01", amount: "1" },
-    { period: "2026-02", amount: "2" },
-  ];
-  const statuses = (data: Partial<NetWorthData>) =>
-    buildNetWorthView(
-      { currency: "USD", interval: "month", points, ...data },
-      "en-US",
-    )?.rows.map((row) => row.cells[1]);
+  const { months } = flow(["1", "2"]);
+  const statuses = (data: Partial<CashFlowData>) =>
+    buildCashFlowView({ currency: "USD", months, ...data }, "en-US")?.rows.map(
+      (row) => row.cells[3],
+    );
 
   it("never calls a figure complete when the chart leaves out accounts", () => {
     const coverage = { included: 3, total: 4, unit: "accounts" };
     expect(statuses({ coverage })).toEqual(["Partial", "Partial"]);
     const html = renderToStaticMarkup(
-      <NetWorthChart
+      <CashFlowChart
         state="ready"
-        data={{ currency: "USD", interval: "month", points, coverage }}
+        data={{ currency: "USD", months, coverage }}
       />,
     );
     expect(html).toContain("Covers 3 of 4 accounts.");
@@ -351,13 +310,11 @@ describe("coverage claims", () => {
   });
 
   it("does not call partial periods gaps when it shortens the list", () => {
-    const view = buildNetWorthView(
+    const view = buildCashFlowView(
       {
         currency: "USD",
-        interval: "month",
-        points: Array.from({ length: 12 }, (_, index) => ({
-          period: `2026-${String(index + 1).padStart(2, "0")}`,
-          amount: "1",
+        months: flow(Array(12).fill("1")).months.map((month, index) => ({
+          ...month,
           partial: index % 2 === 0,
         })),
       },
@@ -385,20 +342,8 @@ describe("locales and axis labels", () => {
     [["-3", "4"]],
     [["0", "0"]],
     [["12345678.90"]],
-  ])("gives every net worth tick its own label for %j", (amounts) => {
-    const svg = draw(
-      buildNetWorthView(
-        {
-          currency: "USD",
-          interval: "month",
-          points: amounts.map((amount, index) => ({
-            period: `2026-0${index + 1}`,
-            amount,
-          })),
-        },
-        "en-US",
-      ),
-    );
+  ])("gives every tick its own label for %j", (amounts) => {
+    const svg = draw(buildCashFlowView(flow(amounts), "en-US"));
     const ticks = [...svg.matchAll(/>(-?\$[^<]+)</g)].map((match) => match[1]);
     expect(ticks.length).toBeGreaterThan(1);
     expect(new Set(ticks).size).toBe(ticks.length);
@@ -430,13 +375,13 @@ describe("locales and axis labels", () => {
     expect(resolveLocale("de-de")).toBe("de-DE");
     for (const locale of ["en_US", ""]) {
       const html = renderToStaticMarkup(
-        <NetWorthChart
+        <CashFlowChart
           state="ready"
-          data={syntheticNetWorth}
+          data={syntheticCashFlow}
           locale={locale}
         />,
       );
-      expect(cells(html)).toContain("$41,250.10");
+      expect(cells(html)).toContain("$3,815.42");
     }
   });
 
@@ -449,13 +394,30 @@ describe("locales and axis labels", () => {
   });
 });
 
+describe("the net worth table", () => {
+  it("names every period and what is unknown or partial", () => {
+    const data: NetWorthData = {
+      currency: "USD",
+      interval: "day",
+      points: [
+        { period: "2026-03-01", amount: "3", partial: true },
+        { period: "2026-02-27", amount: "1", partial: false },
+      ],
+    };
+    const view = readNetWorth(data, "en-US");
+    expect(view?.rowHeading).toBe("Date");
+    expect(view?.rows.map(({ label, cells }) => [label, ...cells])).toEqual([
+      ["Feb 27, 2026", "$1.00", "Complete"],
+      ["Feb 28, 2026", "Unavailable", "No data"],
+      ["Mar 1, 2026", "$3.00", "Partial"],
+    ]);
+    expect(view?.gaps).toEqual([[1, 1]]);
+    expect(readNetWorth({ ...data, currency: "ZZZ" }, "en-US")).toBeNull();
+  });
+});
+
 describe("states", () => {
-  const charts = [
-    NetWorthChart,
-    CashFlowChart,
-    SpendingChart,
-    AllocationChart,
-  ] as const;
+  const charts = [CashFlowChart, AllocationChart] as const;
 
   it.each(charts)(
     "covers loading, empty and failed without amounts",
@@ -478,24 +440,14 @@ describe("states", () => {
 
   it("treats an empty list as empty, not as a zero chart", () => {
     const html = renderToStaticMarkup(
-      <SpendingChart
-        state="ready"
-        data={{ currency: "USD", categories: [] }}
-      />,
+      <CashFlowChart state="ready" data={{ currency: "USD", months: [] }} />,
     );
     expect(html).toContain("No data yet");
   });
 
   it("keeps the table when every value is missing", () => {
     const html = renderToStaticMarkup(
-      <NetWorthChart
-        state="ready"
-        data={{
-          currency: "USD",
-          interval: "month",
-          points: [{ period: "2026-01", amount: null }],
-        }}
-      />,
+      <CashFlowChart state="ready" data={flow([null])} />,
     );
     expect(html).toContain("No values are available to draw.");
     expect(cells(html)).toContain("Unavailable");
@@ -503,18 +455,13 @@ describe("states", () => {
   });
 
   it("fails visibly on data it cannot trust", () => {
+    const [month] = syntheticCashFlow.months;
     for (const data of [
-      { ...syntheticNetWorth, currency: "ZZZ" },
-      {
-        ...syntheticNetWorth,
-        points: [
-          { period: "2026-01", amount: "1" },
-          { period: "2026-01", amount: "2" },
-        ],
-      },
+      { ...syntheticCashFlow, currency: "ZZZ" },
+      { ...syntheticCashFlow, months: [month, month] },
     ]) {
       const html = renderToStaticMarkup(
-        <NetWorthChart state="ready" data={data} />,
+        <CashFlowChart state="ready" data={data} />,
       );
       expect(html).toContain("could not be read");
       expect(html).not.toContain("<table");
@@ -525,12 +472,7 @@ describe("states", () => {
 describe("boundaries", () => {
   it("renders the preview page with every chart", () => {
     const html = renderToStaticMarkup(<ChartsPreviewPage />);
-    for (const title of [
-      "Net worth",
-      "Monthly cash flow",
-      "Spending by category",
-      "Allocation",
-    ]) {
+    for (const title of ["Monthly cash flow", "Allocation"]) {
       expect(html).toContain(title);
     }
   });
