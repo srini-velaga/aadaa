@@ -523,12 +523,29 @@ it("lists the newest transactions and why some are not counted", () => {
               counterpartAccountId: null,
             },
           },
+          ...(
+            [
+              ["Transit", "unsupported_currency"],
+              ["Savings", "internal_transfer"],
+              ["Rewards", "card_payment"],
+              ["Check", "uncategorized"],
+            ] as const
+          ).map(([merchant, kind]) => ({
+            ...item,
+            id: kind,
+            merchant,
+            exclusion: { kind, counterpartAccountId: null },
+          })),
         ],
       }}
     />,
   );
   expect(html).toMatch(/Cafe.*Dec 27, 2025.*Dining.*-\$31\.75/);
-  expect(html).toMatch(/Unknown merchant.*Uncategorized · Left out/);
+  expect(html).toMatch(/Unknown merchant.*Uncategorized · Left out by you/);
+  expect(html).toMatch(/Transit.*Not counted, other currency/);
+  expect(html).toMatch(/Savings.*Not counted, own transfer/);
+  expect(html).toMatch(/Rewards.*Not counted, card payment/);
+  expect(html).toMatch(/Check.*Not counted, no category/);
   expect(html).toContain("Some may be missing: 2");
   expect(render(<Latest page={{ ...page, items: [] }} />)).toContain(
     "No transactions have posted yet.",

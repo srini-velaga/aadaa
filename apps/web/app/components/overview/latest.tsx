@@ -4,7 +4,7 @@ import { UNAVAILABLE } from "../charts/charts-format";
 import { effectiveCategory } from "../transactions/transactions.filters";
 import {
   categoryLabel,
-  exclusionLabel,
+  shortExclusion,
   formatTransactionAmount,
   formatTransactionDate as date,
   unsavedTransactions,
@@ -32,7 +32,7 @@ function Row({ transaction }: { transaction: TransactionRecord }) {
             <time dateTime={transaction.date}>{date(transaction.date)}</time>
             {" · "}
             {categoryLabel(id, categories)}
-            {exclusion && ` · ${exclusionLabel(transaction)}`}
+            {exclusion && ` · ${shortExclusion(transaction)}`}
           </span>
         </span>
         <span className="ml-auto font-semibold tabular-nums">
