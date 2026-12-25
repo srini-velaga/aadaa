@@ -1,5 +1,6 @@
 """Verify Supabase access tokens against a pinned project public key."""
 
+import logging
 import os
 import re
 from collections.abc import Iterator
@@ -13,10 +14,13 @@ import httpx
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from service_runtime.logs import describe
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
 from database.private import InactiveSession, private_engine, verified_transaction
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,8 @@ def private_transaction(claims: Claims) -> Iterator[tuple[Connection, UUID]]:
             yield context
     except InactiveSession:
         raise unauthorized() from None
-    except SQLAlchemyError, PermissionError, KeyError, ValueError:
+    except (SQLAlchemyError, PermissionError, KeyError, ValueError) as error:
+        logger.error("Private data unavailable: %s", describe(error))
         raise HTTPException(503, "Private data unavailable") from None
 
 

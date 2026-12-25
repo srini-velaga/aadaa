@@ -65,6 +65,9 @@ RETRY_DELAYS = (
     *[timedelta(days=1)] * 6,
 )
 LONGEST_WAIT = timedelta(days=1)
+# Failures in a row that need somebody's attention. The fifth comes after 17 hours, so
+# a short outage stays quiet and an alert still comes before a balance is stale.
+TROUBLE_AFTER = 5
 
 CLOSING_ZONE = ZoneInfo("America/New_York")
 

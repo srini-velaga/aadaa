@@ -31,6 +31,7 @@ from providers.contracts import (
 )
 from providers.plaid_http import plaid_from_env
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from service_runtime.logs import describe
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -225,7 +226,8 @@ def _explained() -> Iterator[None]:
         raise HTTPException(409, "The bank still needs a new sign-in") from None
     except ConnectionClosed:
         raise HTTPException(409, "Access ended. Link the bank as new") from None
-    except ProviderError:
+    except ProviderError as error:
+        logger.error("The bank service is unavailable: %s", describe(error))
         raise HTTPException(503, "The bank service is unavailable") from None
 
 

@@ -1,7 +1,9 @@
 """Store refresh jobs and the tasks that start them. See ADR 0018."""
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -22,6 +24,8 @@ from database.connection import owner_transaction
 from database.models import OutboxTask, SyncJob
 from database.refresh import due_connections, load_health, record_failure
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class Task:
@@ -35,6 +39,8 @@ class Task:
 class StartedJob:
     connection_id: UUID
     cause: JobCause
+    # How long the job waited to start.
+    waited: timedelta
 
 
 def receive_event(
@@ -129,6 +135,15 @@ def _recover(conn: Connection, owner_id: UUID) -> None:
             # Its killed runs recorded nothing. Without this the connection stays
             # due, and a new job would start the same failure again at once.
             fail_connection(conn, owner_id, job.connection_id)
+            health = load_health(conn, owner_id, job.connection_id)
+            logger.error(
+                "No run of job %s for connection %s ever reported back, "
+                "%s failures in a row, now %s",
+                job.id,
+                job.connection_id,
+                health.failures,
+                health.state,
+            )
 
 
 def mark_dispatched(conn: Connection, task: Task) -> None:
@@ -168,14 +183,15 @@ def start_job(conn: Connection, task: Task) -> StartedJob | None:
     ).one_or_none()
     if started is None:
         return None
-    return StartedJob(started.connection_id, JobCause(started.cause))
+    waited = started.started_at - started.created_at
+    return StartedJob(started.connection_id, JobCause(started.cause), waited)
 
 
 def finish_job(
     conn: Connection, task: Task, state: JobState, reason: JobReason | None
-) -> None:
-    """Record the result, unless another task has taken over the job."""
-    _end(
+) -> bool:
+    """Record the result. False if another task has taken over the job."""
+    return _end(
         conn, task.owner_id, task.job_id, state, reason, SyncJob.attempt == task.number
     )
 
@@ -202,8 +218,8 @@ def _end(
     state: JobState,
     reason: JobReason | None,
     *only_if: sa.ColumnElement[bool],
-) -> None:
-    _update(
+) -> bool:
+    ended = _update(
         conn,
         owner_id,
         job_id,
@@ -214,6 +230,7 @@ def _end(
         finished_at=func.clock_timestamp(),
         expected_by=None,
     )
+    return ended.one_or_none() is not None
 
 
 def _update(
@@ -227,5 +244,10 @@ def _update(
         sa.update(SyncJob)
         .where(SyncJob.owner_id == owner_id, SyncJob.id == job_id, *only_if)
         .values(**values)
-        .returning(SyncJob.connection_id, SyncJob.cause)
+        .returning(
+            SyncJob.connection_id,
+            SyncJob.cause,
+            SyncJob.created_at,
+            SyncJob.started_at,
+        )
     )

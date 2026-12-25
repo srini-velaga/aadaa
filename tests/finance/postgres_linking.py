@@ -599,15 +599,19 @@ def test_a_lost_database_connection_leaves_no_item_behind(
 ) -> None:
     body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
 
-    def cut(path: str) -> None:
-        if path == "/accounts/get":
-            with admin.begin() as conn:
-                conn.exec_driver_sql(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    "WHERE usename = 'finance_private'"
-                )
+    def cut(_: Any) -> None:
+        with admin.begin() as conn:
+            conn.exec_driver_sql(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE usename = 'finance_private'"
+            )
 
-    plaid.before = cut
+    def watch(path: str) -> None:
+        # An idle connection would be replaced, so wait until it is in use.
+        if path == "/accounts/get":
+            sa.event.listen(private_engine(), "begin", cut, once=True)
+
+    plaid.before = watch
     send(1, "POST", CONNECTIONS, 503, body)
     assert not plaid.items and not rows(admin, ProviderConnection)
 
@@ -771,11 +775,16 @@ def test_resuming_waits_for_a_sync_that_is_saving(
     assert results
 
 
-def test_failures_at_plaid_are_explained(send: Send, plaid: FakePlaid) -> None:
+def test_failures_at_plaid_are_explained(
+    send: Send, plaid: FakePlaid, caplog: pytest.LogCaptureFixture
+) -> None:
     body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
     send(1, "POST", CONNECTIONS, 422, body | {"public_token": "public-sandbox-old"})
+    refused = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert not refused
     plaid.down = {"/item/public_token/exchange"}
     send(1, "POST", CONNECTIONS, 503, body)
+    assert "service is unavailable: ProviderUnavailable" in caplog.text
     plaid.down = set()
     send(1, "POST", CONNECTIONS, 201, body)
 

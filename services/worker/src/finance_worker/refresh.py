@@ -31,6 +31,7 @@ from database.refresh import (
 from database.sync import ConsentWithdrawn, UnknownAccount
 
 from .holdings import refresh_holdings
+from .reports import report
 from .sync import sync_connection
 
 
@@ -71,6 +72,7 @@ def refresh_connection(
                 record_failure(conn, owner_id, connection_id, seen, wait)
         if not isinstance(error, ProviderError | UnknownAccount | ConsentWithdrawn):
             raise
+        report(connection_id, error)
     else:
         with owner_transaction(engine, owner_id) as conn:
             record_success(conn, owner_id, connection_id, seen)
@@ -96,6 +98,7 @@ def revoke_connection(
         wait = error.retry_after if isinstance(error, ProviderUnavailable) else None
         with owner_transaction(engine, owner_id) as conn:
             record_failure(conn, owner_id, connection_id, seen, wait)
+        report(connection_id, error)
     else:
         with owner_transaction(engine, owner_id) as conn:
             record_revoked(conn, owner_id, connection_id)

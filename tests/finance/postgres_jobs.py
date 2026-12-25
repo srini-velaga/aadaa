@@ -38,10 +38,17 @@ from postgres_sync import (
     CONFIG,
     assert_nothing_to_delete,
     connect,
+    cursor_of,
     ledger,
+    stored,
     worker,  # noqa: F401
 )
-from providers.contracts import Provider, ProviderUnavailable, Secret
+from providers.contracts import (
+    Provider,
+    ProviderError,
+    ProviderUnavailable,
+    Secret,
+)
 from providers.plaid import WebhookKey
 from sqlalchemy import Engine, select
 
@@ -58,8 +65,9 @@ from database.models import (
 )
 from database.provision_demo import provision
 from database.provision_worker import RECEIVER, provision_worker
-from database.refresh import record_ended
+from database.refresh import record_ended, resume_connection, withdraw_consent
 from database.seed import SECOND, seed
+from database.sync import save_sync
 
 QUEUE = "projects/synthetic/locations/us-east5/queues/refresh"
 
@@ -461,9 +469,15 @@ def test_runs_that_are_always_killed_stop(
     assert system.jobs() == before and not system.google.waiting
 
 
+def alarms(log: pytest.LogCaptureFixture) -> list[str]:
+    """The lines that send an email when hosted. See ADR 0027."""
+    return [r.getMessage() for r in log.records if r.levelno >= logging.ERROR]
+
+
 def test_an_outage_uses_up_its_budget_and_leaves_a_record(
     system: System,
     runtime: Engine,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     for number in range(1, len(RETRY_DELAYS) + 2):
         # The sweep finds a due connection by itself, without any webhook.
@@ -475,6 +489,9 @@ def test_an_outage_uses_up_its_budget_and_leaves_a_record(
         # The connection waits now, so there is nothing to do.
         system.sweep()
         assert not system.google.waiting
+        # Short outages are normal. The fifth failure in a row comes after 17 hours,
+        # a day before the first balance is shown as out of date.
+        assert len(alarms(caplog)) == max(0, number - 4)
     failed = [("scheduled", "failed", "provider", 1)] * len(RETRY_DELAYS)
     assert system.jobs() == [*failed, ("scheduled", "exhausted", "provider", 1)]
     assert health(runtime, system.connection).state == ConnectionState.PAUSED
@@ -483,6 +500,94 @@ def test_an_outage_uses_up_its_budget_and_leaves_a_record(
     system.sweep()
     system.deliver()
     assert system.jobs()[-1] == ("event", "blocked", "paused", 1)
+
+
+def test_an_alarm_says_what_failed_and_nothing_from_the_bank(
+    system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, "finance_worker")
+    system.webhook()
+    system.sweep()
+    system.deliver()
+    assert not alarms(caplog)
+    with system.admin.begin() as conn:
+        conn.execute(sa.update(ProviderConnection).values(failures=4))
+    system.plan(timedelta(0))
+    system.bank.fail_next(system.credential, ProviderUnavailable())
+    system.sweep()
+    system.deliver()
+    (alarm,) = alarms(caplog)
+    assert str(system.connection) in alarm
+    assert "failed, provider" in alarm and "5 failures in a row" in alarm
+    assert f"last success {time.strftime('%Y-%m-%d', time.gmtime())}" in alarm
+    for private in ("100.10", "20.05", "-10.10", "checking", "bank:1", str(DEMO)):
+        assert private not in caplog.text, private
+
+
+@pytest.mark.parametrize("disconnecting", [False, True])
+def test_a_refused_request_raises_the_alarm_at_once(
+    system: System,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    disconnecting: bool,
+) -> None:
+    """Such as wrong keys for Plaid. Waiting for the bank would not help."""
+    if disconnecting:
+        with system.admin.begin() as conn:
+            withdraw_consent(conn, DEMO, system.connection)
+    system.plan(timedelta(0))
+
+    def refuse(*args: object) -> None:
+        raise ProviderError
+
+    monkeypatch.setattr(system.bank, "fetch_balances", refuse)
+    monkeypatch.setattr(system.bank, "disconnect", refuse)
+    system.sweep()
+    system.deliver()
+    (alarm,) = alarms(caplog)
+    assert str(system.connection) in alarm
+    assert "ProviderError" in alarm and "in refuse" in alarm
+
+
+def test_a_failed_sync_can_be_run_again_after_every_retry_is_used_up(
+    system: System,
+    runtime: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Our own bug stops each run after it saved, until it is fixed."""
+
+    def crash_after_saving(*args: Any) -> None:
+        assert save_sync(*args)
+        raise RuntimeError("synthetic")
+
+    with monkeypatch.context() as broken:
+        broken.setattr("finance_worker.sync.save_sync", crash_after_saving)
+        for _ in range(len(RETRY_DELAYS) + 1):
+            system.plan(timedelta(0))
+            system.sweep()
+            system.deliver()
+    assert health(runtime, system.connection).state == ConnectionState.PAUSED
+    # Nothing of the failed runs was kept, so a replay starts where they did.
+    assert ledger(runtime) == {}
+    assert cursor_of(runtime, system.connection) is None
+
+    # What POST /v1/connections/{id}/resume stores, from two impatient clicks.
+    for _ in range(2):
+        with owner_transaction(runtime, DEMO) as conn:
+            add_job(conn, DEMO, system.connection, JobCause.OWNER)
+            assert resume_connection(conn, DEMO, system.connection)
+    for _ in range(2):
+        system.sweep()
+        system.deliver()
+    assert system.jobs()[-1] == ("owner", "succeeded", None, 1)
+    done = health(runtime, system.connection)
+    assert (done.state, done.failures) == (ConnectionState.ACTIVE, 0)
+    # Running every task again, in any order, changes nothing.
+    after = stored(system.admin)
+    assert ledger(runtime).keys() == {"a"}
+    for body in reversed(system.google.tasks.values()):
+        assert system.post(body) == 204
+    assert stored(system.admin) == after
 
 
 def test_an_expired_sign_in_and_its_repair_elsewhere(
@@ -541,6 +646,7 @@ def test_our_own_errors_count_and_stay_out_of_the_log(
     assert system.jobs() == [("event", "failed", "error", 1)]
     assert health(runtime, system.connection).failures == 1
     assert "RuntimeError" in caplog.text and "private details" not in caplog.text
+    assert "postgres_jobs.py:" in caplog.text and "in crash" in caplog.text
 
 
 def test_an_error_that_was_not_recorded_still_counts(
@@ -675,6 +781,20 @@ def test_owners_cannot_reach_each_others_jobs(
         owner_transaction(system.receiver_engine, SECOND) as conn,
     ):
         add_job(conn, DEMO, system.connection, JobCause.EVENT)
+
+
+def test_a_dropped_idle_connection_fails_nothing(system: System) -> None:
+    assert system.webhook() == 204
+    with system.admin.begin() as conn:
+        ended = conn.scalars(
+            sa.text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                " WHERE usename = :login"
+            ),
+            {"login": RECEIVER},
+        ).all()
+    assert ended and all(ended)
+    assert system.webhook() == 204
 
 
 def test_the_receiver_can_only_add_jobs(system: System) -> None:

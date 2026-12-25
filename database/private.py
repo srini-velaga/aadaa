@@ -4,9 +4,9 @@ from contextlib import contextmanager
 from functools import cache
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, create_engine, select, text
+from sqlalchemy import Connection, Engine, select, text
 
-from database.connection import runtime_url
+from database.connection import service_engine
 from database.models import Identity
 from database.privacy import is_closing
 from database.provision_private import LOGIN
@@ -14,14 +14,7 @@ from database.provision_private import LOGIN
 
 @cache
 def private_engine() -> Engine:
-    return create_engine(
-        runtime_url(LOGIN, os.environ["PRIVATE_DB_PASSWORD"]),
-        pool_size=5,
-        max_overflow=0,
-        pool_timeout=3,
-        hide_parameters=True,
-        connect_args={"connect_timeout": 3},
-    )
+    return service_engine(LOGIN, os.environ["PRIVATE_DB_PASSWORD"])
 
 
 class InactiveSession(Exception):

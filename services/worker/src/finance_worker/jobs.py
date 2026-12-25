@@ -9,9 +9,14 @@ from collections.abc import Callable
 from typing import Protocol
 from uuid import UUID
 
-from financial_core.connections import SCHEDULED, ConnectionState
+from financial_core.connections import (
+    SCHEDULED,
+    TROUBLE_AFTER,
+    ConnectionState,
+)
 from financial_core.jobs import TASK_LIMIT, JobCause, JobReason, JobState
 from providers.contracts import Provider, Secret
+from service_runtime.logs import describe
 from sqlalchemy import Engine
 
 from database.connection import owner_transaction
@@ -77,7 +82,7 @@ def sweep(engine: Engine, queue: Queue) -> bool:
             return False
         except Exception as error:
             # One owner's trouble must not hold up the others.
-            logger.error("Could not plan an owner's tasks: %s", type(error).__name__)
+            logger.error("Could not plan an owner's tasks: %s", describe(error))
             complete = False
     return complete
 
@@ -88,7 +93,7 @@ def _erase(engine: Engine, owner_id: UUID) -> bool:
         with owner_transaction(engine, owner_id) as conn:
             erased = erase_requested(conn, owner_id)
     except Exception as error:
-        logger.error("Could not erase owner %s: %s", owner_id, type(error).__name__)
+        logger.error("Could not erase owner %s: %s", owner_id, describe(error))
         return False
     if erased:
         # The record of last resort if a backup has to be restored.
@@ -124,7 +129,36 @@ def run_job(engine: Engine, access: Access, task: Task) -> None:
         return
     with owner_transaction(engine, task.owner_id) as conn:
         health = load_health(conn, task.owner_id, job.connection_id)
-        finish_job(conn, task, *_result(seen, health, reason))
+        state, why = _result(seen, health, reason)
+        recorded = finish_job(conn, task, state, why)
+    if recorded:
+        _report(task, job, health, state, why)
+
+
+def _report(
+    task: Task,
+    job: StartedJob,
+    health: ConnectionHealth,
+    state: JobState,
+    reason: JobReason | None,
+) -> None:
+    """Say how a run went. An error is what sends an email, see ADR 0027."""
+    trouble = state == JobState.EXHAUSTED or (
+        state == JobState.FAILED and health.failures >= TROUBLE_AFTER
+    )
+    last = health.last_success_at
+    logger.log(
+        logging.ERROR if trouble else logging.INFO,
+        "Job %s for connection %s %s%s after waiting %.0f s, "
+        "%s failures in a row, last success %s",
+        task.job_id,
+        job.connection_id,
+        state,
+        f", {reason}," if reason else "",
+        job.waited.total_seconds(),
+        health.failures,
+        last.isoformat(timespec="minutes") if last else "never",
+    )
 
 
 def _change_answers(engine: Engine, task: Task, job: StartedJob) -> bool:
@@ -133,7 +167,7 @@ def _change_answers(engine: Engine, task: Task, job: StartedJob) -> bool:
         with owner_transaction(engine, task.owner_id) as conn:
             carry_out_changes(conn, task.owner_id, job.connection_id)
     except Exception as error:
-        logger.error("Job %s changed no answer: %s", task.job_id, type(error).__name__)
+        logger.error("Job %s changed no answer: %s", task.job_id, describe(error))
         return False
     return True
 
@@ -159,8 +193,7 @@ def _refresh(
         attempt(engine, provider, task.owner_id, job.connection_id, credential)
         return JobReason.PROVIDER
     except Exception as error:
-        # The error's text could quote a transaction.
-        logger.error("Job %s failed: %s", task.job_id, type(error).__name__)
+        logger.error("Job %s failed: %s", task.job_id, describe(error))
     with owner_transaction(engine, task.owner_id) as conn:
         # Not every error has been counted. Without this the connection could stay
         # due, and every sweep would try again without a limit.

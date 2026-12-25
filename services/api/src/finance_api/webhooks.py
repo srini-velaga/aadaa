@@ -20,6 +20,7 @@ from financial_core.jobs import JobCause
 from providers.contracts import EventKind, ProviderError
 from providers.plaid import WebhookKey, webhook_event
 from service_runtime import create_app
+from service_runtime.logs import describe
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -163,7 +164,7 @@ def create_receiver(engine: Engine, lookup: KeyLookup) -> FastAPI:
         try:
             receive_event(engine, PROVIDER, event.connection_id, CAUSES[event.kind])
         except (SQLAlchemyError, PermissionError) as error:
-            logger.error("Could not store an event: %s", type(error).__name__)
+            logger.error("Could not store an event: %s", describe(error))
             raise HTTPException(503, "Try again later") from None
 
     return app
