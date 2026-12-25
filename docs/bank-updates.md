@@ -203,6 +203,32 @@ left deleted, and the worker ends their access at the pretend banks.
 Afterwards, delete the Supabase secret key again, and `.env.plaid`, so that Plaid's keys
 are only in Secret Manager and your password manager.
 
+**On real devices.** Bank updates must be on. On your computer, with the three lines for
+test users in `.env.private`:
+
+```sh
+make try-devices ENV_FILE=.env.private
+```
+
+It makes a test user and shows their address and, each time you press Enter, the two codes
+for signing in. No email arrives. On a computer, an iPhone and an Android phone, and in
+the app on a phone's home screen:
+
+1. **Leave your own account first.** Sign out, or use a private window. Then wait a minute
+   and sign in on the private site as the test user. When the site asks for the code from
+   the email, press Enter on the computer. Wait a minute again before the next device.
+2. Open **Accounts**. If it shows anything but pretend banks, you are in your own account,
+   so stop. Otherwise connect a bank and search for `Platypus OAuth Bank`. It
+   [opens a page of its own](https://plaid.com/docs/link/oauth/) and takes any name and
+   password. Check that you come back to the site and that the bank appears with accounts.
+   On the next device, choose another bank whose page opens the same way, such as Chase,
+   because the site warns about a bank that is there already. In the Sandbox, Plaid shows a
+   page of its own instead of the bank's. **Never type a real password.**
+
+Then type `done`, and keep the computer awake. It checks that the key at Google sealed each access, waits until the
+worker has updated every bank, and has the test user deleted. Allow 30 minutes, and
+afterwards delete the Supabase secret key again.
+
 **The off switch.** Run `off`, open **Accounts** on the site and check that saved accounts
 still show. In Cloud Shell, this must print nothing, which means that the API can no longer
 make links or open bank tokens:

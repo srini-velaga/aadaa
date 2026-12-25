@@ -489,7 +489,9 @@ def delete_leftovers(env: Environment, admin: Engine) -> None:
         print(f"  Deleting {len(found)} test users of an earlier run.")
 
 
-def clean_up(env: Environment, admin: Engine, sandbox: Sandbox, person: Person) -> None:
+def clean_up(
+    env: Environment, admin: Engine, sandbox: Sandbox | None, person: Person
+) -> None:
     """After a failure, ask for the deletion without waiting for it."""
 
     def say(line: str) -> None:
@@ -506,15 +508,22 @@ def clean_up(env: Environment, admin: Engine, sandbox: Sandbox, person: Person) 
             )
             if owner is not None:
                 request_erasure(conn, owner)
+            # The sign-in goes first, and the banks stay until their access has ended.
+            open_banks = conn.scalar(
+                text("SELECT count(*) FROM provider_connections WHERE owner_id = :id"),
+                {"id": person.owner},
+            )
         if owner is None:
             delete_user(env, person.id)
             say("  The test user is deleted.")
+            if open_banks:
+                say(f"✗ The worker is still ending bank access (owner {person.owner}).")
         else:
             say(f"  The worker deletes it the next time it runs (owner {owner}).")
     except (sa.exc.SQLAlchemyError, httpx.HTTPError) as error:
         say(f"✗ {person.email} is left over: {type(error).__name__}")
     # Last, because it can take long in an outage.
-    if not sandbox.remove_all():
+    if sandbox is not None and not sandbox.remove_all():
         say("✗ Plaid did not answer, so access to a pretend bank may be left there")
 
 
