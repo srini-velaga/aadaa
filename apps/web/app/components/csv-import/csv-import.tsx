@@ -34,8 +34,8 @@ type ChosenFile = {
   name: string;
   content: Uint8Array;
   csv: CsvFile;
-  /** The currency in which its columns were suggested, once they were. */
-  matchedIn?: string;
+  /** The account for which its columns were suggested, once they were. */
+  matchedFor?: ImportAccount;
 };
 type Checked = {
   request: ImportRequest;
@@ -220,14 +220,14 @@ export function CsvImport({
   /** Fills in what the file makes clear, once for each file. */
   function matchColumns() {
     if (!file || !account) return;
-    const { currency } = account;
-    if (file.matchedIn !== currency) {
-      const found = suggest(file.csv, currency);
-      if (!file.matchedIn) {
+    const last = file.matchedFor;
+    if (last?.currency !== account.currency || last.kind !== account.kind) {
+      const found = suggest(file.csv, account.currency);
+      if (!last) {
         setMapping({ ...NO_MAPPING, ...found });
         setSuggested(FILLED.filter((field) => found[field]));
       } else {
-        // Another currency can read the amounts in another way, and nothing else.
+        // The amounts and the reason for a sign depend on these two, and nothing else.
         const isTheirs = mapping.amount && !suggested.includes("amount");
         const amount = isTheirs ? mapping.amount : found.amount;
         setMapping({ ...mapping, amount, positive: "" });
@@ -236,7 +236,7 @@ export function CsvImport({
           ...(!isTheirs && amount ? (["amount"] as const) : []),
         ]);
       }
-      setFile({ ...file, matchedIn: currency });
+      setFile({ ...file, matchedFor: account });
     }
     go("columns");
   }

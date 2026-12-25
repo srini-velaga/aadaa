@@ -74,12 +74,29 @@ describe("suggesting the columns of a bank's file", () => {
       "€75,00",
       "(75.00 €)",
       "US$75.00",
-      "75.00 CR",
+      "75.00CR",
+      "75.00 Cr",
+      "usd75.00",
+      "Rs. 75.00",
+      "1’075.00",
+      "75.00*",
     ]) {
       const row = `2026-03-01,"${value}",Oak,0.75`;
       const file = read(`Date,Value,Merchant,Cashback\n${row}\n${row}`);
       expect(suggest(file, "EUR")).toMatchObject({ date: "Date", amount: "" });
     }
+  });
+
+  it("suggests no amount in another currency", () => {
+    const apple = read(files.APPLE_CARD);
+    expect(suggest(apple, "USD").amount).toBe("Amount (USD)");
+    expect(suggest(apple, "EUR").amount).toBe("");
+    expect(suggest(read("Amount ($)\n1.50"), "EUR").amount).toBe("");
+    expect(suggest(read("Amount ($)\n1.50"), "CAD").amount).toBe("Amount ($)");
+    const beside = read("Amount,Currency\n1.50,USD\n2.50,EUR\n3.50,");
+    expect(suggest(beside, "USD").amount).toBe("");
+    const all = read("Amount,Currency\n1.50,USD\n2.50,usd\n3.50,");
+    expect(suggest(all, "USD").amount).toBe("Amount");
   });
 
   it("leaves what is not clear empty", () => {

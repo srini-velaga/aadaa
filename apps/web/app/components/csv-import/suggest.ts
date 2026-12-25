@@ -71,10 +71,25 @@ export function suggestFormat(file: CsvFile, column: string) {
 
 type Column = { name: string; values: string[] };
 
-/** Whether it looks like an amount, also one that this account could not take. */
+/** Whether it could be an amount, however it is written and whatever this account takes. */
 const isNumber = (value: string) =>
-  /^[-+(\s]*[\d.][\d.,'\s]*[-+)\s]*$/.test(
-    value.replaceAll("\u2212", "-").replace(/[A-Z]{0,2}\p{Sc}|\b[A-Z]{2,3}\b/gu, ""),
+  /\d/.test(value) &&
+  !isDate(value) &&
+  !/\p{L}.*\p{L}.*\p{L}.*\p{L}/u.test(value);
+
+const CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
+
+/** Whether a name, or a column beside it, says that the amounts are in another currency. */
+const isForeign = (name: string, all: readonly Column[], currency: string) =>
+  (name.includes("$") && !readAmount("$1", currency)) ||
+  name
+    .match(/\b[A-Z]{3}\b/g)
+    ?.some((code) => CURRENCIES.has(code) && code !== currency) ||
+  all.some(
+    (column) =>
+      /currency/i.test(column.name) &&
+      !/original|foreign/i.test(column.name) &&
+      column.values.some((value) => value && value.toUpperCase() !== currency),
   );
 
 const names = (columns: readonly Column[]) =>
@@ -120,6 +135,7 @@ export function suggest(file: CsvFile, currency: string): Suggestions {
         ),
     ({ name, values }) =>
       !NOT_AMOUNT.test(name) &&
+      !isForeign(name, all, currency) &&
       most(values, (value) => readAmount(value, currency)) &&
       // Whole numbers alone could count anything.
       (/amount/i.test(name) || values.some((value) => /\.\d/.test(value))),

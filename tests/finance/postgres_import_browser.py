@@ -335,12 +335,15 @@ def test_browser_import_problems(
         expect(sign).to_be_focused()
         expect(sign).to_have_value("money_out")
         expect(main).to_contain_text("+$250.00")
-        # It belongs to the file, so another account keeps it. Another amount doesn't.
+        # The reason was the kind of account, so another kind asks again, like another
+        # amount does.
         button(page, "Back").click()
         page.get_by_label("Account", exact=True).select_option(label=BANK)
         button(page, "Continue").click()
-        expect(sign).to_have_value("money_out")
+        expect(sign).to_have_value("")
         amount = page.get_by_label("Amount", exact=True)
+        expect(amount).to_have_value("Amount")
+        sign.select_option("money_out")
         amount.select_option("Category")
         expect(sign).to_have_value("")
         sign.select_option("money_out")
@@ -414,6 +417,7 @@ def test_browser_import_problems(
             button(page, "Back").click()
             page.get_by_label("Account", exact=True).select_option(label=account)
             button(page, "Continue").click()
+            sign.select_option("money_out")
             with page.expect_response(
                 lambda r: r.request.method == "DELETE" and r.status == 204
             ):
@@ -508,6 +512,7 @@ def test_browser_import_problems(
             button(page, "Back").click()
             page.get_by_label("Account", exact=True).select_option(label=CARD)
             button(page, "Continue").click()
+            sign.select_option("money_out")
             check(page)
             button(page, "Cancel").click()
             expect(main).to_contain_text("If a copy of the file is still waiting")
