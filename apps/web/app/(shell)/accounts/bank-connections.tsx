@@ -685,7 +685,7 @@ export function BankConnections({
             <Retry name="Your banks" retry={retry} />
           ) : visible.length ? (
             <div
-              className={`grid grid-cols-1 gap-4 ${columns[Math.min(visible.length, 3) - 1]} ${task && "id" in task && task.kind !== "answer" ? "items-start" : ""}`}
+              className={`grid grid-cols-1 gap-4 has-[article_article_[aria-expanded=true]]:items-start ${columns[Math.min(visible.length, 3) - 1]} ${task && "id" in task && task.kind !== "answer" ? "items-start" : ""}`}
             >
               {visible.map((bank) => {
                 const mine = accountsOf(bank, accounts);
