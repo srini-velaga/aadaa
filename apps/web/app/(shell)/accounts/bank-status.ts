@@ -1,4 +1,4 @@
-import { type Bank, isUpdating } from "./banks";
+import { type Bank, isOver, isUpdating } from "./bank-state";
 
 /** A connection with what was true when it was read. */
 export type BankView = Bank & { updating: boolean };
@@ -19,6 +19,44 @@ function time(value: string) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+/**
+ * What became of its investments. Null when there is nothing to say, such as for a bank
+ * without an investment account.
+ */
+export function investmentsText(bank: BankView, holdsInvestments: boolean) {
+  const last = bank.holdings_updated_at
+    ? `Investments last updated ${time(bank.holdings_updated_at)}.`
+    : null;
+  if (isOver(bank)) return null;
+  // The status already says what such a bank needs before anything is updated.
+  if (bank.state !== "active") return last;
+  switch (bank.holdings) {
+    case "not_shared":
+      return holdsInvestments
+        ? "Its investments are not shared, so you see what an account is worth but not what it holds."
+        : null;
+    case "waiting":
+      return "Its investments are on the way. They appear on the Investments page after the next update.";
+    case "updated":
+      return last;
+    case "failed":
+      return `Not all of its investments could be updated. aadaa tries again by itself.${last ? ` ${last}` : ""}`;
+    case "unsupported":
+      return "The last update found no investments that this bank shares. If you skipped a step at your bank, share them again.";
+  }
+}
+
+/** Whether the owner agreed to share them and the bank has not said it has none. */
+export function sharesInvestments({ holdings }: Pick<Bank, "holdings">) {
+  return holdings !== "not_shared" && holdings !== "unsupported";
+}
+
+export function canShare(bank: BankView, holdsInvestments: boolean) {
+  return (
+    bank.state === "active" && holdsInvestments && !sharesInvestments(bank)
+  );
 }
 
 export interface BankStatus {

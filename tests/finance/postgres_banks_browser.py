@@ -18,15 +18,17 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
-from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Page, Request, Route, expect, sync_playwright
 from postgres import admin, web_server  # noqa: F401
 from postgres_linking import (  # noqa: F401
+    BROKERAGE,
     CARD,
     CHECKING,
     SECRET,
     FakePlaid,
     bank,
     deliver,
+    holding,
     keys,
     make_due,
     plaid,
@@ -148,6 +150,15 @@ def open_accounts(
     sign_in(page, next(iter(USERS)))
     page.goto(url + "/accounts")
     return page
+
+
+def until(page: Page, done: Callable[[], object]) -> None:
+    """Let the page's clock run, which must be installed, until it is so."""
+    for _ in range(60):
+        if done():
+            return
+        page.clock.run_for(2_000)
+        page.wait_for_timeout(50)
 
 
 def shot(page: Page, name: str) -> None:
@@ -439,13 +450,6 @@ def test_browser_late_answers(
         connect = main.get_by_role("button", name="Connect a bank")
         agree = main.get_by_role("button", name="I agree")
 
-        def until(done: Callable[[], object]) -> None:
-            for _ in range(60):
-                if done():
-                    return
-                page.clock.run_for(2_000)
-                page.wait_for_timeout(50)
-
         # Plaid's script never arrives, and stopping does not wait for it.
         held: list[Route] = []
         page.route(CDN, held.append, times=1)
@@ -477,14 +481,14 @@ def test_browser_late_answers(
         agree.click()
         window.get_by_role("button", name="Finish").click()
         expect(section).to_contain_text("This can take a minute")
-        until(alert.count)
+        until(page, alert.count)
         expect(alert).to_contain_text("We don’t know yet")
         shot(page, "unsure")
         assert stored == [201] and len(asked) > 1
         main.get_by_role("button", name="Close").click()
         expect(section).to_contain_text("may still finish")
         silent = False
-        until(card.count)
+        until(page, card.count)
         expect(card).to_contain_text("First update in progress")
         assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
 
@@ -508,23 +512,25 @@ def test_browser_late_answers(
         page.reload()
         page.route("**/connections/*/resume", cut_off, times=1)
         card.get_by_role("button", name=f"Try again: {BANK}").click()
-        until(alert.count)
-        expect(alert).to_contain_text("this may still work")
+        # Only the bank's own message. Other reads may time out in these ten seconds.
+        problem = card.get_by_role("alert")
+        until(page, problem.count)
+        expect(problem).to_contain_text("this may still work")
         # Another try that fails at once does not end the wait for the first one.
         page.route("**/connections/*/resume", lambda r: r.abort(), times=1)
         card.get_by_role("button", name=f"Try again: {BANK}").click()
-        expect(alert).to_contain_text("could not be reached")
+        expect(problem).to_contain_text("could not be reached")
         set_state(admin, "active")
-        until(lambda: "is connected again" in done.inner_text())
+        until(page, lambda: "is connected again" in done.inner_text())
         expect(done).to_be_focused()
-        expect(alert).to_have_count(0)
+        expect(problem).to_have_count(0)
 
         page.route("**/connections/*?confirmation_id=*", cut_off, times=1)
         card.get_by_role("button", name=f"Disconnect {BANK}").click()
         code = card.get_by_label("New code from your authenticator app")
         code.fill(MFA_CODE)
         page.keyboard.press("Enter")
-        until(card.get_by_text("may still be disconnected").count)
+        until(page, card.get_by_text("may still be disconnected").count)
         code.fill("000000")
         page.keyboard.press("Enter")
         expect(card.get_by_role("alert")).to_contain_text("did not match")
@@ -535,7 +541,7 @@ def test_browser_late_answers(
                     state="disconnecting", withdrawn_at=sa.func.now()
                 )
             )
-        until(lambda: "its access is being ended" in done.inner_text())
+        until(page, lambda: "its access is being ended" in done.inner_text())
         expect(done).to_be_focused()
         expect(code).to_have_count(0)
         with admin.begin() as conn:
@@ -547,7 +553,7 @@ def test_browser_late_answers(
         # A list that was read before a disconnect arrives after it.
         slow: list[Any] = []
         page.route(connections, lambda r: slow.append((r, r.fetch())), times=1)
-        until(lambda: slow)
+        until(page, lambda: slow)
         card.get_by_role("button", name=f"Disconnect {BANK}").click()
         card.get_by_label("New code from your authenticator app").fill(MFA_CODE)
         page.keyboard.press("Enter")
@@ -557,6 +563,225 @@ def test_browser_late_answers(
             route.fulfill(response=response)
         page.wait_for_timeout(300)
         expect(card).to_contain_text("Disconnecting")
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_browser_share_investments(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    deliver: Callable[[], None],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, width, [BROKERAGE, CHECKING])
+        main = page.get_by_role("main")
+        section = main.get_by_role("region", name="Your banks")
+        card = main.get_by_role("article", name=BANK)
+        alert = card.get_by_role("alert")
+        done = section.get_by_role("status").first
+        window = page.get_by_role("dialog", name="Pretend Plaid")
+        share = card.get_by_role("button", name=f"Share investments from {BANK}")
+        agree = card.get_by_role("button", name="I agree")
+        holdings = main.get_by_role("region", name="Synthetic IRA")
+
+        def at_plaid(choice: str) -> None:
+            window.get_by_role("button", name=choice).click()
+
+        def update() -> None:
+            make_due(admin)
+            deliver()
+
+        main.get_by_role("button", name="Connect a bank").click()
+        main.get_by_role("button", name="I agree").click()
+        at_plaid("Finish")
+        expect(card).to_be_visible()
+        deliver()
+        # What the account is worth does not wait for the banks to be read.
+        held: list[Route] = []
+        page.route("**/api/private/v1/connections", held.append, times=1)
+        page.goto(url + "/investments")
+        expect(holdings).to_contain_text("Holdings are unknown")
+        expect(holdings).not_to_contain_text("does not share")
+        held[0].continue_()
+        expect(holdings).to_contain_text("does not share its investments")
+        holdings.get_by_role("link", name="See your banks").click()
+        card.get_by_role("button", name=f"Disconnect {BANK}").click()
+        expect(card).to_contain_text("new balances and transactions at once")
+        card.get_by_role("button", name="Keep it connected").click()
+
+        # Every way to stop leaves the bank as it was, with another try.
+        expect(card).to_contain_text("Its investments are not shared")
+        share.click()
+        expect(card.get_by_role("heading", name="Share investments")).to_be_focused()
+        expect(card).to_contain_text("It cannot trade")
+        shot(page, f"share-{width}")
+        card.get_by_role("button", name="Not now").click()
+        expect(card.get_by_role("heading", name=BANK)).to_be_focused()
+        share.click()
+        # The consent is sent only after Plaid's window reports success.
+        sent: list[str] = []
+
+        def note_consent(request: Request) -> None:
+            if request.method == "POST" and request.url.endswith("/investments"):
+                sent.append(request.url)
+
+        page.on("request", note_consent)
+        for choice, words in (
+            ("Close", "You closed the sign-in."),
+            ("Leave the bank's page", "allow pop-ups"),
+            ("Bank is down", "has a problem right now"),
+        ):
+            agree.click()
+            expect(card).to_contain_text("Continue in Plaid’s window")
+            at_plaid(choice)
+            expect(alert).to_contain_text(words)
+            expect(alert).to_contain_text("are not affected")
+            expect(alert).to_be_focused()
+        assert not sent
+        shot(page, f"share-stopped-{width}")
+        plaid.down = {"/link/token/create"}
+        agree.click()
+        expect(alert).to_contain_text("not available right now")
+        plaid.down = set()
+
+        # New terms are read again before the owner can agree to them.
+        page.route("**/link-token", lambda r: r.fulfill(status=422, json={}), times=1)
+        with page.expect_response("**/consent/investments"):
+            agree.click()
+        expect(alert).to_contain_text("The terms have changed")
+        [before] = rows(admin, ProviderConnection)
+        [item] = plaid.items.values()
+
+        # Whoever skips the approval at the bank can share them again.
+        agree.click()
+        assert not sent
+        at_plaid("Finish")
+        expect(done).to_contain_text(f"Investments from {BANK} are shared")
+        expect(done).to_be_focused()
+        assert len(sent) == 1
+        expect(card).to_contain_text("on the way")
+        expect(share).to_have_count(0)
+        page.goto(url + "/investments")
+        expect(holdings).to_contain_text("are on the way")
+        page.goto(url + "/accounts")
+        expect(card).to_contain_text("on the way")
+        update()
+        expect(card).to_contain_text("found no investments", timeout=15_000)
+        expect(card).to_contain_text("Connected")
+        item.consented.add("investments")
+        item.holdings = [holding("fund", 2.0, 4.0), holding("usd", 2.5, 1.0)]
+        share.click()
+        agree.click()
+        at_plaid("Finish")
+        expect(done).to_contain_text(f"Investments from {BANK} are shared")
+
+        # The Investments page says that they are on the way, then shows them.
+        page.goto(url + "/investments")
+        expect(holdings).to_contain_text("are on the way")
+        expect(holdings).to_contain_text("Holdings are unknown")
+        shot(page, f"holdings-waiting-{width}")
+        update()
+        page.reload()
+        expect(holdings).to_contain_text("Synthetic Index Fund")
+        expect(holdings).to_contain_text("$10.50")
+        expect(holdings).not_to_contain_text("on the way")
+        page.goto(url + "/accounts")
+        expect(card).to_contain_text("Investments last updated")
+        shot(page, f"shared-{width}")
+        [after] = rows(admin, ProviderConnection)
+        assert after.id == before.id and len(plaid.items) == 1
+        card.get_by_role("button", name=f"Disconnect {BANK}").click()
+        both = "balances, transactions and investments"
+        expect(card).to_contain_text(f"stops reading new {both}")
+        expect(card).to_contain_text(f"with all {both} read so far")
+        browser.close()
+
+
+@pytest.mark.parametrize(
+    ("since", "says"),
+    [
+        ({}, "are shared, and an update is on its way"),
+        ({"holdings_state": "unsupported"}, "its last update found none"),
+        (
+            {
+                "state": "disconnected",
+                "next_attempt_at": None,
+                "withdrawn_at": sa.func.now(),
+            },
+            "stopped reading",
+        ),
+    ],
+)
+def test_browser_unclear_sharing(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    since: dict[str, object],
+    says: str,
+) -> None:
+    """The same consent is sent again, and the page finds out what became of it."""
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, 390, [BROKERAGE])
+        page.clock.install()
+        page.reload()
+        card = page.get_by_role("main").get_by_role("article", name=BANK)
+        window = page.get_by_role("dialog", name="Pretend Plaid")
+        page.get_by_role("button", name="Connect a bank").click()
+        page.get_by_role("button", name="I agree").click()
+        window.get_by_role("button", name="Finish").click()
+        expect(card).to_be_visible()
+
+        sent: list[str | None] = []
+        silent = True
+
+        def keep_silent(route: Route) -> None:
+            if not silent or "/consent/" in route.request.url:
+                return route.fallback()
+            if route.request.method == "POST":
+                sent.append(route.request.post_data)
+                if len(sent) == 1:
+                    assert route.fetch().status == 200
+            route.fulfill(status=503, json={})
+
+        page.route("**/api/private/v1/connections", keep_silent)
+        page.route("**/api/private/v1/connections/*/investments", keep_silent)
+        card.get_by_role("button", name="Share investments").click()
+        card.get_by_role("button", name="I agree").click()
+        window.get_by_role("button", name="Finish").click()
+        expect(card).to_contain_text("Confirming with your bank")
+        alert = card.get_by_role("alert")
+        until(page, alert.count)
+        expect(alert).to_contain_text("we don’t know yet")
+        expect(alert).to_be_focused()
+        asked = len(sent)
+        card.get_by_role("button", name="Check again").click()
+        expect(alert).to_have_count(0)
+        until(page, alert.count)
+        assert len(sent) > asked and len(set(sent)) == 1
+
+        # The page finds out by itself once answers arrive again.
+        expect(card).to_contain_text("are not shared")
+        if since:
+            with admin.begin() as conn:
+                conn.execute(sa.update(ProviderConnection).values(**since))
+        silent = False
+        done = page.get_by_role("status").filter(has_text=says)
+        until(page, done.count)
+        expect(done).to_be_focused()
+        expect(card.get_by_role("button", name="Check again")).to_have_count(0)
+        again = card.get_by_role("button", name="Share investments")
+        expect(again).to_have_count(1 if "holdings_state" in since else 0)
+        assert len(plaid.items) == 1
         browser.close()
 
 
@@ -578,6 +803,11 @@ def test_browser_demo_loads_no_plaid_code() -> None:
         for path in ("/", "/accounts", "/investments", "/transactions", "/settings"):
             page.goto(url + path, wait_until="networkidle")
             expect(page.get_by_text("Demo", exact=True)).to_be_visible()
-        assert scripts and not any("cdn.plaid.com" in script for script in scripts)
+        for ours in (
+            "cdn.plaid.com",
+            "connections/link-token",
+            "does not share its investments",
+        ):
+            assert scripts and not any(ours in script for script in scripts)
         assert not any("plaid" in address for address in addresses)
         browser.close()

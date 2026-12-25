@@ -152,7 +152,11 @@ def test_browser_private_reports(
 
         # Each figure is asked for once, also when a click opens the page.
         for link, figure, expected in (
-            ("Investments", "$500.00", ["accounts", "holdings", "holdings"]),
+            (
+                "Investments",
+                "$500.00",
+                "accounts connections holdings holdings".split(),
+            ),
             ("Overview", "$1,500.00", ["accounts", "cash-flow", "overview"]),
         ):
             page.goto(url + "/settings")

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { validateAuthenticatorCode } from "../../components/auth/auth.validation";
 import { CodeForm } from "../../components/auth/code-form";
 import {
@@ -9,14 +9,19 @@ import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "../../components/transactions/transactions.styles";
-import { isOver } from "./banks";
-import { bankName, bankStatus, type BankView } from "./bank-status";
+import { isOver } from "./bank-state";
+import {
+  bankName,
+  bankStatus,
+  canShare,
+  investmentsText,
+  sharesInvestments,
+  type BankView,
+} from "./bank-status";
+import { PLAID_HINT } from "./plaid-steps";
 
 export const HEADING_CLASS =
   "w-fit rounded-lg font-semibold tracking-tight wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink";
-
-export const PLAID_HINT =
-  "Continue in Plaid’s window. If your bank opens its own page or app, finish there, then come back to this page.";
 
 const BADGES = {
   good: "bg-mint text-ink",
@@ -28,12 +33,15 @@ const BADGES = {
 /** What a disconnect does, and the code that confirms it. */
 function DisconnectPanel({
   name,
+  investments,
   busy,
   refusal,
   onSubmit,
   onCancel,
 }: {
   name: string;
+  /** Whether the owner shares investments too. */
+  investments: boolean;
   busy: boolean;
   refusal: string | null;
   onSubmit: (code: string) => void;
@@ -48,7 +56,13 @@ function DisconnectPanel({
       </h4>
       <p className="mt-3 font-medium">What stops</p>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-muted">
-        <li>aadaa stops reading new balances and transactions at once.</li>
+        <li>
+          aadaa stops reading new balances
+          {investments
+            ? ", transactions and investments"
+            : " and transactions"}{" "}
+          at once.
+        </li>
         <li>
           aadaa asks Plaid to end its access to this bank. That can take up to
           about a week if the bank does not answer.
@@ -56,7 +70,13 @@ function DisconnectPanel({
       </ul>
       <p className="mt-3 font-medium">What stays</p>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-muted">
-        <li>The accounts, with all balances and transactions read so far.</li>
+        <li>
+          The accounts, with all balances
+          {investments
+            ? ", transactions and investments"
+            : " and transactions"}{" "}
+          read so far.
+        </li>
         <li>
           Each last balance still counts in your totals and gets older. Archive
           an account to leave it out.
@@ -92,18 +112,23 @@ function DisconnectPanel({
 export function BankCard({
   bank,
   accountNames,
+  holdsInvestments,
   headingRef,
   locked,
   repairing,
   message,
   disconnect,
+  sharing,
   onRepair,
   onStopRepair,
+  onShare,
   onDisconnect,
 }: {
   bank: BankView;
   /** Its accounts that are not archived. */
   accountNames: readonly string[];
+  /** Whether one of them is an investment account. */
+  holdsInvestments: boolean;
   headingRef: (heading: HTMLHeadingElement | null) => void;
   /** While something else is going on. */
   locked: boolean;
@@ -118,8 +143,11 @@ export function BankCard({
     onSubmit: (code: string) => void;
     onCancel: () => void;
   } | null;
+  /** Set while the person is asked to share its investments. */
+  sharing: ReactNode;
   onRepair: () => void;
   onStopRepair: () => void;
+  onShare: () => void;
   onDisconnect: () => void;
 }) {
   const id = useId();
@@ -135,6 +163,7 @@ export function BankCard({
     if (repairing) statusRef.current?.focus();
   }, [repairing]);
   const connected = !isOver(bank);
+  const investments = investmentsText(bank, holdsInvestments);
   return (
     <article
       aria-labelledby={id}
@@ -162,6 +191,9 @@ export function BankCard({
         </p>
       ) : null}
       <p className="mt-3 text-sm leading-6">{status.text}</p>
+      {investments ? (
+        <p className="mt-2 text-sm leading-6">{investments}</p>
+      ) : null}
       {message ? (
         <p
           ref={messageRef}
@@ -189,7 +221,13 @@ export function BankCard({
             : ""}
       </p>
       {disconnect ? (
-        <DisconnectPanel name={name} {...disconnect} />
+        <DisconnectPanel
+          name={name}
+          investments={sharesInvestments(bank)}
+          {...disconnect}
+        />
+      ) : sharing ? (
+        sharing
       ) : repairing === "plaid" ? (
         <button
           type="button"
@@ -213,6 +251,16 @@ export function BankCard({
               className={PRIMARY_BUTTON_CLASS}
             >
               {bank.action === "reconnect" ? "Reconnect" : "Try again"}
+            </button>
+          ) : canShare(bank, holdsInvestments) ? (
+            <button
+              type="button"
+              aria-disabled={locked || undefined}
+              aria-label={`Share investments from ${name}`}
+              onClick={() => !locked && onShare()}
+              className={SECONDARY_BUTTON_CLASS}
+            >
+              Share investments
             </button>
           ) : null}
           <button
