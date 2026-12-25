@@ -8,7 +8,7 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 
 | Part | Look | Ticket |
 | --- | --- | --- |
-| Colors, category icons and menu | Old | RKI-119 |
+| Colors, category icons and menu | New | RKI-119 |
 | Overview | Old | RKI-120 and RKI-122 |
 | Transactions | Old | RKI-123 |
 | Accounts, Investments, Settings and sign-in | Old | RKI-124 |
@@ -36,7 +36,7 @@ Use ink for text on mint, peach and mist, and `muted` for supporting text on whi
 
 ### Categories
 
-A category has one icon and one color everywhere, whatever its rank. Always write its name beside the icon or color. Categories outside this table are gray, with their own icon.
+A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon.
 
 | Category | Fill | Icon and label text | Tint |
 | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | Token | Use | Avoid |
 | --- | --- | --- |
 | `ink` | Main text, focus outlines, net line | Fading important figures |
-| `ivory` | Page background, labels on dark fills | Text on light cards |
+| `ivory` | Background of the homepage and sign-in, labels on dark fills | Text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds and decorative hills only | Text, borders, chart marks |
 | `action` | Primary buttons, links, green hills | Income series |
@@ -104,7 +104,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 ## Layout, type and controls
 
-- Center content with `.wrap` at 90% of available width, capped at 1,120px. The [shell](../apps/web/app/components/shell/app-shell.tsx) places navigation on the side from 1,024px and across the top below that. At 360px, check that long names wrap and amounts stay readable.
+- Center content with `.wrap` at 90% of available width, capped at 1,120px, or 1,200px inside the app. The [shell](../apps/web/app/components/shell/app-shell.tsx) places the menu across the top from 1,024px and at the bottom of the window below that. In a window under 20rem tall it scrolls with the page instead. App pages reach the edges of an iPhone, so anything attached to an edge, such as a side panel, adds the `safe-area-inset` of that edge. At 360px, check that long names wrap and amounts stay readable.
 - Use self-hosted variable Figtree for body text, forms, headings and charts, including previews. Keep existing monospace text. Use semibold (600) headings and tabular digits for amounts, quantities, percentages and dates. Next.js downloads the Latin font at build time and supplies a size-adjusted fallback.
 - Group related figures in a [white card](../apps/web/app/components/charts/chart-panel.tsx) with `rounded-3xl`, a thin `border-ink/10` and `p-4 sm:p-6` to leave room for data on phones.
 - Follow [Transactions styles](../apps/web/app/components/transactions/transactions.styles.ts). Notices use `rounded-2xl px-4 py-3` with a matching status border. Inputs use `rounded-xl`, white fill and a muted border. Use full pills for buttons and badges. Give buttons action labels to distinguish them from status badges.

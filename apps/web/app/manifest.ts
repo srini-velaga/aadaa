@@ -9,8 +9,8 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     start_url: "/overview",
     display: "standalone",
-    background_color: palette.ivory,
-    theme_color: palette.ivory,
+    background_color: palette.page,
+    theme_color: palette.page,
     icons: [192, 512].flatMap((size) => {
       const attributes = { sizes: `${size}x${size}`, type: "image/png" };
       return [

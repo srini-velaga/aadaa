@@ -6,7 +6,7 @@ export function SessionLink() {
   return (
     <Link
       href="/sign-in"
-      className="mr-[5%] flex min-h-8 items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:order-last lg:mt-auto lg:mr-0 lg:self-start"
+      className="flex min-h-11 items-center gap-2 rounded-full bg-mint px-4 py-1.5 text-sm hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:order-last"
     >
       <CircleUserRound size={15} aria-hidden />
       Signed in

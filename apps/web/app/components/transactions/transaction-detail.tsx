@@ -102,7 +102,7 @@ export function TransactionDetail({
       }}
       className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-ivory text-ink [overflow-wrap:anywhere] backdrop:bg-ink/40 sm:max-w-md"
     >
-      <div className="min-h-full p-5 sm:p-7">
+      <div className="min-h-full pt-[max(1.25rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:p-7 sm:pt-[max(1.75rem,env(safe-area-inset-top))] sm:pr-[max(1.75rem,env(safe-area-inset-right))]">
         <div className="flex items-start justify-between gap-4">
           <h2
             id={`${id}-title`}
