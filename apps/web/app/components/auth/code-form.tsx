@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { wentOnFrom } from "../focus";
 import type { AuthFieldValidationResult } from "./auth.types";
 
 /** Takes one code. The parent handles progress and passes back a refusal. */
@@ -38,14 +39,7 @@ export function CodeForm({
   }, [focusFirst]);
 
   useEffect(() => {
-    if (!refusal || disabled) return;
-    // Someone may have gone on to another part of the page while the code was checked.
-    // Otherwise nothing has the focus, because the form was disabled.
-    const { activeElement } = document;
-    if (
-      activeElement === document.body ||
-      formRef.current?.contains(activeElement)
-    )
+    if (refusal && !disabled && !wentOnFrom(formRef.current))
       inputRef.current?.focus();
   }, [refusal, disabled]);
 

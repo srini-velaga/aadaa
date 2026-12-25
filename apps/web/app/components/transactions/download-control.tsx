@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { validateAuthenticatorCode } from "../auth/auth.validation";
 import { CodeForm } from "../auth/code-form";
+import { wentOnFrom } from "../focus";
 import { saveFile } from "../save-file";
 import { countTransactions } from "./transactions.format";
 import {
@@ -54,14 +55,7 @@ export function DownloadControl({
   }, [open]);
 
   function close() {
-    // Someone may have gone on to another part of the page. While a file is prepared
-    // the form is disabled, so then nothing has the focus.
-    const { activeElement } = document;
-    if (
-      activeElement === document.body ||
-      panelRef.current?.contains(activeElement)
-    )
-      buttonRef.current?.focus();
+    if (!wentOnFrom(panelRef.current)) buttonRef.current?.focus();
     setOpen(false);
     setRefusal(null);
   }

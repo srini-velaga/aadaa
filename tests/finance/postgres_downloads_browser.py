@@ -113,6 +113,8 @@ def test_browser_downloads(
 
         # An answer that was cut off becomes a message and never a file.
         def cut_off(route: Route) -> None:
+            # A click on plain text moves the focus to the page, but not the person.
+            results.get_by_text("Money in is positive").click()
             answer = route.fetch()
             route.fulfill(
                 status=200,
@@ -133,8 +135,20 @@ def test_browser_downloads(
         save.click()
         expect(results.get_by_role("alert")).to_contain_text("could not be made")
         assert not saved
-
+        expect(code).to_be_focused()
         page.unroute("**/v1/transactions/download")
+
+        def click_text(route: Route) -> None:
+            results.get_by_text("Money in is positive").click()
+            route.continue_()
+
+        page.route("**/v1/transactions/download", click_text)
+        next_code()
+        with page.expect_download():
+            save.click()
+        expect(start).to_be_focused()
+        page.unroute("**/v1/transactions/download")
+        start.click()
 
         # The person goes on while the file is prepared. They still get the answer.
         def slow(route: Route) -> None:
