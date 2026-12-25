@@ -6,6 +6,7 @@ import {
   investmentsText,
   type BankView,
 } from "./bank-status";
+import { nameAmong } from "./copy-question";
 import { withBankAccounts } from "./with-bank-accounts";
 
 const bank: BankView = {
@@ -122,4 +123,27 @@ it("keeps the last known balance when only its history could not be read", () =>
   ]);
   const emptied = row({ ...none, historyFailed: false });
   expect(withBankAccounts([row(known)], [emptied])).toEqual([emptied]);
+});
+
+it("tells accounts with one name apart by their digits, else by balance", () => {
+  const row = (id: string, name: string, mask?: string) =>
+    ({
+      id,
+      name,
+      mask,
+      accountType: "checking",
+      currentBalance: { amount: "5", currency: "USD", asOfDate: "2026-01-01" },
+    }) as unknown as ManualAccountRecord;
+  const one = row("1", "Checking", "0001");
+  const name = (...others: ManualAccountRecord[]) =>
+    nameAmong(one, [one, ...others]);
+  expect(name(row("2", "Savings", "0001"))).toBe("Checking");
+  expect(name(row("2", "Checking", "0002"))).toBe("Checking (ends in 0001)");
+  // Some banks give all accounts of a member the same digits.
+  expect(name(row("2", "Checking", "0001"))).toBe(
+    "Checking (last balance $5.00 as of Jan 1, 2026)",
+  );
+  expect(nameAmong(row("2", "Checking"), [one])).toBe(
+    "Checking (last balance $5.00 as of Jan 1, 2026)",
+  );
 });

@@ -912,6 +912,34 @@ def test_tokens_stay_out_of_storage_logs_and_answers(
         assert secret not in everything and secret not in caplog.text
 
 
+def test_an_account_shows_its_last_digits_only(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    link(send, plaid, CHECKING | {"mask": "998877665544"}, CARD | {"mask": None})
+    request = str(UUID(int=77))
+    cash = {"request_id": request, "name": "Cash", "kind": "cash", "currency": "USD"}
+    for _ in range(2):
+        assert send(1, "POST", "/v1/accounts", 201, cash)["mask"] is None
+    found = {a["name"]: a for a in send(1, "GET", "/v1/accounts", 200)}
+    assert found["Everyday Checking"]["mask"] == "5544"
+    assert found["Rewards Card"]["mask"] is None
+    # The owner's accounts from before are manual.
+    assert {a["mask"] for a in found.values() if a["source"] == "manual"} == {None}
+    one = found["Everyday Checking"]
+    assert send(1, "GET", f"/v1/accounts/{one['id']}", 200) == one
+    send(2, "GET", f"/v1/accounts/{one['id']}", 404)
+    set_state(admin, "disconnected")
+    archived = send(1, "POST", f"/v1/accounts/{one['id']}/archive", 200)
+    assert archived["mask"] == "5544"
+    everything = repr([rows(admin, m) for m in Base.__subclasses__()])
+    assert "98877" not in everything
+    assert "5544" in everything and "5544" not in caplog.text
+
+
 @pytest.fixture
 def deliver(
     admin: Engine,  # noqa: F811
