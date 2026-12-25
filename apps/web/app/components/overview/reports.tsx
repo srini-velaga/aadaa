@@ -3,7 +3,10 @@
 import type { components } from "@finance/api-client";
 import { use } from "react";
 import { Section, useAnswer, useRequest } from "../report";
-import type { TransactionPage } from "../transactions/transactions.types";
+import type {
+  AnswerTransfer,
+  TransactionPage,
+} from "../transactions/transactions.types";
 import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
@@ -12,6 +15,7 @@ import { Latest } from "./latest";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 import { Spending } from "./spending";
 import { FailedTile, LoadingTile } from "./tile";
+import { useTransferAnswers } from "./transfers";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource {
@@ -19,6 +23,8 @@ export interface OverviewSource {
   loadCashFlow: () => Promise<components["schemas"]["CashFlow"] | null>;
   loadAccounts: () => Promise<Account[] | null>;
   loadLatest: () => Promise<TransactionPage | null>;
+  /** Left out in the demo, where nothing can be saved. */
+  answerTransfer?: AnswerTransfer;
 }
 
 /** The first answer to each request, which the page asks for before it shows. */
@@ -77,6 +83,11 @@ export function Reports({
   const list = useRequest(accounts, source.loadAccounts);
   const newest = useRequest(latest, source.loadLatest);
   const names = useAnswer(list.request) ?? null;
+  // The latest transactions say which of them do not count.
+  const answers = useTransferAnswers(source.answerTransfer, (saved) => {
+    cashFlow.refresh(saved);
+    newest.refresh(saved);
+  });
   return (
     <>
       <Section
@@ -97,7 +108,12 @@ export function Reports({
           failureWrapper={FailedTile}
         >
           {(report) => (
-            <Spending report={report} accounts={names} signedIn={signedIn} />
+            <Spending
+              report={report}
+              accounts={names}
+              signedIn={signedIn}
+              answers={answers}
+            />
           )}
         </Section>
         <Section

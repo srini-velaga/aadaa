@@ -32,7 +32,7 @@ from database.sync import load_ledger_and_gaps, unsaved_transactions
 from .accounts import Access, Day, _invalid, today
 from .connections import stale_balances
 from .demo import DemoAccess
-from .transactions import SIGN_IN
+from .transactions import SIGN_IN, LedgerRow, TransferAnswer
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
 EARLIEST = date(1900, 1, 1)
@@ -182,15 +182,6 @@ class Overview(Report):
     history: list[NetWorthPoint]
 
 
-class LedgerRow(BaseModel):
-    id: UUID
-    account_id: UUID
-    posted_on: date
-    merchant: str | None
-    amount: str = Field(description="Exact decimal string. Money out is negative.")
-    currency: str
-
-
 class ExcludedRow(LedgerRow):
     reason: Literal[
         "pending",
@@ -204,6 +195,7 @@ class ExcludedRow(LedgerRow):
 class Transfer(BaseModel):
     outflow: LedgerRow
     inflow: LedgerRow
+    accepted: TransferAnswer
 
 
 class CategorySpending(BaseModel):
@@ -243,7 +235,14 @@ class CashFlow(Report):
     transfers_to_review: list[Transfer] = Field(
         description=(
             "Possible transfers. A side with an income or spending category still "
-            "counts until the owner accepts the match."
+            "counts until the owner accepts the match. One that is accepted already is "
+            "back because another answer claims the same transaction."
+        )
+    )
+    separate_transfers: list[Transfer] = Field(
+        description=(
+            "Pairs with an answer that are no transfer. The owner rejected them, or "
+            "accepted them before one side changed."
         )
     )
 
@@ -536,6 +535,7 @@ def _cash_flow(
     }
     silent = [i for i in report.unavailable if i not in unsaved_here]
     rows = {row.id: row for row in ledger}
+    answers = {decision.pair: decision.accepted for decision in decisions}
     period = report.period
 
     def fields(row_id: UUID) -> dict[str, Any]:
@@ -554,6 +554,7 @@ def _cash_flow(
             Transfer(
                 outflow=LedgerRow(**fields(pair.outflow_id)),
                 inflow=LedgerRow(**fields(pair.inflow_id)),
+                accepted=answers.get(pair),
             )
             for pair in pairs
         ]
@@ -574,6 +575,18 @@ def _cash_flow(
     uncounted = [row.id for row in excluded if row.reason != "left_out_by_owner"]
 
     review = transfers(period.transfers.review)
+    joined = {*period.transfers.matched, *period.transfers.review}
+    separate = [
+        pair
+        for pair in answers
+        if pair not in joined
+        and pair.outflow_id in rows
+        and pair.inflow_id in rows
+        and any(
+            months[0] <= rows[row_id].posted_on < finish
+            for row_id in (pair.outflow_id, pair.inflow_id)
+        )
+    ]
     ignored = [
         row_id
         for answer in period.transfers.unapplied
@@ -662,6 +675,7 @@ def _cash_flow(
         excluded=excluded,
         matched_transfers=transfers(period.transfers.matched),
         transfers_to_review=review,
+        separate_transfers=transfers(separate),
     )
 
 

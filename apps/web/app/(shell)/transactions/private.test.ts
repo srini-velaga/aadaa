@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
-import { privateSource } from "./private";
+import { inTurn, privateSource } from "./private";
 import { readFilters } from "./filters";
 
 const row = {
@@ -14,7 +14,39 @@ const row = {
   provider_category: "shopping",
   category_override: "dining",
   exclusion: null,
+  transfers: [
+    {
+      outflow_id: "a",
+      inflow_id: "c",
+      other: {
+        id: "c",
+        account_id: "d",
+        posted_on: "2026-01-02",
+        merchant: null,
+        amount: "9007199254740993.25",
+        currency: "USD",
+      },
+      state: "review",
+      accepted: null,
+    },
+  ],
 };
+const transfers = [
+  {
+    outflowId: "a",
+    inflowId: "c",
+    other: {
+      id: "c",
+      accountId: "d",
+      date: "2026-01-02",
+      merchant: null,
+      amount: "9007199254740993.25",
+      currency: "USD",
+    },
+    state: "review",
+    accepted: null,
+  },
+];
 
 function source(response: Response, data?: unknown) {
   const send = vi.fn(async () => ({ data, response }));
@@ -92,7 +124,7 @@ it.each(["dining", null])("saves the category %s", async (category) => {
   const { send, updateCategory } = source(new Response(), row);
   expect(
     await updateCategory({ transactionId: "a", categoryOverride: category }),
-  ).toEqual({ ok: true });
+  ).toEqual({ ok: true, change: { exclusion: null, transfers }, others: [] });
   expect(send).toHaveBeenCalledWith(
     "/v1/transactions/{transaction_id}/category",
     expect.objectContaining({
@@ -100,6 +132,13 @@ it.each(["dining", null])("saves the category %s", async (category) => {
       body: { category },
     }),
   );
+});
+
+it("passes on what else a category changed", async () => {
+  const { updateCategory } = source(new Response(), { ...row, others: [row] });
+  expect(
+    await updateCategory({ transactionId: "a", categoryOverride: null }),
+  ).toMatchObject({ others: [{ id: "a", transfers }] });
 });
 
 it("explains a save that did not happen", async () => {
@@ -157,6 +196,35 @@ it("explains a choice that was not saved", async () => {
   });
 });
 
+it.each([true, false, null])("saves the answer %s", async (accepted) => {
+  const { send, answerTransfer } = source(new Response(), {
+    state: "review",
+    transactions: [row],
+  });
+  const pair = { outflowId: "a", inflowId: "c" };
+  expect(await answerTransfer({ ...pair, accepted })).toMatchObject({
+    ok: true,
+    state: "review",
+    transactions: [{ id: "a", categoryOverride: "dining", transfers }],
+  });
+  expect(send).toHaveBeenCalledWith("/v1/transfers/{outflow_id}/{inflow_id}", {
+    headers: { Authorization: "Bearer synthetic" },
+    params: { path: { outflow_id: "a", inflow_id: "c" } },
+    body: { accepted },
+  });
+});
+
+it.each([
+  [404, "newer version"],
+  [409, "One of these two changed"],
+  [429, "was not saved"],
+])("explains an answer that got a %s", async (status, words) => {
+  const { answerTransfer } = source(new Response(null, { status }));
+  expect(
+    await answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
+  ).toEqual({ ok: false, error: expect.stringContaining(words) });
+});
+
 it("separates unavailable accounts from an empty list", async () => {
   const down = source(new Response(null, { status: 503 }));
   expect(await down.loadAccounts()).toBeNull();
@@ -164,4 +232,47 @@ it("separates unavailable accounts from an empty list", async () => {
     { id: "b", name: "Checking", kind: "x" },
   ]);
   expect(await some.loadAccounts()).toEqual([{ id: "b", name: "Checking" }]);
+});
+
+it("says when an answer is still not confirmed the second time", async () => {
+  const { answerTransfer, send } = source(new Response(null, { status: 503 }));
+  expect(
+    await answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
+  ).toMatchObject({ ok: false, unconfirmed: true });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("sends an answer again before the next one", async () => {
+  const saved = { state: "matched", transactions: [] };
+  const { answerTransfer, send } = source(new Response(), saved);
+  send.mockRejectedValueOnce(new Error("lost"));
+  const input = { outflowId: "a", inflowId: "c" };
+  const results = await Promise.all(
+    [false, true].map((accepted) => answerTransfer({ ...input, accepted })),
+  );
+  expect(results).toMatchObject([{ ok: true }, { ok: true }]);
+  const bodies = [false, false, true].map((accepted) => [
+    "/v1/transfers/{outflow_id}/{inflow_id}",
+    expect.objectContaining({ body: { accepted } }),
+  ]);
+  expect(send.mock.calls).toEqual(bodies);
+});
+
+it("sends one save at a time, also after one that failed", async () => {
+  const started: number[] = [];
+  const settle: (() => void)[] = [];
+  const save = inTurn()(async (value: number) => {
+    started.push(value);
+    await new Promise<void>((resolve, reject) =>
+      settle.push(value === 1 ? reject : resolve),
+    );
+    return value;
+  });
+  const [first, second] = [save(1), save(2)];
+  await vi.waitFor(() => expect(started).toEqual([1]));
+  settle[0]();
+  await expect(first).rejects.toBeUndefined();
+  await vi.waitFor(() => expect(started).toEqual([1, 2]));
+  settle[1]();
+  expect(await second).toBe(2);
 });
