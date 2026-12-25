@@ -20,6 +20,7 @@ version=v0.22.1
 sum=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
 curl -fsSL --retry 3 --max-time 120 -o "$work/crane.tgz" \
     "https://github.com/google/go-containerregistry/releases/download/$version/go-containerregistry_Linux_x86_64.tar.gz"
 echo "$sum  $work/crane.tgz" | sha256sum -c - >&2

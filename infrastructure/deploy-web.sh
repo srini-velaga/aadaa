@@ -29,7 +29,7 @@ commit=$(git rev-parse --short=12 HEAD)
 tries=1
 until vercel deploy "$source" --prod --yes --project "$project" --meta "commit=$commit"; do
     if [ "$tries" -eq 3 ]; then
-        echo "Vercel did not publish it in $tries tries." >&2
+        echo "All $tries tries failed. Look at Vercel, because one may have arrived." >&2
         exit 1
     fi
     tries=$((tries + 1))

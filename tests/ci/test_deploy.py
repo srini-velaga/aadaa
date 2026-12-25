@@ -137,35 +137,64 @@ def test_an_environment_never_replaces_the_other(
     assert "docker" not in log and "run deploy" not in log
 
 
-@pytest.mark.parametrize("genuine, uploads", [(True, 0), (True, 3), (False, 0)])
-def test_a_refused_upload_goes_through_crane(
-    tmp_path: Path, genuine: bool, uploads: int
-) -> None:
-    """Cloud Shell can refuse Docker's upload and let every other program through."""
+def refused_uploads(tmp_path: Path, tries: int = 1) -> dict[str, str]:
+    """Docker cannot upload, and crane can from this try on."""
+    log = tmp_path / "log"
     crane = tmp_path / "crane"
     crane.write_text(
-        f'#!/bin/sh\necho "crane $1 $3" >> "{tmp_path}/log"\n'
-        f'[ "$(grep -c ^crane "{tmp_path}/log")" -gt {uploads} ]\n'
+        '#!/bin/sh\n[ "$(cat "$2")" = "$3" ] || exit 1\n'
+        f'echo "crane $1 $3" >> "{log}"\n'
+        f'[ "$(grep -c ^crane "{log}")" -ge {tries} ]\n'
     )
     crane.chmod(0o700)
     archive = tmp_path / "crane.tgz"
     with tarfile.open(archive, "w:gz") as packed:
         packed.add(crane, "crane")
-    code, log = run(
-        tmp_path,
-        "push-image.sh",
-        "registry.example/api:abc123",
-        docker='[ "$1" != push ]',
-        curl=f'while [ "$1" != -o ]; do shift; done; cp "{archive}" "$2"',
-        uname="echo Linux x86_64",
-        sleep="true",
-        # This is not the archive that the script expects.
-        sha256sum="true" if genuine else 'exec /usr/bin/env -i sha256sum "$@"',
-    )
+    return {
+        "docker": 'case "$1" in push) exit 1 ;; save) echo "$4" > "$3" ;; esac',
+        "curl": f"""case "$*" in
+            *go-containerregistry*)
+                while [ "$1" != -o ]; do shift; done
+                cp "{archive}" "$2"
+                exit ;;
+            esac
+            {REPLIES["curl"]}""",
+        "uname": "echo Linux x86_64",
+        "sleep": "true",
+        # The stand-in is not the archive that the script expects.
+        "sha256sum": "true",
+    }
+
+
+@pytest.mark.parametrize("tries", [1, 3, 4])
+@pytest.mark.parametrize(
+    "script, deploy",
+    [
+        ("deploy-api.sh", "run deploy"),
+        ("deploy-worker.sh", "run deploy"),
+        ("deploy-backup.sh", "run jobs deploy"),
+    ],
+)
+def test_a_refused_upload_goes_through_crane(
+    tmp_path: Path, script: str, deploy: str, tries: int
+) -> None:
+    """Cloud Shell can refuse Docker's upload and let every other program through."""
+    args = BACKUP[1:] if script == "deploy-backup.sh" else ("aadaa", HOST, "ref")
+    gcloud = NEW_PROJECT if script == "deploy-backup.sh" else REPLIES["gcloud"]
+    if script == "deploy-worker.sh":
+        gcloud = "true"
+    replies = refused_uploads(tmp_path, tries)
+    _, log = run(tmp_path, script, *args, gcloud=gcloud, **replies)
     pushed = [x for x in log.splitlines() if x.startswith("crane ")]
-    assert set(pushed) <= {"crane push registry.example/api:abc123"}
-    assert len(pushed) == (min(uploads + 1, 3) if genuine else 0)
-    assert (code == 0) == (genuine and uploads < 3)
+    assert len(pushed) >= min(tries, 3)
+    assert all("docker.pkg.dev/aadaa" in x and "abc123" in x for x in pushed)
+    assert (deploy in log) == (tries <= 3)
+
+
+def test_a_changed_crane_is_not_run(tmp_path: Path) -> None:
+    replies = refused_uploads(tmp_path) | {"sha256sum": "cat >/dev/null; exit 1"}
+    code, log = run(tmp_path, "push-image.sh", "registry.example/api:1", **replies)
+    assert code == 1 and "sha256sum -c -" in log and "\ncrane " not in log
 
 
 def test_a_secret_key_is_refused(tmp_path: Path) -> None:
