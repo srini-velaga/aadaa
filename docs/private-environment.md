@@ -72,9 +72,9 @@ Under **Project Settings → JWT Keys**, the current key must be **ECC (P-256)**
 shared secret, select **Migrate JWT secret**, then **Rotate keys**.
 
 **Google Cloud.** In the [console](https://console.cloud.google.com), create a second
-project, connect it to your billing account and add its own USD 5
-[budget alert](https://docs.cloud.google.com/billing/docs/how-to/budgets). An alert does
-not stop spending.
+project, connect it to your billing account and set its own
+[spend cap](deployment.md#stop-at-a-fixed-amount). It also stops the
+[backup](backups.md#when-the-email-arrives) and the bank worker.
 
 ## 2. Tables and the private login
 

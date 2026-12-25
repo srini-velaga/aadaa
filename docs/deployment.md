@@ -22,8 +22,8 @@ Expected: USD 0 a month. Limits checked on 2026-12-24.
 | [Supabase Free](https://supabase.com/pricing) | 500 MB, 5 GB of traffic, 2 active projects | Restricted. No bill |
 
 Google needs a card. The API is limited to one instance, so even constant traffic all
-month would cost roughly USD 60 plus network traffic. A budget alert sends email and
-does not stop spending.
+month would cost roughly USD 60 plus network traffic. A
+[spend cap](#stop-at-a-fixed-amount) stops it at USD 5.
 
 Hobby is for personal, non-commercial use. Check Vercel's
 [terms](https://vercel.com/legal/terms) again before inviting real users.
@@ -98,9 +98,8 @@ names of sample rows.
 ## 3. Google Cloud
 
 In the [console](https://console.cloud.google.com), create a billing account and a
-project, then add a USD 5
-[budget alert](https://docs.cloud.google.com/billing/docs/how-to/budgets). Project IDs
-are unique across Google, so yours may differ from `aadaa-demo`.
+project, then set a [spend cap](#stop-at-a-fixed-amount). Project IDs are unique across
+Google, so yours may differ from `aadaa-demo`.
 
 Open Cloud Shell, upload the certificate with its **Upload** menu, and run this once.
 Paste the demo password when it waits. It will not appear on screen.
@@ -144,6 +143,32 @@ again in each new Cloud Shell session.
 The script builds the image, deploys it, checks `/health` and reads the demo account.
 It ends with the address for Vercel. Use `/health` from outside. Cloud Run answers
 `/healthz` with its own 404, because it [reserves some paths ending in z](https://docs.cloud.google.com/run/docs/known-issues).
+
+### Stop at a fixed amount
+
+A [spend cap](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps) stops
+Cloud Run in one project when its costs of the month reach an amount. Set one for each
+project:
+
+1. In [Billing](https://console.cloud.google.com/billing), open **Budgets & alerts** and
+   select **Create new budget**.
+2. Select **Spend cap enforcement**, then the project and the service **Cloud Run**.
+3. Enter USD 5. Google counts list prices and ignores the free allowance, so a much lower
+   amount could stop normal use.
+
+The list must then show the cap as **Configured**. At the amount, the API answers with
+`5xx` errors and the pages cannot load data. Nothing is deleted. It starts again on the
+first of the next month, or up to an hour after you lift the cap by editing it. A lifted
+cap does not stop anything again that month unless you raise the amount.
+
+The cap is not instant, so the bill can end slightly above the amount. It does not cover
+images, secrets, schedules, storage or logs. Add a USD 5
+[budget alert](https://docs.cloud.google.com/billing/docs/how-to/budgets) for the whole
+project too, which sends email and stops nothing.
+
+Do not stop costs by turning off billing for a project. Google
+[warns](https://docs.cloud.google.com/billing/docs/how-to/disable-billing-with-notifications)
+that its resources may be deleted for good. That could include the secrets and the backups.
 
 ## 4. Vercel
 
