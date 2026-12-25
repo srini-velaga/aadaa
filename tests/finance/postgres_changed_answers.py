@@ -198,6 +198,25 @@ def test_every_day_has_the_right_balance_afterwards(linked: Linked) -> None:  # 
         assert by_day() == same
 
 
+def test_the_old_account_takes_the_next_reading_after_a_split(
+    linked: Linked,  # noqa: F811
+) -> None:
+    linked.plaid.history = []
+    [first] = linked.link(worth(CHECKING, 100))
+    linked.report(worth(RENAMED, 7))
+    [copy] = [c["id"] for c in linked.resume()["possible_copies"]]
+    linked.answer(copy, first)
+    linked.deliver()
+    change(linked, copy, None)
+    linked.deliver()
+    # The bank lists both now. This is newer than its last reading of the old account,
+    # but older than the moment when we saved that one.
+    linked.plaid.updated = "2026-12-20T12:10:00Z"
+    linked.report(worth(CHECKING, 90), worth(RENAMED, 7))
+    linked.update()
+    assert linked.total()[0] == "97"
+
+
 def test_a_change_needs_no_working_bank(
     admin: Engine,  # noqa: F811
     linked: Linked,  # noqa: F811

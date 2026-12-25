@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -10,6 +10,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.connections import (
+    CLOSING_ZONE,
     INVESTMENTS,
     REFRESH_EVERY,
     ConnectionState,
@@ -200,13 +201,15 @@ def move_balances(
     conn.execute(sa.delete(entry).where(*stored))
     if since is None:
         return
-    # A day can also have an earlier reading, which counts again.
+    # A day can also have an earlier reading, which counts again. Nothing stores its
+    # source's time any more. The start of the day blocks no reading that is newer.
     for row in conn.execute(
         shown_balances(owner_id).where(
             entry.account_id == old_account_id, entry.as_of.in_(source_times)
         )
     ).all():
-        _point(conn, row, row.observed_at)
+        start = datetime.combine(row.as_of, time(), CLOSING_ZONE)
+        _point(conn, row, start)
 
 
 def _point(conn: Connection, entry: Row[Any], source_at: datetime) -> None:

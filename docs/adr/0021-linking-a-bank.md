@@ -170,7 +170,8 @@ old ID after the first answer counts again in the old account, because we cannot
 from one withdrawn for the new ID. And if the new history had covered a transaction that
 could not be read, the old account no longer warns about it. If both accounts have holdings
 of the same instant, the old account keeps its own, and after a change to another account the
-new one has none until the next update.
+new one has none until the next update. If both accounts had a balance on the day of the
+answer, the old account's counts again, with the start of that day as its time.
 
 If carrying it out fails, the job stays unfinished and the sweep tries it again, three times
 in all. After that the next job for this bank tries it again. A bank that is not updated by
