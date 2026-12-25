@@ -85,7 +85,7 @@ What makes up a total is drawn as fields side by side under one crest: cash and 
 - Write the name and the share in the field, and leave them out where they don't fit. The list below names every part with its amount, so no color stands alone. On Investments each row of the list has the color of its field.
 - Color the largest positions in the order of the table above. Everything after the fourth shares one gray field, such as “2 more”. Cash is always ivory and always last.
 - Don't draw a part at or below zero. Say that it is missing, because the other shares are larger for it. Without a total above zero there are no fields.
-- Take the total on Accounts from Overview, and draw its parts only when they add up to it exactly. Otherwise show the total alone and say why.
+- Take the total on Accounts from Overview, and draw its parts only when they add up to it exactly. Otherwise show the total alone and say that the two do not match.
 - What is owed is a bar on ink below the fields, on the same scale. Where it is more than the total, the bar is cut off and the page says so.
 - Say what the figures cover in one line beside the page's title, and below the scene on phones. With several investment accounts, each has its own scene, with that line below it.
 

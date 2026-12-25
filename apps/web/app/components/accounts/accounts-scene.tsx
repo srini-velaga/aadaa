@@ -44,8 +44,9 @@ function assetsNote(
 ) {
   if (report.assets === null)
     return "No USD balance is known yet for what you have";
-  if (!sides) return "The parts are left out, because they do not add up to it";
-  if (sides.assets.length === 0) return "No account with money in it yet";
+  if (!sides)
+    return "The parts are left out, because the accounts and the totals do not match";
+  if (sides.assets.length === 0) return "No open account that holds money yet";
   const count = sides.assets.length;
   return `in ${count} ${count === 1 ? "account" : "accounts"}, ${dates(sides.assets)}`;
 }
