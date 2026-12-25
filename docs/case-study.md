@@ -70,7 +70,7 @@ Measured on December 24, 2026. The commands assume a clone set up with the [READ
 | What | Result | How to repeat it |
 | --- | --- | --- |
 | Spending in the sample year | $29,719.04, against $44,352.85 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
-| Automated tests | 1,711 passed on commit `3abd67c`: 880 Python, 303 against PostgreSQL, 418 web and 110 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
+| Automated tests | 1,711 passed on commit `0790b4f`: 880 Python, 303 against PostgreSQL, 418 web and 110 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
 | Database outage | API and worker stay up, report "not ready", and recover without a restart | `make build-api build-worker smoke-services` |
 | Full check of the main branch | Median 7.0 minutes over the first 43 successful runs. It takes longer as tests are added: 10.9 minutes for commit `3abd67c` | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |
 | Live overview page, HTML only | Median 438 ms over 20 requests, down from 745 ms that morning | `curl -s -o /dev/null -w '%{time_total}\n' https://aadaa-seven.vercel.app/overview` |
