@@ -59,6 +59,27 @@ function Birds({ gap, highX }: { gap?: Gap; highX: number }) {
   );
 }
 
+/** The sky and what is drawn on it. Whole class names, because Tailwind only finds those. */
+const tones = {
+  mint: {
+    label: "bg-mint",
+    high: "bg-mint/80",
+    hill: "fill-action",
+    line: true,
+    gap: "fill-mist",
+    gapLabel: "bg-mist",
+  },
+  peach: {
+    label: "bg-peach",
+    high: "bg-peach/80",
+    hill: "fill-ink",
+    // It would only show as a step where it starts and ends.
+    line: false,
+    gap: "fill-ink/25",
+    gapLabel: "bg-peach",
+  },
+};
+
 export interface Month {
   /** Such as "Nov 2025". */
   name: string;
@@ -75,6 +96,8 @@ export function HillsScene({
   label,
   months,
   currency,
+  tone = "mint",
+  fromZero = false,
   selected,
   onSelect,
   describe,
@@ -82,17 +105,21 @@ export function HillsScene({
   label: string;
   months: readonly Month[];
   currency: string;
+  tone?: keyof typeof tones;
+  /** Amounts that add up, such as spending, start at zero. */
+  fromZero?: boolean;
   selected: number | null;
   onSelect: (index: number | null) => void;
   /** What to say about a month, after its name. */
   describe: (index: number) => string;
 }) {
   const id = useId();
+  const colors = tones[tone];
   const { scale, picture } = useMemo(() => {
     const values = months.map(({ value }) => value);
-    const found = scaleOf(values);
+    const found = scaleOf(values, fromZero);
     return { scale: found, picture: drawHills(values, found) };
-  }, [months]);
+  }, [months, fromZero]);
   const last = months.length - 1;
   const current = selected ?? last;
   const every = Math.ceil(months.length / NAMES_ON_PHONE);
@@ -209,17 +236,19 @@ export function HillsScene({
         className="hills absolute inset-0 size-full overflow-hidden"
       >
         <g>
-          <path data-part="mist" d={picture.mist} className="fill-mist" />
-          <path data-part="hill" d={picture.hill} className="fill-action" />
-          <path
-            data-part="line"
-            d={picture.line}
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-            className="stroke-ink stroke-3 sm:stroke-4"
-          />
+          <path data-part="mist" d={picture.mist} className={colors.gap} />
+          <path data-part="hill" d={picture.hill} className={colors.hill} />
+          {colors.line && (
+            <path
+              data-part="line"
+              d={picture.line}
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              className="stroke-ink stroke-3 sm:stroke-4"
+            />
+          )}
         </g>
       </svg>
       {labelled?.map((value) => (
@@ -227,7 +256,7 @@ export function HillsScene({
           key={value}
           aria-hidden="true"
           // The hills can rise behind it, so it brings its own sky.
-          className="absolute left-4 -translate-y-full rounded-md bg-mint px-1 text-xs tabular-nums sm:left-7"
+          className={`absolute left-4 -translate-y-full rounded-md ${colors.label} px-1 text-xs tabular-nums sm:left-7`}
           style={{ top: down(yOf(value, scale!)) }}
         >
           {tick(value)}
@@ -237,7 +266,7 @@ export function HillsScene({
         <span
           aria-hidden="true"
           // Shifted in proportion, so it stays inside the tile at both ends.
-          className="absolute rounded-md bg-mint/80 px-1 text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm"
+          className={`absolute rounded-md ${colors.high} px-1 text-xs font-semibold whitespace-nowrap tabular-nums sm:text-sm`}
           style={{
             left: across(highX),
             top: down(highY),
@@ -270,7 +299,7 @@ export function HillsScene({
         <span
           key={left}
           aria-hidden="true"
-          className="absolute bottom-[31%] rounded-md bg-mist -translate-x-1/2 text-center text-xs leading-tight font-semibold wrap-normal sm:text-sm"
+          className={`absolute bottom-[31%] rounded-md ${colors.gapLabel} -translate-x-1/2 text-center text-xs leading-tight font-semibold wrap-normal sm:text-sm`}
           style={{
             left: across(middle),
             maxWidth: across(right - left),

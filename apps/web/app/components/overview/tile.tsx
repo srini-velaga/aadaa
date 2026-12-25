@@ -25,6 +25,25 @@ export function BigAmount({
   );
 }
 
+/** The figure of a scene, in a container. Undefined keeps its place while loading. */
+export function SceneAmount({ amount }: { amount?: string | null }) {
+  return (
+    <p className="mt-1 flex min-h-[min(14cqi,5.25rem)] items-end">
+      {amount !== undefined && (
+        <BigAmount
+          amount={amount}
+          // Long amounts are smaller, so that they stay on one line.
+          className={
+            money(amount).length > 14
+              ? "text-[min(7cqi,3.5rem)]"
+              : "text-[min(14cqi,5.25rem)]"
+          }
+        />
+      )}
+    </p>
+  );
+}
+
 const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
 /** About as tall as with figures, so that a tile that loads or fails moves no other. */
 const heights: Record<string, string> = {
@@ -32,17 +51,21 @@ const heights: Record<string, string> = {
   Accounts: "min-h-147 lg:min-h-134",
   Latest: "min-h-134 lg:min-h-152",
   "Cash flow": "min-h-152",
+  Categories: "min-h-140 sm:min-h-83 lg:min-h-65",
 };
 
 /** One tile below the hills. */
 export function Tile({
   name,
+  size = name,
   note,
   link,
   ink = false,
   children,
 }: {
   name: string;
+  /** The tile whose height it has, where its name changes. */
+  size?: string;
   /** The dates that it covers. */
   note?: ReactNode;
   link?: { href: string; label: string };
@@ -53,7 +76,7 @@ export function Tile({
   return (
     <section
       aria-label={name}
-      className={`${shape} ${heights[name]} ${ink ? "bg-ink" : "bg-white"}`}
+      className={`${shape} ${heights[size]} ${ink ? "bg-ink" : "bg-white"}`}
     >
       <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">

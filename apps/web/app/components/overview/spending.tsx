@@ -86,15 +86,20 @@ const entryClass = "flex min-h-13 w-full items-center gap-3 rounded-xl";
 const pressable =
   " hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
-function Categories({
-  items,
+/** The bar and its list, the largest first. */
+export function Categories({
+  items: unsorted,
   href,
+  wide = false,
 }: {
   items: Category[];
+  /** Six beside each other on desktop. */
+  wide?: boolean;
   /** Left out where people sign in, because an address would keep the filter. */
   href?: (category: string) => string;
 }) {
   const [open, setOpen] = useState(false);
+  const items = rankByAmount(unsorted);
   const named = items.length > NAMED + 1 ? items.slice(0, NAMED) : items;
   const rest = items.slice(named.length);
   const more = addAmounts(rest.map(({ amount }) => amount));
@@ -132,7 +137,7 @@ function Categories({
       />
       <ul
         aria-label="Spending by category"
-        className="mt-4 grid gap-x-4 gap-y-1 sm:grid-cols-3 sm:gap-y-4"
+        className={`mt-4 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-3 sm:gap-y-4 ${wide ? "lg:grid-cols-6" : ""}`}
       >
         {named.map(entry)}
         {rest.length > 0 && (
@@ -206,6 +211,24 @@ function Transfers({
   );
 }
 
+/** What the owner left out, and what may still change the totals. */
+export function SpendingNotes({
+  report,
+  accounts,
+}: {
+  report: Schema["CashFlow"];
+  accounts: AccountNames;
+}) {
+  const leftOut = report.warnings.find((warning) => !isProblem(warning));
+  return (
+    <>
+      {leftOut && <p className="text-sm">{leftOut.message}</p>}
+      <Transfers report={report} accounts={accounts} />
+      <Coverage report={report} accounts={accounts} />
+    </>
+  );
+}
+
 export function Spending({
   report,
   accounts,
@@ -216,8 +239,6 @@ export function Spending({
   signedIn?: boolean;
 }) {
   if (report.coverage.total === 0) return null;
-  const leftOut = report.warnings.find((warning) => !isProblem(warning));
-  const items = rankByAmount(report.categories);
   return (
     <Tile
       name="Spending"
@@ -233,9 +254,9 @@ export function Spending({
           className="text-4xl sm:text-5xl"
         />
       </p>
-      {items.length > 0 ? (
+      {report.categories.length > 0 ? (
         <Categories
-          items={items}
+          items={report.categories}
           href={
             signedIn
               ? undefined
@@ -251,9 +272,7 @@ export function Spending({
       )}
       <div className="mt-auto space-y-3 pt-4">
         <PossibleCopies warnings={report.warnings} />
-        {leftOut && <p className="text-sm">{leftOut.message}</p>}
-        <Transfers report={report} accounts={accounts} />
-        <Coverage report={report} accounts={accounts} />
+        <SpendingNotes report={report} accounts={accounts} />
       </div>
     </Tile>
   );

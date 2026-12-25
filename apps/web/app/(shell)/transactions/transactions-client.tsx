@@ -2,10 +2,37 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useAnswer } from "../../components/report";
+import {
+  MonthlySpending,
+  useSpending,
+} from "../../components/spending/monthly-spending";
+import type { SpendingRequests } from "../../components/spending/source";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
 import type { TransactionAccountOption } from "../../components/transactions/transactions.types";
+import { loadCashFlow, loadMonth } from "../../overview";
 import { loadTransactions } from "../../transactions";
 import { categories, readFilters, transactionUrl } from "./filters";
+
+const source = { loadCashFlow, loadMonth };
+
+export function DemoSpending({
+  accounts,
+  ...initial
+}: SpendingRequests & {
+  accounts: Promise<TransactionAccountOption[] | null>;
+}) {
+  const { flow, month, retryFlow, retryMonth } = useSpending(source, initial);
+  return (
+    <MonthlySpending
+      flow={flow}
+      month={month}
+      retryFlow={retryFlow}
+      retryMonth={retryMonth}
+      accounts={useAnswer(accounts) ?? null}
+    />
+  );
+}
 
 export function TransactionsClient({
   accounts,
@@ -42,6 +69,7 @@ export function TransactionsClient({
         history.pushState(null, "", appliedUrl.current);
       }}
       onLoadPage={(query) => loadTransactions(query)}
+      startAtResults={transactionUrl(entry.filters) !== "/transactions"}
     />
   );
 }

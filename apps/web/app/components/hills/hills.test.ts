@@ -102,6 +102,10 @@ it("covers the whole tile when nothing is known", () => {
   expect(scaleOf([null])).toBeNull();
 });
 
+it("starts at zero for amounts that add up", () => {
+  expect(scaleOf([19012, 24987], true)!.low).toBe(0);
+});
+
 it("starts above zero only when every month is far from it", () => {
   expect(scaleOf([19012, 24987])).toMatchObject({
     low: 16000,

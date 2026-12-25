@@ -20,9 +20,7 @@ function Row({ transaction }: { transaction: TransactionRecord }) {
   const id = effectiveCategory(transaction);
   return (
     <li className="flex min-h-15 items-center gap-3 py-1.5 lg:min-h-18">
-      <CategoryIcon
-        category={categories.find((category) => category.id === id)?.id ?? null}
-      />
+      <CategoryIcon category={id} />
       <span className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3">
         <span className="min-w-0 grow basis-32">
           <span className="block font-semibold">

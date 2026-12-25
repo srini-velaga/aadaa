@@ -57,14 +57,34 @@ export function categoryColor(category: string | null): CategoryColor {
 }
 
 /** Always beside the category's name or a merchant, so it is hidden. */
-export function CategoryIcon({ category }: { category: Category | null }) {
-  const Icon = category === null ? CircleQuestionMark : icons[category];
+export function CategoryIcon({ category }: { category: string | null }) {
+  const Icon =
+    category !== null && Object.hasOwn(icons, category)
+      ? icons[category as Category]
+      : CircleQuestionMark;
   return (
     <span
       aria-hidden="true"
       className={`grid size-10 shrink-0 place-items-center rounded-xl ${tiles[categoryColor(category)]}`}
     >
       <Icon size={20} />
+    </span>
+  );
+}
+
+/** Its name on its own color. */
+export function CategoryChip({
+  category,
+  label,
+}: {
+  category: string | null;
+  label: string;
+}) {
+  return (
+    <span
+      className={`inline-block rounded-full px-3 py-0.5 text-sm font-medium ${tiles[categoryColor(category)]}`}
+    >
+      {label}
     </span>
   );
 }
