@@ -212,9 +212,11 @@ and automated deployment are in [RKI-58](https://linear.app/rkive15/issue/RKI-58
 ### Invite someone
 
 Until they set up an authenticator, anyone who can read their email could do it first.
-So arrange a time, create their user in Supabase, and stay in touch until they see
-**You are signed in**. Ask them to add a backup authenticator too. Then check in the SQL
-editor that the account has only the authenticators they just added:
+So arrange a time and create their user under **Authentication → Users** with **Create new
+user**, a random password that nobody keeps, and **Auto Confirm User**. Stay in touch until
+they see **You are signed in**. They should stop there, because opening a page without access
+signs them out. Then check in the SQL editor that the account has only the authenticator they
+just added:
 
 ```sql
 SELECT u.email, f.friendly_name, f.factor_type, f.status, f.created_at
@@ -228,6 +230,9 @@ first. Without this a session opens no data.
 ```sh
 make db-invite ENV_FILE=.env.private USER_ID=USER_ID
 ```
+
+They may have to sign in again. Under **You are signed in**, ask them to select **Add a
+backup**. **Signed in** leads there from any other page.
 
 ### Reset a lost authenticator
 
@@ -253,4 +258,6 @@ removes the lost one. The reasons are in [ADR 0020](adr/0020-authenticator-setup
 5. Stay on the call while they sign in, set up a new authenticator and add a backup.
    Run the query once more and check that it lists only those two.
 
-These steps have not been tried on a real project yet.
+On 2026-12-24 `make check-private` ran the two `DELETE` statements on the real project as the
+same administrator. The old session ended at once and the test user could set up again. The
+whole procedure with a person has not been tried.

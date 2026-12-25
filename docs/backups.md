@@ -27,9 +27,13 @@ git pull && make setup
 make backup-key
 ```
 
-Save the private key in your password manager **and** in a second place, such as a printed
-page. If both are lost, no copy can ever be opened. Never put it in Google Cloud. The
-public key that it shows at the end is safe to share.
+It shows a private key, a line that starts with `AGE-SECRET-KEY-1`, and waits. Save that line
+in your password manager, copy it again from there, paste it into the terminal and press
+Enter. Nothing appears when you paste. It then shows the public key, which starts with
+`age1`. Each run makes a new pair, so after a failed try delete the key you saved.
+
+Keep the private key in a second place too, such as a printed page. If both are lost, no copy
+can ever be opened. Never put it in Google Cloud. The public key is safe to share.
 
 **2. The login.** Add `BACKUP_DB_PASSWORD=` to `.env.private`, with a password from
 `openssl rand -hex 24`. Then run:

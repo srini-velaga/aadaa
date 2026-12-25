@@ -76,7 +76,7 @@ On 2026-12-24, with made-up data on a local computer:
 | 20,389 rows on Supabase's database image 17.6, as its administrator | Copy 0.4 seconds, 0.6 MB. Restore 0.7 seconds. Every table equal |
 | Data lost | What changed after the copy. At most a day while the job works |
 
-**Still open until the private environment exists:** a hosted copy restored by the owner,
+**Still open until the backup runs in the private environment:** a hosted copy restored by the owner,
 with its time, the email for a missing backup, and the deletion of an old copy.
 
 ## Cost

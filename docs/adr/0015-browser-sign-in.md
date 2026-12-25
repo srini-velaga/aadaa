@@ -53,7 +53,8 @@ text is still part of the request address, so a host's access logs can hold it.
 
 ## Hosted setup
 
-None of this has run against a real Supabase project. Before inviting anyone:
+Steps 1 to 4 were done on the private project on 2026-12-24, and the owner signed in with an
+emailed code and an authenticator. Step 5 has not been tried. Before inviting anyone:
 
 1. Use a new Supabase project, never the demo's, and follow 0004 for the private
    login, signing key and invitations.

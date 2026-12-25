@@ -97,12 +97,17 @@ core of a development machine, with a local database and made-up transactions:
 
 The program takes 102 MB before it starts, and now adds little more than the file itself.
 So about 200,000 transactions fit before, limited by memory, and 400,000 to 500,000 fit
-now, depending on their text. Then the file reaches the
+now on that machine, depending on their text. Then the file reaches the
 [32 MiB](https://docs.cloud.google.com/run/quotas) that Cloud Run allows for one answer.
-The hosted API is probably slower, so measure it there. An export over a limit ends with
-a message that no file could be made, and a new code does not help. The web app also
-refuses a file without the closing record of a ZIP, so one that was cut off is never
-saved.
+
+**The hosted API is slower.** On 2026-12-24 an export of 20,000 made-up transactions took
+3.7 seconds there, measured once from the owner's computer, for a file of 0.7 MB. If time
+grows evenly, the 30 seconds are reached near 160,000 transactions, long before the 32 MiB.
+That is an estimate from one measurement, so measure a larger export before relying on it.
+
+An export over a limit ends with a message that no file could be made, and a new code does
+not help. The web app also refuses a file without the closing record of a ZIP, so one that
+was cut off is never saved.
 
 ## Deleting an account
 
@@ -166,20 +171,23 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
   deletion is lost, Settings says that it does not know, but only until the page is reloaded.
   Settings has the export and the deletion, and Accounts disconnects a bank and shows when its
   access has ended. One submitted code runs all three steps, so nobody has to hurry.
-- **A run against real Supabase and Plaid.** Check there that a new code moves the time in
-  `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
-  `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,
-  and that Plaid accepts a repeated `/item/remove`. Check also that the time in `amr` never
-  runs behind the database's clock, because a valid code would then be refused.
+- **A full run against real Supabase and Plaid.** On 2026-12-24 `make check-private`
+  confirmed an export on the real project. So there a new code moves the time in `amr` and
+  sets `factor_id` in `auth.sessions`, and signing in by email is listed as `otp`. Still to
+  check: that deleting a row of `auth.users` also deletes its sessions and authenticators,
+  and that Plaid accepts a repeated `/item/remove`. The time in `amr` must also never run
+  behind the database's clock, because a valid code would then be refused. One run showed no
+  such case.
 
 ## Rollout and rollback
 
 Apply 0012 before deploying this code where people sign in or a sync runs. Private
 requests return 503 until then. The demo does not use these tables, so the hosted demo can
-stay at an older revision. No environment has the private or worker login yet. If one
-does, or after rolling 0012 back and applying it again, an administrator removes the
-logins with the statements below. Then run `make db-worker` and
-`database.provision_private` to create them again.
+stay at an older revision. The private environment got its private login after 0012, so it
+needs nothing. If a login is older, or after rolling 0012 back and applying it again, an
+administrator removes the logins with the statements below. Then run `make db-worker` and
+`database.provision_private` to create them again. Without a worker login, leave out
+`finance_worker`, `finance_webhooks`, `finance_sync` and `make db-worker`.
 
 The first statement names the administrator, which is `postgres` on Supabase. It is not a
 superuser there, so it can only drop what belongs to roles it is a member of. Write the
