@@ -17,18 +17,20 @@ const early: unknown[] = [];
  * demand, so the demo never downloads the sign-in code.
  */
 function open(config: SignInConfig) {
-  opening ??= Promise.all([import("./session"), import("./watch-errors")]).then(
-    ([{ createSession }, { watchErrors }]) => {
-      shared = createSession(config, {
-        own: window.sessionStorage,
-        shared: window.localStorage,
-        origin: window.location.origin,
-      });
-      report = watchErrors(shared);
-      early.splice(0).forEach(report);
-      return shared;
-    },
-  );
+  opening ??= Promise.all([
+    import("./session"),
+    // Signing in works without it.
+    import("./watch-errors").catch(() => null),
+  ]).then(([{ createSession }, watching]) => {
+    shared = createSession(config, {
+      own: window.sessionStorage,
+      shared: window.localStorage,
+      origin: window.location.origin,
+    });
+    report = watching?.watchErrors(shared) ?? (() => {});
+    early.splice(0).forEach(report);
+    return shared;
+  });
   return opening;
 }
 
@@ -47,6 +49,10 @@ const getSnapshot = () =>
   shared?.getSnapshot() ?? (unavailable ? UNAVAILABLE : LOADING);
 
 export function useSession({ issuer, publishableKey }: SignInConfig) {
+  // Not left to the effect, which never runs if the app around the page can't be drawn.
+  // That error would then be reported nowhere.
+  if (typeof window !== "undefined")
+    open({ issuer, publishableKey }).catch(() => {});
   const subscribe = useCallback(
     (listener: () => void) => {
       let stop: (() => void) | null = null;

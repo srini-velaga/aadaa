@@ -87,12 +87,12 @@ def test_browser_error_is_reported_without_what_the_page_held(
             page.evaluate(f"() => {{ {made_up} }}")
         assert answer.value.status == 204
 
-        # The app around the page breaks, before the session is loaded.
+        # The app around the page can't be drawn, so none of its effects run.
         page.add_init_script("""
-            const find = document.getElementById;
-            document.getElementById = function (id) {
-                if (id === "main-content") throw new TypeError("coffee");
-                return find.call(this, id);
+            const map = Array.prototype.map;
+            Array.prototype.map = function (...args) {
+                if (this[0]?.href === "/overview") throw new TypeError("coffee");
+                return map.apply(this, args);
             };
         """)
         with page.expect_response("**/v1/browser-errors") as answer:
