@@ -32,7 +32,7 @@ READS = ("accounts", "overview", "cash-flow", "transactions", "connections")
 RESET = (
     "DELETE FROM auth.mfa_factors WHERE user_id = :id",
     "DELETE FROM auth.sessions WHERE user_id = :id",
-    # Nobody here has a password, except after somebody stole a session.
+    # Nobody signs in with one. Only somebody who stole a session would set it.
     "UPDATE auth.users SET encrypted_password = NULL WHERE id = :id",
 )
 
@@ -211,15 +211,23 @@ def check_password(env: Environment, person: Person) -> str:
 
 
 def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
-    with admin.begin() as conn:
-        old = "UPDATE auth.sessions SET created_at = now() - interval '7 days'"
-        conn.execute(text(f"{old} WHERE user_id = :id"), {"id": person.id})
-    ended = env.private(person, "GET", "accounts").status_code
-    check(ended == 401, "A session ends after 7 days")
+    for change, expected in (("-", 401), ("+", 200)):
+        with admin.begin() as conn:
+            moved = f"created_at = created_at {change} interval '7 days'"
+            conn.execute(
+                text(f"UPDATE auth.sessions SET {moved} WHERE user_id = :id"),
+                {"id": person.id},
+            )
+        answer = env.private(person, "GET", "accounts").status_code
+        check(answer == expected, "A session ends after 7 days, and not before")
     password = check_password(env, person)
     stolen = env.email_step(person)
     refused = env.add_authenticator(stolen).status_code
     check(refused in (401, 403), "An email code alone cannot add an authenticator")
+    # Setting a password ended the earlier session, and the reset has to end a live one.
+    env.enter_code(person, stolen)
+    opened = env.private(person, "GET", "accounts").status_code
+    check(opened == 200, "The person is signed in before the reset")
     with admin.begin() as conn:
         for statement in RESET:
             conn.execute(text(statement), {"id": person.id})
