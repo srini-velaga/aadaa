@@ -284,6 +284,7 @@ def test_private_sessions(
     # Refuse to serve if any private table loses its row security.
     for table in (
         "accounts",
+        "owners",
         "identities",
         "balance_observations",
         "transactions",

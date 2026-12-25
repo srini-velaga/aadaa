@@ -50,7 +50,7 @@ it.each([
 ] as [Partial<BankView>, string, RegExp][])(
   "describes %j",
   (change, label, text) => {
-    expect(bankStatus({ ...bank, ...change })).toMatchObject({
+    expect(bankStatus({ ...bank, ...change }, null)).toMatchObject({
       label,
       text: expect.stringMatching(text),
     });

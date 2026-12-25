@@ -61,7 +61,8 @@ within days, and nobody would notice.
 The login bypasses row security, because a copy holds every owner. It sees bank tokens
 only as sealed by [0021](0021-linking-a-bank.md), and that key is not in a copy. It exists
 only in the Google project of the private environment, so **a restore for another Google
-project means linking every bank again.**
+project means linking every bank again,** with
+[the bank links given back](../alerts.md#the-bank-token-key-cannot-be-used).
 
 Whoever takes over the job could store a false copy, because a public key proves nothing
 about the sender. So look at the balances after a real restore.

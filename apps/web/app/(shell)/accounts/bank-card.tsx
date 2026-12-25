@@ -28,6 +28,8 @@ import {
   type BankStatus,
   type BankView,
 } from "./bank-status";
+import type { Links } from "./banks";
+import { noneLeft } from "./free-links";
 import { PLAID_HINT } from "./plaid-steps";
 
 export const HEADING_CLASS =
@@ -59,6 +61,7 @@ function StatusBadge({ status: { tone, label } }: { status: BankStatus }) {
 function DisconnectPanel({
   name,
   investments,
+  full,
   busy,
   refusal,
   onSubmit,
@@ -67,6 +70,8 @@ function DisconnectPanel({
   name: string;
   /** Whether the owner shares investments too. */
   investments: boolean;
+  /** Whether no free bank link is left. */
+  full: boolean;
   busy: boolean;
   refusal: string | null;
   onSubmit: (code: string) => void;
@@ -108,7 +113,9 @@ function DisconnectPanel({
         </li>
       </ul>
       <p className="mt-3 text-muted">
-        To use this bank again later, you connect it as new.
+        {full
+          ? "You have no free bank link left, and disconnecting does not give one back. So you can’t connect this bank again later."
+          : "To use this bank again later, you connect it as new. That uses another of your free bank links, because disconnecting does not give one back."}
       </p>
       <p role="status" className={busy ? "mt-4" : "sr-only"}>
         {busy ? "Checking the code and disconnecting…" : ""}
@@ -136,6 +143,7 @@ function DisconnectPanel({
 
 export function BankCard({
   bank,
+  links,
   accounts,
   renderAccount,
   holdsInvestments,
@@ -153,6 +161,8 @@ export function BankCard({
   onDisconnect,
 }: {
   bank: BankView;
+  /** Null while they are not known. */
+  links: Links | null;
   /** Its accounts that are not archived. */
   accounts: readonly ManualAccountRecord[];
   renderAccount: (account: ManualAccountRecord) => ReactNode;
@@ -184,7 +194,7 @@ export function BankCard({
 }) {
   const id = useId();
   const name = bankName(bank);
-  const status = bankStatus(bank);
+  const status = bankStatus(bank, links);
   const messageRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (message) messageRef.current?.focus();
@@ -283,6 +293,7 @@ export function BankCard({
         <DisconnectPanel
           name={name}
           investments={sharesInvestments(bank)}
+          full={links !== null && noneLeft(links)}
           {...disconnect}
         />
       ) : sharing ? (

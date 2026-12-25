@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from typing import Any
+from uuid import UUID
 
 import httpx
 import postgres_sign_in_browser
@@ -480,6 +481,110 @@ def test_browser_duplicate_choices(
         expect(window).to_be_visible()
         page.evaluate("history.back()")
         expect(window).to_have_count(0)
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_browser_free_bank_links(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+) -> None:
+    """Three in total. People read that first, and see how many are left."""
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, width, [CHECKING, CARD])
+        main = page.get_by_role("main")
+        section = main.get_by_role("region", name="Your banks", exact=True)
+        panel = main.get_by_role("region", name="Connect a bank")
+        agree = panel.get_by_role("button", name="I agree")
+        card = section.get_by_role("article", name=BANK)
+        connect = main.get_by_role("button", name="Connect a bank", exact=True)
+        reads = "**/api/private/v1/connections/links"
+
+        # Nobody can agree without having seen it.
+        pick(page, "Type it in")
+        page.route(reads, lambda route: route.abort(), times=1)
+        main.get_by_role("button", name="All ways to add").click()
+        connect.click()
+        expect(panel.get_by_role("button", name="Try again")).to_be_visible()
+        expect(agree).to_have_count(0)
+        panel.get_by_role("button", name="Try again").click()
+        expect(agree).to_be_visible()
+        for words in (
+            "You can link 3 banks in total, for free.",
+            "Disconnecting a bank does not free up a link.",
+            "0 of 3 free bank links used",
+        ):
+            expect(panel).to_contain_text(words)
+        shot(page, f"free-links-{width}")
+        agree.click()
+        page.get_by_role("dialog").get_by_role("button", name="Finish").click()
+        expect(card).to_have_count(1)
+        expect(section).to_contain_text("1 of 3 free bank links used")
+        card.get_by_role("button", name=f"Disconnect {BANK}").click()
+        expect(card).to_contain_text("disconnecting does not give one back")
+        shot(page, f"free-links-disconnect-{width}")
+        card.get_by_role("button", name="Keep it connected").click()
+
+        # The others are linked in another window while this one shows the terms.
+        pick(page, "Connect a bank")
+        expect(panel).to_contain_text("1 of 3 free bank links used")
+        with admin.begin() as conn:
+            [first] = conn.execute(sa.select(ProviderConnection.owner_id)).all()
+            for number in (2, 3):
+                other = sa.insert(ProviderConnection).values(
+                    id=UUID(int=number),
+                    owner_id=first.owner_id,
+                    provider="plaid",
+                    source_id=f"item-{number}",
+                    institution_name=f"Synthetic Bank {number}",
+                )
+                conn.execute(other)
+        agree.click()
+        alert = panel.get_by_role("alert")
+        expect(alert).to_contain_text("You have used all your free bank links.")
+        expect(alert).to_contain_text("Nothing was connected.")
+        expect(alert).to_be_focused()
+        expect(agree).to_have_count(0)
+        expect(section).to_contain_text("3 of 3 free bank links used")
+        shot(page, f"free-links-refused-{width}")
+
+        panel.get_by_role("button", name="All ways to add").click()
+        expect(connect).to_have_accessible_description(
+            re.compile("You have used all your free bank links")
+        )
+        connect.click(force=True)
+        expect(panel).to_have_count(0)
+        shot(page, f"free-links-none-{width}")
+        page.reload()
+        expect(section).to_contain_text("You can still add accounts by hand")
+        pick(page, "Upload a file")
+        expect(main).to_contain_text("Which account is the file from?")
+        card.get_by_role("button", name=f"Disconnect {BANK}").click()
+        expect(card).to_contain_text("you can’t connect this bank again later")
+
+        # The banks ended the access themselves, and one was archived.
+        with admin.begin() as conn:
+            ended = sa.update(ProviderConnection)
+            conn.execute(ended.values(state="disconnected", next_attempt_at=None))
+        page.reload()
+        expect(card).to_contain_text("You have no free bank link left")
+        expect(card).not_to_contain_text("connect the bank as new")
+        for name in ("Everyday Checking", "Rewards Card"):
+            row = card.get_by_role("article", name=name)
+            row.get_by_role("button", name="Archive").click()
+            row.get_by_role("button", name="Confirm archive").click()
+            expect(row).to_have_count(0)
+        expect(section).to_have_count(0)
+        page.reload()
+        expect(main).to_contain_text("3 of 3 free bank links used")
+        expect(section).to_have_count(0)
+        shot(page, f"free-links-over-{width}")
         browser.close()
 
 

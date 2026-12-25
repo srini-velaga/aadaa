@@ -1,3 +1,5 @@
+import type { Links } from "./banks";
+import { connectAsNew } from "./free-links";
 import { type Bank, isOver, isUpdating } from "./bank-state";
 
 /** A connection with what was true when it was read. */
@@ -65,7 +67,7 @@ export interface BankStatus {
   text: string;
 }
 
-export function bankStatus(bank: BankView): BankStatus {
+export function bankStatus(bank: BankView, links: Links | null): BankStatus {
   const last = bank.last_success_at
     ? `Last updated ${time(bank.last_success_at)}.`
     : "It has not been updated yet.";
@@ -120,7 +122,7 @@ export function bankStatus(bank: BankView): BankStatus {
       return {
         tone: "problem",
         label: "Access ended",
-        text: `${last} Your bank ended aadaa’s access. To go on, archive its accounts, then connect the bank as new.`,
+        text: `${last} Your bank ended aadaa’s access. ${connectAsNew(links)}`,
       };
   }
 }

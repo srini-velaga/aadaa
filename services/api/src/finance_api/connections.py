@@ -13,7 +13,7 @@ from financial_core.privacy import Action
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row
 
-from database.linking import answered_copies, possible_copies
+from database.linking import answered_copies, count_bank_links, possible_copies
 from database.refresh import connections, linked_balances, withdraw_consent
 
 from .accounts import NOT_FOUND, Access
@@ -147,6 +147,18 @@ class BankConnection(BaseModel):
     )
 
 
+class BankLinks(BaseModel):
+    """Every bank that was ever linked counts, whatever became of it."""
+
+    used: int
+    limit: int = Field(
+        description=(
+            "Can be below used after it was lowered. That disconnects nothing, and "
+            "only refuses new banks."
+        )
+    )
+
+
 def _revocation(
     row: Row[Any],
 ) -> Literal["pending", "confirmed", "unconfirmed"] | None:
@@ -175,6 +187,13 @@ def stale_balances(conn: Connection, owner: UUID) -> dict[UUID, date]:
 def bank_connections(access: Access) -> list[BankConnection]:
     """List bank connections, what to do about broken ones and how old balances are."""
     return load_connections(*access)
+
+
+@router.get("/connections/links", responses=SIGN_IN)
+def bank_links(access: Access) -> BankLinks:
+    """Read how many bank links the owner has used. Show it before a new one."""
+    used, limit = count_bank_links(*access)
+    return BankLinks(used=used, limit=limit)
 
 
 def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
