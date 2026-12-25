@@ -362,7 +362,22 @@ def test_browser_manual_accounts(
         by_file.click()
         expect(into).to_have_count(0)
         named.fill("Second owner")
+        # While the import takes its time, nothing asks for the same account again.
+        opening: list[Route] = []
+        slow = True
+        page.route(
+            "**/transactions/import*",
+            lambda r: opening.append(r) if slow else r.continue_(),
+        )
         upload.get_by_role("button", name="Save and choose the file").click()
+        expect(upload.get_by_role("link", name="Choose the file")).to_be_focused()
+        expect(upload).to_contain_text("Second owner")
+        expect(named).to_be_hidden()
+        expect(upload.get_by_role("button", name="Save")).to_have_count(0)
+        # Then the import opens by itself.
+        slow = False
+        for request in opening:
+            request.continue_()
         page.wait_for_url("**/transactions/import")
         account = main.get_by_label("Account", exact=True)
         expect(account).to_be_visible()

@@ -3,7 +3,8 @@
 import { ArrowLeft, Landmark, PencilLine, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type Ref } from "react";
+import { useId, useRef, useState, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { startWith } from "../../components/csv-import/start-with";
 import { CreateManualAccountForm } from "../../components/manual-accounts/create-manual-account-form";
 import type {
@@ -148,6 +149,7 @@ export function BackToWays({
 export function AddByHand({
   way,
   accounts,
+  hasBankAccounts,
   onCreateAccount,
   onSaved,
   onBack,
@@ -157,6 +159,8 @@ export function AddByHand({
   way: "file" | "type" | null;
   /** The open accounts that take a file. */
   accounts: readonly ManualAccountRecord[];
+  /** Whether there are open accounts from a bank, which take none. */
+  hasBankAccounts: boolean;
   onCreateAccount: ManualAccountCallbacks["onCreateAccount"];
   /** After a save that leaves the owner on this page. */
   onSaved: (message: string) => void;
@@ -167,6 +171,8 @@ export function AddByHand({
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [chosen, setChosen] = useState("");
+  const [told, setTold] = useState("");
+  const nextRef = useRef<HTMLAnchorElement>(null);
   const forFile = way === "file";
   const existing = forFile && accounts.find((row) => row.id === chosen);
 
@@ -174,6 +180,12 @@ export function AddByHand({
     // An earlier save has other details than those just typed, so it is told instead.
     if (!forFile || !created) return onSaved(message);
     startWith(created);
+    // The import can take a while to open. An empty form would look like a failed save.
+    flushSync(() => {
+      setChosen(created);
+      setTold(message);
+    });
+    nextRef.current?.focus();
     router.push(IMPORT);
   }
 
@@ -184,9 +196,9 @@ export function AddByHand({
       title={forFile ? "Upload a file" : "Type in an account"}
       intro={
         existing
-          ? "The file adds transactions to this account. It does not change the balance."
+          ? `${told} The file adds transactions to this account. It does not change the balance.`.trim()
           : forFile
-            ? "A file adds transactions to an account that you keep by hand. It does not change the balance, so enter that here. You choose the file next."
+            ? `A file adds transactions to an account that you keep by hand. It does not change the balance, so enter that here. You choose the file next.${hasBankAccounts ? " An account from a bank gets its transactions from the bank, so don’t add it again here." : ""}`
             : undefined
       }
       submit={forFile ? "Save and choose the file" : undefined}
@@ -204,6 +216,7 @@ export function AddByHand({
         existing ? (
           <div className="mt-5 flex flex-wrap gap-2">
             <Link
+              ref={nextRef}
               href={IMPORT}
               onClick={() => startWith(existing.id)}
               className={PRIMARY_BUTTON_CLASS}
@@ -230,7 +243,10 @@ export function AddByHand({
             id={`${id}-into`}
             value={existing ? chosen : ""}
             disabled={saving}
-            onChange={({ target }) => setChosen(target.value)}
+            onChange={({ target }) => {
+              setChosen(target.value);
+              setTold("");
+            }}
             className={INPUT_CLASS}
           >
             <option value="">A new account</option>

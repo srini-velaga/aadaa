@@ -288,7 +288,8 @@ export function BankConnections({
   function show(next: Way | "ask" | null) {
     flushSync(() => {
       if (next === "bank") begin(null);
-      setWay(next);
+      // Asked for, so the question stays if a bank turns up after all.
+      setWay(next === null && first ? "ask" : next);
     });
     // A way that opens takes the focus itself.
     if (next === "ask") askRef.current?.focus();
@@ -597,12 +598,15 @@ export function BankConnections({
   const asking = way === "ask" || (way === null && first);
   // While the banks load at first, the page may still turn out to be empty.
   const canAdd = accounts && !(none && banks === undefined && !failed);
-  const noBanks =
-    visible?.length === 0 &&
-    !done &&
-    !questions.length &&
-    !reopened &&
-    !source.mayConnect();
+  const hasBankAccounts = !!accounts?.some(
+    ({ readOnly, archivedAt }) => readOnly && !archivedAt,
+  );
+  // The panel that connects a bank tells about its own sign-in.
+  const mayConnect = way !== "bank" && source.mayConnect();
+  const noBanks = visible
+    ? !visible.length && !done && !questions.length && !reopened && !mayConnect
+    : // Without a sign of a bank, the first load doesn't announce any.
+      banks === undefined && !failed && !none && !hasBankAccounts;
 
   return (
     <>
@@ -625,7 +629,9 @@ export function BankConnections({
           headingRef={askRef}
           notBank={
             !banks
-              ? "Not possible until your banks have loaded."
+              ? banks === null
+                ? "Not possible, because your banks could not be loaded. Try that again below first."
+                : "Not possible until your banks have loaded."
               : busy
                 ? "Not possible until the change to your bank is done."
                 : null
@@ -638,6 +644,7 @@ export function BankConnections({
         <AddByHand
           way={way === "file" || way === "type" ? way : null}
           accounts={accounts.filter((row) => !row.readOnly && !row.archivedAt)}
+          hasBankAccounts={hasBankAccounts}
           onCreateAccount={onCreateAccount}
           onSaved={(message) => {
             setWay(null);
@@ -804,7 +811,7 @@ export function BankConnections({
                 );
               })}
             </div>
-          ) : source.mayConnect() ? (
+          ) : mayConnect ? (
             <p className={`${TILE_CLASS} leading-7 text-muted`}>
               Your last bank sign-in may still finish. The bank then appears
               here by itself.

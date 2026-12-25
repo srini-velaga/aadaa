@@ -483,9 +483,15 @@ def test_browser_late_answers(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, 390, [CHECKING])
+        # Without an open account, the page starts with the question.
+        with admin.begin() as conn:
+            conn.execute(sa.text("UPDATE accounts SET archived_at = now()"))
         page.clock.install()
         page.reload()
         main = page.get_by_role("main")
+        ways = main.get_by_role("heading", name="How do you want to add an account?")
+        expect(ways).to_be_visible()
+        expect(main.get_by_role("button", name="Add account")).to_have_count(0)
         section = main.get_by_role("region", name="Your banks", exact=True)
         card = main.get_by_role("article", name=BANK)
         alert = main.get_by_role("alert")
@@ -527,11 +533,16 @@ def test_browser_late_answers(
         expect(alert).to_contain_text("We don’t know yet")
         shot(page, "unsure")
         assert stored == [201] and len(asked) > 1
+        # The panel speaks for its own sign-in.
+        expect(section).to_have_count(0)
         main.get_by_role("button", name="Close").click()
         expect(section).to_contain_text("may still finish")
+        expect(ways).to_be_focused()
         silent = False
         until(page, card.count)
         expect(card).to_contain_text("First update in progress")
+        # The question doesn't vanish under whoever is about to answer it.
+        expect(ways).to_be_focused()
         assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
 
         # It is named as a duplicate on a page that did not know about it.
