@@ -1,7 +1,6 @@
 """Run the scripts that host the bank worker with stand-ins for Google's tools."""
 
 import json
-from base64 import b64encode
 from pathlib import Path
 
 import jwt
@@ -11,8 +10,8 @@ from financial_core.jobs import FINISH_WITHIN, RUN_LIMIT, START_WITHIN
 from test_deploy import HOST, INFRASTRUCTURE, run
 
 NUMBER = "123456789"
-KEY = "one:" + b64encode(b"k" * 32).decode()
-VALUES = ["worker-pass", "webhook-pass", "plaid-id", "plaid-key", KEY]
+VALUES = ["worker-pass", "webhook-pass", "plaid-id", "plaid-key"]
+KEY = "projects/aadaa-private/locations/us-east5/keyRings/aadaa/cryptoKeys/bank-tokens"
 DEPLOY = ("deploy-worker.sh", "aadaa-private", HOST, "syntheticref")
 API = {
     "status": {
@@ -94,9 +93,8 @@ def test_each_service_reads_only_its_own_secrets(tmp_path: Path) -> None:
         assert "roles/secretmanager.secretAccessor" in line
     plaid = {"plaid-client-id", "plaid-secret"}
     assert readers == {
-        "aadaa-api": plaid | {"bank-token-keys"},
-        "aadaa-worker": plaid
-        | {"bank-token-keys", "worker-db-password", "supabase-ca"},
+        "aadaa-api": plaid,
+        "aadaa-worker": plaid | {"worker-db-password", "supabase-ca"},
         "aadaa-webhooks": plaid | {"webhook-db-password", "supabase-ca"},
     }
     # No role covers the whole project.
@@ -109,28 +107,28 @@ def test_each_service_reads_only_its_own_secrets(tmp_path: Path) -> None:
     assert "serviceAccount:aadaa-worker@" in name
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "",
-        "one",
-        KEY.removeprefix("one:"),
-        "one:c2hvcnQ=",
-        ":" + KEY[4:],
-        f"{KEY} one",
-        f"a,b:{KEY[4:]}",
-    ],
-)
-def test_a_key_that_the_app_would_refuse_is_not_stored(
-    tmp_path: Path, key: str
-) -> None:
-    code, _, stored = setup(tmp_path, [*VALUES[:-1], key], missing("versions describe"))
-    assert code == 1
-    assert stored.split() == VALUES[:-1]
+def test_only_the_api_and_the_worker_use_the_key(tmp_path: Path) -> None:
+    code, log, _ = setup(tmp_path, [], missing("keyrings describe", "keys describe"))
+    assert code == 0
+    [ring] = lines(log, "kms keyrings create aadaa --location us-east5")
+    [key] = lines(log, "kms keys create bank-tokens --keyring aadaa")
+    assert "--purpose encryption" in key and log.index(ring) < log.index(key)
+    roles = lines(log, "kms keys add-iam-policy-binding bank-tokens")
+    assert {line.split("serviceAccount:")[1].split("@")[0] for line in roles} == {
+        "aadaa-api",
+        "aadaa-worker",
+    }
+    assert all("roles/cloudkms.cryptoKeyEncrypterDecrypter" in line for line in roles)
+
+
+def test_repeating_the_setup_keeps_the_key(tmp_path: Path) -> None:
+    code, log, _ = setup(tmp_path, [], GCLOUD)
+    assert code == 0
+    assert not lines(log, "kms", " create ")
 
 
 def test_the_demo_gets_no_bank_services(tmp_path: Path) -> None:
-    demo = missing("describe private-db-password", "describe bank-token-keys")
+    demo = missing("describe private-db-password", "describe bank-tokens")
     for script, *args in (("setup-worker.sh", "aadaa-demo"), DEPLOY):
         code, log = run(tmp_path, script, *args, gcloud=demo)
         assert code == 1
@@ -170,6 +168,7 @@ def test_the_worker_is_private(tmp_path: Path) -> None:
         f"https://aadaa-worker-{NUMBER}.us-east5.run.app"
     )
     secrets = pairs(line, "--set-secrets")
+    assert settings["BANK_TOKEN_KMS_KEY"] == KEY and "BANK_TOKEN_KEYS" not in secrets
     assert "WEBHOOK_DB_PASSWORD" not in secrets and "POSTGRES_PASSWORD" not in secrets
 
 
@@ -190,6 +189,7 @@ def test_the_receiver_cannot_open_bank_tokens(tmp_path: Path) -> None:
     assert "--allow-unauthenticated" in line
     settings = pairs(line, "--set-env-vars")
     assert settings["POSTGRES_USER"] == "finance_webhooks.syntheticref"
+    assert "BANK_TOKEN_KMS_KEY" not in settings
     assert pairs(line, "--set-secrets") == {
         "/certs/supabase.crt": "supabase-ca:latest",
         "PLAID_CLIENT_ID": "plaid-client-id:latest",
@@ -293,6 +293,7 @@ def assert_off(log: str) -> None:
     assert lines(log, "tasks queues pause bank-refresh")
     [api] = lines(log, "run services update aadaa-api")
     assert "PLAID_ENV" in flag(api, "--remove-env-vars")
+    assert "BANK_TOKEN_KMS_KEY" in flag(api, "--remove-env-vars")
     assert "BANK_TOKEN_KEYS" in flag(api, "--remove-secrets")
 
 
@@ -333,11 +334,11 @@ def test_on_starts_the_worker_before_it_offers_links(tmp_path: Path) -> None:
         "PLAID_WEBHOOK_URL": (
             f"https://aadaa-webhooks-{NUMBER}.us-east5.run.app/webhooks/plaid"
         ),
+        "BANK_TOKEN_KMS_KEY": KEY,
     }
     assert set(pairs(api, "--update-secrets")) == {
         "PLAID_CLIENT_ID",
         "PLAID_SECRET",
-        "BANK_TOKEN_KEYS",
     }
 
 

@@ -30,8 +30,14 @@ from providers.plaid_http import SANDBOX, HttpTransport, plaid_from_env
 from sqlalchemy import Engine, func, select, text
 
 from database.connection import maintenance_url
-from database.credentials import KeyRing, Unreadable, load_credential
+from database.credentials import (
+    KeyUnavailable,
+    TokenKeys,
+    Unreadable,
+    load_credential,
+)
 from database.invite import give_access, hosted_issuer
+from database.kms import KmsKey
 from database.models import (
     Erasure,
     ProviderConnection,
@@ -191,7 +197,7 @@ class Trial:
     env: Environment
     admin: Engine
     sandbox: Sandbox
-    keys: KeyRing = field(repr=False)
+    keys: TokenKeys = field(repr=False)
     person: Person
     owner: UUID
     # Lets a person finish Plaid's sign-in for this token.
@@ -429,7 +435,7 @@ def run(
     admin: Engine,
     issuer: str,
     sandbox: Sandbox,
-    keys: KeyRing,
+    keys: TokenKeys,
     repair: Callable[[str], None] = open_link,
     pause: float = 5,
 ) -> None:
@@ -549,8 +555,10 @@ def main() -> None:
         os.environ["SUPABASE_PUBLISHABLE_KEY"],
         os.environ["SUPABASE_SECRET_KEY"],
     )
-    # Asked each time, so that it is in no file. It opens the test user's tokens.
-    keys = KeyRing.parse(getpass("Paste bank-token-keys from your password manager: "))
+    # Opens the test user's tokens. This sign-in ends after an hour and is in no file.
+    print("In Cloud Shell, run: gcloud auth print-access-token")
+    google = getpass("Paste what it printed: ").strip()
+    keys = KmsKey(os.environ["BANK_TOKEN_KMS_KEY"], sign_in=lambda _: google)
     admin = sa.create_engine(maintenance_url(), hide_parameters=True)
     stop_cleanly()
     run(env, admin, issuer, Sandbox(HttpTransport(SANDBOX, client_id, secret)), keys)
@@ -563,7 +571,9 @@ if __name__ == "__main__":
     except (AssertionError, ValueError) as failed:
         sys.exit(f"✗ {failed}")
     except Unreadable:
-        sys.exit("✗ The key you pasted is not the one in Secret Manager")
+        sys.exit("✗ BANK_TOKEN_KMS_KEY is not the key that the hosted API uses")
+    except KeyUnavailable as error:
+        sys.exit(f"✗ The key could not be used: {error}. For 401, sign in again")
     except sa.exc.SQLAlchemyError as error:
         sys.exit(f"✗ The database could not be used: {type(error).__name__}")
     except httpx.HTTPStatusError as error:

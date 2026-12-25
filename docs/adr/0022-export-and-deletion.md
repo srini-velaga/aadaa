@@ -8,7 +8,7 @@ small record, and the background worker carries it out.
 | --- | --- | --- |
 | Stop sharing one bank | `DELETE /v1/connections/{id}` | No more syncs from this moment. Accounts and history stay |
 | Take their data with them | `POST /v1/me/export` | A ZIP file of CSV files. We keep no copy |
-| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week |
+| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week, or once a [key that failed](0021-linking-a-bank.md#protecting-the-tokens) works again |
 
 ## A new code for each action
 
@@ -53,8 +53,10 @@ anything. The worker then asks the provider to end access:
 | Failed | Stays `disconnecting`. Repeated for about a week, on the schedule in [0017](0017-balance-snapshots.md) | `pending` |
 | Failed 11 times | `disconnected` | `unconfirmed`, so that we can suggest removing access at the bank too |
 
-The bank's token is deleted in both cases that end as `disconnected`. After a week of
-failures the bank may still list our access, but nobody can use it any more, us included.
+The bank's token is deleted in both cases that end as `disconnected`. While its key at
+Google [cannot be used](0021-linking-a-bank.md#protecting-the-tokens), it stays
+`disconnecting` for longer. After a week of failures the bank may still list our access,
+but nobody can use it any more, us included.
 
 **History stays**, which answers the ticket's design question. People often leave a bank
 and still want last year's spending. The last balance keeps counting, with the warning for
@@ -117,7 +119,8 @@ each request gets 401, even with a valid Supabase session. The next sweep of the
 1. deletes all financial data, answers, imports and confirmations, and the sign-in with
    its email address, in one transaction
 2. keeps only the bank connections and their tokens until each provider has confirmed, or
-   the week of retries is over. Without them we could not ask the bank to end access
+   the week of retries is over. Without them we could not ask the bank to end access.
+   Days on which the key for the tokens failed do not count
 3. deletes those, the jobs and the owner, and marks the record as complete.
 
 A failure at any point changes nothing, and the next sweep starts again. It does not hold

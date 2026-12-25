@@ -37,12 +37,13 @@ computer once a day while it is off.
 
 ## Cost
 
-Expected: about USD 0.24 a month, checked on 2026-12-24. The owner accepted about USD 0.20
-on the same day. Google counts these free limits across all projects of a billing account.
+Expected: about USD 0.24 a month, checked on 2026-12-25. The owner accepted about USD 0.20
+on 2026-12-24. Google counts these free limits across all projects of a billing account.
 
 | Service | Free | Used |
 | --- | --- | --- |
-| [Secret Manager](https://cloud.google.com/secret-manager/pricing) | 6 versions, then USD 0.06 each a month. Destroyed ones are free | 5 here, 5 elsewhere with the [backup](backups.md) |
+| [Secret Manager](https://cloud.google.com/secret-manager/pricing) | 6 versions, then USD 0.06 each a month. Destroyed ones are free | 4 here, 5 elsewhere with the [backup](backups.md) |
+| [Cloud KMS](https://cloud.google.com/kms/pricing) | None. USD 0.06 a month for the key and USD 0.03 for 10,000 uses | 1 key, a few hundred uses |
 | [Cloud Scheduler](https://cloud.google.com/scheduler/pricing) | 3 jobs, then USD 0.10 each. A paused job counts | 1 here, 1 for the backup |
 | [Cloud Tasks](https://cloud.google.com/tasks/pricing) | 1 million operations | A few hundred |
 | [Cloud Run](https://cloud.google.com/run/pricing) | 2 million requests | About 9,000 |
@@ -71,18 +72,11 @@ make db-migrate db-worker ENV_FILE=.env.private
 `db-worker` refuses to run twice. A later migration can name statements to run by hand for
 logins that exist already.
 
-Then make the key that locks the bank tokens, and **save the whole line in your password
-manager** as `bank-token-keys`. If it is lost, every bank has to be linked again.
+## 2. Accounts, secrets, the key and the queue
 
-```sh
-echo "k1:$(openssl rand -base64 32)"
-```
-
-## 2. Accounts, secrets and the queue
-
-In Cloud Shell. It asks for five values, which it does not show: the two passwords above,
-the client ID and the **Sandbox** secret from
-[Plaid](https://dashboard.plaid.com/developers/keys), and the line with the key.
+In Cloud Shell. It asks for four values, which it does not show: the two passwords above,
+and the client ID and the **Sandbox** secret from
+[Plaid](https://dashboard.plaid.com/developers/keys).
 
 ```sh
 cd ~/aadaa && git pull
@@ -94,10 +88,18 @@ It continues where it stopped. These values belong only in Secret Manager and yo
 password manager. The two passwords also stay in `.env.private`. The Sandbox keys are in
 `.env.plaid` only until step 4 is done.
 
-| May read | API | Worker | Receiver |
+It also creates the key `bank-tokens` in Cloud KMS, which locks the bank tokens. **Never
+destroy that key or this Google project** while a bank is linked. There is no copy, so
+every bank would have to be linked again.
+
+Then let Google record each use of the key. In the console, open
+[Audit Logs](https://console.cloud.google.com/iam-admin/audit) for this project, tick
+**Cloud Key Management Service (KMS) API**, then **Data Read**, and save.
+
+| May read or use | API | Worker | Receiver |
 | --- | --- | --- | --- |
 | `plaid-client-id`, `plaid-secret` | Yes | Yes | Yes |
-| `bank-token-keys` | Yes | Yes | |
+| The key `bank-tokens` | Yes | Yes | |
 | `worker-db-password` | | Yes | |
 | `webhook-db-password` | | | Yes |
 
@@ -126,6 +128,40 @@ gcloud run services update aadaa-api --region us-east5 --project YOUR_PRIVATE_PR
     --remove-env-vars OLD_NAME
 ```
 
+### Moving from the older key
+
+Until 2026-12-25 the key was in Secret Manager as `bank-token-keys`. Tokens that it locked
+do not open with the new one. While bank updates are on:
+
+1. On the site, disconnect every bank. Everyone who uses this environment has to do so for
+   their own. After a few minutes, this must say 0 in Supabase's SQL editor:
+
+   ```sql
+   SELECT count(*) FROM connection_credentials t
+   JOIN provider_connections c ON c.owner_id = t.owner_id AND c.id = t.connection_id
+   WHERE c.state <> 'disconnected';
+   ```
+
+2. In Cloud Shell, run `bank-updates.sh off`. Then count again, because somebody may have
+   linked a bank meanwhile. If it is not 0, turn updates on and go back to step 1.
+3. Run `git pull`, then `setup-worker.sh`, `deploy-worker.sh`, `deploy-api.sh` and
+   `bank-updates.sh on`.
+4. Run the first check of step 4 below. It says that `bank-token-keys` is still there and
+   must find nothing else. Then delete it there, and from your password manager:
+
+   ```sh
+   gcloud secrets delete bank-token-keys --project YOUR_PRIVATE_PROJECT
+   ```
+
+5. Make a [backup](backups.md) by hand. Older copies hold tokens of the older key. If one of
+   them is restored, the worker reports for about a week that it cannot open those tokens.
+   That is harmless, because their access has ended.
+
+**Versions from before this change do not start any more** once `bank-token-keys` is
+deleted, so neither the API nor the worker can simply be sent back to one. If it has to be,
+disconnect every bank, make a new secret of that name first with
+`echo "k1:$(openssl rand -base64 32)"`, and give both accounts the role to read it.
+
 ## 4. Check it
 
 **Who can reach what.** In Cloud Shell:
@@ -152,7 +188,11 @@ lines for [test users](private-environment.md#5-check-it) in `.env.private`:
 make check-bank-updates ENV_FILE=.env.private
 ```
 
-It asks for `bank-token-keys` and keeps it in memory only. Then it links two pretend banks
+It also needs `BANK_TOKEN_KMS_KEY` in `.env.private`, which is
+`projects/YOUR_PRIVATE_PROJECT/locations/us-east5/keyRings/aadaa/cryptoKeys/bank-tokens`.
+It asks for a Google sign-in, which you print in Cloud Shell with
+`gcloud auth print-access-token`. That lets it open the test user's tokens, ends after an
+hour and is kept in memory only. Then it links two pretend banks
 to a test user, sends a real Plaid update, breaks a sign-in and opens a page where you
 repair it as `user_good` with `pass_good`. Last, the worker deletes the test user. Most
 of the time it waits for the schedule, so allow 40 minutes. The session that it uses ends
@@ -184,6 +224,8 @@ Set up the [alerts](alerts.md), so that a failed update does not go unnoticed.
   with `aadaa-worker` or `aadaa-webhooks` as the service, and with
   `--project YOUR_PRIVATE_PROJECT`. The next `deploy-worker.sh` moves both to the newest
   version again.
+- **Before 2026-12-25:** versions from then need [the older
+  key](#moving-from-the-older-key).
 - **API:** the switch refuses to report success while the API is held at an older version,
   because that version keeps the settings it was made with. It prints the command to run.
 - **Restoring a backup:** follow [Backups](backups.md#restore-for-real). In its step 1, turn
@@ -191,9 +233,9 @@ Set up the [alerts](alerts.md), so that a failed update does not go unnoticed.
   the new values in step 7. Turn them on only in step 8, or deleted people and
   disconnected banks come back.
 - **Remove it for good:** while it is still on, disconnect every bank and wait until none
-  is `disconnecting`. Only the worker can end the access, and only with `bank-token-keys`.
-  Then run `off`, and delete the two services, the queue, the schedule and the five
-  secrets.
+  is `disconnecting`. Only the worker can end the access, and only with the key `bank-tokens`.
+  Then run `off`, and delete the two services, the queue, the schedule and the four
+  secrets. Destroy the key last.
 
 To change a password or a Plaid key, change it at its source, which is `ALTER ROLE` in
 Supabase's SQL editor for a database login. Then store it, and paste it when the first
@@ -208,5 +250,5 @@ unset VALUE
 
 Run `deploy-worker.sh` and `bank-updates.sh on`, and destroy the old version. Change a
 database password in `.env.private` too, because restoring a backup reads it from there.
-`bank-token-keys` is different: an old key must stay in the list, as
+The key `bank-tokens` is different, as
 [ADR 0021](adr/0021-linking-a-bank.md#protecting-the-tokens) explains.

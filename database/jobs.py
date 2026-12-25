@@ -196,11 +196,13 @@ def finish_job(
     )
 
 
-def fail_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+def fail_connection(
+    conn: Connection, owner_id: UUID, connection_id: UUID, give_up: bool = True
+) -> None:
     """Count a failed attempt that the worker could not record itself."""
     seen = load_health(conn, owner_id, connection_id)
     if seen.state in SCHEDULED:
-        record_failure(conn, owner_id, connection_id, seen)
+        record_failure(conn, owner_id, connection_id, seen, give_up=give_up)
 
 
 def _add_task(conn: Connection, task: Task) -> None:
