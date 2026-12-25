@@ -36,6 +36,9 @@ no permission to update or delete them, or to choose `observed_at`.
 made inside that window could sort before the entry it corrects. Nothing is
 lost and entering the correction again fixes it.
 
+Two entries of one account never share an `observed_at`. If the clock reads the same
+microsecond twice, `record_balance` stores the second entry with a later reading.
+
 ## Retried saves
 
 A client can send a UUID with each save, stored as `request_id` and unique per
