@@ -2,6 +2,7 @@
 
 import type { components } from "@finance/api-client";
 import { Landmark } from "lucide-react";
+import { Suspense, use, type ReactNode } from "react";
 import { loadAccounts } from "../../accounts";
 import { loadOverview } from "../../overview";
 import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
@@ -67,7 +68,8 @@ function GroupTile({
   leftOut,
 }: {
   group: AccountGroup<Account>;
-  leftOut: ReadonlySet<string>;
+  /** Null when the totals are not known. */
+  leftOut: ReadonlySet<string> | null;
 }) {
   const investments = id === "investments";
   return (
@@ -93,7 +95,10 @@ function GroupTile({
           <AccountRow
             key={account.id}
             account={account}
-            leftOut={leftOut.has(account.id)}
+            leftOut={
+              leftOut !== null &&
+              (account.archived_at !== null || leftOut.has(account.id))
+            }
           />
         ))}
       </ul>
@@ -110,9 +115,9 @@ function Groups({
   report: Overview | null;
 }) {
   const { groups } = accountTotals(accounts, report);
-  const leftOut = new Set(
-    report && [...report.coverage.unavailable, ...report.coverage.unsupported],
-  );
+  const leftOut =
+    report &&
+    new Set([...report.coverage.unavailable, ...report.coverage.unsupported]);
   const [first, ...rest] = groups.map((group) => (
     <GroupTile key={group.id} group={group} leftOut={leftOut} />
   ));
@@ -124,6 +129,17 @@ function Groups({
       {rest.length > 0 && <div className="grid grid-cols-1 gap-4">{rest}</div>}
     </div>
   );
+}
+
+/** The accounts don't wait for the totals. */
+function KnownGroups({
+  accounts,
+  request,
+}: {
+  accounts: readonly Account[];
+  request: ReturnType<typeof loadOverview>;
+}) {
+  return <Groups accounts={accounts} report={use(request)} />;
 }
 
 /** Route fallbacks show the same scene. Only the page announces it. */
@@ -156,7 +172,7 @@ function LoadingTotals({ accounts }: { accounts: readonly Account[] }) {
   );
 }
 
-function FailedScene({ children }: { children: React.ReactNode }) {
+function FailedScene({ children }: { children: ReactNode }) {
   return (
     <SceneFrame size="low">
       <div className="max-w-xl">{children}</div>
@@ -209,7 +225,9 @@ export function Accounts({
                 </>
               )}
             </Section>
-            <Groups accounts={items} report={report ?? null} />
+            <Suspense fallback={<Groups accounts={items} report={null} />}>
+              <KnownGroups accounts={items} request={totals.request} />
+            </Suspense>
           </div>
         )
       }

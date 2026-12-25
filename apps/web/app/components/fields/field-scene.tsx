@@ -26,7 +26,7 @@ export function SceneFrame({
   picture?: ReactNode;
 }) {
   return (
-    <div className="scene overflow-hidden rounded-[1.75rem] bg-mint">
+    <div className="scene overflow-hidden wrap-anywhere rounded-[1.75rem] bg-mint">
       <div className="@container relative z-10 min-h-34 p-5 pb-0 sm:min-h-46 sm:p-8 sm:pb-0">
         {children}
       </div>

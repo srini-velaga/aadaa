@@ -71,7 +71,7 @@ it("groups accounts, and keeps archived ones and exact amounts", async () => {
   };
   const html = await render([card, wallet], report);
   expect(html).toMatch(
-    /Wallet.*Cash · Archived.*Cards and loans.*Rewards.*Credit card.*\$642.18 owed.*Jan 1, 2026/,
+    /Wallet.*Cash · Archived · Not in the totals.*Cards and loans.*Rewards.*Credit card.*\$642.18 owed.*Jan 1, 2026/,
   );
   expect(html).toContain("-$9,007,199,254,740,993.125");
   expect(html).not.toMatch(/<button|<a /);
@@ -154,6 +154,8 @@ it("shows what the overview counts as fields, and debts on the same scale", asyn
   expect(words).toContain("You owe $642.18 Rewards, drawn on the same scale");
   expect(html).toMatch(/data-part="debts"[^>]*style="width:2\.9\d+%"/);
   expect(words).toContain("Partial: 3 of 4 accounts included");
+  expect(words).toContain("Cash $4,285.50 Main checking");
+  expect(words).toContain("Savings · Not in the totals");
   expect(html).toContain('aria-valuetext="What you have: $22,071.70"');
 });
 
@@ -189,7 +191,19 @@ it("never shows zero for totals that are not known", async () => {
     coverage: { ...totals.coverage, included: 0, total: 1 },
   });
   expect(text(html)).toContain(
-    "What you have Unavailable No balance in USD is known yet",
+    "What you have Unavailable No USD balance is known yet for what you have",
   );
   expect(html).not.toMatch(/\$|You owe|role="slider"/);
+});
+
+it("does not call a known debt unknown when no asset is known", async () => {
+  const html = await render([card, vacation], {
+    ...totals,
+    assets: null,
+    coverage: { ...totals.coverage, included: 1, total: 2 },
+  });
+  expect(text(html)).toContain("No USD balance is known yet for what you have");
+  // There is no scale to draw it on.
+  expect(text(html)).toContain("You owe $642.18 Rewards Partial: 1 of 2");
+  expect(html).not.toContain('data-part="debts"');
 });

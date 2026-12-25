@@ -42,7 +42,8 @@ function assetsNote(
   report: TotalsReport,
   sides: ReturnType<typeof accountTotals>["sides"],
 ) {
-  if (report.assets === null) return "No balance in USD is known yet";
+  if (report.assets === null)
+    return "No USD balance is known yet for what you have";
   if (!sides) return "The parts are left out, because they do not add up to it";
   if (sides.assets.length === 0) return "No account with money in it yet";
   const count = sides.assets.length;
@@ -71,7 +72,7 @@ function Debts({
           <div
             aria-hidden="true"
             data-part="debts"
-            className="h-full min-w-1 rounded-br-md bg-on-ink-spending"
+            className="h-full min-w-1 rounded-br-md bg-on-ink-spending forced-colors:bg-[CanvasText]"
             style={{ width: `${Math.min(part, 1) * 100}%` }}
           />
         )}

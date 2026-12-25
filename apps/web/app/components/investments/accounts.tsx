@@ -145,7 +145,7 @@ export function InvestmentAccounts({
       failureWrapper={FailedScene}
     >
       {({ accounts: items, notice: missing }) => (
-        <div className="relative grid grid-cols-1 gap-10">
+        <div className="relative grid grid-cols-1 gap-10 wrap-anywhere">
           <Notice request={missing} />
           {items.length === 0 ? (
             <EmptyState icon={ChartLine} title="No investment accounts">

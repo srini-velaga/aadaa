@@ -79,7 +79,7 @@ Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.
 
 ### Fields
 
-What makes up a total is drawn as fields side by side under one crest: cash and investments on Accounts, and the positions of an account on Investments. A field's width is its share of the total.
+What makes up a total is drawn as fields side by side under one crest: cash and investments on Accounts, and the positions of an account on Investments. A field's width is its share. On Investments that is a share of the holdings that have a price, which can be less than the reported account value in the headline.
 
 - The headline is the total. On hover, touch or arrow keys it changes to one field with its amount and share, and the other fields turn a little darker. The arrow keys start at the total, and Escape goes back to it.
 - Write the name and the share in the field, and leave them out where they don't fit. The list below names every part with its amount, so no color stands alone. On Investments each row of the list has the color of its field.
@@ -148,9 +148,9 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 Except for the hills and the fields, pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
 
-Charts stay still, apart from the hills. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
+Charts stay still, apart from the hills and the fields. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-On each visit the sun and the hills of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
 
 ## Homepage
 

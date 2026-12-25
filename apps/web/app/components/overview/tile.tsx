@@ -91,7 +91,7 @@ export function Tile({
       className={`${shape} ${heights[size] ?? ""} ${ink ? "bg-ink" : "bg-white"}`}
     >
       <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-3">
           <h2 className="text-xl font-bold tracking-tight">{name}</h2>
           {sum && <p className="text-sm text-muted">{sum}</p>}
           {link && (
