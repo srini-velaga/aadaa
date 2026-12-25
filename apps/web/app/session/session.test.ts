@@ -1545,3 +1545,48 @@ it("sends the next email code after a late answer to an earlier one", async () =
   await session.verifyEmail("135790");
   expect(session.getSnapshot().flow?.step).toBe("mfa_challenge");
 });
+
+it("lets a duplicated tab that slept half-way leave the finished sign-in alone", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { tab, shared } = browser();
+  const copy = await tab(unfinished().own);
+  answers["/auth/v1/factors/factor-1/verify"] = () => {
+    vi.setSystemTime(Date.now() + 31 * MINUTE);
+    // Another tab finished it, and its message is still on the way.
+    shared.items.set(ACTIVITY_KEY, String(Date.now() - 10 * MINUTE));
+    shared.items.set(SESSION_KEY, JSON.stringify(tokens("aal2")));
+    return Response.json(tokens("aal2"));
+  };
+  const used = () => Date.now() - Number(shared.getItem(ACTIVITY_KEY));
+  await copy.session.verifyMfa({ code: "135791", method: "authenticator" });
+  expect(copy.shown().sessionId).toBe("session-1");
+  expect(used()).toBe(10 * MINUTE);
+  expect(paths()).not.toContain("/api/private/v1/auth/sign-out");
+});
+
+it("ends a session once when a duplicated tab still has half of it", async () => {
+  const { tab, shared } = browser();
+  const copy = await tab(unfinished().own);
+  shared.items.set(ACTIVITY_KEY, String(Date.now()));
+  shared.items.set(SESSION_KEY, JSON.stringify(tokens("aal2")));
+  calls = [];
+  await copy.session.signOut();
+  expect(paths()).toEqual(["/api/private/v1/auth/sign-out"]);
+});
+
+it("stops trying to end a session that a duplicated tab has finished", async () => {
+  vi.useFakeTimers();
+  const end = "/api/private/v1/auth/sign-out";
+  answers["/auth/v1/user"] = () => fail(503, "unexpected_failure");
+  answers[end] = () => Response.json({}, { status: 503 });
+  const storage = unfinished();
+  const { session } = await open(storage);
+  calls = [];
+  await session.signIn({ email: EMAIL });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(paths().filter((path) => path === end)).toHaveLength(1);
+  storage.shared.setItem(ACTIVITY_KEY, String(Date.now()));
+  storage.shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2")));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(paths().filter((path) => path === end)).toHaveLength(1);
+});

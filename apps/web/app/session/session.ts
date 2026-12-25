@@ -332,14 +332,14 @@ export function createSession(
     // This tab was paused, and others have changed the tokens since.
     if (known && issuedAt(before) > issuedAt(session)) return;
     const unfinished = idOf(parse(own.getItem(KEY))) === id;
-    if (unfinished && timeLeft(own) <= 0) {
+    if (unfinished && !known && timeLeft(own) <= 0) {
       // The computer slept before the answer came.
       forget("inactive");
       endUnused(session);
     } else if (isFull(session)) {
       // Another tab has ended or replaced it.
       if (!known && !unfinished) return;
-      if (unfinished) noteUse(shared);
+      if (!known) noteUse(shared);
       shared.setItem(KEY, JSON.stringify(session));
       removeFrom(own);
       endUnused(before);
@@ -572,8 +572,10 @@ export function createSession(
 
   /** Ends a session that no tab will use again. */
   function endUnused(session: StoredSession | null) {
-    if (session && idOf(session) !== idOf(inShared()))
-      keepTrying(ending(session));
+    if (!session) return;
+    const end = ending(session);
+    // A duplicated tab can finish an unfinished one before the next attempt.
+    keepTrying(async () => idOf(session) !== idOf(inShared()) && end());
   }
 
   async function sendCode(auth: GoTrueClient, email: string) {
@@ -716,7 +718,7 @@ export function createSession(
     const session = inShared() ?? unfinished;
     shownId = idOf(session) ?? shownId;
     forget("user_signed_out");
-    if (session !== unfinished) endUnused(unfinished);
+    if (idOf(session) !== idOf(unfinished)) endUnused(unfinished);
     if (!session) return;
     const end = ending(session);
     unconfirmed = end;
