@@ -314,7 +314,7 @@ def test_browser_demo_accounts_without_sign_in(demo: Engine) -> None:  # noqa: F
         )
         page.goto(url + "/accounts", wait_until="networkidle")
         expect(page.get_by_text("Demo", exact=True)).to_be_visible()
-        expect(page.get_by_role("list", name="Accounts", exact=True)).to_be_visible()
+        expect(page.get_by_role("list", name="Cash", exact=True)).to_be_visible()
         expect(page.locator("main form")).to_have_count(0)
         expect(page.get_by_role("link", name="Sign in")).to_have_count(0)
         assert scripts and not any("GoTrueClient" in script for script in scripts)
