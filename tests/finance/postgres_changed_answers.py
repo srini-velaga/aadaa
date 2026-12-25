@@ -587,6 +587,35 @@ def test_a_change_is_not_missed_by_a_job_that_starts_just_then(
     assert linked.total()[0] == "107"
 
 
+def test_a_balance_saved_just_before_the_answer_stays(
+    linked: Linked,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [first] = linked.link(worth(CHECKING, 100))
+    linked.report(worth(RENAMED, 7))
+    [copy] = [c["id"] for c in linked.resume()["possible_copies"]]
+    linked.deliver()
+    api = sys.modules["finance_api.linking"]
+    lock = vars(api)["lock_ledger"]
+
+    def slow(*args: Any) -> None:
+        """An update finishes while the answer waits for its turn."""
+        monkeypatch.setattr(api, "lock_ledger", lock)
+        linked.report(worth(CHECKING, 90))
+        linked.plaid.updated = "2026-12-21T12:00:00Z"
+        linked.update()
+        lock(*args)
+
+    monkeypatch.setattr(api, "lock_ledger", slow)
+    linked.answer(copy, first)
+    linked.report(worth(RENAMED, 7))
+    linked.deliver()
+    assert linked.total()[0] == "7"
+    change(linked, copy, None)
+    linked.deliver()
+    assert linked.total()[0] == "97"
+
+
 def test_a_change_that_fails_is_tried_again(
     admin: Engine,  # noqa: F811
     linked: Linked,  # noqa: F811

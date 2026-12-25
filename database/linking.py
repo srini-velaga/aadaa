@@ -587,6 +587,9 @@ def settle_possible_copy(
 
     The next sync fetches what was left out. Lock the ledger before loading the copy.
     """
+    # An update that was saving something is done now, so that came before the answer.
+    _lock_connection(conn, owner_id, copy.connection_id)
+    answered_at = conn.execute(select(sa.func.clock_timestamp())).scalar_one()
     if same_as is None:
         described = (copy.name, copy.mask)
         source = (copy.connection_id, copy.source_id)
@@ -598,11 +601,21 @@ def settle_possible_copy(
         continue_account(
             conn, owner_id, copy.connection_id, old_source_id, copy.source_id
         )
-    _record_answer(
-        conn, owner_id, copy.id, same_as, _newest_holdings(conn, owner_id, same_as)
-    )
+    holdings_until = _newest_holdings(conn, owner_id, same_as)
+    _record_answer(conn, owner_id, copy.id, same_as, answered_at, holdings_until)
     if same_as is not None:
         _settle_others(conn, owner_id, copy.connection_id)
+
+
+def _lock_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
+    conn.execute(
+        select(ProviderConnection.id)
+        .where(
+            ProviderConnection.owner_id == owner_id,
+            ProviderConnection.id == connection_id,
+        )
+        .with_for_update(key_share=True)
+    )
 
 
 def _settle_others(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
@@ -641,14 +654,18 @@ def _record_answer(
     owner_id: UUID,
     copy_id: UUID,
     same_as: UUID | None,
+    answered_at: datetime | sa.Function[datetime],
     holdings_until: datetime | None,
 ) -> None:
-    """Store an answer that has just been carried out."""
+    """Store an answer that has just been carried out.
+
+    Whatever the account it names got from then on may have to move again.
+    """
     conn.execute(
         sa.update(PossibleCopy)
         .where(PossibleCopy.owner_id == owner_id, PossibleCopy.id == copy_id)
         .values(
-            answered_at=sa.func.now(),
+            answered_at=answered_at,
             same_as=same_as,
             holdings_until=holdings_until,
             change_asked_at=None,
@@ -692,14 +709,7 @@ def carry_out_changes(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
     )
     if conn.scalar(select(PossibleCopy.id).where(*asked).limit(1)) is None:
         return
-    conn.execute(
-        select(ProviderConnection.id)
-        .where(
-            ProviderConnection.owner_id == owner_id,
-            ProviderConnection.id == connection_id,
-        )
-        .with_for_update(key_share=True)
-    )
+    _lock_connection(conn, owner_id, connection_id)
     for copy_id in conn.scalars(select(PossibleCopy.id).where(*asked)).all():
         for copy in answered_copies(conn, owner_id, ended=True):
             if copy.id == copy_id and copy.change_to in (None, *copy.may_be):
@@ -752,5 +762,7 @@ def _change(conn: Connection, owner_id: UUID, copy: Copy) -> None:
                 AccountRow.owner_id == owner_id, AccountRow.id == copy.id
             )
         )
-    # Last, because the worker may delete only while the change is open.
-    _record_answer(conn, owner_id, copy.id, same_as, holdings_until)
+    # Last, because the worker may delete only while the change is open. The rows that
+    # this transaction hid have the same time. The bank had nothing for that account
+    # meanwhile, or it could not have been named.
+    _record_answer(conn, owner_id, copy.id, same_as, sa.func.now(), holdings_until)
