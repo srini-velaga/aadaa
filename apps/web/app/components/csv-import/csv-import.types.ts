@@ -19,10 +19,16 @@ export type ImportAccount = {
 /** What the owner says about a file. Empty until they choose. */
 export type Mapping = {
   date: string;
-  amount: string;
-  merchant: string;
   format: DateFormat | "";
+  merchant: string;
+  /** Whether one column has all amounts, or money out and money in have one each. */
+  layout: "one" | "two";
+  /** These two count with one column only. */
+  amount: string;
   positive: PositiveAmounts | "";
+  /** These two count with two columns only. */
+  out: string;
+  in: string;
 };
 
 export type ImportRequest = {

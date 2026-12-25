@@ -23,7 +23,7 @@ import type {
 } from "./csv-import.types";
 import { Choice } from "./choice";
 import { EarlierImports } from "./earlier-imports";
-import { COLUMNS, MatchColumns, type Suggested } from "./match-columns";
+import { columnsOf, MatchColumns, type Suggested } from "./match-columns";
 import { MAX_BYTES, readCsv, type CsvFile } from "./read-csv";
 import { carryOver, readDecisions, type Decisions } from "./review";
 import { count, money, ReviewRows } from "./review-rows";
@@ -49,15 +49,28 @@ type Checked = {
 
 const NO_MAPPING: Mapping = {
   date: "",
-  amount: "",
-  merchant: "",
   format: "",
+  merchant: "",
+  layout: "one",
+  amount: "",
   positive: "",
+  out: "",
+  in: "",
 };
 const DISABLED_CLASS =
   "disabled:cursor-not-allowed disabled:bg-soft disabled:text-muted";
 /** What can be filled in for the owner. The sign needs their agreement. */
-const FILLED = ["date", "amount", "merchant", "format"] as const;
+const FILLED = [
+  "date",
+  "format",
+  "merchant",
+  "layout",
+  "amount",
+  "out",
+  "in",
+] as const;
+/** Those that say where the amounts are. */
+const MONEY = ["layout", "amount", "out", "in"] as const;
 const STEPS = { choose: 1, columns: 2, review: 3 };
 
 function transactions(size: number) {
@@ -67,20 +80,28 @@ function transactions(size: number) {
 /** What is still missing before the file can be checked. */
 function missing(mapping: Mapping): Problems {
   const problems: Problems = {};
-  for (const [field] of COLUMNS)
+  const columns = columnsOf(mapping);
+  for (const field of columns)
     if (!mapping[field]) problems[field] = "Choose a column.";
     else if (
-      COLUMNS.some(
-        ([other]) => other !== field && mapping[other] === mapping[field],
+      columns.some(
+        (other) => other !== field && mapping[other] === mapping[field],
       )
     )
       problems[field] = "Use a different column for each.";
   if (!mapping.format) problems.format = "Choose a date format.";
-  if (!mapping.positive) problems.positive = "Choose money in or money out.";
+  if (mapping.layout === "one" && !mapping.positive)
+    problems.positive = "Choose money in or money out.";
   return problems;
 }
 
-function Totals({ preview }: { preview: ImportPreview }) {
+function Totals({
+  preview,
+  layout,
+}: {
+  preview: ImportPreview;
+  layout: Mapping["layout"];
+}) {
   const { currency, money_in, money_out, rows } = preview;
   return (
     <div>
@@ -103,7 +124,11 @@ function Totals({ preview }: { preview: ImportPreview }) {
         In{" "}
         {rows.length === 1 ? "the one row" : `all ${count(rows.length)} rows`}{" "}
         that can be read, also those you skip. If these two look swapped, go
-        back and change what an amount without a minus sign is.
+        back and{" "}
+        {layout === "one"
+          ? "change what an amount without a minus sign is"
+          : "exchange the columns for money out and money in"}
+        .
       </p>
     </div>
   );
@@ -223,18 +248,27 @@ export function CsvImport({
     const last = file.matchedFor;
     if (last?.currency !== account.currency || last.kind !== account.kind) {
       const found = suggest(file.csv, account.currency);
+      // One column is where the form starts anyway.
+      const isFilled = (field: (typeof FILLED)[number]) =>
+        found[field] !== NO_MAPPING[field];
       if (!last) {
         setMapping({ ...NO_MAPPING, ...found });
-        setSuggested(FILLED.filter((field) => found[field]));
+        setSuggested(FILLED.filter(isFilled));
       } else {
         // The amounts and the reason for a sign depend on these two, and nothing else.
-        const isTheirs = mapping.amount && !suggested.includes("amount");
-        const amount = isTheirs ? mapping.amount : found.amount;
-        setMapping({ ...mapping, amount, positive: "" });
-        setSuggested([
-          ...suggested.filter((field) => field !== "amount"),
-          ...(!isTheirs && amount ? (["amount"] as const) : []),
-        ]);
+        const isTheirs = MONEY.some(
+          (field) =>
+            mapping[field] !== NO_MAPPING[field] && !suggested.includes(field),
+        );
+        const { layout, amount, out, in: into } = isTheirs ? mapping : found;
+        const amounts = { layout, amount, out, in: into };
+        setMapping({ ...mapping, ...amounts, positive: "" });
+        if (!isTheirs)
+          setSuggested(
+            FILLED.filter((field) =>
+              field in amounts ? isFilled(field) : suggested.includes(field),
+            ),
+          );
       }
       setFile({ ...file, matchedFor: account });
     }
@@ -543,7 +577,10 @@ export function CsvImport({
         {step === "review" && checked && review && (
           <>
             <div className="mt-5">
-              <Totals preview={checked.preview} />
+              <Totals
+                preview={checked.preview}
+                layout={checked.request.mapping.layout}
+              />
             </div>
             <fieldset disabled={busy} className="mt-6 min-w-0">
               <legend className="sr-only">Rows</legend>

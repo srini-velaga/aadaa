@@ -8,6 +8,7 @@ import {
   isCutOff,
   readAmount,
   readDate,
+  readOneOfTwo,
 } from "./read-values";
 import * as suggestions from "./suggest";
 
@@ -16,7 +17,8 @@ const suggest = (file: CsvFile, currency = "USD") =>
   suggestions.suggest(file, currency);
 const read = (text: string) =>
   readCsv(new TextEncoder().encode(text)) as CsvFile;
-const NOTHING = { date: "", amount: "", merchant: "", format: "" };
+const ONE = { layout: "one", out: "", in: "" };
+const NOTHING = { date: "", amount: "", merchant: "", format: "", ...ONE };
 const US = "MM/DD/YYYY";
 
 describe("suggesting the columns of a bank's file", () => {
@@ -40,7 +42,19 @@ describe("suggesting the columns of a bank's file", () => {
   ] as const)("reads %s", (name, date, amount, merchant, format) => {
     const file = read(files[name]);
     expect(file.complete).toBe(true);
-    expect(suggest(file)).toEqual({ date, amount, merchant, format });
+    expect(suggest(file)).toMatchObject({ date, amount, merchant, format });
+    // Only these two have a column each for money out and money in.
+    const two = {
+      CAPITAL_ONE_CARD: { layout: "two", out: "Debit", in: "Credit" },
+      BALANCE_BESIDE_TWO_AMOUNTS: {
+        layout: "two",
+        out: "Withdrawal",
+        in: "Deposit",
+      },
+    };
+    expect(suggest(file)).toMatchObject(
+      name in two ? two[name as keyof typeof two] : ONE,
+    );
   });
 
   it("says when most rows don't line up with the names", () => {
@@ -55,7 +69,12 @@ describe("suggesting the columns of a bank's file", () => {
           "A,B,C,D No.\n03/01/26,Oak,1.50,7\n03/02/26,Birch,2,8\n03/03/26,Fern,3,9",
         ),
       ),
-    ).toEqual({ date: "A", amount: "C", merchant: "B", format: "MM/DD/YY" });
+    ).toMatchObject({
+      date: "A",
+      amount: "C",
+      merchant: "B",
+      format: "MM/DD/YY",
+    });
   });
 
   it("reads amounts in the currency of the account", () => {
@@ -137,6 +156,46 @@ describe("suggesting the columns of a bank's file", () => {
     const text =
       "Transaction Date,Post Date\n2026-03-01,2026-03-02\n2026-03-02,2026-03-03\n2026-03-03,";
     expect(suggest(read(text)).date).toBe("Transaction Date");
+  });
+});
+
+describe("suggesting a column each for money out and money in", () => {
+  const two = (text: string) => suggest(read(text)).layout;
+
+  it("needs one of each, with an amount in one of them", () => {
+    const rows = "\n1.50,\n2.50,0.00\n,9.50";
+    expect(two(`Debit,Credit${rows}`)).toBe("two");
+    // Without a payment in the period one of them is empty.
+    expect(two("Withdrawals,Deposits\n1.50,\n2.50,")).toBe("two");
+    for (const names of [
+      "Debit,Debit",
+      "Debit,Other",
+      "Debit/Credit,Credit",
+      "Debit Card No.,Credit",
+      "Paid,Got",
+    ])
+      expect(two(names + rows)).toBe("one");
+    expect(two("Debit,Credit,Available Credit\n1.50,,9.00\n,2.50,9.00")).toBe(
+      "one",
+    );
+    expect(two("Debit,Credit\n1.50,1.50\n2.50,2.50")).toBe("one");
+    expect(two("Debit,Credit\n-1.50,\n-2.50,")).toBe("one");
+  });
+
+  it("minds the currency of the account", () => {
+    const layout = (text: string, currency: string) =>
+      suggest(read(text), currency).layout;
+    const dinars = "Debit,Credit\n1.250,\n,2.125";
+    expect(layout(dinars, "KWD")).toBe("two");
+    expect(layout(dinars, "USD")).toBe("one");
+    const dollars = "Debit (USD),Credit (USD)\n1.50,\n,2.50";
+    expect(layout(dollars, "USD")).toBe("two");
+    expect(layout(dollars, "EUR")).toBe("one");
+  });
+
+  it("gives way to a column that is called amount", () => {
+    const text = "Amount,Debit,Credit\n-1.50,1.50,\n2.50,,2.50";
+    expect(suggest(read(text))).toMatchObject({ amount: "Amount", ...ONE });
   });
 });
 
@@ -249,6 +308,22 @@ describe("reading single values as the API does", () => {
     ["12 USD", null],
   ])("reads the amount %s", (text, amount) => {
     expect(readAmount(text, "USD")).toBe(amount);
+  });
+
+  it.each([
+    ["75.00", "", "-75.00"],
+    ["", "$1,200.10", "1200.10"],
+    ["4.50", "0.00", "-4.50"],
+    ["$0", "+500", "500"],
+    ["2", "-0", "-2"],
+    ["5", "6", null],
+    ["", "", null],
+    ["0", "0.00", null],
+    ["-5", "", null],
+    ["", "(5)", null],
+    ["5", "abc", null],
+  ])("reads %s out and %s in", (moneyOut, moneyIn, amount) => {
+    expect(readOneOfTwo(moneyOut, moneyIn, "USD")).toBe(amount);
   });
 
   it("finds an amount without quotes that a comma cut off", () => {

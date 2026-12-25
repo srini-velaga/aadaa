@@ -44,12 +44,8 @@ const CUT_OFF =
 export const isCutOff = (cells: readonly string[]) =>
   !cells[0]?.includes(",") && CUT_OFF.test(cells.join(","));
 
-/** The exact amount with money in as positive, or null if it can't be used. */
-export function readAmount(
-  text: string,
-  currency: string,
-  positive: PositiveAmounts = "money_in",
-): string | null {
+/** The number as it is signed in the file, also a zero, or null if it can't be used. */
+function readNumber(text: string, currency: string): string | null {
   const plain = text.replaceAll("\u2212", "-");
   const bracketed = plain.startsWith("(") && plain.endsWith(")");
   const parts = AMOUNT.exec(bracketed ? plain.slice(1, -1) : plain)?.groups;
@@ -62,9 +58,38 @@ export function readAmount(
     (dollar && !DOLLARS.includes(currency)) ||
     minor.length > (MINOR_DIGITS[currency] ?? 2) ||
     whole.length > 12 ||
-    !/[1-9]/.test(whole + minor)
+    !(whole + minor)
   )
     return null;
-  const out = signs.includes("-") !== (positive === "money_out");
-  return `${out ? "-" : ""}${whole || "0"}${minor && `.${minor}`}`;
+  const isMinus = signs.includes("-") && /[1-9]/.test(whole + minor);
+  return `${isMinus ? "-" : ""}${whole || "0"}${minor && `.${minor}`}`;
+}
+
+const isZero = (amount: string) => !/[1-9]/.test(amount);
+
+/** The exact amount with money in as positive, or null if it can't be used. */
+export function readAmount(
+  text: string,
+  currency: string,
+  positive: PositiveAmounts = "money_in",
+): string | null {
+  const amount = readNumber(text, currency);
+  if (amount === null || isZero(amount)) return null;
+  if (positive === "money_in") return amount;
+  return amount.startsWith("-") ? amount.slice(1) : `-${amount}`;
+}
+
+/** The amount of a row that has one column for money out and one for money in. */
+export function readOneOfTwo(
+  moneyOut: string,
+  moneyIn: string,
+  currency: string,
+): string | null {
+  // An empty value and a zero both say that the other column has the amount.
+  const outflow = readNumber(moneyOut || "0", currency);
+  const inflow = readNumber(moneyIn || "0", currency);
+  if (outflow === null || inflow === null) return null;
+  if (outflow.startsWith("-") || inflow.startsWith("-")) return null;
+  if (isZero(outflow) === isZero(inflow)) return null;
+  return isZero(outflow) ? inflow : `-${outflow}`;
 }
