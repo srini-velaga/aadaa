@@ -122,6 +122,14 @@ RequestId = Annotated[
 ]
 
 
+class Balance(BaseModel):
+    amount: str | None = Field(description="Null means unknown, never zero.")
+    currency: str
+    as_of: date = Field(description="Calendar date the balance applies to.")
+    observed_at: datetime = Field(description="When this entry was saved.")
+    note: str | None
+
+
 class AccountDetails(BaseModel):
     id: UUID
     name: str
@@ -130,6 +138,16 @@ class AccountDetails(BaseModel):
     source: str = Field(description='Only "manual" accounts can be edited.')
     institution_name: str | None
     archived_at: datetime | None
+    balance: Balance | None = Field(
+        description=(
+            "The entry that counts today, as in the overview. Null when the account "
+            "has none. A null amount inside it is unknown too."
+        )
+    )
+
+
+class DemoAccount(AccountDetails):
+    pass
 
 
 class Account(AccountDetails):
@@ -143,23 +161,6 @@ class Account(AccountDetails):
         description=(
             "How many of its bank transactions could not be saved. Above zero, its "
             "transactions and every total of them are partial."
-        )
-    )
-
-
-class Balance(BaseModel):
-    amount: str | None = Field(description="Null means unknown, never zero.")
-    currency: str
-    as_of: date = Field(description="Calendar date the balance applies to.")
-    observed_at: datetime = Field(description="When this entry was saved.")
-    note: str | None
-
-
-class DemoAccount(AccountDetails):
-    balance: Balance | None = Field(
-        description=(
-            "The entry that counts today, as in the overview. Null when the account "
-            "has none. A null amount inside it is unknown too."
         )
     )
 
@@ -287,6 +288,11 @@ def _accounts(conn: Connection, owner: UUID) -> Sequence[Row[Any]]:
     return conn.execute(query).all()
 
 
+def _balances(conn: Connection, owner: UUID) -> dict[UUID, Balance]:
+    rows = conn.execute(latest_balances(owner, today()))
+    return {row.account_id: _balance(row) for row in rows}
+
+
 def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
     unsaved = Counter(
         account_id
@@ -302,9 +308,11 @@ def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
         )
     )
     masks = {link.account_id: link.mask for link in links}
+    balances = _balances(conn, owner)
     return [
         Account(
             **row._mapping,
+            balance=balances.get(row.id),
             mask=masks.get(row.id),
             unsaved_transactions=unsaved[row.id],
         )
@@ -322,8 +330,7 @@ def accounts(access: Access) -> list[Account]:
 def demo_accounts(access: DemoAccess) -> list[DemoAccount]:
     """List the synthetic owner's accounts and balances. No sign-in, read only."""
     conn, owner = access
-    rows = conn.execute(latest_balances(owner, today()))
-    balances = {row.account_id: _balance(row) for row in rows}
+    balances = _balances(conn, owner)
     return [
         DemoAccount(**account._mapping, balance=balances.get(account.id))
         for account in _accounts(conn, owner)

@@ -807,6 +807,8 @@ export interface components {
         Account: {
             /** Archived At */
             archived_at: string | null;
+            /** @description The entry that counts today, as in the overview. Null when the account has none. A null amount inside it is unknown too. */
+            balance: components["schemas"]["Balance"] | null;
             /** Currency */
             currency: string;
             /**
