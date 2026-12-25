@@ -23,6 +23,7 @@ import {
 import { formatTransactionDate, isLeftOut } from "./transactions.format";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
+  AnsweredElsewhere,
   AnswerTransfer,
   AnswerTransferInput,
   CategorySaveStatus,
@@ -60,13 +61,16 @@ export interface TransactionExplorerProps {
   onUpdateLeftOut?: (input: UpdateLeftOutInput) => Promise<UpdateLeftOutResult>;
   /** Without it, the details do not ask about transfers. */
   onAnswerTransfer?: AnswerTransfer;
-  /** Transactions that an answer elsewhere on the page has changed. */
-  changed?: readonly TransactionRecord[];
+  changed?: AnsweredElsewhere;
   /** For a link to part of the list, which is below the spending. */
   startAtResults?: boolean;
 }
 
-const NOTHING: readonly TransactionRecord[] = [];
+function without<T>(entries: Readonly<Record<string, T>>, key: string) {
+  return Object.fromEntries(
+    Object.entries(entries).filter(([name]) => name !== key),
+  );
+}
 
 /** The latest save of each transaction, which can outlive its dialog. */
 function useSaves<Status extends { status: string }>() {
@@ -84,12 +88,17 @@ function useSaves<Status extends { status: string }>() {
         ...previous,
         [key]: { ...status, transaction },
       })),
-    dismiss: (key: string) =>
-      setSaves((previous) =>
-        Object.fromEntries(
-          Object.entries(previous).filter(([name]) => name !== key),
+    /** Forgets a save that a later one replaced, unless it is on its way. */
+    settle: useCallback(
+      (key: string) =>
+        setSaves((previous) =>
+          previous[key]?.status === "saving"
+            ? previous
+            : without(previous, key),
         ),
-      ),
+      [],
+    ),
+    dismiss: (key: string) => setSaves((previous) => without(previous, key)),
   };
 }
 
@@ -162,7 +171,7 @@ export function TransactionExplorer({
   onUpdateCategory,
   onUpdateLeftOut,
   onAnswerTransfer,
-  changed = NOTHING,
+  changed,
   startAtResults = false,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
@@ -176,6 +185,7 @@ export function TransactionExplorer({
   const categorySaves = useSaves<CategorySaveStatus>();
   const leftOutSaves = useSaves<LeftOutSaveStatus>();
   const transferSaves = useSaves<TransferSaveStatus>();
+  const settleTransfer = transferSaves.settle;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const requestIdRef = useRef(0);
@@ -232,13 +242,16 @@ export function TransactionExplorer({
   }, [request, initialFilters]);
 
   useEffect(() => {
-    for (const { id, exclusion, transfers } of changed)
+    if (!changed) return;
+    // It replaces an earlier answer from the details, also one that failed.
+    settleTransfer(transferKey(changed));
+    for (const { id, exclusion, transfers } of changed.transactions)
       dispatch({
         type: "changeSaved",
         transactionId: id,
         change: { exclusion, transfers },
       });
-  }, [changed]);
+  }, [changed, settleTransfer]);
 
   const explorerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -320,7 +333,7 @@ export function TransactionExplorer({
       return;
     }
     showSaved(id, { categoryOverride, ...result.change });
-    showChanged(result.others ?? NOTHING);
+    showChanged(result.others ?? []);
     const stillMatches = matchesCategoryFilter(
       { ...transaction, categoryOverride },
       stateRef.current.applied.categoryId,
@@ -381,7 +394,12 @@ export function TransactionExplorer({
       transaction,
       result.ok
         ? { status: "saved", ...input }
-        : { status: "failed", ...input, error: result.error },
+        : {
+            status: "failed",
+            ...input,
+            error: result.error,
+            unconfirmed: result.unconfirmed,
+          },
       key,
     );
   }

@@ -135,7 +135,14 @@ export type AnswerTransferResult =
       /** Every transaction that the answer can change. */
       transactions: readonly TransactionRecord[];
     }
-  | { ok: false; error: string };
+  /** An unconfirmed answer may have been saved. Any other failure was a refusal. */
+  | { ok: false; error: string; unconfirmed?: boolean };
+
+/** An answer that was saved beside the list, with the transactions it changed. */
+export type AnsweredElsewhere = Pick<
+  AnswerTransferInput,
+  "outflowId" | "inflowId"
+> & { transactions: readonly TransactionRecord[] };
 
 export type AnswerTransfer = (
   input: AnswerTransferInput,
@@ -145,7 +152,7 @@ export type TransferSaveStatus = AnswerTransferInput &
   (
     | { status: "saving" }
     | { status: "saved" }
-    | { status: "failed"; error: string }
+    | { status: "failed"; error: string; unconfirmed?: boolean }
   );
 
 export type LeftOutSaveStatus =

@@ -12,9 +12,9 @@ import {
   formatTransactionDate as date,
 } from "../transactions/transactions.format";
 import type {
+  AnsweredElsewhere,
   AnswerTransfer,
   AnswerTransferInput,
-  TransactionRecord,
   TransactionTransfer,
   TransferSaveStatus,
 } from "../transactions/transactions.types";
@@ -55,7 +55,7 @@ export function useTransferAnswers(
     {},
   );
   /** For a list of transactions on the same page. */
-  const [changed, setChanged] = useState<readonly TransactionRecord[]>([]);
+  const [changed, setChanged] = useState<AnsweredElsewhere>();
   const shown = useRef<Schema["CashFlow"]>(undefined);
 
   function save(input: AnswerTransferInput) {
@@ -75,10 +75,11 @@ export function useTransferAnswers(
     record({ save: { status: "saving", ...input } });
     const result = await save(input);
     if (!result.ok) {
-      record({ save: { status: "failed", ...input, error: result.error } });
+      const { error, unconfirmed } = result;
+      record({ save: { status: "failed", ...input, error, unconfirmed } });
       return;
     }
-    setChanged(result.transactions);
+    setChanged({ ...input, transactions: result.transactions });
     record({
       save: { status: "saved", ...input },
       now: { state: result.state, accepted, report: shown.current },

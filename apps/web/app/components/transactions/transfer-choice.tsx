@@ -20,16 +20,20 @@ export function transferKey({
   return `${outflowId}/${inflowId}`;
 }
 
-/** A lost answer reads as a failure, because it may or may not have been saved. */
+/**
+ * Sends an answer again if its response is lost, because repeating one is harmless and
+ * only the response says what else changed. A second loss reads as a failure.
+ */
 export async function sendAnswer(
   send: AnswerTransfer,
   input: AnswerTransferInput,
 ): Promise<AnswerTransferResult> {
   try {
-    return await send(input);
+    return await send(input).catch(() => send(input));
   } catch {
     return {
       ok: false,
+      unconfirmed: true,
       error:
         "We could not confirm that your answer was saved. Try it again to be sure.",
     };
@@ -74,7 +78,10 @@ export function TransferChoice({
   const outdated = state === "separate" && accepted === true;
   // What was read since then can show that an unconfirmed answer was saved after all.
   const save =
-    given?.status === "failed" && given.accepted === accepted && !outdated
+    given?.status === "failed" &&
+    given.unconfirmed &&
+    given.accepted === accepted &&
+    !outdated
       ? ({ ...given, status: "saved" } as const)
       : given;
   const saving = save?.status === "saving";

@@ -470,16 +470,34 @@ def test_browser_answers_transfers(
         expect(sent).to_contain_text("Not counted, own transfer")
         received = main.get_by_role("row").filter(has_text="Received in")
         expect(received).not_to_contain_text("Not counted")
+        # Its first response is lost. The answer is sent again for what else changed.
+        page.route(
+            "**/api/private/v1/transfers/**",
+            lambda route: (route.fetch(), route.abort())[1],
+            times=1,
+        )
         first.get_by_role("button", name=yes).click()
         expect(received).to_contain_text("Not counted, card payment")
         expect(scene).to_contain_text("$40.00 came in")
         expect(scene).not_to_contain_text("(partial)")
 
+        # An answer in the list replaces one that failed in the details.
+        page.route("**/api/private/v1/transfers/**", lambda route: route.abort())
+        main.get_by_role("button", name="Received in").click()
+        detail = page.get_by_role("dialog")
+        detail.get_by_role("button", name=no).click()
+        expect(detail.get_by_role("alert")).to_contain_text("could not confirm")
+        page.keyboard.press("Escape")
+        unsaved = main.get_by_text("may not have been saved")
+        expect(unsaved).to_have_count(1)
+        page.unroute("**/api/private/v1/transfers/**")
+        first.get_by_role("button", name=yes).click()
+        expect(unsaved).to_have_count(0)
+
         # A category rules a pair out and brings it back. The list above follows.
         first.get_by_role("button", name="Take back").click()
         expect(first).to_contain_text("Until you answer")
         main.get_by_role("button", name="Received in").click()
-        detail = page.get_by_role("dialog")
         for category, listed in (("Groceries", 0), ("Use original (Income)", 1)):
             detail.get_by_label("Your category").select_option(label=category)
             detail.get_by_role("button", name="Save category").click()

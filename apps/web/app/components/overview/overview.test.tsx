@@ -407,7 +407,7 @@ it("links the signed categories and shows transfer details", () => {
 
 const unanswered = {
   answered: {},
-  changed: [],
+  changed: undefined,
   answer: async () => {},
   answerElsewhere: async () => ({ ok: false, error: "" }) as const,
   onShow: () => {},
@@ -466,13 +466,31 @@ it("keeps an answered pair where it was, with its answer", () => {
     );
   }
   // A newer report is right, also about an answer whose response was lost.
-  const lost = { status: "failed", ...input, error: "Not confirmed." } as const;
+  const lost = {
+    status: "failed",
+    ...input,
+    error: "Not confirmed.",
+    unconfirmed: true,
+  } as const;
   expect(show(after, { "1/2": { pair, save: lost } })).toMatch(
     /You said this is the same money, moved.*aria-pressed="true".*Answer saved\./,
   );
   expect(show(before, { "1/2": { pair, save: lost } })).toMatch(
     /Until you answer.*role="alert".*Not confirmed\./,
   );
+  // A pair that was replaced is gone. Its answer was not taken back.
+  const refused = {
+    status: "failed",
+    ...input,
+    accepted: null,
+    error: "Replaced.",
+  } as const;
+  const gone = show(
+    { ...flow, transfers_to_review: [later] },
+    { "1/2": { pair, save: refused } },
+  );
+  expect(gone).toMatch(/role="alert".*Replaced\./);
+  expect(gone).not.toContain("Answer taken back.");
   const again = { ...before, as_of: "2026-01-02T00:00:00Z" };
   expect(show(again, { "1/2": { pair, save, now } })).not.toMatch(
     /You said|not treated as a transfer/,

@@ -503,8 +503,18 @@ describe("answering a transfer", () => {
       ],
       // The answer that stands is the one that could not be confirmed.
       [
-        { status: "failed", ...input, error: "Not confirmed." },
+        {
+          status: "failed",
+          ...input,
+          error: "Not confirmed.",
+          unconfirmed: true,
+        },
         'role="status".*Answer saved\\.',
+      ],
+      // A refusal is one, even if the same answer stood before.
+      [
+        { status: "failed", ...input, error: "Replaced." },
+        'role="alert".*Replaced\\.',
       ],
     ] satisfies [TransferSaveStatus, string][])
       expect(
