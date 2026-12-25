@@ -36,6 +36,8 @@ FILES = {
 LEFT_OUT_TABLES = {
     "owners": "Holds only a random ID and two settings of ours.",
     "page_totals": "Counts of a day without any person.",
+    "cost_months": "What a month cost, without any person.",
+    "deleted_account_costs": "Counts of deleted accounts, without any person.",
     "identities": "Links the sign-in to that ID.",
     "erasures": "An owner who asked to be deleted cannot export any more.",
     "connection_credentials": "Opens the bank connection.",
@@ -46,6 +48,7 @@ LEFT_OUT_TABLES = {
 LEFT_OUT_COLUMNS = {
     ("provider_connections", "source_id"): "The provider's key to the connection.",
     ("provider_connections", "cursor"): "The provider's position of the last sync.",
+    ("provider_connections", "access_ended_at"): "For the costs. The log has it too.",
     ("transactions", "merchant_key"): "The merchant again, in small letters.",
     ("category_rules", "merchant_key"): "The merchant again, in small letters.",
     ("confirmations", "session_id"): "Identifies a sign-in.",

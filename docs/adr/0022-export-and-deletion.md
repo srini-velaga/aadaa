@@ -168,6 +168,7 @@ refused and removed at Plaid.
 | `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. Nothing here leads from the ID to a person |
 | Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
 | [Totals](0032-usage.md#how-long) of how often each page was opened on a day, and by how many people | Kept. They have no ID |
+| What the account [cost](0033-costs.md#a-month-that-is-over) in each month, added up with other deleted ones | Kept. It has no ID |
 | Our nightly copies, which only the owner of the app can open | Up to 7 days ([0024](0024-backups.md)) |
 | Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
 | The emails we sent, at Resend, with the email address | Up to [30 days](https://resend.com/pricing) on its free plan |

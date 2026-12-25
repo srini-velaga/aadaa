@@ -211,7 +211,7 @@ data is wrong. Use a new one if the project is gone.
    ```
 
    Run `make db-usage ENV_FILE=.env.private` too if you print the
-   [usage numbers](adr/0032-usage.md).
+   [usage numbers](adr/0032-usage.md) or the [costs](adr/0033-costs.md).
 
    In Cloud Shell, store the new password and then delete its line from the file:
 
@@ -298,13 +298,16 @@ Someone who was invited after the copy has to be invited again, and their entrie
 A bank that was linked after the copy is not in it. Linking it again uses another of
 Plaid's ten free connections, and the old access stays open until Plaid ends it.
 
+A month of [costs](adr/0033-costs.md#a-month-that-is-over) that was saved after the copy has to
+be saved again. A deletion that is repeated can count its banks for one month too many.
+
 ### Set the damaged tables aside
 
 Run this in Supabase's SQL editor. It deletes no financial data. It removes our logins,
 so the API and the worker stop working until step 6.
 
 ```sql
-DROP SCHEMA IF EXISTS finance_auth, finance_sync, finance_backup CASCADE;
+DROP SCHEMA IF EXISTS finance_auth, finance_sync, finance_backup, finance_costs CASCADE;
 DO $$
 DECLARE login text;
 BEGIN

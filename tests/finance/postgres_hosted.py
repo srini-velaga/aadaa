@@ -43,6 +43,7 @@ def test_demo_setup_without_a_superuser(
             f"CREATE ROLE hosted LOGIN CREATEROLE CREATEDB PASSWORD '{password}'"
         )
         conn.exec_driver_sql("ALTER SCHEMA public OWNER TO hosted")
+        conn.exec_driver_sql("GRANT CREATE ON DATABASE postgres TO hosted")
         for role in API_ROLES:
             conn.exec_driver_sql(f"CREATE ROLE {role}")
             conn.exec_driver_sql(
@@ -106,6 +107,7 @@ def test_old_sample_names_become_readable(
     with admin.begin() as conn:
         conn.exec_driver_sql(f"CREATE ROLE hosted LOGIN PASSWORD '{password}'")
         conn.exec_driver_sql("ALTER SCHEMA public OWNER TO hosted")
+        conn.exec_driver_sql("GRANT CREATE ON DATABASE postgres TO hosted")
     monkeypatch.setenv("POSTGRES_USER", "hosted")
     monkeypatch.setenv("POSTGRES_PASSWORD", password)
     command.upgrade(Config("database/alembic.ini"), "head")

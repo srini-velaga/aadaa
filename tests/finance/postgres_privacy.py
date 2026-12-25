@@ -212,7 +212,7 @@ class Owners:
 
 
 # These tables hold totals without any person.
-OF_NOBODY = {"page_totals"}
+OF_NOBODY = {"page_totals", "cost_months", "deleted_account_costs"}
 
 
 def owned(engine: Engine, owner: UUID) -> dict[str, int]:

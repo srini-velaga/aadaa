@@ -230,6 +230,11 @@ export function YourData({
                     Totals of how often each page was opened. They name nobody.
                   </li>
                   <li>
+                    One total for all deleted accounts. We add how many banks
+                    you had linked, how many shared investments and how often we
+                    updated them each month. It has no ID, name, bank or amount.
+                  </li>
+                  <li>
                     Sign-in and server logs until they expire. They can hold
                     your email address, internet addresses, words you searched
                     for, and IDs of you and your bank connections.

@@ -29,10 +29,11 @@ code can only pass a name from the list.
 **Only a change is logged.** Saving the same category again, a request that is refused and
 resuming a bank that works leave no event. Neither does repeating a request after a lost
 answer. The exceptions are an upload and the start of a link, because each of them adds a
-new record. One action leaves one event, also if it changes many rows, such as an import.
+new record, and a new link that we refuse, because Plaid charges for it. One action leaves
+one event, also if it changes many rows, such as an import.
 
 **The worker cannot pass for the person.** The database fills in `written_by` from the login,
-and neither login may set it. Four actions say what happened to a bank connection, and are
+and neither login may set it. Five actions say what happened to a bank connection, and are
 never the person's own, even if `app` wrote them while the person tried that bank:
 
 | Action | What it means |
@@ -40,6 +41,7 @@ never the person's own, even if `app` wrote them while the person tried that ban
 | `bank_needs_sign_in` | The bank asks for a new sign-in |
 | `bank_access_ended` | The bank or Plaid said that the access has ended |
 | `bank_paused` | Updates failed for days, for whatever reason, and we stopped |
+| `bank_link_not_kept` | The person linked the bank, but we refused the link and ended the access at once, for example because the bank is linked already |
 | `bank_end_unconfirmed` | The person disconnected, but nobody confirmed the end of the access. An administrator may have to [end it](../alerts.md) |
 
 **Signing in is logged once for each session,** at its first request with a full sign-in,

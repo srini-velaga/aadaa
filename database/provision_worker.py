@@ -1,7 +1,7 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
 The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028 and 0030
-to 0032.
+to 0033.
 """
 
 import os
@@ -17,7 +17,8 @@ RECEIVER = "finance_webhooks"
 OTHER_PASSWORDS = ("POSTGRES_PASSWORD", "DEMO_DB_PASSWORD", "PRIVATE_DB_PASSWORD")
 
 # The first two are the only reads that span owners. They return IDs and nothing else.
-# The last four delete: uploads, events and page openings past their deadline, and the
+# The last one but one adds what an account cost to the totals of nobody. The others
+# delete: uploads, events and page openings past their deadline, and the
 # sign-in of an owner who asked for it.
 FUNCTIONS = """
 CREATE SCHEMA finance_sync;
@@ -72,6 +73,26 @@ CREATE FUNCTION finance_sync.expire_pages() RETURNS void
             AND NOT EXISTS (SELECT FROM public.erasures e WHERE e.owner_id = o.id)
         GROUP BY day, page
         ON CONFLICT DO NOTHING
+    $$;
+CREATE FUNCTION finance_sync.keep_costs(owner uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER SET search_path = ''
+    AS $$
+        INSERT INTO public.deleted_account_costs AS kept
+            (month, banks, investments, updates)
+        SELECT month, sum(banks), sum(investments), sum(updates)
+        FROM (
+            SELECT month, 1 AS banks, investments::int, 0 AS updates
+            FROM finance_costs.bank_months WHERE owner_id = owner
+            UNION ALL
+            SELECT month, 0, 0, updates
+            FROM finance_costs.update_months WHERE owner_id = owner
+        ) used
+        WHERE EXISTS (SELECT FROM public.erasures e WHERE e.owner_id = owner)
+        GROUP BY month
+        ON CONFLICT (month) DO UPDATE SET
+            banks = kept.banks + excluded.banks,
+            investments = kept.investments + excluded.investments,
+            updates = kept.updates + excluded.updates
     $$;
 CREATE FUNCTION finance_sync.erase_login(owner uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -176,6 +197,7 @@ CREATE POLICY worker_erases ON public.connection_credentials AS RESTRICTIVE
             AND c.id = connection_credentials.connection_id
             AND c.state = 'disconnected'
     ));
+GRANT EXECUTE ON FUNCTION finance_sync.keep_costs(uuid) TO finance_worker;
 GRANT EXECUTE ON FUNCTION finance_sync.erase_login(uuid) TO finance_worker;
 """
 # The worker may delete from these tables, but only for an owner who asked for it.

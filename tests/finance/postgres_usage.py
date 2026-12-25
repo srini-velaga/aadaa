@@ -31,12 +31,21 @@ from sqlalchemy import Engine, text
 
 from database import usage
 from database.connection import owner_transaction, runtime_url, service_engine
-from database.models import ActivityEvent, Base, Owner, PageOpening, PageTotal
+from database.models import (
+    ActivityEvent,
+    Base,
+    CostMonth,
+    DeletedAccountCost,
+    Owner,
+    PageOpening,
+    PageTotal,
+)
 from database.private import private_engine
 from database.provision_usage import provision_usage
 from database.provision_worker import WORKER
 from database.usage import LOGIN, Usage, Used, load_usage
 
+COST_TABLES = (CostMonth, DeletedAccountCost)
 TODAY = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 DAY = timedelta(days=1)
 MONTH = (TODAY.date() - 29 * DAY, TODAY.date())
@@ -311,7 +320,8 @@ def test_the_login_of_the_numbers_reads_nothing_else(
                 text("""
                 SELECT c.relname, a.attname FROM pg_class c
                 JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
-                WHERE c.relnamespace IN ('public'::regnamespace, 'auth'::regnamespace)
+                WHERE c.relnamespace IN ('public'::regnamespace, 'auth'::regnamespace,
+                        'finance_costs'::regnamespace)
                     AND c.relkind IN ('r', 'v')
                     AND NOT a.attisdropped
                     AND has_column_privilege('finance_usage', c.oid, a.attnum, 'SELECT')
@@ -329,6 +339,13 @@ def test_the_login_of_the_numbers_reads_nothing_else(
         ("page_openings", "opened_at"),
         ("page_openings", "page"),
         *(("page_totals", name) for name in ("day", "page", "openings", "people")),
+        # What each person costs, ADR 0033.
+        *(("banks", n) for n in ("owner_id", "linked_at", "ended_at", "unconfirmed")),
+        ("banks", "investments_at"),
+        *(("bank_months", n) for n in ("owner_id", "month", "investments")),
+        ("bank_months", "unconfirmed"),
+        *(("update_months", n) for n in ("owner_id", "month", "updates")),
+        *((t.__tablename__, c.name) for t in COST_TABLES for c in t.__table__.columns),
     }
     for table in Base.metadata.tables:
         with pytest.raises(sa.exc.DBAPIError), engine.begin() as conn:

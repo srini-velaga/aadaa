@@ -362,6 +362,8 @@ class ProviderConnection(Base):
     # When the owner withdrew consent, and when the provider confirmed it.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # When we noticed that access had ended without us. Set by a trigger, ADR 0033.
+    access_ended_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # When the owner's permission at the institution runs out, if it says so.
     access_expires_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True)
@@ -768,6 +770,38 @@ class PageTotal(Base):
     page: Mapped[str] = mapped_column(primary_key=True)
     openings: Mapped[int]
     people: Mapped[int]
+
+
+class DeletedAccountCost(Base):
+    """What deleted accounts used in a month, for all of them together, ADR 0033."""
+
+    __tablename__ = "deleted_account_costs"
+    month: Mapped[date] = mapped_column(primary_key=True)
+    banks: Mapped[int]
+    investments: Mapped[int]
+    updates: Mapped[int]
+
+
+class CostMonth(Base):
+    """The totals and prices of a month that is over. It names nobody, ADR 0033."""
+
+    __tablename__ = "cost_months"
+    month: Mapped[date] = mapped_column(primary_key=True)
+    banks: Mapped[int]
+    investments: Mapped[int]
+    updates: Mapped[int]
+    # In USD. For each bank, and for each bank that shares investments.
+    bank_price: Mapped[Decimal]
+    investments_price: Mapped[Decimal]
+    # In USD for the whole month.
+    google: Mapped[Decimal]
+    supabase: Mapped[Decimal]
+    vercel: Mapped[Decimal]
+    resend: Mapped[Decimal]
+    plaid_bill: Mapped[Decimal]
+    saved_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
 
 
 class SecurityRow(Base):
