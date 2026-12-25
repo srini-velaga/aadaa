@@ -1,5 +1,5 @@
 import { toPlotNumber } from "../charts/charts-format";
-import { drawHills, HEIGHT, type Scale, WIDTH } from "../hills/hills";
+import { drawHills, GROUND, type Scale, WIDTH } from "../hills/hills";
 
 type Point = { period: string; amount: string | null };
 
@@ -14,8 +14,8 @@ function month(period: string) {
 }
 
 /**
- * A still picture of the hills on Overview. Unknown months stay pale gaps. It has no ink
- * ground, which would run into the ink around the card.
+ * A still picture of the hills on Overview. Unknown months stay pale gaps. It ends where
+ * the scale starts, because the ink ground would run into the ink around the card.
  */
 export function NetWorthHills({
   history,
@@ -42,12 +42,12 @@ export function NetWorthHills({
     >
       <svg
         viewBox="0 0 100 100"
-        className="absolute top-[24%] left-[90%] size-16 -translate-1/2 fill-sun sm:size-24"
+        className="absolute top-[38%] left-[90%] size-16 -translate-1/2 fill-sun sm:size-24"
       >
         <circle cx="50" cy="50" r="50" />
       </svg>
       <svg
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        viewBox={`0 0 ${WIDTH} ${GROUND}`}
         preserveAspectRatio="none"
         className="absolute inset-0 size-full"
       >
@@ -66,15 +66,15 @@ export function NetWorthHills({
       {gaps.map(({ middle, left, right }) => (
         <span
           key={left}
-          className="absolute bottom-12 -translate-x-1/2 rounded-md bg-mist text-center text-xs leading-tight font-semibold wrap-normal"
+          className="absolute bottom-12 min-w-min -translate-x-1/2 rounded-md bg-mist text-center text-xs leading-tight font-semibold wrap-normal"
           style={{ left: across(middle), maxWidth: across(right - left) }}
         >
           No data
         </span>
       ))}
       <p className="absolute inset-x-5 bottom-3 flex justify-between gap-2 text-xs leading-5 text-white forced-colors:bg-[Canvas] sm:inset-x-6 sm:text-sm sm:leading-5">
-        <span>{first}</span>
-        <span>{last}</span>
+        <span className="bg-action">{first}</span>
+        <span className="bg-action">{last}</span>
       </p>
     </div>
   );

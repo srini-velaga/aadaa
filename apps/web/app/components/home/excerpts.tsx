@@ -88,14 +88,14 @@ function Row({
   note?: string;
 }) {
   return (
-    <li className="flex min-h-15 items-center gap-3 py-1.5">
+    <li className="flex min-h-15 flex-wrap items-center gap-3 py-1.5">
       {icon}
-      <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3">
+      <div className="flex min-w-0 grow basis-40 flex-wrap items-center justify-between gap-x-3">
         <div className="min-w-0 grow basis-24">
           <p className="font-semibold">{name}</p>
           <p className="text-sm text-muted">{detail}</p>
         </div>
-        <div className="ml-auto text-right">
+        <div className="ml-auto min-w-0 text-right wrap-anywhere">
           <p className="font-semibold">{value}</p>
           {note && <p className="text-sm text-muted">{note}</p>}
         </div>

@@ -119,6 +119,11 @@ def test_large_text_does_not_scroll_sideways(page: Page) -> None:
     page.goto("/")
     page.add_style_tag(content="html { font-size: 200% }")
     assert page.evaluate("document.documentElement.scrollWidth") <= 320
+    # A card clips what does not fit.
+    cards = page.get_by_role("article")
+    expect(cards).to_have_count(4)
+    clipped = "cards => cards.filter(e => e.scrollWidth > e.clientWidth).length"
+    assert cards.evaluate_all(clipped) == 0
 
 
 # The opening's lines of text that touch the sun, which is a circle.
