@@ -7,19 +7,10 @@ import { Suspense, use } from "react";
 import { Report } from "../report";
 import { NOTICE_BOX_CLASS } from "../transactions/transactions.styles";
 import { EmptyState } from "../shell/page-parts";
+import { closingDay } from "./closing-day";
 import { Investments } from "./index";
 
 type Holdings = Promise<components["schemas"]["AccountHoldings"] | null>;
-
-/** The day in New York, which is the one that account values close on. */
-function closingDay(time: string) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(time));
-}
 
 export interface HoldingsNotice {
   text: string;

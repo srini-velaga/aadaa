@@ -59,6 +59,30 @@ body {
   width: 62%;
   z-index: -1;
 }
+/* The hills end in ink and run into the section below. */
+.home-landscape {
+  display: block;
+  position: relative;
+  z-index: -1;
+  /* On wide windows the sun is taller than this box. */
+  overflow: visible;
+  width: 100%;
+  height: clamp(270px, 37vw, 560px);
+  /* The sun rises beside the text. Large text is wider, so it lifts less then. */
+  margin-top: min(
+    16px,
+    clamp(-190px, 200px - 30vw, 16px) + 13 * max(0px, 1rem - 16px)
+  );
+}
+/* Beyond this width the sun would reach the header. */
+@media (min-width: 1920px) {
+  .home-landscape {
+    height: calc(36vw - 131px);
+  }
+}
+.home-landscape [data-hill="middle"] {
+  fill: color-mix(in srgb, var(--color-action), var(--color-mint));
+}
 @media (max-width: 850px) {
   .balance-report {
     --landscape-space: 36vw;
@@ -67,7 +91,7 @@ body {
     width: 100%;
   }
 }
-/* Distances are in the landscape's 660 × 390 viewBox. */
+/* Distances are in Overview's 660 × 390 viewBox, and smaller on the homepage. */
 @keyframes rise-sun {
   from {
     transform: translateY(62.4px);
@@ -100,22 +124,22 @@ body {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .landscape {
+  :is(.landscape, .home-landscape) {
     --settle: cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .landscape > circle {
+  :is(.landscape, .home-landscape) > circle {
     animation: rise-sun 2.8s var(--settle);
   }
-  .landscape [data-hill="far"] {
+  :is(.landscape, .home-landscape) [data-hill="far"] {
     animation: rise-far 2s var(--settle);
   }
-  .landscape [data-hill="middle"] {
+  :is(.landscape, .home-landscape) [data-hill="middle"] {
     animation: rise-middle 2.2s var(--settle);
   }
-  .landscape [data-hill="near"] {
+  :is(.landscape, .home-landscape) [data-hill="near"] {
     animation: rise-near 2.4s var(--settle);
   }
-  .landscape > g {
+  :is(.landscape, .home-landscape) > g {
     animation: glide-birds 3.2s var(--settle);
   }
   .figure {
