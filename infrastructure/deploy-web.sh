@@ -25,7 +25,16 @@ source=$(mktemp -d)
 trap 'rm -rf "$source"' EXIT
 git archive HEAD | tar -x -C "$source"
 commit=$(git rev-parse --short=12 HEAD)
-vercel deploy "$source" --prod --yes --project "$project" --meta "commit=$commit"
+# Cloud Shell can lose its connection to Vercel. Files that arrived are not sent again.
+tries=1
+until vercel deploy "$source" --prod --yes --project "$project" --meta "commit=$commit"; do
+    if [ "$tries" -eq 3 ]; then
+        echo "Vercel did not publish it in $tries tries." >&2
+        exit 1
+    fi
+    tries=$((tries + 1))
+    sleep 20
+done
 
 # A made-up session must travel through the website to the API and be refused there.
 page=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$site/sign-in")

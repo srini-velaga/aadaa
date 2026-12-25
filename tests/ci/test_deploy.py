@@ -198,6 +198,20 @@ def test_private_website_is_published_from_one_commit(tmp_path: Path) -> None:
     assert "commit=abc123" in line
 
 
+@pytest.mark.parametrize("lost, status", [(2, 0), (3, 1)])
+def test_a_lost_connection_to_vercel_is_tried_again(
+    tmp_path: Path, lost: int, status: int
+) -> None:
+    npx = f"""case "$*" in
+        *" env ls "*) echo SUPABASE_ISSUER ;;
+        *) [ "$(grep -c " deploy " "{tmp_path}/log")" -gt {lost} ] ;;
+        esac"""
+    args = ("deploy-web.sh", "aadaa-private", "https://web.example")
+    code, log = run(tmp_path, *args, npx=npx, sleep="true")
+    assert code == status
+    assert len([x for x in log.splitlines() if " deploy " in x]) == 3
+
+
 def test_website_without_sign_in_is_not_published(tmp_path: Path) -> None:
     args = ("deploy-web.sh", "aadaa", "https://web.example")
     code, log = run(tmp_path, *args, npx="echo API_BASE_URL")
