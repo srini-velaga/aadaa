@@ -127,8 +127,8 @@ last place that was saved, and no transaction is lost or counted twice.
 
 Look at the errors above. `503` means that the database, Supabase's sign-in or Plaid did
 not answer. That usually passes, unless Google emailed that the
-[spend cap](deployment.md#stop-at-a-fixed-amount) was reached. If `Private data unavailable` repeats, the lines below it
-name the reason, such as a right that is missing after a migration. After `The bank
+[spend cap](deployment.md#stop-at-a-fixed-amount) was reached. If `Private data
+unavailable` repeats, the lines below it name the reason, such as a right that is missing after a migration. After `The bank
 service is unavailable`, anything but `ProviderUnavailable` means that Plaid refused the
 request, so check the Plaid keys. `500` is a mistake in our code, and the message names
 the files and lines. It never holds the text of the error, because that can quote a row.

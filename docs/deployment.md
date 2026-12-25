@@ -23,7 +23,7 @@ Expected: USD 0 a month. Limits checked on 2026-12-24.
 
 Google needs a card. The API is limited to one instance, so even constant traffic all
 month would cost roughly USD 60 plus network traffic. A
-[spend cap](#stop-at-a-fixed-amount) stops it at USD 5.
+[spend cap](#stop-at-a-fixed-amount) stops it at about USD 5.
 
 Hobby is for personal, non-commercial use. Check Vercel's
 [terms](https://vercel.com/legal/terms) again before inviting real users.
@@ -157,9 +157,10 @@ project:
    amount could stop normal use.
 
 The list must then show the cap as **Configured**. At the amount, the API answers with
-`5xx` errors and the pages cannot load data. The cap itself deletes nothing. It starts again on the
-first of the next month, or up to an hour after you lift the cap by editing it. A lifted
-cap does not stop anything again that month unless you raise the amount.
+`5xx` errors and the pages cannot load data. The cap itself deletes nothing. Cloud Run
+starts again on the first of the next month, or up to an hour after you lift the cap by
+editing it. A lifted cap does not stop anything again that month unless you raise the
+amount.
 
 The cap is not instant, so the bill can end slightly above the amount. It does not cover
 images, secrets, schedules, storage or logs. Add a USD 5
