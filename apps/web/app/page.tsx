@@ -19,9 +19,10 @@ export function generateMetadata(): Metadata {
 }
 
 export default function HomePage() {
-  if (!signInConfig()) return <Home signIn={signInAddress()} demo="" />;
+  const config = signInConfig();
+  if (!config) return <Home signIn={signInAddress()} demo="" />;
   return (
-    <SignedOutOnly>
+    <SignedOutOnly config={config}>
       <Home signIn="/sign-in" demo={demoAddress()} />
     </SignedOutOnly>
   );

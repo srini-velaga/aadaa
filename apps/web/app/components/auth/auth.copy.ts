@@ -5,6 +5,7 @@ interface AuthCopy {
   pending: Record<Exclude<AuthPendingAction, null>, string>;
   signedOut: { title: string; detail: string; announcement: string };
   expired: { title: string; detail: string; announcement: string };
+  inactive: { title: string; detail: string; announcement: string };
   signIn: { intro: string; legend: string; label: string; submit: string };
   verify: { title: string; resend: string };
   mfa: { intro: (email: string) => string; label: string; invalid: string };
@@ -34,6 +35,11 @@ export const PREVIEW_COPY: AuthCopy = {
     detail:
       "Start a new synthetic sign-in flow to preview verification and MFA again.",
     announcement: "Your preview session expired. Sign in again to continue.",
+  },
+  inactive: {
+    title: "Preview session ended",
+    detail: "The preview has no time limit of its own.",
+    announcement: "Your preview session ended.",
   },
   signIn: {
     intro:
@@ -70,13 +76,19 @@ export const LIVE_COPY: AuthCopy = {
   },
   signedOut: {
     title: "You have signed out",
-    detail: "Your private data is no longer on this page.",
+    detail: "This browser no longer shows your private data.",
     announcement: "You have signed out.",
   },
   expired: {
     title: "Your session ended",
     detail: "Sign in again to continue.",
     announcement: "Your session ended. Sign in again to continue.",
+  },
+  inactive: {
+    title: "You were signed out",
+    detail: "aadaa was not used for 30 minutes. Sign in again to continue.",
+    announcement:
+      "You were signed out, because aadaa was not used for 30 minutes. Sign in again to continue.",
   },
   signIn: {
     intro:
@@ -94,8 +106,9 @@ export const LIVE_COPY: AuthCopy = {
   },
   signedIn: {
     title: "You are signed in",
-    intro: "Your session ends when you sign out or close this tab.",
+    intro:
+      "Every tab of this browser stays signed in until you sign out, or until aadaa is not used for 30 minutes.",
   },
   signOut:
-    "This ends your session and clears your private data from this page.",
+    "This ends your session and clears your private data from every tab of this browser.",
 };

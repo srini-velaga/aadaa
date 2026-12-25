@@ -2,17 +2,26 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { SESSION_KEY } from "../../session/snapshot";
+import type { SignInConfig } from "../../session/config";
+import { endStoredSession } from "../../session/use-session";
+import {
+  ACTIVITY_KEY,
+  IDLE_LIMIT_MS,
+  SESSION_KEY,
+} from "../../session/snapshot";
 
 const APP = "/overview";
 
 /**
- * Whether this tab has a finished sign-in. The app checks what it is worth. Also runs
- * as text in the page, so it can use nothing from outside.
+ * Whether this browser has a finished sign-in that was used recently enough. The app
+ * checks what it is worth. Also runs as text in the page, so it can use nothing from
+ * outside.
  */
-function isSignedIn(key: string) {
+function isSignedIn(key: string, activityKey: string, limit: number) {
   try {
-    const { access_token } = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+    const ago = Date.now() - Number(localStorage.getItem(activityKey));
+    if (!(ago > -60_000 && ago < limit)) return false;
+    const { access_token } = JSON.parse(localStorage.getItem(key) ?? "{}");
     const payload = access_token.split(".")[1];
     const text = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
     return JSON.parse(text).aal === "aal2";
@@ -21,9 +30,9 @@ function isSignedIn(key: string) {
   }
 }
 
-// The server can't know who is signed in, because sessions stay in the browser tab.
+// The server can't know who is signed in, because sessions stay in the browser.
 // This runs before the browser draws anything below it.
-const leaveBeforeDrawing = `if((${isSignedIn})("${SESSION_KEY}")){document.documentElement.style.visibility="hidden";location.replace("${APP}")}`;
+const leaveBeforeDrawing = `if((${isSignedIn})("${SESSION_KEY}","${ACTIVITY_KEY}",${IDLE_LIMIT_MS})){document.documentElement.style.visibility="hidden";location.replace("${APP}")}`;
 
 /** The browser can bring back this page from before someone signed in. */
 function subscribe(listener: () => void) {
@@ -32,16 +41,30 @@ function subscribe(listener: () => void) {
 }
 
 /** Sends someone who is signed in to the app instead. */
-export function SignedOutOnly({ children }: { children: ReactNode }) {
+export function SignedOutOnly({
+  config: { issuer, publishableKey },
+  children,
+}: {
+  config: SignInConfig;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const leaving = useSyncExternalStore(
     subscribe,
-    () => isSignedIn(SESSION_KEY),
+    () => isSignedIn(SESSION_KEY, ACTIVITY_KEY, IDLE_LIMIT_MS),
     () => false,
   );
   useEffect(() => {
     if (leaving) router.replace(APP);
   }, [leaving, router]);
+  useEffect(() => {
+    try {
+      if (!leaving && localStorage.getItem(SESSION_KEY) !== null)
+        endStoredSession({ issuer, publishableKey });
+    } catch {
+      // A browser that blocks site data has stored nothing.
+    }
+  }, [leaving, issuer, publishableKey]);
   // The script above hides the document, which the next page may still use.
   useEffect(
     () => () => {

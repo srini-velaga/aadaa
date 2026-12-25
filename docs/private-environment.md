@@ -253,7 +253,7 @@ python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
 
 1. Follow [Invite someone](deployment.md#invite-someone) for your own address.
 2. Go through the checks in [ADR 0020](adr/0020-authenticator-setup.md#check-on-a-real-project)
-   and the duplicated tab in [ADR 0015](adr/0015-browser-sign-in.md#hosted-setup). The
+   and steps 5 and 6 in [ADR 0015](adr/0015-browser-sign-in.md#hosted-setup). The
    script already covers the third check and the session part of the fifth.
 3. Open `/preview/charts` on the website. It must answer 404.
 4. Signed out, open `/` and `/accounts`. The first shows the homepage and the second

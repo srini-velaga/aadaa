@@ -35,11 +35,9 @@ def open_settings(page: Page, url: str, email: str) -> None:
 def end_session(page: Page) -> None:
     """Do what another tab with the same session does when it signs out."""
     page.evaluate("""() => {
-        const { access_token } = JSON.parse(sessionStorage["aadaa-session"]);
-        const payload = access_token.split(".")[1];
-        const { session_id } = JSON.parse(
-            atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-        new BroadcastChannel("aadaa-session-ended").postMessage(session_id);
+        const frame = document.body.appendChild(document.createElement("iframe"));
+        frame.contentWindow.localStorage.clear();
+        frame.remove();
     }""")
 
 
@@ -145,7 +143,7 @@ def test_browser_export_and_deletion(
         expect(controls).to_have_count(0)
         expect(page.get_by_role("link", name="Sign in", exact=True)).to_be_visible()
         assert_fits(page, "after deletion")
-        assert page.evaluate("sessionStorage.length") == 0
+        assert page.evaluate("localStorage.length + sessionStorage.length") == 0
         assert asked_to_be_deleted() == [1]
 
         # Someone who comes back before the answer sees that the request is on its way.
