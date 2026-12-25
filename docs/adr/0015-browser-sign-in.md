@@ -41,8 +41,9 @@ stored session is used and once a second, not with one long timer, because a tim
 while a computer sleeps. A missing time or one in the future counts as too late.
 The tab that notices also ends the session at Supabase, and tries again for about 20
 minutes if it can't, as when a computer wakes without a network. An unfinished sign-in ends
-after 30 minutes without use of its own tab, because a setup key can be on the screen. The
-time of that use is stored too, for a tab that is reloaded or restored.
+after 30 minutes without use of its own tab, because a setup key can be on the screen.
+That also ends it in a copy of the tab. The time of that use is stored too, for a tab that
+is reloaded or restored.
 
 **One tab at a time changes the tokens.** Supabase
 [ends a session](https://supabase.com/docs/guides/auth/sessions) when a refresh token is
