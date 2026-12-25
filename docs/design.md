@@ -86,6 +86,12 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 - “Add account” and “Connect a bank” are beside the page's title, and below the scene on phones. What they open is directly below the scene or under “Your banks”.
 - The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
 
+### Transfers to review
+
+- Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
+- An answered pair stays in its place until the page is left, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back.
+- The old figures stay until the new ones arrive. The demo lists the pairs without buttons.
+
 ### Importing a file
 
 - [The import](../apps/web/app/components/csv-import/csv-import.tsx) is one white tile that goes through its steps, with “Earlier imports” below it on the first step and at the end. Each step says its number and takes the focus.

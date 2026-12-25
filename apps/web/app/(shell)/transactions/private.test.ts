@@ -14,7 +14,39 @@ const row = {
   provider_category: "shopping",
   category_override: "dining",
   exclusion: null,
+  transfers: [
+    {
+      outflow_id: "a",
+      inflow_id: "c",
+      other: {
+        id: "c",
+        account_id: "d",
+        posted_on: "2026-01-02",
+        merchant: null,
+        amount: "9007199254740993.25",
+        currency: "USD",
+      },
+      state: "review",
+      accepted: null,
+    },
+  ],
 };
+const transfers = [
+  {
+    outflowId: "a",
+    inflowId: "c",
+    other: {
+      id: "c",
+      accountId: "d",
+      date: "2026-01-02",
+      merchant: null,
+      amount: "9007199254740993.25",
+      currency: "USD",
+    },
+    state: "review",
+    accepted: null,
+  },
+];
 
 function source(response: Response, data?: unknown) {
   const send = vi.fn(async () => ({ data, response }));
@@ -92,7 +124,7 @@ it.each(["dining", null])("saves the category %s", async (category) => {
   const { send, updateCategory } = source(new Response(), row);
   expect(
     await updateCategory({ transactionId: "a", categoryOverride: category }),
-  ).toEqual({ ok: true });
+  ).toEqual({ ok: true, change: { exclusion: null, transfers } });
   expect(send).toHaveBeenCalledWith(
     "/v1/transactions/{transaction_id}/category",
     expect.objectContaining({
@@ -155,6 +187,35 @@ it("explains a choice that was not saved", async () => {
     ok: false,
     error: "Your choice was not saved. Try again in a moment.",
   });
+});
+
+it.each([true, false, null])("saves the answer %s", async (accepted) => {
+  const { send, answerTransfer } = source(new Response(), {
+    state: "review",
+    transactions: [row],
+  });
+  const pair = { outflowId: "a", inflowId: "c" };
+  expect(await answerTransfer({ ...pair, accepted })).toMatchObject({
+    ok: true,
+    state: "review",
+    transactions: [{ id: "a", categoryOverride: "dining", transfers }],
+  });
+  expect(send).toHaveBeenCalledWith("/v1/transfers/{outflow_id}/{inflow_id}", {
+    headers: { Authorization: "Bearer synthetic" },
+    params: { path: { outflow_id: "a", inflow_id: "c" } },
+    body: { accepted },
+  });
+});
+
+it.each([
+  [404, "newer version"],
+  [409, "One of these two changed"],
+  [503, "was not saved"],
+])("explains an answer that got a %s", async (status, words) => {
+  const { answerTransfer } = source(new Response(null, { status }));
+  expect(
+    await answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
+  ).toEqual({ ok: false, error: expect.stringContaining(words) });
 });
 
 it("separates unavailable accounts from an empty list", async () => {

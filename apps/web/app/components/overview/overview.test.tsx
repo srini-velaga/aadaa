@@ -10,6 +10,7 @@ import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import { Latest } from "./latest";
+import type { TransferAnswers } from "./transfers";
 import { Spending } from "./spending";
 
 afterEach(() => {
@@ -241,10 +242,12 @@ const flow: components["schemas"]["CashFlow"] = {
   ],
   excluded: [{ ...row, reason: "one_sided_transfer" }],
   matched_transfers: [],
+  separate_transfers: [],
   transfers_to_review: [
     {
       outflow: row,
       inflow: { ...row, id: "2", amount: "50", posted_on: "2025-12-02" },
+      accepted: null,
     },
   ],
 };
@@ -400,6 +403,76 @@ it("links the signed categories and shows transfer details", () => {
   expect(html).toContain("Dec 2, 2025");
   expect(html).toContain("Synthetic savings");
   expect(html).toContain("One-sided");
+});
+
+const unanswered = {
+  answered: {},
+  changed: [],
+  answer: async () => {},
+  answerElsewhere: async () => ({ ok: false, error: "" }) as const,
+} satisfies TransferAnswers;
+
+it("asks about a pair only where the answer can be saved", () => {
+  const demo = render(<Spending report={flow} accounts={accounts} />);
+  expect(demo).toContain("Transfers to review");
+  expect(demo).not.toMatch(/Same money, moved|Not a transfer|Take back/);
+  const own = render(
+    <Spending
+      report={flow}
+      accounts={accounts}
+      signedIn
+      answers={unanswered}
+    />,
+  );
+  expect(own).toMatch(
+    /role="group" aria-label="From Dec 1, 2025 · Synthetic savings · -\$50\.00\. To Dec 2, 2025/,
+  );
+  expect(own).toMatch(/aria-pressed="false"[^>]*>Same money, moved</);
+  expect(own).toMatch(/aria-pressed="false"[^>]*>Not a transfer</);
+  expect(own).not.toContain("Take back");
+});
+
+it("keeps an answered pair where it was, with its answer", () => {
+  const [pair] = flow.transfers_to_review;
+  const later = {
+    ...pair,
+    outflow: { ...pair.outflow, id: "8", posted_on: "2025-12-05" },
+  };
+  const input = { outflowId: "1", inflowId: "2", accepted: true };
+  const save = { status: "saved", ...input } as const;
+  const before = { ...flow, transfers_to_review: [pair, later] };
+  const after = {
+    ...flow,
+    transfers_to_review: [later],
+    matched_transfers: [{ ...pair, accepted: true }],
+  };
+  const now = { state: "matched", accepted: true, report: before } as const;
+  const show = (report: typeof before, entry: TransferAnswers["answered"]) =>
+    render(
+      <Spending
+        report={report}
+        accounts={accounts}
+        signedIn
+        answers={{ ...unanswered, answered: entry }}
+      />,
+    );
+  // The old figures are on screen first, and then the ones without this pair.
+  for (const report of [before, after]) {
+    const html = show(report, { "1/2": { pair, save, now } });
+    expect(html.match(/role="group"/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /From Dec 1, 2025.*You said this is the same money, moved.*aria-pressed="true"[^>]*>Same money, moved.*Take back.*role="status"[^>]*>Answer saved\..*From Dec 5, 2025/,
+    );
+  }
+  // A newer report is right, also about an answer whose response was lost.
+  const lost = { status: "failed", ...input, error: "Not confirmed." } as const;
+  expect(show(after, { "1/2": { pair, save: lost } })).toMatch(
+    /You said this is the same money, moved.*Not confirmed\..*aria-pressed="true"/,
+  );
+  const again = { ...before, as_of: "2026-01-02T00:00:00Z" };
+  expect(show(again, { "1/2": { pair, save, now } })).not.toMatch(
+    /You said|not treated as a transfer/,
+  );
 });
 
 it.each([

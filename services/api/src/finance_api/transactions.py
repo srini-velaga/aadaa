@@ -1,7 +1,7 @@
 """List transactions and save the owner's answers. See ADRs 0007, 0009 and 0019."""
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import asdict, astuple, dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -9,8 +9,13 @@ from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from financial_core.cash_flow import TransferDecision
-from financial_core.exclusions import Exclusion, ExclusionKind, exclusions
+from financial_core.cash_flow import (
+    CashFlow,
+    TransferDecision,
+    TransferPair,
+    cash_flow,
+)
+from financial_core.exclusions import Exclusion, ExclusionKind, explain
 from financial_core.ledger import Category, Transaction
 from pydantic import (
     BaseModel,
@@ -26,7 +31,7 @@ from pydantic import (
 from sqlalchemy import Connection
 
 from database.balances import accounts_on
-from database.ledger import load_ledger, set_category, set_left_out
+from database.ledger import answer_transfer, load_ledger, set_category, set_left_out
 from database.sync import load_ledger_and_gaps
 
 from .accounts import NOT_FOUND, Access, Day
@@ -135,6 +140,50 @@ class TransactionExclusion(BaseModel):
     )
 
 
+class LedgerRow(BaseModel):
+    id: UUID
+    account_id: UUID
+    posted_on: date
+    merchant: str | None
+    amount: str = Field(description="Exact decimal string. Money out is negative.")
+    currency: str
+
+
+class TransferState(StrEnum):
+    MATCHED = "matched"
+    REVIEW = "review"
+    SEPARATE = "separate"
+
+
+State = Annotated[
+    TransferState,
+    Field(
+        description=(
+            "Matched counts as one move and not as income or spending. Review waits "
+            "for the owner, also when two answers claim the same transaction. "
+            "Separate is not a transfer."
+        )
+    ),
+]
+TransferAnswer = Annotated[
+    bool | None,
+    Field(
+        description=(
+            "What the owner answered: true for a transfer, false for none. Null "
+            "without an answer, so that a match is automatic."
+        )
+    ),
+]
+
+
+class PossibleTransfer(BaseModel):
+    outflow_id: UUID
+    inflow_id: UUID
+    other: LedgerRow = Field(description="The transaction on the other side.")
+    state: State
+    accepted: TransferAnswer
+
+
 class TransactionItem(BaseModel):
     id: UUID
     account_id: UUID
@@ -156,6 +205,12 @@ class TransactionItem(BaseModel):
     )
     exclusion: TransactionExclusion | None = Field(
         description="Why income and spending leave this out. Null means it counts."
+    )
+    transfers: list[PossibleTransfer] = Field(
+        description=(
+            "Its match, the pairs to review, and every pair with an answer. An answer "
+            "that no longer fits is separate, and can still be taken back."
+        )
     )
 
 
@@ -195,22 +250,100 @@ class LeftOutChoice(BaseModel):
     )
 
 
-def _reasons(
+class TransferChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accepted: StrictBool | None = Field(
+        description=(
+            "True when it is the same money, moved. False when it is not a transfer. "
+            "Null takes the answer back and returns to the automatic result."
+        )
+    )
+
+
+class AnsweredTransfer(BaseModel):
+    state: State
+    transactions: list[TransactionItem] = Field(
+        description="Every transaction that the answer can change, both sides included."
+    )
+
+
+@dataclass(frozen=True)
+class Ledger:
+    """What the list needs to know about rows that may be outside the page."""
+
+    account_ids: set[UUID]
+    flow: CashFlow
+    reasons: dict[UUID, Exclusion]
+    transfers: dict[UUID, list[PossibleTransfer]]
+
+
+def _ledger(
     conn: Connection,
     owner: UUID,
     rows: list[Transaction],
     decisions: list[TransferDecision],
-) -> tuple[set[UUID], dict[UUID, Exclusion]]:
+) -> Ledger:
     # Why a row is excluded can depend on any other row, so pass the whole ledger
     # and not only a page. Accounts come second: one added in between is harmless,
     # but a row whose account is missing is not.
     accounts = accounts_on(conn, owner, datetime.now(UTC).date())
-    reasons = exclusions(owner, accounts, rows, decisions)
-    return {account.id for account in accounts}, reasons
+    flow = cash_flow(owner, accounts, rows, decisions)
+    return Ledger(
+        {account.id for account in accounts},
+        flow,
+        explain(flow, accounts, rows),
+        _transfers(flow, rows, decisions),
+    )
 
 
-def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
-    reason = reasons.get(row.id)
+def _state(flow: CashFlow, pair: TransferPair) -> TransferState:
+    if pair in flow.transfers.matched:
+        return TransferState.MATCHED
+    if pair in flow.transfers.review:
+        return TransferState.REVIEW
+    return TransferState.SEPARATE
+
+
+def _transfers(
+    flow: CashFlow, rows: list[Transaction], decisions: list[TransferDecision]
+) -> dict[UUID, list[PossibleTransfer]]:
+    """Every pair that a row is in, with the ones that count or wait first."""
+    known = {row.id: row for row in rows}
+    answers = {decision.pair: decision.accepted for decision in decisions}
+    states = dict.fromkeys(flow.transfers.matched, TransferState.MATCHED)
+    states |= dict.fromkeys(flow.transfers.review, TransferState.REVIEW)
+    states |= dict.fromkeys(answers.keys() - states.keys(), TransferState.SEPARATE)
+    found: dict[UUID, list[PossibleTransfer]] = defaultdict(list)
+    for pair, state in states.items():
+        # An answer can wait for a row that its source does not list at the moment.
+        if pair.outflow_id not in known or pair.inflow_id not in known:
+            continue
+        for row_id, other_id in (
+            (pair.outflow_id, pair.inflow_id),
+            (pair.inflow_id, pair.outflow_id),
+        ):
+            other = known[other_id]
+            found[row_id].append(
+                PossibleTransfer(
+                    outflow_id=pair.outflow_id,
+                    inflow_id=pair.inflow_id,
+                    other=LedgerRow(
+                        id=other.id,
+                        account_id=other.account_id,
+                        posted_on=other.posted_on,
+                        merchant=other.merchant,
+                        amount=format(other.amount.amount, "f"),
+                        currency=other.amount.currency,
+                    ),
+                    state=state,
+                    accepted=answers.get(pair),
+                )
+            )
+    return found
+
+
+def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
+    reason = ledger.reasons.get(row.id)
     return TransactionItem(
         id=row.id,
         account_id=row.account_id,
@@ -222,6 +355,7 @@ def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
         provider_category=row.provider_category,
         category_override=row.user_category,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
+        transfers=ledger.transfers.get(row.id, []),
     )
 
 
@@ -232,13 +366,13 @@ def _page(
     rows: list[Transaction],
     decisions: list[TransferDecision],
 ) -> TransactionPage:
-    accounts, reasons = _reasons(conn, owner, rows, decisions)
-    if filters.account_id is not None and filters.account_id not in accounts:
+    ledger = _ledger(conn, owner, rows, decisions)
+    if filters.account_id is not None and filters.account_id not in ledger.account_ids:
         raise HTTPException(404, "Account not found")
     found = sorted(filter(filters.match, rows), key=Position.of, reverse=True)
     shown = found[: filters.limit]
     return TransactionPage(
-        items=[_item(row, reasons) for row in shown],
+        items=[_item(row, ledger) for row in shown],
         next_cursor=Position.of(shown[-1]).cursor()
         if len(found) > len(shown)
         else None,
@@ -249,9 +383,9 @@ def _saved(conn: Connection, owner: UUID, row_id: UUID, saved: bool) -> Transact
     if not saved:
         raise HTTPException(404, "Transaction not found")
     rows, decisions = load_ledger(conn, owner)
-    _, reasons = _reasons(conn, owner, rows, decisions)
+    ledger = _ledger(conn, owner, rows, decisions)
     [row] = (row for row in rows if row.id == row_id)
-    return _item(row, reasons)
+    return _item(row, ledger)
 
 
 @router.get("/transactions", responses=SIGN_IN | NOT_FOUND)
@@ -308,6 +442,43 @@ def choose_left_out(
     conn, owner = access
     saved = set_left_out(conn, owner, transaction_id, body.left_out)
     return _saved(conn, owner, transaction_id, saved)
+
+
+@router.put(
+    "/transfers/{outflow_id}/{inflow_id}",
+    responses=SIGN_IN
+    | NOT_FOUND
+    | {409: {"description": "The two are not equal and opposite, or one is pending"}},
+)
+def choose_transfer(
+    outflow_id: UUID, inflow_id: UUID, body: TransferChoice, access: Access
+) -> AnsweredTransfer:
+    """Say whether two transactions are one move between the owner's own accounts.
+
+    Works for a pair to review and for an automatic match. Income and spending can
+    change, so read them again. Repeating a save is safe. A 404 can mean that a newer
+    version replaced one of the two, so reload then.
+    """
+    conn, owner = access
+    pair = TransferPair(outflow_id, inflow_id)
+    if not answer_transfer(conn, owner, pair, body.accepted):
+        raise HTTPException(404, "Transaction not found")
+    rows, decisions = load_ledger(conn, owner)
+    ledger = _ledger(conn, owner, rows, decisions)
+    state = _state(ledger.flow, pair)
+    unapplied = {decision.pair for decision in ledger.flow.transfers.unapplied}
+    if body.accepted is not None and pair in unapplied and state != "review":
+        # Raising takes back what was just saved.
+        raise HTTPException(409, "These two transactions cannot be a transfer")
+    # Both sides of a pair have the same amount, so no other amount can change, however
+    # many rivals the two have and whichever rivals those have in turn.
+    sizes = {row.amount.amount.copy_abs() for row in rows if row.id in astuple(pair)}
+    return AnsweredTransfer(
+        state=state,
+        transactions=[
+            _item(row, ledger) for row in rows if row.amount.amount.copy_abs() in sizes
+        ],
+    )
 
 
 @router.get("/demo/transactions", responses=NOT_FOUND)

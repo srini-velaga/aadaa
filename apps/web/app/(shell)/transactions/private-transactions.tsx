@@ -1,6 +1,7 @@
 "use client";
 
 import { ImportLink } from "../../components/csv-import/import-link";
+import { useTransferAnswers } from "../../components/overview/transfers";
 import { useAnswer } from "../../components/report";
 import {
   MonthlySpending,
@@ -41,6 +42,7 @@ function Pending() {
 function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
   const names = useAnswer(accounts);
   const { refresh, ...monthly } = useSpending(source, spending);
+  const answers = useTransferAnswers(source.answerTransfer, refresh);
   // Both changes can move money in or out of a month, so its figures are read again.
   const thenRefresh =
     <Input, Result>(update: (input: Input) => Promise<Result>) =>
@@ -54,7 +56,12 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
     };
   return (
     <div className="relative">
-      <MonthlySpending {...monthly} accounts={names ?? null} signedIn />
+      <MonthlySpending
+        {...monthly}
+        accounts={names ?? null}
+        signedIn
+        answers={answers}
+      />
       {/* Beside the page's title, and below the scene on phones. */}
       <div className="mt-4 flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:mt-0 sm:pb-5">
         <ImportLink className={SECONDARY_BUTTON_CLASS} />
@@ -70,6 +77,8 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
             onLoadPage={source.loadPage}
             onUpdateCategory={thenRefresh(source.updateCategory)}
             onUpdateLeftOut={thenRefresh(source.updateLeftOut)}
+            onAnswerTransfer={answers?.answerElsewhere}
+            changed={answers?.changed}
           />
         )}
       </div>

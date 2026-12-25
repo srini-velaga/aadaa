@@ -12,11 +12,7 @@ import {
 } from "../charts/charts-format";
 import { categoryColor, CategoryIcon, type CategoryColor } from "../category";
 import { UNCATEGORIZED_FILTER } from "../transactions/transactions.filters";
-import {
-  accountName,
-  categoryLabel,
-  formatTransactionDate as date,
-} from "../transactions/transactions.format";
+import { categoryLabel } from "../transactions/transactions.format";
 import {
   Coverage,
   isProblem,
@@ -26,6 +22,7 @@ import {
 import { money } from "./format";
 import { coveredDates, transactionsLink } from "./period";
 import { BigAmount, Tile } from "./tile";
+import { Transfers, type TransferAnswers } from "./transfers";
 
 type Schema = components["schemas"];
 type Category = Schema["CategorySpending"];
@@ -169,61 +166,22 @@ export function Categories({
   );
 }
 
-function Transfers({
-  report,
-  accounts,
-}: {
-  report: Schema["CashFlow"];
-  accounts: AccountNames;
-}) {
-  function describe(row: Schema["LedgerRow"]) {
-    return [
-      date(row.posted_on),
-      accountName(row.account_id, accounts),
-      row.merchant,
-      money(row.amount, row.currency),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  }
-  return (
-    <>
-      {report.transfers_to_review.length > 0 && (
-        <div className="space-y-2 rounded-xl bg-caution p-4 text-sm">
-          <h3 className="font-semibold">Transfers to review</h3>
-          {report.transfers_to_review.map(({ outflow, inflow }) => (
-            <p key={outflow.id + inflow.id}>
-              From {describe(outflow)}
-              <br />
-              To {describe(inflow)}
-            </p>
-          ))}
-        </div>
-      )}
-      {report.excluded
-        .filter((row) => row.reason === "one_sided_transfer")
-        .map((row) => (
-          <p key={row.id} className="text-sm text-warning">
-            One-sided transfer left out · {describe(row)}
-          </p>
-        ))}
-    </>
-  );
-}
-
 /** What the owner left out, and transfers that may still change the totals. */
 export function SpendingNotes({
   report,
   accounts,
+  answers,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
+  /** Left out where nothing can be saved. */
+  answers?: TransferAnswers;
 }) {
   const leftOut = report.warnings.find((warning) => !isProblem(warning));
   return (
     <>
       {leftOut && <p className="text-sm">{leftOut.message}</p>}
-      <Transfers report={report} accounts={accounts} />
+      <Transfers report={report} accounts={accounts} answers={answers} />
     </>
   );
 }
@@ -232,10 +190,12 @@ export function Spending({
   report,
   accounts,
   signedIn = false,
+  answers,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
   signedIn?: boolean;
+  answers?: TransferAnswers;
 }) {
   if (report.coverage.total === 0) return null;
   return (
@@ -271,7 +231,7 @@ export function Spending({
       )}
       <div className="mt-auto space-y-3 pt-4">
         <PossibleCopies warnings={report.warnings} />
-        <SpendingNotes report={report} accounts={accounts} />
+        <SpendingNotes report={report} accounts={accounts} answers={answers} />
         <Coverage report={report} accounts={accounts} />
       </div>
     </Tile>

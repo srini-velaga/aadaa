@@ -5,6 +5,7 @@ import {
   use,
   useEffect,
   useState,
+  useTransition,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -60,13 +61,35 @@ function Unwrapped({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** The answer from before, if the next one could not be loaded. */
+export async function orBefore<T>(
+  next: Promise<T | null>,
+  before: Promise<T | null>,
+) {
+  return (await next) ?? before;
+}
+
 /** A read that can be tried again. Sections that share it load and fail together. */
 export function useRequest<T>(
   initial: Promise<T | null>,
   load: () => Promise<T | null>,
 ) {
   const [request, setRequest] = useState(initial);
-  return { request, retry: () => setRequest(load().catch(() => null)) };
+  const [, startTransition] = useTransition();
+  const ask = () => setRequest(load().catch(() => null));
+  return {
+    request,
+    retry: ask,
+    /**
+     * The old answer stays on screen until the new one arrives. If none does, it stays
+     * where nothing is known to have changed, because it can still be right.
+     */
+    refresh: (changed: boolean) =>
+      startTransition(() => {
+        const next = load().catch(() => null);
+        setRequest((before) => (changed ? next : orBefore(next, before)));
+      }),
+  };
 }
 
 /** Undefined while loading, and null when it could not be loaded. */
@@ -91,7 +114,7 @@ export function Section<T>({
   fallback,
   failureWrapper: FailureWrapper = Unwrapped,
   children,
-}: ReturnType<typeof useRequest<T>> & {
+}: Omit<ReturnType<typeof useRequest<T>>, "refresh"> & {
   name: string;
   fallback?: ReactNode;
   failureWrapper?: ComponentType<{ name: string; children: ReactNode }>;

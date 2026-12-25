@@ -1,4 +1,6 @@
 import type {
+  AnswerTransferInput,
+  AnswerTransferResult,
   TransactionAccountOption,
   TransactionQuery,
   UpdateCategoryInput,
@@ -10,14 +12,48 @@ import { monthRange } from "../../components/overview/period";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { categories } from "./filters";
-import { readExclusion, readPage } from "./read-page";
+import { readExclusion, readPage, readRow } from "./read-page";
 
 const REPLACED =
   "This transaction was replaced by a newer version. Reload the page to see it.";
 
+/** Saves what the owner says about a possible transfer. */
+export function answerTransfer(session: Session) {
+  return async ({
+    outflowId,
+    inflowId,
+    accepted,
+  }: AnswerTransferInput): Promise<AnswerTransferResult> => {
+    const { data, response } = await session.call((api, options) =>
+      api.PUT("/v1/transfers/{outflow_id}/{inflow_id}", {
+        ...options,
+        params: { path: { outflow_id: outflowId, inflow_id: inflowId } },
+        body: { accepted },
+      }),
+    );
+    if (response.ok && data)
+      return {
+        ok: true,
+        state: data.state,
+        transactions: data.transactions.map(readRow),
+      };
+    return {
+      ok: false,
+      error:
+        response.status === 404
+          ? "One of these transactions was replaced by a newer version. Reload the page to see it."
+          : response.status === 409
+            ? "One of these two changed, so they can no longer be one transfer. Reload the page to see it."
+            : "Your answer was not saved. Try again in a moment.",
+    };
+  };
+}
+
 /** Reads and saves the signed-in owner's transactions from the browser. */
 export function privateSource(session: Session) {
   return {
+    answerTransfer: answerTransfer(session),
+
     async loadAccounts(): Promise<TransactionAccountOption[] | null> {
       try {
         const { data } = await session.call((api, options) =>
@@ -58,14 +94,17 @@ export function privateSource(session: Session) {
         categories.find(({ id }) => id === categoryOverride)?.id ?? null;
       if (category !== categoryOverride)
         return { ok: false, error: "Choose a category from the list." };
-      const { response } = await session.call((api, options) =>
+      const { data, response } = await session.call((api, options) =>
         api.PUT("/v1/transactions/{transaction_id}/category", {
           ...options,
           params: { path: { transaction_id: transactionId } },
           body: { category },
         }),
       );
-      if (response.ok) return { ok: true };
+      if (response.ok && data) {
+        const { exclusion, transfers } = readRow(data);
+        return { ok: true, change: { exclusion, transfers } };
+      }
       return {
         ok: false,
         error:
