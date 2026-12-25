@@ -1,6 +1,6 @@
 import type { components } from "@finance/api-client";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { categories, transactionUrl } from "../../(shell)/transactions/filters";
 import { formatTimestamp } from "../account-balance-card-format";
 import { CashFlowChart, SpendingChart } from "../charts";
@@ -49,7 +49,21 @@ function PossibleCopies({ warnings }: Pick<Report, "warnings">) {
   );
 }
 
-function Coverage({ report, accounts }: Props<Report>) {
+/** These are about everything that the API sent, whatever range is on screen. */
+const ABOUT_THE_RANGE = new Set([
+  "change_unavailable",
+  "percent_unavailable",
+  "unknown_periods",
+]);
+
+function Coverage({
+  report,
+  accounts,
+  range,
+}: Props<Report> & {
+  /** Its longest range, where the reader can pick a shorter one. */
+  range?: string;
+}) {
   const { included, total } = report.coverage;
   const unsaved = report.warnings.some(
     ({ code }) => code === "unsaved_transactions",
@@ -75,6 +89,7 @@ function Coverage({ report, accounts }: Props<Report>) {
         .filter(({ code }) => isProblem({ code }) && code !== "possible_copies")
         .map((warning) => (
           <p key={warning.code} className="text-warning">
+            {range && ABOUT_THE_RANGE.has(warning.code) && `${range}: `}
             {warning.message}
             {warning.account_ids.length > 0 && (
               <span className="block min-h-lh">
@@ -120,12 +135,18 @@ function Figure({
   );
 }
 
+function Card({ children }: { children: ReactNode }) {
+  return <div className={card}>{children}</div>;
+}
+
 function FirstStep({
   archived,
   warnings,
 }: { archived: boolean } & Pick<Report, "warnings">) {
+  // The hills of archived accounts follow, and a page has one colored scene.
+  const Tile = archived ? Card : NetWorthFrame;
   return (
-    <NetWorthFrame>
+    <Tile>
       <div className="space-y-3">
         <h2 className="font-extrabold text-3xl tracking-tight">
           {archived ? "No active accounts" : "Start with an account"}
@@ -142,7 +163,7 @@ function FirstStep({
           Add an account
         </Link>
       </div>
-    </NetWorthFrame>
+    </Tile>
   );
 }
 
@@ -173,7 +194,7 @@ export function Balances({
     <section aria-label="Balances" className="grid grid-cols-1 gap-4">
       <NetWorth report={report}>
         <PossibleCopies warnings={report.warnings} />
-        <Coverage report={report} accounts={accounts} />
+        <Coverage report={report} accounts={accounts} range="1Y" />
       </NetWorth>
       <div className={card + " grid grid-cols-2 gap-4"}>
         <Figure label="Assets" amount={report.assets} />

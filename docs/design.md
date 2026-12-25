@@ -67,7 +67,7 @@ Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.
 
 ### Menu and rows
 
-On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator.
+On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only.
 
 A row that does not count says “Not counted” and the reason in a few words. The full sentence goes in the details window.
 

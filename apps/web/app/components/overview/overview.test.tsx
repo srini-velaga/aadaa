@@ -57,7 +57,7 @@ it("dates a partial subtotal even when the trend has a gap", () => {
   const html = render(<Balances report={balances} accounts={accounts} />);
   const [headline, details] = html.split("</details>")[0].split("<details");
   expect(headline).toMatch(
-    /Net worth.*\$1,300<span[^>]*>\.00<\/span>.*<strong>\+\$300\.00 \(\+30\.00%\)<\/strong> <span[^>]*>since Nov 30, 2025.*As of .*Dec 31, 2025.*Stale/,
+    /Net worth.*\$1,300<span[^>]*>\.00<\/span>.*<strong>\+\$300\.00 \(\+30\.00%\)<\/strong> since Nov 30, 2025.*As of .*Dec 31, 2025.*Stale/,
   );
   expect(details).toContain("Partial: 1 of 2 accounts included</summary>");
   expect(details).toContain("Oldest included balance Dec 29, 2025");
@@ -161,7 +161,7 @@ it("keeps missing balances and change unavailable", () => {
     />,
   );
   expect(html).toMatch(
-    /Unavailable.*<strong>Change unavailable<\/strong> <span[^>]*>since Nov 30, 2025.*Partial: 0 of 1 accounts included/,
+    /Unavailable.*<strong>Change unavailable<\/strong> since Nov 30, 2025.*Partial: 0 of 1 accounts included/,
   );
   expect(html).toContain("One balance is missing.");
   expect(html).not.toContain("Stale");

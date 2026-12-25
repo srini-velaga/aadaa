@@ -32,6 +32,10 @@ const report: Report = {
     change_to_end: same,
   })),
 };
+/** An account without a figure leaves the last month out of the history. */
+const cut = report.history.map((point, index) =>
+  index === 3 ? { ...point, amount: null, partial: true } : point,
+);
 const render = (changes: Partial<Report> = {}) =>
   renderToStaticMarkup(<NetWorth report={{ ...report, ...changes }} />);
 const slider = (html: string) =>
@@ -90,4 +94,40 @@ it("keeps the exact figures and the unknown month in a table", () => {
   const table = /<table.*<\/table>/.exec(html)![0];
   expect(table).toContain("$19,012.52");
   expect(table).toContain("Unavailable");
+});
+
+it("says when a month is partial", () => {
+  const history = report.history.map((point) => ({ ...point, partial: true }));
+  expect(slider(render({ history }))).toContain(
+    "Dec 2025: $21,429.52 (partial). No figure",
+  );
+});
+
+it("reads the last month's partial total where the hills have none", () => {
+  const history = cut;
+  expect(slider(render({ history }))).toContain(
+    "$21,429.52 (partial). Some accounts are missing, so it is not drawn",
+  );
+  expect(slider(render({ history, net_worth: null }))).toContain(
+    "Unavailable. No data for",
+  );
+});
+
+it.each<[string, Partial<Report>, string | null]>([
+  ["which has no figure", {}, null],
+  ["when other accounts counted", {}, "18000"],
+  ["as the total is now partial", { history: cut }, "18000"],
+  ["as there is no figure now", { history: cut, net_worth: null }, "18000"],
+])("says that a change is unavailable, %s", (reason, changes, baseline) => {
+  const change = { ...report.change, amount: null, percent: null, baseline };
+  expect(render({ ...changes, change })).toContain(
+    `Change unavailable</strong> since Aug 31, 2025, ${reason}`,
+  );
+});
+
+it("draws nothing when no month is known, and offers no ranges", () => {
+  const history = report.history.map((point) => ({ ...point, amount: null }));
+  const html = render({ history, net_worth: null });
+  expect(html).not.toContain('role="slider"');
+  expect(html).toContain("No net worth is known for this period yet.");
 });

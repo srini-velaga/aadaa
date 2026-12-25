@@ -1,21 +1,23 @@
 "use client";
 
 import {
+  useEffect,
   useId,
   useMemo,
+  useRef,
   type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
 import { axisFormatter } from "../charts/charts-format";
-import { drawHills, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
+import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
 
 /** At most this many month names fit on a phone. */
 const NAMES_ON_PHONE = 5;
 const across = (x: number) => `${(x / WIDTH) * 100}%`;
 const down = (y: number) => `${(y / HEIGHT) * 100}%`;
 
-/** The ground and the sun, which stay in place through loading, data and failures. */
+/** The ground, which stays in place through loading, data and failures. */
 export function Ground() {
   return (
     <svg
@@ -29,14 +31,21 @@ export function Ground() {
   );
 }
 
-/** Hidden on a phone when the label of the highest month is near. */
-function Birds({ x, y, near }: { x: number; y: number; near: boolean }) {
+/**
+ * They sit above the first gap. Without one they stay on the page, unseen, because a new
+ * drawing would fly in again. The label of the highest month hides them on a phone.
+ */
+function Birds({ gap, highX }: { gap?: Gap; highX: number }) {
+  const near = !gap || Math.abs(gap.middle - highX) < 300;
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 92 50"
-      className={`hills-birds absolute w-12 -translate-x-1/2 translate-y-[-150%] overflow-visible stroke-ink sm:w-20 ${near ? "max-sm:hidden" : ""}`}
-      style={{ left: across(x), top: down(y) }}
+      className={`hills-birds absolute w-12 -translate-x-1/2 translate-y-[-150%] overflow-visible stroke-ink sm:w-20 ${gap ? "" : "invisible"} ${near ? "max-sm:invisible" : ""}`}
+      style={{
+        left: across(gap?.middle ?? WIDTH / 2),
+        top: down(gap?.top ?? 0),
+      }}
       fill="none"
       strokeWidth="4.5"
       strokeLinecap="round"
@@ -105,7 +114,6 @@ export function HillsScene({
   const labelled = scale?.ticks.filter(
     (value) => highX > WIDTH / 4 || Math.abs(yOf(value, scale) - highY) > 32,
   );
-  const gap = picture.gaps[0];
 
   function pick(event: PointerEvent) {
     const { left, width } = event.currentTarget.getBoundingClientRect();
@@ -130,7 +138,19 @@ export function HillsScene({
     onSelect(targets[event.key]);
   }
 
-  const slider = scale && {
+  // A month picked by touch stays until a tap elsewhere, which need not move the focus.
+  const scene = useRef<HTMLDivElement>(null);
+  const picked = selected !== null;
+  useEffect(() => {
+    if (!picked) return;
+    function clear({ target }: Event) {
+      if (!scene.current?.contains(target as Node)) onSelect(null);
+    }
+    document.addEventListener("pointerdown", clear);
+    return () => document.removeEventListener("pointerdown", clear);
+  }, [picked, onSelect]);
+
+  const slider = {
     role: "slider",
     tabIndex: 0,
     "aria-label": label,
@@ -143,7 +163,7 @@ export function HillsScene({
     onKeyDown: handleKeyDown,
     onPointerDown: pick,
     onPointerMove: pick,
-    // A finger always leaves when it lifts. Its month stays until a tap elsewhere.
+    // A finger always leaves when it lifts.
     onPointerLeave: (event: PointerEvent) => {
       if (event.pointerType !== "touch") onSelect(null);
     },
@@ -155,14 +175,13 @@ export function HillsScene({
 
   return (
     <div
+      ref={scene}
       {...slider}
       className="absolute inset-0 touch-pan-y rounded-b-[1.75rem] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink"
     >
-      {slider && (
-        <span id={id} className="sr-only">
-          Use the arrow keys to read each month.
-        </span>
-      )}
+      <span id={id} className="sr-only">
+        Use the arrow keys to read each month.
+      </span>
       {scale?.ticks.map((value) => (
         <div
           key={value}
@@ -178,13 +197,10 @@ export function HillsScene({
       >
         <circle cx="50" cy="50" r="50" />
       </svg>
-      {gap && (
-        <Birds
-          x={gap.middle}
-          y={gap.top}
-          near={highest !== null && Math.abs(gap.middle - highX) < 300}
-        />
-      )}
+      <Birds
+        gap={picture.gaps[0]}
+        highX={highest === null ? Infinity : highX}
+      />
       <svg
         aria-hidden="true"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -235,7 +251,7 @@ export function HillsScene({
         <div
           aria-hidden="true"
           data-part="selected"
-          className="absolute bottom-9 border-l-2 border-white/80"
+          className={`absolute bottom-9 border-l-2 forced-color-adjust-none ${picture.y[selected] === null ? "border-ink" : "border-white/80"}`}
           style={{
             left: across(picture.x[selected]),
             marginLeft: -1,

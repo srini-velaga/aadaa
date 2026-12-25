@@ -27,7 +27,9 @@ def month(index: int, amount: str) -> dict[str, Any]:
         "amount": None if amount == "-" else amount,
         "partial": index == 9,
         "change": {"amount": "737.25", "percent": "3.11"} if index == 9 else UNKNOWN,
-        "change_to_end": {"amount": "-3038.07", "percent": "-12.42"},
+        "change_to_end": UNKNOWN
+        if amount == "-"
+        else {"amount": "-3038.07", "percent": "-12.42"},
     }
 
 
@@ -126,6 +128,43 @@ def test_ranges(ready: Page, width: int) -> None:
         assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def test_months_in_a_shorter_range(ready: Page) -> None:
+    ready.goto("/overview", wait_until="networkidle")
+    ready.get_by_role("button", name="3M").click()
+    slider(ready).focus()
+    ready.keyboard.press("Home")
+    expect(tile(ready).get_by_role("heading")).to_have_text(
+        "Net worth, Oct 2025 (partial)"
+    )
+    expect(tile(ready)).to_contain_text("$24,467.59+$737.25 (+3.11%) from Sep 2025")
+    expect(slider(ready)).to_have_attribute(
+        "aria-valuetext",
+        "Oct 2025: $24,467.59 (partial). +$737.25 (+3.11%) from Sep 2025",
+    )
+
+
+def test_a_range_without_figures_can_be_left(
+    ready: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    points = [month(i, amount if i < 8 else "-") for i, amount in enumerate(AMOUNTS)]
+    report = RESPONSES["overview"] | {"history": points}  # type: ignore[operator]
+    monkeypatch.setitem(RESPONSES, "overview", report)
+    ready.goto("/overview", wait_until="networkidle")
+    top = tile(ready)
+    ready.get_by_role("button", name="3M").click()
+    expect(top).to_contain_text(
+        "Change unavailable since Oct 31, 2025, which has no figure"
+    )
+    expect(top).not_to_contain_text("High")
+    # The headline still counts the accounts that have a balance.
+    slider(ready).press("End")
+    expect(top.get_by_role("heading")).to_have_text("Net worth, Jan 2026 (partial)")
+    expect(top).to_contain_text("$21,429.52Some accounts are missing")
+    expect(ready.get_by_text("View net worth as a table")).to_be_visible()
+    ready.get_by_role("button", name="1Y").click()
+    expect(top).to_contain_text("High $22,157.49")
+
+
 def test_keyboard(ready: Page) -> None:
     ready.goto("/overview", wait_until="networkidle")
     top, hills = tile(ready), slider(ready)
@@ -166,7 +205,10 @@ def test_a_touched_month_stays_until_a_tap_elsewhere(ready: Page) -> None:
     expect(heading).to_have_text("Net worth, Oct 2025 (partial)")
     tab.wait_for_timeout(300)
     expect(heading).to_have_text("Net worth, Oct 2025 (partial)")
-    tab.locator(".scene summary").first.tap()
+    # iOS keeps the focus when plain text is tapped, so stop it from moving here too.
+    tab.evaluate("""document.addEventListener('mousedown', event =>
+        event.preventDefault(), true)""")
+    tab.get_by_text("As of Dec 31, 2025").first.tap()
     expect(heading).to_have_text("Net worth")
     phone.close()
 
@@ -200,19 +242,18 @@ def test_the_scene_settles_once(ready: Page, width: int) -> None:
     ready.emulate_media(reduced_motion="no-preference")
     watch_motion(ready)
     ready.goto("/overview", wait_until="networkidle")
+    # They are there on a phone too, unseen when the highest month's label is near.
     names = "started.map(([name]) => name).filter(n => n.startsWith('settle')).sort()"
-    # On a phone the highest month's label takes the birds' place.
-    expected = ["settle-hills", "settle-sun"]
-    if width == 1280:
-        expected.insert(0, "settle-birds")
+    expected = ["settle-birds", "settle-hills", "settle-sun"]
     ready.wait_for_function(f"{names}.length >= {len(expected)}")
     for name, duration, delay, iterations in ready.evaluate("started"):
         assert duration + delay <= 3500 and iterations == 1, name
     ready.wait_for_timeout(3500)
     # Nothing starts again when a month or a range is picked.
     point_at(ready, 9)
-    ready.get_by_role("button", name="3M").click()
-    ready.wait_for_timeout(300)
+    for name in ("3M", "1Y"):
+        ready.get_by_role("button", name=name).click()
+        ready.wait_for_timeout(300)
     assert ready.evaluate(names) == expected
     assert ready.evaluate("""() => document.querySelector('.scene')
         .getAnimations({subtree: true})
@@ -232,6 +273,7 @@ def test_loading_and_failure_keep_the_tile(
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     observe_layout_shifts(page)
+    watch_motion(page)
     gates["fail_once"] = Event()
     page.goto("/overview", wait_until="commit")
     main = page.get_by_role("main")
@@ -253,6 +295,11 @@ def test_loading_and_failure_keep_the_tile(
     gates["overview"].set()
     expect(slider(page)).to_be_visible()
     assert box(tile(page)) == size
+    page.wait_for_function("started.some(([name]) => name === 'settle-hills')")
+    page.wait_for_timeout(300)
+    assert sorted(
+        name for name, *_ in page.evaluate("started") if name.startswith("settle")
+    ) == ["settle-birds", "settle-hills", "settle-sun"]
 
     page.reload(wait_until="networkidle")
     expect(slider(page)).to_be_visible()

@@ -13,7 +13,10 @@ import { money, signed } from "./format";
 type Overview = components["schemas"]["Overview"];
 type Change = components["schemas"]["PointChange"];
 
-/** Each range starts at the end of the month before it, so 3 months is 4 figures. */
+/**
+ * 3 months is 4 figures, and the change is from the first of them. A year is all that the
+ * API sent, and its change is from the day before.
+ */
 const RANGES = [
   { name: "3M", words: "3 months", figures: 4 },
   { name: "6M", words: "6 months", figures: 7 },
@@ -60,12 +63,23 @@ function changeText({ amount, percent }: Change) {
   );
 }
 
+/** The last month can have a partial total that the history leaves out. */
+function isPartialTotal(report: Overview, index: number) {
+  return (
+    index === report.history.length - 1 &&
+    report.history[index].amount === null &&
+    report.net_worth !== null
+  );
+}
+
 /** Both the words that show and the ones that a screen reader hears for a month. */
 function monthChange(report: Overview, names: string[], index: number) {
   const { amount, change } = report.history[index];
   const { baseline, since } = report.change;
   const earlier = index === 0 ? date(since) : names[index - 1];
   const known = index === 0 ? baseline : report.history[index - 1].amount;
+  if (isPartialTotal(report, index))
+    return { note: "Some accounts are missing, so it is not drawn" };
   if (amount === null) return { note: `No data for ${names[index]}` };
   if (known === null) return { note: `No figure for ${earlier} to compare` };
   // An API from before RKI-127 does not send the change of each month.
@@ -83,10 +97,20 @@ function rangeChange(report: Overview, from: number) {
     from === 0
       ? { since: report.change.since, change: report.change }
       : { since: point.day, change: point.change_to_end };
-  return {
-    value: (change && changeText(change)) ?? "Change unavailable",
-    note: `since ${date(since)}`,
-  };
+  const value = change && changeText(change);
+  if (value) return { value, note: `since ${date(since)}` };
+  const start = from === 0 ? report.change.baseline : point.amount;
+  const end = report.history[report.history.length - 1]?.amount ?? null;
+  const reason = !change
+    ? ""
+    : start === null
+      ? ", which has no figure"
+      : end === null
+        ? report.net_worth === null
+          ? ", as there is no figure now"
+          : ", as the total is now partial"
+        : ", when other accounts counted";
+  return { value: "Change unavailable", note: `since ${date(since)}${reason}` };
 }
 
 export function NetWorth({
@@ -122,28 +146,31 @@ export function NetWorth({
     [history, view, from, currency],
   );
   const known = history?.some(({ amount }) => amount !== null);
-  const drawn = view && months.some(({ value }) => value !== null);
+  const drawn = view && known;
   const scale = scaleOf(months.map(({ value }) => value));
 
-  let title = "Net worth";
-  let amount = report?.net_worth ?? null;
-  let change = report && rangeChange(report, from);
-  if (report && view && selected !== null) {
-    const point = report.history[from + selected];
-    const names = view.rows.map(({ label }) => label);
-    title += `, ${months[selected].name}`;
-    if (point.partial && point.amount !== null) title += " (partial)";
-    amount = point.amount;
-    change = { value: "", ...monthChange(report, names, from + selected) };
+  function read(month: number) {
+    const index = from + month;
+    const { amount, partial } = report!.history[index];
+    const total = isPartialTotal(report!, index);
+    const names = view!.rows.map(({ label }) => label);
+    return {
+      amount: total ? report!.net_worth : amount,
+      partial: total || (partial && amount !== null) ? " (partial)" : "",
+      change: { value: "", ...monthChange(report!, names, index) },
+    };
   }
-  function describe(index: number) {
-    const { value = "", note } = monthChange(
-      report!,
-      view!.rows.map(({ label }) => label),
-      from + index,
-    );
-    return `${months[index].amount}. ${value} ${note}`.replace("  ", " ");
+  function describe(month: number) {
+    const { amount, partial, change } = read(month);
+    const parts = [change.value, change.note].filter(Boolean).join(" ");
+    return `${money(amount, currency)}${partial}. ${parts}`;
   }
+  const month = report && view && selected !== null ? read(selected) : null;
+  const title = month
+    ? `Net worth, ${months[selected!].name}${month.partial}`
+    : "Net worth";
+  const amount = month ? month.amount : (report?.net_worth ?? null);
+  const change = month?.change ?? (report && rangeChange(report, from));
 
   return (
     <div className="scene">
@@ -154,17 +181,17 @@ export function NetWorth({
             {report && <Amount amount={amount} />}
           </p>
           {change ? (
-            <p className="figure mt-2 min-h-[2lh] sm:min-h-lh sm:text-lg">
+            <p className="figure mt-2 min-h-[2lh] sm:text-lg lg:min-h-lh">
               {change.value && (
                 <>
                   <strong>{change.value}</strong>{" "}
                 </>
               )}
-              <span className="inline-block">{change.note}</span>
+              {change.note}
             </p>
           ) : (
             <p
-              className="mt-2 min-h-[2lh] sm:min-h-lh sm:text-lg"
+              className="mt-2 min-h-[2lh] sm:text-lg lg:min-h-lh"
               role={announce ? "status" : undefined}
             >
               Loading net worth…
@@ -208,7 +235,7 @@ export function NetWorth({
         </div>
       </div>
       {/* As tall as it will be, so that nothing below moves when the figures arrive. */}
-      <div className="mt-3 flex min-h-28 flex-wrap content-start gap-x-8 text-sm leading-6 text-muted *:open:basis-full sm:min-h-19 sm:px-2">
+      <div className="mt-3 flex min-h-34 flex-wrap content-start gap-x-8 text-sm leading-6 text-muted *:open:basis-full sm:min-h-19 sm:px-2">
         {report && (
           <>
             <p className="basis-full text-[0.8125rem] sm:text-sm sm:leading-6">
