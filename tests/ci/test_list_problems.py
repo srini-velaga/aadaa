@@ -35,7 +35,7 @@ def test_it_lists_errors_failures_and_slow_requests() -> None:
     account = "/v1/accounts/6d969617-a273-4927-817d-4f94fd2d0e96"
     entries = [
         browser(f"transactions: TypeError\n  {PLACE}"),
-        browser(f"transactions: TypeError\n  {PLACE}"),
+        {"textPayload": f"Browser error on transactions: TypeError\n  {PLACE}"},
         browser("accounts: other"),
         request("/v1/transactions?search=coffee&limit=50", latency="3.250s"),
         request("/v1/transactions?search=tea"),

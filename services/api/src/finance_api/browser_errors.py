@@ -85,7 +85,8 @@ class BrowserError(BaseModel):
         Annotated[
             str,
             StringConstraints(
-                pattern=r"^[0-9a-z_-]{13}\.js:[0-9]{1,6}:[0-9]{1,8}$", max_length=40
+                pattern=r"^(turbopack-)?[0-9a-z_-]{13}\.js:[0-9]{1,6}:[0-9]{1,8}$",
+                max_length=50,
             ),
         ]
     ] = Field(

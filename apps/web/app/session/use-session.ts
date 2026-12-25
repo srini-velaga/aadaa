@@ -9,6 +9,8 @@ let shared: Session | null = null;
 let unavailable = false;
 let opening: Promise<Session> | null = null;
 let report: ((error: unknown) => void) | null = null;
+/** Errors from before the session was loaded. */
+const early: unknown[] = [];
 
 /**
  * One session object for the whole tab. Pages must not create their own. Loaded on
@@ -23,6 +25,7 @@ function open(config: SignInConfig) {
         origin: window.location.origin,
       });
       report = watchErrors(shared);
+      early.splice(0).forEach(report);
       return shared;
     },
   );
@@ -35,7 +38,10 @@ export function endStoredSession(config: SignInConfig) {
 }
 
 /** Tells the API about an error that took the place of a page. */
-export const reportError = (error: unknown) => report?.(error);
+export function reportError(error: unknown) {
+  if (report) report(error);
+  else early.push(error);
+}
 
 const getSnapshot = () =>
   shared?.getSnapshot() ?? (unavailable ? UNAVAILABLE : LOADING);

@@ -38,7 +38,7 @@ const MAX_REPORTS = 5;
 
 // Vercel serves our code from the folder "immutable", and a local build does not.
 const PLACE =
-  /^\/_next\/static\/(?:immutable\/)?chunks\/([0-9a-z_-]{13}\.js)(?:\?[^:]*)?(:\d{1,6}:\d{1,8})\)?$/;
+  /^\/_next\/static\/(?:immutable\/)?chunks\/((?:turbopack-)?[0-9a-z_-]{13}\.js)(?:\?[^:]*)?(:\d{1,6}:\d{1,8})\)?$/;
 
 /** Chrome begins the stack with the error's text, which can quote anything. */
 function withoutText({ stack, message }: Error) {
@@ -88,15 +88,14 @@ export function describeError(
  */
 export function watchErrors(session: Session) {
   const sent = new Set<string>();
+  // A page can fail before it is known whether someone is signed in.
+  const held: Report[] = [];
+  const isKnown = () => session.getSnapshot().flow !== null;
 
-  function send(error: unknown, replacedPage: boolean) {
-    if (!session.getSnapshot().sessionId) return;
-    const { pathname, origin } = window.location;
-    const body = describeError(error, pathname, origin);
-    // Browser extensions and Plaid's script fail in our page too.
-    if (!replacedPage && !body.places.length) return;
+  function deliver(body: Report) {
     const key = JSON.stringify(body);
-    if (sent.has(key) || sent.size >= MAX_REPORTS) return;
+    if (!session.getSnapshot().sessionId || sent.has(key)) return;
+    if (sent.size >= MAX_REPORTS) return;
     sent.add(key);
     session
       .call((api, options) =>
@@ -106,6 +105,18 @@ export function watchErrors(session: Session) {
       .catch(() => {});
   }
 
+  function send(error: unknown, replacedPage: boolean) {
+    const { pathname, origin } = window.location;
+    const body = describeError(error, pathname, origin);
+    // Browser extensions and Plaid's script fail in our page too.
+    if (!replacedPage && !body.places.length) return;
+    if (isKnown()) deliver(body);
+    else if (held.length < MAX_REPORTS) held.push(body);
+  }
+
+  session.subscribe(() => {
+    if (isKnown()) held.splice(0).forEach(deliver);
+  });
   window.addEventListener("error", ({ error }) => send(error, false));
   window.addEventListener("unhandledrejection", ({ reason }) =>
     send(reason, false),

@@ -345,7 +345,9 @@ def test_an_alert_carries_no_data_and_does_not_flood() -> None:
     (condition,) = browser["conditions"]
     assert set(condition["conditionMatchedLog"]) == {"filter"}
     found = condition["conditionMatchedLog"]["filter"]
-    assert 'jsonPayload.message:"Browser error on "' in found
+    # Google may keep a line that holds only a message as plain text.
+    for field in ("jsonPayload.message", "textPayload"):
+        assert f'{field}:"Browser error on "' in found
     assert "severity" not in found and "httpRequest" not in found
     assert browser["alertStrategy"]["notificationRateLimit"] == {"period": "43200s"}
     guide = (INFRASTRUCTURE.parent / "docs/alerts.md").read_text()

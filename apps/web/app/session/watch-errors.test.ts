@@ -65,6 +65,13 @@ it.each(["1", "s", "https", "", "0hc5"])(
   },
 );
 
+it("counts the part that loads our code", () => {
+  const error = thrown(at(`turbopack-${CHUNK}:1:5`));
+  expect(describeError(error, "/", ORIGIN).places).toEqual([
+    `turbopack-${CHUNK}:1:5`,
+  ]);
+});
+
 it("does not take a place from the error's own text", () => {
   const text = `Coffee\n${at("coffee-alex-m.js:4:50")}`;
   const error = thrown(`Error: ${text}\n${at(`${CHUNK}:1:1`)}`, Error(text));
@@ -118,7 +125,12 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function watched(sessionId: string | null = "session-1") {
+const known = (sessionId: string | null) => ({
+  flow: { step: sessionId ? "authenticated" : "signed_out" } as object | null,
+  sessionId,
+});
+
+function watched(sessionId: string | null = "session-1", loading = false) {
   const sent: unknown[] = [];
   const POST = vi.fn(async (_: string, options: { body: unknown }) => {
     sent.push(options.body);
@@ -127,8 +139,20 @@ function watched(sessionId: string | null = "session-1") {
   const call = vi.fn((send: (api: object, options: object) => unknown) =>
     send({ POST }, {}),
   );
-  const session = { getSnapshot: () => ({ sessionId }), call };
-  return { report: watchErrors(session as unknown as Session), sent, call };
+  let snapshot = known(sessionId);
+  let changed = () => {};
+  const session = {
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => (changed = listener),
+    call,
+  };
+  const become = (next: typeof snapshot) => {
+    snapshot = next;
+    changed();
+  };
+  if (loading) snapshot = { flow: null, sessionId: null };
+  const report = watchErrors(session as unknown as Session);
+  return { report, sent, call, become };
 }
 
 const ours = (column: number) =>
@@ -157,6 +181,24 @@ it("leaves out errors of extensions and of other sites", () => {
   // The person saw this one instead of the page, wherever it came from.
   report(foreign);
   expect(sent).toEqual([{ page: "accounts", type: "TypeError", places: [] }]);
+});
+
+it("waits until it is known whether someone is signed in", () => {
+  const { report, sent, become } = watched(null, true);
+  report(ours(1));
+  handlers.error({ error: ours(2) });
+  expect(sent).toEqual([]);
+  become(known("session-1"));
+  expect(sent).toHaveLength(2);
+  become(known("session-1"));
+  expect(sent).toHaveLength(2);
+
+  const other = watched(null, true);
+  other.report(ours(1));
+  other.become(known(null));
+  // Whoever signs in later was not there when it happened.
+  other.become(known("session-2"));
+  expect(other.sent).toEqual([]);
 });
 
 it("sends nothing without a session, and hides its own trouble", async () => {

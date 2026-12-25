@@ -54,6 +54,13 @@ def test_a_report_is_one_line_without_the_person(
     assert person not in caplog.text
 
 
+def test_the_loader_of_our_code_is_a_place_too(
+    send: Callable[..., httpx.Response],
+) -> None:
+    report = {"type": "ChunkLoadError", "places": ["turbopack-" + PLACE]}
+    assert send(REPORT | report).status_code == 204
+
+
 def test_it_needs_a_full_sign_in(send: Callable[..., httpx.Response]) -> None:
     assert TestClient(app).post(PATH, json=REPORT).status_code == 401
     assert send(exp=1).status_code == 401

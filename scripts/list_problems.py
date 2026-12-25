@@ -20,12 +20,13 @@ from urllib.request import urlopen
 # The bank worker has its own lines, and its requests are not made by people.
 FILTER = """resource.type="cloud_run_revision"
 AND resource.labels.service_name!="aadaa-worker"
-AND (httpRequest.status>0 OR jsonPayload.message:"Browser error on ")"""
+AND (httpRequest.status>0 OR jsonPayload.message:"Browser error on "
+OR textPayload:"Browser error on ")"""
 FIELDS = (
     "json(httpRequest.requestMethod, httpRequest.requestUrl, httpRequest.status, "
-    "httpRequest.latency, jsonPayload.message)"
+    "httpRequest.latency, jsonPayload.message, textPayload)"
 )
-PLACE = r"[0-9a-z_-]{13}\.js:[0-9]+:[0-9]+"
+PLACE = r"(?:turbopack-)?[0-9a-z_-]{13}\.js:[0-9]+:[0-9]+"
 PAGES = "home|overview|accounts|transactions|import|investments|settings|sign-in|other"
 BROWSER_ERROR = re.compile(
     rf"Browser error on ((?:{PAGES}): [A-Za-z]{{1,30}})((?:\n  {PLACE})*)"
@@ -137,7 +138,9 @@ def _requests(entries: list[dict[str, Any]]) -> Iterator[tuple[str, int, float |
 def report(entries: list[dict[str, Any]], locate: Callable[[str], str]) -> str:
     errors: Counter[tuple[str, str]] = Counter()
     for entry in entries:
-        message = (entry.get("jsonPayload") or {}).get("message", "")
+        # Google may keep a line that holds only a message as plain text.
+        message = (entry.get("jsonPayload") or {}).get("message")
+        message = message or entry.get("textPayload") or ""
         if found := BROWSER_ERROR.fullmatch(message):
             errors[found[1], found[2]] += 1
     failed: Counter[tuple[int, str]] = Counter()

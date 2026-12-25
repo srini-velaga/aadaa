@@ -87,12 +87,25 @@ def test_browser_error_is_reported_without_what_the_page_held(
             page.evaluate(f"() => {{ {made_up} }}")
         assert answer.value.status == 204
 
+        # The app around the page breaks, before the session is loaded.
+        page.add_init_script("""
+            const find = document.getElementById;
+            document.getElementById = function (id) {
+                if (id === "main-content") throw new TypeError("coffee");
+                return find.call(this, id);
+            };
+        """)
+        with page.expect_response("**/v1/browser-errors") as answer:
+            page.goto(url + "/investments")
+        assert answer.value.status == 204
+        expect(failed).to_be_visible()
+
         for request in reports:
             assert request.post_data
             assert not re.search("coffee|4.50|search|http", request.post_data)
         logs = "".join(capfd.readouterr())
-        (first, second, third) = found = list(BROWSER_ERROR.finditer(logs))
-        assert len(reports) == 3 and first[0] != second[0]
+        (first, second, third, last) = found = list(BROWSER_ERROR.finditer(logs))
+        assert len(reports) == 4 and first[0] != second[0]
         assert first[1].startswith("overview: ")
         assert "coffee" not in "".join(match[0] for match in found)
         # The published source maps lead back to our code.
@@ -102,4 +115,5 @@ def test_browser_error_is_reported_without_what_the_page_held(
         assert ":1:9999" in third[2] and ":1:9999" not in Maps(url).locate(
             third[2].strip()
         )
+        assert last[1] == "investments: TypeError"
         browser.close()
