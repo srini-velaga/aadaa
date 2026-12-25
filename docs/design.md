@@ -89,6 +89,7 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 ### Importing a file
 
 - [The import](../apps/web/app/components/csv-import/csv-import.tsx) is one white tile that goes through its steps, with “Earlier imports” below it on the first step and at the end. Each step says its number and takes the focus.
+- What the page fills in from a file carries a mint “Suggested” mark beside its label until the owner changes it. A choice that could turn every amount around is not filled in: its reason stands below it with a button to agree.
 - The review leads with money in and money out, so that a wrong sign shows. Rows that need a decision come next, in one panel for each kind with buttons for all of them at once. Rows that are ready come last.
 - A long list shows 25 rows and then 100 more at a time. The button that adds the rows says how many, and waits until nothing is left to decide.
 

@@ -6,9 +6,13 @@ export type PastImport = Schemas["Import"];
 export type DateFormat = Schemas["DateFormat"];
 export type PositiveAmounts = Schemas["PositiveAmounts"];
 
+export type AccountKind = Schemas["AccountType"];
+
 export type ImportAccount = {
   id: string;
   name: string;
+  kind: AccountKind;
+  currency: string;
   archived_at: string | null;
 };
 
