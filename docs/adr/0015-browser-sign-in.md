@@ -36,9 +36,17 @@ a duplicated tab. A late answer from Supabase cannot store the session again. Th
 the API's sign-out endpoint ends the session. If the access token has expired by then,
 the browser renews it first. After someone signs out, the page says the session is
 over only when the API confirms it or Supabase says it no longer exists. Otherwise it
-says so and offers a retry with the tokens kept in memory. When the API refuses a
-request for data, the page signs out and tries once, without a message, to end the
-session at Supabase.
+says so and offers a retry with the tokens kept in memory. A confirmed sign-out goes to the
+homepage, or to Settings if there is something to say about a deletion. When the API
+refuses a request for data, the page signs out and tries once, without a message, to end
+the session at Supabase.
+
+**Sign-in takes the place of a private page.** Signed out, a private address shows the
+sign-in step instead of the page and the app's menu, and signing in shows that page. So no
+return address is passed along that someone could point at another site. The homepage's
+sign-in ends on Overview. The server can't see who is signed in, so a short script in the
+homepage sends a signed-in tab to Overview before anything is drawn. The menu keeps its
+place, unseen, until the browser has looked for a session ([RKI-106](https://linear.app/rkive15/issue/RKI-106)).
 
 **Nothing is shared between sessions.** Private responses are `private, no-store`, and
 private pages are rebuilt for each session. An answer that arrives after the session

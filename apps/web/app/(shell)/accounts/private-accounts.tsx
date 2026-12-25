@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { lazy, Suspense } from "react";
 import { Loading, Retry } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
@@ -18,22 +17,11 @@ function NotLoaded() {
 
 export function PrivateAccounts({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
-  if (!snapshot.flow) return <SessionStatus error={snapshot.error} />;
   if (session && snapshot.sessionId)
     return (
       <Suspense fallback={<Loading name="Accounts" />}>
         <SignedInAccounts key={snapshot.sessionId} session={session} />
       </Suspense>
     );
-  return (
-    <p role="status">
-      <Link
-        href="/sign-in"
-        className="inline-flex min-h-11 items-center font-medium underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      >
-        Sign in
-      </Link>{" "}
-      to see your accounts.
-    </p>
-  );
+  return <SessionStatus error={snapshot.error} />;
 }

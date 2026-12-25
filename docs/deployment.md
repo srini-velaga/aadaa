@@ -219,10 +219,10 @@ and automated deployment are in [RKI-58](https://linear.app/rkive15/issue/RKI-58
 
 Until they set up an authenticator, anyone who can read their email could do it first.
 So arrange a time and create their user under **Authentication → Users** with **Create new
-user**, a random password that nobody keeps, and **Auto Confirm User**. Stay in touch until
-they see **You are signed in**. They should stop there, because opening a page without access
-signs them out. Then check in the SQL editor that the account has only the authenticator they
-just added:
+user**, a random password that nobody keeps, and **Auto Confirm User**. Send them to
+`/sign-in` on the private site and stay in touch until they see **You are signed in**. They
+should stop there, because opening a page without access signs them out. Then check in the
+SQL editor that the account has only the authenticator they just added:
 
 ```sql
 SELECT u.email, f.friendly_name, f.factor_type, f.status, f.created_at
@@ -237,8 +237,8 @@ first. Without this a session opens no data.
 make db-invite ENV_FILE=.env.private USER_ID=USER_ID
 ```
 
-They may have to sign in again. Under **You are signed in**, ask them to select **Add a
-backup**. **Signed in** leads there from any other page.
+They may have to sign in again, which now opens Overview. Ask them to select **Signed in**
+there, and then **Add a backup**.
 
 ### Reset a lost authenticator
 

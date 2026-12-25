@@ -24,7 +24,7 @@ import type { TransactionAccountOption } from "../transactions/transactions.type
 type Schema = components["schemas"];
 type SignedIn = { signedIn?: boolean };
 type Props<T> = { report: T; accounts: TransactionAccountOption[] | null };
-export const card = "rounded-3xl border border-ink/10 bg-white p-4 sm:p-6";
+const card = "rounded-3xl border border-ink/10 bg-white p-4 sm:p-6";
 const link =
   "text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2";
 const money = (amount: string | null, currency = "USD") =>

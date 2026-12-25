@@ -89,7 +89,7 @@ def test_browser_private_reports(
         page = context.new_page()
         first, second = USERS
         main = page.get_by_role("main")
-        prompt = main.get_by_text("Sign in to see your")
+        prompt = main.get_by_label("Email address")
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         headline = balances.locator(".scene")
@@ -99,7 +99,6 @@ def test_browser_private_reports(
             expect(prompt).to_be_visible()
             expect(main).not_to_contain_text("$")
             expect(page.get_by_text("made-up data")).to_have_count(0)
-        main.get_by_role("link", name="Sign in").click()
         sign_in(page, first)
 
         # Nothing but the owner's own figures shows, before and after they arrive.
@@ -201,7 +200,7 @@ def test_browser_private_reports(
         leaving.get_by_role("button", name="Sign out").click()
         leaving.get_by_role("button", name="Confirm sign out").click()
         for tab in (page, ready, waiting):
-            expect(tab.get_by_text("Sign in to see your")).to_be_visible()
+            expect(tab.get_by_label("Email address")).to_be_visible()
             expect(tab.get_by_role("main")).not_to_contain_text("$")
         held[-1].continue_()
         waiting.wait_for_load_state("networkidle")
@@ -209,7 +208,6 @@ def test_browser_private_reports(
         expect(waiting.get_by_role("main").get_by_role("alert")).to_have_count(0)
 
         # A new owner gets a first step, and nothing of the owner before.
-        main.get_by_role("link", name="Sign in").click()
         sign_in(page, second)
         page.goto(url + "/overview")
         step = main.get_by_role("link", name="Add an account")
