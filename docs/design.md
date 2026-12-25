@@ -35,7 +35,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `series-primary` | Green for income and single series | Action buttons |
 | `series-secondary` | Orange for spending on white cards only | Text or data marks on tinted surfaces |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/(overview)/frame.tsx) and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/overview/frame.tsx) and the auth preview also uses orange. It carries no data.
 
 ## Layout, type and controls
 

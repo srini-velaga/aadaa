@@ -94,7 +94,7 @@ def test_browser_private_reports(
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         headline = balances.locator(".scene")
 
-        for path in ("/investments", "/"):
+        for path in ("/investments", "/overview"):
             page.goto(url + path)
             expect(prompt).to_be_visible()
             expect(main).not_to_contain_text("$")
@@ -105,7 +105,7 @@ def test_browser_private_reports(
         # Nothing but the owner's own figures shows, before and after they arrive.
         held: list[Route] = []
         page.route("**/api/private/v1/overview", held.append)
-        page.goto(url)
+        page.goto(url + "/overview")
         expect(flow).to_contain_text("$80.50")
         expect(main.get_by_text("Loading net worth…")).to_be_visible()
         expect(main.locator(".scene")).not_to_contain_text("$")
@@ -128,7 +128,7 @@ def test_browser_private_reports(
         )
         expect(flow.get_by_role("link")).to_have_count(1)
         assert fits(page)
-        assert page.url == url + "/"
+        assert page.url == url + "/overview"
         assert "80.50" not in page.evaluate("JSON.stringify(sessionStorage)")
 
         flow.get_by_role("link", name="See your transactions").click()
@@ -179,7 +179,7 @@ def test_browser_private_reports(
         # Signing out in one tab clears both pages, also one that is still loading.
         copy = page.evaluate("JSON.stringify(sessionStorage)")
         tabs: list[Page] = []
-        for path in ("/", "/", "/settings"):
+        for path in ("/overview", "/overview", "/settings"):
             tab = context.new_page()
             tab.goto(url + "/settings")
             tab.evaluate(
@@ -211,7 +211,7 @@ def test_browser_private_reports(
         # A new owner gets a first step, and nothing of the owner before.
         main.get_by_role("link", name="Sign in").click()
         sign_in(page, second)
-        page.goto(url)
+        page.goto(url + "/overview")
         step = main.get_by_role("link", name="Add an account")
         expect(step).to_be_visible()
         expect(flow).to_have_count(0)
@@ -262,7 +262,7 @@ def test_browser_marks_what_could_not_be_saved(
         main = page.get_by_role("main")
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
-        page.goto(url)
+        page.goto(url + "/overview")
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         net_worth = main.get_by_role("region", name="Balances", exact=True)
         for section, message in (

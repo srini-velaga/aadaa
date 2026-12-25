@@ -10,7 +10,7 @@ import psycopg
 
 def check_web() -> None:
     port = os.getenv("WEB_PORT", "3000")
-    with urlopen(f"http://127.0.0.1:{port}/", timeout=20) as response:
+    with urlopen(f"http://127.0.0.1:{port}/overview", timeout=20) as response:
         if b"Overview" not in response.read():
             raise RuntimeError("Missing overview")
     print("Web overview OK")

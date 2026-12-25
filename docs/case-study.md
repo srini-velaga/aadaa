@@ -14,7 +14,7 @@ I always needed a place where I can dive deep into my personal finances: my spen
 
 ## A two-minute walkthrough
 
-1. **Open the [overview](https://aadaa-seven.vercel.app).** Net worth is $21,429.52, marked "Partial: 4 of 5 accounts included". One sample account has no known balance, so it is left out. It is not treated as zero.
+1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $21,429.52, marked "Partial: 4 of 5 accounts included". One sample account has no known balance, so it is left out. It is not treated as zero.
 2. **Look at the net worth trend.** August 2025 is a shaded gap because a balance that is normally known is missing that month. The chart does not draw a line through it.
 3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts) and compare the two savings accounts.** Emergency savings shows $0.00, a known balance. Vacation savings shows "Unavailable", because its balance is unknown. Use the browser's back button to return to the overview.
 4. **Select Dining under "Transactions by category".** The transaction list opens with the same dates and category, so a category total can be traced to its rows.
@@ -73,7 +73,7 @@ Measured on December 24, 2026. The commands assume a clone set up with the [READ
 | Automated tests | 1,711 passed on commit `3abd67c`: 880 Python, 303 against PostgreSQL, 418 web and 110 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
 | Database outage | API and worker stay up, report "not ready", and recover without a restart | `make build-api build-worker smoke-services` |
 | Full check of the main branch | Median 7.0 minutes over the first 43 successful runs. It takes longer as tests are added: 10.9 minutes for commit `3abd67c` | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |
-| Live overview page, HTML only | Median 438 ms over 20 requests, down from 745 ms that morning | `curl -s -o /dev/null -w '%{time_total}\n' https://aadaa-seven.vercel.app/` |
+| Live overview page, HTML only | Median 438 ms over 20 requests, down from 745 ms that morning | `curl -s -o /dev/null -w '%{time_total}\n' https://aadaa-seven.vercel.app/overview` |
 | Live overview API | Median 271 ms over 20 requests, down from 664 ms. A health check with no database takes 103 ms | The same command with `/v1/demo/overview` and `/health` on the API address |
 
 **What made it faster.** That morning, even an endpoint with one small query took about half a second, against a tenth of a second with no database. The API was opening a new database connection for every request. It now shares a small pool of connections, and each transaction still sets its own owner. ([Pull request](https://github.com/srini-velaga/aadaa/pull/25), with its own separate timings) The page itself also changed that day, so the pool may not explain all of the page's gain.
