@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
-import { privateSource } from "./private";
+import { inTurn, privateSource } from "./private";
 import { readFilters } from "./filters";
 
 const row = {
@@ -124,7 +124,7 @@ it.each(["dining", null])("saves the category %s", async (category) => {
   const { send, updateCategory } = source(new Response(), row);
   expect(
     await updateCategory({ transactionId: "a", categoryOverride: category }),
-  ).toEqual({ ok: true, change: { exclusion: null, transfers } });
+  ).toEqual({ ok: true, change: { exclusion: null, transfers }, others: [] });
   expect(send).toHaveBeenCalledWith(
     "/v1/transactions/{transaction_id}/category",
     expect.objectContaining({
@@ -132,6 +132,13 @@ it.each(["dining", null])("saves the category %s", async (category) => {
       body: { category },
     }),
   );
+});
+
+it("passes on what else a category changed", async () => {
+  const { updateCategory } = source(new Response(), { ...row, others: [row] });
+  expect(
+    await updateCategory({ transactionId: "a", categoryOverride: null }),
+  ).toMatchObject({ others: [{ id: "a", transfers }] });
 });
 
 it("explains a save that did not happen", async () => {
@@ -210,7 +217,7 @@ it.each([true, false, null])("saves the answer %s", async (accepted) => {
 it.each([
   [404, "newer version"],
   [409, "One of these two changed"],
-  [503, "was not saved"],
+  [429, "was not saved"],
 ])("explains an answer that got a %s", async (status, words) => {
   const { answerTransfer } = source(new Response(null, { status }));
   expect(
@@ -225,4 +232,30 @@ it("separates unavailable accounts from an empty list", async () => {
     { id: "b", name: "Checking", kind: "x" },
   ]);
   expect(await some.loadAccounts()).toEqual([{ id: "b", name: "Checking" }]);
+});
+
+it("does not claim that an unconfirmed answer was not saved", async () => {
+  const { answerTransfer } = source(new Response(null, { status: 503 }));
+  await expect(
+    answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
+  ).rejects.toThrow();
+});
+
+it("sends one save at a time, also after one that failed", async () => {
+  const started: number[] = [];
+  const settle: (() => void)[] = [];
+  const save = inTurn()(async (value: number) => {
+    started.push(value);
+    await new Promise<void>((resolve, reject) =>
+      settle.push(value === 1 ? reject : resolve),
+    );
+    return value;
+  });
+  const [first, second] = [save(1), save(2)];
+  await vi.waitFor(() => expect(started).toEqual([1]));
+  settle[0]();
+  await expect(first).rejects.toBeUndefined();
+  await vi.waitFor(() => expect(started).toEqual([1, 2]));
+  settle[1]();
+  expect(await second).toBe(2);
 });

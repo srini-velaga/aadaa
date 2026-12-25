@@ -311,6 +311,15 @@ def test_browser_marks_what_could_not_be_saved(
         browser.close()
 
 
+def take(page: Page, held: list[Route]) -> Route:
+    """The next request that a route holds back, once the page has sent it."""
+    for _ in range(100):
+        if held:
+            return held.pop(0)
+        page.wait_for_timeout(50)
+    raise AssertionError("The page sent no request")
+
+
 def test_browser_answers_transfers(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],  # noqa: F811
@@ -362,14 +371,17 @@ def test_browser_answers_transfers(
         page.keyboard.press("Enter")
         expect(first.get_by_role("status")).to_have_text("Saving your answer…")
         page.keyboard.press("Enter")
-        held[0].continue_()
+        put = take(page, held)
+        assert put.request.method == "PUT"
+        put.continue_()
         expect(first.get_by_role("status")).to_have_text("Answer saved.")
         expect(button).to_have_attribute("aria-pressed", "true")
         expect(button).to_be_focused()
         expect(flow).to_contain_text("$80.00 of income")
         expect(main.get_by_text(re.compile("^Loading"))).to_have_count(0)
-        assert [route.request.method for route in held] == ["PUT", "GET"]
-        held[1].continue_()
+        read = take(page, held)
+        assert (read.request.method, held) == ("GET", [])
+        read.continue_()
         expect(flow).to_contain_text("$40.00 of income")
         page.unroute("**/api/private/v1/transfers/**")
         page.unroute("**/api/private/v1/cash-flow")
@@ -391,13 +403,46 @@ def test_browser_answers_transfers(
         )
         for choice, words in ((yes, "the same money, moved."), (no, "not a transfer.")):
             second.get_by_role("button", name=choice).click()
-            expect(second.get_by_role("alert")).to_contain_text("could not confirm")
             # What the API read again is right, whatever became of the response.
             expect(second).to_contain_text(words)
+            expect(second.get_by_role("status")).to_have_text("Answer saved.")
+            expect(second.get_by_role("alert")).to_have_count(0)
             pressed = second.get_by_role("button", name=choice)
             expect(pressed).to_have_attribute("aria-pressed", "true")
             expect(pressed).to_be_focused()
         page.unroute("**/api/private/v1/transfers/**")
+
+        # The figures for one answer can arrive while the next one is saved.
+        page.route("**/api/private/v1/transfers/**", held.append)
+        page.route("**/api/private/v1/cash-flow", held.append)
+        button.click()
+        take(page, held).continue_()
+        early = take(page, held)
+        expect(first.get_by_role("status")).to_have_text("Answer saved.")
+        first.get_by_role("button", name="Take back").click()
+        put = take(page, held)
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        early.continue_()
+        expect(flow).to_contain_text("$40.00 of income")
+        put.continue_()
+        expect(first.get_by_role("status")).to_have_text("Answer taken back.")
+        expect(first).to_contain_text("Until you answer")
+        expect(flow).to_contain_text("$40.00 of income")
+        take(page, held).continue_()
+        expect(flow).to_contain_text("$80.00 of income")
+        page.unroute("**/api/private/v1/transfers/**")
+        page.unroute("**/api/private/v1/cash-flow")
+
+        # Figures that are known to be old go. The focus is not lost with them.
+        page.route("**/api/private/v1/cash-flow", lambda route: route.abort())
+        button.click()
+        again = main.get_by_role("button", name="Try again: Spending")
+        expect(again).to_be_focused()
+        page.unroute("**/api/private/v1/cash-flow")
+        again.click()
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        first.get_by_role("button", name="Take back").click()
+        expect(flow).to_contain_text("$80.00 of income")
 
         # Without a connection the figures stay, and so does the reason.
         page.route("**/api/private/**", lambda route: route.abort())
@@ -458,6 +503,20 @@ def test_browser_answers_transfers(
         expect(detail).to_contain_text("Matched automatically")
         page.keyboard.press("Escape")
         expect(bill).to_be_focused()
+        # A category parts the two, and the other side says so without a reload.
+        for category, matched in (
+            ("Groceries", 0),
+            ("Use original (Card payment)", 1),
+        ):
+            bill.click()
+            detail.get_by_label("Your category").select_option(label=category)
+            detail.get_by_role("button", name="Save category").click()
+            expect(detail).to_contain_text("Category saved.")
+            page.keyboard.press("Escape")
+            main.get_by_role("button", name="Synthetic shop", exact=True).click()
+            expect(detail).to_contain_text("Your category")
+            expect(detail.get_by_text("Matched automatically")).to_have_count(matched)
+            page.keyboard.press("Escape")
 
         # A pair that was rejected is on no list, but its details still have it.
         main.get_by_role("button", name="Received again").click()

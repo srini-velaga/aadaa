@@ -17,6 +17,17 @@ import { readExclusion, readPage, readRow } from "./read-page";
 const REPLACED =
   "This transaction was replaced by a newer version. Reload the page to see it.";
 
+/** Sends one save at a time, because each response describes other rows as well. */
+export function inTurn() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <Input, Result>(save: (input: Input) => Promise<Result>) =>
+    (input: Input) => {
+      const result = last.then(() => save(input));
+      last = result.catch(() => null);
+      return result;
+    };
+}
+
 /** Saves what the owner says about a possible transfer. */
 export function answerTransfer(session: Session) {
   return async ({
@@ -37,6 +48,8 @@ export function answerTransfer(session: Session) {
         state: data.state,
         transactions: data.transactions.map(readRow),
       };
+    // The connection to the API can also end after it saved the answer.
+    if (response.status >= 500) throw new Error("The answer is not confirmed");
     return {
       ok: false,
       error:
@@ -51,8 +64,9 @@ export function answerTransfer(session: Session) {
 
 /** Reads and saves the signed-in owner's transactions from the browser. */
 export function privateSource(session: Session) {
+  const next = inTurn();
   return {
-    answerTransfer: answerTransfer(session),
+    answerTransfer: next(answerTransfer(session)),
 
     async loadAccounts(): Promise<TransactionAccountOption[] | null> {
       try {
@@ -86,7 +100,7 @@ export function privateSource(session: Session) {
         ),
       ),
 
-    async updateCategory({
+    updateCategory: next(async function ({
       transactionId,
       categoryOverride,
     }: UpdateCategoryInput): Promise<UpdateCategoryResult> {
@@ -103,7 +117,12 @@ export function privateSource(session: Session) {
       );
       if (response.ok && data) {
         const { exclusion, transfers } = readRow(data);
-        return { ok: true, change: { exclusion, transfers } };
+        return {
+          ok: true,
+          change: { exclusion, transfers },
+          // The API can be from before RKI-109.
+          others: (data.others ?? []).map(readRow),
+        };
       }
       return {
         ok: false,
@@ -112,9 +131,9 @@ export function privateSource(session: Session) {
             ? REPLACED
             : "The category was not saved. Try again in a moment.",
       };
-    },
+    }),
 
-    async updateLeftOut({
+    updateLeftOut: next(async function ({
       transactionId,
       leftOut,
     }: UpdateLeftOutInput): Promise<UpdateLeftOutResult> {
@@ -134,6 +153,6 @@ export function privateSource(session: Session) {
             ? REPLACED
             : "Your choice was not saved. Try again in a moment.",
       };
-    },
+    }),
   };
 }

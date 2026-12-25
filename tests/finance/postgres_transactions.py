@@ -240,6 +240,7 @@ def test_a_category_edit_changes_only_the_owners_answer(
     # A spending category makes it count, and saving it again changes nothing.
     for _ in range(2):
         saved = call(1, "PUT", url(mine), json={"category": "housing"})
+        assert saved.pop("others") == []
         assert saved == original | {"category_override": "housing", "exclusion": None}
         assert saved in call(1, "GET", LIST)["items"]
         after = everything(admin)
@@ -259,7 +260,8 @@ def test_a_category_edit_changes_only_the_owners_answer(
     assert everything(admin) == saved_rows
 
     for _ in range(2):
-        assert call(1, "PUT", url(mine), json={"category": None}) == original
+        restored = call(1, "PUT", url(mine), json={"category": None})
+        assert restored == original | {"others": []}
     assert everything(admin) == before
 
     # An old screen cannot save an answer for a row that was replaced.
@@ -353,8 +355,12 @@ def test_matched_transfers_name_the_other_account(
     assert others(2) == {str(CARD): None}
     # A filter that hides the other side must not change the explanation.
     assert others(1, account_id=str(CARD)) == {str(CARD): str(CHECKING)}
-    call(1, "PUT", f"{LIST}/{out}/category", json={"category": "housing"})
-    assert others(1, account_id=str(CARD)) == {str(CARD): None}
+    # The answer to an edit has the other side too, as the list now shows it.
+    for category, counterpart in (("housing", None), (None, str(CHECKING))):
+        url = f"{LIST}/{out}/category"
+        [other] = call(1, "PUT", url, json={"category": category})["others"]
+        assert other in call(1, "GET", LIST)["items"]
+        assert others(1, account_id=str(CARD)) == {str(CARD): counterpart}
 
 
 def test_answering_a_transfer_and_taking_the_answer_back(

@@ -498,8 +498,13 @@ describe("answering a transfer", () => {
         'role="status".*Answer taken back\\.',
       ],
       [
-        { status: "failed", ...input, error: "Not saved." },
+        { status: "failed", ...input, accepted: null, error: "Not saved." },
         'role="alert".*Not saved\\.',
+      ],
+      // The answer that stands is the one that could not be confirmed.
+      [
+        { status: "failed", ...input, error: "Not confirmed." },
+        'role="status".*Answer saved\\.',
       ],
     ] satisfies [TransferSaveStatus, string][])
       expect(

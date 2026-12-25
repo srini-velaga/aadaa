@@ -237,6 +237,7 @@ export function PendingSpending({ announce = false }: { announce?: boolean }) {
 /** Both requests, and how to ask again. */
 export function useSpending(source: SpendingSource, initial: SpendingRequests) {
   const [requests, setRequests] = useState(initial);
+  const [refreshed, setRefreshed] = useState(false);
   const [, startTransition] = useTransition();
   // Can be ahead of what is on screen while a refresh waits for its answers.
   const newest = useRef(initial);
@@ -246,6 +247,7 @@ export function useSpending(source: SpendingSource, initial: SpendingRequests) {
   }
   return {
     ...requests,
+    refreshed,
     retryFlow: () => ask(loadSpending(source)),
     retryMonth: () => {
       const { flow } = newest.current;
@@ -262,6 +264,7 @@ export function useSpending(source: SpendingSource, initial: SpendingRequests) {
       startTransition(() => {
         const next = loadSpending(source);
         const { flow, month } = newest.current;
+        setRefreshed(true);
         ask(
           changed
             ? next
@@ -277,12 +280,14 @@ export function useSpending(source: SpendingSource, initial: SpendingRequests) {
 export function MonthlySpending({
   flow,
   month,
+  refreshed,
   retryFlow,
   retryMonth,
   accounts,
   signedIn,
   answers,
-}: Omit<ReturnType<typeof useSpending>, "refresh"> & {
+}: Omit<ReturnType<typeof useSpending>, "refresh" | "refreshed"> & {
+  refreshed?: boolean;
   accounts: AccountNames;
   signedIn?: boolean;
   answers?: TransferAnswers;
@@ -290,6 +295,7 @@ export function MonthlySpending({
   return (
     <Section
       request={flow}
+      refreshed={refreshed}
       retry={retryFlow}
       name="Spending"
       fallback={<PendingSpending announce />}
@@ -305,6 +311,7 @@ export function MonthlySpending({
             />
             <Section
               request={month}
+              refreshed={refreshed}
               retry={retryMonth}
               name="Categories"
               fallback={<LoadingTile name="Categories" />}

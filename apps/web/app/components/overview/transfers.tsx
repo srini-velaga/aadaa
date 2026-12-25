@@ -1,7 +1,7 @@
 "use client";
 
 import type { components } from "@finance/api-client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   sendAnswer,
   TransferChoice,
@@ -38,8 +38,8 @@ type Standing = Pick<TransactionTransfer, "state" | "accepted">;
 interface Answered {
   pair: Pair;
   save?: TransferSaveStatus;
-  /** What the API said, until a newer report than the one it was given on arrives. */
-  now?: Standing & { report: Schema["CashFlow"] };
+  /** What the API said, until a newer report than the one on screen then arrives. */
+  now?: Standing & { report?: Schema["CashFlow"] };
 }
 
 /**
@@ -56,27 +56,21 @@ export function useTransferAnswers(
   );
   /** For a list of transactions on the same page. */
   const [changed, setChanged] = useState<readonly TransactionRecord[]>([]);
-  // One at a time, because each response describes other pairs as well.
-  const previous = useRef<Promise<unknown>>(Promise.resolve());
+  const shown = useRef<Schema["CashFlow"]>(undefined);
 
   function save(input: AnswerTransferInput) {
-    const result = previous.current.then(() => sendAnswer(send!, input));
-    previous.current = result;
+    const result = sendAnswer(send!, input);
     // Also without an answer from the API, because it may have been saved.
     void result.then(({ ok }) => refresh(ok));
     return result;
   }
 
-  async function answer(
-    pair: Pair,
-    accepted: boolean | null,
-    report: Schema["CashFlow"],
-  ) {
+  async function answer(pair: Pair, accepted: boolean | null) {
     const input = { ...idsOf(pair), accepted };
     const record = (entry: Omit<Answered, "pair">) =>
       setAnswered((before) => ({
         ...before,
-        [transferKey(input)]: { pair, ...entry },
+        [transferKey(input)]: { ...before[transferKey(input)], pair, ...entry },
       }));
     record({ save: { status: "saving", ...input } });
     const result = await save(input);
@@ -87,7 +81,7 @@ export function useTransferAnswers(
     setChanged(result.transactions);
     record({
       save: { status: "saved", ...input },
-      now: { state: result.state, accepted, report },
+      now: { state: result.state, accepted, report: shown.current },
     });
   }
 
@@ -95,14 +89,23 @@ export function useTransferAnswers(
   async function answerElsewhere(input: AnswerTransferInput) {
     const result = await save(input);
     const key = transferKey(input);
-    if (result.ok)
+    if (result.ok) {
+      const { accepted } = input;
+      const now = { state: result.state, accepted, report: shown.current };
       setAnswered((before) =>
-        before[key] ? { ...before, [key]: { pair: before[key].pair } } : before,
+        before[key]
+          ? { ...before, [key]: { pair: before[key].pair, now } }
+          : before,
       );
+    }
     return result;
   }
 
-  return send && { answered, changed, answer, answerElsewhere };
+  function onShow(report: Schema["CashFlow"]) {
+    shown.current = report;
+  }
+
+  return send && { answered, changed, answer, answerElsewhere, onShow };
 }
 
 export type TransferAnswers = NonNullable<
@@ -135,6 +138,8 @@ export function Transfers({
   accounts: AccountNames;
   answers?: TransferAnswers;
 }) {
+  const onShow = answers?.onShow;
+  useEffect(() => onShow?.(report));
   function describe(row: Schema["LedgerRow"]) {
     return [
       date(row.posted_on),
@@ -180,9 +185,7 @@ export function Transfers({
                   {...standing(key, report, answers.answered[key]?.now)}
                   label={`${from}. ${to}`}
                   save={answers.answered[key]?.save}
-                  onAnswer={(accepted) =>
-                    void answers.answer(pair, accepted, report)
-                  }
+                  onAnswer={(accepted) => void answers.answer(pair, accepted)}
                 >
                   {text}
                 </TransferChoice>

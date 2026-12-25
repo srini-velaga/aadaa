@@ -106,6 +106,8 @@ export type UpdateCategoryResult =
   | {
       ok: true;
       change?: Pick<TransactionRecord, "exclusion" | "transfers">;
+      /** Other transactions that changed with it, such as the other side of a pair. */
+      others?: readonly TransactionRecord[];
     }
   | { ok: false; error: string };
 

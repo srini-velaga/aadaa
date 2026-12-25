@@ -214,6 +214,15 @@ class TransactionItem(BaseModel):
     )
 
 
+class CategorizedTransaction(TransactionItem):
+    others: list[TransactionItem] = Field(
+        description=(
+            "Every other transaction that the category can change, because it can "
+            "match or part the two sides of a transfer."
+        )
+    )
+
+
 class TransactionPage(BaseModel):
     items: list[TransactionItem]
     next_cursor: str | None = Field(description="Null on the last page.")
@@ -379,13 +388,28 @@ def _page(
     )
 
 
-def _saved(conn: Connection, owner: UUID, row_id: UUID, saved: bool) -> TransactionItem:
+def _same_size(
+    rows: list[Transaction], ledger: Ledger, *row_ids: UUID
+) -> list[TransactionItem]:
+    """Every row that a change to these can match or part, themselves included.
+
+    Both sides of a pair have the same amount, so no other amount can change, however
+    many rivals the two have and whichever rivals those have in turn.
+    """
+    sizes = {row.amount.amount.copy_abs() for row in rows if row.id in row_ids}
+    return [_item(row, ledger) for row in rows if row.amount.amount.copy_abs() in sizes]
+
+
+def _saved(
+    conn: Connection, owner: UUID, row_id: UUID, saved: bool
+) -> CategorizedTransaction:
     if not saved:
         raise HTTPException(404, "Transaction not found")
     rows, decisions = load_ledger(conn, owner)
-    ledger = _ledger(conn, owner, rows, decisions)
-    [row] = (row for row in rows if row.id == row_id)
-    return _item(row, ledger)
+    items = _same_size(rows, _ledger(conn, owner, rows, decisions), row_id)
+    [item] = (item for item in items if item.id == row_id)
+    others = [item for item in items if item.id != row_id]
+    return CategorizedTransaction(**dict(item), others=others)
 
 
 @router.get("/transactions", responses=SIGN_IN | NOT_FOUND)
@@ -417,12 +441,11 @@ def transactions(
 @router.put("/transactions/{transaction_id}/category", responses=SIGN_IN | NOT_FOUND)
 def choose_category(
     transaction_id: UUID, body: CategoryChoice, access: Access
-) -> TransactionItem:
+) -> CategorizedTransaction:
     """Save the owner's category, or remove it. The original is never changed.
 
-    Repeating a save is safe. The other side of a transfer can change as well, so
-    reload the list when the exclusion differs. A 404 can mean that a newer version
-    replaced the transaction, so reload then too.
+    Repeating a save is safe. A 404 can mean that a newer version replaced the
+    transaction, so reload then.
     """
     conn, owner = access
     saved = set_category(conn, owner, transaction_id, body.category)
@@ -470,14 +493,8 @@ def choose_transfer(
     if body.accepted is not None and pair in unapplied and state != "review":
         # Raising takes back what was just saved.
         raise HTTPException(409, "These two transactions cannot be a transfer")
-    # Both sides of a pair have the same amount, so no other amount can change, however
-    # many rivals the two have and whichever rivals those have in turn.
-    sizes = {row.amount.amount.copy_abs() for row in rows if row.id in astuple(pair)}
     return AnsweredTransfer(
-        state=state,
-        transactions=[
-            _item(row, ledger) for row in rows if row.amount.amount.copy_abs() in sizes
-        ],
+        state=state, transactions=_same_size(rows, ledger, outflow_id, inflow_id)
     )
 
 

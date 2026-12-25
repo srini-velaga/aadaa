@@ -287,7 +287,7 @@ export function TransactionExplorer({
     dispatch({ type: "changeSaved", transactionId: id, change });
   }
 
-  function showAnswered(transactions: readonly TransactionRecord[]) {
+  function showChanged(transactions: readonly TransactionRecord[]) {
     for (const { id, exclusion, transfers } of transactions)
       showSaved(id, { exclusion, transfers });
   }
@@ -320,6 +320,7 @@ export function TransactionExplorer({
       return;
     }
     showSaved(id, { categoryOverride, ...result.change });
+    showChanged(result.others ?? NOTHING);
     const stillMatches = matchesCategoryFilter(
       { ...transaction, categoryOverride },
       stateRef.current.applied.categoryId,
@@ -375,7 +376,7 @@ export function TransactionExplorer({
       return;
     transferSaves.record(transaction, { status: "saving", ...input }, key);
     const result = await sendAnswer(onAnswerTransfer, input);
-    if (result.ok) showAnswered(result.transactions);
+    if (result.ok) showChanged(result.transactions);
     transferSaves.record(
       transaction,
       result.ok

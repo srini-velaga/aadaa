@@ -58,7 +58,7 @@ const button = `${SECONDARY_BUTTON_CLASS} aria-pressed:border-ink aria-pressed:b
 export function TransferChoice({
   state,
   accepted,
-  save,
+  save: given,
   label,
   children,
   onAnswer,
@@ -70,9 +70,14 @@ export function TransferChoice({
   onAnswer: (accepted: boolean | null) => void;
 }) {
   const id = useId();
-  const saving = save?.status === "saving";
   // The API refuses any other answer, because the two are not equal any more.
   const outdated = state === "separate" && accepted === true;
+  // What was read since then can show that an unconfirmed answer was saved after all.
+  const save =
+    given?.status === "failed" && given.accepted === accepted && !outdated
+      ? ({ ...given, status: "saved" } as const)
+      : given;
+  const saving = save?.status === "saving";
   const groupRef = useRef<HTMLDivElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
   function answer(accepted: boolean | null) {

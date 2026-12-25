@@ -763,9 +763,8 @@ export interface paths {
          * Choose Category
          * @description Save the owner's category, or remove it. The original is never changed.
          *
-         *     Repeating a save is safe. The other side of a transfer can change as well, so
-         *     reload the list when the exclusion differs. A 404 can mean that a newer version
-         *     replaced the transaction, so reload then too.
+         *     Repeating a save is safe. A 404 can mean that a newer version replaced the
+         *     transaction, so reload then.
          */
         put: operations["choose_category_v1_transactions__transaction_id__category_put"];
         post?: never;
@@ -1101,6 +1100,51 @@ export interface components {
             transfers_to_review: components["schemas"]["Transfer"][];
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** CategorizedTransaction */
+        CategorizedTransaction: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
+             */
+            amount: string;
+            /** @description The owner's own category, or null to use the original. */
+            category_override: components["schemas"]["Category"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Why income and spending leave this out. Null means it counts. */
+            exclusion: components["schemas"]["TransactionExclusion"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Others
+             * @description Every other transaction that the category can change, because it can match or part the two sides of a transfer.
+             */
+            others: components["schemas"]["TransactionItem"][];
+            /**
+             * Posted On
+             * Format: date
+             * @description Provisional while the status is pending.
+             */
+            posted_on: string;
+            /** @description What the source reported. Edits never change it. */
+            provider_category: components["schemas"]["Category"] | null;
+            status: components["schemas"]["Status"];
+            /**
+             * Transfers
+             * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
+             */
+            transfers: components["schemas"]["PossibleTransfer"][];
         };
         /**
          * Category
@@ -4252,7 +4296,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransactionItem"];
+                    "application/json": components["schemas"]["CategorizedTransaction"];
                 };
             };
             /** @description Invalid session */

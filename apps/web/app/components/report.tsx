@@ -4,6 +4,7 @@ import {
   Suspense,
   use,
   useEffect,
+  useRef,
   useState,
   useTransition,
   type ComponentType,
@@ -28,11 +29,26 @@ export function Loading({
   );
 }
 
-export function Retry({ name, retry }: { name: string; retry: () => void }) {
+export function Retry({
+  name,
+  retry,
+  refreshed = false,
+}: {
+  name: string;
+  retry: () => void;
+  /** Whether it can replace something that was in use. */
+  refreshed?: boolean;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (refreshed && document.activeElement === document.body)
+      buttonRef.current?.focus({ preventScroll: true });
+  }, [refreshed]);
   return (
     <div className="rounded-2xl bg-danger p-4">
       <p role="alert">{name} could not be loaded.</p>
       <button
+        ref={buttonRef}
         type="button"
         onClick={retry}
         aria-label={`Try again: ${name}`}
@@ -75,10 +91,12 @@ export function useRequest<T>(
   load: () => Promise<T | null>,
 ) {
   const [request, setRequest] = useState(initial);
+  const [refreshed, setRefreshed] = useState(false);
   const [, startTransition] = useTransition();
   const ask = () => setRequest(load().catch(() => null));
   return {
     request,
+    refreshed,
     retry: ask,
     /**
      * The old answer stays on screen until the new one arrives. If none does, it stays
@@ -87,6 +105,7 @@ export function useRequest<T>(
     refresh: (changed: boolean) =>
       startTransition(() => {
         const next = load().catch(() => null);
+        setRefreshed(true);
         setRequest((before) => (changed ? next : orBefore(next, before)));
       }),
   };
@@ -109,12 +128,14 @@ export function useAnswer<T>(request: Promise<T>) {
 
 export function Section<T>({
   request,
+  refreshed,
   retry,
   name,
   fallback,
   failureWrapper: FailureWrapper = Unwrapped,
   children,
-}: Omit<ReturnType<typeof useRequest<T>>, "refresh"> & {
+}: Pick<ReturnType<typeof useRequest<T>>, "request" | "retry"> & {
+  refreshed?: boolean;
   name: string;
   fallback?: ReactNode;
   failureWrapper?: ComponentType<{ name: string; children: ReactNode }>;
@@ -126,7 +147,7 @@ export function Section<T>({
         request={request}
         failure={
           <FailureWrapper name={name}>
-            <Retry name={name} retry={retry} />
+            <Retry name={name} retry={retry} refreshed={refreshed} />
           </FailureWrapper>
         }
       >

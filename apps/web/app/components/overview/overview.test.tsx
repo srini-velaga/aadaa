@@ -410,6 +410,7 @@ const unanswered = {
   changed: [],
   answer: async () => {},
   answerElsewhere: async () => ({ ok: false, error: "" }) as const,
+  onShow: () => {},
 } satisfies TransferAnswers;
 
 it("asks about a pair only where the answer can be saved", () => {
@@ -467,7 +468,10 @@ it("keeps an answered pair where it was, with its answer", () => {
   // A newer report is right, also about an answer whose response was lost.
   const lost = { status: "failed", ...input, error: "Not confirmed." } as const;
   expect(show(after, { "1/2": { pair, save: lost } })).toMatch(
-    /You said this is the same money, moved.*Not confirmed\..*aria-pressed="true"/,
+    /You said this is the same money, moved.*aria-pressed="true".*Answer saved\./,
+  );
+  expect(show(before, { "1/2": { pair, save: lost } })).toMatch(
+    /Until you answer.*role="alert".*Not confirmed\./,
   );
   const again = { ...before, as_of: "2026-01-02T00:00:00Z" };
   expect(show(again, { "1/2": { pair, save, now } })).not.toMatch(
