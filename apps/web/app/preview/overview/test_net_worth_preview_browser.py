@@ -159,7 +159,7 @@ def test_a_range_without_figures_can_be_left(
     # The headline still counts the accounts that have a balance.
     slider(ready).press("End")
     expect(top.get_by_role("heading")).to_have_text("Net worth, Jan 2026 (partial)")
-    expect(top).to_contain_text("$21,429.52Some accounts are missing")
+    expect(top).to_contain_text("$21,429.52Not every account has a figure")
     expect(ready.get_by_text("View net worth as a table")).to_be_visible()
     ready.get_by_role("button", name="1Y").click()
     expect(top).to_contain_text("High $22,157.49")

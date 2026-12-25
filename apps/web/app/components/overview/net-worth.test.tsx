@@ -106,7 +106,7 @@ it("says when a month is partial", () => {
 it("reads the last month's partial total where the hills have none", () => {
   const history = cut;
   expect(slider(render({ history }))).toContain(
-    "$21,429.52 (partial). Some accounts are missing, so it is not drawn",
+    "$21,429.52 (partial). Not every account has a figure, so it is not drawn",
   );
   expect(slider(render({ history, net_worth: null }))).toContain(
     "Unavailable. No data for",

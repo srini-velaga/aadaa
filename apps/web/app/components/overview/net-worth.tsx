@@ -79,7 +79,7 @@ function monthChange(report: Overview, names: string[], index: number) {
   const earlier = index === 0 ? date(since) : names[index - 1];
   const known = index === 0 ? baseline : report.history[index - 1].amount;
   if (isPartialTotal(report, index))
-    return { note: "Some accounts are missing, so it is not drawn" };
+    return { note: "Not every account has a figure, so it is not drawn" };
   if (amount === null) return { note: `No data for ${names[index]}` };
   if (known === null) return { note: `No figure for ${earlier} to compare` };
   // An API from before RKI-127 does not send the change of each month.

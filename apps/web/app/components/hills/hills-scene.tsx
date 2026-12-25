@@ -138,7 +138,8 @@ export function HillsScene({
     onSelect(targets[event.key]);
   }
 
-  // A month picked by touch stays until a tap elsewhere, which need not move the focus.
+  // A month picked by touch stays until the next touch elsewhere, which need not move the
+  // focus.
   const scene = useRef<HTMLDivElement>(null);
   const picked = selected !== null;
   useEffect(() => {
