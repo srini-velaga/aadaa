@@ -234,11 +234,28 @@ it("separates unavailable accounts from an empty list", async () => {
   expect(await some.loadAccounts()).toEqual([{ id: "b", name: "Checking" }]);
 });
 
-it("does not claim that an unconfirmed answer was not saved", async () => {
-  const { answerTransfer } = source(new Response(null, { status: 503 }));
-  await expect(
-    answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
-  ).rejects.toThrow();
+it("says when an answer is still not confirmed the second time", async () => {
+  const { answerTransfer, send } = source(new Response(null, { status: 503 }));
+  expect(
+    await answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
+  ).toMatchObject({ ok: false, unconfirmed: true });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("sends an answer again before the next one", async () => {
+  const saved = { state: "matched", transactions: [] };
+  const { answerTransfer, send } = source(new Response(), saved);
+  send.mockRejectedValueOnce(new Error("lost"));
+  const input = { outflowId: "a", inflowId: "c" };
+  const results = await Promise.all(
+    [false, true].map((accepted) => answerTransfer({ ...input, accepted })),
+  );
+  expect(results).toMatchObject([{ ok: true }, { ok: true }]);
+  const bodies = [false, false, true].map((accepted) => [
+    "/v1/transfers/{outflow_id}/{inflow_id}",
+    expect.objectContaining({ body: { accepted } }),
+  ]);
+  expect(send.mock.calls).toEqual(bodies);
 });
 
 it("sends one save at a time, also after one that failed", async () => {

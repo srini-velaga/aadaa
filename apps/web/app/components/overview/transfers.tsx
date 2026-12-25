@@ -2,11 +2,7 @@
 
 import type { components } from "@finance/api-client";
 import { useEffect, useRef, useState } from "react";
-import {
-  sendAnswer,
-  TransferChoice,
-  transferKey,
-} from "../transactions/transfer-choice";
+import { TransferChoice, transferKey } from "../transactions/transfer-choice";
 import {
   accountName,
   formatTransactionDate as date,
@@ -59,7 +55,7 @@ export function useTransferAnswers(
   const shown = useRef<Schema["CashFlow"]>(undefined);
 
   function save(input: AnswerTransferInput) {
-    const result = sendAnswer(send!, input);
+    const result = send!(input);
     // Also without an answer from the API, because it may have been saved.
     void result.then(({ ok }) => refresh(ok));
     return result;

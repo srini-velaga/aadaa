@@ -144,6 +144,7 @@ export type AnsweredElsewhere = Pick<
   "outflowId" | "inflowId"
 > & { transactions: readonly TransactionRecord[] };
 
+/** Never rejects. */
 export type AnswerTransfer = (
   input: AnswerTransferInput,
 ) => Promise<AnswerTransferResult>;

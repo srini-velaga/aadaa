@@ -1,4 +1,5 @@
 import type {
+  AnswerTransfer,
   AnswerTransferInput,
   AnswerTransferResult,
   TransactionAccountOption,
@@ -29,12 +30,12 @@ export function inTurn() {
 }
 
 /** Saves what the owner says about a possible transfer. */
-export function answerTransfer(session: Session) {
-  return async ({
+export function answerTransfer(session: Session): AnswerTransfer {
+  async function send({
     outflowId,
     inflowId,
     accepted,
-  }: AnswerTransferInput): Promise<AnswerTransferResult> => {
+  }: AnswerTransferInput): Promise<AnswerTransferResult> {
     const { data, response } = await session.call((api, options) =>
       api.PUT("/v1/transfers/{outflow_id}/{inflow_id}", {
         ...options,
@@ -59,6 +60,19 @@ export function answerTransfer(session: Session) {
             ? "One of these two changed, so they can no longer be one transfer. Reload the page to see it."
             : "Your answer was not saved. Try again in a moment.",
     };
+  }
+  return async (input) => {
+    try {
+      // Repeating an answer is harmless, and only a response says what else changed.
+      return await send(input).catch(() => send(input));
+    } catch {
+      return {
+        ok: false,
+        unconfirmed: true,
+        error:
+          "We could not confirm that your answer was saved. Try it again to be sure.",
+      };
+    }
   };
 }
 

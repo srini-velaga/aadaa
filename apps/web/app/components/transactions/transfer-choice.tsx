@@ -4,9 +4,7 @@ import { useId, useRef, type ReactNode } from "react";
 import { AlertCircle } from "lucide-react";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
-  AnswerTransfer,
   AnswerTransferInput,
-  AnswerTransferResult,
   TransactionTransfer,
   TransferSaveStatus,
 } from "./transactions.types";
@@ -18,26 +16,6 @@ export function transferKey({
   inflowId,
 }: Pick<AnswerTransferInput, "outflowId" | "inflowId">) {
   return `${outflowId}/${inflowId}`;
-}
-
-/**
- * Sends an answer again if its response is lost, because repeating one is harmless and
- * only the response says what else changed. A second loss reads as a failure.
- */
-export async function sendAnswer(
-  send: AnswerTransfer,
-  input: AnswerTransferInput,
-): Promise<AnswerTransferResult> {
-  try {
-    return await send(input).catch(() => send(input));
-  } catch {
-    return {
-      ok: false,
-      unconfirmed: true,
-      error:
-        "We could not confirm that your answer was saved. Try it again to be sure.",
-    };
-  }
 }
 
 /** What an answer, or the lack of one, means for the totals. */

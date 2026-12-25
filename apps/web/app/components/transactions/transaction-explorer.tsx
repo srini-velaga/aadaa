@@ -11,7 +11,7 @@ import {
 } from "./transaction-explorer.state";
 import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, TransactionResults } from "./transaction-results";
-import { sendAnswer, transferKey } from "./transfer-choice";
+import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
   findDateProblem,
@@ -388,7 +388,7 @@ export function TransactionExplorer({
     if (!onAnswerTransfer || transferSaves.saves[key]?.status === "saving")
       return;
     transferSaves.record(transaction, { status: "saving", ...input }, key);
-    const result = await sendAnswer(onAnswerTransfer, input);
+    const result = await onAnswerTransfer(input);
     if (result.ok) showChanged(result.transactions);
     transferSaves.record(
       transaction,
