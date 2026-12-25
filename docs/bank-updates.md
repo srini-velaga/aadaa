@@ -29,6 +29,9 @@ and does the rest.
 someone disconnected, and a changed answer about an account that may be a copy. Totals
 follow the old answer until then, and the page may ask for the answer again, which does not
 help. All three are remembered and happen once it is on again, with `on` instead of `off`.
+Uploaded CSV files that nobody confirmed also stay longer than a day, though they cannot be
+used any more. To delete them, run `make db-expire-imports ENV_FILE=.env.private` on your
+computer once a day while it is off.
 
 ## Cost
 

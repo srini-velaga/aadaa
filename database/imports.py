@@ -196,6 +196,12 @@ def undo_import(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
     return True
 
 
+def expire_files(engine: Engine) -> None:
+    """Delete every owner's expired files, as the worker, which cannot see any."""
+    with engine.begin() as conn:
+        conn.execute(text("SELECT finance_sync.expire_imports()"))
+
+
 def delete_all_expired(engine: Engine) -> int:
     """Delete every owner's expired files, for owners who did not come back."""
     with engine.begin() as conn:

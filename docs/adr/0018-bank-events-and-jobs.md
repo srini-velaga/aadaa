@@ -100,17 +100,19 @@ statements from 0016 and 0017 as well, and the tests use these same logins.
 | `finance_worker` | What 0016 and 0017 list, and read, add and update jobs. It cannot delete them |
 | `finance_webhooks` | Add jobs and outbox entries. It cannot read any table |
 
-Row security limits both to one owner at a time, as everywhere else. Two questions cannot
-be asked for one owner, so each has a function that runs with the administrator's rights:
+Row security limits both to one owner at a time, as everywhere else. Two questions and one
+deletion cannot be limited to one owner, so each has a function that runs with the
+administrator's rights:
 
 | Function | Used by | Returns |
 | --- | --- | --- |
 | `finance_sync.route` | Receiver | The owner and connection IDs for one provider ID |
 | `finance_sync.owners_with_work` | Worker | The IDs of owners with something to send |
+| `finance_sync.expire_imports` | Worker | Nothing. It deletes uploads past their [deadline](0014-csv-imports.md#how-long-the-uploaded-file-is-kept) |
 
-They return IDs only, and no other login can call them. The second one also returns owners
-who [asked to be deleted](0022-export-and-deletion.md). The migration does not create
-them, so the demo database never has them.
+The first two return IDs only, and no other login can call any of them. The second one also
+returns owners who [asked to be deleted](0022-export-and-deletion.md). The migration does
+not create them, so the demo database never has them.
 
 ## Hosting
 

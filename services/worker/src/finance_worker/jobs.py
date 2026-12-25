@@ -21,6 +21,7 @@ from sqlalchemy import Engine
 
 from database.connection import owner_transaction
 from database.erasure import erase_requested
+from database.imports import expire_files
 from database.jobs import (
     StartedJob,
     Task,
@@ -62,7 +63,9 @@ def sweep(engine: Engine, queue: Queue) -> bool:
     """
     owners = owners_with_work(engine)
     # Deleting needs neither the queue nor a bank, so it does not wait for them.
-    complete = all([_erase(engine, owner_id) for owner_id in owners])
+    complete = all(
+        [_expire_files(engine), *(_erase(engine, owner_id) for owner_id in owners)]
+    )
     for owner_id in owners:
         try:
             with owner_transaction(engine, owner_id) as conn:
@@ -85,6 +88,16 @@ def sweep(engine: Engine, queue: Queue) -> bool:
             logger.error("Could not plan an owner's tasks: %s", describe(error))
             complete = False
     return complete
+
+
+def _expire_files(engine: Engine) -> bool:
+    """Delete uploads that nobody confirmed in time. False if that failed."""
+    try:
+        expire_files(engine)
+    except Exception as error:
+        logger.error("Could not delete expired files: %s", describe(error))
+        return False
+    return True
 
 
 def _erase(engine: Engine, owner_id: UUID) -> bool:
