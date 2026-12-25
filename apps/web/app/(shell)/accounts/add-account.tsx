@@ -212,7 +212,7 @@ export function AddByHand({
                 bankAccounts.read &&
                   "An account from a connected bank gets its transactions from the bank, so don’t add it again here.",
                 bankAccounts.ended &&
-                  "An account from a bank that you disconnected still counts, so archive it before you add it again here.",
+                  "The last balance from a bank that you disconnected still counts, so archive that account before you add it again here. Its transactions stay in your reports, so upload only newer ones.",
               ]
                 .filter(Boolean)
                 .join(" ")

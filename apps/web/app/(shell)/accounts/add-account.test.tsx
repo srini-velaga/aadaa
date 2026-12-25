@@ -66,8 +66,9 @@ it("says that an account from a bank needs no file", () => {
   const read = { read: true, ended: false };
   const ended = { read: false, ended: true };
   expect(byHand("file", [], read)).toContain("from a connected bank gets its");
-  expect(byHand("file", [], read)).not.toContain("archive it");
-  expect(byHand("file", [], ended)).toContain("archive it before you add it");
+  expect(byHand("file", [], read)).not.toContain("archive");
+  expect(byHand("file", [], ended)).toContain("archive that account before");
+  expect(byHand("file", [], ended)).toContain("upload only newer ones");
   expect(byHand("file", [], ended)).not.toContain("gets its transactions");
   expect(byHand("file", [])).not.toContain("An account from a");
   expect(byHand("type", [], read)).not.toContain("An account from a");
