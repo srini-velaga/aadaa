@@ -751,6 +751,14 @@ def test_browser_sign_in_says_when_it_cannot_start(
             alert = page.get_by_role("main").get_by_role("alert")
             expect(alert).to_contain_text("Sign-in could not start")
             expect(alert.get_by_role("button", name="Reload")).to_be_visible()
+        # In a window too low for the whole sun, it is left out.
+        page.emulate_media(reduced_motion="reduce")
+        for height, shown in ((860, True), (850, False)):
+            page.set_viewport_size({"width": 2560, "height": height})
+            sun = page.locator(".home-landscape circle")
+            expect(sun).to_be_visible(visible=shown)
+            box = sun.bounding_box()
+            assert (box is not None and box["y"] >= 0) == shown
         page.goto(url)
         expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
         browser.close()
@@ -780,15 +788,15 @@ def test_browser_sign_in_scene(monkeypatch: pytest.MonkeyPatch) -> None:
             "Emulation.setSafeAreaInsetsOverride",
             {"insets": {"left": 59, "right": 59, "bottom": 21}},
         )
-        sky, title = hills.bounding_box(), page.get_by_alt_text("aadaa").bounding_box()
-        assert sky and (sky["x"], sky["width"]) == (0, 844)
-        assert title and title["x"] >= 59
-
-        # The sun is whole or not there.
-        for width, height in ((1280, 800), (2560, 900), (2560, 800)):
-            page.set_viewport_size({"width": width, "height": height})
-            sun = hills.locator("circle").bounding_box()
-            assert sun is None or sun["y"] >= 0, (width, height)
+        logo = page.get_by_alt_text("aadaa")
+        for path in ("/transactions", "/sign-in"):
+            page.goto(url + path)
+            expect(email).to_be_visible()
+            sky, name = hills.bounding_box(), logo.bounding_box()
+            assert sky and (sky["x"], sky["width"]) == (0, 844)
+            assert name and name["x"] >= 59
+            fit = page.locator("meta[name=viewport]").get_attribute("content")
+            assert fit and "viewport-fit=cover" in fit
         browser.close()
 
 

@@ -105,7 +105,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | Token | Use | Avoid |
 | --- | --- | --- |
 | `ink` | Main text, focus outlines, the ink tile | Fading important figures |
-| `ivory` | Labels on dark fills, quiet panels on Accounts until RKI-124 | New backgrounds, text on light cards |
+| `ivory` | Labels on dark fills, the transaction details window, quiet panels on Accounts until RKI-124 | New backgrounds, text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links, net worth hills | Income series |
