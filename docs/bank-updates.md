@@ -112,9 +112,9 @@ it let the API offer links. If any step fails, it turns everything off again.
 Right after the first deployment, Google can need a few minutes to apply new roles, so
 try it once more then.
 
-**For a newer version,** apply new migrations first, then run `deploy-worker.sh` and
-`deploy-api.sh`. Neither turns anything on or off. If a version renames a setting of the
-API, remove the old one by hand:
+**For a newer version,** apply new migrations first. Then run `cd ~/aadaa && git pull`,
+`deploy-worker.sh` and `deploy-api.sh` in Cloud Shell. Neither turns anything on or off.
+If a version renames a setting of the API, remove the old one by hand:
 
 ```sh
 gcloud run services update aadaa-api --region us-east5 --project YOUR_PRIVATE_PROJECT \
@@ -168,6 +168,10 @@ gcloud run services describe aadaa-api --project YOUR_PRIVATE_PROJECT \
 ```
 
 Then run `on`.
+
+## 5. Emails about failures
+
+Set up the [alerts](alerts.md), so that a failed update does not go unnoticed.
 
 ## Going back
 

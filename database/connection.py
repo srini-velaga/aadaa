@@ -35,14 +35,18 @@ def runtime_url(role: str, password: str) -> URL:
 
 
 def service_engine(role: str, password: str) -> Engine:
-    """Connect as a background service. Its errors never quote stored values."""
+    """Connect with a limited login. Its errors never quote stored values."""
     return create_engine(
         runtime_url(role, password),
         pool_size=5,
         max_overflow=0,
         pool_timeout=3,
+        # An idle connection may have been closed, or dropped without a word. Test it
+        # first, so that this fails no request and sends no email.
+        pool_pre_ping=True,
+        pool_recycle=300,
         hide_parameters=True,
-        connect_args={"connect_timeout": 3},
+        connect_args={"connect_timeout": 3, "tcp_user_timeout": 3000},
     )
 
 

@@ -347,8 +347,7 @@ def record_success(
     conn: Connection, owner_id: UUID, connection_id: UUID, seen: ConnectionHealth
 ) -> None:
     """Plan the next refresh. It comes sooner while only the holdings are missing."""
-    query = select(ProviderConnection.holdings_failures)
-    failures = conn.scalar(query.where(*_this(owner_id, connection_id)))
+    failures = holdings_failures(conn, owner_id, connection_id)
     wait = REFRESH_EVERY
     if failures:
         wait = min(retry_delay(failures) or wait, wait)
@@ -439,6 +438,11 @@ def await_holdings(conn: Connection, owner_id: UUID, connection_id: UUID) -> Non
         .where(*_this(owner_id, connection_id))
         .values(holdings_state=None, holdings_failures=0)
     )
+
+
+def holdings_failures(conn: Connection, owner_id: UUID, connection_id: UUID) -> int:
+    query = select(ProviderConnection.holdings_failures)
+    return conn.scalar(query.where(*_this(owner_id, connection_id))) or 0
 
 
 def record_holdings_state(

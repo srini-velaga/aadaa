@@ -174,8 +174,9 @@ bank of Plaid's.
 - **RKI-9** should also check in Sandbox whether Plaid signs a repeated webhook again.
   Its documentation does not say. If it keeps the old time, repeats after five minutes are
   refused as too old, and the next planned refresh has to find the change.
-- **RKI-14** can alert on `exhausted` jobs and on sweeps that answer 503. Jobs are never
-  deleted, about two a day for each connection plus its events.
+- [0027](0027-failure-alerts.md) sends an email about `exhausted` jobs, long outages and
+  sweeps that fail. Jobs are never deleted, about two a day for each connection plus its
+  events.
 - `PENDING_DISCONNECT` and `NEW_ACCOUNTS_AVAILABLE` need the owner to act, so they are
   ignored until a screen can say so.
 

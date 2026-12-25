@@ -78,7 +78,7 @@ class Project:
             return member == f"serviceAccount:{agent}"
         agent = rf"service-{self.number}@[a-z0-9-]+\.iam\.gserviceaccount\.com"
         named = re.fullmatch(f"serviceAccount:{agent}", member)
-        return named is not None and role.lower().endswith(".serviceagent")
+        return named is not None and role.lower().endswith("serviceagent")
 
     def policy(self, *args: str) -> Bindings:
         return bindings(gcloud(*args, *self.where))

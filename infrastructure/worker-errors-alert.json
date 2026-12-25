@@ -1,0 +1,21 @@
+{
+  "displayName": "aadaa bank update failed",
+  "combiner": "OR",
+  "notificationChannels": ["CHANNEL"],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "43200s" },
+    "autoClose": "1800s"
+  },
+  "conditions": [
+    {
+      "displayName": "The bank worker reported an error",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"aadaa-worker\" AND (severity>=ERROR OR httpRequest.status>=500)"
+      }
+    }
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "A bank has not answered aadaa for most of a day, or the bank worker itself failed. There is at most one such email every 12 hours, so look for other errors too. The steps are under \"A bank update failed\" in docs/alerts.md."
+  }
+}

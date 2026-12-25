@@ -306,6 +306,9 @@ def test_a_failure_holds_back_neither_balances_nor_transactions(
     with caplog.at_level(logging.INFO):
         found = refresh()
     assert "SYNX" not in caplog.text and type(error).__name__ in caplog.text
+    # Only our own mistake sends an email at once.
+    alarms = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert bool(alarms) == isinstance(error, KeyError)
     assert (found.holdings_state, found.holdings_failures) == ("failed", 1)
     assert refresh.holdings() == before
     data = stored(refresh.admin)
@@ -313,12 +316,15 @@ def test_a_failure_holds_back_neither_balances_nor_transactions(
     assert any("a" in r for r in data["transactions"])
 
 
-def test_missing_holdings_are_fetched_again_sooner(refresh: Refresher) -> None:
+def test_missing_holdings_are_fetched_again_sooner(
+    refresh: Refresher, caplog: pytest.LogCaptureFixture
+) -> None:
     refresh.broker.error = ProviderUnavailable()
     for number, delay in enumerate((0.25, 1, 4, 12, 12), 1):
         # Extra attempts, such as those for webhooks, do not use up the short waits.
         for _ in range(2):
             assert refresh().holdings_failures == number
+        assert ("5 times in a row" in caplog.text) == (number == 5)
         planned = wait(refresh.runtime, refresh.connection)
         assert close_to(planned, timedelta(hours=delay)), planned
         with refresh.admin.begin() as conn:

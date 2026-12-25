@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy.exc import OperationalError
 
 app = import_module("finance_api").app
 
@@ -60,6 +61,25 @@ def test_api_signature_and_mfa(token: Callable[..., str]) -> None:
             result = client.post("/v1/auth/sign-out", headers=headers)
             assert result.status_code == 503
             assert "private" not in result.text
+
+
+@pytest.mark.parametrize("error", [KeyError("coffee"), OperationalError])
+def test_our_own_failure_says_where_but_not_what(
+    token: Callable[..., str],
+    error: Exception | type[OperationalError],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    if not isinstance(error, Exception):
+        error = error("SELECT coffee", {}, Exception("coffee"))
+    headers = {"Authorization": "Bearer " + token()}
+    with (
+        TestClient(app) as client,
+        patch("finance_api.auth.private_engine", side_effect=error),
+    ):
+        assert client.get("/v1/accounts", headers=headers).status_code == 503
+    (line,) = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert type(error).__name__ in line and "auth.py:" in line
+    assert "coffee" not in line
 
 
 @pytest.mark.parametrize(
