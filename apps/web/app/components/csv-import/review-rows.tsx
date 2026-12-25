@@ -15,6 +15,8 @@ import {
 
 const FIRST = 25;
 const MORE = 100;
+const STRAY_QUOTE =
+  "A stray quote can also swallow other rows, so compare these lines with your file.";
 const CHOICE_CLASS =
   "flex min-h-11 cursor-pointer items-center gap-2 font-medium";
 const BOX_CLASS =
@@ -170,6 +172,11 @@ function OpenRow({
             : `The same as line ${same.line} of this file.`}
         </p>
       )}
+      {same && row.last_line !== row.line && (
+        <p className="mt-1 text-sm">
+          It is spread over several lines. {STRAY_QUOTE}
+        </p>
+      )}
       <div className="flex gap-6">
         {(["keep", "skip"] as const).map((value) => (
           <label key={value} className={CHOICE_CLASS}>
@@ -283,7 +290,7 @@ export function ReviewRows({
           one="row spread over several lines"
           many="rows spread over several lines"
           size={joined.length}
-          explanation="Some banks write a name on two lines. A stray quote can also swallow other rows, so compare these lines with your file."
+          explanation={`Some banks write a name on two lines. ${STRAY_QUOTE}`}
           actions={both(joined)}
         >
           {openRows(joined)}

@@ -65,7 +65,12 @@ export function EarlierImports({
     setProblem(false);
     const undone = await source.undo(id);
     setUndoing(false);
-    if (!undone) return setProblem(true);
+    if (!undone) {
+      setProblem(true);
+      // Pressing Escape again and again closes it in some browsers.
+      if (!dialog.current?.open) dialog.current?.showModal();
+      return;
+    }
     const undone_at = new Date().toISOString();
     flushSync(() => {
       setImports((rows) =>
@@ -134,7 +139,9 @@ export function EarlierImports({
                 <button
                   type="button"
                   aria-label={`Undo ${row.file_name}`}
+                  aria-disabled={undoing || undefined}
                   onClick={() => {
+                    if (undoing) return;
                     flushSync(() => {
                       setSelected(row);
                       setProblem(false);

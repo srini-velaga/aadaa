@@ -99,21 +99,20 @@ export function importSource(session: Session): ImportSource {
             body: choices,
           }),
         );
-        if (data) return { state: "added", added: data.added };
+        if (data) return { state: "added", added: data.added, earlier: false };
         status = response.status;
       } catch {
         return { state: "unsure" };
       }
       if (status !== 404 && status !== 409 && status !== 422)
         return { state: "unsure" };
-      const earlier = (await loadImports())?.find((row) => row.id === id);
+      const imports = await loadImports();
+      if (!imports) return { state: "unsure" };
+      const earlier = imports.find((row) => row.id === id);
       if (earlier?.undone_at)
         return { state: "changed", why: "This import was undone meanwhile." };
       if (earlier)
-        return {
-          state: "changed",
-          why: "An earlier try already added this file, with the choices you made then. To change them, cancel and undo it under “Earlier imports”.",
-        };
+        return { state: "added", added: earlier.added, earlier: true };
       if (status === 404)
         return {
           state: "changed",

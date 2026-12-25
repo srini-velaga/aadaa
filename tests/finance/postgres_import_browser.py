@@ -297,6 +297,14 @@ def test_browser_import_problems(
         expect(alert).to_contain_text("never closed")
         assert waiting_files(admin) == 0
 
+        # Each value needs a column of its own.
+        page.get_by_label("Date", exact=True).select_option("Value")
+        button(page, "Check the file").click()
+        expect(page.get_by_label("Date", exact=True)).to_be_focused()
+        expect(amount).to_have_accessible_description(
+            re.compile("Use a different column")
+        )
+
         # A failed check keeps every choice.
         button(page, "Back").click()
         upload(page)
@@ -320,6 +328,21 @@ def test_browser_import_problems(
         button(page, "Back").click()
         page.get_by_label(SIGN).select_option(label="Money out")
         check(page)
+        decide(page)
+
+        # So does another account, whose file is the only one left waiting.
+        for account in (CARD, BANK):
+            button(page, "Back").click()
+            button(page, "Back").click()
+            page.get_by_label("Account", exact=True).select_option(label=account)
+            button(page, "Continue").click()
+            with page.expect_response(
+                lambda r: r.request.method == "DELETE" and r.status == 204
+            ):
+                check(page)
+            expect(main).to_contain_text(re.compile("[45] rows left to decide"))
+        expect(main.get_by_role("group", name="Corner shop")).to_be_visible()
+        assert waiting_files(admin) == 1
         decide(page)
 
         # A row that became a duplicate meanwhile sends the file again and says why.
@@ -350,16 +373,75 @@ def test_browser_import_problems(
         button(page, "Add 4 transactions").click()
         expect(alert).to_contain_text("could not confirm")
         assert imported(admin) == 4
-        # Another choice now can't change what the first try added.
-        main.get_by_role("group", name="Birch Books").get_by_label("Skip").check()
-        button(page, "Add 3 transactions").click()
-        expect(main).to_contain_text("An earlier try already added this file")
-        assert imported(admin) == 4
-        button(page, "Cancel").click()
-        expect(main.get_by_role("region", name="Earlier imports")).to_contain_text(
-            "March.csv"
-        )
+        button(page, "Add 4 transactions").click()
+        expect(heading(page, "4 transactions added")).to_be_focused()
         assert (waiting_files(admin), imported(admin)) == (0, 4)
+
+        # Nor does anything else then add the rows twice, or undo them unasked.
+        def other_choice() -> None:
+            main.get_by_role("radio", name="Skip").first.check()
+            button(page, "Add 1 transaction").click()
+
+        def check_again() -> None:
+            button(page, "Back").click()
+            button(page, "Check the file").click()
+
+        def fail_first() -> None:
+            page.route(listed, lambda route: route.fulfill(status=503), times=1)
+            button(page, "Cancel").click()
+            expect(alert).to_contain_text("still can’t tell")
+            button(page, "Cancel").click()
+
+        listed = "**/api/private/v1/imports"
+        twice = b"Posted,Value,Payee\n04/0%d/2026,1.00,Oak\n04/0%d/2026,1.00,Oak\n"
+        for day, what_next in enumerate((other_choice, check_again, fail_first), 1):
+            button(page, "Import another file").click()
+            upload(page, twice % (day, day), name=f"April {day}.csv")
+            match_columns(page)
+            check(page)
+            main.get_by_role("radio", name="Add").check()
+            page.route(confirm, lose_reply, times=1)
+            button(page, "Add 2 transactions").click()
+            expect(alert).to_contain_text("could not confirm")
+            what_next()
+            expect(heading(page, "2 transactions added")).to_be_focused()
+            expect(main).to_contain_text("Your earlier try went through")
+            assert (waiting_files(admin), imported(admin)) == (0, 4 + 2 * day)
+
+        # One that got nowhere can still be cancelled, and pressing twice sends one.
+        button(page, "Import another file").click()
+        upload(page, twice % (4, 4))
+        match_columns(page)
+        check(page)
+        main.get_by_role("radio", name="Add").check()
+        page.route(confirm, lambda route: route.fulfill(status=503), times=1)
+        button(page, "Add 2 transactions").click()
+        expect(alert).to_contain_text("could not confirm")
+        button(page, "Cancel").click()
+        expect(main).to_contain_text("The file was deleted")
+        assert (waiting_files(admin), imported(admin)) == (0, 10)
+        upload(page, twice % (4, 4))
+        match_columns(page)
+        check(page)
+        main.get_by_role("radio", name="Add").check()
+        sent: list[str] = []
+        page.on("request", lambda r: sent.append(r.url) if "confirm" in r.url else None)
+        button(page, "Add 2 transactions").evaluate("el => { el.click(); el.click() }")
+        expect(heading(page, "2 transactions added")).to_be_focused()
+        assert (len(sent), imported(admin)) == (1, 12)
+
+        # An undo that fails says so, even if its question was closed meanwhile.
+        held: list[Route] = []
+        page.route("**/api/private/v1/imports/*", held.append, times=1)
+        main.get_by_role("button", name="Undo April 1.csv").click()
+        dialog = page.get_by_role("dialog", name="Undo this import?")
+        with page.expect_request("**/api/private/v1/imports/*"):
+            dialog.get_by_role("button", name="Undo import").click()
+        dialog.evaluate("el => el.close()")
+        held.pop().fulfill(status=503)
+        expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
+        dialog.get_by_role("button", name="Keep it").click()
+        assert imported(admin) == 12
 
         # Many rows of one kind are decided together, and few of them are drawn.
         many = b"Posted,Value,Payee\n" + b"03/09/2026,1.00,Oak\n" * 5000
@@ -374,7 +456,7 @@ def test_browser_import_problems(
         main.get_by_role("button", name=re.compile("^Add all 4,999")).click()
         button(page, "Add 5,000 transactions").click()
         expect(heading(page, "5,000 transactions added")).to_be_focused()
-        assert imported(admin) == 5004
+        assert imported(admin) == 5012
 
         # Without an account there is nowhere to import to.
         with admin.begin() as conn:

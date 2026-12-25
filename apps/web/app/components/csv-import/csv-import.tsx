@@ -33,7 +33,7 @@ type Checked = {
   request: ImportRequest;
   preview: ImportPreview;
   decisions: Decisions;
-  /** A confirmation was sent, so cancelling could undo rows that were added. */
+  /** A confirmation was sent and its answer may be lost, so the rows may be added. */
   sent: boolean;
   /** It has to be checked again before it can be confirmed. */
   outdated: boolean;
@@ -190,7 +190,7 @@ export function CsvImport({
   const [attempted, setAttempted] = useState(false);
   const [refused, setRefused] = useState<Problems>({});
   const [checked, setChecked] = useState<Checked | null>(null);
-  const [added, setAdded] = useState(0);
+  const [added, setAdded] = useState({ rows: 0, account: "" });
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [task, setTask] = useState<"check" | "confirm" | "cancel" | null>(null);
@@ -275,6 +275,8 @@ export function CsvImport({
 
   /** Sends the file, and keeps the decisions about rows that read the same as before. */
   async function check(request: ImportRequest, why?: string) {
+    // A reason means that the last confirmation is known to have added nothing.
+    if (!why && checked?.sent && (await settled(checked))) return;
     const result = await source.check(request);
     if (result.state === "refused") {
       setProblem([why, result.problem].filter(Boolean).join(" ") || null);
@@ -287,7 +289,10 @@ export function CsvImport({
       return;
     }
     const { preview } = result;
+    // Rows of a try without an answer could be among the duplicates now, so every
+    // decision is asked for again after one.
     const same =
+      !checked?.sent &&
       checked?.request.content === request.content &&
       checked.request.accountId === request.accountId &&
       JSON.stringify(checked.request.mapping) ===
@@ -344,9 +349,39 @@ export function CsvImport({
       return setProblem(
         "We could not confirm that the rows were added. Try again. Nothing is added twice.",
       );
-    setAdded(result.added);
+    finish(checked, result);
+  }
+
+  function finish(
+    { request }: Checked,
+    { added: rows, earlier }: { added: number; earlier: boolean },
+  ) {
+    const { name } = accounts.find(({ id }) => id === request.accountId)!;
+    setAdded({ rows, account: name });
     startOver();
     go("done");
+    if (earlier)
+      setNotice(
+        "Your earlier try went through, with the choices you made then. If you don’t want these rows, undo the import below.",
+      );
+  }
+
+  /**
+   * Finds out what became of a confirmation without an answer, so that nothing is added
+   * twice or undone by accident. True when there is nothing more to do.
+   */
+  async function settled(last: Checked) {
+    const imports = await source.loadImports();
+    if (!imports) {
+      setProblem(
+        "We still can’t tell if your rows were added. Try again in a moment.",
+      );
+      return true;
+    }
+    const found = imports.find(({ id }) => id === last.preview.id);
+    if (!found || found.undone_at) return false;
+    finish(last, { added: found.added, earlier: true });
+    return true;
   }
 
   function startOver() {
@@ -356,7 +391,7 @@ export function CsvImport({
   }
 
   async function cancel() {
-    if (!checked) return;
+    if (!checked || (checked.sent && (await settled(checked)))) return;
     if (!(await source.undo(checked.preview.id)))
       return setProblem(
         "The file could not be deleted. Try again. If you leave now, it is deleted within 24 hours.",
@@ -399,7 +434,7 @@ export function CsvImport({
               choose: "Choose a file and account",
               columns: "Match the columns",
               review: "Review the rows",
-              done: `${transactions(added)} added`,
+              done: `${transactions(added.rows)} added`,
             }[step]
           }
         </h2>
@@ -614,7 +649,7 @@ export function CsvImport({
           <>
             <ul className="mt-4 max-w-prose list-disc space-y-1 pl-5 leading-7">
               <li>
-                They are in {account?.name}. Its balance stays as it is, because
+                They are in {added.account}. Its balance stays as it is, because
                 you keep that by hand on{" "}
                 <Link href="/accounts" className="font-semibold underline">
                   Accounts

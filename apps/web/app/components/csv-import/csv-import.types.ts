@@ -33,7 +33,8 @@ export type CheckResult =
   | { state: "refused"; problem: string | null; fields: Problems };
 
 export type ConfirmResult =
-  | { state: "added"; added: number }
+  /** By an earlier try, when its answer was lost and the choices were others. */
+  | { state: "added"; added: number; earlier: boolean }
   /** The file has to be checked again, for this reason. Nothing was added by this try. */
   | { state: "changed"; why: string }
   /** No clear answer, so the rows may have been added. Trying again adds none twice. */
