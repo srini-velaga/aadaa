@@ -1,0 +1,406 @@
+"""Uploading a CSV file as a signed-in owner, through Next.js and the private API."""
+
+import os
+import re
+from uuid import UUID
+
+import pytest
+from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_playwright
+from postgres import add_account, admin, web_server  # noqa: F401
+from postgres_ledger import CHECKING
+from postgres_sign_in_browser import (  # noqa: F401
+    USERS,
+    PretendAuth,
+    assert_fits,
+    auth,
+    running,
+    sign_in,
+)
+from sqlalchemy import Engine, text
+
+FIRST = UUID(int=11)
+CLOSED = UUID(int=705)
+BANK = "Synthetic manual 701"
+CARD = "Synthetic manual 702"
+SIGN = "An amount without a minus sign is"
+# Line 2 matches the stored -75 of March 1. Line 5 repeats line 4. Lines 6 and 7 are
+# one row. Line 8 has no amount, and line 9 is not a date.
+MARCH = b"""\xef\xbb\xbfPosted,Payee,Memo,Value
+03/01/2026,Corner shop,,75.00
+03/02/2026,Birch Books,,12.40
+03/03/2026,Oak Coffee,,4.50
+03/03/2026,Oak Coffee,,4.50
+03/04/2026,"Cedar
+Market",,31.10
+03/05/2026,Fern Supply,,
+Total,,,127.50
+03/06/2026,Salary,,"-2,500.00"
+"""
+
+
+def button(page: Page, name: str) -> Locator:
+    return page.get_by_role("main").get_by_role("button", name=name, exact=True)
+
+
+def heading(page: Page, name: str) -> Locator:
+    return page.get_by_role("main").get_by_role("heading", name=name, exact=True)
+
+
+def upload(
+    page: Page, content: bytes = MARCH, account: str = BANK, name: str = "March.csv"
+) -> None:
+    page.get_by_label("CSV file").set_input_files(
+        {"name": name, "mimeType": "text/csv", "buffer": content}
+    )
+    page.get_by_label("Account", exact=True).select_option(label=account)
+    button(page, "Continue").click()
+    expect(heading(page, "Match the columns")).to_be_focused()
+
+
+def match_columns(page: Page, sign: str = "Money out") -> None:
+    for label, column in (
+        ("Date", "Posted"),
+        ("Amount", "Value"),
+        ("Merchant", "Payee"),
+    ):
+        page.get_by_label(label, exact=True).select_option(column)
+    page.get_by_label("Date format").select_option("MM/DD/YYYY")
+    page.get_by_label(SIGN).select_option(label=sign)
+
+
+def check(page: Page) -> None:
+    button(page, "Check the file").click()
+    expect(heading(page, "Review the rows")).to_be_focused()
+
+
+def decide(page: Page) -> None:
+    main = page.get_by_role("main")
+    main.get_by_role("button", name="Skip all 2 rows that can’t be read").click()
+    main.get_by_role("button", name="Skip all 2 possible duplicates").click()
+    main.get_by_role("group", name="Cedar Market").get_by_label("Add").check()
+
+
+def waiting_files(engine: Engine) -> int:
+    with engine.connect() as conn:
+        return conn.scalar(text("SELECT count(*) FROM import_previews")) or 0
+
+
+def imported(engine: Engine) -> int:
+    query = "SELECT count(*) FROM transactions WHERE import_id IS NOT NULL AND current"
+    with engine.connect() as conn:
+        return conn.scalar(text(query)) or 0
+
+
+def signed_in(browser: Browser, url: str, width: int = 1280) -> Page:
+    page = browser.new_page(viewport={"width": width, "height": 800})
+    page.goto(url + "/transactions")
+    sign_in(page, next(iter(USERS)))
+    return page
+
+
+def test_browser_import_and_undo(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    shots = os.environ.get("SCREENSHOTS")
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        with admin.begin() as conn:
+            add_account(conn, FIRST, CLOSED.int, name="Closed")
+            conn.execute(
+                text("UPDATE accounts SET archived_at = now() WHERE id = :id"),
+                {"id": CLOSED},
+            )
+        browser = playwright.chromium.launch()
+        page = signed_in(browser, url, width=360)
+        main = page.get_by_role("main")
+        problems: list[str] = []
+        page.on("pageerror", lambda error: problems.append(str(error)))
+
+        def shot(name: str) -> None:
+            assert_fits(page, name)
+            if shots:
+                page.screenshot(path=f"{shots}/{name}-360.png", full_page=True)
+                page.set_viewport_size({"width": 1280, "height": 900})
+                page.screenshot(path=f"{shots}/{name}-1280.png", full_page=True)
+                page.set_viewport_size({"width": 360, "height": 800})
+
+        rows = page.locator("[data-transaction-id]")
+        expect(rows).to_have_count(1)
+        expect(main.locator(".scene")).to_contain_text("$75.00")
+        main.get_by_role("link", name="Import transactions").click()
+        expect(page).to_have_url(url + "/transactions/import")
+        expect(heading(page, "Import transactions")).to_be_visible()
+        expect(main).to_contain_text("after 24 hours at the latest")
+        expect(main).to_contain_text("No imports yet")
+        options = page.get_by_label("Account", exact=True).get_by_role("option")
+        expect(options).to_have_text(["Choose…", BANK, CARD])
+        shot("import-start")
+
+        # With the keyboard alone up to the review.
+        page.get_by_label("CSV file").set_input_files(
+            {"name": "March.csv", "mimeType": "text/csv", "buffer": MARCH}
+        )
+        expect(main).to_contain_text("March.csv")
+        expect(button(page, "Continue")).to_be_disabled()
+        page.get_by_label("CSV file").focus()
+        for key in ("Tab", "S", "Tab", "Enter"):
+            page.keyboard.press(key)
+        expect(heading(page, "Match the columns")).to_be_focused()
+        assert waiting_files(admin) == 0
+        # Neither the format nor the sign has a default.
+        for label in ("Date", "Amount", "Merchant", "Date format", SIGN):
+            expect(page.get_by_label(label, exact=True)).to_have_value("")
+        button(page, "Check the file").click()
+        expect(page.get_by_label("Date", exact=True)).to_be_focused()
+        expect(main.locator("select[aria-invalid=true]")).to_have_count(5)
+        for keys in ("Po", "V", "Pa", "MM/DD/YYYY"):
+            page.keyboard.type(keys)
+            page.keyboard.press("Tab")
+        expect(page.get_by_label(SIGN)).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        expect(page.get_by_label("Merchant", exact=True)).to_have_value("Payee")
+        expect(page.get_by_label("Date format")).to_have_value("MM/DD/YYYY")
+        shot("import-columns")
+        page.get_by_label(SIGN).focus()
+        for key in ("Tab", "Tab", "Enter"):
+            page.keyboard.press(key)
+        expect(heading(page, "Review the rows")).to_be_focused()
+        assert waiting_files(admin) == 1
+
+        # Both totals show, so that a wrong sign is visible.
+        expect(main).to_contain_text("+$2,500.00")
+        expect(main).to_contain_text("-$127.50")
+        expect(main).to_contain_text("Line 8")
+        expect(main).to_contain_text("Line 9")
+        expect(main.get_by_role("group", name="Corner shop")).to_contain_text(
+            "Synthetic shop of owner 1"
+        )
+        expect(main.get_by_role("group", name="Oak Coffee")).to_contain_text("line 4")
+        expect(main.get_by_role("group", name="Cedar Market")).to_contain_text(
+            "Lines 6 to 7"
+        )
+        expect(main).to_contain_text("5 rows left to decide")
+        expect(
+            main.get_by_role("button", name=re.compile("^Add .* transactions?$"))
+        ).to_be_disabled()
+        shot("import-review")
+        decide(page)
+        expect(main).to_contain_text("Nothing left to decide")
+        shot("import-decided")
+        button(page, "Add 4 transactions").focus()
+        page.keyboard.press("Enter")
+        expect(heading(page, "4 transactions added")).to_be_focused()
+        assert (waiting_files(admin), imported(admin)) == (0, 4)
+        history = main.get_by_role("region", name="Earlier imports")
+        expect(history.get_by_role("listitem")).to_have_count(1)
+        expect(history).to_contain_text("March.csv")
+        expect(history).to_contain_text(BANK)
+        shot("import-done")
+
+        # Transactions and Overview have the new figures.
+        main.get_by_role("link", name="See your transactions").click()
+        expect(rows).to_have_count(5)
+        expect(main.locator(".scene")).to_contain_text("$123.00")
+        page.get_by_role("link", name="Overview").click()
+        expect(main).to_contain_text("Birch Books")
+
+        # The same file again is all duplicates.
+        page.goto(url + "/transactions/import")
+        upload(page)
+        match_columns(page)
+        check(page)
+        expect(main.get_by_text("Already saved")).to_have_count(5)
+        button(page, "Cancel").click()
+        expect(heading(page, "Choose a file and account")).to_be_focused()
+        expect(main).to_contain_text("The file was deleted")
+        assert waiting_files(admin) == 0
+
+        undo = history.get_by_role("button", name="Undo March.csv")
+        undo.click()
+        dialog = page.get_by_role("dialog", name="Undo this import?")
+        expect(dialog).to_contain_text("4 transactions")
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+        page.keyboard.press("Escape")
+        expect(undo).to_be_focused()
+        page.keyboard.press("Enter")
+        page.route("**/v1/imports/*", lambda route: route.fulfill(status=503), times=1)
+        dialog.get_by_role("button", name="Undo import").click()
+        expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
+        assert imported(admin) == 4
+        dialog.get_by_role("button", name="Undo import").click()
+        expect(dialog).to_be_hidden()
+        expect(history.get_by_role("heading")).to_be_focused()
+        expect(history).to_contain_text("Undone")
+        expect(undo).to_have_count(0)
+        assert imported(admin) == 0
+        shot("import-undone")
+        page.get_by_role("link", name="Transactions").click()
+        expect(rows).to_have_count(1)
+        expect(main.locator(".scene")).to_contain_text("$75.00")
+        page.get_by_role("link", name="Overview").click()
+        expect(main).to_contain_text("Synthetic shop of owner 1")
+        expect(main).not_to_contain_text("Birch Books")
+
+        # From a manual account, which is then chosen already.
+        page.get_by_role("link", name="Accounts").click()
+        card = main.get_by_role("article", name=CARD)
+        card.get_by_role("link", name="Import transactions").click()
+        chosen = page.get_by_label("Account", exact=True).locator("option:checked")
+        expect(chosen).to_have_text(CARD)
+        assert problems == []
+
+
+def test_browser_import_problems(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = signed_in(browser, url)
+        main = page.get_by_role("main")
+        alert = main.get_by_role("alert")
+        file = page.get_by_label("CSV file")
+
+        def open_import() -> None:
+            page.goto(url + "/transactions/import")
+            expect(file).to_be_visible()
+
+        # Files that can't be read are refused before anything is sent.
+        open_import()
+        for content, problem in (
+            (b"", "no column names"),
+            (b"Posted,Value\n\xff\xfe,1\n", "UTF-8"),
+            (b"Posted,Value\n" + b"1" * 1_000_000, "larger than 1 MB"),
+        ):
+            file.set_input_files(
+                {"name": "bad.csv", "mimeType": "text/csv", "buffer": content}
+            )
+            expect(alert).to_contain_text(problem)
+            expect(button(page, "Continue")).to_be_disabled()
+
+        # What only the API knows is shown beside its column, or above them all.
+        upload(page, b"Posted,Value,Value,Payee\n03/01/2026,1,1,Oak\n")
+        match_columns(page)
+        button(page, "Check the file").click()
+        amount = page.get_by_label("Amount", exact=True)
+        expect(amount).to_have_accessible_description(re.compile("More than one"))
+        expect(amount).to_be_focused()
+        button(page, "Back").click()
+        upload(page, b'Posted,Value,Payee\n03/01/2026,1,"Oak\n')
+        match_columns(page)
+        button(page, "Check the file").click()
+        expect(alert).to_contain_text("never closed")
+        assert waiting_files(admin) == 0
+
+        # A failed check keeps every choice.
+        button(page, "Back").click()
+        upload(page)
+        match_columns(page)
+        path = "**/api/private/v1/imports/preview"
+        page.route(path, lambda route: route.fulfill(status=503), times=1)
+        button(page, "Check the file").click()
+        expect(alert).to_contain_text("Nothing was added")
+        check(page)
+
+        # Going back keeps the decisions until a column changes.
+        decide(page)
+        button(page, "Back").click()
+        check(page)
+        expect(main).to_contain_text("Nothing left to decide")
+        button(page, "Back").click()
+        page.get_by_label(SIGN).select_option(label="Money in")
+        check(page)
+        expect(main).to_contain_text("left to decide")
+        expect(main).to_contain_text("-$2,500.00")
+        button(page, "Back").click()
+        page.get_by_label(SIGN).select_option(label="Money out")
+        check(page)
+        decide(page)
+
+        # A row that became a duplicate meanwhile sends the file again and says why.
+        with admin.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO transactions (owner_id, id, account_id, source_id,"
+                    " currency, amount, posted_on, pending, merchant, current)"
+                    " VALUES (:owner, gen_random_uuid(), :account, 'late', 'USD',"
+                    " -12.40, '2026-03-02', false, 'Birch', true)"
+                ),
+                {"owner": FIRST, "account": CHECKING},
+            )
+        button(page, "Add 4 transactions").click()
+        expect(main).to_contain_text("Something in this account changed")
+        expect(main).to_contain_text("1 row left to decide")
+        expect(main.get_by_role("group", name="Birch Books")).to_contain_text("Birch")
+        assert imported(admin) == 0
+        main.get_by_role("group", name="Birch Books").get_by_label("Add").check()
+
+        # An answer that never arrives can be asked for again without adding twice.
+        def lose_reply(route: Route) -> None:
+            assert route.fetch().status == 200
+            route.abort()
+
+        confirm = "**/api/private/v1/imports/*/confirm"
+        page.route(confirm, lose_reply, times=1)
+        button(page, "Add 4 transactions").click()
+        expect(alert).to_contain_text("could not confirm")
+        assert imported(admin) == 4
+        # Another choice now can't change what the first try added.
+        main.get_by_role("group", name="Birch Books").get_by_label("Skip").check()
+        button(page, "Add 3 transactions").click()
+        expect(main).to_contain_text("An earlier try already added this file")
+        assert imported(admin) == 4
+        button(page, "Cancel").click()
+        expect(main.get_by_role("region", name="Earlier imports")).to_contain_text(
+            "March.csv"
+        )
+        assert (waiting_files(admin), imported(admin)) == (0, 4)
+
+        # Many rows of one kind are decided together, and few of them are drawn.
+        many = b"Posted,Value,Payee\n" + b"03/09/2026,1.00,Oak\n" * 5000
+        open_import()
+        upload(page, many)
+        match_columns(page)
+        check(page)
+        expect(main).to_contain_text("4,999 rows left to decide")
+        assert main.get_by_role("listitem").count() < 100
+        main.get_by_role("button", name=re.compile("^Show .* more")).first.click()
+        expect(main.get_by_role("listitem").nth(25)).to_be_focused()
+        main.get_by_role("button", name=re.compile("^Add all 4,999")).click()
+        button(page, "Add 5,000 transactions").click()
+        expect(heading(page, "5,000 transactions added")).to_be_focused()
+        assert imported(admin) == 5004
+
+        # Without an account there is nowhere to import to.
+        with admin.begin() as conn:
+            conn.execute(
+                text("UPDATE accounts SET archived_at = now() WHERE owner_id = :id"),
+                {"id": FIRST},
+            )
+        page.goto(url + "/transactions/import")
+        expect(main).to_contain_text("No account to import into")
+        expect(main.get_by_role("link", name="Accounts")).to_be_visible()
+
+        # Someone else sees none of it.
+        page.goto(url + "/sign-in")
+        page.get_by_role("button", name="Sign out").click()
+        page.get_by_role("button", name="Confirm sign out").click()
+        page.goto(url + "/transactions/import")
+        expect(main.get_by_label("Email address")).to_be_visible()
+        expect(file).to_have_count(0)
+        sign_in(page, list(USERS)[1])
+        expect(main).to_contain_text("No imports yet")
+
+
+def test_browser_demo_has_no_import() -> None:
+    with web_server("http://127.0.0.1:1") as url, sync_playwright() as playwright:
+        page = playwright.chromium.launch().new_page()
+        answer = page.goto(url + "/transactions/import")
+        assert answer and answer.status == 404
+        page.goto(url + "/transactions")
+        expect(page.get_by_role("link", name="Import transactions")).to_have_count(0)

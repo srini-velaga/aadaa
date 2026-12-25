@@ -1,442 +1,650 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { FileUp } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
-  fields,
-  mappingErrors,
-  reviewRows,
-  selection,
-  type Decisions,
-  type Mapping,
-  type Row,
-  type SampleFile,
-  type Transaction,
-} from "./csv-import.validation";
+  ERROR_BOX_CLASS,
+  ICON_CLASS,
+  INPUT_CLASS,
+  LABEL_CLASS,
+  NOTICE_BOX_CLASS,
+  PRIMARY_BUTTON_CLASS,
+  SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
+} from "../transactions/transactions.styles";
+import type {
+  ImportAccount,
+  ImportPreview,
+  ImportRequest,
+  ImportSource,
+  Mapping,
+  Problems,
+} from "./csv-import.types";
+import { EarlierImports } from "./earlier-imports";
+import { MAX_BYTES, readStart, type CsvStart } from "./read-csv";
+import { carryOver, readDecisions, type Decisions } from "./review";
+import { count, money, ReviewRows } from "./review-rows";
 
-const steps = [
-  "Choose a file and account",
-  "Map columns",
-  "Review rows",
-  "Confirm import",
-  "Import complete",
-];
-const blank: Mapping = {
-  Date: "",
-  Amount: "",
-  Merchant: "",
-  format: "",
-  direction: "",
+type Step = "choose" | "columns" | "review" | "done";
+type ChosenFile = { name: string; content: Uint8Array; start: CsvStart };
+type Checked = {
+  request: ImportRequest;
+  preview: ImportPreview;
+  decisions: Decisions;
+  /** A confirmation was sent, so cancelling could undo rows that were added. */
+  sent: boolean;
+  /** It has to be checked again before it can be confirmed. */
+  outdated: boolean;
 };
-const primary =
-  "rounded-full bg-action px-5 py-3 font-semibold text-white disabled:bg-soft disabled:text-muted";
-const select =
-  "mt-2 block w-full rounded-xl border border-muted bg-white p-3 font-normal";
+
+const NO_MAPPING: Mapping = {
+  date: "",
+  amount: "",
+  merchant: "",
+  format: "",
+  positive: "",
+};
+const COLUMNS = [
+  ["date", "Date"],
+  ["amount", "Amount"],
+  ["merchant", "Merchant"],
+] as const;
+const FORMATS = [
+  { value: "YYYY-MM-DD", label: "YYYY-MM-DD, such as 2026-12-04" },
+  { value: "MM/DD/YYYY", label: "MM/DD/YYYY, such as 12/04/2026" },
+  { value: "MM/DD/YY", label: "MM/DD/YY, such as 12/04/26" },
+];
+const SIGNS = [
+  { value: "money_in", label: "Money in" },
+  { value: "money_out", label: "Money out" },
+];
+const DISABLED_CLASS =
+  "disabled:cursor-not-allowed disabled:bg-soft disabled:text-muted";
+const STEPS = { choose: 1, columns: 2, review: 3 };
+
+function transactions(size: number) {
+  return `${count(size)} ${size === 1 ? "transaction" : "transactions"}`;
+}
+
+/** What is still missing before the file can be checked. */
+function missing(mapping: Mapping): Problems {
+  const problems: Problems = {};
+  for (const [field] of COLUMNS)
+    if (!mapping[field]) problems[field] = "Choose a column.";
+    else if (
+      COLUMNS.some(
+        ([other]) => other !== field && mapping[other] === mapping[field],
+      )
+    )
+      problems[field] = "Use a different column for each.";
+  if (!mapping.format) problems.format = "Choose a date format.";
+  if (!mapping.positive) problems.positive = "Choose money in or money out.";
+  return problems;
+}
 
 function Choice({
   label,
   value,
   options,
-  error,
+  hint,
+  problem,
   onChange,
 }: {
   label: string;
   value: string;
-  options: string[];
-  error?: string;
+  options: readonly { value: string; label: string }[];
+  hint?: string;
+  problem?: string;
   onChange: (value: string) => void;
 }) {
-  const id = "csv-" + label.replaceAll(" ", "-");
+  const id = useId();
+  const described = [hint && `${id}-hint`, problem && `${id}-problem`];
   return (
-    <div>
-      <label className="font-semibold" htmlFor={id}>
+    <div className="min-w-0">
+      <label className={LABEL_CLASS} htmlFor={id}>
         {label}
       </label>
       <select
-        className={select}
         id={id}
         value={value}
-        aria-invalid={!!error}
-        aria-describedby={error ? id + "-error" : undefined}
-        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={!!problem}
+        aria-describedby={described.filter(Boolean).join(" ") || undefined}
+        onChange={({ target }) => onChange(target.value)}
+        className={INPUT_CLASS}
       >
         <option value="">Choose…</option>
         {options.map((option) => (
-          <option key={option}>{option}</option>
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
         ))}
       </select>
-      {error && (
-        <p id={id + "-error"} className="mt-2 text-sm text-error">
-          {error}
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 text-sm text-muted">
+          {hint}
+        </p>
+      )}
+      {problem && (
+        <p id={`${id}-problem`} className="mt-1.5 text-sm text-error">
+          {problem}
         </p>
       )}
     </div>
   );
 }
 
-function details(row: Transaction) {
-  return [
-    row.merchant || "Missing merchant",
-    row.date || "Missing date",
-    row.amount
-      ? (/^\d+(\.\d+)?$/.test(row.amount) && /[1-9]/.test(row.amount)
-          ? "+"
-          : "") +
-        row.amount +
-        " USD"
-      : "Missing amount",
-  ].join(" · ");
-}
-
-function Review({
-  rows,
-  decisions,
-  reviewAgain,
-  onChange,
-}: {
-  rows: Row[];
-  decisions: Decisions;
-  reviewAgain: number[];
-  onChange: (next: Decisions) => void;
-}) {
+function Totals({ preview }: { preview: ImportPreview }) {
+  const { currency, money_in, money_out, rows } = preview;
   return (
-    <ul className="divide-y divide-ink/10">
-      {rows.map((row) => {
-        const { line, error, duplicate } = row;
-        return (
-          <li key={line} className="space-y-2 py-4">
-            <p className="font-semibold">Line {line}</p>
-            <p className="tabular-nums">{details(row)}</p>
-            {error ? (
-              <div className="rounded-xl bg-danger p-3">
-                <p className="font-semibold text-error">Rejected · {error}</p>
-                <label className="flex items-center gap-2 py-2">
-                  <input
-                    type="checkbox"
-                    checked={decisions[line] === "skip"}
-                    onChange={(e) => {
-                      const next = { ...decisions };
-                      if (e.target.checked) next[line] = "skip";
-                      else delete next[line];
-                      onChange(next);
-                    }}
-                  />
-                  Skip line {line}
-                </label>
-              </div>
-            ) : duplicate || row.earlierLine || reviewAgain.includes(line) ? (
-              <div
-                role="group"
-                aria-labelledby={`match-${line}`}
-                className="min-w-0 rounded-xl bg-caution p-3"
-              >
-                <p id={`match-${line}`} className="font-semibold text-warning">
-                  {reviewAgain.includes(line)
-                    ? "Match removed from"
-                    : "Possible duplicate on"}{" "}
-                  line {line}
-                </p>
-                {duplicate && (
-                  <p>Existing transaction · {details(duplicate)}</p>
-                )}
-                {row.earlierLine && (
-                  <p>Matches line {row.earlierLine} in this file.</p>
-                )}
-                {reviewAgain.includes(line) && (
-                  <p>The matching import was undone. Decide again.</p>
-                )}
-                <div className="mt-2 flex flex-wrap gap-x-5">
-                  {(["import", "skip"] as const).map((value) => (
-                    <label key={value} className="flex items-center gap-2 py-2">
-                      <input
-                        type="radio"
-                        name={"line-" + line}
-                        checked={decisions[line] === value}
-                        onChange={() =>
-                          onChange({ ...decisions, [line]: value })
-                        }
-                      />
-                      {value === "import" ? "Import anyway" : "Skip"}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <p className="text-sm text-action">Ready to import</p>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <div>
+      <dl className="grid gap-x-10 gap-y-3 sm:w-fit sm:grid-cols-2">
+        {(
+          [
+            ["Money in", money_in],
+            ["Money out", money_out],
+          ] as const
+        ).map(([name, amount]) => (
+          <div key={name}>
+            <dt className="text-sm text-muted">{name}</dt>
+            <dd className="text-3xl font-extrabold tracking-tight tabular-nums">
+              {money(amount, currency)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 max-w-prose text-sm leading-6 text-muted">
+        In{" "}
+        {rows.length === 1 ? "the one row" : `all ${count(rows.length)} rows`}{" "}
+        that can be read, also those you skip. If these two look swapped, go
+        back and change what an amount without a minus sign is.
+      </p>
+    </div>
   );
 }
 
-type Props = {
-  files: SampleFile[];
-  accounts: { name: string; existing: Transaction[] }[];
-  onImport: (file: string, account: string, rows: Row[]) => Promise<void>;
-};
+/**
+ * Takes a file from the owner's device through the API's check into one account.
+ * Nothing is added before they confirm, and nothing is guessed. See ADR 0014.
+ */
+export function CsvImport({
+  accounts,
+  allAccounts,
+  initialAccount,
+  source,
+}: {
+  /** Those that an import can go into. */
+  accounts: readonly ImportAccount[];
+  /** Also those that earlier imports went into. */
+  allAccounts: readonly ImportAccount[];
+  initialAccount: string | null;
+  source: ImportSource;
+}) {
+  const [step, setStep] = useState<Step>("choose");
+  const [file, setFile] = useState<ChosenFile | null>(null);
+  const [accountId, setAccountId] = useState(
+    accounts.some(({ id }) => id === initialAccount) ? initialAccount! : "",
+  );
+  const [mapping, setMapping] = useState(NO_MAPPING);
+  const [attempted, setAttempted] = useState(false);
+  const [refused, setRefused] = useState<Problems>({});
+  const [checked, setChecked] = useState<Checked | null>(null);
+  const [added, setAdded] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [task, setTask] = useState<"check" | "confirm" | "cancel" | null>(null);
 
-export function CsvImport({ files, accounts, onImport }: Props) {
-  const [step, setStep] = useState(0);
-  const [filename, setFilename] = useState("");
-  const [account, setAccount] = useState("");
-  const [mapping, setMapping] = useState(blank);
-  const [decisions, setDecisions] = useState<Decisions>({});
-  const [reviewAgain, setReviewAgain] = useState<number[]>([]);
-  const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(false);
-  const submitting = useRef(false);
-  const [failed, setFailed] = useState(false);
+  const running = useRef(false);
+  const reading = useRef(0);
+  const refusedColumn = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const previous = useRef(step);
+  const form = useRef<HTMLFieldSetElement>(null);
+  const shownStep = useRef(step);
   useEffect(() => {
-    if (previous.current !== step) heading.current?.focus();
-    previous.current = step;
+    if (shownStep.current !== step) heading.current?.focus();
+    shownStep.current = step;
   }, [step]);
 
-  const file = files.find((item) => item.name === filename);
-  const target = accounts.find((item) => item.name === account);
-  const [attempted, setAttempted] = useState(false);
-  const issues = mappingErrors(mapping);
-  const mapped = Object.keys(issues).length === 0;
-  const errors = attempted ? issues : {};
-  const rows =
-    file && target && mapped ? reviewRows(file, mapping, target.existing) : [];
-  // Undo can remove the match behind a decision, even on the confirm step.
-  const lost = rows.filter(
-    (row) =>
-      decisions[row.line] &&
-      !row.error &&
-      !row.duplicate &&
-      !row.earlierLine &&
-      !reviewAgain.includes(row.line),
-  );
-  if (step < 4 && lost.length) {
-    const next = { ...decisions };
-    for (const row of lost) delete next[row.line];
-    setDecisions(next);
-    setReviewAgain([...reviewAgain, ...lost.map((row) => row.line)]);
-    setNotice(
-      "The matching batch was undone. Decisions for affected rows were cleared.",
-    );
-    if (step === 3) {
-      setStep(2);
-      setFailed(false);
-    }
-  }
-  const added = selection(rows, decisions, reviewAgain);
-  function changeSource() {
-    setReviewAgain([]);
-    if (Object.keys(decisions).length) {
-      setDecisions({});
-      setNotice("Row decisions cleared. Review the rows again.");
-    }
-  }
-  function go(next: number) {
+  const account = accounts.find(({ id }) => id === accountId);
+  const problems = attempted ? { ...refused, ...missing(mapping) } : refused;
+  const review = checked && readDecisions(checked.preview, checked.decisions);
+  const busy = task !== null;
+
+  function go(next: Step) {
+    setNotice(null);
+    setProblem(null);
     setAttempted(false);
-    setNotice("");
-    setFailed(false);
+    setRefused({});
     setStep(next);
   }
-  async function submit() {
-    if (submitting.current || !added?.length) return;
-    submitting.current = true;
-    setPending(true);
-    setFailed(false);
+
+  /** One request at a time, also when a button is pressed twice at once. */
+  async function run(
+    name: "check" | "confirm" | "cancel",
+    work: () => unknown,
+  ) {
+    if (running.current) return;
+    running.current = true;
+    setTask(name);
+    setProblem(null);
+    setNotice(null);
     try {
-      await onImport(filename, account, added);
-      go(4);
-    } catch {
-      setFailed(true);
+      await work();
     } finally {
-      submitting.current = false;
-      setPending(false);
+      running.current = false;
+      // The columns can take the focus only once they are enabled again.
+      flushSync(() => setTask(null));
+      if (refusedColumn.current) focusProblem();
+      refusedColumn.current = false;
     }
   }
 
+  async function choose(chosen: File | undefined) {
+    if (!chosen) return;
+    const mine = ++reading.current;
+    let content = new Uint8Array();
+    let start: CsvStart | string;
+    try {
+      if (chosen.size <= MAX_BYTES)
+        content = new Uint8Array(await chosen.arrayBuffer());
+      start = readStart(
+        chosen.size > MAX_BYTES ? new Uint8Array(MAX_BYTES + 1) : content,
+      );
+    } catch {
+      start = "This file could not be opened. Choose it again.";
+    }
+    // A file that was chosen later wins.
+    if (mine !== reading.current) return;
+    setNotice(null);
+    setMapping(NO_MAPPING);
+    if (typeof start === "string") {
+      setFile(null);
+      setProblem(`${chosen.name}: ${start}`);
+    } else {
+      setFile({ name: chosen.name, content, start });
+      setProblem(null);
+    }
+  }
+
+  function focusProblem() {
+    form.current
+      ?.querySelector<HTMLElement>('select[aria-invalid="true"]')
+      ?.focus();
+  }
+
+  /** Sends the file, and keeps the decisions about rows that read the same as before. */
+  async function check(request: ImportRequest, why?: string) {
+    const result = await source.check(request);
+    if (result.state === "refused") {
+      setProblem([why, result.problem].filter(Boolean).join(" ") || null);
+      setChecked((last) => last && { ...last, outdated: true });
+      if (Object.keys(result.fields).length) {
+        setStep("columns");
+        setRefused(result.fields);
+        refusedColumn.current = true;
+      }
+      return;
+    }
+    const { preview } = result;
+    const same =
+      checked?.request.content === request.content &&
+      checked.request.accountId === request.accountId &&
+      JSON.stringify(checked.request.mapping) ===
+        JSON.stringify(request.mapping);
+    // The API replaces a waiting file of the same account only.
+    if (
+      checked &&
+      !checked.sent &&
+      checked.request.accountId !== request.accountId
+    )
+      void source.undo(checked.preview.id);
+    flushSync(() => {
+      go("review");
+      setChecked({
+        request,
+        preview,
+        decisions: same
+          ? carryOver(checked.preview, preview, checked.decisions)
+          : {},
+        sent: false,
+        outdated: false,
+      });
+      if (why)
+        setNotice(
+          `${why} The file was checked again, and nothing was added this time. Look at the rows that still need a decision.`,
+        );
+    });
+    if (why) heading.current?.focus();
+  }
+
+  function checkColumns() {
+    if (!file || !account) return;
+    if (Object.keys(missing(mapping)).length) {
+      flushSync(() => setAttempted(true));
+      return focusProblem();
+    }
+    void run("check", () =>
+      check({
+        accountId: account.id,
+        fileName: file.name,
+        content: file.content,
+        mapping,
+      }),
+    );
+  }
+
+  async function confirm() {
+    if (!checked || !review) return;
+    if (checked.outdated) return check(checked.request);
+    setChecked({ ...checked, sent: true });
+    const result = await source.confirm(checked.preview.id, review.choices);
+    if (result.state === "changed") return check(checked.request, result.why);
+    if (result.state === "unsure")
+      return setProblem(
+        "We could not confirm that the rows were added. Try again. Nothing is added twice.",
+      );
+    setAdded(result.added);
+    startOver();
+    go("done");
+  }
+
+  function startOver() {
+    setChecked(null);
+    setFile(null);
+    setMapping(NO_MAPPING);
+  }
+
+  async function cancel() {
+    if (!checked) return;
+    if (!(await source.undo(checked.preview.id)))
+      return setProblem(
+        "The file could not be deleted. Try again. If you leave now, it is deleted within 24 hours.",
+      );
+    startOver();
+    go("choose");
+    setNotice("Cancelled. The file was deleted.");
+  }
+
+  const back = (to: Step) => (
+    <button
+      type="button"
+      aria-disabled={busy || undefined}
+      onClick={() => !busy && go(to)}
+      className={SECONDARY_BUTTON_CLASS}
+    >
+      Back
+    </button>
+  );
+
   return (
-    <section className="space-y-5 rounded-3xl border border-ink/10 bg-white p-5 wrap-anywhere sm:p-8">
-      <div>
-        <p className="mb-2 text-sm font-semibold text-muted">
-          {step < 4 ? `Step ${step + 1} of 4` : "Done"}
-        </p>
+    <div className="grid grid-cols-1 gap-4 wrap-anywhere">
+      <section className={TILE_CLASS} aria-labelledby="import-step">
+        {step === "choose" && (
+          <span aria-hidden="true" className={`${ICON_CLASS} mb-4`}>
+            <FileUp size={20} />
+          </span>
+        )}
+        {step !== "done" && (
+          <p className="text-sm text-muted">Step {STEPS[step]} of 3</p>
+        )}
         <h2
-          className="font-semibold text-2xl"
+          id="import-step"
           ref={heading}
           tabIndex={-1}
-          aria-live="polite"
-          aria-atomic="true"
+          className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
         >
-          {steps[step]}
+          {
+            {
+              choose: "Choose a file and account",
+              columns: "Match the columns",
+              review: "Review the rows",
+              done: `${transactions(added)} added`,
+            }[step]
+          }
         </h2>
-        {step > 0 && (
-          <p className="mt-2 text-muted">
-            {filename} · {account}
+        {(step === "columns" || step === "review") && (
+          <p className="mt-1 text-muted">
+            {(step === "review" ? checked?.request.fileName : file?.name) ?? ""}{" "}
+            into {account?.name}
           </p>
         )}
-      </div>
-      <p role="status" className="text-warning empty:hidden">
-        {notice}
-      </p>
-      {step === 0 && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Choice
-            label="Synthetic file"
-            options={files.map((f) => f.name)}
-            value={filename}
-            onChange={(value) => {
-              changeSource();
-              setFilename(value);
-              setMapping(blank);
-            }}
-          />
-          <Choice
-            label="Manual account"
-            options={accounts.map((a) => a.name)}
-            value={account}
-            onChange={(value) => {
-              changeSource();
-              setAccount(value);
-            }}
-          />
-        </div>
-      )}
-      {step === 1 && file && (
-        <>
-          <p>
-            Choose one column per field. The first row contains the column
-            names. The first data row shows{" "}
-            {file.rows.length
-              ? file.columns.map((column) => file.rows[0][column]).join(" · ")
-              : "no values"}
-            .
+        <p
+          role="status"
+          className={
+            !notice
+              ? "sr-only"
+              : step === "review"
+                ? `${NOTICE_BOX_CLASS} mt-4`
+                : "mt-4 rounded-2xl border border-action px-4 py-3 text-sm leading-6"
+          }
+        >
+          {notice}
+        </p>
+        {problem && (
+          <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
+            {problem}
           </p>
-          <div className="grid gap-4 sm:grid-cols-3">
-            {fields.map((field) => (
+        )}
+
+        {step === "choose" && (
+          <>
+            <div className="mt-5 grid gap-5 sm:grid-cols-2">
+              <div className="min-w-0">
+                <p className={LABEL_CLASS} id="import-file-label">
+                  CSV file
+                </p>
+                <div className="relative mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <input
+                    type="file"
+                    id="import-file"
+                    accept=".csv,text/csv"
+                    aria-labelledby="import-file-label"
+                    aria-describedby="import-file-name"
+                    className="peer sr-only"
+                    onChange={({ target }) => {
+                      void choose(target.files?.[0]);
+                      // So that the same file can be chosen again after a correction.
+                      target.value = "";
+                    }}
+                  />
+                  <label
+                    htmlFor="import-file"
+                    className={`${SECONDARY_BUTTON_CLASS} peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink`}
+                  >
+                    {file ? "Choose another file" : "Choose a file"}
+                  </label>
+                  <span id="import-file-name" className="min-w-0 text-sm">
+                    {file?.name ?? "None chosen"}
+                  </span>
+                </div>
+              </div>
               <Choice
-                key={field}
-                label={field}
-                options={file.columns}
-                value={mapping[field]}
-                error={errors[field]}
-                onChange={(value) => {
-                  changeSource();
-                  setMapping({ ...mapping, [field]: value });
-                }}
+                label="Account"
+                value={accountId}
+                options={accounts.map(({ id, name }) => ({
+                  value: id,
+                  label: name,
+                }))}
+                hint="Only accounts that you keep by hand take uploads."
+                onChange={setAccountId}
               />
-            ))}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Choice
-              label="Date format"
-              options={["YYYY-MM-DD", "MM/DD/YYYY", "MM/DD/YY"]}
-              value={mapping.format}
-              error={errors.format}
-              onChange={(format) => {
-                changeSource();
-                setMapping({ ...mapping, format });
-              }}
-            />
-            <Choice
-              label="Amounts without a minus sign mean"
-              options={["Money in", "Money out"]}
-              value={mapping.direction}
-              error={errors.direction}
-              onChange={(direction) => {
-                changeSource();
-                setMapping({ ...mapping, direction });
-              }}
-            />
-          </div>
-        </>
-      )}
-      {step === 2 && (
-        <>
-          <Review
-            reviewAgain={reviewAgain}
-            rows={rows}
-            decisions={decisions}
-            onChange={setDecisions}
-          />
-          <p role="status">
-            {!rows.length
-              ? "No rows to import. Choose another file."
-              : !added
-                ? "Skip rejected rows and decide on each flagged row."
-                : !added.length
-                  ? "All rows skipped. There’s nothing to import."
-                  : "Ready to confirm."}
-          </p>
-        </>
-      )}
-      {step === 3 && (
-        <>
-          <p className="rounded-xl bg-soft p-4">
-            Rows to add: {added?.length} · Rows to skip:{" "}
-            {rows.length - (added?.length ?? 0)}
-          </p>
-          {failed && (
-            <p role="alert" className="text-error">
-              Import failed. No rows were added. Try again.
+            </div>
+            <p className="mt-5 max-w-prose text-sm leading-6 text-muted">
+              Nothing is sent until you have matched the columns. The file is
+              then kept only while you review it. It is deleted as soon as you
+              confirm or cancel, and after 24 hours at the latest.
             </p>
-          )}
-        </>
+            <button
+              type="button"
+              disabled={!file || !account}
+              onClick={() => go("columns")}
+              className={`${PRIMARY_BUTTON_CLASS} ${DISABLED_CLASS} mt-5`}
+            >
+              Continue
+            </button>
+          </>
+        )}
+
+        {step === "columns" && file && (
+          <>
+            <p className="mt-4 max-w-prose leading-7">
+              Say what is where in this file. Its other columns are not saved.
+            </p>
+            <fieldset
+              ref={form}
+              disabled={busy}
+              className="mt-4 min-w-0 space-y-5"
+            >
+              <legend className="sr-only">Columns</legend>
+              <div className="grid gap-5 sm:grid-cols-3">
+                {COLUMNS.map(([field, label]) => (
+                  <Choice
+                    key={field}
+                    label={label}
+                    value={mapping[field]}
+                    options={file.start.columns.map((name) => ({
+                      value: name,
+                      label: name,
+                    }))}
+                    hint={
+                      mapping[field] &&
+                      `In the first row: ${file.start.example[mapping[field]] || "empty"}`
+                    }
+                    problem={problems[field]}
+                    onChange={(value) => {
+                      setMapping({ ...mapping, [field]: value });
+                      setRefused({ ...refused, [field]: undefined });
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Choice
+                  label="Date format"
+                  value={mapping.format}
+                  options={FORMATS}
+                  problem={problems.format}
+                  onChange={(format) =>
+                    setMapping({
+                      ...mapping,
+                      format: format as Mapping["format"],
+                    })
+                  }
+                />
+                <Choice
+                  label="An amount without a minus sign is"
+                  value={mapping.positive}
+                  options={SIGNS}
+                  hint="Card files often list purchases without one. Then choose money out."
+                  problem={problems.positive}
+                  onChange={(positive) =>
+                    setMapping({
+                      ...mapping,
+                      positive: positive as Mapping["positive"],
+                    })
+                  }
+                />
+              </div>
+            </fieldset>
+            <div className="mt-6 flex flex-wrap gap-2">
+              {back("choose")}
+              <button
+                type="button"
+                aria-disabled={busy || undefined}
+                onClick={checkColumns}
+                className={PRIMARY_BUTTON_CLASS}
+              >
+                {task === "check" ? "Checking…" : "Check the file"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "review" && checked && review && (
+          <>
+            <div className="mt-5">
+              <Totals preview={checked.preview} />
+            </div>
+            <fieldset disabled={busy} className="mt-6 min-w-0">
+              <legend className="sr-only">Rows</legend>
+              <ReviewRows
+                preview={checked.preview}
+                decisions={checked.decisions}
+                onChange={(decisions) => setChecked({ ...checked, decisions })}
+              />
+            </fieldset>
+            <p role="status" className="mt-6 font-medium">
+              {review.left > 0
+                ? `${count(review.left)} ${review.left === 1 ? "row" : "rows"} left to decide.`
+                : review.adding > 0
+                  ? `Nothing left to decide. ${count(review.choices.skip_lines.length)} skipped.`
+                  : "Every row is skipped, so there is nothing to add."}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {back("columns")}
+              <button
+                type="button"
+                aria-disabled={busy || undefined}
+                onClick={() => void run("cancel", cancel)}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                {task === "cancel" ? "Cancelling…" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !checked.outdated && (review.left > 0 || !review.adding)
+                }
+                aria-disabled={busy || undefined}
+                onClick={() => void run("confirm", confirm)}
+                className={`${PRIMARY_BUTTON_CLASS} ${DISABLED_CLASS}`}
+              >
+                {checked.outdated
+                  ? "Check the file again"
+                  : task === "confirm"
+                    ? "Adding…"
+                    : `Add ${transactions(review.adding)}`}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "done" && (
+          <>
+            <ul className="mt-4 max-w-prose list-disc space-y-1 pl-5 leading-7">
+              <li>
+                They are in {account?.name}. Its balance stays as it is, because
+                you keep that by hand on{" "}
+                <Link href="/accounts" className="font-semibold underline">
+                  Accounts
+                </Link>
+                .
+              </li>
+              <li>
+                Money in counts as income only once you give it a category.
+              </li>
+              <li>The file was deleted.</li>
+            </ul>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Link href="/transactions" className={PRIMARY_BUTTON_CLASS}>
+                See your transactions
+              </Link>
+              <button
+                type="button"
+                onClick={() => go("choose")}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                Import another file
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+      {/* Not beside a review, whose duplicates an undo would change. */}
+      {(step === "choose" || step === "done") && (
+        <EarlierImports source={source} accounts={allAccounts} />
       )}
-      <div className="flex flex-wrap items-center gap-5">
-        {step > 0 && step < 4 && (
-          <button
-            className="p-2 text-action underline"
-            disabled={pending}
-            onClick={() => go(step - 1)}
-          >
-            Back
-          </button>
-        )}
-        {step < 3 && (
-          <button
-            className={primary}
-            disabled={
-              step === 0 ? !file || !target : step === 2 && !added?.length
-            }
-            onClick={(event) => {
-              if (step === 1 && !mapped) {
-                flushSync(() => setAttempted(true));
-                event.currentTarget
-                  .closest("section")
-                  ?.querySelector<HTMLSelectElement>(
-                    'select[aria-invalid="true"]',
-                  )
-                  ?.focus();
-                return;
-              }
-              go(step + 1);
-            }}
-          >
-            Continue
-          </button>
-        )}
-        {step === 3 && (
-          <button className={primary} disabled={pending} onClick={submit}>
-            {pending ? "Importing…" : failed ? "Try again" : "Confirm import"}
-          </button>
-        )}
-        {step === 4 && (
-          <button
-            className={primary}
-            onClick={() => {
-              setReviewAgain([]);
-              setFilename("");
-              setAccount("");
-              setMapping(blank);
-              setDecisions({});
-              go(0);
-            }}
-          >
-            Import another file
-          </button>
-        )}
-      </div>
-    </section>
+    </div>
   );
 }

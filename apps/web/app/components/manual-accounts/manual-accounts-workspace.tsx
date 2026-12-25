@@ -20,6 +20,7 @@ import type {
 
 type Actions = Omit<ManualAccountCallbacks, "onCreateAccount"> & {
   onRetryHistory?: (id: string) => Promise<void>;
+  canImport?: boolean;
 };
 
 function count(accounts: readonly ManualAccountRecord[]) {

@@ -1,156 +1,110 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import { CsvImport } from "./csv-import";
-import { mappingErrors, reviewRows, selection } from "./csv-import.validation";
+import { describe, expect, it } from "vitest";
+import type { ImportPreview } from "./csv-import.types";
+import { MAX_BYTES, readRows, readStart } from "./read-csv";
+import { carryOver, readDecisions, sortRows } from "./review";
 
-const mapping = {
-  Date: "Posted",
-  Amount: "Value",
-  Merchant: "Payee",
-  format: "YYYY-MM-DD",
-  direction: "Money in",
-};
-const existing = {
-  date: "2024-02-29",
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+describe("reading the start of a file", () => {
+  it("follows quotes, line ends and blank rows as the API does", () => {
+    const text =
+      'Date,"Name, full",Note\r\n\r\n , ,\n1,"a ""b""\nc",5" pipe\r2,x,';
+    expect(readRows(text, 9)).toEqual([
+      ["Date", "Name, full", "Note"],
+      ["1", 'a "b"\nc', '5" pipe'],
+      ["2", "x", ""],
+    ]);
+    expect(readRows(text, 1)).toHaveLength(1);
+  });
+
+  it("stops at a row whose quotes are wrong", () => {
+    expect(readRows('A,B\n1,"open\n2,3', 9)).toEqual([["A", "B"]]);
+    expect(readRows('A,B\n"1"x,2\n3,4', 9)).toEqual([["A", "B"]]);
+  });
+
+  it("offers each name once with the value of its first column", () => {
+    expect(
+      readStart(bytes("\ufeffPosted , Value,,Value\n03/01, 1,9,2\n")),
+    ).toEqual({
+      columns: ["Posted", "Value"],
+      example: { Posted: "03/01", Value: "1" },
+    });
+    expect(readStart(bytes("Posted,Value"))).toMatchObject({
+      example: { Posted: "", Value: "" },
+    });
+  });
+
+  it("explains a file that can't be used", () => {
+    expect(readStart(bytes(""))).toMatch("no column names");
+    expect(readStart(bytes("\n,,\n"))).toMatch("no column names");
+    expect(readStart(new Uint8Array([65, 0xff, 0xfe]))).toMatch("UTF-8");
+    expect(readStart(bytes("A,\0"))).toMatch("UTF-8");
+    expect(readStart(new Uint8Array(MAX_BYTES + 1))).toMatch(
+      "larger than 1 MB",
+    );
+  });
+});
+
+const row = {
+  last_line: 2,
+  posted_on: "2026-03-01",
   amount: "-9007199254740993.01",
   merchant: "Birch",
+  possible_duplicate: null,
+  needs_choice: false,
 };
-const file = {
-  name: "sample.csv",
-  columns: ["Posted", "Value", "Payee"],
+const saved = { transaction_id: "t1", line: null, merchant: "Birch Books" };
+const preview = {
+  id: "p1",
+  account_id: "a1",
+  file_name: "March.csv",
+  currency: "USD",
+  expires_at: "2026-03-02T00:00:00Z",
+  money_in: "0",
+  money_out: "0",
   rows: [
-    { Posted: existing.date, Value: existing.amount, Payee: "Birch" },
-    { Posted: "2025-02-29", Value: "5.00", Payee: "Fern" },
-    { Posted: "2025-03-01", Value: "", Payee: "Oak" },
-    { Posted: "2025-03-02", Value: "10.00", Payee: "Pine" },
+    { ...row, line: 2 },
+    { ...row, line: 3, needs_choice: true, possible_duplicate: saved },
+    { ...row, line: 4, last_line: 5, needs_choice: true },
   ],
-};
-describe("CSV import", () => {
-  function purchases(...names: string[]) {
-    return {
-      ...file,
-      rows: names.map((Payee) => ({ ...file.rows[0], Payee })),
-    };
-  }
-  it("uses a stored transaction once even when merchant names differ", () => {
-    const rows = reviewRows(purchases("Oak", "Fern"), mapping, [existing]);
-    expect(rows[0].duplicate).toEqual(existing);
-    expect(rows[1].duplicate).toBeUndefined();
-    expect(rows[1].earlierLine).toBeUndefined();
-    expect(
-      reviewRows(purchases("Oak"), mapping, [
-        { ...existing, date: "2024-02-28" },
-      ])[0].duplicate,
-    ).toBeUndefined();
-  });
-  it("reserves exact matches first after folding merchant case and whitespace", () => {
-    const stored = { ...existing, merchant: "Straße Market" };
-    const rows = reviewRows(
-      purchases("Other", " STRASSE  market ", "Straße Market"),
-      mapping,
-      [stored],
+  rejected: [{ line: 6, last_line: 6, reasons: ["The amount is zero"] }],
+} satisfies ImportPreview;
+
+describe("deciding on rows", () => {
+  it("sorts each row into one group", () => {
+    const { duplicates, joined, ready } = sortRows(preview);
+    const lines = [duplicates, joined, ready].map((rows) =>
+      rows.map(({ line }) => line),
     );
-    expect(rows[0].duplicate).toBeUndefined();
-    expect(rows[1].duplicate).toEqual(stored);
-    expect(rows[2].duplicate).toBeUndefined();
-    expect(rows[2].earlierLine).toBe(3);
+    expect(lines).toEqual([[3], [4], [2]]);
   });
-  it("uses remaining stored matches before reporting the first repeated line", () => {
-    const other = { ...existing, merchant: "Other" };
-    const rows = reviewRows(purchases("Birch", "birch", "Birch"), mapping, [
-      existing,
-      other,
-    ]);
-    expect(rows[1].duplicate).toEqual(other);
-    expect(rows[1].earlierLine).toBeUndefined();
-    expect(rows[2].earlierLine).toBe(2);
-  });
-  it("matches exact decimal values across signs and precision", () => {
-    for (const [raw, stored] of [
-      ["-6.750", "-6.75"],
-      ["+250.00", "250.00"],
-      ["-0.00", "0"],
-      ["09007199254740993.010", "9007199254740993.01"],
-    ]) {
-      const item = { ...existing, amount: stored };
-      const sample = { ...file, rows: [{ ...file.rows[0], Value: raw }] };
-      expect(reviewRows(sample, mapping, [item])[0].duplicate).toEqual(item);
-    }
+
+  it("counts what is left and sends only lines that need a decision", () => {
+    expect(readDecisions(preview, {})).toMatchObject({ left: 3, adding: 3 });
     expect(
-      reviewRows(file, mapping, [
-        { ...existing, amount: "-9007199254740993.02" },
-      ])[0].duplicate,
-    ).toBeUndefined();
+      readDecisions(preview, { 3: "keep", 4: "skip", 6: "skip", 9: "keep" }),
+    ).toEqual({
+      choices: { skip_lines: [6, 4], keep_lines: [3] },
+      left: 0,
+      adding: 2,
+    });
   });
-  it("reads only the chosen date format and reverses signs except zero", () => {
-    const sample = {
-      ...file,
-      rows: ["12.40", "-5.00", "-0.00", "+12.400"].map((Value) => ({
-        Posted: "02/29/24",
-        Value,
-        Payee: "Oak",
-      })),
+
+  it("asks again about a row that no longer reads the same", () => {
+    const decisions = { 3: "keep", 4: "keep", 6: "skip" } as const;
+    expect(carryOver(preview, preview, decisions)).toEqual(decisions);
+    const other = { ...saved, transaction_id: "t2" };
+    const after = {
+      ...preview,
+      rows: [
+        { ...preview.rows[0], needs_choice: true, possible_duplicate: saved },
+        { ...preview.rows[1], possible_duplicate: other },
+        preview.rows[2],
+      ],
     };
-    const us = { ...mapping, format: "MM/DD/YY", direction: "Money out" };
-    const rows = reviewRows(sample, us, []);
-    expect(rows[0].date).toBe("2024-02-29");
-    expect(rows.map((row) => row.amount)).toEqual([
-      "-12.40",
-      "5.00",
-      "0.00",
-      "-12.400",
-    ]);
-    expect(rows[3].earlierLine).toBe(2);
-    expect(selection(rows, {})).toBeNull();
-    expect(
-      reviewRows(sample, { ...us, format: "MM/DD/YYYY" }, [])[0].error,
-    ).toBe("Invalid date.");
-    expect(reviewRows(file, us, [])[0].error).toBe("Invalid date.");
-  });
-  it("offers only synthetic choices and waits for both selections", () => {
-    const html = renderToStaticMarkup(
-      <CsvImport
-        files={[file]}
-        accounts={[{ name: "Checking", existing: [] }]}
-        onImport={vi.fn()}
-      />,
-    );
-    expect(html).toContain("sample.csv");
-    expect(html).toContain("Checking");
-    expect(html).not.toContain("<input");
-    expect(html).toMatch(/<button[^>]*disabled/);
-  });
-  it("explains each missing or reused column", () => {
-    expect(mappingErrors({ ...mapping, Date: "", Amount: "Payee" })).toEqual({
-      Date: "Choose a column.",
-      Amount: "Use a different column for each field.",
-      Merchant: "Use a different column for each field.",
+    expect(carryOver(preview, after, decisions)).toEqual({
+      4: "keep",
+      6: "skip",
     });
-    expect(mappingErrors(mapping)).toEqual({});
-  });
-  it("uses mapped cells and preserves exact values and source lines", () => {
-    const rows = reviewRows(file, mapping, [existing]);
-    expect(rows[0]).toMatchObject({
-      ...existing,
-      line: 2,
-      duplicate: existing,
-    });
-    expect(rows[1]).toMatchObject({ line: 3, error: "Invalid date." });
-    expect(rows[2]).toMatchObject({ line: 4, error: "Invalid amount." });
-    expect(
-      reviewRows(file, { ...mapping, Merchant: "Value" }, [])[0].merchant,
-    ).toBe(existing.amount);
-  });
-  it("requires each decision and includes identical purchases only by choice", () => {
-    const rows = reviewRows(file, mapping, [existing]);
-    expect(selection(rows, { 2: "import", 3: "skip" })).toBeNull();
-    expect(selection(rows, { 3: "skip", 4: "skip" })).toBeNull();
-    expect(selection(rows, { 2: "import", 3: "skip", 4: "skip" })).toEqual([
-      rows[0],
-      rows[3],
-    ]);
-    expect(selection(rows, { 2: "skip", 3: "skip", 4: "skip" })).toEqual([
-      rows[3],
-    ]);
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { ImportLink } from "../../components/csv-import/import-link";
 import { useAnswer } from "../../components/report";
 import {
   MonthlySpending,
@@ -8,6 +9,7 @@ import {
 } from "../../components/spending/monthly-spending";
 import { loadSpending } from "../../components/spending/source";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
+import { SECONDARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import type { SignInConfig } from "../../session/config";
 import { SessionStatus } from "../../session/session-status";
 import type { Session } from "../../session/session";
@@ -51,8 +53,12 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
       }
     };
   return (
-    <>
+    <div className="relative">
       <MonthlySpending {...monthly} accounts={names ?? null} signedIn />
+      {/* Beside the page's title, and below the scene on phones. */}
+      <div className="mt-4 flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:mt-0 sm:pb-5">
+        <ImportLink className={SECONDARY_BUTTON_CLASS} />
+      </div>
       <div className="mt-8">
         {names === undefined ? (
           <p role="status">Loading transactions…</p>
@@ -67,7 +73,7 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
           />
         )}
       </div>
-    </>
+    </div>
   );
 }
 

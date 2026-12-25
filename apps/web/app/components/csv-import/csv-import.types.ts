@@ -1,0 +1,52 @@
+import type { components } from "@finance/api-client";
+
+type Schemas = components["schemas"];
+export type ImportPreview = Schemas["ImportPreview"];
+export type PastImport = Schemas["Import"];
+export type DateFormat = Schemas["DateFormat"];
+export type PositiveAmounts = Schemas["PositiveAmounts"];
+
+export type ImportAccount = { id: string; name: string };
+
+/** What the owner says about a file. Empty until they choose. */
+export type Mapping = {
+  date: string;
+  amount: string;
+  merchant: string;
+  format: DateFormat | "";
+  positive: PositiveAmounts | "";
+};
+
+export type ImportRequest = {
+  accountId: string;
+  fileName: string;
+  /** The original bytes, so that the API can check the encoding. */
+  content: Uint8Array;
+  mapping: Mapping;
+};
+
+export type Problems = Partial<Record<keyof Mapping, string>>;
+
+export type CheckResult =
+  | { state: "checked"; preview: ImportPreview }
+  /** Nothing was added. */
+  | { state: "refused"; problem: string | null; fields: Problems };
+
+export type ConfirmResult =
+  | { state: "added"; added: number }
+  /** The file has to be checked again, for this reason. Nothing was added by this try. */
+  | { state: "changed"; why: string }
+  /** No clear answer, so the rows may have been added. Trying again adds none twice. */
+  | { state: "unsure" };
+
+export type ImportSource = {
+  check: (request: ImportRequest) => Promise<CheckResult>;
+  confirm: (
+    id: string,
+    choices: { skip_lines: number[]; keep_lines: number[] },
+  ) => Promise<ConfirmResult>;
+  /** Undoes an import, or deletes the file of one that was not confirmed. */
+  undo: (id: string) => Promise<boolean>;
+  /** Null when they could not be loaded. */
+  loadImports: () => Promise<PastImport[] | null>;
+};
