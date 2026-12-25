@@ -34,7 +34,7 @@ function AccountsTile({
   children,
 }: {
   name: string;
-  aside: string | null;
+  aside: string;
   /** Makes the title a button that shows and hides the rest. */
   toggle?: { open: boolean; onToggle: () => void };
   children: ReactNode;
@@ -65,14 +65,17 @@ function AccountsTile({
             name
           )}
         </h2>
-        {aside && <p className="text-sm text-muted">{aside}</p>}
+        <p className="text-sm text-muted">{aside}</p>
       </div>
       {children}
     </section>
   );
 }
 
-/** Tells what an archive did, because its account moves away with its own message. */
+/**
+ * Tells what an archive did, because its account moves away with its own message, and what
+ * else happened to the accounts below.
+ */
 export function useArchiving(
   onArchiveAccount: ManualAccountCallbacks["onArchiveAccount"],
 ) {
@@ -83,6 +86,7 @@ export function useArchiving(
   }, [archived]);
   return {
     status: <ArchiveStatus ref={ref}>{archived}</ArchiveStatus>,
+    say: setArchived,
     async archive(input: ArchiveManualAccountInput) {
       setArchived(null);
       const result = await onArchiveAccount(input);
@@ -143,20 +147,11 @@ export function AccountLists({
           {list(fromBanks)}
         </AccountsTile>
       )}
-      <AccountsTile
-        name="Accounts you keep by hand"
-        aside={active.length > 0 ? count(active) : null}
-      >
-        {active.length > 0 ? (
-          list(active)
-        ) : (
-          <p className="mt-2 max-w-prose leading-7 text-muted">
-            {archived.length > 0 ? "None that is open." : "None yet."} Add cash,
-            a loan or anything else that no bank here covers, and update its
-            balance yourself.
-          </p>
-        )}
-      </AccountsTile>
+      {active.length > 0 && (
+        <AccountsTile name="Accounts you keep by hand" aside={count(active)}>
+          {list(active)}
+        </AccountsTile>
+      )}
       {archived.length > 0 && (
         <AccountsTile
           name="Archived accounts"

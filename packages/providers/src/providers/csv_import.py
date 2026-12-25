@@ -44,11 +44,15 @@ class PositiveAmounts(StrEnum):
 
 @dataclass(frozen=True)
 class Mapping:
+    """Amounts are in one column with a sign, or in two columns without one."""
+
     date_column: str
     date_format: DateFormat
-    amount_column: str
-    positive_amounts: PositiveAmounts
     merchant_column: str
+    amount_column: str | None = None
+    positive_amounts: PositiveAmounts | None = None
+    money_out_column: str | None = None
+    money_in_column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,7 @@ def parse_csv(
     content: bytes, mapping: Mapping, currency: str, latest: date
 ) -> ParsedFile:
     """Sort every row into usable or rejected. Dates after latest are rejected."""
+    amount_fields = _amount_fields(mapping)
     if len(content) > MAX_BYTES:
         raise InvalidFile("content", f"The file is larger than {MAX_BYTES} bytes")
     try:
@@ -109,7 +114,9 @@ def parse_csv(
         raise InvalidFile("content", "The file must start with a row of column names")
     if first != last:
         raise InvalidFile("content", "A quote joins the column names to the next line")
-    date_at, amount_at, merchant_at = _columns(header, mapping)
+    date_at, *amounts_at, merchant_at = _columns(
+        header, mapping, ("date_column", *amount_fields, "merchant_column")
+    )
 
     records = list(islice(reader, MAX_ROWS + 1))
     if not records:
@@ -131,16 +138,19 @@ def parse_csv(
             spare_allowed and len(cells) > len(header) and not _filled(cells, header)
         ):
             reasons.append("The row has a different number of values than the header")
-        elif "," not in cells[amount_at] and SPLIT_AMOUNT.match(
-            ",".join(cell.strip() for cell in cells[amount_at:])
-        ):
+        elif any(_cut_off(cells, at, len(amounts_at) == 2) for at in amounts_at):
             reasons.append(
                 "The amount may be cut off at a comma. Quote it if it was 2,500.00, or "
                 "write 2.00 if it was 2"
             )
         else:
             day = _date(cells[date_at], mapping.date_format, latest)
-            amount = _amount(cells[amount_at], mapping.positive_amounts, currency)
+            if mapping.positive_amounts is None:
+                out_at, in_at = amounts_at
+                amount = _one_of_two(cells[out_at], cells[in_at], currency)
+            else:
+                [at] = amounts_at
+                amount = _amount(cells[at], mapping.positive_amounts, currency)
             merchant = " ".join(cells[merchant_at].split())
             reasons += [part for part in (day, amount) if isinstance(part, str)]
             if len(merchant) > MAX_MERCHANT:
@@ -195,10 +205,35 @@ def _filled(cells: list[str], header: list[str]) -> bool:
     return any(cell.strip() for cell in cells[len(header) :])
 
 
-def _columns(header: list[str], mapping: Mapping) -> tuple[int, int, int]:
+def _amount_fields(mapping: Mapping) -> tuple[str, ...]:
+    """Name the fields that say where the amounts are."""
+    two = ("money_out_column", "money_in_column")
+    if mapping.money_out_column is None and mapping.money_in_column is None:
+        for field in ("amount_column", "positive_amounts"):
+            if getattr(mapping, field) is None:
+                raise InvalidFile(field, "This is needed for amounts in one column")
+        return ("amount_column",)
+    for field in two:
+        if getattr(mapping, field) is None:
+            raise InvalidFile(field, "This is needed for amounts in two columns")
+    for field in ("amount_column", "positive_amounts"):
+        if getattr(mapping, field) is not None:
+            raise InvalidFile(field, "Leave this out for amounts in two columns")
+    return two
+
+
+def _cut_off(cells: list[str], at: int, one_of_two: bool) -> bool:
+    """Whether a comma without quotes may have split this amount."""
+    if one_of_two and not cells[at].strip(" $0."):
+        return False  # The other column has the amount.
+    rest = ",".join(cell.strip() for cell in cells[at:])
+    return "," not in cells[at] and SPLIT_AMOUNT.match(rest) is not None
+
+
+def _columns(header: list[str], mapping: Mapping, fields: tuple[str, ...]) -> list[int]:
     names = [name.strip() for name in header]
     found: list[int] = []
-    for field in ("date_column", "amount_column", "merchant_column"):
+    for field in fields:
         name = getattr(mapping, field).strip()
         if names.count(name) != 1:
             many = "More than one" if name in names else "No"
@@ -206,8 +241,7 @@ def _columns(header: list[str], mapping: Mapping) -> tuple[int, int, int]:
         if names.index(name) in found:
             raise InvalidFile(field, "Choose a different column for each value")
         found.append(names.index(name))
-    date_at, amount_at, merchant_at = found
-    return date_at, amount_at, merchant_at
+    return found
 
 
 def _date(text: str, date_format: DateFormat, latest: date) -> date | str:
@@ -229,6 +263,37 @@ def _date(text: str, date_format: DateFormat, latest: date) -> date | str:
 
 def _amount(text: str, positive: PositiveAmounts, currency: str) -> Money | str:
     """Return the amount with inflows positive, or why it cannot be used."""
+    value = _number(text, currency)
+    if isinstance(value, str):
+        return value
+    if not value:
+        return "The amount is zero, so it is neither money in nor money out"
+    return Money(-value if positive is PositiveAmounts.MONEY_OUT else value, currency)
+
+
+def _one_of_two(money_out: str, money_in: str, currency: str) -> Money | str:
+    """Return the one that is filled. A zero is as good as nothing."""
+    values: list[Decimal] = []
+    for text in (money_out, money_in):
+        value = _number(text, currency) if text.strip() else Decimal(0)
+        if isinstance(value, str):
+            return value
+        values.append(value)
+    outflow, inflow = values
+    if outflow < 0 or inflow < 0:
+        return (
+            "The amount has a minus sign, although its column already says which way "
+            "it went"
+        )
+    if outflow and inflow:
+        return "The money out and money in columns both have an amount"
+    if not outflow and not inflow:
+        return "The amount is missing, because neither column has one"
+    return Money(inflow or -outflow, currency)
+
+
+def _number(text: str, currency: str) -> Decimal | str:
+    """Return the number as it is signed in the file, or why it cannot be used."""
     text = text.strip().replace("\u2212", "-")
     bracketed = text.startswith("(") and text.endswith(")")
     match = AMOUNT.fullmatch(text[1:-1] if bracketed else text)
@@ -246,8 +311,4 @@ def _amount(text: str, positive: PositiveAmounts, currency: str) -> Money | str:
     if len(whole) > 12:
         return "The amount is too large"
     value = Decimal(f"{whole or 0}.{minor or 0}" if minor else whole)
-    if not value:
-        return "The amount is zero, so it is neither money in nor money out"
-    if (bracketed or "-" in signs) != (positive is PositiveAmounts.MONEY_OUT):
-        value = -value
-    return Money(value, currency)
+    return -value if bracketed or "-" in signs else value

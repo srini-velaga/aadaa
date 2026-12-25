@@ -29,6 +29,7 @@ import uvicorn
 from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives.asymmetric import ec
+from fake_kms import FakeKms
 from fastapi.testclient import TestClient
 from finance_api import app
 from finance_api.linking import Bank, configured_bank
@@ -51,16 +52,17 @@ from providers.plaid_http import SANDBOX, HttpTransport
 from sqlalchemy import Engine
 
 from database.connection import owner_transaction, service_engine
-from database.credentials import KeyRing, Unreadable
+from database.credentials import KeyRing, TokenKeys, Unreadable
 from database.demo import DEMO
 from database.invite import give_access
 from database.ledger import lock_ledger
-from database.models import Erasure, Owner
+from database.models import Erasure, Owner, ProviderConnection
 from database.private import private_engine
 from database.provision_private import provision_private
 from database.provision_worker import RECEIVER, WORKER, provision_worker
+from database.refresh import withdraw_consent
 from database.seed import SECOND
-from scripts import check_bank_updates, check_private
+from scripts import check_bank_updates, check_private, try_devices
 
 LINK_TOKEN = "link-sandbox-new"
 
@@ -158,7 +160,7 @@ class Hosting:
 
     env: check_private.Environment
     plaid: PretendSandbox
-    keys: KeyRing
+    keys: TokenKeys
     # The schedule, and a lock that it holds during each run.
     running: Event
     turn: Lock
@@ -180,13 +182,22 @@ class Hosting:
 
 
 @pytest.fixture
+def kms() -> FakeKms:
+    """Ask for this to keep the key at Google."""
+    return FakeKms()
+
+
+@pytest.fixture
 def hosting(
     hosted: Engine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> Iterator[Hosting]:
     for name in ("WORKER_DB_PASSWORD", "WEBHOOK_DB_PASSWORD"):
         monkeypatch.setenv(name, token_hex(16))
-    keys = KeyRing({"one": token_bytes(32)}, "one")
+    keys: TokenKeys = KeyRing({"one": token_bytes(32)}, "one")
+    if "kms" in request.fixturenames:
+        keys = request.getfixturevalue("kms").key()
     plaid = PretendSandbox()
     client = httpx.Client(transport=httpx.MockTransport(plaid.answer))
     provider = PlaidProvider(
@@ -378,6 +389,113 @@ def test_a_wrong_key_or_a_refused_link_leaves_no_access_behind(
     with pytest.raises(AssertionError, match="refused"):
         run(hosting, hosted)
     assert not hosting.plaid.items and not hosting.plaid.waiting
+
+
+def lose_the_database(*_: Any) -> None:
+    raise sa.exc.OperationalError("synthetic", None, Exception("synthetic"))
+
+
+def test_the_clean_up_says_when_bank_access_is_still_open(
+    hosting: Hosting,
+    hosted: Engine,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The worker deletes the sign-in before the banks have answered."""
+    owner = uuid4()
+    with hosted.begin() as conn:
+        conn.execute(sa.insert(Owner).values(id=owner))
+        conn.execute(
+            sa.insert(ProviderConnection).values(
+                owner_id=owner, id=uuid4(), provider="plaid", source_id="synthetic"
+            )
+        )
+    address = check_bank_updates.TEST_USER.format("gone")
+    person = check_private.Person(uuid4(), address, owner)
+    check_bank_updates.clean_up(hosting.env, hosted, None, person)
+    assert f"still ending bank access (owner {owner})" in capsys.readouterr().out
+
+
+def try_by_hand(
+    hosting: Hosting,
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    banks: int = 1,
+) -> None:
+    """Asks for codes, signs in with them, links banks and types done."""
+    people: list[check_private.Person] = []
+    show = try_devices.show_codes
+
+    failures = [httpx.ConnectError("synthetic")]
+
+    def remember(env: check_private.Environment, person: check_private.Person) -> None:
+        if failures:
+            raise failures.pop()
+        show(env, person)
+        people.append(person)
+
+    def person_at_the_keyboard(prompt: str) -> str:
+        if not people:
+            return ""
+        person = people[0]
+        assert person.owner
+        sandbox = hosting.sandbox()
+        trial = check_bank_updates.Trial(
+            hosting.env,
+            admin,
+            sandbox,
+            hosting.keys,
+            person,
+            person.owner,
+            hosting.repair,
+        )
+        linked = [trial.link(f"ins_{number}")[0] for number in range(banks)]
+        if banks > 1:
+            # One that was a mistake must not count as a problem.
+            with admin.begin() as conn:
+                withdraw_consent(conn, person.owner, linked[0])
+        sa.event.listen(admin, "before_cursor_execute", lose_the_database, once=True)
+        return " Done "
+
+    monkeypatch.setattr(try_devices, "TYPING", 0)
+    monkeypatch.setattr(try_devices, "show_codes", remember)
+    try_devices.run(hosting.env, admin, ISSUER, person_at_the_keyboard, pause=0.02)
+
+
+def test_a_test_user_can_try_banks_by_hand(
+    kms: FakeKms,
+    hosting: Hosting,
+    hosted: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before = without_records(hosted)
+    try_by_hand(hosting, hosted, monkeypatch, banks=2)
+    shown = capsys.readouterr().out
+    assert re.search(r"Email code: +\S+\n  Authenticator code: \d{6}\n", shown)
+    assert "No codes: ConnectError" in shown
+    assert "Banks linked: 1" in shown and "access-sandbox" not in shown
+    assert kms.requests
+    assert not hosting.plaid.items and without_records(hosted) == before
+
+
+@pytest.mark.parametrize(
+    "banks, problem", [(0, "Banks linked: 0"), (1, "key at Google")]
+)
+def test_trying_banks_by_hand_cleans_up_after_a_failure(
+    hosting: Hosting,
+    hosted: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    banks: int,
+    problem: str,
+) -> None:
+    """The second one has a key in the settings, like a service that was not updated."""
+    before = without_records(hosted)
+    with pytest.raises(AssertionError, match=problem):
+        try_by_hand(hosting, hosted, monkeypatch, banks)
+    ends = time.monotonic() + 30
+    while time.monotonic() < ends and without_records(hosted) != before:
+        time.sleep(0.2)
+    assert not hosting.plaid.items and without_records(hosted) == before
 
 
 @pytest.fixture

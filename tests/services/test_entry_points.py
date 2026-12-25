@@ -42,6 +42,17 @@ def test_the_worker_starts_with_its_settings_and_refuses_partial_ones() -> None:
         assert paths("finance_worker", env).returncode != 0, missing
 
 
+def test_the_worker_starts_with_a_key_at_google() -> None:
+    name = "projects/p/locations/us-east5/keyRings/aadaa/cryptoKeys/bank-tokens"
+    settings = SETTINGS | WORKER
+    assert (
+        "/tasks"
+        in paths("finance_worker", settings | {"BANK_TOKEN_KMS_KEY": name}).stdout
+    )
+    wrong = settings | {"BANK_TOKEN_KMS_KEY": "bank-tokens"}
+    assert paths("finance_worker", wrong).returncode != 0
+
+
 @pytest.mark.parametrize("module", ["finance_api", "finance_worker"])
 def test_only_the_receiver_takes_webhooks(module: str) -> None:
     assert "/webhooks" not in paths(module, SETTINGS | KEYS | WORKER).stdout

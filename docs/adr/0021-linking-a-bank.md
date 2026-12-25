@@ -278,24 +278,46 @@ again would otherwise count them twice.
 
 ## Protecting the tokens
 
-Tokens are sealed with AES-256-GCM before they reach the database. The owner and
-connection IDs are part of the seal, so a token copied to another row does not open. The
-key is in `BANK_TOKEN_KEYS`, which only the API and the worker get. A copy of the
-database alone therefore opens nothing.
+Tokens are sealed before they reach the database, with a key in Google Cloud KMS that
+never leaves Google. The API and the worker send a token there to seal or open it. The
+owner and connection IDs are part of the seal, so a token copied to another row does not
+open. A copy of the database alone therefore opens nothing, and neither does a copy of
+every setting.
 
-The owner chose this on 2026-12-24 over a key held in Google Cloud KMS. It costs nothing,
-but whoever can read the setting can copy the key. KMS never hands its key out and logs
-each use, for about USD 0.06 a month plus USD 0.03 for 10,000 uses. Look at this again
-before real banks. `key_id` on each row allows a gradual move.
+The owner chose this on 2026-12-25, before any real bank, over the key in Secret Manager
+that they had chosen the day before. It
+[costs](https://cloud.google.com/kms/pricing) about USD 0.06 a month plus USD 0.03 for
+10,000 uses. What it means:
 
-**Keep a copy of the key in your password manager.** Without it, every bank has to be
-linked again, and nothing here can end the old access.
+- **Whoever controls the Google project can still open tokens** while they are signed in,
+  because the owner of a project
+  [can use its keys](https://docs.cloud.google.com/kms/docs/reference/permissions-and-roles).
+  They cannot take the key with them. Google records each use only if
+  [Data Access logs](https://docs.cloud.google.com/logging/docs/audit/configure-data-access)
+  are on for Cloud KMS, which the [setup](../bank-updates.md) asks for.
+- **There is no copy of the key.** If the key or its Google project is destroyed, every
+  bank has to be linked again, and nothing here can end the old access. Google waits
+  [30 days](https://docs.cloud.google.com/kms/docs/destroy-restore) before it destroys a
+  version, and it can be restored until then.
+- **Banks wait for Google.** Each request is tried twice within seconds. After that an
+  update counts as failed and is planned again, and the site says that the bank service is
+  unavailable. A new link whose token cannot be sealed ends its access at the bank. Unlike
+  after a week without an answer from a bank, the worker never gives up while the key
+  fails, because it would delete a token that opens again once the key is repaired. Both
+  kinds of failure share one count, and those of the key stop at five. A bank that does
+  not answer right after a long failure of the key therefore gets five more days instead
+  of a week. The owner accepted this on 2026-12-25.
+- Every sealed token is opened once before it is stored. One that does not open could
+  never be used to end the access.
 
-To change the key, deploy the API and the worker twice: first with `old:…,new:…`, so that
-both can open what the new key seals, then with `new:…,old:…`, so that it is used. Keep
-the old key while any row names it. There is no command yet that seals stored tokens
-again. If a key leaks, that is not enough either: replace the tokens at Plaid with
-`/item/access_token/invalidate`.
+To change the key, add a version with `gcloud kms keys versions create --primary`. New
+tokens use it, and older ones still open while their version is enabled. If a token leaks,
+a new key does not help: replace the token at Plaid with `/item/access_token/invalidate`.
+
+For development, `BANK_TOKEN_KEYS` holds a key as `NAME:KEY`, with 32 bytes in Base64. It
+is used only without `BANK_TOKEN_KMS_KEY`. The hosted services had such a key until this
+change. Tokens that it sealed do not open with the key at Google, so
+[disconnect those banks first](../bank-updates.md#moving-from-the-older-key).
 
 ## Access
 
@@ -347,9 +369,9 @@ the cursor, and does so only to clear it, so that the next sync fetches everythi
 
 | App | Start | Settings, besides its database login |
 | --- | --- | --- |
-| API | `finance_api:app` | `PLAID_*`, `BANK_TOKEN_KEYS`. Without them linking answers 503 and all else works |
+| API | `finance_api:app` | `PLAID_*`, `BANK_TOKEN_KMS_KEY`. Without them linking answers 503 and all else works |
 | Receiver | `finance_api.receiver:app` | `PLAID_*` |
-| Worker | `finance_worker:app` | `PLAID_*`, `BANK_TOKEN_KEYS`, `TASKS_QUEUE`, `TASKS_WORKER_URL`, `TASKS_INVOKER`. Without `TASKS_QUEUE` it only answers health checks |
+| Worker | `finance_worker:app` | `PLAID_*`, `BANK_TOKEN_KMS_KEY`, `TASKS_QUEUE`, `TASKS_WORKER_URL`, `TASKS_INVOKER`. Without `TASKS_QUEUE` it only answers health checks |
 
 `PLAID_*` means `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET` and, once there is a
 public receiver, `PLAID_WEBHOOK_URL`. **`PLAID_ENV` accepts only `sandbox`.** Real banks

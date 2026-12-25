@@ -24,12 +24,14 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from fake_kms import KEY, FakeKms
 from fastapi.testclient import TestClient
 from finance_api import app
 from finance_api.linking import PROVIDER, Bank, configured_bank
 from finance_worker.bank import stored_access
 from finance_worker.cloud_tasks import CloudTasks
 from finance_worker.service import create_worker
+from financial_core.connections import RETRY_DELAYS
 from postgres import admin  # noqa: F401
 from postgres_jobs import QUEUE, Google
 from postgres_overview import owners  # noqa: F401
@@ -39,7 +41,7 @@ from providers.plaid_http import SANDBOX, HttpTransport
 from sqlalchemy import Engine, select, text
 
 from database.connection import owner_transaction, service_engine
-from database.credentials import KeyRing, store_credential
+from database.credentials import KeyRing, TokenKeys, store_credential
 from database.ledger import lock_ledger
 from database.models import (
     AccountRow,
@@ -255,7 +257,16 @@ type Send = Callable[..., Any]
 
 
 @pytest.fixture
-def keys() -> KeyRing:
+def kms() -> FakeKms:
+    """Ask for this to keep the key at Google, for the API and for the worker."""
+    return FakeKms()
+
+
+@pytest.fixture
+def keys(request: pytest.FixtureRequest) -> TokenKeys:
+    if "kms" in request.fixturenames:
+        fake: FakeKms = request.getfixturevalue("kms")
+        return fake.key()
     return KeyRing({"one": token_bytes(32)}, "one")
 
 
@@ -265,7 +276,7 @@ def plaid() -> FakePlaid:
 
 
 @pytest.fixture
-def bank(plaid: FakePlaid, keys: KeyRing) -> Iterator[Bank]:
+def bank(plaid: FakePlaid, keys: TokenKeys) -> Iterator[Bank]:
     client = httpx.Client(transport=httpx.MockTransport(plaid.answer))
     transport = HttpTransport(SANDBOX, "synthetic-client", SECRET, client, pauses=(0,))
     bank = Bank(PlaidProvider(transport, WEBHOOK), keys)
@@ -593,6 +604,26 @@ def test_a_sign_in_that_cannot_be_saved_is_removed(
     # Without a stored token, the Item's ID is the only way to find it again.
     assert ("item-1" in caplog.text) == removal_fails
     assert "access-sandbox" not in caplog.text
+
+
+@pytest.mark.parametrize("failure", [403, 503])
+def test_a_token_that_google_cannot_seal_ends_its_access(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+    kms: FakeKms,
+    caplog: pytest.LogCaptureFixture,
+    failure: int,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    kms.failures = [failure, failure]
+    send(1, "POST", CONNECTIONS, 503, body)
+    assert not rows(admin, ProviderConnection) and not plaid.items
+    assert "access-sandbox" not in caplog.text
+    # The same agreement works for the next sign-in.
+    kms.failures = []
+    again = plaid.sign_in(CHECKING) | {"consent_id": body["consent_id"]}
+    send(1, "POST", CONNECTIONS, 201, again)
 
 
 def test_a_lost_database_connection_leaves_no_item_behind(
@@ -998,6 +1029,67 @@ def make_due(engine: Engine) -> None:
             .where(planned.is_not(None))
             .values(next_attempt_at=now)
         )
+
+
+def test_a_key_at_google_opens_tokens_for_both_services(
+    admin: Engine,  # noqa: F811
+    kms: FakeKms,
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+) -> None:
+    connection = link(send, plaid)
+    [stored] = rows(admin, ConnectionCredential)
+    assert stored.key_id == KEY and b"access-sandbox" not in stored.sealed
+    # While Google does not answer, nothing changes and the update is tried again.
+    kms.failures = [503, 503]
+    deliver()
+    assert state(admin) == "active" and not rows(admin, TransactionRow)
+    make_due(admin)
+    deliver()
+    assert rows(admin, TransactionRow)
+    kms.failures = [503, 503]
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 503)
+    send(1, "POST", f"{CONNECTIONS}/{connection['id']}/resume", 200)
+    disconnect(admin, connection["id"])
+    deliver()
+    assert not plaid.items and not rows(admin, ConnectionCredential)
+
+
+@pytest.mark.parametrize("failure, alerts", [(503, False), (400, True), (403, True)])
+def test_a_token_is_kept_until_its_key_works_again(
+    admin: Engine,  # noqa: F811
+    kms: FakeKms,
+    send: Send,
+    plaid: FakePlaid,
+    deliver: Callable[[], None],
+    caplog: pytest.LogCaptureFixture,
+    failure: int,
+    alerts: bool,
+) -> None:
+    """A lost role or a disabled version must not cost the way to end the access."""
+    connection = link(send, plaid)
+    disconnect(admin, connection["id"])
+    caplog.set_level(logging.INFO)
+    # More often than a bank that does not answer would be asked.
+    for _ in range(len(RETRY_DELAYS) + 2):
+        kms.failures = [failure] * (1 if alerts else 2)
+        make_due(admin)
+        deliver()
+        assert not kms.failures
+        assert state(admin) == "disconnecting" and plaid.items
+    found = [r for r in caplog.records if "bank token key" in r.getMessage()]
+    assert (found[0].levelno == logging.ERROR) == alerts
+    assert f"HTTP {failure}" in found[0].getMessage()
+    # Nor does the bank's first failure after that end it.
+    plaid.down = {"/item/remove"}
+    make_due(admin)
+    deliver()
+    assert state(admin) == "disconnecting" and plaid.items
+    plaid.down = set()
+    make_due(admin)
+    deliver()
+    assert state(admin) == "disconnected" and not plaid.items
 
 
 def test_the_worker_uses_the_stored_token(

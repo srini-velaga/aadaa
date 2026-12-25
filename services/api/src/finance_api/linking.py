@@ -36,8 +36,15 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
 from database.connection import owner_transaction
-from database.credentials import KeyRing, Unreadable, load_credential, store_credential
+from database.credentials import (
+    KeyUnavailable,
+    TokenKeys,
+    Unreadable,
+    load_credential,
+    store_credential,
+)
 from database.jobs import add_job
+from database.kms import keys_from_env
 from database.ledger import lock_ledger
 from database.linking import (
     SourceAccount,
@@ -75,12 +82,12 @@ PROVIDER = "plaid"
 @dataclass(frozen=True)
 class Bank:
     provider: Provider
-    keys: KeyRing
+    keys: TokenKeys
 
 
 @cache
 def _bank() -> Bank:
-    return Bank(plaid_from_env(), KeyRing.from_env())
+    return Bank(plaid_from_env(), keys_from_env())
 
 
 def configured_bank() -> Bank:
@@ -233,6 +240,9 @@ def _explained() -> Iterator[None]:
         raise HTTPException(409, "The bank still needs a new sign-in") from None
     except ConnectionClosed:
         raise HTTPException(409, "Access ended. Link the bank as new") from None
+    except KeyUnavailable as error:
+        logger.error("The bank token key could not be used: %s", error)
+        raise HTTPException(503, "The bank service is unavailable") from None
     except ProviderError as error:
         logger.error("The bank service is unavailable: %s", describe(error))
         raise HTTPException(503, "The bank service is unavailable") from None
@@ -544,6 +554,9 @@ def _credential(claims: Claims, bank: Bank, connection_id: UUID) -> tuple[UUID, 
             raise HTTPException(409, "Access ended. Link the bank as new")
         try:
             token = load_credential(conn, bank.keys, owner, connection_id)
+        except KeyUnavailable as error:
+            logger.error("The bank token key could not be used: %s", error)
+            raise HTTPException(503, "The bank service is unavailable") from None
         except Unreadable:
             logger.error("The token of connection %s cannot be opened", connection_id)
             raise HTTPException(503, "The bank service is unavailable") from None
