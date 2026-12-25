@@ -114,6 +114,9 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             if not gates[name].wait(timeout=10):
                 self.send_error(504)
                 return
+            if "start=" in self.path and gates.pop("fail_month", None):
+                self.send_error(503)
+                return
             if name == "overview" and gates.pop("fail_once", None):
                 gates[name].clear()
                 self.send_error(503)
@@ -230,9 +233,12 @@ def test_spending_before_transactions(
     expect(scene).to_contain_text("Loading spending…")
     expect(scene).not_to_contain_text("$")
     height = scene.evaluate("el => el.offsetHeight")
+    gates["fail_month"] = Event()
     gates["cash-flow"].set()
     expect(scene).to_contain_text("Spent in Dec 2025 (partial)$5.00$100.00 came in")
     went = main.get_by_role("region", name="Where December 2025 went")
+    expect(went).to_have_count(0)
+    main.get_by_role("button", name="Try again: Categories").click()
     expect(went.get_by_role("link", name="Dining $5.00")).to_be_visible()
     assert scene.evaluate("el => el.offsetHeight") == height
 

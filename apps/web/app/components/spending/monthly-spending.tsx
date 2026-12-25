@@ -1,7 +1,13 @@
 "use client";
 
 import type { components } from "@finance/api-client";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { ChartTable } from "../charts/chart-panel";
 import { toPlotNumber } from "../charts/charts-format";
 import { buildCashFlowView } from "../charts/charts-views";
@@ -24,10 +30,20 @@ import {
 } from "./source";
 
 type CashFlow = components["schemas"]["CashFlow"];
+type Month = CashFlow["months"][number];
 
 const tile =
   "relative flex min-h-[23rem] flex-col overflow-hidden rounded-[1.75rem] bg-peach sm:min-h-[27rem]";
 const head = "relative z-10 p-5 pb-0 sm:p-8 sm:pb-0";
+
+/** What goes after a month that is not over, or that lacks something. */
+function monthState({ as_of }: CashFlow, { period, partial }: Month) {
+  // The report is read during the month, or before it for a date in the future.
+  return (
+    (as_of.slice(0, 7) <= period ? " so far" : "") +
+    (partial ? " (partial)" : "")
+  );
+}
 
 function Frame({ children }: { children: ReactNode }) {
   return (
@@ -72,12 +88,9 @@ export function SpendingScene({
   const drawn = months.some(({ value }) => value !== null);
 
   function read(index: number) {
-    const { period, income, spending, partial } = report!.months[index];
-    // The report is read during the month, or before it for a date in the future.
-    const unfinished = report!.as_of.slice(0, 7) <= period;
+    const { income, spending } = report!.months[index];
     return {
-      title: `Spent in ${months[index].name}${unfinished ? " so far" : ""}`,
-      partial: partial && spending !== null ? " (partial)" : "",
+      state: monthState(report!, report!.months[index]),
       spending,
       income:
         income === null
@@ -92,8 +105,9 @@ export function SpendingScene({
       <div className={tile}>
         <div className={head + " @container"}>
           <h2 className="font-semibold sm:text-lg">
-            {month ? month.title : "Spending"}
-            {month && month.partial}
+            {month
+              ? `Spent in ${months[selected ?? months.length - 1].name}${month.state}`
+              : "Spending"}
           </h2>
           <SceneAmount amount={month ? month.spending : undefined} />
           <p
@@ -114,8 +128,10 @@ export function SpendingScene({
               selected={selected}
               onSelect={setSelected}
               describe={(index) => {
-                const { spending, partial, income } = read(index);
-                return `${money(spending, report!.currency)} spent${partial}. ${income}`;
+                const { spending, state, income } = read(index);
+                return spending === null
+                  ? `Spending is unavailable. ${income}`
+                  : `${money(spending, report!.currency)} spent${state}. ${income}`;
               }}
             />
           ) : (
@@ -167,9 +183,13 @@ export function MonthCategories({
   accounts: AccountNames;
   signedIn?: boolean;
 }) {
-  const name = monthName.format(new Date(report.months[0].period + "-01"));
+  const [month] = report.months;
+  const name = monthName.format(new Date(month.period + "-01"));
   return (
-    <Tile name={`Where ${name} went`} size="Categories">
+    <Tile
+      name={`Where ${name} went${monthState(report, month)}`}
+      size="Categories"
+    >
       {report.categories.length > 0 ? (
         <Categories
           wide
@@ -207,16 +227,21 @@ export function PendingSpending({ announce = false }: { announce?: boolean }) {
 export function useSpending(source: SpendingSource, initial: SpendingRequests) {
   const [requests, setRequests] = useState(initial);
   const [, startTransition] = useTransition();
+  // Can be ahead of what is on screen while a refresh waits for its answers.
+  const newest = useRef(initial);
+  function ask(next: SpendingRequests) {
+    newest.current = next;
+    setRequests(next);
+  }
   return {
     ...requests,
-    retryFlow: () => setRequests(loadSpending(source)),
-    retryMonth: () =>
-      setRequests({
-        flow: requests.flow,
-        month: loadLatestMonth(source, requests.flow),
-      }),
+    retryFlow: () => ask(loadSpending(source)),
+    retryMonth: () => {
+      const { flow } = newest.current;
+      ask({ flow, month: loadLatestMonth(source, flow) });
+    },
     /** After a change to a transaction. The old figures stay until the new ones arrive. */
-    refresh: () => startTransition(() => setRequests(loadSpending(source))),
+    refresh: () => startTransition(() => ask(loadSpending(source))),
   };
 }
 

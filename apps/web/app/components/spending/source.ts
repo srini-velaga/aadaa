@@ -9,16 +9,17 @@ export interface SpendingSource {
 }
 
 /** Only the first answer tells which month is the latest. */
-export function loadLatestMonth(
+export async function loadLatestMonth(
   { loadMonth }: SpendingSource,
   flow: Promise<CashFlow | null>,
 ): Promise<CashFlow | null> {
-  return flow
-    .then((report) => {
-      const latest = report?.months.at(-1);
-      return latest ? loadMonth(latest.period) : null;
-    })
-    .catch(() => null);
+  try {
+    // A promise from the server has a then() without an answer, so it can't be chained.
+    const latest = (await flow)?.months.at(-1);
+    return latest ? await loadMonth(latest.period) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function loadSpending(source: SpendingSource) {

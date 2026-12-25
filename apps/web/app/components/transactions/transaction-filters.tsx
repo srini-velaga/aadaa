@@ -126,7 +126,7 @@ export function TransactionFiltersForm({
       }}
     >
       <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-0 grow basis-full sm:basis-56">
+        <div className="relative min-w-0 grow basis-full sm:basis-48">
           <label htmlFor={`${id}-search`} className="sr-only">
             Search
           </label>
@@ -143,7 +143,7 @@ export function TransactionFiltersForm({
             maxLength={100}
             value={filters.search}
             onChange={(event) => onChange({ search: event.target.value })}
-            className={`${pill(filters.search)} w-full pl-11`}
+            className={`${pill(filters.search.trim())} w-full pl-11`}
           />
         </div>
         <label htmlFor={`${id}-account`} className="sr-only">
@@ -210,7 +210,7 @@ export function TransactionFiltersForm({
               <DateInput
                 key={dateFieldsKey}
                 id={`${id}-${name}`}
-                className={`${pill(filters[name])} w-full ${room}`}
+                className={`${pill(isUnfinishedDate(filters[name]) ? "" : filters[name])} w-full ${room}`}
                 {...dateField(name)}
               />
             </div>
@@ -259,10 +259,11 @@ export function TransactionFiltersForm({
           <button
             type="button"
             onClick={onClear}
+            aria-label="Clear filters"
             className={SECONDARY_BUTTON_CLASS}
           >
             <X size={16} aria-hidden />
-            Clear filters
+            Clear
           </button>
         ) : null}
       </div>

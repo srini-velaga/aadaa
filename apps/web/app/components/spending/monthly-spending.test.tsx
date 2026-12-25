@@ -6,7 +6,7 @@ import {
   PendingSpending,
   SpendingScene,
 } from "./monthly-spending";
-import { loadSpending } from "./source";
+import { loadLatestMonth, loadSpending } from "./source";
 
 type CashFlow = components["schemas"]["CashFlow"];
 
@@ -74,6 +74,13 @@ describe("spending by month", () => {
     const html = render(<SpendingScene report={partial} />);
     expect(text(html)).toContain("Spent in Dec 2025 so far (partial)");
     expect(html).toContain("Partial: 1 of 2 accounts included");
+    const went = render(
+      <MonthCategories
+        report={{ ...partial, months: partial.months.slice(-1) }}
+        accounts={accounts}
+      />,
+    );
+    expect(went).toContain("Where December 2025 went so far (partial)");
   });
 
   it("never shows an unknown month as zero", () => {
@@ -96,7 +103,7 @@ describe("where a month went", () => {
     const html = render(
       <MonthCategories report={december} accounts={accounts} />,
     );
-    expect(html).toContain("Where December 2025 went");
+    expect(html).toMatch(/<h2[^>]*>Where December 2025 went<\/h2>/);
     expect(text(html)).toMatch(/Housing\$15\.50.*Dining\$5\.00/);
     expect(html).toContain(
       'href="/transactions?start=2025-12-01&amp;end=2026-01-01&amp;category=housing',
@@ -143,6 +150,17 @@ describe("loading", () => {
     expect(await flow).toBe(report);
     expect(await month).toBe(december);
     expect(loadMonth.mock.calls).toEqual([["2025-12"]]);
+  });
+
+  it("reads a promise from the server, whose then() returns nothing", async () => {
+    const flow = {
+      then: (resolve: (value: CashFlow) => void) => resolve(report),
+    } as unknown as Promise<CashFlow>;
+    const source = {
+      loadCashFlow: async () => report,
+      loadMonth: async () => december,
+    };
+    expect(await loadLatestMonth(source, flow)).toBe(december);
   });
 
   it("fails both when the months fail, without asking for one", async () => {

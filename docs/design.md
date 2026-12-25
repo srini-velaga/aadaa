@@ -62,9 +62,9 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - Start spending at zero. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
 - Draw a month without data as a pale gap marked “No data”, with no line across it.
 - Label the highest month with its amount.
-- On hover, touch or arrow keys, show one vertical line and change the figure above to that month and its change from the month before. Show **no circles**, on hover or at rest.
+- On hover, touch or arrow keys, show one vertical line and change the figure above to that month. Net worth adds its change from the month before, and spending what came in. Show **no circles**, on hover or at rest.
 - Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.
-- Take every change from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
+- Take every change of net worth from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
 - The sun stays in one place. It never follows the pointer or the timeline.
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
 
@@ -129,7 +129,7 @@ Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [Chart
 
 Charts stay still, apart from the hills. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-On each visit the sun and the hills of the net worth scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
 
 ## Homepage
 

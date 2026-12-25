@@ -45,9 +45,15 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
       update: (input: Input) => Promise<Result>,
     ) =>
     async (input: Input) => {
-      const result = await update(input);
-      if (result.ok) refresh();
-      return result;
+      let refused = false;
+      try {
+        const result = await update(input);
+        refused = !result.ok;
+        return result;
+      } finally {
+        // A lost answer throws, and the change may have been saved.
+        if (!refused) refresh();
+      }
     };
   return (
     <>
