@@ -1,0 +1,41 @@
+name: Set up the workspace
+description: Select the affected targets, then install the pinned tools and the workspace.
+outputs:
+  web:
+    description: Whether to check the web app
+    value: ${{ steps.targets.outputs.web }}
+  api:
+    description: Whether to check the API
+    value: ${{ steps.targets.outputs.api }}
+  worker:
+    description: Whether to check the worker
+    value: ${{ steps.targets.outputs.worker }}
+  contract:
+    description: Whether to check the generated API client
+    value: ${{ steps.targets.outputs.contract }}
+  stack:
+    description: Whether to check shared tooling and all code
+    value: ${{ steps.targets.outputs.stack }}
+runs:
+  using: composite
+  steps:
+    # A PR checkout is the merge commit, so depth 2 always includes its parents.
+    # Never use the event's base SHA. It goes stale when main moves.
+    - name: Select affected targets
+      id: targets
+      env:
+        MODE: ${{ github.event_name == 'pull_request' && '--pull-request' || '' }}
+      run: python3 scripts/affected.py $MODE | tee -a "$GITHUB_OUTPUT"
+      shell: bash
+    - uses: actions/setup-node@v6
+      with:
+        node-version-file: .node-version
+    - uses: actions/setup-python@v6
+      with:
+        python-version-file: .python-version
+    - name: Install pinned tools and workspace
+      run: |
+        npm install -g pnpm@11.25.0
+        python -m pip install uv==0.9.28
+        make doctor setup
+      shell: bash
