@@ -739,9 +739,12 @@ def test_browser_says_when_the_api_refuses_a_session(
         for tab in (page, other):
             signed_out(tab, "Your session ended")
         assert open_sessions(admin) == 0
-        assert len([a for a in asked if a.endswith("/v1/auth/sign-out")]) == 1
+        # A tab that is refused before it hears from the other ends the session too.
+        private = [a for a in asked if "/api/private" in a]
+        ends = [a for a in private if a.endswith("/v1/auth/sign-out")]
+        assert len(ends) in (1, 2), asked
         # Each tab's first question at most, and nothing after the answer.
-        assert len([a for a in asked if "/api/private" in a]) <= 5, asked
+        assert len(private) - len(ends) <= 4, asked
 
         # Signing in again opens both.
         pretend.first_method = "otp"
