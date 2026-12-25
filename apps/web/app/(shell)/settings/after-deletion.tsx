@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { TILE_CLASS } from "../../components/transactions/transactions.styles";
 import type { ShownDeletion } from "./deletion";
 
 const HEADINGS = {
@@ -13,11 +14,11 @@ export function AfterDeletion({ state }: { state: ShownDeletion }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
   return (
-    <section className="rounded-3xl border border-ink/12 bg-white p-6 text-ink sm:p-8">
+    <section className={`${TILE_CLASS} text-ink`}>
       <h2
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         {HEADINGS[state]}
       </h2>

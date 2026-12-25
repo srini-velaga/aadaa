@@ -1,5 +1,9 @@
-import { Settings } from "lucide-react";
+import { Activity, Settings } from "lucide-react";
 import { EmptyState, PageTitle } from "../../components/shell";
+import {
+  ICON_CLASS,
+  TILE_CLASS,
+} from "../../components/transactions/transactions.styles";
 import { Connection } from "../../connection";
 import { signInConfig } from "../../session/config";
 import { PrivateSettings } from "./private-settings";
@@ -26,11 +30,14 @@ export default function SettingsPage() {
       )}
       <section
         aria-labelledby="connection-heading"
-        className={`mt-6 rounded-3xl border border-ink/12 bg-white p-6 sm:p-8 ${config ? "max-w-2xl" : ""}`}
+        className={`${TILE_CLASS} mt-4 wrap-anywhere`}
       >
+        <span aria-hidden="true" className={ICON_CLASS}>
+          <Activity size={20} />
+        </span>
         <h2
           id="connection-heading"
-          className="text-2xl font-semibold tracking-tight"
+          className="mt-4 text-2xl font-bold tracking-tight"
         >
           Connection
         </h2>

@@ -26,6 +26,7 @@ import { LIVE_COPY, PREVIEW_COPY } from "./auth.copy";
 import { AuthenticatorSetupForm } from "./authenticator-setup";
 import { CodeForm } from "./code-form";
 import { DEMO_EMAIL, DEMO_MFA_CODE, DEMO_RECOVERY_CODE } from "./auth.fixtures";
+import { ICON_CLASS, TILE_CLASS } from "../transactions/transactions.styles";
 import type {
   AuthErrorState,
   AuthFlowState,
@@ -118,7 +119,7 @@ function StepProgress({
                     ? "border-ink bg-action text-ivory"
                     : isComplete
                       ? "border-action bg-mint text-ink"
-                      : "border-ink/12 bg-ivory text-muted"
+                      : "border-transparent bg-page text-muted"
                 }`}
               >
                 {isComplete ? (
@@ -386,7 +387,7 @@ export function AuthPanel({
       aria-labelledby={headingId}
       aria-busy={isBusy ? "true" : undefined}
       onKeyDown={handlePanelKeyDown}
-      className="w-full min-w-0 rounded-3xl border border-ink/12 bg-white p-6 text-ink sm:p-8"
+      className={`${TILE_CLASS} w-full min-w-0 text-ink`}
     >
       <StepProgress currentStep={state.step} lastStep={copy.lastStep} />
 
@@ -439,11 +440,11 @@ export function AuthPanel({
           role="alert"
           className="mb-5 rounded-2xl border border-warning bg-caution p-4 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
-          <div className="flex items-start gap-3">
+          <div className="flex flex-wrap items-start gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-warning bg-caution text-warning">
               <AlertCircle size={16} aria-hidden="true" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-40">
               <p className="font-semibold text-ink">
                 Action could not be completed
               </p>
@@ -453,7 +454,7 @@ export function AuthPanel({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void onRetry()}
-                  className="mt-3 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-ink bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+                  className="mt-3 inline-flex whitespace-nowrap min-h-11 cursor-pointer items-center gap-2 rounded-full border border-ink bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
                 >
                   <RefreshCw size={14} aria-hidden="true" />
                   Retry
@@ -470,7 +471,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Sign in to aadaa
           </h2>
@@ -511,7 +512,7 @@ export function AuthPanel({
                   aria-required="true"
                   aria-invalid={emailFieldError ? "true" : undefined}
                   aria-describedby={describedByEmail}
-                  className={`mt-2 block min-h-11 w-full rounded-xl border bg-ivory px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
+                  className={`mt-2 block min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
                     emailFieldError ? "border-warning" : "border-muted"
                   }`}
                 />
@@ -580,7 +581,7 @@ export function AuthPanel({
 
       {state.step === "verification_required" ? (
         <div>
-          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-ink/10 bg-mint text-ink">
+          <div className={`${ICON_CLASS} mb-4`}>
             <MailCheck size={20} aria-hidden="true" />
           </div>
 
@@ -588,7 +589,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             {copy.verify.title}
           </h2>
@@ -602,7 +603,7 @@ export function AuthPanel({
             .
           </p>
 
-          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-ink/12 bg-ivory px-4 py-3 text-xs text-muted">
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-page px-4 py-3 text-xs text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Clock size={14} aria-hidden="true" className="shrink-0" />
               Sent {state.sentAtLabel}
@@ -669,7 +670,7 @@ export function AuthPanel({
                   setEmailFieldError(null);
                   onBackToSignIn?.();
                 }}
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-ivory hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
               >
                 <ArrowLeft size={15} aria-hidden="true" />
                 Use a different email
@@ -681,14 +682,14 @@ export function AuthPanel({
 
       {state.step === "authenticator_setup" ? (
         <div>
-          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-ink/10 bg-mint text-ink">
+          <div className={`${ICON_CLASS} mb-4`}>
             <Smartphone size={20} aria-hidden="true" />
           </div>
           <h2
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Set up your authenticator app
           </h2>
@@ -734,7 +735,7 @@ export function AuthPanel({
       {state.step === "mfa_challenge" ? (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-ink/10 bg-mint text-ink">
+            <div className={ICON_CLASS}>
               <KeyRound size={20} aria-hidden="true" />
             </div>
 
@@ -743,7 +744,7 @@ export function AuthPanel({
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
                   state.challengeStatus === "expired"
                     ? "border-warning bg-caution text-ink"
-                    : "border-ink/12 bg-ivory text-muted"
+                    : "border-transparent bg-page text-muted"
                 }`}
               >
                 <Clock size={13} aria-hidden="true" className="shrink-0" />
@@ -756,7 +757,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Multi-factor verification
           </h2>
@@ -834,7 +835,7 @@ export function AuthPanel({
                   aria-required="true"
                   aria-invalid={mfaHasError ? "true" : undefined}
                   aria-describedby={describedByCode}
-                  className={`mt-2 block min-h-12 w-full rounded-xl border bg-ivory px-4 py-2.5 text-center font-mono text-lg tracking-[0.22em] text-ink placeholder:tracking-normal placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
+                  className={`mt-2 block min-h-12 w-full rounded-xl border bg-white px-4 py-2.5 text-center font-mono text-lg tracking-[0.22em] text-ink placeholder:tracking-normal placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
                     mfaHasError ? "border-warning" : "border-muted"
                   }`}
                 />
@@ -961,7 +962,7 @@ export function AuthPanel({
                     setCodeDraft("");
                     onBackToSignIn?.();
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-medium text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
                 >
                   <ArrowLeft size={13} aria-hidden="true" />
                   Back to sign in
@@ -988,7 +989,7 @@ export function AuthPanel({
 
       {state.step === "authenticated" ? (
         <div>
-          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-action bg-mint text-ink">
+          <div className={`${ICON_CLASS} mb-4`}>
             <ShieldCheck size={20} aria-hidden="true" />
           </div>
 
@@ -996,7 +997,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
-            className="w-fit rounded-lg font-semibold text-3xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             {copy.signedIn.title}
           </h2>
@@ -1004,7 +1005,7 @@ export function AuthPanel({
             {copy.signedIn.intro}
           </p>
 
-          <dl className="mt-6 space-y-3 rounded-2xl border border-ink/12 bg-ivory p-4 text-sm">
+          <dl className="mt-6 space-y-3 rounded-2xl bg-page p-4 text-sm">
             {state.user.displayName ? (
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <dt className="text-muted">Synthetic owner</dt>
@@ -1085,7 +1086,7 @@ export function AuthPanel({
                   ref={cancelSignOutRef}
                   type="button"
                   onClick={handleCancelSignOut}
-                  className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-muted bg-white px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-ivory focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+                  className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-muted bg-white px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
                 >
                   Cancel
                 </button>

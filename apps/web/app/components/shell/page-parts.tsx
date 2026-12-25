@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { ICON_CLASS, TILE_CLASS } from "../transactions/transactions.styles";
 
 export function PageTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -21,11 +22,11 @@ export function EmptyState({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border border-ink/10 bg-soft p-6 sm:p-10">
-      <span className="inline-flex rounded-full bg-white p-3">
-        <Icon size={22} aria-hidden />
+    <section className={TILE_CLASS}>
+      <span aria-hidden="true" className={ICON_CLASS}>
+        <Icon size={20} />
       </span>
-      <h2 className="mt-5 text-xl font-semibold tracking-tight">{title}</h2>
+      <h2 className="mt-4 text-xl font-bold tracking-tight">{title}</h2>
       <p className="mt-2 max-w-prose leading-7 text-muted">{children}</p>
     </section>
   );

@@ -1,13 +1,16 @@
 "use client";
 
+import { Download, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { validateAuthenticatorCode } from "../../components/auth/auth.validation";
 import { CodeForm } from "../../components/auth/code-form";
 import {
   ERROR_BOX_CLASS,
+  ICON_CLASS,
   NOTICE_BOX_CLASS,
   SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 import { type DeletionRequest, isUnsure } from "./deletion";
 import type { PrivacySource } from "./private";
@@ -115,17 +118,23 @@ export function YourData({
     </button>
   );
   const section = {
-    className: "rounded-3xl border border-ink/12 bg-white p-6 text-ink sm:p-8",
+    className: `${TILE_CLASS} text-ink`,
   };
   const heading = {
     tabIndex: -1,
     className:
-      "w-fit rounded-lg text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink",
+      "w-fit rounded-lg mt-4 text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink",
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div
+      // Side by side they are equally tall, until one of them opens.
+      className={`grid gap-4 wrap-anywhere lg:grid-cols-2 ${task ? "items-start" : ""}`}
+    >
       <section {...section} aria-labelledby={`${id}-download`}>
+        <span aria-hidden="true" className={ICON_CLASS}>
+          <Download size={20} />
+        </span>
         <h2 {...heading} id={`${id}-download`} ref={downloadRef}>
           Download your data
         </h2>
@@ -178,6 +187,9 @@ export function YourData({
       </section>
 
       <section {...section} aria-labelledby={`${id}-delete`}>
+        <span aria-hidden="true" className={ICON_CLASS}>
+          <Trash2 size={20} />
+        </span>
         <h2 {...heading} id={`${id}-delete`} ref={deleteRef}>
           Delete everything
         </h2>
@@ -232,7 +244,7 @@ export function YourData({
               </div>
             </div>
             <label
-              className={`${NOTICE_BOX_CLASS} mt-6 min-h-11 cursor-pointer`}
+              className={`${NOTICE_BOX_CLASS} mt-6 min-h-11 cursor-pointer flex-wrap`}
             >
               <input
                 type="checkbox"
@@ -245,7 +257,9 @@ export function YourData({
                 }}
                 className="mt-0.5 mr-1 size-5 shrink-0 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               />
-              I understand that nobody can bring my data back.
+              <span className="min-w-0 flex-1 basis-40">
+                I understand that nobody can bring my data back.
+              </span>
             </label>
           </>
         ) : null}

@@ -5,6 +5,7 @@ import type { Outcome, Session } from "../../session/session";
 import {
   ERROR_BOX_CLASS,
   SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
 } from "../transactions/transactions.styles";
 import type { Authenticator, AuthenticatorSetup } from "./auth.types";
 import { validateAuthenticatorCode } from "./auth.validation";
@@ -112,13 +113,13 @@ export function Authenticators({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className="mt-6 rounded-3xl border border-ink/12 bg-white p-6 text-ink sm:p-8"
+      className={`${TILE_CLASS} mt-4 text-ink`}
     >
       <h2
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg font-semibold text-2xl tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         Authenticator apps
       </h2>
@@ -154,7 +155,7 @@ export function Authenticators({
       ) : null}
 
       {list ? (
-        <ul className="mt-4 divide-y divide-ink/10 rounded-2xl border border-ink/12">
+        <ul className="mt-4 divide-y divide-ink/10 rounded-2xl bg-page">
           {list.map((item) => (
             <li
               key={item.id}
