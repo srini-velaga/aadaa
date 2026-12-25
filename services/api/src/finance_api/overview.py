@@ -5,6 +5,7 @@ from collections.abc import Collection, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
+from itertools import pairwise
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -130,18 +131,21 @@ class Report(BaseModel):
     warnings: list[DataWarning]
 
 
-class Change(BaseModel):
-    since: date = Field(description="The day before the range starts.")
-    baseline: Amount
+class PointChange(BaseModel):
     amount: Amount = Field(
         description="Null unless both days are known and total the same accounts."
     )
     percent: Amount = Field(
         description=(
-            "Rounded to two decimals, so 12.5% is 12.50. Also null when the baseline "
-            "is zero or negative."
+            "Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier "
+            "total is zero or negative."
         )
     )
+
+
+class Change(PointChange):
+    since: date = Field(description="The day before the range starts.")
+    baseline: Amount
 
 
 class NetWorthPoint(BaseModel):
@@ -153,6 +157,15 @@ class NetWorthPoint(BaseModel):
             "True when an account is left out, or an included one has bank "
             "transactions that could not be saved."
         )
+    )
+    change: PointChange = Field(
+        description=(
+            "Change from the day of the entry before. The first entry is compared with "
+            "the day before the range."
+        )
+    )
+    change_to_end: PointChange = Field(
+        description="Change from this day to the last in range."
     )
 
 
@@ -339,6 +352,11 @@ def _overview_range(
     return start, end
 
 
+def _change(earlier: DayTotals, later: DayTotals) -> PointChange:
+    change = net_worth_change(earlier, later)
+    return PointChange(amount=_text(change.amount), percent=_percent(change.percent))
+
+
 def _change_warning(before: DayTotals, now: DayTotals) -> list[DataWarning]:
     change = net_worth_change(before, now)
     if change.percent is not None:
@@ -397,15 +415,18 @@ def _overview(
     # Balances do not depend on transactions, but no total may look complete then.
     gaps = {account_id for gap in unsaved for account_id, _ in gap.places}
     incomplete = sorted(now.included & gaps)
-    change = net_worth_change(before, now)
     history = [
         NetWorthPoint(
             period=period,
             day=total.day,
             amount=_text(total.trend),
             partial=total.partial or not total.included.isdisjoint(gaps),
+            change=_change(previous, total),
+            change_to_end=_change(total, now),
         )
-        for period, total in zip(periods, totals, strict=True)
+        for period, (previous, total) in zip(
+            periods, pairwise([before, *totals]), strict=True
+        )
     ]
     return Overview(
         as_of=as_of,
@@ -453,8 +474,7 @@ def _overview(
         change=Change(
             since=since,
             baseline=_text(before.trend),
-            amount=_text(change.amount),
-            percent=_percent(change.percent),
+            **_change(before, now).model_dump(),
         ),
         interval=query.interval,
         history=history,
