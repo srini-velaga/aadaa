@@ -56,7 +56,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
 
         checking = [r for r in ordered if r.account_id.int == 101]
         name = "Main checking"
-        row = page.locator("li").filter(
+        row = page.get_by_role("row").filter(
             has=page.locator(f'[data-transaction-id="{checking[0].id}"]')
         )
         expect(row).to_contain_text(name)
@@ -73,6 +73,23 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page).to_have_url(day_link)
         expect(page.get_by_label("To", exact=True)).to_have_value(str(day))
         expect(rows).to_have_count(sum(row.posted_on == day for row in ordered))
+
+        # The spending covers all accounts and names its month, whatever the filters.
+        scene = page.locator(".scene")
+        expect(scene).to_contain_text("Spent in Dec 2025")
+        expect(scene).to_contain_text("$6,357.73")
+        expect(scene).to_contain_text("$2,600.00 came in")
+        month = page.get_by_role("region", name="Where December 2025 went")
+        month.get_by_role("link", name="Groceries").click()
+        expect(page).to_have_url(
+            route + "?start=2025-12-01&end=2026-01-01&category=groceries"
+        )
+        # The list is below the spending, so a link to part of it goes there.
+        expect(page.get_by_role("heading", name="Results")).to_be_focused()
+        expect(page.get_by_role("search")).to_be_in_viewport()
+        for cell in page.get_by_role("cell", name="Groceries", exact=True).all():
+            expect(cell).to_be_visible()
+        expect(scene).to_contain_text("$6,357.73")
 
         link = route + "?status=pending&search=cafe"
         page.goto(link)
@@ -116,7 +133,12 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(alert).to_contain_text("Transactions could not be loaded")
         with demo.begin() as conn:
             conn.exec_driver_sql("GRANT SELECT ON accounts TO finance_demo_reader")
-        page.get_by_role("button", name="Try again").click()
+        # The spending above the list failed too. Each is tried again by itself.
+        spending = page.get_by_role("button", name="Try again: Spending")
+        expect(spending).to_be_visible()
+        page.get_by_role("button", name="Try again", exact=True).click()
         expect(rows).to_have_count(50)
+        spending.click()
+        expect(scene).to_contain_text("$6,357.73")
         assert not direct
         browser.close()

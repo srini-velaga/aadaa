@@ -28,9 +28,13 @@ function roundStep(size: number) {
 }
 
 /** Null when no value is known. */
-export function scaleOf(values: readonly Value[]): Scale | null {
+export function scaleOf(
+  values: readonly Value[],
+  fromZero = false,
+): Scale | null {
   const amounts = known(values);
   if (amounts.length === 0) return null;
+  if (fromZero) amounts.push(0);
   const min = Math.min(...amounts);
   const max = Math.max(...amounts);
   const span = max - min || Math.abs(max) / 5 || 1;

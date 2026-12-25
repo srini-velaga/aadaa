@@ -356,12 +356,14 @@ def test_browser_sign_in(
         expect(detail).to_contain_text("Shopping")
 
         # Leaving it out survives a reload, and so does bringing it back.
+        spent = page.locator(".scene")
+        expect(spent).to_contain_text("$75.00")
         detail.get_by_role("button", name="Leave out").click()
         expect(detail).to_contain_text("Left out of income and spending.")
+        # The spending above the list is read again after a change.
+        expect(spent).to_contain_text("$0.00$0.00 came in")
         page.reload()
-        expect(page.get_by_role("listitem").filter(has=rows)).to_contain_text(
-            "Left out"
-        )
+        expect(page.get_by_role("row").filter(has=rows)).to_contain_text("Left out")
         rows.click()
         detail.get_by_role("button", name="Bring back").click()
         expect(detail).to_contain_text("Brought back")
