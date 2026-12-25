@@ -6,9 +6,13 @@ in [ADR 0023](adr/0023-private-environment.md), and the parts both use are expla
 the [deployment guide](deployment.md).
 
 **Steps 1 to 5 ran on the real services on 2026-12-24,** and the checks with test users
-and for anything shared passed. The owner did the sign-in checks by hand on 2026-12-25. Going
-back has not been tried. Use made-up data until the first check in
-[RKI-92](https://linear.app/rkive15/issue/RKI-92) has passed.
+and for anything shared passed. The owner did the sign-in checks by hand and tried
+[going back](#going-back) on 2026-12-25.
+
+**What may go in:** the first check in
+[RKI-92](https://linear.app/rkive15/issue/RKI-92) passed on 2026-12-25, so the owner may
+type in real balances. Real CSV files wait until the version with the upload is online here
+and checked, and real banks wait for the second check.
 
 Nothing here updates by itself. A merge to main changes only the demo. Once it all works,
 add the bank worker with [Bank updates](bank-updates.md) and the emails about failures
@@ -263,10 +267,15 @@ goes in.
 
 ## Going back
 
+On 2026-12-25 the API and the website each went back one version and forward again on the
+real services. After each move the sign-in page opened, and the API refused a made-up
+session.
+
 - **API:** as in the deployment guide's [Rollback](deployment.md#rollback), with
   `--project YOUR_PRIVATE_PROJECT` added to each command.
-- **Website:** use **Instant Rollback** on the Vercel project. The free plan goes back one
-  version. After that, a newly published version
+- **Website:** use **Instant Rollback** on the Vercel project, or run
+  `npx --yes vercel@69.10.0 rollback OLD_VERSION`, with its ID or address. The free
+  plan goes back one version. After that, a newly published version
   [does not go live by itself](https://vercel.com/docs/instant-rollback#undo-a-rollback).
   Run `npx --yes vercel@69.10.0 promote ADDRESS_OF_THE_NEW_VERSION` once.
 - **Database:** never roll it back, because that can delete data. Fix it with a new

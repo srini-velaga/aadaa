@@ -1,11 +1,19 @@
 import type { LucideIcon } from "lucide-react";
 import { ICON_CLASS, TILE_CLASS } from "../transactions/transactions.styles";
 
-export function PageTitle({ children }: { children: React.ReactNode }) {
+export function PageTitle({
+  inMenu = true,
+  children,
+}: {
+  /** The menu names the page on a phone, so there the title is only spoken. */
+  inMenu?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    // The menu names the page on a phone, so there the title is only spoken.
-    <div className="h-5 sm:h-auto sm:pt-6 sm:pb-5">
-      <h1 className="text-[2rem] leading-10 wrap-anywhere font-extrabold tracking-tight max-sm:sr-only">
+    <div className={inMenu ? "h-5 sm:h-auto sm:pt-6 sm:pb-5" : "pt-6 pb-5"}>
+      <h1
+        className={`text-[2rem] leading-10 wrap-anywhere font-extrabold tracking-tight ${inMenu ? "max-sm:sr-only" : ""}`}
+      >
         {children}
       </h1>
     </div>

@@ -5,7 +5,7 @@ import Overview from "./(shell)/overview/page";
 import LoadingOverview from "./(shell)/overview/loading";
 import LoadingAccounts from "./(shell)/accounts/loading";
 import LoadingInvestments from "./(shell)/investments/loading";
-import LoadingTransactions from "./(shell)/transactions/loading";
+import LoadingTransactions from "./(shell)/transactions/(list)/loading";
 import pkg from "../package.json";
 
 afterEach(() => {

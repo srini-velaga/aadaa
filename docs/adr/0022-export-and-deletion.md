@@ -172,13 +172,14 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
   does, but only until it is reloaded. Settings has the export and the deletion, and
   Accounts disconnects a bank and shows when its access has ended. One submitted code runs
   all three steps, so nobody has to hurry.
-- **A full run against real Supabase and Plaid.** On 2026-12-24 `make check-private`
-  confirmed an export on the real project. So there a new code moves the time in `amr` and
-  sets `factor_id` in `auth.sessions`, and signing in by email is listed as `otp`. Still to
-  check: that deleting a row of `auth.users` also deletes its sessions and authenticators,
-  and that Plaid accepts a repeated `/item/remove`. The time in `amr` must also never run
-  behind the database's clock, because a valid code would then be refused. One run showed no
-  such case.
+- **Every detail against real Supabase and Plaid.** On 2026-12-25 the hosted worker deleted
+  a test user with two pretend banks. Their data and sign-in were gone, and Plaid refused
+  both tokens. On 2026-12-24 `make check-private` confirmed an export on the real project.
+  So there a new code moves the time in `amr` and sets `factor_id` in `auth.sessions`, and
+  signing in by email is listed as `otp`. Still to check: that deleting a row of
+  `auth.users` also deletes its sessions and authenticators, and that Plaid accepts a
+  repeated `/item/remove`. The time in `amr` must also never run behind the database's
+  clock, because a valid code would then be refused. No run has shown such a case.
 
 ## Rollout and rollback
 

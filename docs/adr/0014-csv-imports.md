@@ -16,6 +16,14 @@ ledger from [0009](0009-ledger-storage.md) and follow its signs.
 import goes into one manual account that is not archived. Balances do not change,
 because the owner enters those separately.
 
+Signed-in owners do this on `/transactions/import`
+([RKI-108](https://linear.app/rkive15/issue/RKI-108)). The browser reads the first two
+rows to offer the column names, and sends the original bytes only once the columns are
+chosen. It keeps the file in memory, so that after a 409 it can send it again and say why.
+Decisions stay for rows that read the same as before. When the answer to a confirmation is
+lost, the page looks for the import in the list before it checks the file again or cancels,
+because its rows would look like duplicates and cancelling would undo them. The public demo has no upload.
+
 ## What a file must look like
 
 UTF-8 text separated by commas, at most 1,000,000 bytes and 5,000 rows, with column

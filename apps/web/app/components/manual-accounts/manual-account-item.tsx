@@ -18,6 +18,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { AccountIcon } from "../account-icon";
+import { ImportLink } from "../csv-import/import-link";
 import { balanceLabel } from "../accounts/balance-label";
 import {
   formatTransactionDate,
@@ -61,6 +62,8 @@ interface ManualAccountItemProps extends Omit<
   /** On the tile of its bank, where there is little room and nothing to edit. */
   inBank?: boolean;
   onRetryHistory?: (id: string) => Promise<void>;
+  /** Links to the import of a file, which only signed-in owners have. */
+  canImport?: boolean;
 }
 
 export function ManualAccountItem({
@@ -70,6 +73,7 @@ export function ManualAccountItem({
   onArchiveAccount,
   inBank = false,
   onRetryHistory,
+  canImport = false,
 }: ManualAccountItemProps) {
   const idPrefix = useId();
   const isArchived = account.archivedAt !== null;
@@ -508,6 +512,12 @@ export function ManualAccountItem({
                 <Pencil size={16} aria-hidden />
                 Rename
               </button>
+              {canImport && (
+                <ImportLink
+                  accountId={account.id}
+                  className={ACTION_BUTTON_CLASS}
+                />
+              )}
             </>
           )}
           {loadingHistory ? (

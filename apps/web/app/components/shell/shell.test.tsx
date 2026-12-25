@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ShellLayout from "../../(shell)/layout";
 import Settings from "../../(shell)/settings/page";
-import Transactions from "../../(shell)/transactions/page";
+import Transactions from "../../(shell)/transactions/(list)/page";
 
 const route = vi.hoisted(() => ({ pathname: "/overview" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));

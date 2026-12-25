@@ -79,9 +79,10 @@ On 2026-12-24, with made-up data on a local computer:
 In the private environment, on 2026-12-25 (UTC) and with made-up data: Google's email about
 the missing backup arrived, and so did the one that said it was over after the first copy.
 The owner restored that copy on their own computer with their own key within an hour of it
-being made. Every table was equal. How long the restore itself took was not noted.
+being made. Every table was equal. How long the restore itself took was not noted. The
+timer made its first copy on time, at 07:10 UTC.
 
-**Still open:** a copy that the timer started, and the deletion of an old one.
+**Still open:** the deletion of an old copy.
 
 ## Cost
 

@@ -5,10 +5,10 @@ How to run the bank worker and the receiver for Plaid's updates in the
 banks. The reasons are in [ADR 0018](adr/0018-bank-events-and-jobs.md) and
 [ADR 0021](adr/0021-linking-a-bank.md). The demo has none of this.
 
-**Steps 1 to 3 ran on the real services on 2026-12-25.** In step 4, the access check ran
-and found the role described there, and the worker saved two pretend banks and a new
-purchase. Everything after that has only been tried with stand-ins. Real banks are refused
-by the code until a separate decision.
+**Steps 1 to 5 ran on the real services on 2026-12-25,** with pretend banks. While
+updates were off, new links were refused. Not tried yet: going back to an older worker or
+receiver, and removing it all for good. Real banks are refused by the code until a separate
+decision.
 
 ```text
 Plaid → aadaa-webhooks (public) → a job in the database
@@ -144,9 +144,9 @@ gcloud projects remove-iam-policy-binding YOUR_PRIVATE_PROJECT --role roles/edit
     --member serviceAccount:NUMBER-compute@developer.gserviceaccount.com
 ```
 
-**With pretend banks.** On your computer, with `.env.plaid` from the
-[development guide](development.md#plaids-sandbox) and the three lines for
-[test users](private-environment.md#5-check-it) in `.env.private`:
+**With pretend banks.** Bank updates must be on, or linking answers 503. On your computer,
+with `.env.plaid` from the [development guide](development.md#plaids-sandbox) and the three
+lines for [test users](private-environment.md#5-check-it) in `.env.private`:
 
 ```sh
 make check-bank-updates ENV_FILE=.env.private
@@ -163,9 +163,9 @@ left deleted, and the worker ends their access at the pretend banks.
 Afterwards, delete the Supabase secret key again, and `.env.plaid`, so that Plaid's keys
 are only in Secret Manager and your password manager.
 
-**The off switch.** Run `off`, open **Accounts** on the site and check that saved accounts still show. In
-Cloud Shell, this must print nothing, which means that the API can no longer make links or
-open bank tokens:
+**The off switch.** Run `off`, open **Accounts** on the site and check that saved accounts
+still show. In Cloud Shell, this must print nothing, which means that the API can no longer
+make links or open bank tokens:
 
 ```sh
 gcloud run services describe aadaa-api --project YOUR_PRIVATE_PROJECT \

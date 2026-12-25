@@ -86,7 +86,9 @@ def test_browser_manual_accounts(
         # The figures from before the first account say nothing about it.
         held: list[Route] = []
         page.route("**/api/private/v1/overview", held.append, times=1)
-        page.keyboard.press("Enter")
+        # The scene can say that it loads before the request is made.
+        with page.expect_request("**/api/private/v1/overview"):
+            page.keyboard.press("Enter")
         expect(scene).to_contain_text("Loading totals")
         held[0].continue_()
         expect(scene).to_contain_text("No USD balance is known yet")
@@ -266,7 +268,8 @@ def test_browser_manual_accounts(
             currency.select_option("USD")
             held.clear()
             page.route("**/api/private/v1/accounts", held.append, times=1)
-            add.click()
+            with page.expect_request("**/api/private/v1/accounts"):
+                add.click()
             # Only the form tells what became of a save, so it can't be closed yet.
             expect(form.get_by_role("button", name="Close")).to_be_disabled()
             opener.dispatch_event("click")

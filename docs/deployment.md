@@ -1,8 +1,9 @@
 # Deployment guide
 
 How to put the demo online with made-up data. These steps first ran against real
-accounts on 2026-12-24. The rollback steps have not been tried yet. The reasons behind
-the setup are in [ADR 0012](adr/0012-hosting.md).
+accounts on 2026-12-24. The rollback was tried in the
+[private environment](private-environment.md#going-back), not on the demo. The reasons
+behind the setup are in [ADR 0012](adr/0012-hosting.md).
 
 The demo is at https://aadaa-seven.vercel.app.
 
