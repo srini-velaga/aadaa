@@ -6,6 +6,8 @@ function refuse(status: number, detail: string) {
   return Response.json({ detail }, { status, headers: HEADERS });
 }
 
+const FILES = new Set(["v1/me/export", "v1/transactions/download"]);
+
 /**
  * Passes signed-in requests from the browser to the API, which checks every one.
  * The token arrives in a header that only our own scripts can set, so no other
@@ -27,7 +29,7 @@ async function forward(
     return refuse(401, "Invalid session");
 
   // A file with a long history takes a while. The API's host allows no more than this.
-  const limit = path.join("/") === "v1/me/export" ? 30_000 : 10_000;
+  const limit = FILES.has(path.join("/")) ? 30_000 : 10_000;
   const type = request.headers.get("content-type");
   const url =
     (process.env.API_BASE_URL ?? "http://127.0.0.1:8000") +

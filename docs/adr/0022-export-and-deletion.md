@@ -86,7 +86,8 @@ protect and delete.
 
 ### Very long histories
 
-The web app waits 30 seconds for this answer and 10 for any other. The API's host also
+The web app waits 30 seconds for this answer and for the [one
+list](#one-list-of-transactions), and 10 for any other. The API's host also
 stops at 30. Rows are read in batches and compressed as they come, because holding them
 all would have stopped the hosted API, which has 512 MiB, for everyone. Measured on one
 core of a development machine, with a local database and made-up transactions:
@@ -133,7 +134,8 @@ current filters show, on all pages of the list and in the same order.
   never saved. The answer also says how many transactions the file has, and so does the page.
 - **A CSV can be uploaded again** into a manual account, with the same dates, amounts and
   merchants. Reading a file removes the apostrophe that made a merchant's name safe
-  ([0014](0014-csv-imports.md)). An upload has its own limits, such as 5,000 rows, takes one
+  ([0014](0014-csv-imports.md)). A name that had its own apostrophe before a formula sign,
+  as in `'=x`, loses it, because both are written the same. An upload has its own limits, such as 5,000 rows, takes one
   account and counts a pending transaction as posted.
 
 It loads the ledger once, like a page of the list. On a development machine 100,000 made-up

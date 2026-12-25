@@ -305,8 +305,12 @@ export function TransactionResults({
             {summarize(state)}
           </p>
         </div>
-        {onDownload && !isEmpty && state.phase !== "failed" ? (
-          <DownloadControl filters={state.applied} onDownload={onDownload} />
+        {onDownload ? (
+          <DownloadControl
+            filters={state.applied}
+            hasResults={!isEmpty && state.phase !== "failed"}
+            onDownload={onDownload}
+          />
         ) : null}
       </div>
 

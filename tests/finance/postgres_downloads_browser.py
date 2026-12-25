@@ -134,7 +134,24 @@ def test_browser_downloads(
         expect(results.get_by_role("alert")).to_contain_text("could not be made")
         assert not saved
 
+        page.unroute("**/v1/transactions/download")
+
+        # The person goes on while the file is prepared. They still get the answer.
+        def slow(route: Route) -> None:
+            page.get_by_label("Search").fill("nothing like this")
+            expect(results.get_by_text("No matching transactions")).to_be_visible()
+            route.continue_()
+
+        page.route("**/v1/transactions/download", slow)
+        next_code()
+        with page.expect_download():
+            save.click()
+        expect(results.get_by_text("60 transactions in")).to_be_visible()
+        expect(page.get_by_label("Search")).to_be_focused()
+
         # Nothing to download, so nothing to press.
+        page.reload()
+        expect(start).to_be_visible()
         page.get_by_label("Search").fill("nothing like this")
         expect(results.get_by_text("No matching transactions")).to_be_visible()
         expect(start).to_have_count(0)

@@ -1,7 +1,10 @@
 """Download a list of transactions as one file. See ADR 0022."""
 
+import io
 import json
+from collections.abc import Iterable
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -62,7 +65,8 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
     accounts, reasons = _reasons(conn, owner, ledger, decisions)
     found = _found(body, ledger, accounts)
     names = {row.id: row.name for row in _accounts(conn, owner)}
-    rows = [
+    # One at a time, because the ledger of a long history already takes much memory.
+    rows = (
         {
             "date": row.posted_on,
             "account": names[row.account_id],
@@ -74,15 +78,21 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
             "left_out_of_totals": reasons[row.id].kind if row.id in reasons else None,
         }
         for row in found
-    ]
+    )
     if body.format is FileFormat.CSV:
         content = write_csv(COLUMNS, rows)
     else:
-        plain = [
-            row | {"date": row["date"].isoformat(), "amount": f"{row['amount']:f}"}
-            for row in rows
-        ]
-        # One on each line is easy to look through, and short for a long history.
-        lines = (json.dumps(row, ensure_ascii=False) for row in plain)
-        content = "[\n" + ",\n".join(lines) + "\n]\n"
-    return TransactionFile(transactions=len(rows), content=content)
+        content = _write_json(rows)
+    return TransactionFile(transactions=len(found), content=content)
+
+
+def _write_json(rows: Iterable[dict[str, Any]]) -> str:
+    """One row on each line, which is easy to look through."""
+    text = io.StringIO()
+    before = "[\n"
+    for row in rows:
+        plain = row | {"date": row["date"].isoformat(), "amount": f"{row['amount']:f}"}
+        text.write(before + json.dumps(plain, ensure_ascii=False))
+        before = ",\n"
+    text.write("\n]\n" if before == ",\n" else "[]\n")
+    return text.getvalue()

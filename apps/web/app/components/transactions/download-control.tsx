@@ -29,16 +29,21 @@ const FORMATS: { value: DownloadFormat; label: string; type: string }[] = [
 /** Saves every transaction that matches the filters, also those not loaded yet. */
 export function DownloadControl({
   filters,
+  hasResults,
   onDownload,
 }: {
   /** Those of the list on screen. */
   filters: TransactionFilters;
+  hasResults: boolean;
   onDownload: DownloadTransactions;
 }) {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [open, setOpen] = useState(false);
+  // Once used it stays, because the list can change while a file is prepared.
+  const [used, setUsed] = useState(false);
   const [format, setFormat] = useState(FORMATS[0]);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -49,9 +54,16 @@ export function DownloadControl({
   }, [open]);
 
   function close() {
+    // Someone may have gone on to another part of the page. While a file is prepared
+    // the form is disabled, so then nothing has the focus.
+    const { activeElement } = document;
+    if (
+      activeElement === document.body ||
+      panelRef.current?.contains(activeElement)
+    )
+      buttonRef.current?.focus();
     setOpen(false);
     setRefusal(null);
-    buttonRef.current?.focus();
   }
 
   async function download(code: string) {
@@ -64,6 +76,8 @@ export function DownloadControl({
     });
     setBusy(false);
     if (problem !== undefined) return setRefusal(problem);
+    if (value.transactions === 0)
+      return setRefusal("No transaction matches your filters now.");
     const name = saveFile(
       new Blob([value.content], { type: format.type }),
       "aadaa-transactions",
@@ -75,6 +89,7 @@ export function DownloadControl({
     close();
   }
 
+  if (!hasResults && !used) return null;
   return (
     <>
       <button
@@ -87,6 +102,7 @@ export function DownloadControl({
           if (busy) return;
           if (open) return close();
           setSaved("");
+          setUsed(true);
           setOpen(true);
         }}
         className={SECONDARY_BUTTON_CLASS}
@@ -107,6 +123,7 @@ export function DownloadControl({
       {open ? (
         <section
           id={`${id}-panel`}
+          ref={panelRef}
           aria-labelledby={`${id}-title`}
           className={`${TILE_CLASS} w-full`}
         >
