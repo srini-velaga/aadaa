@@ -5,7 +5,8 @@ fails on our side. The emails name a problem and never an amount, a bank or a pe
 reasons are in [ADR 0027](adr/0027-failure-alerts.md). The email for a missing backup is
 described in [Backups](backups.md#when-the-email-arrives).
 
-**None of this has run on Google Cloud yet.** The scripts were tested with stand-ins.
+**Tested on Google Cloud on 2026-12-25:** every email below arrived, and so did the one that
+says that updates run again. The errors were made up.
 
 | Email | When | How often |
 | --- | --- | --- |

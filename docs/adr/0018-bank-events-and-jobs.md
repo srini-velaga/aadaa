@@ -154,7 +154,8 @@ rolled back, and the other runs in that process are tried again like any killed 
 Plaid settings from the API. Deploying a newer version changes none of them. Events that
 arrive while it is off become jobs, at most one waiting for each connection, and run later.
 Only the worker carries out deletions ([0022](0022-export-and-deletion.md)) and changed
-answers about possible copies ([0021](0021-linking-a-bank.md)), so these wait too. We accept that, because the switch is for emergencies.
+answers about possible copies ([0021](0021-linking-a-bank.md)), so these wait too. We
+accept that, because the switch is for emergencies.
 
 **The queue and the schedule are in `us-east4`,** because we could not confirm that Google
 offers both in `us-east5`, where the services run. Both only send small requests.
@@ -167,8 +168,8 @@ has the times: 20,000 transactions took 5 seconds on one computer, and should ta
 than a minute of the worker's 10 when hosted.
 
 `make check-bank-updates` measures a hosted sync, with the 240 transactions that fit into a
-pretend bank of Plaid's. On 2026-12-25 the update took 3.6 seconds and held the lock for
-about 2.2. No larger hosted sync is measured yet.
+pretend bank of Plaid's. On 2026-12-25 it ran twice. The longest update took 3.6 and 3.1
+seconds and held the lock for about 2.2. No larger hosted sync is measured yet.
 
 ## For later tickets
 

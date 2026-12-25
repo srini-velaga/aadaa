@@ -1,7 +1,7 @@
 # 0027 · Failure alerts and replay
 
 Proposed for [RKI-14](https://linear.app/rkive15/issue/RKI-14). The steps are in
-[Alerts](../alerts.md). Nothing here is deployed.
+[Alerts](../alerts.md). It has run in the private environment since 2026-12-25.
 
 ## Decision
 
@@ -61,7 +61,10 @@ On 2026-12-24, on a local computer with a stand-in for the bank:
 | Fix it, choose Try again twice, then deliver every old task again | Each transaction is there once, and the late tasks change nothing |
 | Restore into an empty database | Measured in [0024](0024-backups.md#what-was-measured) |
 
-**Still open until it is hosted:** each email arriving.
+On 2026-12-25, in the private environment: every email arrived, for made-up errors and for
+updates that were turned off. The one about a failed update was read in full and shows no
+amount, bank or name. The first hosted copy was restored on a computer
+([0024](0024-backups.md#what-was-measured)). No real outage has happened yet.
 
 ## Recovery targets
 
