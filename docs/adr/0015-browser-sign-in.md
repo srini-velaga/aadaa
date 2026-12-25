@@ -28,7 +28,9 @@ sign-in stays in its tab's sessionStorage and moves over once the authenticator 
 accepted. When another tab signs in, signs out or is replaced by someone else, each tab
 follows at once and drops what it showed. Another browser, a private window and the demo
 share nothing. Each tab gives the Supabase client its own key, because the client
-otherwise also sends the whole session around by itself, unfinished ones too. Only
+otherwise also sends the whole session around by itself, unfinished ones too. It also makes
+a new client for each session, so that work begun for one person can't go on with the next
+person's session. Only
 `@supabase/auth-js` is installed, because the wider client can also query a database.
 
 **30 minutes without use sign everyone out.** A press, a key or scrolling in any tab
@@ -39,7 +41,8 @@ stored session is used and once a second, not with one long timer, because a tim
 while a computer sleeps. A missing time or one in the future counts as too late.
 The tab that notices also ends the session at Supabase, and tries again for about 20
 minutes if it can't, as when a computer wakes without a network. An unfinished sign-in ends
-after 30 minutes without use of its own tab, because a setup key can be on the screen.
+after 30 minutes without use of its own tab, because a setup key can be on the screen. The
+time of that use is stored too, for a tab that is reloaded or restored.
 
 **One tab at a time changes the tokens.** Supabase
 [ends a session](https://supabase.com/docs/guides/auth/sessions) when a refresh token is
@@ -60,8 +63,10 @@ the browser renews it first. After someone signs out, the page says the session 
 over only when the API confirms it or Supabase says it no longer exists. Otherwise it
 says so and offers a retry with the tokens kept in memory. A confirmed sign-out goes to the
 homepage, or to Settings if there is something to say about a deletion. When the API
-refuses a request for data, the page signs out and tries once, without a message, to end
-the session at Supabase.
+refuses a request for data, as for a session that it finds too old, every tab signs out and
+says that the session ended. Nothing signs in again by itself. The page also ends the
+session at Supabase, without a message if it can't. Tabs tell each other the reason for the
+end through localStorage, where it isn't kept.
 
 **Sign-in takes the place of a private page.** Signed out, a private address shows the
 sign-in step instead of the page and the app's menu, and signing in shows that page. So no

@@ -68,6 +68,10 @@ function isGone(error: unknown) {
   );
 }
 
+/** What Supabase answers when a session no longer exists. */
+const noSession = () =>
+  Response.json({ error_code: "refresh_token_not_found" }, { status: 400 });
+
 /** Reads a token without trusting it. Only the API decides what it is worth. */
 function claims(token: string): {
   aal?: string;
@@ -165,8 +169,6 @@ export function createSession(
   // Rises whenever the session changes, so that late answers are dropped.
   let generation = 0;
   let retryAction: (() => Promise<void>) | null = null;
-  // Stops requests for a session that is over, which would store it again.
-  let ended = new AbortController();
   // Whether the stored session came from this sign-in's email code.
   let emailVerified = false;
   // The session behind what is on screen, at either level.
@@ -174,63 +176,15 @@ export function createSession(
   let lastChange: Promise<unknown> = Promise.resolve();
   // Sessions that have ended, in any tab. A late answer must not store them again.
   const over = new Set<string>();
-  // When a tab was last used, as far as this one knows.
-  let lastUsed = 0;
-  // The same for this tab alone, which is what an unfinished sign-in goes by.
-  let lastInput = Date.now();
+  // Why another tab ended the session, if it said so.
+  let endedBecause: SignedOutReason | null = null;
+  // A sign-out that the server has not confirmed.
+  let unconfirmed: (() => Promise<unknown>) | null = null;
   // What start() opens or could not open. Trying that again is up to the person.
   let tried: string | null = null;
   // Lets the other tabs go on once new tokens are stored.
   let tokensStored = () => {};
 
-  // auth-js sends whole sessions to every tab that uses the same key, so each
-  // tab gives it a different one. Storage keeps one name, for every tab.
-  const tabKey = `${KEY}-${crypto.randomUUID()}`;
-  const auth = new GoTrueClient({
-    url: issuer,
-    headers: { apikey: publishableKey },
-    storageKey: tabKey,
-    storage: {
-      getItem: (key) => {
-        if (key !== tabKey) return own.getItem(key.replace(tabKey, KEY));
-        const session = stored();
-        return session && JSON.stringify(session);
-      },
-      setItem: (key, value) => {
-        if (key === tabKey) store(JSON.parse(value));
-        else own.setItem(key.replace(tabKey, KEY), value);
-      },
-      removeItem: (key) => {
-        if (key !== tabKey) own.removeItem(key.replace(tabKey, KEY));
-        else if (own.getItem(KEY) !== null) own.removeItem(KEY);
-        else if (stored()) removeShared();
-      },
-    },
-    detectSessionInUrl: false,
-    fetch: (input, init) => {
-      const stop = new AbortController();
-      ended.signal.addEventListener("abort", () => stop.abort());
-      const send = () => timedFetch(input, init, stop);
-      const { pathname } = new URL(String(input));
-      const renews = pathname.endsWith("/token");
-      if (!renews && !/\/factors\/[^/]+\/verify$/.test(pathname)) return send();
-      return new Promise((resolve, reject) => {
-        oneTabAtATime(async () => {
-          const known = renews && alreadyRenewed(String(init?.body));
-          if (known) return resolve(known);
-          const response = await send();
-          const answer = new Response(await response.arrayBuffer(), response);
-          if (!response.ok) return resolve(answer);
-          await new Promise<void>((done) => {
-            tokensStored = done;
-            // In case the library drops them, as after signing out.
-            setTimeout(done, 1_000);
-            resolve(answer);
-          });
-        }).catch(reject);
-      });
-    },
-  });
   const api = createApiClient(`${origin}/api/private`);
 
   function emit(patch: Partial<SessionSnapshot>) {
@@ -238,99 +192,198 @@ export function createSession(
     for (const listener of listeners) listener();
   }
 
+  /** Sends a request of the library, or finds its answer in what another tab did. */
+  function answer(
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    stop: AbortController,
+  ) {
+    const send = () => timedFetch(input, init, stop);
+    const { pathname } = new URL(String(input));
+    const renews = pathname.endsWith("/token");
+    if (!renews && !/\/factors\/[^/]+\/verify$/.test(pathname)) return send();
+    return new Promise<Response>((resolve, reject) => {
+      oneTabAtATime(async () => {
+        const known = renews && alreadyRenewed(String(init?.body));
+        stop.signal.throwIfAborted();
+        if (known) return resolve(known);
+        const response = await send();
+        const copy = new Response(await response.arrayBuffer(), response);
+        if (!response.ok) return resolve(copy);
+        await new Promise<void>((done) => {
+          tokensStored = done;
+          // In case the library drops them, as after signing out.
+          setTimeout(done, 1_000);
+          resolve(copy);
+        });
+      }).catch(reject);
+    });
+  }
+
+  /**
+   * The library, for one session only. When the session changes, what is still running
+   * for the old one can neither read nor store anything, nor send another request.
+   */
+  function connect() {
+    const ended = new AbortController();
+    // auth-js sends whole sessions to every tab that uses the same key, so each
+    // client gets a different one. Storage keeps one name, for every tab.
+    const clientKey = `${KEY}-${crypto.randomUUID()}`;
+    const named = (key: string) => key.replace(clientKey, KEY);
+    const client = new GoTrueClient({
+      url: issuer,
+      headers: { apikey: publishableKey },
+      storageKey: clientKey,
+      storage: {
+        getItem: (key) => {
+          if (ended.signal.aborted) return null;
+          if (key !== clientKey) return own.getItem(named(key));
+          const session = stored();
+          return session && JSON.stringify(session);
+        },
+        setItem: (key, value) => {
+          if (ended.signal.aborted) return;
+          if (key === clientKey) store(JSON.parse(value));
+          else own.setItem(named(key), value);
+        },
+        removeItem: (key) => {
+          if (ended.signal.aborted) return;
+          if (key !== clientKey) own.removeItem(named(key));
+          else if (own.getItem(KEY) !== null) removeFrom(own);
+          else if (stored()) removeFrom(shared, "session_expired");
+        },
+      },
+      detectSessionInUrl: false,
+      fetch: async (input, init) => {
+        const stop = new AbortController();
+        const giveUp = () => stop.abort();
+        ended.signal.addEventListener("abort", giveUp);
+        try {
+          ended.signal.throwIfAborted();
+          return await answer(input, init, stop);
+        } catch (error) {
+          // The library would try a failed renewal again for half a minute.
+          if (ended.signal.aborted) return noSession();
+          throw error;
+        } finally {
+          ended.signal.removeEventListener("abort", giveUp);
+        }
+      },
+    });
+    client.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && !ended.signal.aborted && shownId)
+        forget("session_expired");
+    });
+    return {
+      client,
+      end() {
+        ended.abort();
+        void client.dispose();
+      },
+    };
+  }
+
   function inShared() {
-    return parse(shared.getItem(KEY));
+    const session = parse(shared.getItem(KEY));
+    return idOf(session) ? session : null;
   }
 
-  /** How long until everyone is signed out. Zero or less once it is too late. */
-  function timeLeft() {
-    const used = Number(shared.getItem(ACTIVITY_KEY));
-    const ago = Date.now() - used;
+  /** When a session was last used: a shared one in any tab, this tab's own in it. */
+  const lastUsed = (where: Storage) => Number(where.getItem(ACTIVITY_KEY));
+
+  /** How long until it ends for not being used. Zero or less once it is too late. */
+  function timeLeft(where: Storage) {
+    const ago = Date.now() - lastUsed(where);
     // A time in the future says nothing, as when the clock was turned back.
-    if (!(ago > -60_000)) return 0;
-    lastUsed = used;
-    return IDLE_LIMIT_MS - ago;
+    return ago > -60_000 ? IDLE_LIMIT_MS - ago : 0;
   }
 
-  function noteUse() {
-    lastUsed = Date.now();
-    shared.setItem(ACTIVITY_KEY, String(lastUsed));
+  function noteUse(where: Storage) {
+    where.setItem(ACTIVITY_KEY, String(Date.now()));
+  }
+
+  /** Other tabs hear the reason, which is not kept. */
+  function removeFrom(where: Storage, reason?: SignedOutReason) {
+    if (reason && where === shared)
+      shared.setItem(KEY, JSON.stringify({ reason }));
+    where.removeItem(KEY);
+    where.removeItem(ACTIVITY_KEY);
   }
 
   /** The session this tab may use. Never one that another tab has replaced or ended. */
   function stored(): StoredSession | null {
-    const session = parse(own.getItem(KEY)) ?? inShared();
+    const unfinished = parse(own.getItem(KEY));
+    const session = unfinished ?? inShared();
     const id = idOf(session);
     if (!id || over.has(id) || (shownId && shownId !== id)) return null;
-    return isFull(session) && timeLeft() <= 0 ? null : session;
+    return timeLeft(unfinished ? own : shared) > 0 ? session : null;
   }
 
   function store(session: StoredSession) {
     // Runs once this function is done.
     queueMicrotask(tokensStored);
     const id = idOf(session);
-    const before = inShared();
     if (!id || over.has(id)) return;
-    if (!isFull(session)) {
-      // Supabase can take a finished session back to the first level.
-      if (idOf(before) === id) removeShared();
+    const before = inShared();
+    const known = idOf(before) === id;
+    // This tab was paused, and others have changed the tokens since.
+    if (known && issuedAt(before) > issuedAt(session)) return;
+    const unfinished = idOf(parse(own.getItem(KEY))) === id;
+    if (isFull(session)) {
+      // Another tab has ended or replaced it.
+      if (!known && !unfinished) return;
+      if (unfinished) noteUse(shared);
+      shared.setItem(KEY, JSON.stringify(session));
+      removeFrom(own);
+      endUnused(before);
+    } else if (known) {
+      // Supabase took a finished session back to the first level.
+      shownId = id;
+      forget("session_expired");
+      endUnused(session);
+    } else {
+      if (!unfinished) noteUse(own);
       own.setItem(KEY, JSON.stringify(session));
-      return;
     }
-    const finishing = idOf(parse(own.getItem(KEY))) === id;
-    // Another tab has ended or replaced it.
-    if (!finishing && idOf(before) !== id) return;
-    // This tab was paused, and others have renewed the tokens since.
-    if (!finishing && issuedAt(before) > issuedAt(session)) return;
-    if (finishing) noteUse();
-    shared.setItem(KEY, JSON.stringify(session));
-    own.removeItem(KEY);
-    endUnused(before);
   }
 
   /** The answer to a renewal that another tab has done, or that came too late. */
   function alreadyRenewed(body: string) {
     checkActivity();
     const session = stored();
-    if (!session)
-      return Response.json(
-        { error_code: "refresh_token_not_found" },
-        { status: 400 },
-      );
+    if (!session) return noSession();
     const { refresh_token } = JSON.parse(body);
     return refresh_token === session.refresh_token
       ? null
       : Response.json(session);
   }
 
-  function removeShared() {
-    shared.removeItem(KEY);
-    shared.removeItem(ACTIVITY_KEY);
-  }
-
-  function clear() {
-    ended.abort();
-    ended = new AbortController();
+  function clear(reason?: SignedOutReason) {
+    connection.end();
     emailVerified = false;
-    own.removeItem(KEY);
+    endedBecause = null;
+    removeFrom(own);
     if (shownId) {
       over.add(shownId);
-      if (idOf(inShared()) === shownId) removeShared();
+      if (idOf(inShared()) === shownId) removeFrom(shared, reason);
     }
     shownId = null;
+    if (unconfirmed) keepTrying(unconfirmed);
+    unconfirmed = null;
+    connection = connect();
   }
 
   /** Forgets the session at once, without waiting for any server. */
   function forget(reason?: SignedOutReason) {
     generation += 1;
     retryAction = null;
-    clear();
+    clear(reason);
     emit({ ...LOADING, flow: signedOut(reason) });
   }
 
   async function run(
     pendingAction: Exclude<AuthPendingAction, null>,
-    work: () => Promise<Partial<SessionSnapshot>>,
+    work: (auth: GoTrueClient) => Promise<Partial<SessionSnapshot>>,
   ) {
     const mine = ++generation;
     retryAction = null;
@@ -338,7 +391,7 @@ export function createSession(
     let result: Partial<SessionSnapshot>;
     let failed = false;
     try {
-      result = await work();
+      result = await work(connection.client);
     } catch (error) {
       failed = true;
       result = { error: describe(error) };
@@ -368,7 +421,7 @@ export function createSession(
   }
 
   /** Works out the step from the stored session. */
-  async function resume(): Promise<Partial<SessionSnapshot>> {
+  async function resume(auth: GoTrueClient): Promise<Partial<SessionSnapshot>> {
     const session = stored();
     if (!session) return { flow: signedOut(), sessionId: null };
     if (isFull(session)) return opened(session);
@@ -398,7 +451,7 @@ export function createSession(
   }
 
   /** Asks Supabase for a new authenticator. It counts only once confirmed. */
-  async function enroll(): Promise<AuthenticatorSetup> {
+  async function enroll(auth: GoTrueClient): Promise<AuthenticatorSetup> {
     const { all } = unwrap(await auth.mfa.listFactors());
     const names = new Set<string | undefined>();
     for (const { id: factorId, status, friendly_name } of all)
@@ -424,7 +477,11 @@ export function createSession(
   }
 
   /** Whether the code belongs to one of these authenticators. */
-  async function matches(code: string, factors: { id: string }[]) {
+  async function matches(
+    auth: GoTrueClient,
+    code: string,
+    factors: { id: string }[],
+  ) {
     for (const { id: factorId } of factors) {
       const { error } = await auth.mfa.challengeAndVerify({ factorId, code });
       if (!error) return true;
@@ -437,7 +494,9 @@ export function createSession(
    * Runs a change to the authenticators for the session on screen. One at a time,
    * so that cancelling can't delete a backup that is just being accepted.
    */
-  function manage<T>(work: () => Promise<T>): Promise<Outcome<T>> {
+  function manage<T>(
+    work: (auth: GoTrueClient) => Promise<T>,
+  ): Promise<Outcome<T>> {
     const { sessionId } = snapshot;
     const check = () => {
       checkActivity();
@@ -447,7 +506,7 @@ export function createSession(
     const change = lastChange.then(async (): Promise<Outcome<T>> => {
       try {
         check();
-        const value = await work();
+        const value = await work(connection.client);
         check();
         return { value };
       } catch (error) {
@@ -493,10 +552,8 @@ export function createSession(
     };
   }
 
-  /** Ends a session that no tab will use again. Nobody waits for the answer. */
-  function endUnused(session: StoredSession | null) {
-    if (!session || idOf(session) === idOf(inShared())) return;
-    const end = ending(session);
+  /** Nobody waits for the answer, or hears that it failed. */
+  function keepTrying(end: () => Promise<unknown>) {
     const waits = [...END_AGAIN_MS];
     const attempt = () =>
       void end().catch(() => {
@@ -506,7 +563,13 @@ export function createSession(
     attempt();
   }
 
-  async function sendCode(email: string) {
+  /** Ends a session that no tab will use again. */
+  function endUnused(session: StoredSession | null) {
+    if (session && idOf(session) !== idOf(inShared()))
+      keepTrying(ending(session));
+  }
+
+  async function sendCode(auth: GoTrueClient, email: string) {
     const { error } = await auth.signInWithOtp({
       email,
       options: { shouldCreateUser: false },
@@ -519,9 +582,7 @@ export function createSession(
     });
   }
 
-  auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_OUT" && shownId) forget("session_expired");
-  });
+  let connection = connect();
 
   /** Opens a sign-in that was finished in another tab, in place of what is here. */
   function follow(session: StoredSession) {
@@ -541,27 +602,27 @@ export function createSession(
    */
   function checkActivity() {
     let session = inShared();
-    let id = idOf(session);
-    if (id && over.has(id)) {
+    if (over.has(idOf(session) ?? "")) {
       // An answer that was late in another tab stored it again.
-      removeShared();
-      session = id = null;
+      removeFrom(shared);
+      session = null;
     }
     const { sessionId } = snapshot;
-    if (sessionId && !id) {
-      const idle = Date.now() - lastUsed >= IDLE_LIMIT_MS;
-      forget(idle ? "inactive" : "user_signed_out");
-    } else if (session && timeLeft() <= 0) {
-      if (sessionId) forget("inactive");
-      removeShared();
+    if (session && timeLeft(shared) <= 0) {
+      if (idOf(session) === sessionId) forget("inactive");
+      else removeFrom(shared, "inactive");
       endUnused(session);
-    } else if (session && id !== sessionId) {
-      if (id !== tried) follow(session);
+    } else if (session && idOf(session) !== sessionId) {
+      if (idOf(session) !== tried) follow(session);
     } else if (session) {
-      const left = timeLeft();
-      const signOutAt = left <= WARNING_MS ? lastUsed + IDLE_LIMIT_MS : null;
+      const signOutAt =
+        timeLeft(shared) <= WARNING_MS
+          ? lastUsed(shared) + IDLE_LIMIT_MS
+          : null;
       if (signOutAt !== snapshot.signOutAt) emit({ signOutAt });
-    } else if (shownId && Date.now() - lastInput >= IDLE_LIMIT_MS) {
+    } else if (sessionId) {
+      forget(endedBecause ?? "user_signed_out");
+    } else if (shownId && timeLeft(own) <= 0) {
       // Half a sign-in opens nothing, but a setup key can be on the screen.
       const unfinished = parse(own.getItem(KEY));
       forget("inactive");
@@ -572,16 +633,20 @@ export function createSession(
   /** Notes that someone is using the page, unless they came back too late. */
   function noteInput() {
     checkActivity();
-    lastInput = Date.now();
     // Once the warning shows, only its button counts.
-    if (!snapshot.sessionId || snapshot.signOutAt) return;
-    if (Date.now() - lastUsed >= NOTE_EVERY_MS) noteUse();
+    if (!shownId || snapshot.signOutAt) return;
+    const where = snapshot.sessionId ? shared : own;
+    if (Date.now() - lastUsed(where) >= NOTE_EVERY_MS) noteUse(where);
   }
 
   if (typeof window !== "undefined") {
     window.addEventListener("storage", ({ key, oldValue, newValue }) => {
-      const before = key === KEY ? idOf(parse(oldValue)) : null;
-      if (before && before !== idOf(parse(newValue))) over.add(before);
+      if (key === KEY) {
+        const before = idOf(parse(oldValue));
+        const next = parse(newValue) as { reason?: SignedOutReason } | null;
+        if (before && before !== idOf(parse(newValue))) over.add(before);
+        if (next?.reason) endedBecause = next.reason;
+      }
       checkActivity();
     });
     window.addEventListener("pageshow", () => {
@@ -590,7 +655,7 @@ export function createSession(
       if (shownId && !stored()) forget("session_expired");
     });
     window.addEventListener("visibilitychange", checkActivity);
-    for (const input of ["pointerdown", "keydown", "wheel"])
+    for (const input of ["pointerdown", "keydown", "wheel", "click", "input"])
       window.addEventListener(input, noteInput, {
         capture: true,
         passive: true,
@@ -600,18 +665,21 @@ export function createSession(
 
   async function start() {
     const mine = generation;
+    const auth = connection.client;
     const full = inShared();
     const left = parse(own.getItem(KEY));
-    if (full && timeLeft() <= 0) {
-      removeShared();
+    const idle =
+      (full && timeLeft(shared) <= 0) || (left && !full && timeLeft(own) <= 0);
+    if (full && idle) {
+      removeFrom(shared, "inactive");
       endUnused(full);
-      if (!left) return emit({ flow: signedOut("inactive") });
     }
     // A finished sign-in goes first. Before RKI-128 it was kept here.
-    if (left && (inShared() || isFull(left))) {
-      own.removeItem(KEY);
+    if (left && (inShared() || isFull(left) || timeLeft(own) <= 0)) {
+      removeFrom(own);
       endUnused(left);
     }
+    if (idle && !stored()) return emit({ flow: signedOut("inactive") });
     tried = idOf(inShared());
     const wasStored = stored() !== null;
     let next: Partial<SessionSnapshot>;
@@ -621,7 +689,7 @@ export function createSession(
       next =
         wasStored && !stored()
           ? { flow: signedOut("session_expired") }
-          : await resume();
+          : await resume(auth);
     } catch (error) {
       next =
         wasStored && !stored()
@@ -641,9 +709,12 @@ export function createSession(
     forget("user_signed_out");
     if (!session) return;
     const end = ending(session);
+    unconfirmed = end;
     await run("signing_out", async () => {
       try {
-        return (await end())
+        const confirmed = await end();
+        if (unconfirmed === end) unconfirmed = null;
+        return confirmed
           ? {}
           : {
               statusMessage:
@@ -664,7 +735,7 @@ export function createSession(
     stay() {
       checkActivity();
       if (!snapshot.sessionId) return;
-      noteUse();
+      noteUse(shared);
       checkActivity();
     },
 
@@ -681,11 +752,11 @@ export function createSession(
       shownId ??= idOf(left);
       clear();
       endUnused(left);
-      await run("signing_in", async () => ({
+      await run("signing_in", async (auth) => ({
         flow: {
           step: "verification_required",
           email,
-          sentAtLabel: await sendCode(email),
+          sentAtLabel: await sendCode(auth, email),
           resendCount: 0,
         },
       }));
@@ -694,10 +765,10 @@ export function createSession(
     async resendCode() {
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
-      await run("resending_verification", async () => ({
+      await run("resending_verification", async (auth) => ({
         flow: {
           ...flow,
-          sentAtLabel: await sendCode(flow.email),
+          sentAtLabel: await sendCode(auth, flow.email),
           resendCount: flow.resendCount + 1,
         },
       }));
@@ -707,12 +778,12 @@ export function createSession(
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
       const { email } = flow;
-      await run("confirming_verification", async () => {
+      await run("confirming_verification", async (auth) => {
         // The code works once. Trying again continues from the session it opened.
         if (!emailVerified)
           unwrap(await auth.verifyOtp({ email, token, type: "email" }));
         emailVerified = true;
-        return resume();
+        return resume(auth);
       });
     },
 
@@ -720,9 +791,9 @@ export function createSession(
       const { flow } = snapshot;
       if (flow?.step !== "mfa_challenge") return;
       emit({ flow: { ...flow, challengeStatus: "active" } });
-      await run("verifying_mfa", async () => {
+      await run("verifying_mfa", async (auth) => {
         const { totp } = unwrap(await auth.mfa.listFactors());
-        if (await matches(code, totp)) return resume();
+        if (await matches(auth, code, totp)) return resume(auth);
         return { flow: { ...flow, challengeStatus: "invalid" } };
       });
     },
@@ -731,11 +802,11 @@ export function createSession(
     async startSetup() {
       const { flow } = snapshot;
       if (flow?.step !== "authenticator_setup") return;
-      await run("starting_setup", async () => {
+      await run("starting_setup", async (auth) => {
         const { totp } = unwrap(await auth.mfa.listFactors());
-        if (totp.length) return resume();
+        if (totp.length) return resume(auth);
         return {
-          flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+          flow: { ...flow, setup: await enroll(auth), codeStatus: "active" },
         };
       });
     },
@@ -758,13 +829,13 @@ export function createSession(
       if (flow?.step !== "authenticator_setup" || !flow.setup) return;
       const { id } = flow.setup;
       emit({ flow: { ...flow, codeStatus: "active" } });
-      await run("verifying_mfa", async () => {
+      await run("verifying_mfa", async (auth) => {
         const { all, totp } = unwrap(await auth.mfa.listFactors());
         // Another tab may have finished first. Then this is a normal sign-in.
-        if (totp.length) return resume();
+        if (totp.length) return resume(auth);
         if (!all.some((factor) => factor.id === id))
           return {
-            flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+            flow: { ...flow, setup: await enroll(auth), codeStatus: "active" },
             error: {
               kind: "expired_challenge",
               message:
@@ -772,7 +843,7 @@ export function createSession(
               canRetry: false,
             },
           };
-        if (await matches(code, [{ id }])) return resume();
+        if (await matches(auth, code, [{ id }])) return resume(auth);
         return { flow: { ...flow, codeStatus: "invalid" } };
       });
     },
@@ -783,7 +854,7 @@ export function createSession(
      */
     authenticators: {
       list: () =>
-        manage(async (): Promise<Authenticator[]> => {
+        manage(async (auth): Promise<Authenticator[]> => {
           const { totp } = unwrap(await auth.mfa.listFactors());
           return totp.map(({ id, friendly_name, created_at }) => ({
             id,
@@ -794,34 +865,36 @@ export function createSession(
 
       /** Enters a new code, for an API action that accepts only a fresh one. */
       check: (code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { totp } = unwrap(await auth.mfa.listFactors());
-          if (!(await matches(code, totp))) throw new SessionProblem(NO_MATCH);
+          if (!(await matches(auth, code, totp)))
+            throw new SessionProblem(NO_MATCH);
           return true;
         }),
 
       add: (code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { totp } = unwrap(await auth.mfa.listFactors());
-          if (!(await matches(code, totp))) throw new SessionProblem(NO_MATCH);
-          return enroll();
+          if (!(await matches(auth, code, totp)))
+            throw new SessionProblem(NO_MATCH);
+          return enroll(auth);
         }),
 
       confirm: (id: string, code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { all } = unwrap(await auth.mfa.listFactors());
           if (!all.some((factor) => factor.id === id))
             throw new SessionProblem(
               "That setup is no longer valid. Remove it from your app and start again.",
             );
-          if (!(await matches(code, [{ id }])))
+          if (!(await matches(auth, code, [{ id }])))
             throw new SessionProblem(NO_MATCH);
           return true;
         }),
 
       /** An unfinished one still works for whoever saw its key, so drop it. */
       cancel: (id: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { data, error } = await auth.mfa.listFactors();
           const pending = data?.all.some(
             (factor) => factor.id === id && factor.status === "unverified",
@@ -837,14 +910,14 @@ export function createSession(
         }),
 
       remove: (id: string, code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { totp } = unwrap(await auth.mfa.listFactors());
           const kept = totp.filter((factor) => factor.id !== id);
           if (!kept.length)
             throw new SessionProblem(
               "Add another authenticator before you remove this one.",
             );
-          if (!(await matches(code, kept)))
+          if (!(await matches(auth, code, kept)))
             throw new SessionProblem(
               "That code did not match. Use the authenticator you are keeping.",
             );
@@ -879,6 +952,7 @@ export function createSession(
       // Read first, because the check can open the next person's session.
       const { sessionId } = snapshot;
       checkActivity();
+      const auth = connection.client;
       const { session } = unwrap(await auth.getSession());
       if (
         !session ||
