@@ -114,6 +114,9 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             if not gates[name].wait(timeout=10):
                 self.send_error(504)
                 return
+            if "start=" in self.path and gates.pop("fail_month", None):
+                self.send_error(503)
+                return
             if name == "overview" and gates.pop("fail_once", None):
                 gates[name].clear()
                 self.send_error(503)
@@ -215,4 +218,42 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     assert scene.evaluate("el => el.offsetHeight") == height
     for link in (*spending.get_by_role("link").all(), *flow.get_by_role("link").all()):
         assert link.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
+    assert_stable_layout(page)
+
+
+@pytest.mark.parametrize("width", [1280, 700, 360])
+def test_spending_before_transactions(
+    page: Page, gates: dict[str, Event], width: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    observe_layout_shifts(page)
+    page.goto("/transactions", wait_until="commit")
+    main = page.get_by_role("main")
+    scene = main.locator(".scene")
+    expect(scene).to_contain_text("Loading spending…")
+    expect(scene).not_to_contain_text("$")
+    height = scene.evaluate("el => el.offsetHeight")
+    gates["fail_month"] = Event()
+    gates["cash-flow"].set()
+    expect(scene).to_contain_text("Spent in Dec 2025 (partial)$5.00$100.00 came in")
+    went = main.get_by_role("region", name="Where December 2025 went")
+    expect(went).to_have_count(0)
+    main.get_by_role("button", name="Try again: Categories").click()
+    expect(went.get_by_role("link", name="Dining $5.00")).to_be_visible()
+    assert scene.evaluate("el => el.offsetHeight") == height
+
+    slider = scene.get_by_role("slider", name="Spending by month")
+    slider.press("End")
+    expect(slider).to_have_attribute(
+        "aria-valuetext", "Dec 2025: $5.00 spent (partial). $100.00 came in"
+    )
+    expect(scene.locator("[data-part=selected]")).to_be_visible()
+    expect(scene.locator("circle")).to_have_count(1)  # Only the sun.
+    slider.press("Escape")
+    expect(scene.locator("[data-part=selected]")).to_have_count(0)
+
+    gates["accounts"].set()
+    gates["transactions"].set()
+    expect(main.get_by_role("row").filter(has_text="Synthetic cafe")).to_be_visible()
+    expect(scene).to_contain_text("Accounts: Synthetic savings")
     assert_stable_layout(page)

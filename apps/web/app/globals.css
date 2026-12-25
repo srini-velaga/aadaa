@@ -142,7 +142,7 @@ body {
     opacity: 0;
   }
 }
-/* The scene on Overview. Its ground hides the foot of the hills while they rise. */
+/* A scene. Its ground hides the foot of the hills while they rise. */
 @keyframes settle-sun {
   from {
     transform: translateY(70%);

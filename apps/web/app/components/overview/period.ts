@@ -5,6 +5,13 @@ import { formatTransactionDate as date } from "../transactions/transactions.form
 
 type Months = components["schemas"]["CashFlow"]["months"];
 
+/** The range of one month, for the API. */
+export function monthRange(period: string) {
+  const end = new Date(period + "-01");
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  return { start: period, end: end.toISOString().slice(0, 7) };
+}
+
 /** Cash flow always returns a contiguous range, including unknown months. */
 function range(months: Months) {
   const last = new Date(months[months.length - 1].period + "-01");

@@ -11,7 +11,7 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 | Colors, category icons and menu | New | RKI-119 |
 | Net worth on Overview | New | RKI-120 |
 | The rest of Overview | New | RKI-122 |
-| Transactions | Old | RKI-123 |
+| Transactions | New | RKI-123 |
 | Accounts, Investments, Settings and sign-in | Old | RKI-124 |
 | Homepage | Old | RKI-125 |
 
@@ -59,11 +59,12 @@ The five colors were checked together for color vision deficiency. The gray was 
 Net worth and monthly spending are drawn as hills under a sky. The hills are the data, not decoration.
 
 - Curve between months without rising above or dipping below the real figures.
-- Start spending at zero. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
-- Draw a month without data as a pale gap marked “No data”, with no line across it.
+- Start spending at zero, or lower when refunds make a month negative. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
+- Draw a month without data as a pale gap marked “No data” (`mist` on mint, ink at 25% on peach), with no line across it.
 - Label the highest month with its amount.
-- On hover, touch or arrow keys, show one vertical line and change the figure above to that month and its change from the month before. Show **no circles**, on hover or at rest.
-- Take every change from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
+- On hover, touch or arrow keys, show one vertical line and change the figure above to that month. Net worth adds its change from the month before, and spending what came in. Show **no circles**, on hover or at rest.
+- Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.
+- Take every change of net worth from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
 - The sun stays in one place. It never follows the pointer or the timeline.
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
 
@@ -73,7 +74,11 @@ Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.
 
 On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only.
 
-A row that does not count says “Not counted” and the reason in a few words. The full sentence goes in the details window.
+A row that does not count says “Not counted” and the reason in a few words, or “Left out by you”. The full sentence goes in the details window.
+
+On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.
+
+Filters are pills in one row above the list, without a tile of their own. They wrap where there is no room, and on phones all but search and account fold behind “More filters” with a count. A pill that narrows the list turns mint. A link to part of a list goes to the filters and the results, past the scene.
 
 ## Words, numbers and states
 
@@ -124,7 +129,7 @@ Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [Chart
 
 Charts stay still, apart from the hills. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-On each visit the sun and the hills of the net worth scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
 
 ## Homepage
 

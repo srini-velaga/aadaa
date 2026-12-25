@@ -3,6 +3,7 @@
 import {
   Suspense,
   use,
+  useEffect,
   useState,
   type ComponentType,
   type ReactNode,
@@ -66,6 +67,21 @@ export function useRequest<T>(
 ) {
   const [request, setRequest] = useState(initial);
   return { request, retry: () => setRequest(load().catch(() => null)) };
+}
+
+/** Undefined while loading, and null when it could not be loaded. */
+export function useAnswer<T>(request: Promise<T>) {
+  const [answer, setAnswer] = useState<T>();
+  useEffect(() => {
+    let current = true;
+    request.then((value) => {
+      if (current) setAnswer(value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [request]);
+  return answer;
 }
 
 export function Section<T>({

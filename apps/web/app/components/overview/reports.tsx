@@ -1,8 +1,8 @@
 "use client";
 
 import type { components } from "@finance/api-client";
-import { use, useEffect, useState } from "react";
-import { Section, useRequest } from "../report";
+import { use } from "react";
+import { Section, useAnswer, useRequest } from "../report";
 import type { TransactionPage } from "../transactions/transactions.types";
 import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
@@ -44,21 +44,6 @@ export function PendingReports() {
       </div>
     </>
   );
-}
-
-/** Undefined while loading, and null when it could not be loaded. */
-function useAnswer<T>(request: Promise<T>) {
-  const [answer, setAnswer] = useState<T>();
-  useEffect(() => {
-    let current = true;
-    request.then((value) => {
-      if (current) setAnswer(value);
-    });
-    return () => {
-      current = false;
-    };
-  }, [request]);
-  return answer;
 }
 
 /**

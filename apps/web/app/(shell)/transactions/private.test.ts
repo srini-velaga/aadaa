@@ -46,6 +46,22 @@ it("reads the signed-in list, never the demo one", async () => {
   });
 });
 
+it("reads the owner's months, and one month up to the next", async () => {
+  const { send, loadCashFlow, loadMonth } = source(new Response(), { a: 1 });
+  expect(await loadCashFlow()).toEqual({ a: 1 });
+  expect(await loadMonth("2025-12")).toEqual({ a: 1 });
+  const headers = { Authorization: "Bearer synthetic" };
+  expect(send.mock.calls).toEqual([
+    ["/v1/cash-flow", { headers }],
+    [
+      "/v1/cash-flow",
+      { headers, params: { query: { start: "2025-12", end: "2026-01" } } },
+    ],
+  ]);
+  const refused = source(new Response(null, { status: 503 }), { a: 1 });
+  expect(await refused.loadMonth("2025-12")).toBeNull();
+});
+
 it("passes on which accounts have transactions that were not saved", async () => {
   const filters = readFilters(new URLSearchParams());
   const read = async (page: object) =>
