@@ -24,6 +24,7 @@ from database.ledger import (
     Remove,
     answered_transactions,
     apply_changes,
+    combine_transactions,
     load_ledger,
     lock_ledger,
     renumber_transaction,
@@ -337,13 +338,6 @@ def save_sync(
         ledger += _hide(r for r in live.values() if r.source_id in missing_rows)
         closed |= missing_gaps
     apply_changes(conn, owner_id, ledger)
-    after = _stored_rows(conn, owner_id, connection_id)
-    open_gaps = {g.source_id: g for g in saved_gaps if g.source_id not in closed} | gaps
-    old_rows, old_gaps = _outdated(after, open_gaps, accounts)
-    apply_changes(conn, owner_id, _hide(old_rows))
-    closed |= old_gaps - gaps.keys()
-    counted = {r.id for r in after if r.removed_at is None} - {r.id for r in old_rows}
-    _keep_answers(conn, owner_id, stored, after, counted, accounts)
     _save_gaps(
         conn,
         owner_id,
@@ -351,7 +345,40 @@ def save_sync(
         closed=[g.source_id for g in saved_gaps if g.source_id in closed],
         gaps=gaps.values(),
     )
+    _replace_history(conn, owner_id, connection_id, stored)
     return True
+
+
+def combine_accounts(
+    conn: Connection,
+    owner_id: UUID,
+    connection_id: UUID,
+    old_account_id: UUID,
+    new_account_id: UUID,
+    link_number: int,
+) -> None:
+    """Move an account's rows into the one that it turned out to be.
+
+    Link its provider account there first. The rows replace what that account has from
+    an older link, as if a sync had just fetched them.
+    """
+    earlier = _stored_rows(conn, owner_id, connection_id)
+    combine_transactions(conn, owner_id, old_account_id, new_account_id, link_number)
+    _replace_history(conn, owner_id, connection_id, earlier)
+
+
+def _replace_history(
+    conn: Connection, owner_id: UUID, connection_id: UUID, earlier: Sequence[Row[Any]]
+) -> None:
+    """Hide what the new history of an account covers, and pass the answers on."""
+    accounts = linked_accounts(conn, owner_id, connection_id, retired=True)
+    stored = _stored_rows(conn, owner_id, connection_id)
+    gaps = {g.source_id: g for g in _saved_gaps(conn, owner_id, connection_id)}
+    old_rows, old_gaps = _outdated(stored, gaps, accounts)
+    apply_changes(conn, owner_id, _hide(old_rows))
+    counted = {r.id for r in stored if r.removed_at is None} - {r.id for r in old_rows}
+    _keep_answers(conn, owner_id, earlier, stored, counted, accounts)
+    _save_gaps(conn, owner_id, connection_id, closed=old_gaps, gaps=())
 
 
 def _hide(rows: Iterable[Row[Any]]) -> list[Change]:
@@ -437,19 +464,19 @@ def _missing(
 
 def _outdated(
     stored: Sequence[Row[Any]],
-    open_gaps: Mapping[str, Row[Any] | Gap],
+    open_gaps: Mapping[str, Row[Any]],
     accounts: Mapping[str, Row[Any]],
 ) -> tuple[list[Row[Any]], set[str]]:
     """Find what an account still has from an old ID and its new history covers.
 
-    That history can arrive in parts. A day is covered if the new ID lists a posted
+    That history can arrive in parts. A day is covered if the new ID listed a posted
     row on it or shortly before, so one late row does not hide months that the
-    provider no longer offers.
+    provider no longer offers. One that it has withdrawn since covers its days too.
     """
     current = _link_numbers(accounts)
     listed = [row for row in stored if row.removed_at is None]
     days: dict[UUID, list[date]] = {}
-    for row in listed:
+    for row in stored:
         if row.link_number == current[row.account_id] and not row.pending:
             days.setdefault(row.account_id, []).append(row.posted_on)
     for found in days.values():

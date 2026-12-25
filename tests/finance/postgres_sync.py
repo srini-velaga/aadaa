@@ -889,10 +889,13 @@ def test_a_worker_cannot_touch_imported_rows(
     runtime: Engine,  # noqa: F811
     worker: Engine,
 ) -> None:
-    connect(runtime, EVERYDAY, MockProvider())
+    provider = MockProvider()
+    connection, credential = connect(runtime, EVERYDAY, provider)
+    # Its own rows cannot change their account either. See ADR 0021.
+    sync_connection(worker, provider, DEMO, connection, credential)
     batch = add_import(runtime)
     with owner_transaction(worker, DEMO) as conn:
-        for change in ({"amount": 0}, {"current": False}):
+        for change in ({"amount": 0}, {"current": False}, {"account_id": CARD}):
             mine = sa.update(TransactionRow).where(TransactionRow.import_id == batch)
             assert conn.execute(mine.values(**change)).rowcount == 0
     for forbidden in (

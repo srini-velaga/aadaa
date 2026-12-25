@@ -3,6 +3,7 @@ import type { components } from "@finance/api-client";
 // Apart from banks.ts, because pages of the demo use this too.
 export type Bank = components["schemas"]["BankConnection"];
 export type Copy = Bank["possible_copies"][number];
+export type AnsweredCopy = Bank["answered_copies"][number];
 
 // So that a clock which is a little off does not hide an update that is due.
 const CLOCK_MS = 60_000;

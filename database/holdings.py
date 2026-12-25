@@ -7,6 +7,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid5
 
 import sqlalchemy as sa
@@ -187,6 +188,55 @@ def record_holdings(conn: Connection, snapshot: HoldingsSnapshot) -> None:
                 for position in snapshot.positions
             ],
         )
+
+
+def move_holdings(
+    conn: Connection,
+    owner_id: UUID,
+    old_account_id: UUID,
+    new_account_id: UUID,
+    after: datetime | None = None,
+) -> None:
+    """Move the snapshots after an instant, or all, to the account they belong to."""
+    head, held = HoldingSnapshotRow, HoldingRow
+
+    def moving(table: type[HoldingSnapshotRow | HoldingRow]) -> tuple[Any, ...]:
+        later = () if after is None else (table.as_of > after,)
+        return table.owner_id == owner_id, table.account_id == old_account_id, *later
+
+    copied = conn.scalars(
+        insert(head)
+        .from_select(
+            ["owner_id", "account_id", "as_of", "currency", "cash"],
+            select(
+                head.owner_id,
+                sa.literal(new_account_id),
+                head.as_of,
+                head.currency,
+                head.cash,
+            ).where(*moving(head)),
+        )
+        # A snapshot of the same instant is already there, and never changes.
+        .on_conflict_do_nothing()
+        .returning(head.as_of)
+    ).all()
+    facts = (
+        held.as_of,
+        held.security_id,
+        held.quantity,
+        held.price,
+        held.price_currency,
+    )
+    conn.execute(
+        insert(held).from_select(
+            ["owner_id", "account_id", *(column.key for column in facts)],
+            select(held.owner_id, sa.literal(new_account_id), *facts).where(
+                *moving(held), held.as_of.in_(copied)
+            ),
+        )
+    )
+    for table in (held, head):
+        conn.execute(sa.delete(table).where(*moving(table)))
 
 
 def load_holdings(

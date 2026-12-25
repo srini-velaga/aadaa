@@ -22,6 +22,7 @@ const bank: BankView = {
   holdings_updated_at: null,
   accounts: [],
   possible_copies: [],
+  answered_copies: [],
   updating: false,
 };
 
@@ -93,6 +94,7 @@ it("updates the bank's accounts and leaves newer changes to others alone", () =>
   const shown = [
     row("manual", "Renamed since"),
     row("linked", "Old", { readOnly: true }),
+    row("copy", "The same as another one after all", { readOnly: true }),
     row("archived", "Archived since", { readOnly: true, archivedAt: "now" }),
   ];
   const found = [

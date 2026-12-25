@@ -20,7 +20,7 @@ from financial_core.connections import (
 from sqlalchemy import Connection, Row, Select, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from database.balances import record_balance
+from database.balances import record_balance, shown_balances
 from database.credentials import forget_credential
 from database.ledger import lock_ledger
 from database.models import (
@@ -28,6 +28,7 @@ from database.models import (
     BalanceSnapshot,
     BankConsent,
     Observation,
+    PossibleCopy,
     ProviderAccountRow,
     ProviderConnection,
 )
@@ -67,12 +68,26 @@ def save_balances(
     """Keep the last reading of each day, and return the accounts not linked yet.
 
     A repeated reading stores nothing, and neither does one that is older than the
-    account's last one. Entries are only ever added, as in ADR 0005.
+    account's last one. Entries are only ever added, as in ADR 0005. The first reading
+    after the owner's answer about a possible copy is always stored, because it may turn
+    out to be another account's.
     """
     # Runs for the same connection take turns, so that each sees the one before.
     require_consent(conn, owner_id, connection_id)
     accounts = linked_accounts(conn, owner_id, connection_id)
     now = conn.execute(select(func.clock_timestamp())).scalar_one()
+    answered: dict[UUID, datetime] = {}
+    for copy in conn.execute(
+        select(PossibleCopy.may_be, PossibleCopy.answered_at)
+        .where(
+            PossibleCopy.owner_id == owner_id,
+            PossibleCopy.connection_id == connection_id,
+            PossibleCopy.answered_at.is_not(None),
+            ~PossibleCopy.closed,
+        )
+        .order_by(PossibleCopy.answered_at)
+    ):
+        answered |= dict.fromkeys(copy.may_be, copy.answered_at)
     for reading in readings:
         account = accounts.get(reading.source_account_id)
         if account is None or account.id is None:
@@ -82,7 +97,7 @@ def save_balances(
             amount = reading.amount.amount
         # A clock that runs ahead would otherwise block every later reading.
         source_at = min(reading.source_at, now)
-        _save(conn, owner_id, account, amount, source_at)
+        _save(conn, owner_id, account, amount, source_at, answered.get(account.id))
     return {r.source_account_id for r in readings} - accounts.keys()
 
 
@@ -92,6 +107,7 @@ def _save(
     account: Row[Any],
     amount: Decimal | None,
     source_at: datetime,
+    answered_at: datetime | None,
 ) -> None:
     day = closing_day(source_at)
     last = conn.execute(
@@ -118,7 +134,11 @@ def _save(
     ).one_or_none()
     if last is not None and source_at < last.source_at:
         return
-    if last is not None and (last.as_of, last.amount) == (day, amount):
+    if (
+        last is not None
+        and (last.as_of, last.amount) == (day, amount)
+        and (answered_at is None or last.observed_at > answered_at)
+    ):
         observed_at = last.observed_at
     else:
         entry = record_balance(
@@ -135,6 +155,77 @@ def _save(
     )
 
 
+def move_balances(
+    conn: Connection,
+    owner_id: UUID,
+    old_account_id: UUID,
+    new_account_id: UUID,
+    since: datetime | None = None,
+) -> None:
+    """Move the readings stored since a time, or all, to the account they belong to.
+
+    Only the last reading of each day moves. The others were corrected and count
+    nowhere, so they go.
+    """
+    entry, snapshot = Observation, BalanceSnapshot
+    stored = (
+        entry.owner_id == owner_id,
+        entry.account_id == old_account_id,
+        *(() if since is None else (entry.observed_at >= since,)),
+    )
+    pointed = (
+        snapshot.owner_id == owner_id,
+        snapshot.account_id == old_account_id,
+        *(() if since is None else (snapshot.observed_at >= since,)),
+    )
+    source_times = {
+        row.as_of: row.source_at
+        for row in conn.execute(
+            select(snapshot.as_of, snapshot.source_at).where(*pointed)
+        )
+    }
+    readings = conn.execute(
+        select(entry.as_of, entry.currency, entry.amount)
+        .where(*stored)
+        .distinct(entry.as_of)
+        .order_by(entry.as_of, entry.observed_at.desc())
+    ).all()
+    for row in readings:
+        moved = record_balance(
+            conn, owner_id, new_account_id, row.currency, row.amount, row.as_of
+        )
+        if row.as_of in source_times:
+            _point(conn, moved, source_times[row.as_of])
+    conn.execute(sa.delete(snapshot).where(*pointed))
+    conn.execute(sa.delete(entry).where(*stored))
+    if since is None:
+        return
+    # A day can also have an earlier reading, which counts again.
+    for row in conn.execute(
+        shown_balances(owner_id).where(
+            entry.account_id == old_account_id, entry.as_of.in_(source_times)
+        )
+    ).all():
+        _point(conn, row, row.observed_at)
+
+
+def _point(conn: Connection, entry: Row[Any], source_at: datetime) -> None:
+    """Make an entry the reading of its day."""
+    pointer = {"observed_at": entry.observed_at, "source_at": source_at}
+    conn.execute(
+        insert(BalanceSnapshot)
+        .values(
+            owner_id=entry.owner_id,
+            account_id=entry.account_id,
+            as_of=entry.as_of,
+            **pointer,
+        )
+        .on_conflict_do_update(
+            index_elements=["owner_id", "account_id", "as_of"], set_=pointer
+        )
+    )
+
+
 def linked_balances(owner_id: UUID) -> Select[Any]:
     """Select each linked account with its last reading, if there is one.
 
@@ -142,7 +233,10 @@ def linked_balances(owner_id: UUID) -> Select[Any]:
     """
     last = (
         select(
-            BalanceSnapshot.account_id, BalanceSnapshot.as_of, BalanceSnapshot.source_at
+            BalanceSnapshot.account_id,
+            BalanceSnapshot.as_of,
+            BalanceSnapshot.source_at,
+            BalanceSnapshot.observed_at,
         )
         .where(BalanceSnapshot.owner_id == owner_id)
         .distinct(BalanceSnapshot.account_id)
@@ -156,6 +250,7 @@ def linked_balances(owner_id: UUID) -> Select[Any]:
             AccountRow.kind,
             last.c.as_of,
             last.c.source_at,
+            last.c.observed_at,
         )
         .join(
             AccountRow,

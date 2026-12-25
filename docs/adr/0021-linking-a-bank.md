@@ -143,10 +143,45 @@ question that Plaid's list has settled.
 the ledger cannot hold it, leaves no warning behind. The next sync fetches everything and
 closes its gaps.
 
-**An answer is final, so the screen asks the owner to confirm it.** After a wrong
-"another account" the same money counts twice, and after a wrong "the same account" two
-histories are mixed. Nothing here can undo that yet. Disconnecting the bank and archiving
-the old account corrects the balances, but not the income and spending of past months.
+**An answer can change.** After a wrong "another account" the same money counts twice, and
+after a wrong "the same account" two histories are mixed. So an answered question stays, and
+`answered_copies` in `GET /v1/connections` lists it with the accounts that it can still name.
+A `PUT` stores the new answer. The worker carries it out in the next job, in one transaction
+and without asking the bank, so it also works while the bank wants a new sign-in. Until then
+every total follows the old answer, and `changing` is true.
+
+- **To another account:** the new account gets everything that came under the new ID:
+  transactions, balances and holdings. What the old account hid or replaced since the answer
+  counts there again, except pending charges and what the bank lists in another account now.
+  If both have an equal transaction, the owner's category or other choice goes back to the
+  old account's.
+- **To the same account:** the old account gets all of it, as if a sync had just fetched it,
+  and the second account is deleted.
+- **To a different one of the old accounts:** the first change, then the second.
+
+Balance entries are otherwise only ever added ([0005](0005-manual-balance-entries.md)). Here
+the worker copies the last reading of each day to the right account and deletes the original,
+because a leftover would count in the wrong one. The database allows that, and moving a
+transaction to another account, only between the accounts that such a change names and only
+while it is open. The worker cannot ask for one itself.
+
+Some things are not restored exactly. A posted transaction that the bank withdrew under its
+old ID after the first answer counts again in the old account, because we cannot tell that
+from one withdrawn for the new ID. And if the new history had covered a transaction that
+could not be read, the old account no longer warns about it. If both accounts have holdings
+of the same instant, the old account keeps its own, and after a change to another account the
+new one has none until the next update.
+
+If carrying it out fails, the job stays unfinished and the sweep tries it again, three times
+in all. After that the next job for this bank tries it again. A bank that is not updated by
+itself has none, so after an hour the page says that it is not done, and the owner can ask
+for it again (`change_is_late`). A change that was asked for before a disconnect is still
+carried out.
+
+An answer is history once Plaid gives that account another ID, or once the bank is
+disconnected. It also cannot name an old account that the bank has updated since, that went
+on under another ID by itself, or that another answer names. A change that has become
+impossible when the worker gets to it is dropped, and the old answer stays.
 
 **The history.** Either way the next sync fetches everything again. For an account that goes
 on, Plaid may send its history in parts and with new transaction IDs. Each time an account
@@ -192,6 +227,14 @@ and day can't be told apart here, so the page offers no choice between them. Net
 flow and Investments say that accounts are left out and link to the question. Investments
 counts them itself from `GET /v1/connections`, because holdings have no warnings of their
 own. It counts a copy if that is an investment account or resembles one.
+
+**Changing an answer.** The bank's card lists each answer that can still change, with
+**Change answer**. That opens the same question again, and the second step says what moves.
+Until the worker has carried it out, the card says so and the page keeps looking. A new
+account that was only added because its one candidate was taken gets its own **Change
+answer** once that candidate is free again, and stays a separate account until then. While a
+change is on its way, an open question whose candidates are all taken says that the account
+is about to be added, and asks nothing.
 
 **An unclear answer is asked again.** Our server waits ten seconds and a bank can take
 longer, so the page repeats the same request for about a minute, then offers **Check
@@ -288,7 +331,10 @@ public receiver, `PLAID_WEBHOOK_URL`. **`PLAID_ENV` accepts only `sandbox`.** Re
 need Plaid's approval and the owner's decision, so allowing them takes a code change.
 
 Tests use a stand-in for Plaid. `make check-plaid-sandbox` runs the same steps against the
-real Sandbox. See the [development guide](../development.md#plaids-sandbox).
+real Sandbox. See the [development guide](../development.md#plaids-sandbox). On 2026-12-24
+all of them passed there. Plaid gave the same Item when a public token was exchanged twice
+in a row, a duplicate was removed again, and a bank with an expired sign-in asked for a
+repair and could not resume without one.
 
 ## Not covered yet
 
@@ -300,6 +346,9 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
 - **An account that the owner stops sharing** stays, with a balance that becomes stale.
+- **A wrong match without a question.** An owner can only change what they were asked.
+- **Unreadable transactions of the old ID.** Once the new history covers them, we forget
+  them. After a change to another account, the old one no longer says that they are missing.
 - **Old and new ID in one list.** We expect Plaid to list only one. If a retired ID appears
   beside its successor, we take them for two accounts after all and add it. A transaction
   that arrives late under the old ID is not counted when the new history covers its day.
@@ -320,9 +369,10 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   repair does not ask Plaid to show the choice of accounts again.
 - **Webhooks in the Sandbox.** Whether Plaid signs a repeated event again
   ([0018](0018-bank-events-and-jobs.md)) needs a public receiver to find out.
-- **A public token used twice at the same moment.** Plaid does not say if that gives the
-  same Item. If it does, and Plaid fails for one of the two requests right after the
-  exchange, that one ends the access for both.
+- **A public token used twice at the same moment.** Twice in a row gives the same Item, but
+  Plaid does not say what happens at the same moment. If that gives the same Item too, and
+  Plaid fails for one of the two requests right after the exchange, that one ends the access
+  for both.
 - **An Item that nobody knows.** If the API is killed between the exchange and the save, or
   Plaid's answer to the exchange is lost, the Item stays at Plaid and nothing here can end its
   access. The owner sees that the sign-in expired and starts again.
@@ -333,6 +383,10 @@ real Sandbox. See the [development guide](../development.md#plaids-sandbox).
   whether Plaid does that.
 
 ## Rollout and rollback
+
+Apply 0015 and create the logins again ([0022](0022-export-and-deletion.md)) before
+deploying the code that changes answers. Rolling it back keeps every answer as it is then
+and forgets that it could change. A change that the worker has not carried out is dropped.
 
 Apply 0014 and run its statements before deploying the code that matches accounts. Rolling
 it back forgets the open questions. Their accounts stay out of the totals, and the next

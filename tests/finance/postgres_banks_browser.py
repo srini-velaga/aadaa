@@ -717,7 +717,9 @@ LIST = "**/api/private/v1/connections"
 
 def send_late(answer: Request) -> None:
     """Let an answer through after the page has given up on it."""
-    reply = httpx.post(answer.url, headers=answer.headers, content=answer.post_data)
+    reply = httpx.request(
+        answer.method, answer.url, headers=answer.headers, content=answer.post_data
+    )
     assert reply.status_code == 200
 
 
@@ -783,7 +785,7 @@ def test_browser_possible_copies(
         shot(page, f"copies-{width}")
         checking.get_by_role("button", name="Same as Everyday Checking").click()
         expect(confirm).to_be_focused()
-        expect(confirm).to_contain_text("You can’t undo this answer.")
+        expect(confirm).to_contain_text("you can usually change it")
         shot(page, f"copies-confirm-{width}")
         confirm.get_by_role("button", name="Go back").click()
         expect(checking.get_by_role("heading")).to_be_focused()
@@ -825,7 +827,7 @@ def test_browser_possible_copies(
         confirm.get_by_role("button", name="Confirm: different account").click()
         expect(done).to_contain_text("Added Rollover IRA as a different account")
         if at_once:
-            expect(done).to_contain_text("about Main Checking is no longer open")
+            expect(done).to_contain_text("Everyday Checking goes on with the new")
             expect(done).not_to_contain_text("Also added")
             expect(done).to_be_focused()
             expect(checking).to_have_count(0)
@@ -835,7 +837,71 @@ def test_browser_possible_copies(
         expect(added).to_be_visible()
         deliver()
         expect(added).to_contain_text("$10.50", timeout=15_000)
-        assert not rows(admin, PossibleCopy)
+        assert all(copy.answered_at for copy in rows(admin, PossibleCopy))
+        worth("$31.50", False)
+
+        # Both answers were wrong. The page says so until the worker has changed them.
+        page.goto(url + "/accounts")
+        expect(card).to_contain_text(
+            "You said that Main Checking is the same account as Everyday Checking."
+        )
+        change = card.get_by_role("button", name=re.compile("about Main Checking"))
+        again = main.get_by_role("article", name=re.compile("answer about"))
+        change.click()
+        expect(again.get_by_role("heading")).to_be_focused()
+        expect(again.get_by_role("button", name=re.compile("Same as"))).to_have_count(0)
+        shot(page, f"answer-again-{width}")
+        again.get_by_role("button", name="Keep my answer").click()
+        expect(card.get_by_role("heading", name=BANK)).to_be_focused()
+        change.click()
+        again.get_by_role("button", name="A different account").click()
+        expect(confirm).to_contain_text("becomes an account of its own")
+        shot(page, f"answer-again-confirm-{width}")
+        confirm.get_by_role("button", name="Confirm: different account").click()
+        expect(done).to_contain_text("Your answer about Main Checking is changed")
+        expect(done).to_be_focused()
+        expect(card).to_contain_text("aadaa is changing it now")
+        shot(page, f"answer-changing-{width}")
+        # The worker failed each time, so the owner asks once more.
+        with admin.begin() as conn:
+            conn.exec_driver_sql(
+                "UPDATE possible_copies SET change_asked_at = now() - interval '2 h' "
+                "WHERE change_asked_at IS NOT NULL"
+            )
+        page.reload()
+        expect(card).to_contain_text("aadaa could not change it yet")
+        shot(page, f"answer-late-{width}")
+        change.click()
+        page.route(copies, hold, times=1)
+        again.get_by_role("button", name="A different account").click()
+        confirm.get_by_role("button", name="Confirm: different account").click()
+        # The list shows the answer from before, which says nothing about this one.
+        expect(again.get_by_role("alert")).to_contain_text("could not confirm")
+        name = main.get_by_label("Account name")
+        name.focus()
+        send_late(slow[-1])
+        expect(done).to_contain_text("answer about Main Checking is changed")
+        expect(again).to_have_count(0)
+        expect(name).to_be_focused()
+        expect(card).to_contain_text("aadaa is changing it now")
+        main_checking = main.get_by_role("article", name="Main Checking", exact=True)
+        expect(main_checking).to_have_count(0)
+        deliver()
+        expect(main_checking).to_contain_text("$10.50", timeout=15_000)
+        expect(card).not_to_contain_text("aadaa is changing it now")
+        worth("$42.00", False)
+
+        page.goto(url + "/accounts")
+        card.get_by_role("button", name=re.compile("about Rollover IRA")).click()
+        page.route(copies, lose_reply, times=1)
+        again.get_by_role("button", name="Same as Synthetic IRA").click()
+        expect(confirm).to_contain_text("The separate account for Rollover IRA is")
+        confirm.get_by_role("button", name="Confirm: same account").click()
+        expect(done).to_contain_text("Your answer about Rollover IRA is changed")
+        expect(added).to_be_visible()
+        deliver()
+        expect(added).to_have_count(0, timeout=15_000)
+        shot(page, f"answers-changed-{width}")
         worth("$31.50", False)
         browser.close()
 
@@ -915,12 +981,12 @@ def test_browser_copies_of_one_account(
         expect(question("Side")).to_be_visible()
         expect(agree).to_be_visible()
         main.get_by_role("button", name="Cancel").click()
-        expect(done).to_contain_text("question about Side is no longer open")
+        expect(done).to_contain_text("start once the bank below works again")
         expect(connect).to_be_focused()
         expect(question("Side")).to_have_count(0)
         expect(done).to_contain_text("Also added as a different account: Third.")
         expect(question("Third")).to_have_count(0)
-        assert not rows(admin, PossibleCopy)
+        assert all(copy.answered_at for copy in rows(admin, PossibleCopy))
         browser.close()
 
 

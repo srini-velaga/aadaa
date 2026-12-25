@@ -430,8 +430,9 @@ class ProviderAccountRow(Base):
 class PossibleCopy(Base):
     """A provider account that may be one of the owner's accounts under a new ID.
 
-    It counts nowhere until the owner decides. The row goes when they have. If it is
-    another account, that account gets this row's ID. See ADR 0021."""
+    It counts nowhere until the owner decides. If it is another account, that account
+    gets this row's ID. The owner can change the answer, and the worker carries that
+    out. See ADR 0021."""
 
     __tablename__ = "possible_copies"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -440,8 +441,18 @@ class PossibleCopy(Base):
     source_id: Mapped[str]
     kind: Mapped[str]
     currency: Mapped[str]
-    # The accounts that the provider no longer reports under their old IDs.
+    # The accounts that the provider no longer reported under their old IDs.
     may_be: Mapped[list[UUID]] = mapped_column(ARRAY(sa.Uuid()))
+    answered_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # One of may_be, or null for another account.
+    same_as: Mapped[UUID | None]
+    # The time of the newest holdings that same_as had before the answer.
+    holdings_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # Set while the worker has not carried out another answer yet, which is change_to.
+    change_asked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    change_to: Mapped[UUID | None]
+    # The provider has changed the IDs again, so the answer is history.
+    closed: Mapped[bool] = mapped_column(server_default=sa.false())
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "connection_id", "source_id"],
@@ -451,10 +462,22 @@ class PossibleCopy(Base):
                 "provider_accounts.source_id",
             ],
         ),
-        sa.UniqueConstraint(
-            "owner_id", "connection_id", "source_id", name="one_question_per_account"
+        sa.Index(
+            "one_question_per_account",
+            "owner_id",
+            "connection_id",
+            "source_id",
+            unique=True,
+            postgresql_where=sa.text("NOT closed"),
         ),
         sa.CheckConstraint("cardinality(may_be) > 0", name="names_an_account"),
+        sa.CheckConstraint(
+            "answered_at IS NOT NULL OR (same_as IS NULL AND change_asked_at IS NULL)",
+            name="only_answers_change",
+        ),
+        sa.CheckConstraint(
+            "change_asked_at IS NOT NULL OR change_to IS NULL", name="change_was_asked"
+        ),
     )
 
 

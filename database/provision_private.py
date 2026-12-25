@@ -71,7 +71,8 @@ def provision_private() -> None:
                 ON public.provider_accounts TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT, DELETE, UPDATE (kind, currency, may_be)
+            GRANT INSERT, DELETE, UPDATE (kind, currency, may_be, answered_at,
+                same_as, holdings_until, change_asked_at, change_to, closed)
                 ON public.possible_copies TO finance_private
         """)
         conn.execute("""

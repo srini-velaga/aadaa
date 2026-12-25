@@ -17,7 +17,7 @@ import { bankName, bankView, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver } from "./bank-state";
 import { type Settled, type BankSource, whatBecame } from "./banks";
 import { ConnectBank } from "./connect-bank";
-import { copyName, CopyQuestion } from "./copy-question";
+import { answerText, copyName, CopyQuestion, nameAmong } from "./copy-question";
 import { openPlaid } from "./plaid-link";
 import { ignoreEnded } from "./plaid-steps";
 import { ShareInvestments } from "./share-investments";
@@ -28,11 +28,16 @@ const LATEST_MS = 60_000;
 const ENDED =
   "This access has ended for good. Archive the old accounts below, then connect the bank as new.";
 
+const NO_CHANGE =
+  "That answer can’t change any more. Your accounts below show how things are.";
+
 type Task =
   | { kind: "connect" }
   | { kind: "repair"; id: string; step: "asking" | "plaid" }
   /** What the list said about its investments when the panel opened. */
   | { kind: "share"; id: string; was: Bank["holdings"] }
+  /** An answer to change. The new one is in `sent` while it may still get through. */
+  | { kind: "answer"; id: string; copy: string; sent?: string | null }
   | { kind: "disconnect"; id: string };
 
 interface Message {
@@ -62,6 +67,11 @@ function contents(banks: readonly Bank[] | null | undefined) {
       bank.last_update_failed,
       bank.next_attempt_at,
       bank.accounts.map(({ account_id, source_at }) => [account_id, source_at]),
+      bank.answered_copies.map((copy) => [
+        copy.id,
+        copy.same_as,
+        copy.changing,
+      ]),
     ]),
   );
 }
@@ -114,6 +124,9 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
     banks?.some(
       (bank) =>
         bank.updating ||
+        bank.answered_copies.some(
+          ({ changing, change_is_late }) => changing && !change_is_late,
+        ) ||
         bank.state === "disconnecting" ||
         // A failed update is tried again by itself.
         (bank.state === "active" &&
@@ -207,6 +220,25 @@ export function BankConnections({
     bank.accounts
       .flatMap(({ account_id }) => names.get(account_id) ?? [])
       .toSorted((a, b) => a.localeCompare(b));
+  const answers = (bank: Bank) =>
+    bank.answered_copies.map((copy) => {
+      const same = accounts?.find(({ id }) => id === copy.same_as);
+      const text = answerText(copy, same && nameAmong(same, accounts ?? []));
+      const waits = copy.change_is_late
+        ? " aadaa could not change it yet. Give the answer again to try once more."
+        : copy.changing
+          ? " aadaa is changing it now."
+          : "";
+      return { id: copy.id, name: copyName(copy), text: `${text}.${waits}` };
+    });
+  const reopened =
+    task?.kind === "answer"
+      ? banks?.flatMap((bank) =>
+          bank.answered_copies
+            .filter(({ id }) => id === task.copy)
+            .map((copy) => ({ bank, copy })),
+        )[0]
+      : undefined;
   // One that is over and holds nothing has nothing left to say.
   const visible = banks?.filter(
     (bank) =>
@@ -362,7 +394,7 @@ export function BankConnections({
       return `The question about ${name} is no longer open. Check your accounts below to see how it was settled.${also}`;
     const active = result.bank.state === "active";
     return sameAs
-      ? `${sameAs.name} goes on with the new updates from ${from}. ${
+      ? `${nameAmong(sameAs, accounts ?? [])} goes on with the new updates from ${from}. ${
           active
             ? "The next one is on its way."
             : "They start once the bank below works again."
@@ -396,6 +428,59 @@ export function BankConnections({
     }
     read().catch(ignoreEnded);
   }
+
+  const changedAnswer = (copy: Copy) =>
+    `Your answer about ${copyName(copy)} is changed. Your accounts and totals follow it in a few minutes.`;
+
+  /** The question stays on screen until the new answer is saved. */
+  async function changeAnswer(
+    bank: Bank,
+    copy: Copy,
+    sameAs: ManualAccountRecord | null,
+  ) {
+    begin({ kind: "answer", id: bank.id, copy: copy.id });
+    setBusy(true);
+    const result = await source.changeAnswer(bank.id, copy, sameAs?.id ?? null);
+    setBusy(false);
+    if (source.mayTurnUp()) watch();
+    if (result.state === "answered") {
+      put(result.bank);
+      return finishWith(changedAnswer(copy));
+    }
+    if (result.state === "stopped") {
+      if (result.late)
+        setTask({
+          kind: "answer",
+          id: bank.id,
+          copy: copy.id,
+          sent: sameAs?.id ?? null,
+        });
+      setMessage({ id: copy.id, text: result.message });
+    } else finishWith(NO_CHANGE);
+    read().catch(ignoreEnded);
+  }
+
+  // The new answer got through late, or the bank settled it while the question was open.
+  const settled =
+    task?.kind === "answer" &&
+    !busy &&
+    banks &&
+    (!reopened ||
+      (reopened.copy.same_as === task.sent && !reopened.copy.change_is_late));
+  const settleChange = useEffectEvent(() => {
+    // A question that is gone has taken the focus with it.
+    const focus = reopened
+      ? !!questionRefs.current
+          .get(reopened.copy.id)
+          ?.contains(document.activeElement)
+      : document.activeElement === document.body;
+    finishWith(reopened ? changedAnswer(reopened.copy) : NO_CHANGE, focus);
+  });
+  useEffect(() => {
+    if (!settled) return;
+    const timer = setTimeout(() => settleChange());
+    return () => clearTimeout(timer);
+  }, [settled]);
 
   // An answer that got through late takes its question away. Whatever the owner does
   // meanwhile comes first.
@@ -538,6 +623,34 @@ export function BankConnections({
         </div>
       ) : null}
 
+      {reopened ? (
+        <div className="mt-5">
+          <CopyQuestion
+            key={reopened.copy.id}
+            bank={reopened.bank}
+            copy={reopened.copy}
+            before={reopened.copy}
+            articleRef={(article) => {
+              const { id } = reopened.copy;
+              if (article) questionRefs.current.set(id, article);
+              else questionRefs.current.delete(id);
+            }}
+            accounts={accounts}
+            locked={busy}
+            problem={message?.id === reopened.copy.id ? message.text : null}
+            onAnswer={(sameAs) =>
+              changeAnswer(reopened.bank, reopened.copy, sameAs).catch(
+                ignoreEnded,
+              )
+            }
+            onClose={() => {
+              begin(null);
+              headings.current.get(reopened.bank.id)?.focus();
+            }}
+          />
+        </div>
+      ) : null}
+
       <div className="mt-5">
         {banks === undefined ? (
           <Loading name="Banks" />
@@ -562,6 +675,7 @@ export function BankConnections({
                   locked={busy}
                   repairing={mine && task.kind === "repair" ? task.step : null}
                   message={message?.id === bank.id ? message.text : null}
+                  answers={answers(bank)}
                   disconnect={
                     mine && task.kind === "disconnect"
                       ? {
@@ -585,6 +699,9 @@ export function BankConnections({
                   }}
                   onShare={() =>
                     begin({ kind: "share", id: bank.id, was: bank.holdings })
+                  }
+                  onChangeAnswer={(copy) =>
+                    begin({ kind: "answer", id: bank.id, copy })
                   }
                   onStopRepair={() => stopRef.current?.abort()}
                   onDisconnect={() =>
