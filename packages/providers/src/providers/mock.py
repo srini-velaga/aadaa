@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from providers.contracts import (
+    Access,
     Capability,
     Connection,
     ConnectionClosed,
@@ -90,11 +91,14 @@ class MockProvider:
         )
         return Link(connection, Secret(_ACCESS + key))
 
-    def connection_status(self, credential: Secret) -> ConnectionStatus:
+    def fetch_access(self, credential: Secret) -> Access:
         scenario = self._find(_ACCESS, credential)
         if scenario is None:
-            return ConnectionStatus.DISCONNECTED
-        return self._status.get(credential.reveal(), scenario.status)
+            return Access(ConnectionStatus.DISCONNECTED)
+        status = self._status.get(credential.reveal(), scenario.status)
+        if status != ConnectionStatus.ACTIVE:
+            return Access(status)
+        return Access(status, scenario.access_expires_at)
 
     def disconnect(self, credential: Secret) -> None:
         self._status[credential.reveal()] = ConnectionStatus.DISCONNECTED
@@ -150,14 +154,14 @@ class MockProvider:
         scenario = self._find(_ACCESS, credential)
         if (
             scenario is None
-            or self.connection_status(credential) == ConnectionStatus.DISCONNECTED
+            or self.fetch_access(credential).status == ConnectionStatus.DISCONNECTED
         ):
             raise ConnectionClosed
         return scenario
 
     def _fetch(self, credential: Secret) -> Scenario:
         scenario = self._open(credential)
-        if self.connection_status(credential) == ConnectionStatus.REAUTH_REQUIRED:
+        if self.fetch_access(credential).status == ConnectionStatus.REAUTH_REQUIRED:
             raise ReauthRequired
         failure = self._failures.pop(credential.reveal(), None)
         if failure is not None:

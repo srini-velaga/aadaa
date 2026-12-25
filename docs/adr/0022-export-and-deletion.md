@@ -8,7 +8,7 @@ small record, and the background worker carries it out.
 | --- | --- | --- |
 | Stop sharing one bank | `DELETE /v1/connections/{id}` | No more syncs from this moment. Accounts and history stay |
 | Take their data with them | `POST /v1/me/export` | A ZIP file of CSV files. We keep no copy |
-| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week, or once a [key that failed](0021-linking-a-bank.md#protecting-the-tokens) works again |
+| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week, or once [a key that failed](0021-linking-a-bank.md#protecting-the-tokens), at Google or for Plaid, works again |
 
 ## A new code for each action
 
@@ -32,8 +32,8 @@ before it, would count.
 one and then accepts its codes, so whoever stole a session could confirm a deletion with
 their own app. Supabase stores which authenticator a session used last, and the API
 refuses one that was added after that session began. Its owner signs in again, which needs
-the email code. The API also refuses sessions that did not begin with that code, because a
-stolen session could set a password. [0015](0015-browser-sign-in.md) lists the Supabase
+the email code. The API refuses [sessions that did not begin with that
+code](0004-verified-sessions.md) for everything. [0015](0015-browser-sign-in.md) lists the Supabase
 settings this relies on.
 
 Two thieves are not stopped: one who also reads the email, and one who shares a live
@@ -55,7 +55,7 @@ anything. The worker then asks the provider to end access:
 
 The bank's token is deleted in both cases that end as `disconnected`. While its key at
 Google [cannot be used](0021-linking-a-bank.md#protecting-the-tokens), it stays
-`disconnecting` for longer. After a week of failures the bank may still list our access,
+`disconnecting` for longer, and also while Plaid does not accept our keys. After a week of failures the bank may still list our access,
 but nobody can use it any more, us included.
 
 **History stays**, which answers the ticket's design question. People often leave a bank

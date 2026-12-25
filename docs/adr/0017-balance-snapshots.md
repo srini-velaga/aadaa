@@ -98,6 +98,9 @@ GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
     ON public.balance_snapshots TO finance_worker;
 ```
 
+[0028](0028-provider-details.md) adds a day's credit limit and when the bank's permission
+runs out.
+
 The private login reads connections, without the sync cursor.
 [0021](0021-linking-a-bank.md) lets it do more. Run this for one provisioned before 0008, and again after a downgrade and upgrade:
 

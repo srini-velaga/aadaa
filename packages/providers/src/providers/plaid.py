@@ -22,12 +22,14 @@ from financial_core.ledger import Category
 
 from providers.contracts import (
     REQUIRED,
+    Access,
     Capability,
     Connection,
     ConnectionClosed,
     ConnectionStatus,
     CursorRejected,
     EventKind,
+    KeysRejected,
     Link,
     LinkRejected,
     Position,
@@ -91,9 +93,11 @@ class WebhookKey:
     expired_at: int | None
 
 
-# https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN is left out, because it can
-# also mean that the API keys belong to another Plaid environment.
+# https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN can also mean that the API keys
+# belong to another Plaid environment, so it does not show that the access has ended.
 _ERRORS: Mapping[str, type[ProviderError]] = {
+    "INVALID_ACCESS_TOKEN": KeysRejected,
+    "INVALID_API_KEYS": KeysRejected,
     "INVALID_PUBLIC_TOKEN": LinkRejected,
     # The owner can repair these through a new sign-in.
     "ACCESS_NOT_GRANTED": ReauthRequired,
@@ -241,14 +245,15 @@ class PlaidProvider:
             raise LinkRejected from None
         return Link(connection, credential)
 
-    def connection_status(self, credential: Secret) -> ConnectionStatus:
+    def fetch_access(self, credential: Secret) -> Access:
         try:
-            self._item(credential)
+            item = self._item(credential)["item"]
         except ReauthRequired:
-            return ConnectionStatus.REAUTH_REQUIRED
+            return Access(ConnectionStatus.REAUTH_REQUIRED)
         except ConnectionClosed:
-            return ConnectionStatus.DISCONNECTED
-        return ConnectionStatus.ACTIVE
+            return Access(ConnectionStatus.DISCONNECTED)
+        expires_at = _time(item, "consent_expiration_time")
+        return Access(ConnectionStatus.ACTIVE, expires_at)
 
     def disconnect(self, credential: Secret) -> None:
         with suppress(ConnectionClosed):
@@ -515,11 +520,14 @@ def _last_update(payload: Payload) -> datetime:
 def _balance(account: Payload, updated: datetime) -> ProviderBalance:
     # Plaid and the contracts agree that money owed on a debt is positive.
     balances = _object(account, "balances")
+    # On a deposit account, Plaid's limit is an agreed overdraft.
+    has_credit = account.get("type") != "depository"
     return ProviderBalance(
         account_id=_text(account, "account_id"),
         observed_at=_time(balances, "last_updated_datetime") or updated,
         current=_money(balances, "current"),
         available=_money(balances, "available"),
+        credit_limit=_money(balances, "limit") if has_credit else None,
     )
 
 
@@ -538,7 +546,8 @@ def _positions(payload: Payload, as_of: datetime) -> PositionReport:
     for id, account in accounts.items():
         if _account_type(account) != ProviderAccountType.INVESTMENT:
             continue
-        value = _money(_object(account, "balances"), "current")
+        balances = _object(account, "balances")
+        value = _money(balances, "current")
         if not held[id] and (value is None or value.amount != 0):
             # It holds something, so an empty list would close positions that exist.
             unsupported.append(id)
@@ -549,7 +558,8 @@ def _positions(payload: Payload, as_of: datetime) -> PositionReport:
         )
         # An undescribed one could be cash, and its known name must not be lost.
         complete = held[id].keys() <= securities.keys()
-        snapshots.append(PositionSnapshot(id, as_of, complete, positions))
+        margin_loan = _money(balances, "margin_loan_amount")
+        snapshots.append(PositionSnapshot(id, as_of, complete, positions, margin_loan))
     return PositionReport(tuple(snapshots), tuple(unsupported))
 
 
@@ -560,12 +570,7 @@ def _position(id: str, security: Payload, rows: Sequence[Payload]) -> Position:
         kind = SecurityType.FUND
     ticker = _optional_text(security, "ticker_symbol")
     quantity = _sum([_number(row, "quantity") for row in rows])
-    values = [_money(row, "institution_value") for row in rows]
-    total = _sum([v.amount if v else None for v in values])
-    currencies = {v.currency for v in values if v}
-    value = None
-    if total is not None and len(currencies) == 1:
-        value = Money(total, *currencies)
+    value = _total([_money(row, "institution_value") for row in rows])
     prices = {_money(row, "institution_price") for row in rows}
     price = prices.pop() if len(prices) == 1 else None
     if any(map(_wrongly_zero, rows)):
@@ -581,11 +586,14 @@ def _position(id: str, security: Payload, rows: Sequence[Payload]) -> Position:
             name=_optional_text(security, "name") or ticker or "Unnamed security",
             kind=kind,
             ticker=ticker,
+            type=_optional_text(security, "type"),
+            sector=_optional_text(security, "sector"),
         ),
         quantity=quantity,
         price=_unit_price(kind, quantity, price, value),
         price_as_of=min(known) if len(known) == len(days) else None,
         value=value,
+        cost_basis=_total([_money(row, "cost_basis") for row in rows]),
     )
 
 
@@ -627,13 +635,21 @@ def _sum(amounts: Sequence[Decimal | None]) -> Decimal | None:
     return sum(known, Decimal(0)) if len(known) == len(amounts) else None
 
 
+def _total(amounts: Sequence[Money | None]) -> Money | None:
+    """None if any part is not known, or if they are in several currencies."""
+    total = _sum([money.amount if money else None for money in amounts])
+    currencies = {money.currency for money in amounts if money}
+    if total is None or len(currencies) != 1:
+        return None
+    return Money(total, *currencies)
+
+
 def _inflow(plaid: Money) -> Money:
     """The one place where Plaid's sign, positive for money out, is turned around."""
     return Money(plaid.amount.copy_negate() or Decimal(0), plaid.currency)
 
 
-def _category(row: Payload) -> str | None:
-    codes = _optional_object(row, "personal_finance_category")
+def _category(codes: Payload) -> str | None:
     category = _DETAILED.get(_optional_text(codes, "detailed")) or _PRIMARY.get(
         _optional_text(codes, "primary")
     )
@@ -652,6 +668,7 @@ def _transaction(row: Payload) -> ProviderTransaction | UnreadableTransaction:
     amount = _money(row, "amount")
     merchant = _optional_text(row, "merchant_name")
     description = _optional_text(row, "name") or merchant
+    codes = _optional_object(row, "personal_finance_category")
     if amount is None or description is None or dated is None:
         return UnreadableTransaction(id, account_id, posted_on)
     return ProviderTransaction(
@@ -665,7 +682,10 @@ def _transaction(row: Payload) -> ProviderTransaction | UnreadableTransaction:
             _optional_text(row, "pending_transaction_id") if posted_on else None
         ),
         merchant=merchant,
-        category=_category(row),
+        merchant_id=_optional_text(row, "merchant_entity_id"),
+        category=_category(codes),
+        category_detail=_optional_text(codes, "detailed"),
+        category_confidence=_optional_text(codes, "confidence_level"),
     )
 
 

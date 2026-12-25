@@ -90,7 +90,8 @@ text is still part of the request address, so a host's access logs can hold it.
 - If the browser stays closed, the tokens stay on its disk, and the session stays open at
   Supabase, until the site is opened again there. If it can't be ended at Supabase before
   that tab closes, only the browser's copy goes. An access token ends by itself, by default after an hour, but a
-  refresh token does not.
+  refresh token does not. The API refuses the session after
+  [7 days](0004-verified-sessions.md) in any case.
 - After a sleep past the limit, a page can show for up to a second before it clears.
 - What happens inside Plaid's window doesn't count as use, because the page can't see it.
 - Exports, disconnecting a bank and deletion still ask for a new authenticator code
