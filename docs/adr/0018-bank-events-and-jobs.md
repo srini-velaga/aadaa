@@ -2,7 +2,8 @@
 
 Proposed for [RKI-10](https://linear.app/rkive15/issue/RKI-10). Plaid tells us when
 something changed, and a private worker then runs the refresh from
-[0017](0017-balance-snapshots.md). Nothing here is deployed. Tests build the two apps with
+[0017](0017-balance-snapshots.md). [RKI-91](https://linear.app/rkive15/issue/RKI-91)
+prepares the hosting, and nothing is deployed yet. Tests build the two apps with
 generated keys, the mock provider and a stand-in for Cloud Tasks.
 [0021](0021-linking-a-bank.md) builds them with Plaid.
 
@@ -83,8 +84,7 @@ is hours old anyway.
 | Our own code or database fails | Counts as a failed attempt. If even that cannot be stored, the job stays open and uses its 3 tasks | As above |
 | The queue is down | No limit. Every sweep tries again | |
 
-**This is our recommendation for the ticket's open question, and the owner still has to
-confirm it.** A bank outage usually ends within hours, but a week also covers a long one
+**The owner confirmed these limits on 2026-12-24.** A bank outage usually ends within hours, but a week also covers a long one
 without asking the owner to act. The numbers are in `financial_core.connections` and
 `financial_core.jobs`.
 
@@ -112,25 +112,58 @@ They return IDs only, and no other login can call them. The second one also retu
 who [asked to be deleted](0022-export-and-deletion.md). The migration does not create
 them, so the demo database never has them.
 
-## Hosting settings
+## Hosting
 
-For the ticket that deploys this. All are needed to keep the worker private.
+The steps are in [Bank updates](../bank-updates.md). `infrastructure/setup-worker.sh`
+creates the accounts, secrets and queue, `deploy-worker.sh` deploys both services, and
+`bank-updates.sh` turns everything on or off.
 
-- Deploy the worker with `--no-allow-unauthenticated` and `--ingress internal`. Its
-  endpoints check no credentials themselves. Cloud Run does it first.
-- Give one service account `roles/run.invoker` on the worker only. Cloud Tasks and Cloud
-  Scheduler [sign in as it](https://docs.cloud.google.com/run/docs/triggering/using-tasks),
-  with the worker's address as the audience.
-- The worker's own account needs `roles/cloudtasks.enqueuer` on the queue and
-  `roles/iam.serviceAccountUser` on the invoker account. The receiver's account needs
-  neither.
-- Give neither service the administrator's database password. Set `POSTGRES_USER` and
-  `POSTGRES_PASSWORD` to the service's own login, because the public `/readyz` uses them.
-- Set the worker's timeout to 10 minutes (`RUN_LIMIT`), which must stay below
-  `FINISH_WITHIN`. Limit the queue to a few attempts within an hour.
-- Sweep every 5 minutes. That stays in the free allowance of
-  [Cloud Scheduler](https://cloud.google.com/scheduler/pricing) and
-  [Cloud Tasks](https://cloud.google.com/tasks/pricing) as checked on 2026-12-24.
+**Google alone keeps callers off the worker.** The owner confirmed this on 2026-12-24. The
+worker's endpoints check no credentials. Cloud Run checks two things first:
+
+- The network. With `--ingress internal` it
+  [accepts](https://docs.cloud.google.com/run/docs/securing/ingress) Cloud Tasks and Cloud
+  Scheduler of the same project, and nothing from the internet.
+- The caller. Only the account `aadaa-invoker` has `roles/run.invoker`. Project owners,
+  editors and Cloud Run administrators
+  [can call it as well](https://docs.cloud.google.com/run/docs/securing/managing-access), so
+  nobody but the owner may have a role on the whole project.
+
+Someone who got past both could start work that is due and would get no data back.
+
+**Each service has its own account.** The worker can add tasks to one queue and name the
+invoker account in them. The receiver can do neither, and cannot read the key that opens
+bank tokens. No account has a role on the whole project. `scripts/check_worker_access.py`
+compares all of this with what Google reports.
+
+**Neither service gets the administrator's password.** `POSTGRES_USER` names the service's
+own login. The receiver also gets its password as `POSTGRES_PASSWORD`, so that `/ready`
+shows after a deployment whether the login works.
+
+**The numbers belong together.** A run may take 10 minutes (`RUN_LIMIT`), which stays below
+`FINISH_WITHIN`. The queue tries a task three times and is done within `START_WITHIN`, so a
+retry never meets the next task. A test compares them. Cloud Run's own timeout
+[only closes the connection](https://docs.cloud.google.com/run/docs/configuring/request-timeout),
+so the worker ends its whole process half a minute earlier. What it had not committed is
+rolled back, and the other runs in that process are tried again like any killed run.
+
+**The switch acts in three places:** it pauses the schedule and the queue, and takes the
+Plaid settings from the API. Deploying a newer version changes none of them. Events that
+arrive while it is off become jobs, at most one waiting for each connection, and run later.
+Only the worker carries out deletions ([0022](0022-export-and-deletion.md)) and changed
+answers about possible copies ([0021](0021-linking-a-bank.md)), so these wait too. We accept that, because the switch is for emergencies.
+
+**The queue and the schedule are in `us-east4`,** because we could not confirm that Google
+offers both in `us-east5`, where the services run. Both only send small requests.
+
+### How long a first sync locks the ledger
+
+A sync saves all its rows in one transaction and holds the owner's ledger lock until the
+end, so the owner's own changes wait. [0016](0016-transaction-sync.md#one-writer-for-each-connection)
+has the times: 20,000 transactions took 5 seconds on one computer, and should take less
+than a minute of the worker's 10 when hosted. No hosted time is measured yet.
+`make check-bank-updates` measures one, with the 240 transactions that fit into a pretend
+bank of Plaid's.
 
 ## For later tickets
 

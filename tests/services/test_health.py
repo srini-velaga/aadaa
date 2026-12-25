@@ -24,6 +24,8 @@ def test_health(service: str, error: Exception) -> None:
                 failed = await c.get("/readyz")
                 assert failed.status_code == 503
                 assert failed.json() == {"status": "unavailable"}
-                assert (await c.get("/readyz")).status_code == 200
+                probe.side_effect = None
+                for path in ("/ready", "/readyz"):
+                    assert (await c.get(path)).status_code == 200
 
     asyncio.run(exercise())

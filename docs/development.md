@@ -56,7 +56,7 @@ separate terminals, start with `make db-up` and run each app individually. Use
 `make down` from the same checkout with the same Compose project name.
 
 `GET /healthz` returns 200 independently of PostgreSQL, and so does `GET /health`,
-which also works from outside Cloud Run. `GET /readyz` runs
+which also works from outside Cloud Run. `GET /readyz`, or `/ready` on Cloud Run, runs
 `SELECT 1` with a two-second timeout and returns 503 on database failure. Both are
 operational checks outside the /v1 business API. **Check API** in the web app's
 Settings requests /health from the Next.js server, so it checks process health only.
@@ -117,6 +117,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
+| `make check-bank-updates` | Try the hosted [bank updates](bank-updates.md) with pretend banks |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make backup-key`, `make db-backup`, `make db-restore`, `make db-reconnect` | Set up and restore the encrypted [backups](backups.md) of the private environment |

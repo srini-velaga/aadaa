@@ -205,9 +205,9 @@ are set up. Supabase Pro never pauses.
 ## A later environment for real users
 
 Follow [Private environment](private-environment.md). It never reuses a project or password
-of the demo. Deleting an account needs the worker to run, and every restored backup needs
-the steps in [ADR 0022](adr/0022-export-and-deletion.md). Staging and automated deployment
-are in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
+of the demo. Deleting an account needs the [bank worker](bank-updates.md) to run, and every
+restored backup needs the steps in [ADR 0022](adr/0022-export-and-deletion.md). Staging
+and automated deployment are in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
 
 ### Invite someone
 

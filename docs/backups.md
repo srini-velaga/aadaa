@@ -159,8 +159,11 @@ data is wrong. Use a new one if the project is gone.
        --project YOUR_PRIVATE_PROJECT
    ```
 
-   Pause every other job that Cloud Scheduler lists for this project too, so that the bank
-   worker does not run.
+   If the [bank worker](bank-updates.md) is set up, turn it off too:
+
+   ```sh
+   cd ~/aadaa && sh infrastructure/bank-updates.sh off YOUR_PRIVATE_PROJECT
+   ```
 2. **[Download a copy](#download-a-copy)** from before the damage. On your computer, run
    `git pull && make setup`.
 3. **Make room.** In the same project, run the SQL under
@@ -249,8 +252,9 @@ data is wrong. Use a new one if the project is gone.
 
    It finds their data by the email address in the copy. Use this instead of
    `make db-invite`, which would give them an empty set of accounts.
-8. **Let the deletions finish.** Resume every paused job except `aadaa-backup-nightly`.
-   After a few minutes, this must answer 0 in Supabase's SQL editor:
+8. **Let the deletions finish.** Turn the bank worker on again, with `on` instead of `off`
+   in the command of step 1. After a few minutes, this must answer 0 in Supabase's SQL
+   editor:
 
    ```sql
    SELECT count(*) FROM erasures WHERE erased_at IS NULL;
@@ -316,8 +320,7 @@ FROM damaged.provider_connections WHERE withdrawn_at IS NOT NULL;
 
 ### Try another copy
 
-Pause `aadaa-backup-nightly` and the bank worker's jobs again. Move the first set-aside
-tables out of the way, so that nothing is lost:
+Repeat step 1. Move the first set-aside tables out of the way, so that nothing is lost:
 
 ```sql
 ALTER SCHEMA damaged RENAME TO damaged_1;

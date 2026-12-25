@@ -172,6 +172,12 @@ db-invite:
 check-private:
 	uv run --no-sync --env-file $(ENV_FILE) python -m scripts.check_private
 
+# Links pretend banks to a test user in the private environment, then has the hosted
+# worker delete them. Needs .env.plaid. See docs/bank-updates.md.
+.PHONY: check-bank-updates
+check-bank-updates:
+	uv run --no-sync --env-file .env.plaid --env-file $(ENV_FILE) python -m scripts.check_bank_updates
+
 .PHONY: db-demo check-demo test-demo
 db-demo:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo
