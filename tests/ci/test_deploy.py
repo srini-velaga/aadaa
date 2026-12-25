@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import tarfile
 from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
@@ -134,6 +135,37 @@ def test_an_environment_never_replaces_the_other(
     code, log = run(tmp_path, *args, jwks=jwks("test"), gcloud=found)
     assert code == 1
     assert "docker" not in log and "run deploy" not in log
+
+
+@pytest.mark.parametrize("genuine, uploads", [(True, 0), (True, 3), (False, 0)])
+def test_a_refused_upload_goes_through_crane(
+    tmp_path: Path, genuine: bool, uploads: int
+) -> None:
+    """Cloud Shell can refuse Docker's upload and let every other program through."""
+    crane = tmp_path / "crane"
+    crane.write_text(
+        f'#!/bin/sh\necho "crane $1 $3" >> "{tmp_path}/log"\n'
+        f'[ "$(grep -c ^crane "{tmp_path}/log")" -gt {uploads} ]\n'
+    )
+    crane.chmod(0o700)
+    archive = tmp_path / "crane.tgz"
+    with tarfile.open(archive, "w:gz") as packed:
+        packed.add(crane, "crane")
+    code, log = run(
+        tmp_path,
+        "push-image.sh",
+        "registry.example/api:abc123",
+        docker='[ "$1" != push ]',
+        curl=f'while [ "$1" != -o ]; do shift; done; cp "{archive}" "$2"',
+        uname="echo Linux x86_64",
+        sleep="true",
+        # This is not the archive that the script expects.
+        sha256sum="true" if genuine else 'exec /usr/bin/env -i sha256sum "$@"',
+    )
+    pushed = [x for x in log.splitlines() if x.startswith("crane ")]
+    assert set(pushed) <= {"crane push registry.example/api:abc123"}
+    assert len(pushed) == (min(uploads + 1, 3) if genuine else 0)
+    assert (code == 0) == (genuine and uploads < 3)
 
 
 def test_a_secret_key_is_refused(tmp_path: Path) -> None:

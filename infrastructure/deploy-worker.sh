@@ -30,7 +30,7 @@ gcloud auth configure-docker "$registry" --quiet
 for service in api worker; do
     docker build --platform linux/amd64 -f infrastructure/python.Dockerfile \
         --build-arg SERVICE=$service --build-arg PORT=8080 -t "$images/$service:$commit" .
-    docker push "$images/$service:$commit"
+    sh infrastructure/push-image.sh "$images/$service:$commit"
 done
 
 # Cloud Run gives every service this address, so it is known before the first deployment.
