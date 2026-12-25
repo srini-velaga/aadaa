@@ -61,7 +61,7 @@ On 2026-12-24, on a local computer with a stand-in for the bank:
 | Fix it, choose Try again twice, then deliver every old task again | Each transaction is there once, and the late tasks change nothing |
 | Restore into an empty database | Measured in [0024](0024-backups.md#what-was-measured) |
 
-**Still open until it is hosted:** each email arriving, and a hosted copy restored.
+**Still open until it is hosted:** each email arriving.
 
 ## Recovery targets
 

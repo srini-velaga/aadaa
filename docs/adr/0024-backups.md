@@ -76,8 +76,12 @@ On 2026-12-24, with made-up data on a local computer:
 | 20,389 rows on Supabase's database image 17.6, as its administrator | Copy 0.4 seconds, 0.6 MB. Restore 0.7 seconds. Every table equal |
 | Data lost | What changed after the copy. At most a day while the job works |
 
-**Still open until the backup runs in the private environment:** a hosted copy restored by the owner,
-with its time, the email for a missing backup, and the deletion of an old copy.
+In the private environment, on 2026-12-25 (UTC) and with made-up data: Google's email about
+the missing backup arrived, and so did the one that said it was over after the first copy.
+The owner restored that copy on their own computer with their own key within an hour of it
+being made. Every table was equal. How long the restore itself took was not noted.
+
+**Still open:** a copy that the timer started, and the deletion of an old one.
 
 ## Cost
 

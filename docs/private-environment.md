@@ -60,8 +60,9 @@ create a key that can only send.
 2. **Emails → SMTP Settings:** turn on custom SMTP. Sender `onboarding@resend.dev`, name
    `aadaa`, host `smtp.resend.com`, port `465`, user `resend`. The password is the Resend
    key.
-3. **Emails → Templates:** in both **Magic link or OTP** and **Confirm sign up**, replace
-   the body with `<p>Your aadaa code is {{ .Token }}</p>`.
+3. **Emails → Templates:** in both **Magic link or OTP** and **Confirm sign up**, set
+   the subject to `Your aadaa sign-in code` and replace the body with
+   `<p>Your aadaa code is {{ .Token }}</p>`. The default subjects do not mention a code.
 4. **Emails:** turn on the notices for an MFA method that was added or removed.
 5. **Multi-Factor:** turn on enrolling and verifying **TOTP**. Keep every other method
    and passkeys off.
