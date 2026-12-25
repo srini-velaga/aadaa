@@ -101,13 +101,22 @@ nothing.
    and one of them then fails. Nothing is lost, and it can be repeated.
 4. Deploy the worker, then the API, and turn bank updates on.
 
+The private environment also
+[moves to the new token key](../bank-updates.md#moving-from-the-older-key) in this update. Its
+guide has all steps of both in one order.
+
 The older code works with the new columns, so nothing is down between 3 and 4. The new code
 does not work without them. The hosted demo can stay at an older revision, because no code
 that it uses reads or writes them.
 
-To go back, deploy the older code first. That is enough, and keeps what was stored. But the
-older worker does not know these columns, so a transaction that Plaid changes meanwhile keeps
-its old details. After going forward again, clear every connection's `cursor`, so that the
+To go back, deploy the older code first. That is enough, and keeps what was stored. In the
+private environment, that only works back to the first version with the new token key, because
+[older ones do not start](../bank-updates.md#moving-from-the-older-key) without the older key.
+
+The older worker does not know these columns, so a transaction that Plaid changes meanwhile
+keeps its old details, and the credit limit of a past day can be older than its balance. If an
+owner changes the answer about a possible copy meanwhile, the holdings that move lose what was
+paid and the margin loan. After going forward again, clear every connection's `cursor`, so that the
 next sync fetches the whole history and replaces them. The other details are replaced by the
 next update.
 

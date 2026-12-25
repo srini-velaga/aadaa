@@ -144,16 +144,20 @@ do not open with the new one. While bank updates are on:
 
 2. In Cloud Shell, run `bank-updates.sh off`. Then count again, because somebody may have
    linked a bank meanwhile. If it is not 0, turn updates on and go back to step 1.
-3. Run `git pull`, then `setup-worker.sh`, `deploy-worker.sh`, `deploy-api.sh` and
+3. Make a [backup](backups.md) and wait until it has succeeded. On your computer, run
+   `git pull && make setup`, then `make db-migrate ENV_FILE=.env.private`. In Supabase's SQL
+   editor, run the statements of
+   [ADR 0028](adr/0028-provider-details.md) for logins that exist already.
+4. In Cloud Shell, run `git pull`, then `setup-worker.sh`, `deploy-worker.sh`, `deploy-api.sh` and
    `bank-updates.sh on`.
-4. Run the first check of step 4 below. It says that `bank-token-keys` is still there and
+5. Run the first check of step 4 below. It says that `bank-token-keys` is still there and
    must find nothing else. Then delete it there, and from your password manager:
 
    ```sh
    gcloud secrets delete bank-token-keys --project YOUR_PRIVATE_PROJECT
    ```
 
-5. Make a [backup](backups.md) by hand. Older copies hold tokens of the older key. If one of
+6. Make a [backup](backups.md) by hand again. Older copies hold tokens of the older key. If one of
    them is restored, the worker reports for about a week that it cannot open those tokens.
    That is harmless, because their access has ended.
 
