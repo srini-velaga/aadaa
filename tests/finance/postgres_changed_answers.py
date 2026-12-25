@@ -3,6 +3,7 @@
 Afterwards everything must be as if they had given the new answer at first.
 """
 
+import os
 import sys
 from threading import Thread
 from typing import Any
@@ -39,6 +40,9 @@ from postgres_overview import owners  # noqa: F401
 from postgres_sync import CONFIG
 from sqlalchemy import Engine
 
+from database import sync
+from database.connection import owner_transaction, service_engine
+from database.linking import carry_out_changes
 from database.models import (
     AccountRow,
     BalanceSnapshot,
@@ -51,6 +55,7 @@ from database.models import (
     SyncJob,
     TransactionRow,
 )
+from database.provision_worker import WORKER
 
 OLD = [
     food(transaction_id="old", amount=10),
@@ -633,6 +638,41 @@ def test_a_balance_saved_just_before_the_answer_stays(
     change(linked, copy, None)
     linked.deliver()
     assert linked.total()[0] == "97"
+
+
+@pytest.mark.parametrize("changes", [False, True])
+def test_a_sync_that_began_before_an_answer_keeps_the_old_history(
+    linked: Linked,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    changes: bool,
+) -> None:
+    first, copy = asked(linked)
+    if changes:
+        linked.answer(copy, None)
+    with linked.engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE provider_connections SET cursor = NULL")
+    lock = vars(sync)["lock_ledger"]
+
+    def slow(*args: Any) -> None:
+        """The answer gets its turn while the sync, which fetched it all, waits."""
+        monkeypatch.setattr(sync, "lock_ledger", lock)
+        if changes:
+            change(linked, copy, first)
+            engine = service_engine(WORKER, os.environ["WORKER_DB_PASSWORD"])
+            with owner_transaction(engine, owners[1]) as conn:
+                carry_out_changes(conn, owners[1], UUID(linked.url.split("/")[-1]))
+        else:
+            linked.answer(copy, first)
+        lock(*args)
+
+    monkeypatch.setattr(sync, "lock_ledger", slow)
+    linked.update()
+    linked.update()
+    assert linked.spending()[0] == "3"
+    change(linked, copy, None)
+    linked.deliver()
+    assert linked.spending()[0] == "33"
 
 
 def test_a_change_that_fails_is_tried_again(

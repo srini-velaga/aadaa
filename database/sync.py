@@ -31,6 +31,7 @@ from database.ledger import (
 )
 from database.models import (
     AccountRow,
+    PossibleCopy,
     ProviderAccountRow,
     ProviderConnection,
     TransactionRow,
@@ -272,10 +273,19 @@ def save_sync(
     """Apply one sync and move the cursor in the caller's transaction.
 
     False, with nothing written, if the cursor is no longer the one that this sync
-    started from. Its changes may be older than what is stored, so drop them.
+    started from. Its changes may be older than what is stored, so drop them. The same
+    goes for an answer about a possible copy that came after this transaction began,
+    because what it hides would look as if it was hidden before the answer.
     """
     lock_ledger(conn, owner_id)
     require_consent(conn, owner_id, connection_id)
+    answered = sa.exists(PossibleCopy.id).where(
+        PossibleCopy.owner_id == owner_id,
+        PossibleCopy.connection_id == connection_id,
+        PossibleCopy.answered_at > sa.func.now(),
+    )
+    if conn.scalar(select(answered)):
+        return False
     accounts = linked_accounts(conn, owner_id, connection_id, retired=True)
     for page in changes.pages:
         reported = {row.source_account_id for row in page.rows}
