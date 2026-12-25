@@ -1,18 +1,20 @@
 # Alerts
 
-The private environment emails its owner when bank updates stop or fail, and when a request
-fails on our side. The emails name a problem and never an amount, a bank or a person. The
+The private environment emails its owner when bank updates stop or fail, when a request
+fails on our side, and when a page fails in somebody's browser. The emails name a problem and never an amount, a bank or a person. The
 reasons are in [ADR 0027](adr/0027-failure-alerts.md). The email for a missing backup is
 described in [Backups](backups.md#when-the-email-arrives).
 
-**Tested on Google Cloud on 2026-12-25:** every email below arrived, and so did the one that
-says that updates run again. The errors were made up.
+**Tested on Google Cloud on 2026-12-25:** every email below but the last arrived, and so did
+the one that says that updates run again. The errors were made up. The one about a browser
+error is newer and still has to be tested.
 
 | Email | When | How often |
 | --- | --- | --- |
 | aadaa bank updates have stopped | No run of the bank worker succeeded for 30 minutes | Daily until it is solved, and once when it is |
 | aadaa bank update failed | A bank did not answer five times in a row, which takes about 17 hours, or something failed that waiting cannot repair | At most every 12 hours |
 | aadaa API error | A request to any other service failed on our side | At most every 12 hours |
+| aadaa browser error | A page failed in the browser of someone who is signed in | At most every 12 hours |
 
 A bank that wants a new sign-in sends no email. The Accounts page asks for it.
 
@@ -31,8 +33,10 @@ sh infrastructure/deploy-alerts.sh YOUR_PRIVATE_PROJECT YOUR_EMAIL
 It is safe to repeat. The email for a missing backup uses the same address, so running
 this or `deploy-backup.sh` with another one changes all of them.
 
-Then test all three emails. Wait five minutes first, until Google knows the new alerts.
-This writes two made-up errors, and an email about each must arrive within a few minutes:
+Browser errors also need the API and the website from the same version or a later one.
+
+Then test all four emails. Wait five minutes first, until Google knows the new alerts.
+This writes three made-up errors, and an email about each must arrive within a few minutes:
 
 ```sh
 for service in aadaa-worker aadaa-api; do
@@ -41,6 +45,11 @@ for service in aadaa-worker aadaa-api; do
         --monitored-resource-labels "service_name=$service,location=us-east5" \
         --project YOUR_PRIVATE_PROJECT
 done
+gcloud logging write aadaa-test --payload-type json \
+    '{"message": "Browser error on other: Error"}' --severity WARNING \
+    --monitored-resource-type cloud_run_revision \
+    --monitored-resource-labels service_name=aadaa-api,location=us-east5 \
+    --project YOUR_PRIVATE_PROJECT
 ```
 
 An error sends at most one email in 12 hours. So if one does not come, first look under
@@ -48,7 +57,7 @@ An error sends at most one email in 12 hours. So if one does not come, first loo
 one from the last 12 hours, and test again after that time. A real error in the 12 hours
 after the test sends no email either, so do this well before real banks.
 
-For the third one, turn bank updates [off](bank-updates.md#to-turn-everything-off) and
+For the fourth one, turn bank updates [off](bank-updates.md#to-turn-everything-off) and
 wait up to 45 minutes for the email. Turn them on again, and a second email must say that
 the problem is over. **If an email never comes, stop here** and fix that before real banks,
 because a real failure would look the same.
@@ -75,6 +84,21 @@ gcloud logging read 'resource.labels.service_name="aadaa-worker" AND
     "for connection"' --freshness 2d --limit 50 \
     --format 'value(timestamp, jsonPayload.message, textPayload)' --project YOUR_PRIVATE_PROJECT
 ```
+
+This counts what went wrong and what was slow. It lists the errors in browsers by page, the
+failed requests, and the slowest request of each endpoint. The last value is the period, at
+most `30d`, because Google keeps the lines for 30 days:
+
+```sh
+cd ~/aadaa
+python3 scripts/list_problems.py YOUR_PRIVATE_PROJECT https://YOUR_WEBSITE 7d
+```
+
+- It leaves out what someone searched for, every ID and every person.
+- The first request after a quiet time is slow, because Google starts the API for it. So
+  look at the typical time too, which is the middle one.
+- The times are the API's own. The way through the website comes on top.
+- A request that never reached the API is not in the list.
 
 ## Bank updates have stopped
 
@@ -204,3 +228,29 @@ service is unavailable`, anything but `ProviderUnavailable` means that Plaid ref
 request, so check the Plaid keys. `The bank token key could not be used` is
 explained [here](#the-bank-token-key-cannot-be-used). `500` is a mistake in our code, and the message names
 the files and lines. It never holds the text of the error, because that can quote a row.
+
+## A browser error
+
+A page stopped working for someone, or something on it did. Run the
+[command above](#see-what-happened). For each kind of error it shows how often it came, the
+page, the type of error, and the places in our code, with the innermost first:
+
+```
+     2  transactions: TypeError
+            apps/web/app/(shell)/transactions/private.ts:41
+```
+
+- **A place such as `0hc5zsreujg2c.js:1:23456`** means that the website has been published
+  again since, so the place can no longer be looked up. Run the command before you publish.
+- **`ChunkLoadError`** means that part of the website did not load. That happens to a page
+  that was open while a new version was published. Trying again loads the new one.
+- **No place at all** means that the browser gave none, or that a browser extension changed
+  the page.
+
+The report never holds the text of the error, the address or who it was, because the text
+can quote what is on the page. So if the place does not explain it, ask the people you
+invited. One browser sends at most five different errors until the page is loaded again, and
+the API takes 20 an hour from one person.
+
+Not reported: errors before someone is signed in, errors on the demo, and trouble that the
+page expects and explains, such as "could not be loaded".

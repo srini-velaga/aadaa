@@ -8,20 +8,24 @@ import { LOADING, UNAVAILABLE } from "./snapshot";
 let shared: Session | null = null;
 let unavailable = false;
 let opening: Promise<Session> | null = null;
+let report: ((error: unknown) => void) | null = null;
 
 /**
  * One session object for the whole tab. Pages must not create their own. Loaded on
  * demand, so the demo never downloads the sign-in code.
  */
 function open(config: SignInConfig) {
-  opening ??= import("./session").then(({ createSession }) => {
-    shared = createSession(config, {
-      own: window.sessionStorage,
-      shared: window.localStorage,
-      origin: window.location.origin,
-    });
-    return shared;
-  });
+  opening ??= Promise.all([import("./session"), import("./watch-errors")]).then(
+    ([{ createSession }, { watchErrors }]) => {
+      shared = createSession(config, {
+        own: window.sessionStorage,
+        shared: window.localStorage,
+        origin: window.location.origin,
+      });
+      report = watchErrors(shared);
+      return shared;
+    },
+  );
   return opening;
 }
 
@@ -29,6 +33,9 @@ function open(config: SignInConfig) {
 export function endStoredSession(config: SignInConfig) {
   open(config).catch(() => {});
 }
+
+/** Tells the API about an error that took the place of a page. */
+export const reportError = (error: unknown) => report?.(error);
 
 const getSnapshot = () =>
   shared?.getSnapshot() ?? (unavailable ? UNAVAILABLE : LOADING);
