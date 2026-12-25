@@ -59,7 +59,7 @@ def test_accounts_preview_browser() -> None:
                 assert page.evaluate(
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
-                main.focus()
+                main.get_by_role("link", name="How it was built").focus()
                 page.keyboard.press("Tab")
                 link = accounts.get_by_role("link", name="View investments", exact=True)
                 expect(link).to_be_focused()

@@ -2,12 +2,15 @@ import { Monitor } from "lucide-react";
 import { Wordmark } from "../wordmark";
 import { MainNav } from "./main-nav";
 
+export const demoIntroduction =
+  "See your accounts, spending and investments in one place. This demo uses made-up data.";
+
 export function AppShell({
   children,
   session,
 }: {
   children: React.ReactNode;
-  /** Replaces the demo label where people sign in. */
+  /** Replaces the demo label and introduction where people sign in. */
   session?: React.ReactNode;
 }) {
   return (
@@ -32,7 +35,21 @@ export function AppShell({
           <MainNav />
         </header>
         <main id="main-content" tabIndex={-1} className="pb-6 outline-none">
-          <div className="wrap">{children}</div>
+          <div className="wrap">
+            {!session && (
+              <p className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm text-muted">
+                {demoIntroduction}{" "}
+                {/* The padding makes the target 44px high without moving the text. */}
+                <a
+                  href="https://github.com/srini-velaga/aadaa/blob/main/docs/case-study.md"
+                  className="py-3.5 whitespace-nowrap text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                >
+                  How it was built
+                </a>
+              </p>
+            )}
+            {children}
+          </div>
         </main>
       </div>
     </>
