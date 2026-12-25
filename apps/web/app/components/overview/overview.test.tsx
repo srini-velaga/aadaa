@@ -27,6 +27,8 @@ const common = {
     },
   ],
 };
+const unknownChange = { amount: null, percent: null };
+const point = { change: unknownChange, change_to_end: unknownChange };
 const balances: components["schemas"]["Overview"] = {
   ...common,
   day: "2025-12-31",
@@ -42,7 +44,13 @@ const balances: components["schemas"]["Overview"] = {
   },
   interval: "month",
   history: [
-    { period: "2025-12", day: "2025-12-31", amount: null, partial: true },
+    {
+      ...point,
+      period: "2025-12",
+      day: "2025-12-31",
+      amount: null,
+      partial: true,
+    },
   ],
 };
 it("dates a partial subtotal even when the trend has a gap", () => {
@@ -373,12 +381,19 @@ it("keeps the past of a signed-in owner whose accounts are all archived", () => 
         coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
         history: [
           {
+            ...point,
             period: "2025-11",
             day: "2025-11-30",
             amount: "900",
             partial: false,
           },
-          { period: "2025-12", day: "2025-12-31", amount: null, partial: true },
+          {
+            ...point,
+            period: "2025-12",
+            day: "2025-12-31",
+            amount: null,
+            partial: true,
+          },
         ],
       }}
       accounts={accounts}

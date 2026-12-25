@@ -1098,7 +1098,7 @@ export interface components {
             baseline: string | null;
             /**
              * Percent
-             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the baseline is zero or negative.
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
              */
             percent: string | null;
             /**
@@ -1567,6 +1567,10 @@ export interface components {
              * @description Exact decimal string. Null means unknown, not zero.
              */
             amount: string | null;
+            /** @description Change from the day of the entry before. The first entry is compared with the day before the range. */
+            change: components["schemas"]["PointChange"];
+            /** @description Change from this day to the last in range. */
+            change_to_end: components["schemas"]["PointChange"];
             /**
              * Day
              * Format: date
@@ -1764,6 +1768,19 @@ export interface components {
              * @description Bank transactions that could not be saved, so the list is partial. One whose older version is in another account counts in both. Every page has them all. Only the account and date filters apply to them.
              */
             unsaved: components["schemas"]["UnsavedTransactions"][];
+        };
+        /** PointChange */
+        PointChange: {
+            /**
+             * Amount
+             * @description Null unless both days are known and total the same accounts.
+             */
+            amount: string | null;
+            /**
+             * Percent
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
+             */
+            percent: string | null;
         };
         /**
          * PositiveAmounts
