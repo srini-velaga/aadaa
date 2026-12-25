@@ -127,22 +127,29 @@ def test_the_details_follow_a_changed_answer(
     admin: Engine,  # noqa: F811
     linked: Linked,  # noqa: F811
 ) -> None:
-    linked.plaid.history = [food(transaction_id="old", account_id="card") | DETAILS]
+    # "both" keeps its ID, so combining the accounts finds it in each of them.
+    linked.plaid.history = [
+        food(transaction_id=id, account_id="card") | DETAILS for id in ("old", "both")
+    ]
     [first] = linked.link(card(2000))
     renamed = card(3000, account_id="card-2", name="Main Card")
     linked.report(renamed)
-    linked.plaid.history = [food(transaction_id="new", account_id="card-2") | DETAILS]
+    linked.plaid.history = [
+        food(transaction_id=id, account_id="card-2") | DETAILS for id in ("new", "both")
+    ]
     [copy] = [c["id"] for c in linked.resume()["possible_copies"]]
-    linked.answer(copy, first)
+    linked.answer(copy, None)
     linked.deliver()
 
     def limits() -> dict[str, Decimal | None]:
         found = rows(admin, BalanceSnapshot)
         return {str(row.account_id): row.credit_limit for row in found}
 
-    assert limits() == {first: 3000}
+    assert limits() == {first: 2000, copy: 3000}
+    # From here on nothing is fetched again, so the details come from the stored rows.
+    set_state(admin, "paused")
     url = f"{linked.url}/possible-copies/{copy}"
-    for same_as in (None, first, None):
+    for same_as in (first, None, first):
         linked.send(1, "PUT", url, 200, {"same_as": same_as})
         linked.deliver()
         assert {details(r) for r in rows(admin, TransactionRow)} == {KNOWN}
@@ -236,15 +243,16 @@ def test_the_same_moment_with_other_details_is_not_an_error(
         held(replace(INDEX, type="etf", sector="Finance"), "20", "250.10"),
         cost_basis=Money(Decimal("4000"), "USD"),
     )
-    loan = Money(Decimal("75"), "USD")
-    for hours in (0, 1):
+    dollars, euros = (Money(Decimal("75"), unit) for unit in ("USD", "EUR"))
+    for hours, loan in ((0, dollars), (1, dollars), (2, euros)):
         moment = NOON + timedelta(hours=hours)
         refresh.broker.report(moment, paid, held(DOLLARS, "500"))
         reported = refresh.broker.snapshots
         reported["taxable"] = replace(reported["taxable"], margin_loan=loan)
         assert refresh().holdings_failures == 0
         assert len(stored()) == 1 + hours
-    assert stored() == [(None, None), (75, 4000)]
+    # A loan in another currency than the account's is unknown.
+    assert stored() == [(None, None), (75, 4000), (None, 4000)]
     [fund] = [r for r in rows(refresh.admin, SecurityRow) if r.symbol == "SYNX"]
     assert (fund.type, fund.sector) == ("etf", "Finance")
 

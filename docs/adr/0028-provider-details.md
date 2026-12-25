@@ -43,7 +43,10 @@ Plaid and no other product.
   account's balance. So it needs the consent for investments, and is saved once per snapshot.
 - **Details follow their row.** They move with a transaction, a balance or a holding when
   the owner changes an answer about a [possible copy](0021-linking-a-bank.md), and leave
-  with it when it is deleted.
+  with it when it is deleted. One gap: if such a change brings back an earlier reading of a
+  day's balance, that day's credit limit is empty, because only the last one is stored.
+- **A pending transaction without a purchase date gets Plaid's `date`.** Plaid documents that
+  as the day it happened. Once posted, `date` is another day, so there it stays empty.
 - **A stored holdings snapshot still never changes.** One that was saved without details stays
   without them, and the same moment reported again is not an error. The next moment has them.
 - **Old transactions stay empty** until Plaid sends them again, which it does when the whole
@@ -54,7 +57,7 @@ or Plaid's raw answers.
 
 ## The consent texts
 
-Both texts now name these details, and say that some are stored before aadaa shows them. The
+Both texts now cover these details, and say that some are stored before aadaa shows them. The
 new versions are `2026-12-25` and `2026-12-25-investments`. The texts and the older ones are
 in [0021](0021-linking-a-bank.md) and [0025](0025-brokerage-holdings.md). A stored consent
 keeps the version that its owner agreed to.
@@ -94,13 +97,19 @@ nothing.
 1. Turn bank updates off, after every bank is disconnected.
 2. Make a [backup](../backups.md), and wait until it has succeeded.
 3. Apply 0016 and run the statements above. It adds empty columns, so existing rows keep
-   every value.
+   every value. Nobody should make an export meanwhile, because the two can block each other
+   and one of them then fails. Nothing is lost, and it can be repeated.
 4. Deploy the worker, then the API, and turn bank updates on.
 
 The older code works with the new columns, so nothing is down between 3 and 4. The new code
 does not work without them. The hosted demo can stay at an older revision, because no code
 that it uses reads or writes them.
 
-To go back, deploy the older code first. That is enough, and keeps what was stored. `make
-db-rollback` at 0016 also deletes these details for good. Limits, margin loans and what was
-paid on past days cannot be fetched again.
+To go back, deploy the older code first. That is enough, and keeps what was stored. But the
+older worker does not know these columns, so a transaction that Plaid changes meanwhile keeps
+its old details. After going forward again, clear every connection's `cursor`, so that the
+next sync fetches the whole history and replaces them. The other details are replaced by the
+next update.
+
+`make db-rollback` at 0016 also deletes these details for good. Limits, margin loans and what
+was paid on past days cannot be fetched again.
