@@ -51,8 +51,25 @@ event covers repairs made in another app.
 
 ## Consent
 
-`bank_consents` stores who agreed, when, to which version, and for what. The first
-version, `2026-12-24`, covers accounts, balances and transactions:
+`bank_consents` stores who agreed, when, to which version, and for what. The current
+version, `2026-12-25`, covers accounts, balances and transactions, and names the details of
+[0028](0028-provider-details.md):
+
+> aadaa uses Plaid to connect to your bank. You sign in with Plaid or your bank, and aadaa
+> never sees your password.
+>
+> aadaa reads the names, types and last digits of the accounts you choose, their balances
+> and credit limits, and up to two years of transactions, with the dates, merchant and
+> category of each. It also reads when your bank's permission runs out, if it does.
+>
+> It stores all of this, including details that it does not show yet, such as your credit
+> limits.
+>
+> It keeps reading new balances and transactions until you disconnect.
+>
+> aadaa can only read. It cannot move money or change anything at your bank.
+
+The first version, `2026-12-24`, was used with pretend banks only:
 
 > aadaa uses Plaid to connect to your bank. You sign in with Plaid or your bank, and aadaa
 > never sees your password.

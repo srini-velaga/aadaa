@@ -313,13 +313,13 @@ def test_unrepresentable_currency_is_not_guessed(mock: MockProvider) -> None:
 
 def test_scenarios_can_start_broken(mock: MockProvider) -> None:
     expired = connect(mock, LOGIN_EXPIRED)
-    assert mock.connection_status(expired) == ConnectionStatus.REAUTH_REQUIRED
+    assert mock.fetch_access(expired).status == ConnectionStatus.REAUTH_REQUIRED
     with pytest.raises(ReauthRequired):
         mock.fetch_accounts(expired)
     mock.finish_relink(mock.start_link(UUID(int=1), expired))
     assert mock.fetch_accounts(expired) == EVERYDAY.accounts
 
     closed = connect(mock, DISCONNECTED)
-    assert mock.connection_status(closed) == ConnectionStatus.DISCONNECTED
+    assert mock.fetch_access(closed).status == ConnectionStatus.DISCONNECTED
     with pytest.raises(ConnectionClosed):
         mock.sync_transactions(closed, None)

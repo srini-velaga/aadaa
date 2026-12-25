@@ -22,6 +22,7 @@ from financial_core.cash_flow import (
 from financial_core.ledger import Category, Transaction
 from postgres import add_account, admin, runtime  # noqa: F401
 from providers.contracts import (
+    Access,
     ConnectionClosed,
     ConnectionStatus,
     CursorRejected,
@@ -878,7 +879,7 @@ def test_a_provider_that_still_answers_after_access_ended(
     bank = Bank((Delta(added=(row("a"),)),))
     connection, credential = connect(runtime, bank.scenario, bank)
     before = stored(admin)
-    monkeypatch.setattr(bank, "connection_status", lambda credential: status)
+    monkeypatch.setattr(bank, "fetch_access", lambda credential: Access(status))
     # The mock's own fetches would refuse, so check that none was tried.
     with pytest.raises(error):
         sync_connection(worker, bank, DEMO, connection, credential)

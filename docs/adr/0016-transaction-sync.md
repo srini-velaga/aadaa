@@ -149,6 +149,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
     TO finance_worker;
 ```
 
+[0028](0028-provider-details.md) adds the columns for details.
+
 Create its engine with `hide_parameters=True`, so that a database error does not put
 transactions in the logs. Provider tokens are not stored here. RKI-9 decides where they go.
 
