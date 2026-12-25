@@ -104,12 +104,26 @@ class NewImport(BaseModel):
     content: Content
     date_column: Column
     date_format: DateFormat
-    amount_column: Column
-    positive_amounts: PositiveAmounts = Field(
+    amount_column: Column | None = Field(
+        None,
         description=(
-            "What an amount without a minus sign means in this file. Ask the owner, "
-            "because many card files list purchases as positive numbers."
-        )
+            "The one column with all amounts. Leave it and positive_amounts out for a "
+            "file that has a column each for money out and money in."
+        ),
+    )
+    positive_amounts: PositiveAmounts | None = Field(
+        None,
+        description=(
+            "What an amount without a minus sign means in amount_column, which needs "
+            "it. Ask the owner, because many card files list purchases as positive "
+            "numbers."
+        ),
+    )
+    money_out_column: Column | None = Field(
+        None, description="Often called Debit. Needs money_in_column too."
+    )
+    money_in_column: Column | None = Field(
+        None, description="Often called Credit. Needs money_out_column too."
     )
     merchant_column: Column
 
@@ -248,11 +262,14 @@ def preview(body: NewImport, access: Access) -> ImportPreview:
         date_format=body.date_format,
         amount_column=body.amount_column,
         positive_amounts=body.positive_amounts,
+        money_out_column=body.money_out_column,
+        money_in_column=body.money_in_column,
         merchant_column=body.merchant_column,
     )
     found = _check(conn, owner, body.account_id, body.content, mapping)
+    stored = {name: value for name, value in asdict(mapping).items() if value}
     saved = save_preview(
-        conn, owner, body.account_id, body.file_name, body.content, asdict(mapping)
+        conn, owner, body.account_id, body.file_name, body.content, stored
     )
     amounts = [row.amount.amount for row in found.file.rows]
     need_choice = found.need_choice
@@ -308,13 +325,12 @@ def confirm(import_id: UUID, body: Choices, access: Access) -> Import:
     if waiting is None:
         raise HTTPException(404, "Import not found. Preview the file again")
     # The file was read with these values before, so they are known to be valid.
-    stored = waiting.mapping
+    stored = dict(waiting.mapping)
+    sign = stored.pop("positive_amounts", None)
     mapping = Mapping(
-        date_column=stored["date_column"],
-        date_format=DateFormat(stored["date_format"]),
-        amount_column=stored["amount_column"],
-        positive_amounts=PositiveAmounts(stored["positive_amounts"]),
-        merchant_column=stored["merchant_column"],
+        date_format=DateFormat(stored.pop("date_format")),
+        positive_amounts=PositiveAmounts(sign) if sign else None,
+        **stored,
     )
     found = _check(conn, owner, waiting.account_id, waiting.content, mapping)
     rejected = {row.line for row in found.file.rejected}

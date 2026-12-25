@@ -26,17 +26,24 @@ because its rows would look like duplicates and cancelling would undo them. The 
 ## What a file must look like
 
 UTF-8 text separated by commas, at most 1,000,000 bytes and 5,000 rows, with column
-names in its first row. The owner names the date, amount and merchant columns, each of
-which must appear exactly once, and chooses two things that a file cannot tell us:
+names in its first row. The owner names the date and merchant columns and where the
+amounts are, in one column or in two. Each name must appear exactly once. They also choose
+two things that a file cannot tell us:
 
 - **The date format:** `YYYY-MM-DD`, `MM/DD/YYYY` or `MM/DD/YY`. Day-first dates are
   left out because the app is for US accounts, and `03/04/2026` would be ambiguous.
-- **The sign:** whether a plain number is money in or money out. Card files often list
+- **The sign**, with one amount column: whether a plain number is money in or money out. Card files often list
   purchases as positive. The preview returns both totals, so that a wrong choice shows.
 
 Amounts can have a sign, brackets for negatives, a dollar sign and thousands commas. An
 amount with more decimals than its currency uses is rejected and never rounded, because
 `1.234` could mean 1,234. Zero, future dates and dates before 1900 are rejected too.
+
+**With two columns,** one for money out and one for money in, the column decides the sign and
+none is asked for ([RKI-116](https://linear.app/rkive15/issue/RKI-116)). Every row needs an
+amount in exactly one of them. A zero in the other counts as empty. A row with both,
+neither, or a minus sign or brackets in either is rejected, because it is not clear what the
+bank meant. All other rules are the same.
 
 A row that does not fit is returned with its line number and reasons, without its
 values. Two kinds of damage can look like a good row:
@@ -52,7 +59,8 @@ values. Two kinds of damage can look like a good row:
 
 ## Suggestions
 
-Nothing is guessed when saving: the API refuses a request without a format and a sign.
+Nothing is guessed when saving: the API refuses a request without a format, or
+without a sign for one amount column.
 The page only fills in its form with what the file makes clear, marks it as suggested and
 shows how the first rows would be read
 ([RKI-115](https://linear.app/rkive15/issue/RKI-115)). This happens in the browser, by fixed
@@ -61,12 +69,14 @@ rules without AI. What is not clear stays empty.
 - **Date and merchant:** most of a column's values must be dates or text. Its name decides
   between several, and the values alone do when only one fits. With two dates it is the
   posted one, as the ledger keeps, unless some rows lack it.
-- **Amount:** the column that is plainly called Amount, or else the only one with amounts
+- **One amount column:** the column that is plainly called Amount, or else the only one with amounts
   besides a balance or a number such as a reference. A name that speaks of debits, credits
   or a balance is never suggested. Amounts are read in the account's currency. None is
   suggested when a code such as USD in its name, or a Currency column, gives another one.
   After a change to an account of another kind or currency the page suggests the amount
-  again, unless the owner chose it, and asks for the sign again.
+  columns again, unless the owner chose one, and asks for the sign again.
+- **Two amount columns:** where one is not clear, and exactly one name speaks of debits or
+  withdrawals, one of credits or deposits, and most rows have an amount in one of them.
 - **Date format:** only when the whole file could be read and every date fits the same one.
 - **Sign:** never filled in. The page gives a reason, such as “Most amounts are positive, and
   this is a card”, and a button to agree. Another amount column asks again. When no amount
@@ -80,8 +90,7 @@ for single values are written twice, in Python and in
 needs the other, but the API's check decides. The tests use made-up files in the layouts of
 Chase, Discover, American Express, Apple Card, Bank of America, Capital One and Wells Fargo.
 
-Files with separate debit and credit columns, other separators or lines above the column
-names are not supported.
+Files with other separators or lines above the column names are not supported.
 
 ## Nothing is dropped or added silently
 
@@ -162,6 +171,12 @@ GRANT INSERT (owner_id, id, account_id, source_id, currency, amount, posted_on,
     pending, merchant, import_id), UPDATE (removed_at, current)
     ON public.transactions TO finance_private;
 ```
+
+RKI-116 needs no migration. A waiting file keeps the names of its columns, and one with a
+single amount column is stored as before, so either version of the code can confirm it. Code
+from before RKI-116 can't confirm a waiting file with two amount columns: it answers 500 and
+adds nothing, and the owner cancels and uploads again. Deploy the API before the website,
+because an older API refuses the two new fields with 422.
 
 To roll back, stop writes, run `make db-rollback` at 0006, then revert the change and run
 `make setup`. The downgrade stops without changes while any batch is stored, because its
