@@ -55,9 +55,9 @@ The Overview layout keeps one decorative landscape behind the card from the rout
 
 ## Homepage
 
-The [homepage](../apps/web/app/components/home/home.tsx) is the only page without the app menu, besides sign-in. It leads with a headline, not a figure. Its landscape spans the window, ends in ink and follows the motion rules above. Text on `ink` is ivory. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
+The [homepage](../apps/web/app/components/home/home.tsx) and [sign-in](../apps/web/app/components/public-frame.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape spans the window, ends in ink and follows the motion rules above. Text on `ink` is ivory. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
 
-It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They are still pictures, so the trend line has no arrow keys or table; the linked page has both. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
+The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They are still pictures, so the trend line has no arrow keys or table; the linked page has both. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
 
 ## Logo
 

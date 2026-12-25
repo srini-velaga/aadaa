@@ -84,11 +84,11 @@ function Row({
   );
 }
 
-function OverviewExcerpt() {
+function OverviewExcerpt({ demo }: { demo: string }) {
   const { net_worth, day, coverage, history } = excerpts.overview;
   return (
     <Excerpt
-      href="/overview"
+      href={demo + "/overview"}
       title="Overview"
       about="What you have, minus what you owe"
     >
@@ -137,10 +137,10 @@ function Amount({ amount, currency }: Transaction) {
   );
 }
 
-function TransactionsExcerpt() {
+function TransactionsExcerpt({ demo }: { demo: string }) {
   return (
     <Excerpt
-      href="/transactions"
+      href={demo + "/transactions"}
       title="Transactions"
       about="Every charge, and what counts"
     >
@@ -159,10 +159,10 @@ function TransactionsExcerpt() {
   );
 }
 
-function AccountsExcerpt() {
+function AccountsExcerpt({ demo }: { demo: string }) {
   return (
     <Excerpt
-      href="/accounts"
+      href={demo + "/accounts"}
       title="Accounts"
       about="Each balance, with its date"
     >
@@ -187,7 +187,7 @@ const percent = new Intl.NumberFormat("en-US", {
 });
 const FILLS = ["bg-action", "bg-series-primary", "bg-muted"];
 
-function InvestmentsExcerpt() {
+function InvestmentsExcerpt({ demo }: { demo: string }) {
   const { account_value, holdings } = excerpts.investments;
   const { as_of, positions, cash } = holdings;
   const covered = coverageOfAccount(
@@ -202,7 +202,7 @@ function InvestmentsExcerpt() {
   ];
   return (
     <Excerpt
-      href="/investments"
+      href={demo + "/investments"}
       title="Investments"
       about="What you hold, and how it splits"
     >
@@ -237,16 +237,16 @@ function InvestmentsExcerpt() {
   );
 }
 
-export function Excerpts() {
+export function Excerpts({ demo }: { demo: string }) {
   return (
     <div className="mt-10 grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)_20rem]">
       <div className="grid lg:col-span-2">
-        <OverviewExcerpt />
+        <OverviewExcerpt demo={demo} />
       </div>
-      <TransactionsExcerpt />
-      <AccountsExcerpt />
+      <TransactionsExcerpt demo={demo} />
+      <AccountsExcerpt demo={demo} />
       <div className="grid lg:col-span-2">
-        <InvestmentsExcerpt />
+        <InvestmentsExcerpt demo={demo} />
       </div>
     </div>
   );

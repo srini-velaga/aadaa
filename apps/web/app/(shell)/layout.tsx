@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AppShell, demoIntroduction } from "../components/shell";
 import { sharePreview } from "../components/share-preview";
 import { signInConfig } from "../session/config";
-import { SessionLink } from "../session/session-link";
+import { PrivateShell } from "../session/private-shell";
 
 // Every page reads whether sign-in is set up on each request. A page built ahead
 // of time would keep saying "Demo" in an environment with real data.
@@ -20,9 +20,6 @@ export default function ShellLayout({
   children: React.ReactNode;
 }) {
   const config = signInConfig();
-  return (
-    <AppShell session={config && <SessionLink config={config} />}>
-      {children}
-    </AppShell>
-  );
+  if (config) return <PrivateShell config={config}>{children}</PrivateShell>;
+  return <AppShell>{children}</AppShell>;
 }

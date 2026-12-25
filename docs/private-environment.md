@@ -189,7 +189,11 @@ add ENABLE_EXPERIMENTAL_COREPACK 1
 add API_BASE_URL ADDRESS_FROM_STEP_3
 add SUPABASE_ISSUER https://PROJECT_REF.supabase.co/auth/v1
 add SUPABASE_PUBLISHABLE_KEY PUBLISHABLE_KEY
+add DEMO_URL https://YOUR_DEMO_SITE
 ```
+
+`DEMO_URL` has no slash at the end. The homepage uses it only for its links to the demo.
+Without it the homepage has no demo section, and everything else works.
 
 The `api` line lets the build see that it runs on Vercel, which hides the `/preview` pages.
 To change a value later, define `vc` and `add` again, this time with `--force` after
@@ -246,7 +250,9 @@ python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
    and the duplicated tab in [ADR 0015](adr/0015-browser-sign-in.md#hosted-setup). The
    script already covers the third check and the session part of the fifth.
 3. Open `/preview/charts` on the website. It must answer 404.
-4. Try going back once, as below.
+4. Signed out, open `/` and `/accounts`. The first shows the homepage and the second
+   asks you to sign in. Neither shows the app's menu.
+5. Try going back once, as below.
 
 ## 6. Nightly backup
 

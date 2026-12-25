@@ -1,50 +1,55 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
-import { AuthPanel } from "../components/auth/auth-panel";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { lastDeletion, shownDeletion } from "../(shell)/settings/deletion";
 import { Authenticators } from "../components/auth/authenticators";
 import type { SignInConfig } from "../session/config";
-import { SessionStatus } from "../session/session-status";
 import { useSession } from "../session/use-session";
+import SignInSteps from "./sign-in-steps";
 
+/** Signing in from the homepage, and the account page of someone who is signed in. */
 export function SignInClient({ config }: { config: SignInConfig }) {
+  const router = useRouter();
   const { snapshot, session } = useSession(config);
-  useEffect(() => () => session?.hideSetup(), [session]);
-  if (!snapshot.flow || !session)
-    return <SessionStatus error={snapshot.error} />;
+  const step = snapshot.flow?.step;
+  const [lastStep, setLastStep] = useState(step);
+  const [entering, setEntering] = useState(false);
+  if (step !== lastStep) {
+    setLastStep(step);
+    // A first setup ends here instead, where a backup can be added at once.
+    setEntering(lastStep === "mfa_challenge" && step === "authenticated");
+  }
+  useEffect(() => {
+    if (entering) router.replace("/overview");
+  }, [entering, router]);
+
+  function leave() {
+    // Settings says what is known about a deletion they asked for.
+    router.push(shownDeletion(lastDeletion()) ? "/settings" : "/");
+  }
+
+  if (entering) return <p role="status">Opening Overview…</p>;
   return (
     <>
-      <AuthPanel
-        live
-        state={snapshot.flow}
-        pendingAction={snapshot.pendingAction}
-        error={snapshot.error}
-        statusMessage={snapshot.statusMessage}
-        onSignIn={session.signIn}
-        onResendVerification={session.resendCode}
-        onVerifyEmailCode={session.verifyEmail}
-        onStartSetup={session.startSetup}
-        onConfirmSetup={session.confirmSetup}
-        onVerifyMfa={session.verifyMfa}
-        onBackToSignIn={() => void session.back()}
-        onRetry={session.retry}
-        onSignOut={session.signOut}
-      />
-      {snapshot.sessionId ? (
-        <Authenticators
-          key={snapshot.sessionId}
-          actions={session.authenticators}
-        />
+      <SignInSteps config={config} onSignedOut={leave} />
+      {session && snapshot.sessionId ? (
+        <>
+          <Authenticators
+            key={snapshot.sessionId}
+            actions={session.authenticators}
+          />
+          <p className="mt-5 text-center text-sm">
+            <Link
+              href="/overview"
+              className="inline-flex min-h-11 items-center font-medium underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              Go to Overview
+            </Link>
+          </p>
+        </>
       ) : null}
-      <p className="mt-5 text-center text-sm">
-        <Link
-          href="/transactions"
-          className="font-medium underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        >
-          {snapshot.sessionId ? "See your transactions" : "Back to aadaa"}
-        </Link>
-      </p>
     </>
   );
 }

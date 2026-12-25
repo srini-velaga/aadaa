@@ -4,6 +4,9 @@ import type {
   AuthPendingAction,
 } from "../components/auth/auth.types";
 
+/** Where the browser tab keeps its session. */
+export const SESSION_KEY = "aadaa-session";
+
 export interface SessionSnapshot {
   /** Null until the browser has looked for a stored session, or if it can't. */
   flow: AuthFlowState | null;
