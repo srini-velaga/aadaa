@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from financial_core.account_matching import UNNAMED, Description, match_accounts
 from financial_core.accounts import AccountType
-from financial_core.connections import ConnectionState
+from financial_core.connections import FREE_BANK_LINKS, ConnectionState
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -19,6 +19,7 @@ from database.models import (
     AccountRow,
     BankConsent,
     HoldingSnapshotRow,
+    Owner,
     PossibleCopy,
     ProviderAccountRow,
     ProviderConnection,
@@ -67,6 +68,21 @@ class Copy:
     # Those of an answered one: its link, and the ID that its account had before.
     link_number: int = 0
     old_source_id: str | None = None
+
+
+def count_bank_links(conn: Connection, owner_id: UUID) -> tuple[int, int]:
+    """How many banks the owner has linked, ever, and how many they can link.
+
+    A disconnected bank keeps its row, so it keeps counting. Lock the ledger before
+    adding a connection, so that two of them cannot both take the last place.
+    """
+    used = select(sa.func.count()).where(ProviderConnection.owner_id == owner_id)
+    row = conn.execute(
+        select(used.scalar_subquery().label("used"), Owner.extra_bank_links).where(
+            Owner.id == owner_id
+        )
+    ).one()
+    return row.used, FREE_BANK_LINKS + row.extra_bank_links
 
 
 def record_consent(

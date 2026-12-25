@@ -90,7 +90,8 @@ password manager. The two passwords also stay in `.env.private`. The Sandbox key
 
 It also creates the key `bank-tokens` in Cloud KMS, which locks the bank tokens. **Never
 destroy that key or this Google project** while a bank is linked. There is no copy, so
-every bank would have to be linked again.
+every bank would have to be linked again, with
+[the bank links given back](alerts.md#the-bank-token-key-cannot-be-used).
 
 Then let Google record each use of the key. In the console, open
 [Audit Logs](https://console.cloud.google.com/iam-admin/audit) for this project, tick
@@ -146,11 +147,13 @@ do not open with the new one. While bank updates are on:
    linked a bank meanwhile. If it is not 0, turn updates on and go back to step 1.
 3. Make a [backup](backups.md) and wait until it has succeeded. On your computer, run
    `git pull && make setup`, then `make db-migrate ENV_FILE=.env.private`. In Supabase's SQL
-   editor, run the statements of
-   [ADR 0028](adr/0028-provider-details.md) for logins that exist already, and the one of
-   [ADR 0004](adr/0004-verified-sessions.md) that lets sessions end after 7 days.
-4. In Cloud Shell, run `git pull`, then `setup-worker.sh`, `deploy-worker.sh`, `deploy-api.sh` and
-   `bank-updates.sh on`.
+   editor, run the statements of [ADR 0028](adr/0028-provider-details.md) for logins that
+   exist already, the one of [ADR 0004](adr/0004-verified-sessions.md) that lets sessions end
+   after 7 days, and the `GRANT` of [ADR 0029](adr/0029-free-bank-links.md#access). The banks
+   that were disconnected still use up free links, so
+   [give those back](adr/0029-free-bank-links.md#changing-the-number).
+4. In Cloud Shell, run `git pull`, then `setup-worker.sh`, `deploy-worker.sh`,
+   `deploy-api.sh` and `bank-updates.sh on`.
 5. Run the first check of step 4 below. It says that `bank-token-keys` is still there and
    must find nothing else. Then delete it there, and from your password manager:
 
@@ -158,9 +161,9 @@ do not open with the new one. While bank updates are on:
    gcloud secrets delete bank-token-keys --project YOUR_PRIVATE_PROJECT
    ```
 
-6. Make a [backup](backups.md) by hand again. Older copies hold tokens of the older key. If one of
-   them is restored, the worker reports for about a week that it cannot open those tokens.
-   That is harmless, because their access has ended.
+6. Make a [backup](backups.md) by hand again. Older copies hold tokens of the older key. If
+   one of them is restored, the worker reports for about a week that it cannot open those
+   tokens. That is harmless, because their access has ended.
 
 **Versions from before this change do not start any more** once `bank-token-keys` is
 deleted, so neither the API nor the worker can simply be sent back to one. If it has to be,

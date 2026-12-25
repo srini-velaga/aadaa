@@ -1443,6 +1443,7 @@ it("still ends an unconfirmed session when the next person signs in", async () =
   const { tab, shared } = browser();
   const first = await tab();
   await finish(first);
+  const { access_token } = JSON.parse(shared.getItem(SESSION_KEY)!);
   const end = "/api/private/v1/auth/sign-out";
   const online = answers[end];
   answers[end] = () => Response.json({}, { status: 503 });
@@ -1456,7 +1457,7 @@ it("still ends an unconfirmed session when the next person signs in", async () =
   expect(first.shown().sessionId).toBe("session-2");
   await vi.waitFor(() => expect(paths()).toEqual([end]));
   expect(calls[0].request.headers.get("authorization")).toBe(
-    `Bearer ${tokens("aal2").access_token}`,
+    `Bearer ${access_token}`,
   );
 });
 

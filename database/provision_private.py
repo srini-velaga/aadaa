@@ -71,6 +71,10 @@ def provision_private() -> None:
                     holdings_state, holdings_failures)
                 ON public.provider_connections TO finance_private
         """)
+        # How many banks the owner can link, ADR 0029. It cannot change that.
+        conn.execute("""
+            GRANT SELECT (id, extra_bank_links) ON public.owners TO finance_private
+        """)
         conn.execute("""
             GRANT INSERT, UPDATE (account_id, retired, link_number, name, mask)
                 ON public.provider_accounts TO finance_private

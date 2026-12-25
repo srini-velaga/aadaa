@@ -23,8 +23,9 @@ import { AddByHand, AddChoice, BackToWays, type Way } from "./add-account";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver } from "./bank-state";
-import { type Settled, type BankSource, whatBecame } from "./banks";
+import { type BankSource, type Links, type Settled, whatBecame } from "./banks";
 import { ConnectBank } from "./connect-bank";
+import { connectAsNew, linksUsed, NONE_LEFT, noneLeft } from "./free-links";
 import { answerText, copyName, CopyQuestion, nameAmong } from "./copy-question";
 import { openPlaid } from "./plaid-link";
 import { ignoreEnded } from "./plaid-steps";
@@ -35,9 +36,6 @@ const LATEST_MS = 60_000;
 
 /** For one, two, and more banks. */
 const columns = ["", "lg:grid-cols-2", "md:grid-cols-2 xl:grid-cols-3"];
-
-const ENDED =
-  "This access has ended for good. Archive its accounts, then connect the bank as new.";
 
 const NO_CHANGE =
   "That answer can’t change any more. Your accounts below show how things are.";
@@ -92,13 +90,20 @@ function contents(banks: readonly Bank[] | null | undefined) {
  */
 export function useBanks(source: BankSource, onNewContents: () => void) {
   const [banks, setBanks] = useState<BankView[] | null>();
+  /** Null until they are known. The API refuses a bank too many by itself. */
+  const [links, setLinks] = useState<Links | null>(null);
   const shown = useRef<readonly Bank[] | null>(undefined);
   const [failed, setFailed] = useState(false);
   // Reads can overlap. One that began before what is shown is out of date.
   const reads = useRef({ begun: 0, shown: 0 });
 
   const show = useCallback(
-    (next: readonly Bank[] | null, begun: number) => {
+    (
+      next: readonly Bank[] | null,
+      begun: number,
+      count: Links | null = null,
+    ) => {
+      if (count) setLinks(count);
       if (next) reads.current.shown = begun;
       const before = shown.current;
       shown.current = next;
@@ -115,10 +120,10 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
 
   const read = useCallback(async () => {
     const mine = ++reads.current.begun;
-    const next = await source.list();
+    const [next, count] = await Promise.all([source.list(), source.links()]);
     // A failed refresh keeps what is already on screen.
     if (mine > reads.current.shown && (next || !shown.current))
-      show(next, mine);
+      show(next, mine, count);
     return next !== null;
   }, [source, show]);
 
@@ -170,6 +175,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
 
   return {
     banks,
+    links,
     /** Whether they are read again after they could not be loaded. */
     failed,
     read,
@@ -226,7 +232,7 @@ export function BankConnections({
   renderAccount,
   onCreateAccount,
   onSaved,
-  state: { banks, failed, read, current, watch, retry, put },
+  state: { banks, links, failed, read, current, watch, retry, put },
 }: {
   source: BankSource;
   /** Undefined until they have loaded. */
@@ -381,7 +387,7 @@ export function BankConnections({
     setTask(null);
     const mine: Message = {
       id,
-      text: result.state === "ended" ? ENDED : result.message,
+      text: result.state === "ended" ? ended : result.message,
       stays: result.state === "ended",
     };
     setMessage(mine);
@@ -392,6 +398,8 @@ export function BankConnections({
       setMessage((shown) => (shown === mine ? { ...mine, was } : shown));
     }
   }
+
+  const ended = `This access has ended for good. ${connectAsNew(links)}`;
 
   function sharePanel(bank: Bank) {
     return (
@@ -407,10 +415,10 @@ export function BankConnections({
           read().catch(ignoreEnded);
         }}
         onUnsure={watch}
-        onEnded={(ended) => {
-          if (ended) put(ended);
+        onEnded={(bankNow) => {
+          if (bankNow) put(bankNow);
           setTask(null);
-          setMessage({ id: bank.id, text: ENDED, stays: true });
+          setMessage({ id: bank.id, text: ended, stays: true });
           read().catch(ignoreEnded);
         }}
         onClose={() => {
@@ -608,6 +616,15 @@ export function BankConnections({
     : // Without a sign of a bank, the first load doesn't announce any.
       banks === undefined && !failed && !none && !fromBanks.length;
 
+  const count = links ? (
+    <p className="mt-1 px-2 text-sm leading-6 text-muted sm:px-0">
+      {linksUsed(links)}
+      {noneLeft(links)
+        ? ". You can still add accounts by hand or from a file."
+        : ""}
+    </p>
+  ) : null;
+
   return (
     <>
       {canAdd && way === null && !first ? (
@@ -634,7 +651,9 @@ export function BankConnections({
                 : "Not possible until your banks have loaded."
               : busy
                 ? "Not possible until the change to your bank is done."
-                : null
+                : links && noneLeft(links)
+                  ? NONE_LEFT
+                  : null
           }
           onFocus={() => setWay((open) => open ?? "ask")}
           onPick={show}
@@ -670,6 +689,11 @@ export function BankConnections({
           onConnected={(bank) => {
             put(bank);
             finishWith(`${bankName(bank)} is connected.`);
+            // One more link is used.
+            read().catch(ignoreEnded);
+          }}
+          onNoneLeft={() => {
+            read().catch(ignoreEnded);
           }}
           onRepair={(id) => {
             repair(id).catch(ignoreEnded);
@@ -677,6 +701,8 @@ export function BankConnections({
           onClose={() => leaveConnect(null)}
         />
       ) : null}
+      {/* Banks that are over have no tile, but their links stay used. */}
+      {noBanks && links?.used ? count : null}
       <section
         hidden={noBanks}
         aria-labelledby="banks-heading"
@@ -688,6 +714,7 @@ export function BankConnections({
         >
           Your banks
         </h2>
+        {noBanks ? null : count}
 
         <p
           ref={doneRef}
@@ -768,6 +795,7 @@ export function BankConnections({
                   <BankCard
                     key={bank.id}
                     bank={bank}
+                    links={links}
                     accounts={mine}
                     renderAccount={renderAccount}
                     holdsInvestments={mine.some(

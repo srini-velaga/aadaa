@@ -21,7 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from database.connection import maintenance_url
 from database.invite import give_access, hosted_issuer
-from database.models import ConnectionCredential, ProviderConnection
+from database.models import ConnectionCredential, Owner, ProviderConnection
 from database.privacy import request_erasure
 from scripts.check_bank_updates import (
     LIMIT,
@@ -129,6 +129,9 @@ def run(
         env.first_sign_in(person)
         with admin.begin() as conn:
             owner = person.owner = give_access(conn, issuer, person.id)
+            # Each device links a bank, and some try more than once.
+            more = sa.update(Owner).where(Owner.id == owner)
+            conn.execute(more.values(extra_bank_links=20))
         check_sandbox(env, person)
         print(INSTRUCTIONS.format(email))
         while ask("Enter for codes, or type done: ").strip().lower() != "done":

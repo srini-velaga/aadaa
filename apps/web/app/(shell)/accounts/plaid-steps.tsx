@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loading, Retry } from "../../components/report";
 import {
   PRIMARY_BUTTON_CLASS,
@@ -76,12 +76,15 @@ export function PlaidStatus({
 /** The terms, and the choice to agree. A new key reads them again, hiding does not. */
 export function Agreement({
   hidden,
+  before,
   load,
   cancel,
   onAgree,
   onCancel,
 }: {
   hidden: boolean;
+  /** Stands above the terms once they are there. */
+  before?: ReactNode;
   load: () => Promise<Terms | null>;
   cancel: string;
   onAgree: (terms: Terms) => void;
@@ -113,11 +116,14 @@ export function Agreement({
             }}
           />
         ) : (
-          <ul className="max-w-prose list-disc space-y-2 pl-5 leading-7">
-            {terms.summary.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
+          <>
+            {before}
+            <ul className="mt-4 max-w-prose list-disc space-y-2 pl-5 leading-7">
+              {terms.summary.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
       <div className="mt-5 flex flex-wrap gap-2">
