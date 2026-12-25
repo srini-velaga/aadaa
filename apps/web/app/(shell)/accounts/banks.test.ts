@@ -38,6 +38,15 @@ const working = no(409, {
   start_again: false,
 });
 
+const COPY = {
+  id: "copy-1",
+  name: "Checking",
+  mask: "0001",
+  kind: "checking" as const,
+  currency: "USD",
+  may_be: ["old"],
+};
+
 function source(sessionId = "first") {
   const snapshot = { sessionId };
   const api = {
@@ -393,6 +402,84 @@ it("shares nothing for whoever signed in since", async () => {
   });
   await expect(s.share("bank-1", "v1", s.plaid)).rejects.toThrow("Session");
   expect(s.posts()).toHaveLength(1);
+});
+
+it("sends an answer about a possible copy, then looks for the update", async () => {
+  const s = source("answers");
+  expect(s.mayTurnUp()).toBe(false);
+  expect(await s.answerCopy("bank-1", COPY, "old")).toEqual({
+    state: "answered",
+    bank,
+  });
+  expect(s.POST).toHaveBeenCalledWith(
+    "/v1/connections/{connection_id}/possible-copies/{copy_id}",
+    {
+      params: { path: { connection_id: "bank-1", copy_id: "copy-1" } },
+      body: { same_as: "old" },
+    },
+  );
+  expect(s.mayTurnUp()).toBe(true);
+  s.POST.mockResolvedValueOnce(no(404));
+  s.GET.mockResolvedValueOnce(ok([bank]));
+  expect(await s.answerCopy("bank-1", COPY, null)).toEqual({
+    state: "settled",
+  });
+  // The API finds no question either once the access is over.
+  s.POST.mockResolvedValueOnce(no(404));
+  s.GET.mockResolvedValueOnce(ok([{ ...bank, state: "disconnected" }]));
+  expect(await s.answerCopy("bank-1", COPY, null)).toEqual({ state: "ended" });
+  s.POST.mockResolvedValueOnce(no(422));
+  expect(await s.answerCopy("bank-1", COPY, "old")).toEqual({
+    state: "stopped",
+    message: expect.stringMatching(/no longer one of the choices/),
+  });
+  expect(s.GET).toHaveBeenCalledTimes(2);
+  expect(s.body(1)).toEqual({ same_as: null });
+});
+
+it("finds out what became of an answer that was lost", async () => {
+  const s = source();
+  const open = { ...bank, possible_copies: [{ id: "copy-1" }] };
+  const added = { ...bank, accounts: [{ account_id: "copy-1" }] };
+  const answer = (same_as: string | null, ...banks: unknown[]) => {
+    s.POST.mockRejectedValueOnce(new Error("lost"));
+    s.GET.mockResolvedValueOnce(ok(banks));
+    return s.answerCopy("bank-1", COPY, same_as);
+  };
+  const settled = { state: "settled", bank };
+  expect(await answer(null, added)).toEqual({ state: "answered", bank: added });
+  // It may be this answer, or the bank no longer lists the account.
+  expect(await answer("old", bank)).toEqual(settled);
+  // Another tab gave the other answer, or the access is over.
+  expect(await answer(null, bank)).toEqual(settled);
+  expect(await answer("old", added)).toEqual({ state: "settled", bank: added });
+  const over = { ...bank, state: "disconnected" };
+  expect(await answer("old", over)).toEqual({ state: "ended" });
+  expect(await answer("old")).toEqual({ state: "ended" });
+  const unclear = {
+    state: "stopped",
+    late: true,
+    message: expect.stringMatching(/could not confirm.*answer again/),
+  };
+  expect(await answer("old", open)).toEqual(unclear);
+  expect(s.mayTurnUp()).toBe(true);
+  s.POST.mockResolvedValueOnce(no(503));
+  s.GET.mockResolvedValueOnce(no(503));
+  expect(await s.answerCopy("bank-1", COPY, null)).toEqual(unclear);
+});
+
+it("waits for an answer that was cut off and may still be saved", async () => {
+  const s = source();
+  const open = { ...bank, possible_copies: [{ id: "copy-1" }] };
+  s.POST.mockImplementationOnce(async () => {
+    vi.setSystemTime(Date.now() + 10_000);
+    return no(503);
+  });
+  s.GET.mockResolvedValueOnce(ok([open])).mockResolvedValueOnce(ok([bank]));
+  const answer = s.answerCopy("bank-1", COPY, "old");
+  await vi.runAllTimersAsync();
+  expect(await answer).toEqual({ state: "settled", bank });
+  expect(s.POST).toHaveBeenCalledTimes(1);
 });
 
 it("disconnects one bank with a new code", async () => {

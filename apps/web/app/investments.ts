@@ -16,7 +16,9 @@ export async function loadInvestments() {
     api.GET("/v1/demo/accounts", options),
   );
   if (!accounts) return null;
-  return accounts
-    .filter(({ kind }) => kind === "investment")
-    .map(({ id, name }) => ({ id, name, holdings: loadHoldings(id) }));
+  return {
+    accounts: accounts
+      .filter(({ kind }) => kind === "investment")
+      .map(({ id, name }) => ({ id, name, holdings: loadHoldings(id) })),
+  };
 }

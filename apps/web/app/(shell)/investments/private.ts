@@ -42,6 +42,32 @@ export function holdingsNotice(bank: Bank): HoldingsNotice | null {
   }
 }
 
+/** What is missing from the page as a whole. */
+function missing(
+  banks: readonly Bank[] | null,
+  investments: ReadonlySet<string>,
+): HoldingsNotice | null {
+  if (!banks)
+    return {
+      text: "Your banks could not be checked. Newer holdings may be on the way, and an account may be left out.",
+      atBanks: true,
+    };
+  const copies = banks
+    .flatMap((bank) => bank.possible_copies)
+    .filter(
+      ({ kind, may_be }) =>
+        kind === "investment" || may_be.some((id) => investments.has(id)),
+    ).length;
+  if (!copies) return null;
+  return {
+    text:
+      copies === 1
+        ? "1 account is left out because it may be a copy of one you already have. Say on Accounts whether it is."
+        : `${copies} accounts are left out because they may be copies of ones you already have. Say on Accounts whether they are.`,
+    atBanks: true,
+  };
+}
+
 /** Reads the signed-in owner's investments from the browser. */
 export function privateSource(session: Session): InvestmentsSource {
   const loadHoldings = (id: string) =>
@@ -57,7 +83,7 @@ export function privateSource(session: Session): InvestmentsSource {
       const reading = readPrivate(session, (api, options) =>
         api.GET("/v1/accounts", options),
       );
-      // Nobody waits for the banks. Without them the holdings show their own dates.
+      // The holdings don't wait for the banks, and still show if those can't be read.
       const banks = readPrivate(session, (api, options) =>
         api.GET("/v1/connections", options),
       );
@@ -69,16 +95,20 @@ export function privateSource(session: Session): InvestmentsSource {
         );
         return bank ? holdingsNotice(bank) : null;
       };
-      return accounts
-        .filter(
-          ({ kind, archived_at }) => kind === "investment" && !archived_at,
-        )
-        .map(({ id, name }) => ({
+      const investments = accounts.filter(
+        ({ kind, archived_at }) => kind === "investment" && !archived_at,
+      );
+      return {
+        accounts: investments.map(({ id, name }) => ({
           id,
           name,
           holdings: loadHoldings(id),
           notice: noticeFor(id),
-        }));
+        })),
+        notice: banks.then((rows) =>
+          missing(rows, new Set(investments.map(({ id }) => id))),
+        ),
+      };
     },
   };
 }

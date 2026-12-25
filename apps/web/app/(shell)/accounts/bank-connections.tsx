@@ -14,9 +14,10 @@ import type { ManualAccountRecord } from "../../components/manual-accounts/manua
 import { PRIMARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
-import { type Bank, isOver } from "./bank-state";
-import type { BankSource } from "./banks";
+import { type Bank, type Copy, isOver } from "./bank-state";
+import { type Settled, type BankSource, whatBecame } from "./banks";
 import { ConnectBank } from "./connect-bank";
+import { copyName, CopyQuestion } from "./copy-question";
 import { openPlaid } from "./plaid-link";
 import { ignoreEnded } from "./plaid-steps";
 import { ShareInvestments } from "./share-investments";
@@ -41,6 +42,14 @@ interface Message {
   was?: Bank["state"];
   /** Whether it is true whatever the list still says. */
   stays?: boolean;
+}
+
+/** An answer about a possible copy, from when it is sent until its outcome is known. */
+interface Asked {
+  /** As it was when the owner answered. */
+  bank: Bank;
+  copy: Copy;
+  sameAs: ManualAccountRecord | null;
 }
 
 /** Everything that shows up in the bank's accounts when it changes. */
@@ -173,6 +182,8 @@ export function BankConnections({
   const [task, setTask] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
+  const [asked, setAsked] = useState<readonly Asked[]>([]);
+  const questionRefs = useRef(new Map<string, HTMLElement>());
 
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -330,6 +341,109 @@ export function BankConnections({
     );
   }
 
+  /** Says what became of an answer, wherever that was learned. */
+  function answered({ bank, copy, sameAs }: Asked, result: Settled) {
+    const from = bankName(bank);
+    const name = copyName(copy);
+    if (result.state === "ended")
+      return `aadaa’s access to ${from} has ended, and the question about ${name} with it. If your answer was not saved before, its money is not in your totals.`;
+    const ids = result.bank?.accounts.map(({ account_id }) => account_id);
+    // Those that had only this account left, not those that had an answer of their own.
+    const others = bank.possible_copies.filter(
+      ({ id, may_be }) =>
+        id !== copy.id &&
+        ids?.includes(id) &&
+        may_be.every((one) => one === sameAs?.id),
+    );
+    const also = others.length
+      ? ` Also added as a different account: ${others.map(copyName).join(", ")}.`
+      : "";
+    if (result.state === "settled")
+      return `The question about ${name} is no longer open. Check your accounts below to see how it was settled.${also}`;
+    const active = result.bank.state === "active";
+    return sameAs
+      ? `${sameAs.name} goes on with the new updates from ${from}. ${
+          active
+            ? "The next one is on its way."
+            : "They start once the bank below works again."
+        }${also}`
+      : `Added ${name} as a different account. Its history arrives ${
+          active ? "with the next update" : "once the bank below works again"
+        }.`;
+  }
+
+  const forget = (copy: Copy) =>
+    setAsked((rows) => rows.filter((row) => row.copy.id !== copy.id));
+
+  async function answerCopy(mine: Asked) {
+    const { bank, copy, sameAs } = mine;
+    begin(null);
+    forget(copy);
+    setAsked((rows) => [...rows, mine]);
+    setBusy(true);
+    const result = await source.answerCopy(bank.id, copy, sameAs?.id ?? null);
+    setBusy(false);
+    if (source.mayTurnUp()) watch();
+    if (result.state === "stopped") {
+      // Only one that may still get through is waited for.
+      if (!result.late) forget(copy);
+      setMessage({ id: copy.id, text: result.message });
+    } else {
+      if (result.state === "answered") put(result.bank);
+      forget(copy);
+      finishWith(answered(mine, result));
+      if (result.state === "answered") return;
+    }
+    read().catch(ignoreEnded);
+  }
+
+  // An answer that got through late takes its question away. Whatever the owner does
+  // meanwhile comes first.
+  const late =
+    busy || task || !banks
+      ? undefined
+      : asked.find(({ bank, copy, sameAs }) =>
+          whatBecame(banks, bank.id, copy, sameAs?.id ?? null),
+        );
+  const settleAnswer = useEffectEvent((mine: Asked) => {
+    const { bank, copy, sameAs } = mine;
+    const result = whatBecame(banks ?? [], bank.id, copy, sameAs?.id ?? null);
+    if (!result) return;
+    const focus = !!questionRefs.current
+      .get(copy.id)
+      ?.contains(document.activeElement);
+    const text = answered(mine, result);
+    flushSync(() => {
+      forget(copy);
+      setMessage((shown) => (shown?.id === copy.id ? null : shown));
+      // What was said about another answer just before stays.
+      setDone((said) => (said ? `${said} ${text}` : text));
+    });
+    if (focus) doneRef.current?.focus();
+  });
+  useEffect(() => {
+    if (!late) return;
+    let current = true;
+    queueMicrotask(() => {
+      if (current) settleAnswer(late);
+    });
+    return () => {
+      current = false;
+    };
+  }, [late]);
+
+  // One that was answered stays on screen until its outcome is known.
+  const questions = (banks ?? []).flatMap((bank) => {
+    const open = bank.possible_copies;
+    const waiting = asked
+      .filter((row) => row.bank.id === bank.id)
+      .map(({ copy }) => copy)
+      .filter(({ id }) => !open.some((copy) => copy.id === id));
+    return [...open, ...waiting]
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .map((copy) => ({ bank, copy }));
+  });
+
   async function disconnect(id: string, code: string) {
     setBusy(true);
     setRefusal(null);
@@ -400,6 +514,28 @@ export function BankConnections({
             read().catch(ignoreEnded);
           }}
         />
+      ) : null}
+
+      {questions.length ? (
+        <div className="mt-5 space-y-4">
+          {questions.map(({ bank, copy }) => (
+            <CopyQuestion
+              key={copy.id}
+              bank={bank}
+              copy={copy}
+              accounts={accounts}
+              locked={busy}
+              problem={message?.id === copy.id ? message.text : null}
+              articleRef={(article) => {
+                if (article) questionRefs.current.set(copy.id, article);
+                else questionRefs.current.delete(copy.id);
+              }}
+              onAnswer={(sameAs) =>
+                answerCopy({ bank, copy, sameAs }).catch(ignoreEnded)
+              }
+            />
+          ))}
+        </div>
       ) : null}
 
       <div className="mt-5">
