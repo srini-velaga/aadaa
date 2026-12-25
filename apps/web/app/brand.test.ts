@@ -51,7 +51,6 @@ it("keeps literal colors out of app sources including tests", () => {
 it("reserves mint for backgrounds, landscape hills and marks on ink", () => {
   const landscapes = new Set([
     join("app", "preview", "auth", "preview-client.tsx"),
-    join("app", "components", "home", "landscape.tsx"),
   ]);
   const forbidden = sources.filter((path) => {
     const source = read(path);

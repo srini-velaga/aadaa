@@ -10,26 +10,13 @@ import {
   type PointerEvent,
 } from "react";
 import { axisFormatter } from "../charts/charts-format";
+import { Ground } from "./ground";
 import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
 
 /** At most this many month names fit on a phone. */
 const NAMES_ON_PHONE = 5;
 const across = (x: number) => `${(x / WIDTH) * 100}%`;
 const down = (y: number) => `${(y / HEIGHT) * 100}%`;
-
-/** The ground, which stays in place through loading, data and failures. */
-export function Ground() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 1000 100"
-      preserveAspectRatio="none"
-      className="absolute inset-x-0 bottom-0 h-[29%] w-full fill-ink"
-    >
-      <path d="M0 40C160 6 300 28 470 38C660 49 820 2 1000 20V100H0Z" />
-    </svg>
-  );
-}
 
 /**
  * They sit above the first gap. Without one they stay on the page, unseen, because a new
