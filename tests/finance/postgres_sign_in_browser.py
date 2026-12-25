@@ -503,12 +503,17 @@ def test_browser_tabs_share_one_sign_in(
         other.goto(url)
         expect(other.get_by_role("heading", level=1)).to_have_text(HOME)
         other.goto(url + "/transactions")
+        landing = context.new_page()
+        landing.goto(url)
+        expect(landing.get_by_role("heading", level=1)).to_have_text(HOME)
 
-        # Finishing it opens the tab that waits, and every new one.
+        # Finishing it opens the tabs that wait, and every new one.
         code.fill(MFA_CODE)
         page.keyboard.press("Enter")
         for tab in (page, other):
             expect(tab.locator("[data-transaction-id]")).to_contain_text("owner 1")
+        landing.wait_for_url(url + "/overview")
+        landing.close()
         home = context.new_page()
         home.goto(url)
         home.wait_for_url(url + "/overview")

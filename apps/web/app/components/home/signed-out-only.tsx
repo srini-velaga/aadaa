@@ -34,10 +34,17 @@ function isSignedIn(key: string, activityKey: string, limit: number) {
 // This runs before the browser draws anything below it.
 const leaveBeforeDrawing = `if((${isSignedIn})("${SESSION_KEY}","${ACTIVITY_KEY}",${IDLE_LIMIT_MS})){document.documentElement.style.visibility="hidden";location.replace("${APP}")}`;
 
-/** The browser can bring back this page from before someone signed in. */
+/**
+ * Someone can sign in while this page is open in another tab, or put away by the
+ * browser, which brings it back as it was.
+ */
 function subscribe(listener: () => void) {
+  window.addEventListener("storage", listener);
   window.addEventListener("pageshow", listener);
-  return () => window.removeEventListener("pageshow", listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener("pageshow", listener);
+  };
 }
 
 /** Sends someone who is signed in to the app instead. */
