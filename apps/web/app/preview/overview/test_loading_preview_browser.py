@@ -4,7 +4,8 @@ import json
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
@@ -29,7 +30,7 @@ COMMON = {
     ],
 }
 TOTAL = {"income": "100", "spending": "5", "net": "95"}
-RESPONSES = {
+RESPONSES: dict[str, Any] = {
     "accounts": [
         {
             "id": "a",
@@ -74,6 +75,7 @@ RESPONSES = {
         "categories": [{"category": "dining", "amount": "5"}],
         "excluded": [],
         "matched_transfers": [],
+        "separate_transfers": [],
         "transfers_to_review": [],
     },
     "transactions": {
@@ -124,7 +126,10 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(RESPONSES[name]).encode())
+            answer = RESPONSES[name]
+            if callable(answer):
+                answer = answer(dict(parse_qsl(urlsplit(self.path).query)))
+            self.wfile.write(json.dumps(answer).encode())
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as api:
         thread = Thread(target=api.serve_forever)

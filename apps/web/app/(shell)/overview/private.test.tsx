@@ -24,12 +24,13 @@ it("reads the signed-in owner's reports, never the demo ones", async () => {
   const { GET, options, loadOverview, loadCashFlow, loadAccounts } = source(
     async () => ({ data, response: new Response() }),
   );
-  expect(await loadOverview()).toBe(data);
-  expect(await loadCashFlow()).toBe(data);
+  const range = { start: "2025-12-01", interval: "day" } as const;
+  expect(await loadOverview(range)).toBe(data);
+  expect(await loadCashFlow({ start: "2025-12" })).toBe(data);
   expect(await loadAccounts()).toBe(data);
   expect(GET.mock.calls).toEqual([
-    ["/v1/overview", options],
-    ["/v1/cash-flow", options],
+    ["/v1/overview", { ...options, params: { query: range } }],
+    ["/v1/cash-flow", { ...options, params: { query: { start: "2025-12" } } }],
     ["/v1/accounts", options],
   ]);
 });

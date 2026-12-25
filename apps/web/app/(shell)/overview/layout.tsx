@@ -5,7 +5,9 @@ export default function OverviewLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <PageTitle>Overview</PageTitle>
-      <div className="grid grid-cols-1 gap-4 wrap-anywhere">{children}</div>
+      <div className="relative grid grid-cols-1 gap-4 wrap-anywhere">
+        {children}
+      </div>
     </>
   );
 }

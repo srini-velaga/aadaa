@@ -80,7 +80,7 @@ export function Tile({
   note?: ReactNode;
   /** A sum of what it lists. */
   sum?: string | null;
-  link?: { href: string; label: string };
+  link?: { href: string; label: string; onNavigate?: () => void };
   /** At most one on a page. Everything in it changes to its colors for ink. */
   ink?: boolean;
   children: ReactNode;
@@ -97,6 +97,7 @@ export function Tile({
           {link && (
             <Link
               href={link.href}
+              onNavigate={link.onNavigate}
               className={
                 linkClass +
                 " -my-3 inline-flex min-h-11 items-center text-sm font-medium"

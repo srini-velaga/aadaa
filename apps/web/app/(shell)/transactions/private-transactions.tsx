@@ -9,6 +9,7 @@ import {
   useSpending,
 } from "../../components/spending/monthly-spending";
 import { loadSpending } from "../../components/spending/source";
+import { EMPTY_TRANSACTION_FILTERS } from "../../components/transactions/transactions.filters";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
 import { SECONDARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import type { SignInConfig } from "../../session/config";
@@ -17,12 +18,14 @@ import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
 import { categories } from "./filters";
+import { takeOver } from "./handover";
 import { privateSource } from "./private";
 
 function load(session: Session) {
   const source = privateSource(session);
   return {
     source,
+    filters: takeOver(session),
     accounts: source.loadAccounts(),
     spending: loadSpending(source),
   };
@@ -39,7 +42,12 @@ function Pending() {
   );
 }
 
-function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
+function Loaded({
+  source,
+  filters,
+  accounts,
+  spending,
+}: ReturnType<typeof load>) {
   const names = useAnswer(accounts);
   const { refresh, ...monthly } = useSpending(source, spending);
   const answers = useTransferAnswers(source.answerTransfer, refresh);
@@ -75,6 +83,8 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
             accounts={names}
             categories={categories}
             onLoadPage={source.loadPage}
+            initialFilters={filters}
+            startAtResults={filters !== EMPTY_TRANSACTION_FILTERS}
             onUpdateCategory={thenRefresh(source.updateCategory)}
             onUpdateLeftOut={thenRefresh(source.updateLeftOut)}
             onDownload={source.download}

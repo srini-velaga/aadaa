@@ -63,6 +63,8 @@ const tones = {
 export interface Month {
   /** Such as "Nov 2025". */
   name: string;
+  /** What to write below the hill, if not the first word of the name. */
+  short?: string;
   value: number | null;
   /** The exact amount, or "Unavailable". */
   amount: string;
@@ -76,6 +78,7 @@ export function HillsScene({
   label,
   months,
   currency,
+  unit = "month",
   tone = "mint",
   fromZero = false,
   selected,
@@ -85,6 +88,8 @@ export function HillsScene({
   label: string;
   months: readonly Month[];
   currency: string;
+  /** What each hill stands for. */
+  unit?: "day" | "month";
   tone?: keyof typeof tones;
   /** Amounts that add up, such as spending, start at zero. */
   fromZero?: boolean;
@@ -142,7 +147,7 @@ export function HillsScene({
       className="absolute inset-0 touch-pan-y rounded-b-[1.75rem] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink"
     >
       <span id={id} className="sr-only">
-        Use the arrow keys to read each month.
+        Use the arrow keys to read each {unit}.
       </span>
       {scale?.ticks.map((value) => (
         <div
@@ -246,13 +251,13 @@ export function HillsScene({
         aria-hidden="true"
         className="absolute inset-x-0 bottom-3 h-5 text-xs leading-5 text-white sm:text-sm sm:leading-5 forced-colors:bg-[Canvas]"
       >
-        {months.map(({ name }, index) => (
+        {months.map(({ name, short }, index) => (
           <span
             key={name}
             className={`absolute -translate-x-1/2 whitespace-nowrap ${(last - index) % every === 0 ? "" : "max-sm:hidden"} ${index === current ? "font-bold" : ""}`}
             style={{ left: across(picture.x[index]) }}
           >
-            {name.split(" ")[0]}
+            {short ?? name.split(" ")[0]}
           </span>
         ))}
       </div>

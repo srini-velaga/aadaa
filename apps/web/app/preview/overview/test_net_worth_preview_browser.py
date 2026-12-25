@@ -1,7 +1,9 @@
 """Check the net worth hills in the built Overview with the loading preview's API."""
 
+import re
 from calendar import monthrange
-from collections.abc import Iterator
+from collections.abc import Sequence
+from datetime import date, timedelta
 from threading import Event
 from typing import Any
 
@@ -33,12 +35,58 @@ def month(index: int, amount: str) -> dict[str, Any]:
     }
 
 
+# As the other tests see them, before this file answers by range.
+REPORTS = {name: RESPONSES[name] for name in ("overview", "cash-flow")}
+
+
+def answers(amounts: Sequence[str] = AMOUNTS) -> dict[str, Any]:
+    """Reports that follow the range of a request, from January 2025 without one."""
+    points = [month(index, amount) for index, amount in enumerate(amounts)]
+    overview = REPORTS["overview"] | {"net_worth": "21429.52"}
+    cash_flow = REPORTS["cash-flow"]
+
+    def worth(query: dict[str, str]) -> dict[str, Any]:
+        start = query.get("start", "2025-01-01")
+        since = date.fromisoformat(start) - timedelta(days=1)
+        history = [point for point in points if point["day"] >= start]
+        if query.get("interval") == "day":
+            days = (date(2025, 12, 1) + timedelta(days=i) for i in range(32))
+            history = [
+                points[-1] | {"period": day.isoformat(), "day": day.isoformat()}
+                for day in days
+            ]
+        before = [point for point in points if point["day"] == since.isoformat()]
+        baseline = before[0]["amount"] if before else "1000"
+        change = {"since": since.isoformat(), "baseline": baseline}
+        if baseline is None:
+            change |= UNKNOWN
+        elif before:
+            change |= before[0]["change_to_end"]
+        else:
+            change |= {"amount": "300", "percent": "30.00"}
+        return overview | {
+            "history": history,
+            "change": change,
+            "interval": query.get("interval", "month"),
+        }
+
+    def flow(query: dict[str, str]) -> dict[str, Any]:
+        first = int(query.get("start", "2025-01")[-2:])
+        spent = {"income": "100", "spending": "5", "net": "95"}
+        months = [
+            {"period": f"2025-{number:02}", **spent, "partial": True}
+            for number in range(first, 13)
+        ]
+        total = {"income": str(100 * len(months)), "spending": "5", "net": "95"}
+        return cash_flow | {"months": months, "total": total}
+
+    return {"overview": worth, "cash-flow": flow}
+
+
 @pytest.fixture(autouse=True)
-def history(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    points = [month(index, amount) for index, amount in enumerate(AMOUNTS)]
-    report = {"net_worth": "21429.52", "history": points}
-    monkeypatch.setitem(RESPONSES, "overview", RESPONSES["overview"] | report)  # type: ignore[operator]
-    yield
+def history(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, answer in answers().items():
+        monkeypatch.setitem(RESPONSES, name, answer)
 
 
 @pytest.fixture
@@ -75,7 +123,7 @@ def test_pointing_at_a_month(ready: Page, width: int) -> None:
     ready.goto("/overview", wait_until="networkidle")
     top, line = tile(ready), ready.locator("[data-part=selected]")
     sun = ready.locator(".hills-sun")
-    expect(top).to_contain_text("+$300.00 (+30.00%) since Nov 30, 2025")
+    expect(top).to_contain_text("+$300.00 (+30.00%) since Dec 31, 2024")
     expect(line).to_have_count(0)
     place, size = box(sun), box(top)
 
@@ -102,66 +150,136 @@ def test_pointing_at_a_month(ready: Page, width: int) -> None:
     expect(line).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1280, 360])
-def test_ranges(ready: Page, width: int) -> None:
+def period(tab: Page, name: str) -> Locator:
+    return tab.get_by_role("group", name="Period").get_by_role("button", name=name)
+
+
+@pytest.mark.parametrize("width", [1280, 640, 360])
+def test_every_report_follows_the_period(ready: Page, width: int) -> None:
     ready.set_viewport_size({"width": width, "height": 900})
     ready.emulate_media(reduced_motion="reduce")
     ready.goto("/overview", wait_until="networkidle")
-    buttons = ready.get_by_role("group", name="Time range").get_by_role("button")
-    expect(buttons).to_have_count(3)
+    group = ready.get_by_role("group", name="Period")
+    expect(group.get_by_role("button")).to_have_count(4)
+    expect(period(ready, "1Y")).to_have_attribute("aria-pressed", "true")
+    title = ready.get_by_role("heading", name="Overview", exact=True)
+    if width > 360:
+        assert box(title)["y"] < box(group)["y"] + box(group)["height"]
+        assert box(group)["y"] + box(group)["height"] <= box(tile(ready))["y"]
     place, size = box(ready.locator(".hills-sun")), box(tile(ready))
-    for name, months, change in (
-        ("3M (3 months)", 4, "-$3,038.07 (-12.42%) since Oct 31, 2025"),
-        ("6M (6 months)", 7, "-$3,038.07 (-12.42%) since Jul 31, 2025"),
-        ("1Y (1 year)", 13, "+$300.00 (+30.00%) since Nov 30, 2025"),
+    for name, points, change, first in (
+        ("1M (latest month)", 32, "(-12.42%) since Nov 30, 2025", "Dec"),
+        ("3M (latest 3 months)", 4, "(-12.42%) since Sep 30, 2025", "Oct"),
+        ("YTD (year to date)", 13, "+$300.00 (+30.00%) since Dec 31, 2024", "Jan"),
+        ("1Y (latest 12 months)", 13, "+$300.00 (+30.00%) since Dec 31", "Jan"),
     ):
-        button = buttons.and_(ready.get_by_role("button", name=name, exact=True))
+        button = group.get_by_role("button", name=name, exact=True)
         assert box(button)["height"] >= 44 and box(button)["width"] >= 44
-        button.click()
-        expect(button).to_have_attribute("aria-pressed", "true")
-        expect(buttons.and_(ready.locator("[aria-pressed=true]"))).to_have_count(1)
+        button.focus()
+        ready.keyboard.press("Enter")
         expect(tile(ready)).to_contain_text(change)
-        expect(slider(ready)).to_have_attribute("aria-valuemax", str(months))
-        expect(tile(ready)).to_contain_text("High $24,987.14")
+        expect(button).to_be_focused()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(group.locator("[aria-pressed=true]")).to_have_count(1)
+        hills = ready.get_by_role("slider", name=re.compile("Net worth by"))
+        expect(hills).to_have_attribute("aria-valuemax", str(points))
+        for report in ("Spending", "Cash flow"):
+            expect(
+                ready.get_by_role("region", name=report, exact=True)
+            ).to_contain_text(f"{first} 1, 2025 to Dec 31, 2025")
         assert box(ready.locator(".hills-sun")) == place
         assert box(tile(ready)) == size
         assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_months_in_a_shorter_range(ready: Page) -> None:
+def test_the_old_figures_stay_until_the_new_ones_arrive(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+) -> None:
+    ready.set_viewport_size({"width": 360, "height": 800})
     ready.goto("/overview", wait_until="networkidle")
-    ready.get_by_role("button", name="3M").click()
+    for name in ("overview", "cash-flow"):
+        gates[name].clear()
+    flow = ready.get_by_role("region", name="Cash flow", exact=True)
+    ready.evaluate("scrollTo(0, 40)")
+    period(ready, "3M").click()
+    expect(period(ready, "3M")).to_have_attribute("aria-pressed", "true")
+    status = ready.get_by_role("status").filter(has_text="latest 3 months")
+    expect(status).to_have_text("Loading the latest 3 months…")
+    gates["overview"].set()
+    ready.wait_for_timeout(300)
+    expect(tile(ready)).to_contain_text("since Dec 31, 2024")
+    expect(flow).to_contain_text("Jan 1, 2025 to Dec 31, 2025")
+    expect(ready.get_by_role("main").get_by_text("Loading net")).to_have_count(0)
+    gates["cash-flow"].set()
+    expect(flow).to_contain_text("Oct 1, 2025 to Dec 31, 2025")
+    expect(tile(ready)).to_contain_text("since Sep 30, 2025")
+    expect(status).to_contain_text("are for the latest 3 months.")
+    assert ready.evaluate("scrollY") == 40
+
+
+def test_a_period_that_failed_can_be_tried_again(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+) -> None:
+    ready.goto("/overview", wait_until="networkidle")
+    gates["fail_once"] = Event()
+    period(ready, "1M").click()
+    again = ready.get_by_role("button", name="Try again: Net worth", exact=True)
+    expect(again).to_be_visible()
+    flow = ready.get_by_role("region", name="Cash flow", exact=True)
+    expect(flow).to_contain_text("Dec 1, 2025 to Dec 31, 2025")
+    gates["overview"].set()
+    again.click()
+    expect(tile(ready)).to_contain_text("since Nov 30, 2025")
+    expect(ready.get_by_role("slider", name="Net worth by day")).to_be_visible()
+
+
+def test_days_of_one_month(ready: Page) -> None:
+    ready.set_viewport_size({"width": 360, "height": 800})
+    ready.goto("/overview", wait_until="networkidle")
+    period(ready, "1M").click()
+    hills = ready.get_by_role("slider", name="Net worth by day")
+    hills.press("ArrowLeft")
+    expect(tile(ready).get_by_role("heading")).to_have_text("Net worth, Dec 31, 2025")
+    # A day that was picked is not one of the next period.
+    period(ready, "3M").press("Enter")
+    expect(slider(ready)).to_be_visible()
+    expect(tile(ready).get_by_role("heading")).to_have_text("Net worth")
+
+
+def test_months_in_a_shorter_period(ready: Page) -> None:
+    ready.goto("/overview", wait_until="networkidle")
+    period(ready, "3M").click()
+    expect(slider(ready)).to_have_attribute("aria-valuemax", "4")
     slider(ready).focus()
     ready.keyboard.press("Home")
     expect(tile(ready).get_by_role("heading")).to_have_text(
         "Net worth, Oct 2025 (partial)"
     )
-    expect(tile(ready)).to_contain_text("$24,467.59+$737.25 (+3.11%) from Sep 2025")
+    expect(tile(ready)).to_contain_text("$24,467.59+$737.25 (+3.11%) from Sep 30, 2025")
     expect(slider(ready)).to_have_attribute(
         "aria-valuetext",
-        "Oct 2025: $24,467.59 (partial). +$737.25 (+3.11%) from Sep 2025",
+        "Oct 2025: $24,467.59 (partial). +$737.25 (+3.11%) from Sep 30, 2025",
     )
 
 
-def test_a_range_without_figures_can_be_left(
+def test_a_period_without_figures_can_be_left(
     ready: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    points = [month(i, amount if i < 8 else "-") for i, amount in enumerate(AMOUNTS)]
-    report = RESPONSES["overview"] | {"history": points}  # type: ignore[operator]
-    monkeypatch.setitem(RESPONSES, "overview", report)
+    amounts = [amount if i < 8 else "-" for i, amount in enumerate(AMOUNTS)]
+    monkeypatch.setitem(RESPONSES, "overview", answers(amounts)["overview"])
     ready.goto("/overview", wait_until="networkidle")
     top = tile(ready)
-    ready.get_by_role("button", name="3M").click()
+    period(ready, "3M").click()
     expect(top).to_contain_text(
-        "Change unavailable since Oct 31, 2025, which has no figure"
+        "Change unavailable since Sep 30, 2025, which has no figure"
     )
     expect(top).not_to_contain_text("High")
     # The headline still counts the accounts that have a balance.
-    slider(ready).press("End")
-    expect(top.get_by_role("heading")).to_have_text("Net worth, Jan 2026 (partial)")
-    expect(top).to_contain_text("$21,429.52Not every account has a figure")
-    expect(ready.get_by_text("View net worth as a table")).to_be_visible()
-    ready.get_by_role("button", name="1Y").click()
+    expect(top).to_contain_text("Net worth$21,429.52")
+    expect(slider(ready)).to_have_count(0)
+    period(ready, "1Y").click()
     expect(top).to_contain_text("High $22,157.49")
 
 
@@ -175,7 +293,7 @@ def test_keyboard(ready: Page) -> None:
     expect(hills).to_have_attribute("aria-valuenow", "1")
     expect(hills).to_have_attribute(
         "aria-valuetext",
-        "Jan 2025: $19,012.52. Not compared with Nov 30, 2025, "
+        "Jan 2025: $19,012.52. Not compared with Dec 31, 2024, "
         "when other accounts counted",
     )
     ready.keyboard.press("ArrowLeft")
@@ -186,7 +304,7 @@ def test_keyboard(ready: Page) -> None:
     expect(top.get_by_role("heading")).to_have_text("Net worth")
     ready.keyboard.press("ArrowLeft")
     ready.keyboard.press("Tab")
-    expect(top.get_by_role("button", name="3M")).to_be_focused()
+    expect(hills).not_to_be_focused()
     expect(top.get_by_role("heading")).to_have_text("Net worth")
 
 
@@ -249,10 +367,10 @@ def test_the_scene_settles_once(ready: Page, width: int) -> None:
     for name, duration, delay, iterations in ready.evaluate("started"):
         assert duration + delay <= 3500 and iterations == 1, name
     ready.wait_for_timeout(3500)
-    # Nothing starts again when a month or a range is picked.
+    # Nothing starts again when a month or a period is picked.
     point_at(ready, 9)
     for name in ("3M", "1Y"):
-        ready.get_by_role("button", name=name).click()
+        period(ready, name).click()
         ready.wait_for_timeout(300)
     assert ready.evaluate(names) == expected
     assert ready.evaluate("""() => document.querySelector('.scene')
@@ -279,8 +397,7 @@ def test_loading_and_failure_keep_the_tile(
     main = page.get_by_role("main")
     loading = main.get_by_role("status").filter(has_text="Loading net worth…")
     expect(loading).to_be_visible()
-    expect(page.get_by_role("group", name="Time range")).to_have_count(1)
-    expect(page.get_by_role("button", name="3M")).to_have_count(0)
+    expect(period(page, "3M")).to_be_visible()
     size = box(tile(page))
     for name in RESPONSES:
         gates[name].set()

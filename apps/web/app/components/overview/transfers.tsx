@@ -16,6 +16,7 @@ import type {
 } from "../transactions/transactions.types";
 import type { AccountNames } from "./coverage";
 import { money } from "./format";
+import { range } from "./period";
 
 type Schema = components["schemas"];
 type Pair = Schema["Transfer"];
@@ -151,8 +152,16 @@ export function Transfers({
     report.transfers_to_review.map((pair) => [transferKey(idsOf(pair)), pair]),
   );
   // An answered pair stays until the page is left, so that its answer can be taken back.
+  // Another period leaves it out, because its report does not know the pair.
+  const { dateFrom, dateTo } = range(report.months);
   for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
-    if (!pairs.has(key)) pairs.set(key, pair);
+    if (
+      !pairs.has(key) &&
+      [pair.outflow, pair.inflow].some(
+        ({ posted_on }) => dateFrom <= posted_on && posted_on <= dateTo,
+      )
+    )
+      pairs.set(key, pair);
   const shown = [...pairs].sort(([, a], [, b]) =>
     position(a) < position(b) ? -1 : 1,
   );

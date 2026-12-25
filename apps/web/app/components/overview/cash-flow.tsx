@@ -7,26 +7,33 @@ import { CashFlowChart } from "../charts";
 import { amountDirection } from "../transactions/transactions.format";
 import { Coverage, type AccountNames } from "./coverage";
 import { money } from "./format";
-import { coveredDates, transactionsLink } from "./period";
+import {
+  coveredPeriod,
+  linkTo,
+  unfinishedMonth,
+  type OpenTransactions,
+} from "./period";
 import { BigAmount, linkClass, Tile } from "./tile";
 
 export function CashFlow({
   report,
   accounts,
-  signedIn = false,
+  onOpen,
 }: {
   report: components["schemas"]["CashFlow"];
   accounts: AccountNames;
-  signedIn?: boolean;
+  onOpen?: OpenTransactions;
 }) {
   const { total, months, currency } = report;
-  const monthly = useMemo(() => ({ currency, months }), [currency, months]);
+  const unfinished = unfinishedMonth(report);
+  const monthly = useMemo(
+    () => ({ currency, months, unfinished }),
+    [currency, months, unfinished],
+  );
   if (report.coverage.total === 0) return null;
-  const income = signedIn ? (
-    money(total.income)
-  ) : (
+  const income = (
     <Link
-      href={transactionsLink(months, "income")}
+      {...linkTo(months, onOpen, "income")}
       className={
         linkClass + " -my-3 inline-flex min-h-11 min-w-11 items-center"
       }
@@ -36,7 +43,7 @@ export function CashFlow({
   );
   const direction = total.net === null ? null : amountDirection(total.net);
   return (
-    <Tile name="Cash flow" note={coveredDates(months)} ink>
+    <Tile name="Cash flow" note={coveredPeriod(report)} ink>
       <p className="mt-4">
         <BigAmount amount={total.net} className="text-4xl sm:text-5xl" />
       </p>

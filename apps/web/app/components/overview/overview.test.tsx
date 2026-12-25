@@ -418,12 +418,7 @@ it("asks about a pair only where the answer can be saved", () => {
   expect(demo).toContain("Transfers to review");
   expect(demo).not.toMatch(/Same money, moved|Not a transfer|Take back/);
   const own = render(
-    <Spending
-      report={flow}
-      accounts={accounts}
-      signedIn
-      answers={unanswered}
-    />,
+    <Spending report={flow} accounts={accounts} answers={unanswered} />,
   );
   expect(own).toMatch(
     /role="group" aria-label="From Dec 1, 2025 · Synthetic savings · -\$50\.00\. To Dec 2, 2025/,
@@ -453,7 +448,6 @@ it("keeps an answered pair where it was, with its answer", () => {
       <Spending
         report={report}
         accounts={accounts}
-        signedIn
         answers={{ ...unanswered, answered: entry }}
       />,
     );
@@ -522,13 +516,59 @@ it.each([
 it("keeps the signed-in owner's filters out of every address", () => {
   const html = render(
     <>
-      <Spending report={flow} accounts={accounts} signedIn />
-      <CashFlow report={flow} accounts={accounts} signedIn />
+      <Spending report={flow} accounts={accounts} onOpen={() => {}} />
+      <CashFlow report={flow} accounts={accounts} onOpen={() => {}} />
     </>,
   );
   const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
-  expect(links).toEqual(["/transactions"]);
+  // All of them, both categories and the income.
+  expect(links).toEqual(Array(4).fill("/transactions"));
   expect(html).toContain("$100.00");
+});
+
+it("says that a month is not over, and compares it with no full one", () => {
+  const november = { ...flow.months[0], period: "2025-11" };
+  const report = {
+    ...flow,
+    as_of: "2025-12-09T13:25:00Z",
+    months: [november, flow.months[0]],
+  };
+  const html = render(
+    <>
+      <Spending report={report} accounts={accounts} />
+      <CashFlow report={report} accounts={accounts} />
+    </>,
+  );
+  const dates = "Nov 1, 2025 to Dec 9, 2025. December is not over.";
+  expect(html.split(dates)).toHaveLength(3);
+  expect(html).toContain(
+    "Dec 2025 is not over, so it does not compare with a full month.",
+  );
+  expect(html).toContain(">Dec 2025 so far</th>");
+  // Links still take in the whole month, with what is dated later in it.
+  expect(html).toContain("start=2025-11-01&amp;end=2026-01-01");
+});
+
+it("shows an answered pair only in a period that it touches", () => {
+  const row = {
+    ...flow.excluded[0],
+    posted_on: "2025-12-31",
+  };
+  const pair = { outflow: row, inflow: row, accepted: null };
+  const show = (period: string) =>
+    render(
+      <Spending
+        report={{
+          ...flow,
+          months: [{ ...flow.months[0], period }],
+          transfers_to_review: [],
+        }}
+        accounts={accounts}
+        answers={{ ...unanswered, answered: { "1/2": { pair } } }}
+      />,
+    );
+  expect(show("2025-12")).toContain("Transfers to review");
+  expect(show("2025-10")).not.toContain("Transfers to review");
 });
 
 it("lists active accounts with what is owed or unknown", () => {
@@ -658,7 +698,7 @@ it("says what is missing where nothing is known yet", () => {
         categories: [],
       }}
       accounts={accounts}
-      signedIn
+      onOpen={() => {}}
     />,
   );
   expect(cashFlow).toContain("once an account has posted transactions in USD");
