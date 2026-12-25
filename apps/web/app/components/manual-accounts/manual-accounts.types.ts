@@ -44,6 +44,8 @@ export interface ManualAccountRecord {
   archivedAt: string | null;
   /** Optional institution or label (manual metadata only). */
   institutionName?: string;
+  /** The last digits of a bank account's number, if the bank tells. */
+  mask?: string;
 }
 
 export interface CreateManualAccountDraft {

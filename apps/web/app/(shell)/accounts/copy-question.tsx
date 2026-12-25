@@ -38,6 +38,9 @@ export function nameAmong(
     ({ id, name }) => id !== row.id && name === row.name,
   );
   if (!twins.length) return row.name;
+  // Some banks give all accounts of a member the same digits.
+  if (row.mask && twins.every(({ mask }) => mask !== row.mask))
+    return `${row.name} (ends in ${row.mask})`;
   const kind = twins.some((one) => one.accountType !== row.accountType);
   const day = twins.some((one) => balance(one) === balance(row));
   const date = day && row.currentBalance?.asOfDate;
@@ -81,7 +84,7 @@ function Details({
 }: {
   title: string;
   name: string;
-  lines: readonly (string | null)[];
+  lines: readonly (string | null | undefined)[];
 }) {
   return (
     <div className="min-w-0 rounded-2xl border border-ink/10 bg-ivory p-4">
@@ -229,6 +232,7 @@ export function CopyQuestion({
             name={row.name}
             lines={[
               `${labels[row.accountType] ?? "Account"} · ${row.currency}`,
+              row.mask && `Number ends in ${row.mask}`,
               `Last balance ${balanceLabel(row.accountType, row.currentBalance)}`,
               row.currentBalance &&
                 `As of ${formatTransactionDate(row.currentBalance.asOfDate)}`,

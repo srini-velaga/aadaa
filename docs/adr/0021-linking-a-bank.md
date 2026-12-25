@@ -223,11 +223,18 @@ step that says what a wrong answer does. It also names other new accounts that t
 answer settles. If the reply is lost, the page looks at the list of questions and never
 sends the answer again by itself. An answer can still get through after the page stopped
 waiting, so an open question is no proof that it was lost. The question then stays on screen
-until the page can say what became of it. Accounts with the same name, type, last balance
-and day can't be told apart here, so the page offers no choice between them. Net worth, cash
-flow and Investments say that accounts are left out and link to the question. Investments
-counts them itself from `GET /v1/connections`, because holdings have no warnings of their
-own. It counts a copy if that is an investment account or resembles one.
+until the page can say what became of it. Accounts with the same name, last digits, type,
+last balance and day can't be told apart here, so the page offers no choice between them.
+Net worth, cash flow and Investments say that accounts are left out and link to the
+question. Investments counts them itself from `GET /v1/connections`, because holdings have
+no warnings of their own. It counts a copy if that is an investment account or resembles one.
+
+**The last digits.** `mask` in `GET /v1/accounts` holds the last digits that Plaid gives, at
+most four characters. Plaid sends no full number and we store none. Accounts and the
+question show them, and an account without them says nothing about it. They tell two
+accounts of one name apart, unless the bank gives both the same digits. Then the question
+shows their types and last balances. The digits are in the owner's export, and go when the
+owner is deleted.
 
 **Changing an answer.** The bank's card lists each answer that can still change, with
 **Change answer**. That opens the same question again, and the second step says what moves.

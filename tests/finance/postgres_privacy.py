@@ -611,6 +611,7 @@ def test_the_export_holds_everything_of_one_owner(two: Owners) -> None:
     assert files["csv_imports"][0]["skipped_lines"] == "[2, 5]"
     used = [r for r in files["confirmed_actions"] if r["used_at"]]
     assert [r["action"] for r in used] == ["export"]
+    assert "mask" in files["bank_accounts"][0]
     # Nothing in it reaches the bank or belongs to somebody else.
     content = repr(files)
     with two.admin.connect() as conn:

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BalanceGuidance } from "./balance-guidance";
 import { ManualAccountItem } from "./manual-account-item";
 import { ManualAccountsWorkspace } from "./manual-accounts-workspace";
+import type { ManualAccountRecord } from "./manual-accounts.types";
 import {
   syntheticArchivedOldSavings,
   syntheticBirchUnbalancedSavings,
@@ -481,6 +482,23 @@ it.each([
   else expect(html).not.toContain("Partial");
 });
 
+it("tells accounts apart by their last digits, if the bank gives them", () => {
+  const render = (account: Partial<ManualAccountRecord>) =>
+    renderToStaticMarkup(
+      <ManualAccountItem
+        {...callbacks}
+        account={{ ...syntheticPinecrestChecking, ...account }}
+      />,
+    );
+  const institutionName = "Synthetic Harbor Bank";
+  expect(render({ institutionName, mask: "0001" })).toContain(
+    "Synthetic Harbor Bank · Ends in 0001",
+  );
+  expect(render({ institutionName: undefined, mask: "0001" })).toContain(
+    ">Ends in 0001<",
+  );
+  expect(render({ institutionName })).toContain(">Synthetic Harbor Bank<");
+});
 it("puts Your accounts and the add link before the form", () => {
   const html = renderToStaticMarkup(
     <ManualAccountsWorkspace

@@ -414,9 +414,14 @@ export function ManualAccountItem({
           >
             {account.name}
           </h3>
-          {account.institutionName ? (
-            <p className="mt-0.5 text-xs text-muted">
-              {account.institutionName}
+          {account.institutionName || account.mask ? (
+            <p className="mt-0.5 text-xs text-muted tabular-nums">
+              {[
+                account.institutionName,
+                account.mask && `Ends in ${account.mask}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           ) : null}
         </div>

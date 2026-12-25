@@ -817,6 +817,11 @@ export interface components {
             /** Institution Name */
             institution_name: string | null;
             kind: components["schemas"]["AccountType"];
+            /**
+             * Mask
+             * @description The last digits of its number, at most four characters. Null for an account that is not from a bank, or whose bank does not tell.
+             */
+            mask: string | null;
             /** Name */
             name: string;
             /**
