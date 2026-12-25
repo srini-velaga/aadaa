@@ -3,8 +3,9 @@
 Proposed for [RKI-10](https://linear.app/rkive15/issue/RKI-10). Plaid tells us when
 something changed, and a private worker then runs the refresh from
 [0017](0017-balance-snapshots.md). [RKI-91](https://linear.app/rkive15/issue/RKI-91)
-prepares the hosting, and nothing is deployed yet. Tests build the two apps with
-generated keys, the mock provider and a stand-in for Cloud Tasks.
+added the [hosting](#hosting), and both apps run in the private environment since
+2026-12-25. Tests build them with generated keys, the mock provider and a stand-in for
+Cloud Tasks.
 [0021](0021-linking-a-bank.md) builds them with Plaid.
 
 ```text
@@ -163,9 +164,11 @@ offers both in `us-east5`, where the services run. Both only send small requests
 A sync saves all its rows in one transaction and holds the owner's ledger lock until the
 end, so the owner's own changes wait. [0016](0016-transaction-sync.md#one-writer-for-each-connection)
 has the times: 20,000 transactions took 5 seconds on one computer, and should take less
-than a minute of the worker's 10 when hosted. No hosted time is measured yet.
-`make check-bank-updates` measures one, with the 240 transactions that fit into a pretend
-bank of Plaid's.
+than a minute of the worker's 10 when hosted.
+
+`make check-bank-updates` measures a hosted sync, with the 240 transactions that fit into a
+pretend bank of Plaid's. On 2026-12-25 the update took 3.6 seconds and held the lock for
+about 2.2. No larger hosted sync is measured yet.
 
 ## For later tickets
 
