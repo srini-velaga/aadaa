@@ -7,6 +7,7 @@ import { lastDeletion, shownDeletion } from "../(shell)/settings/deletion";
 import { Authenticators } from "../components/auth/authenticators";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 import type { SignInConfig } from "../session/config";
+import { InactivityWarning } from "../session/inactivity-warning";
 import { useSession } from "../session/use-session";
 import SignInSteps from "./sign-in-steps";
 
@@ -45,6 +46,10 @@ export function SignInClient({ config }: { config: SignInConfig }) {
           <Authenticators
             key={snapshot.sessionId}
             actions={session.authenticators}
+          />
+          <InactivityWarning
+            signOutAt={snapshot.signOutAt}
+            onStay={session.stay}
           />
           <p className="mt-5 text-center text-sm">
             <Link

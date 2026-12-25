@@ -49,8 +49,8 @@ Closing the tab or signing out during a backup's setup leaves it unfinished at S
 until the next accepted code. Someone who saw that key and can read the mailbox could
 confirm it. If Cancel fails, the page says so and offers to try again.
 
-A duplicated tab shares one refresh token. Adding or removing an authenticator replaces
-it, so Supabase will probably end the session in both tabs when the other one refreshes.
+Adding or removing an authenticator replaces the refresh token. All tabs of the browser
+read the new one from the same place ([0015](0015-browser-sign-in.md)).
 
 ## Check on a real project
 

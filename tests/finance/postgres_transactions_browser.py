@@ -75,7 +75,8 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(rows).to_have_count(sum(row.posted_on == day for row in ordered))
 
         # The spending covers all accounts and names its month, whatever the filters.
-        scene = page.locator(".scene")
+        # A part that is still arriving waits, hidden, outside of main for a moment.
+        scene = page.get_by_role("main").locator(".scene")
         expect(scene).to_contain_text("Spent in Dec 2025")
         expect(scene).to_contain_text("$6,357.73")
         expect(scene).to_contain_text("$2,600.00 came in")
