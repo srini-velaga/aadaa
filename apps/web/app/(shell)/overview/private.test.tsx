@@ -34,6 +34,25 @@ it("reads the signed-in owner's reports, never the demo ones", async () => {
   ]);
 });
 
+it("asks for the six newest posted transactions", async () => {
+  const data = { items: [], next_cursor: null, coverage_gaps: [] };
+  const { GET, options, loadLatest } = source(async () => ({
+    data,
+    response: new Response(),
+  }));
+  expect(await loadLatest()).toMatchObject({ items: [] });
+  expect(GET.mock.calls).toEqual([
+    [
+      "/v1/transactions",
+      { ...options, params: { query: { status: "posted", limit: 6 } } },
+    ],
+  ]);
+  const refused = source(async () => ({
+    response: new Response(null, { status: 503 }),
+  }));
+  expect(await refused.loadLatest()).toBeNull();
+});
+
 it("reports a refused or lost answer as failed", async () => {
   const refused = source(async () => ({
     data: { net_worth: "1" },

@@ -1,46 +1,76 @@
 "use client";
 
 import type { components } from "@finance/api-client";
-import { useEffect, useState } from "react";
-import { Loading, Report, Retry } from "../report";
-import type { TransactionAccountOption } from "../transactions/transactions.types";
+import { use, useEffect, useState } from "react";
+import { Section, useRequest } from "../report";
+import type { TransactionPage } from "../transactions/transactions.types";
+import { Accounts, Totals, type Account } from "./accounts";
+import { Balances } from "./balances";
+import { CashFlow } from "./cash-flow";
+import { Latest } from "./latest";
 import { NetWorth, NetWorthFrame } from "./net-worth";
-import { Balances, CashFlow } from "./overview";
+import { Spending } from "./spending";
+import { FailedTile, LoadingTile } from "./tile";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource {
   loadOverview: () => Promise<components["schemas"]["Overview"] | null>;
   loadCashFlow: () => Promise<components["schemas"]["CashFlow"] | null>;
-  loadAccounts: () => Promise<TransactionAccountOption[] | null>;
+  loadAccounts: () => Promise<Account[] | null>;
+  loadLatest: () => Promise<TransactionPage | null>;
 }
 
-function PendingBalances({ announce = true }: { announce?: boolean }) {
-  return (
-    <>
-      <NetWorth announce={announce} />
-      <div aria-hidden className="h-24 rounded-3xl bg-white" />
-    </>
-  );
+/** The first answer to each request, which the page asks for before it shows. */
+export interface OverviewRequests {
+  balances: ReturnType<OverviewSource["loadOverview"]>;
+  flow: ReturnType<OverviewSource["loadCashFlow"]>;
+  accounts: ReturnType<OverviewSource["loadAccounts"]>;
+  latest: ReturnType<OverviewSource["loadLatest"]>;
 }
 
-function PendingFlow({ announce = true }: { announce?: boolean }) {
-  return (
-    <div className="min-h-screen">
-      <Loading name="Cash flow" announce={announce} />
-    </div>
-  );
-}
+const tiles =
+  "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]";
 
 export function PendingReports() {
   return (
     <>
-      <PendingBalances announce={false} />
-      <div className="mt-2 space-y-6">
-        <PendingFlow announce={false} />
-        <Loading name="Account names" announce={false} />
+      <NetWorth announce={false} />
+      <div className={tiles}>
+        <LoadingTile name="Spending" announce={false} />
+        <LoadingTile name="Accounts" announce={false} />
+        <LoadingTile name="Latest" announce={false} />
+        <LoadingTile name="Cash flow" ink announce={false} />
       </div>
     </>
   );
+}
+
+/** Undefined while loading, and null when it could not be loaded. */
+function useAnswer<T>(request: Promise<T>) {
+  const [answer, setAnswer] = useState<T>();
+  useEffect(() => {
+    let current = true;
+    request.then((value) => {
+      if (current) setAnswer(value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [request]);
+  return answer;
+}
+
+/** Someone without an account sees only the first step. */
+function LatestOrNothing({
+  page,
+  accounts,
+}: {
+  page: TransactionPage;
+  accounts: OverviewRequests["accounts"];
+}) {
+  // Only an empty page has to wait for the accounts.
+  if (page.items.length === 0 && use(accounts)?.length === 0) return null;
+  return <Latest page={page} />;
 }
 
 export function Reports({
@@ -48,67 +78,73 @@ export function Reports({
   balances,
   flow,
   accounts,
+  latest,
   signedIn = false,
-}: {
-  source: OverviewSource;
-  balances: ReturnType<OverviewSource["loadOverview"]>;
-  flow: ReturnType<OverviewSource["loadCashFlow"]>;
-  accounts: ReturnType<OverviewSource["loadAccounts"]>;
-  signedIn?: boolean;
-}) {
-  const [names, setNames] = useState<Awaited<typeof accounts>>();
-  const [lookup, setLookup] = useState(accounts);
-  useEffect(() => {
-    let current = true;
-    lookup.then((value) => {
-      if (current) setNames(value);
-    });
-    return () => {
-      current = false;
-    };
-  }, [lookup]);
+}: OverviewRequests & { source: OverviewSource; signedIn?: boolean }) {
+  const overview = useRequest(balances, source.loadOverview);
+  const cashFlow = useRequest(flow, source.loadCashFlow);
+  const list = useRequest(accounts, source.loadAccounts);
+  const newest = useRequest(latest, source.loadLatest);
+  const names = useAnswer(list.request) ?? null;
   return (
     <>
-      <Report
-        initial={balances}
+      <Section
+        {...overview}
         name="Net worth"
-        load={source.loadOverview}
-        fallback={<PendingBalances />}
+        fallback={<NetWorth />}
         failureWrapper={NetWorthFrame}
       >
         {(report) => (
-          <Balances
-            report={report}
-            accounts={names ?? null}
-            signedIn={signedIn}
-          />
+          <Balances report={report} accounts={names} signedIn={signedIn} />
         )}
-      </Report>
-      <div className="mt-2 space-y-6">
-        <Report
-          initial={flow}
-          name="Cash flow"
-          load={source.loadCashFlow}
-          fallback={<PendingFlow />}
+      </Section>
+      <div className={tiles}>
+        <Section
+          {...cashFlow}
+          name="Spending"
+          fallback={<LoadingTile name="Spending" />}
+          failureWrapper={FailedTile}
         >
           {(report) => (
-            <CashFlow
-              report={report}
-              accounts={names ?? null}
-              signedIn={signedIn}
-            />
+            <Spending report={report} accounts={names} signedIn={signedIn} />
           )}
-        </Report>
-        {names === null && (
-          <Retry
-            name="Account names"
-            retry={() => {
-              setNames(undefined);
-              setLookup(source.loadAccounts().catch(() => null));
-            }}
-          />
-        )}
-        {names === undefined && <Loading name="Account names" />}
+        </Section>
+        <Section
+          {...list}
+          name="Accounts"
+          fallback={<LoadingTile name="Accounts" />}
+          failureWrapper={FailedTile}
+        >
+          {(items) => (
+            <Accounts accounts={items}>
+              <Section
+                {...overview}
+                name="Assets and debts"
+                fallback={<p className="text-sm">Loading assets and debts…</p>}
+              >
+                {(report) => <Totals report={report} />}
+              </Section>
+            </Accounts>
+          )}
+        </Section>
+        <Section
+          {...newest}
+          name="Latest"
+          fallback={<LoadingTile name="Latest" />}
+          failureWrapper={FailedTile}
+        >
+          {(page) => <LatestOrNothing page={page} accounts={list.request} />}
+        </Section>
+        <Section
+          {...cashFlow}
+          name="Cash flow"
+          fallback={<LoadingTile name="Cash flow" ink />}
+          failureWrapper={FailedTile}
+        >
+          {(report) => (
+            <CashFlow report={report} accounts={names} signedIn={signedIn} />
+          )}
+        </Section>
       </div>
     </>
   );

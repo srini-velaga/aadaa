@@ -6,14 +6,39 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import OverviewLayout from "../../(shell)/overview/layout";
 import Overview from "../../(shell)/overview/page";
-import { Balances, CashFlow } from "./overview";
+import { Accounts, Totals, type Account } from "./accounts";
+import { Balances } from "./balances";
+import { CashFlow } from "./cash-flow";
+import { Latest } from "./latest";
+import { Spending } from "./spending";
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const accounts = [{ id: "a", name: "Synthetic savings" }];
+type CategorySpending = components["schemas"]["CategorySpending"];
+
+const accounts: Account[] = [
+  {
+    id: "a",
+    name: "Synthetic savings",
+    kind: "savings",
+    archived_at: null,
+    balance: {
+      as_of: "2025-12-31",
+      amount: "0.00",
+      currency: "USD",
+      note: null,
+      observed_at: "2025-12-31T09:00:00Z",
+    },
+    currency: "USD",
+    institution_name: null,
+    source: "synthetic",
+  },
+];
+const [savings] = accounts;
+const balance = savings.balance!;
 const common = {
   currency: "USD" as const,
   as_of: "2026-02-01T13:25:00Z",
@@ -64,8 +89,6 @@ it("dates a partial subtotal even when the trend has a gap", () => {
   expect(details).toContain("1:25 PM UTC");
   expect(details).toContain("One balance is missing.");
   expect(details).toContain("Accounts: Synthetic savings");
-  expect(html).toContain("$200.00");
-  expect(html).not.toContain("-$200");
   expect(html).not.toContain("href=");
 });
 
@@ -105,6 +128,7 @@ it("never calls totals complete while transactions could not be saved", () => {
       <Balances report={{ ...balances, ...complete }} accounts={accounts} />,
     ),
     render(<CashFlow report={{ ...flow, ...complete }} accounts={accounts} />),
+    render(<Spending report={{ ...flow, ...complete }} accounts={accounts} />),
   ])
     expect(html).toMatch(
       /Partial: 2 of 2 accounts included, some transactions missing<\/summary>.*2 bank transactions could not be saved\..*Accounts: Synthetic savings/,
@@ -230,10 +254,12 @@ it("shows a single empty state without report content", async () => {
     Response.json(
       request.url.endsWith("/accounts")
         ? []
-        : {
-            ...(request.url.endsWith("/overview") ? balances : flow),
-            coverage,
-          },
+        : request.url.includes("/transactions")
+          ? { items: [], next_cursor: null, limit: 6, coverage_gaps: [] }
+          : {
+              ...(request.url.endsWith("/overview") ? balances : flow),
+              coverage,
+            },
     ),
   );
   const stream = await renderToReadableStream(
@@ -245,7 +271,7 @@ it("shows a single empty state without report content", async () => {
   const html = await new Response(stream).text();
   expect(html.match(/No accounts yet/g)).toHaveLength(1);
   expect(html).not.toMatch(
-    /Unavailable|<article|<table|href=|One balance|Check this pair|\$\d/,
+    /Unavailable|<table|href=|One balance|Check this pair|posted yet|\$\d/,
   );
 });
 
@@ -263,10 +289,10 @@ it("shows the owner's own choices apart from the warnings", () => {
       },
     ],
   };
-  const html = render(<CashFlow report={report} accounts={accounts} />);
+  const html = render(<Spending report={report} accounts={accounts} />);
   expect(html.split(message)).toHaveLength(2);
   expect(html.split("<details")[0]).toContain(message);
-  expect(render(<CashFlow report={flow} accounts={accounts} />)).not.toContain(
+  expect(render(<Spending report={flow} accounts={accounts} />)).not.toContain(
     "You left",
   );
 });
@@ -296,7 +322,7 @@ it("asks about a possible copy outside the count", () => {
       accounts={null}
       signedIn
     />,
-    <CashFlow
+    <Spending
       key="3"
       report={{ ...flow, warnings, coverage: all }}
       accounts={null}
@@ -314,31 +340,191 @@ it("asks about a possible copy outside the count", () => {
   }
 });
 
-it("links the same signed categories as the chart and shows transfer details", () => {
-  const html = render(<CashFlow report={flow} accounts={accounts} />);
-  expect(html).toMatch(
-    /<summary[^>]*>Partial: 1 of 2 accounts included<\/summary>.*Check this pair.*<\/details>.*Transfers to review/,
+it("names five categories and folds the others into one exact amount", () => {
+  const categories = [
+    ["housing", "17400.00"],
+    [null, "50.00"],
+    ["transport", "900.00"],
+    ["groceries", "800.00"],
+    ["utilities", "700.00"],
+    ["dining", "0.10"],
+    ["shopping", "-45.00"],
+    ["health", "0.20"],
+  ].map(([category, amount]) => ({ category, amount }) as CategorySpending);
+  const html = render(
+    <Spending
+      report={{
+        ...flow,
+        total: { ...flow.total, spending: "19805.30" },
+        categories,
+      }}
+      accounts={accounts}
+    />,
   );
-  expect(html).toMatch(/<h3[^>]*>Transactions by category<\/h3>/);
+  expect(html).toMatch(/\$19,805<span[^>]*>\.30<\/span>/);
+  const entries = [...html.matchAll(/<li>.*?<\/li>/g)].map(([entry]) => entry);
+  expect(entries).toHaveLength(6);
+  for (const [n, text] of [
+    "Housing",
+    "Transport",
+    "Groceries",
+    "Utilities",
+    "Uncategorized",
+  ].entries())
+    expect(entries[n]).toContain(text);
+  expect(entries[5]).toMatch(
+    /<button[^>]*aria-expanded="false".*3 more.*-\$44\.70/,
+  );
+  // The folded part is a refund on balance, so the bar has no place for it.
+  expect(html.match(/data-part="[^"]*"/g)).toEqual(
+    ["housing", "transport", "groceries", "utilities", "uncategorized"].map(
+      (part) => `data-part="${part}"`,
+    ),
+  );
+  expect(html).not.toContain("%<");
+});
+
+it("links the signed categories and shows transfer details", () => {
+  const html = render(<Spending report={flow} accounts={accounts} />);
+  expect(html).toContain("Dec 1, 2025 to Dec 31, 2025");
+  expect(html).toMatch(
+    /Transfers to review.*<summary[^>]*>Partial: 1 of 2 accounts included<\/summary>.*Check this pair.*<\/details>/,
+  );
   const range = "/transactions?start=2025-12-01&amp;end=2026-01-01";
-  for (const category of ["income", "uncategorized", "dining"])
+  for (const category of ["uncategorized", "dining"])
     expect(html).toContain(range + "&amp;category=" + category);
   expect(html).toContain(range + '"');
-  expect(html.match(/-\$10\.00/g)).toHaveLength(2);
+  expect(html).toContain("-$10.00");
   expect(html).toContain("Uncategorized");
-  expect(html).toContain("Check this pair.");
+  expect(html).not.toContain('data-part="dining"');
   expect(html).toContain("Dec 2, 2025");
   expect(html).toContain("Synthetic savings");
   expect(html).toContain("One-sided");
-  expect(html).toContain("$105.00");
 });
 
+it.each([
+  ["100", "105.00", "$105", /kept from .*\$100\.00.* of income/],
+  ["100", "0.00", "$0", /left from .*\$100\.00.* of income/],
+  ["100", "-20.00", "-$20", /More was spent than the .*\$100\.00.* of income/],
+  [null, null, "Unavailable", /Income .*Unavailable/],
+])(
+  "says in words what income %s and net %s mean",
+  (income, net, big, words) => {
+    const html = render(
+      <CashFlow
+        report={{ ...flow, total: { ...flow.total, income, net } }}
+        accounts={accounts}
+      />,
+    );
+    expect(html).toMatch(words);
+    expect(html).toContain(">" + big + "<");
+    expect(html).toContain("Dec 1, 2025 to Dec 31, 2025");
+    expect(html).toContain("&amp;category=income");
+    expect(html).toContain("View monthly cash flow as a table");
+  },
+);
+
 it("keeps the signed-in owner's filters out of every address", () => {
-  const html = render(<CashFlow report={flow} accounts={accounts} signedIn />);
+  const html = render(
+    <>
+      <Spending report={flow} accounts={accounts} signedIn />
+      <CashFlow report={flow} accounts={accounts} signedIn />
+    </>,
+  );
   const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
   expect(links).toEqual(["/transactions"]);
-  expect(html).not.toMatch(/Spending opens|Transactions by category/);
-  expect(html).toContain("$105.00");
+  expect(html).toContain("$100.00");
+});
+
+it("lists active accounts with what is owed or unknown", () => {
+  const html = render(
+    <Accounts
+      accounts={[
+        ...accounts,
+        {
+          ...savings,
+          id: "b",
+          name: "Rewards",
+          kind: "credit_card",
+          balance: { ...balance, as_of: "2025-12-30", amount: "642.18" },
+        },
+        {
+          ...savings,
+          id: "c",
+          name: "Lost",
+          balance: { ...balance, as_of: "2025-12-29", amount: null },
+        },
+        { ...savings, id: "d", name: "New", balance: null },
+        { ...savings, id: "e", name: "Old", archived_at: common.as_of },
+      ]}
+    >
+      <Totals
+        report={{
+          ...balances,
+          assets: null,
+          warnings: [
+            {
+              code: "possible_copies",
+              message: "1 account may be a copy.",
+              account_ids: ["b"],
+              transaction_ids: [],
+            },
+          ],
+        }}
+      />
+    </Accounts>,
+  );
+  expect(html).toMatch(/Synthetic savings.*Savings.*Dec 31, 2025.*\$0\.00/);
+  expect(html).toMatch(/Rewards.*Credit card.*\$642\.18 owed/);
+  expect(html).toMatch(/Lost.*Unknown on .*Dec 29, 2025.*Unavailable/);
+  expect(html).not.toContain("Old");
+  expect(html).toMatch(
+    /1 account may be a copy\..*assets<\/dt>.*Unavailable.*debts<\/dt>.*\$200\.00/,
+  );
+  expect(html).not.toContain("-$");
+});
+
+it("lists the newest transactions and why some are not counted", () => {
+  const item = {
+    id: "1",
+    accountId: "a",
+    date: "2025-12-27",
+    merchant: "Cafe",
+    providerCategory: "dining",
+    categoryOverride: null,
+    amount: "-31.75",
+    currency: "USD",
+    status: "posted" as const,
+    exclusion: null,
+  };
+  const page = { nextCursor: null, coverageGaps: [] };
+  const html = render(
+    <Latest
+      page={{
+        ...page,
+        coverageGaps: [{ accountId: "a", count: 2 }],
+        items: [
+          item,
+          {
+            ...item,
+            id: "2",
+            merchant: null,
+            providerCategory: null,
+            exclusion: {
+              kind: "left_out_by_owner",
+              counterpartAccountId: null,
+            },
+          },
+        ],
+      }}
+    />,
+  );
+  expect(html).toMatch(/Cafe.*Dec 27, 2025.*Dining.*-\$31\.75/);
+  expect(html).toMatch(/Unknown merchant.*Uncategorized · Left out/);
+  expect(html).toContain("Some may be missing: 2");
+  expect(render(<Latest page={{ ...page, items: [] }} />)).toContain(
+    "No transactions have posted yet.",
+  );
 });
 
 it("says what is missing where nothing is known yet", () => {
@@ -356,8 +542,16 @@ it("says what is missing where nothing is known yet", () => {
     />,
   );
   expect(cashFlow).toContain("once an account has posted transactions in USD");
-  expect(cashFlow).toContain("Unavailable");
+  expect(cashFlow).toContain(">Unavailable</span>");
   expect(cashFlow).not.toContain("<table");
+  const spending = render(
+    <Spending
+      report={{ ...flow, total: unknown, categories: [] }}
+      accounts={accounts}
+    />,
+  );
+  expect(spending).toContain(">Unavailable</span>");
+  expect(spending).toContain("No spending is known for these months yet.");
   const netWorth = render(
     <Balances
       report={{
@@ -431,47 +625,56 @@ it("gives a signed-in owner without accounts a first step", () => {
 });
 
 it.each([
-  ["/v1/demo/overview", "Net worth", "$105.00", "$1,300<"],
-  ["/v1/demo/cash-flow", "Cash flow", "$1,300<", "$105.00"],
-])(
-  "keeps the other report when %s fails",
-  async (failed, name, visible, absent) => {
-    const timeout = vi.spyOn(AbortSignal, "timeout");
-    const fetch = vi.fn(async (request: Request) => {
-      const path = new URL(request.url).pathname;
-      if (path === failed) return new Response(null, { status: 503 });
-      return Response.json(
-        path === "/v1/demo/accounts"
-          ? accounts
-          : path === "/v1/demo/overview"
-            ? balances
-            : flow,
-      );
-    });
-    vi.stubGlobal("fetch", fetch);
-    const stream = await renderToReadableStream(
-      <OverviewLayout>
-        <Overview />
-      </OverviewLayout>,
-    );
-    await stream.allReady;
-    const html = await new Response(stream).text();
-    expect(html).toContain("Try again: " + name);
-    if (name === "Net worth") {
-      expect(html).not.toMatch(/Loading net worth|>Net worth<\/h2>/);
-    }
-    expect(html).toContain(visible);
-    expect(html).not.toContain(absent);
-    expect(timeout.mock.calls).toEqual([[10000], [10000], [10000]]);
-    expect(
-      fetch.mock.calls
-        .map(([request]) => {
-          expect(request.cache).toBe("no-store");
-          expect(request.headers.has("authorization")).toBe(false);
-          const url = new URL(request.url);
-          return url.pathname + url.search;
-        })
-        .sort(),
-    ).toEqual(["/v1/demo/accounts", "/v1/demo/cash-flow", "/v1/demo/overview"]);
-  },
-);
+  ["/v1/demo/overview", ["Net worth", "Assets and debts"], "$1,300<"],
+  ["/v1/demo/cash-flow", ["Spending", "Cash flow"], "$105<"],
+  ["/v1/demo/accounts", ["Accounts"], "Savings"],
+  ["/v1/demo/transactions", ["Latest"], "Cafe"],
+])("keeps the other tiles when %s fails", async (failed, names, absent) => {
+  const answers: Record<string, unknown> = {
+    "/v1/demo/overview": balances,
+    "/v1/demo/cash-flow": flow,
+    "/v1/demo/accounts": accounts,
+    "/v1/demo/transactions": {
+      items: [{ ...row, merchant: "Cafe", status: "posted" }],
+      next_cursor: null,
+      limit: 6,
+      coverage_gaps: [],
+    },
+  };
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  const fetch = vi.fn(async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    return path === failed
+      ? new Response(null, { status: 503 })
+      : Response.json(answers[path]);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const stream = await renderToReadableStream(
+    <OverviewLayout>
+      <Overview />
+    </OverviewLayout>,
+  );
+  await stream.allReady;
+  const html = await new Response(stream).text();
+  expect(
+    [...html.matchAll(/Try again: ([^<"]*)/g)].map(([, name]) => name).sort(),
+  ).toEqual([...names].sort());
+  for (const shown of ["$1,300<", "$105<", "Savings", "Cafe"])
+    expect(html.includes(shown), shown).toBe(shown !== absent);
+  expect(timeout.mock.calls).toEqual(Array(4).fill([10000]));
+  expect(
+    fetch.mock.calls
+      .map(([request]) => {
+        expect(request.cache).toBe("no-store");
+        expect(request.headers.has("authorization")).toBe(false);
+        const url = new URL(request.url);
+        return url.pathname + url.search;
+      })
+      .sort(),
+  ).toEqual([
+    "/v1/demo/accounts",
+    "/v1/demo/cash-flow",
+    "/v1/demo/overview",
+    "/v1/demo/transactions?status=posted&limit=6",
+  ]);
+});

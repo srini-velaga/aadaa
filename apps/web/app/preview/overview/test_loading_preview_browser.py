@@ -71,12 +71,29 @@ RESPONSES = {
         **COMMON,
         "total": TOTAL,
         "months": [{"period": "2025-12", **TOTAL, "partial": True}],
-        "categories": [],
+        "categories": [{"category": "dining", "amount": "5"}],
         "excluded": [],
         "matched_transfers": [],
         "transfers_to_review": [],
     },
-    "transactions": {"items": [], "next_cursor": None},
+    "transactions": {
+        "items": [
+            {
+                "id": "t",
+                "account_id": "a",
+                "posted_on": "2025-12-30",
+                "merchant": "Synthetic cafe",
+                "amount": "-5",
+                "currency": "USD",
+                "provider_category": "dining",
+                "category_override": None,
+                "status": "posted",
+                "exclusion": None,
+            }
+        ],
+        "next_cursor": None,
+        "coverage_gaps": [],
+    },
 }
 
 
@@ -166,7 +183,7 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(scene.get_by_role("heading", name="Net worth", exact=True)).to_be_visible()
     expect(scene).to_contain_text("Net worthLoading net worth…")
     expect(scene).not_to_contain_text("$")
-    for name in ("net worth", "cash flow", "account names"):
+    for name in ("net worth", "spending", "accounts", "latest", "cash flow"):
         status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
         expect(status).to_have_count(1)
     height = scene.evaluate("el => el.offsetHeight")
@@ -183,9 +200,17 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(amount).to_have_css("transform", "none")
     gates["cash-flow"].set()
     flow = main.get_by_role("region", name="Cash flow", exact=True)
-    expect(flow.get_by_text("$95.00", exact=True).filter(visible=True)).to_be_visible()
+    expect(flow.locator(".figure").first).to_have_text("$95.00")
+    spending = main.get_by_role("region", name="Spending", exact=True)
+    expect(spending.locator(".figure").first).to_have_text("$5.00")
+    gates["transactions"].set()
+    latest = main.get_by_role("region", name="Latest", exact=True)
+    expect(latest).to_contain_text("Synthetic cafe")
+    accounts = main.get_by_role("region", name="Accounts", exact=True)
+    expect(accounts.get_by_role("status")).to_be_visible()
     gates["accounts"].set()
-    for region in (balances, flow):
+    expect(accounts).to_contain_text("Assets$1,500.00Debts$200.00", ignore_case=True)
+    for region in (balances, spending, flow):
         expect(region).to_contain_text("Accounts: Synthetic savings")
     assert scene.evaluate("el => el.offsetHeight") == height
     assert_stable_layout(page)

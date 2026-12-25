@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Fragment,
   Suspense,
   use,
   useState,
@@ -56,37 +55,62 @@ function Result<T>({
   return data === null ? failure : children(data);
 }
 
-export function Report<T>({
-  initial,
-  load,
+function Unwrapped({ children }: { children: ReactNode }) {
+  return children;
+}
+
+/** A read that can be tried again. Sections that share it load and fail together. */
+export function useRequest<T>(
+  initial: Promise<T | null>,
+  load: () => Promise<T | null>,
+) {
+  const [request, setRequest] = useState(initial);
+  return { request, retry: () => setRequest(load().catch(() => null)) };
+}
+
+export function Section<T>({
+  request,
+  retry,
   name,
   fallback,
-  failureWrapper: FailureWrapper = Fragment,
+  failureWrapper: FailureWrapper = Unwrapped,
   children,
-}: {
-  initial: Promise<T | null>;
-  load: () => Promise<T | null>;
+}: ReturnType<typeof useRequest<T>> & {
   name: string;
   fallback?: ReactNode;
-  failureWrapper?: ComponentType<{ children: ReactNode }>;
+  failureWrapper?: ComponentType<{ name: string; children: ReactNode }>;
   children: (data: T) => ReactNode;
 }) {
-  const [request, setRequest] = useState(initial);
   return (
     <Suspense fallback={fallback ?? <Loading name={name} />}>
       <Result
         request={request}
         failure={
-          <FailureWrapper>
-            <Retry
-              name={name}
-              retry={() => setRequest(load().catch(() => null))}
-            />
+          <FailureWrapper name={name}>
+            <Retry name={name} retry={retry} />
           </FailureWrapper>
         }
       >
         {children}
       </Result>
     </Suspense>
+  );
+}
+
+export function Report<T>({
+  initial,
+  load,
+  name,
+  children,
+}: {
+  initial: Promise<T | null>;
+  load: () => Promise<T | null>;
+  name: string;
+  children: (data: T) => ReactNode;
+}) {
+  return (
+    <Section {...useRequest(initial, load)} name={name}>
+      {children}
+    </Section>
   );
 }

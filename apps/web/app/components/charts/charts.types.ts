@@ -67,10 +67,6 @@ export interface ChartItem {
   amount: ChartAmount;
 }
 
-export interface SpendingData extends ChartDataShared {
-  categories: readonly ChartItem[];
-}
-
 export interface Holding extends ChartItem {
   /** Exact decimal string. Leave it out for cash. */
   quantity?: string;

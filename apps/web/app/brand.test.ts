@@ -48,7 +48,7 @@ it("detects planted colors including Tailwind modifiers and ignores links and en
 it("keeps literal colors out of app sources including tests", () => {
   expect(sources.filter((path) => hasColor(read(path)))).toEqual([]);
 });
-it("reserves mint for backgrounds and decorative landscape hills", () => {
+it("reserves mint for backgrounds, landscape hills and marks on ink", () => {
   const landscapes = new Set([
     join("app", "preview", "auth", "preview-client.tsx"),
     join("app", "components", "home", "landscape.tsx"),
@@ -57,10 +57,13 @@ it("reserves mint for backgrounds and decorative landscape hills", () => {
     const source = read(path);
     const hill = /<path\s+className="fill[-]mint"/;
     const remaining = landscapes.has(path) ? source.replace(hill, "") : source;
+    // Cash flow is drawn on ink, where mint has enough contrast.
+    const onInk =
+      path === join("app", "components", "charts", "charts-views.ts");
     const utilities = remaining.match(/[\w-]+-mint\b/g) ?? [];
     return (
       utilities.some((name) => name !== "bg-mint") ||
-      /\bpalette\.mint\b/.test(remaining)
+      (!onInk && /\bpalette\.mint\b/.test(remaining))
     );
   });
   expect(forbidden).toEqual([]);
@@ -144,8 +147,9 @@ it("keeps the category axis, chart series, controls and focus rings at 3:1", () 
   const view = buildCashFlowView(syntheticCashFlow, "en-US");
   expect(view?.option.xAxis).toMatchObject({
     type: "category",
-    axisLine: { lineStyle: { color: p.muted, opacity: 1 } },
+    axisLine: { lineStyle: { color: p["on-ink-muted"], opacity: 1 } },
   });
+  expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(3);
   expect(contrast(p.muted, p.white)).toBeGreaterThanOrEqual(3);
   for (const series of [p["series-primary"], p["series-secondary"]])
     expect(contrast(series, p.white)).toBeGreaterThanOrEqual(3);

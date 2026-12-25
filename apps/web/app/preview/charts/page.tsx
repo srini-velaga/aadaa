@@ -1,19 +1,13 @@
 import { Monitor } from "lucide-react";
 import { Wordmark } from "../../components/wordmark";
-import {
-  AllocationChart,
-  CashFlowChart,
-  NetWorthChart,
-  SpendingChart,
-} from "../../components/charts";
+import { AllocationChart, CashFlowChart } from "../../components/charts";
 import {
   syntheticAllocation,
   syntheticCashFlow,
   syntheticLongAmounts,
   syntheticLongNames,
-  syntheticNetWorth,
-  syntheticSpending,
 } from "../../components/charts/charts.fixtures";
+import { OnInk } from "./on-ink";
 import { StateSwitcher } from "./state-switcher";
 
 export const metadata = {
@@ -53,21 +47,13 @@ export default function ChartsPreviewPage() {
             With data
           </h2>
           <div className="grid gap-5 lg:grid-cols-2">
-            <NetWorthChart
-              state="ready"
-              data={syntheticNetWorth}
-              subtitle="January to December 2026"
-            />
-            <CashFlowChart
-              state="ready"
-              data={syntheticCashFlow}
-              subtitle="January to June 2026"
-            />
-            <SpendingChart
-              state="ready"
-              data={syntheticSpending}
-              subtitle="December 2026"
-            />
+            <OnInk>
+              <CashFlowChart
+                state="ready"
+                data={syntheticCashFlow}
+                subtitle="January to June 2026"
+              />
+            </OnInk>
             <AllocationChart state="ready" data={syntheticAllocation} />
           </div>
         </section>
@@ -76,12 +62,12 @@ export default function ChartsPreviewPage() {
           <h2 id="names-heading" className="text-xl font-semibold">
             Long names and amounts
           </h2>
-          <SpendingChart
+          <AllocationChart
             state="ready"
-            title="Long category names"
+            title="Long fund names"
             data={syntheticLongNames}
           />
-          <SpendingChart
+          <AllocationChart
             state="ready"
             title="Long amounts"
             data={syntheticLongAmounts}
@@ -93,9 +79,13 @@ export default function ChartsPreviewPage() {
             Loading, empty and failed
           </h2>
           <div className="grid gap-5 lg:grid-cols-3">
-            <NetWorthChart state="loading" title="Net worth, loading" />
-            <SpendingChart state="empty" title="Spending, empty" />
-            <CashFlowChart state="failed" title="Cash flow, failed" />
+            <OnInk>
+              <CashFlowChart state="loading" title="Cash flow, loading" />
+            </OnInk>
+            <AllocationChart state="empty" title="Allocation, empty" />
+            <OnInk>
+              <CashFlowChart state="failed" title="Cash flow, failed" />
+            </OnInk>
           </div>
           <StateSwitcher />
         </section>
