@@ -8,7 +8,7 @@ small record, and the background worker carries it out.
 | --- | --- | --- |
 | Stop sharing one bank | `DELETE /v1/connections/{id}` | No more syncs from this moment. Accounts and history stay |
 | Take their data with them | `POST /v1/me/export` | A ZIP file of CSV files. We keep no copy |
-| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week, or once a [key that failed](0021-linking-a-bank.md#protecting-the-tokens) works again |
+| Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week, or once [a key that failed](0021-linking-a-bank.md#protecting-the-tokens), at Google or for Plaid, works again |
 
 ## A new code for each action
 

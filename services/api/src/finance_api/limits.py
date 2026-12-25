@@ -14,15 +14,13 @@ ANYONE = 64 * 1024
 SIGNED_IN = 1_500_000
 
 
-def _signed_in(headers: Headers) -> bool:
+def _limit(headers: Headers) -> int:
     scheme, _, token = headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer":
-        return False
-    try:
-        require_mfa(verify(token))
-    except HTTPException:
-        return False
-    return True
+        return ANYONE
+    # Refuses like any endpoint, so that an expired session leads back to the sign-in.
+    require_mfa(verify(token))
+    return SIGNED_IN
 
 
 class BodyLimit:
@@ -42,10 +40,16 @@ class BodyLimit:
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > limit and limit == ANYONE and _signed_in(headers):
-                limit = SIGNED_IN
-            if len(body) > limit:
-                refused = JSONResponse({"detail": "The request is too large"}, 413)
+            if len(body) <= limit:
+                continue
+            try:
+                limit = _limit(headers)
+                if len(body) > limit:
+                    raise HTTPException(413, "The request is too large")
+            except HTTPException as error:
+                refused = JSONResponse(
+                    {"detail": error.detail}, error.status_code, error.headers
+                )
                 refused.headers["Cache-Control"] = "private, no-store"
                 await refused(scope, receive, send)
                 return

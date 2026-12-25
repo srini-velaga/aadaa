@@ -70,7 +70,8 @@ def refresh_connection(
                     if isinstance(error, ProviderUnavailable)
                     else None
                 )
-                record_failure(conn, owner_id, connection_id, seen, wait)
+                give_up = not isinstance(error, KeysRejected)
+                record_failure(conn, owner_id, connection_id, seen, wait, give_up)
         if not isinstance(error, ProviderError | UnknownAccount | ConsentWithdrawn):
             raise
         report(connection_id, error)

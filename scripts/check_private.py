@@ -211,6 +211,11 @@ def check_password(env: Environment, person: Person) -> str:
 
 
 def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
+    with admin.begin() as conn:
+        old = "UPDATE auth.sessions SET created_at = now() - interval '7 days'"
+        conn.execute(text(f"{old} WHERE user_id = :id"), {"id": person.id})
+    ended = env.private(person, "GET", "accounts").status_code
+    check(ended == 401, "A session ends after 7 days")
     password = check_password(env, person)
     stolen = env.email_step(person)
     refused = env.add_authenticator(stolen).status_code

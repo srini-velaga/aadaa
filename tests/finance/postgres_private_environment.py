@@ -221,6 +221,7 @@ def test_private_environment(
             shown = capsys.readouterr().out
             assert "The other person's account cannot be opened or changed" in shown
             assert "A reset ends every session at once" in shown
+            assert "A session ends after 7 days" in shown
             assert "A password opens no data" in shown
             assert "A reset removes a password" in shown
             assert "A new code allows one export" in shown

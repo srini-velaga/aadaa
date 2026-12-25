@@ -399,6 +399,15 @@ def test_private_sessions(
                 ),
                 {"sid": UUID(int=105), "id": UUID(int=1)},
             )
+            conn.execute(
+                text(
+                    "INSERT INTO auth.sessions VALUES"
+                    " (:sid, :id, NULL, now() - interval '167 hours')"
+                ),
+                {"sid": UUID(int=106), "id": UUID(int=1)},
+            )
+        last = {"Authorization": "Bearer " + token(1, session_id=str(UUID(int=106)))}
+        assert client.get("/v1/accounts", headers=last).status_code == 200
         old = {"Authorization": "Bearer " + token(1, session_id=str(UUID(int=105)))}
         assert client.get("/v1/accounts", headers=old).status_code == 401
         expired = token(1, session_id=str(UUID(int=103)))

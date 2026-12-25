@@ -85,9 +85,15 @@ def test_a_large_body_needs_a_sign_in(
         return answer
 
     assert send(ANYONE, None).status_code == 401
-    for access in (None, "invalid", token(aal="aal1"), token(amr=[])):
+    for access, status in (
+        (None, 413),
+        ("invalid", 401),
+        (token(exp=1), 401),
+        (token(amr=[]), 401),
+        (token(aal="aal1"), 403),
+    ):
         refused = send(ANYONE + 1, access)
-        assert refused.status_code == 413
+        assert refused.status_code == status
         assert "no-store" in refused.headers["cache-control"]
     # Large enough for the largest file, in Base64.
     assert SIGNED_IN > MAX_BYTES * 4 / 3 + 10_000
