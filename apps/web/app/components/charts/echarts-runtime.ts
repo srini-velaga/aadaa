@@ -8,7 +8,7 @@ import {
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 
-// Registering only what the two charts use keeps the lazy chunk small.
+// Registering only what the chart uses keeps the lazy chunk small.
 echarts.use([
   BarChart,
   GridComponent,

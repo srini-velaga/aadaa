@@ -11,10 +11,7 @@ export const palette = {
   soft: "#e7eee3",
   caution: "#fff1df",
   danger: "#fdf2f0",
-  // Chart pair checked for color vision deficiency and 3:1 on white.
-  "series-primary": "#067a52",
-  "series-secondary": "#df7631",
-  // The new look. See docs/design.md for where each one goes.
+  // See docs/design.md for where each one goes.
   page: "#eef2f0",
   peach: "#ffd9bf",
   mist: "#6fb698",

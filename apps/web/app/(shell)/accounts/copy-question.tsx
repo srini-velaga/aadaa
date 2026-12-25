@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type Ref } from "react";
-import { ACCOUNT_TYPE_LABELS } from "../../components/account-balance-card-format";
+import { ACCOUNT_TYPE_LABELS } from "../../components/account-format";
 import { balanceLabel } from "../../components/accounts/balance-label";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import {

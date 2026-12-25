@@ -1,5 +1,3 @@
-import type { HeadingLevel } from "../account-balance-card.types";
-
 /**
  * Exact decimal string such as "4285.50", or null when the value is unknown.
  * Null is never the same as "0".
@@ -61,23 +59,6 @@ export interface CashFlowData extends ChartDataShared {
   months: readonly CashFlowMonth[];
 }
 
-export interface ChartItem {
-  id: string;
-  name: string;
-  amount: ChartAmount;
-}
-
-export interface Holding extends ChartItem {
-  /** Exact decimal string. Leave it out for cash. */
-  quantity?: string;
-}
-
-export interface AllocationData extends ChartDataShared {
-  holdings: readonly Holding[];
-  /** Total the brokerage reported, or null when it is unavailable. */
-  accountValue: ChartAmount;
-}
-
 export type ChartState<Data> =
   | { state: "loading" }
   | { state: "empty"; message?: string }
@@ -88,7 +69,7 @@ export interface ChartDisplayProps {
   title?: string;
   /** Selected range or period, for example "January to December 2026". */
   subtitle?: string;
-  headingLevel?: HeadingLevel;
+  headingLevel?: "h2" | "h3" | "h4";
   className?: string;
   locale?: string;
 }

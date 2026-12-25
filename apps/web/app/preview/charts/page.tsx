@@ -1,11 +1,9 @@
 import { Monitor } from "lucide-react";
 import { Wordmark } from "../../components/wordmark";
-import { AllocationChart, CashFlowChart } from "../../components/charts";
+import { CashFlowChart } from "../../components/charts";
 import {
-  syntheticAllocation,
   syntheticCashFlow,
   syntheticLongAmounts,
-  syntheticLongNames,
 } from "../../components/charts/charts.fixtures";
 import { OnInk } from "./on-ink";
 import { StateSwitcher } from "./state-switcher";
@@ -37,8 +35,8 @@ export default function ChartsPreviewPage() {
             Charts
           </h1>
           <p className="mt-3 text-sm leading-6 text-muted sm:text-base">
-            Chart components with fictional figures. Unknown periods stay as
-            gaps, and every chart has a table with the exact values.
+            The cash flow chart with fictional figures. Unknown periods stay as
+            gaps, and the chart has a table with the exact values.
           </p>
         </section>
 
@@ -46,32 +44,26 @@ export default function ChartsPreviewPage() {
           <h2 id="ready-heading" className="text-xl font-semibold">
             With data
           </h2>
-          <div className="grid gap-5 lg:grid-cols-2">
-            <OnInk>
-              <CashFlowChart
-                state="ready"
-                data={syntheticCashFlow}
-                subtitle="January to June 2026"
-              />
-            </OnInk>
-            <AllocationChart state="ready" data={syntheticAllocation} />
-          </div>
+          <OnInk>
+            <CashFlowChart
+              state="ready"
+              data={syntheticCashFlow}
+              subtitle="January to June 2026"
+            />
+          </OnInk>
         </section>
 
-        <section aria-labelledby="names-heading" className="space-y-4">
-          <h2 id="names-heading" className="text-xl font-semibold">
-            Long names and amounts
+        <section aria-labelledby="amounts-heading" className="space-y-4">
+          <h2 id="amounts-heading" className="text-xl font-semibold">
+            Long amounts
           </h2>
-          <AllocationChart
-            state="ready"
-            title="Long fund names"
-            data={syntheticLongNames}
-          />
-          <AllocationChart
-            state="ready"
-            title="Long amounts"
-            data={syntheticLongAmounts}
-          />
+          <OnInk>
+            <CashFlowChart
+              state="ready"
+              title="Long amounts"
+              data={syntheticLongAmounts}
+            />
+          </OnInk>
         </section>
 
         <section aria-labelledby="states-heading" className="space-y-4">
@@ -82,7 +74,9 @@ export default function ChartsPreviewPage() {
             <OnInk>
               <CashFlowChart state="loading" title="Cash flow, loading" />
             </OnInk>
-            <AllocationChart state="empty" title="Allocation, empty" />
+            <OnInk>
+              <CashFlowChart state="empty" title="Cash flow, empty" />
+            </OnInk>
             <OnInk>
               <CashFlowChart state="failed" title="Cash flow, failed" />
             </OnInk>

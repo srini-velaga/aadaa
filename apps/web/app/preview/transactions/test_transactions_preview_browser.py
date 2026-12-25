@@ -478,7 +478,7 @@ def test_a_partly_typed_date_does_not_swallow_the_next_click(page: Page) -> None
 def test_going_back_does_not_restore_a_date_that_is_not_applied(page: Page) -> None:
     page.get_by_label("From").fill("2026-12-20")
     summary(page, "Showing all 6 transactions.")
-    page.goto(page.url.replace("transactions", "account-card"))
+    page.goto(page.url.replace("transactions", "charts"))
     page.go_back()
     summary(page, "Showing 10 transactions. More are available.")
     expect(page.get_by_label("From")).to_have_value("")

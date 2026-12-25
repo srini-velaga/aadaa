@@ -1,6 +1,6 @@
 import type { components } from "@finance/api-client";
 import type { ReactNode } from "react";
-import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
+import { ACCOUNT_TYPE_LABELS } from "../account-format";
 import { AccountIcon } from "../account-icon";
 import { balanceLabel } from "../accounts/balance-label";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";

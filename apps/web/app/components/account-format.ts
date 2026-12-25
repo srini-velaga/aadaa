@@ -1,8 +1,15 @@
-import type { AccountType, MonetaryAmount } from "./account-balance-card.types";
+export type AccountType =
+  "checking" | "savings" | "credit_card" | "investment" | "cash" | "loan";
+
+export interface MonetaryAmount {
+  /** Exact decimal string, e.g. "4285.50" or "-312.40". */
+  amount: string;
+  /** ISO 4217 currency code, e.g. "USD", "EUR". */
+  currency: string;
+}
 
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d+)?$/;
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/;
-const ACCOUNT_MASK_PATTERN = /^\d{4}$/;
 
 const SUPPORTED_CURRENCIES: ReadonlySet<string> | null =
   typeof Intl.supportedValuesOf === "function"
@@ -101,29 +108,4 @@ export function formatTimestamp(
       label: parsed.toISOString(),
     };
   }
-}
-
-export function getDefaultBalanceLabel(
-  accountType: AccountType,
-  amount: string,
-): string {
-  const isNegative = amount.trim().startsWith("-");
-  if (accountType === "credit_card") {
-    return isNegative ? "Credit balance" : "Current balance owed";
-  }
-  if (accountType === "loan") {
-    return "Principal balance";
-  }
-  if (accountType === "investment") {
-    return "Total account value";
-  }
-  return "Current balance";
-}
-
-export function normalizeAccountMask(mask?: string): string | null {
-  if (!mask) {
-    return null;
-  }
-  const trimmed = mask.trim();
-  return ACCOUNT_MASK_PATTERN.test(trimmed) ? trimmed : null;
 }

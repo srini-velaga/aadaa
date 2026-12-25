@@ -151,7 +151,7 @@ it("keeps text and placeholders at 4.5:1 including disabled text", () => {
       expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
   }
 });
-it("keeps the category axis, chart series, controls and focus rings at 3:1", () => {
+it("keeps the category axis, controls and focus rings at 3:1", () => {
   const p = palette;
   const view = buildCashFlowView(syntheticCashFlow, "en-US");
   expect(view?.option.xAxis).toMatchObject({
@@ -160,8 +160,6 @@ it("keeps the category axis, chart series, controls and focus rings at 3:1", () 
   });
   expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(3);
   expect(contrast(p.muted, p.white)).toBeGreaterThanOrEqual(3);
-  for (const series of [p["series-primary"], p["series-secondary"]])
-    expect(contrast(series, p.white)).toBeGreaterThanOrEqual(3);
   for (const surface of [
     p.white,
     p.ivory,

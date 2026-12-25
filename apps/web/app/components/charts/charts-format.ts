@@ -1,7 +1,4 @@
-import {
-  formatMonetaryAmount,
-  isValidDecimalString,
-} from "../account-balance-card-format";
+import { formatMonetaryAmount, isValidDecimalString } from "../account-format";
 import type { ChartAmount } from "./charts.types";
 
 export const UNAVAILABLE = "Unavailable";
@@ -20,9 +17,8 @@ export function isSupportedCurrency(currency: string): boolean {
 }
 
 /**
- * Formats a decimal string with every digit it carries. The shared account
- * formatter rounds to the currency's usual digits, which is right for a card
- * and wrong for a table that must match its source.
+ * Formats a decimal string with every digit it carries, because a table must
+ * match its source. The shared formatter rounds to the currency's usual digits.
  */
 export function formatExactAmount(
   amount: ChartAmount,
@@ -81,54 +77,6 @@ export function roundAmount(
       digits === undefined ? usual : Math.min(digits + zeros, 20),
   }).format(amount.trim() as Intl.StringNumericLiteral);
   return /[1-9]/.test(rounded) ? rounded : amount;
-}
-
-/** Prints a unitless decimal string, such as a quantity, with every digit. */
-export function formatExactQuantity(
-  quantity: string | undefined,
-  locale: string,
-): string | null {
-  if (quantity === undefined || !isValidDecimalString(quantity)) return null;
-  const value = quantity.trim();
-  const digits = value.split(".")[1]?.length ?? 0;
-  try {
-    return new Intl.NumberFormat(locale, {
-      maximumFractionDigits: digits,
-    }).format(value as Intl.StringNumericLiteral);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Text for a bar label: exact when it fits, then rounded to the currency's
- * usual digits, then compact. Returns "" when nothing honest fits, including
- * a small amount that would round to zero.
- */
-export function formatBarAmount(
-  amount: ChartAmount,
-  currency: string,
-  locale: string,
-  maxLength: number,
-): string {
-  const exact = formatExactAmount(amount, currency, locale);
-  if (amount === null || exact === null) return "";
-  if (exact.length <= maxLength) return exact;
-  const style = {
-    style: "currency",
-    currency: currency.trim().toUpperCase(),
-    signDisplay: "negative",
-  } as const;
-  const value = amount.trim() as Intl.StringNumericLiteral;
-  const isZero = !/[1-9]/.test(value);
-  const compact = { notation: "compact", maximumFractionDigits: 1 } as const;
-  for (const rounding of [{}, compact]) {
-    const formatter = new Intl.NumberFormat(locale, { ...style, ...rounding });
-    const text = formatter.format(value);
-    const readsAsZero = text === formatter.format(0);
-    if (text.length <= maxLength && (isZero || !readsAsZero)) return text;
-  }
-  return "";
 }
 
 /** Lossy. Use only for positions on a chart, never for text or arithmetic. */

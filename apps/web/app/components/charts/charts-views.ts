@@ -10,13 +10,8 @@ import type { ComposeOption } from "echarts/core";
 import {
   AXIS_STEPS,
   axisFormatter,
-  coverageOfAccount,
-  formatBarAmount,
   formatExactAmount,
-  formatExactQuantity,
   isSupportedCurrency,
-  rankByAmount,
-  sharesOfTotal,
   toPlotNumber,
   UNAVAILABLE,
 } from "./charts-format";
@@ -27,7 +22,6 @@ import {
   type PeriodInterval,
 } from "./charts-periods";
 import type {
-  AllocationData,
   CashFlowData,
   ChartAmount,
   ChartCoverage,
@@ -61,7 +55,6 @@ export interface ChartView {
   gaps: [number, number][];
   /** Sentences about missing and partial values, shown above the chart. */
   statements: string[];
-  layout: "time" | "ranked";
   height: number;
   option: ChartOption;
 }
@@ -77,14 +70,7 @@ const TOOLTIP = {
 } as const;
 
 const CASH_FLOW_HEIGHT = 260;
-const RANKED_ROW_HEIGHT = 40;
-/** Longer amounts are rounded on the bar. The tooltip and table stay exact. */
-const LONGEST_BAR_LABEL = 12;
 const MAX_LISTED_RUNS = 4;
-
-function joinList(parts: readonly string[], locale: string): string {
-  return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
-}
 
 function describeRuns(
   flags: readonly boolean[],
@@ -100,7 +86,7 @@ function describeRuns(
     );
   const rest = runs.length - parts.length;
   if (rest > 0) parts.push(`${rest} more`);
-  return joinList(parts, locale);
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
 }
 
 type Coverage = "Complete" | "Partial" | "Not stated" | "No data";
@@ -122,25 +108,6 @@ function coverageOf(
   if (partial || cells.includes(null)) return "Partial";
   // Only claim completeness when the source did.
   return partial === false ? "Complete" : "Not stated";
-}
-
-function shading(
-  gaps: readonly [number, number][],
-  axis: "xAxis" | "yAxis",
-  label?: string,
-  itemStyle = { color: palette.muted as string, opacity: 0.12 },
-) {
-  return {
-    silent: true,
-    itemStyle,
-    label: label
-      ? { ...TEXT, show: true, position: "insideLeft" as const }
-      : { show: false },
-    data: gaps.map(
-      ([first, last]) =>
-        [{ name: label, [axis]: first }, { [axis]: last }] as [object, object],
-    ),
-  };
 }
 
 interface TimeRows {
@@ -331,7 +298,6 @@ export function buildCashFlowView(
     plotted,
     gaps,
     statements,
-    layout: "time",
     height: CASH_FLOW_HEIGHT,
     option: {
       ...base,
@@ -352,10 +318,15 @@ export function buildCashFlowView(
           name: "Income",
           color: palette.mint,
           data: income,
-          markArea: shading(gaps, "xAxis", undefined, {
-            color: palette["on-ink-muted"],
-            opacity: 0.24,
-          }),
+          markArea: {
+            silent: true,
+            itemStyle: { color: palette["on-ink-muted"], opacity: 0.24 },
+            label: { show: false },
+            data: gaps.map(([first, last]) => [
+              { xAxis: first },
+              { xAxis: last },
+            ]),
+          },
         },
         {
           ...bar,
@@ -364,132 +335,6 @@ export function buildCashFlowView(
           data: spending,
         },
       ],
-    },
-  };
-}
-
-/** Horizontal bars, largest first. Returns null for an unknown currency. */
-export function buildAllocationView(
-  data: AllocationData,
-  locale: string,
-): ChartView | null {
-  if (!isSupportedCurrency(data.currency)) return null;
-  const items = rankByAmount(data.holdings);
-  const amounts = items.map(({ amount }) => amount);
-  const printed = amounts.map((amount) =>
-    formatExactAmount(amount, data.currency, locale),
-  );
-  const names = items.map(({ name }) => name);
-  const values = amounts.map(toPlotNumber);
-  const gaps = findRuns(values.map((value) => value === null));
-  const shares = sharesOfTotal(amounts, locale);
-
-  const statements: string[] = [];
-  const covered = coverageOfAccount(amounts, data.accountValue, locale);
-  statements.push(
-    covered
-      ? `Valued holdings cover ${covered} of the reported account value.`
-      : "How much of the account these holdings cover is unknown.",
-  );
-  const quantities = items.map(({ quantity }) =>
-    formatExactQuantity(quantity, locale),
-  );
-  const showQuantity = quantities.some((quantity) => quantity !== null);
-  const missing = names
-    .map((name, index) =>
-      quantities[index] ? `${name} (quantity ${quantities[index]})` : name,
-    )
-    .filter((_, index) => printed[index] === null);
-  if (missing.length > 0) {
-    const listed = missing.slice(0, MAX_LISTED_RUNS);
-    const rest = missing.length - listed.length;
-    if (rest > 0) listed.push(`${rest} more`);
-    statements.push(`No value for ${joinList(listed, locale)}.`);
-  }
-  if (missing.length < items.length) {
-    if (!shares) {
-      statements.push(
-        "Shares are left out because the known values do not add up to more than zero.",
-      );
-    } else if (missing.length > 0) {
-      statements.push("Shares are of the known values only.");
-    }
-  }
-
-  const barLabels = amounts.map(
-    (amount, index) =>
-      shares?.[index] ??
-      formatBarAmount(amount, data.currency, locale, LONGEST_BAR_LABEL),
-  );
-  const longest = Math.max(0, ...barLabels.map((label) => label.length));
-
-  return {
-    rowHeading: "Holding",
-    columns: [
-      ...(showQuantity ? ["Quantity"] : []),
-      "Value",
-      ...(shares ? ["Share"] : []),
-    ],
-    rows: items.map((item, index) => ({
-      key: item.id,
-      label: item.name,
-      cells: [
-        // Cash has no quantity.
-        ...(showQuantity ? [quantities[index] ?? "–"] : []),
-        printed[index] ?? UNAVAILABLE,
-        ...(shares ? [shares[index] ?? UNAVAILABLE] : []),
-      ],
-    })),
-    plotted: [values],
-    gaps,
-    statements,
-    layout: "ranked",
-    height: items.length * RANKED_ROW_HEIGHT + 16,
-    option: {
-      animation: false,
-      grid: { left: 116, right: 16 + longest * 7, top: 8, bottom: 8 },
-      xAxis: { type: "value", show: false },
-      yAxis: {
-        type: "category",
-        inverse: true,
-        data: names,
-        axisTick: { show: false },
-        axisLine: { onZero: false, show: false },
-        axisLabel: {
-          ...TEXT,
-          color: palette.ink,
-          interval: 0,
-          width: 104,
-          height: 28,
-          lineHeight: 14,
-          overflow: "break",
-          lineOverflow: "truncate",
-          ellipsis: "…",
-        },
-      },
-      tooltip: {
-        ...TOOLTIP,
-        axisPointer: { type: "shadow" },
-      },
-      series: {
-        type: "bar",
-        barMaxWidth: 20,
-        color: palette["series-primary"],
-        data: values.map((value, index) => ({
-          value: value ?? "-",
-          itemStyle: {
-            borderRadius:
-              value !== null && value < 0 ? [4, 0, 0, 4] : [0, 4, 4, 0],
-          },
-          label: {
-            show: value !== null && barLabels[index] !== "",
-            position: "right" as const,
-            color: palette.ink,
-            formatter: () => barLabels[index],
-          },
-        })),
-        markArea: shading(gaps, "yAxis", UNAVAILABLE),
-      },
     },
   };
 }

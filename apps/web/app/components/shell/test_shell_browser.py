@@ -28,7 +28,6 @@ ROUTES = [
     ("/settings", "Settings"),
 ]
 PREVIEWS = [
-    "/preview/account-card",
     "/preview/auth",
     "/preview/charts",
     "/preview/manual-accounts",
