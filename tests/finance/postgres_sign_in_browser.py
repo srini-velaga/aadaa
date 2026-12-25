@@ -529,15 +529,26 @@ def test_browser_tabs_share_one_sign_in(
         assert elsewhere.evaluate(STORED) == 0
 
         # Well past one token's life, using one tab keeps them all.
+        stored = "JSON.parse(localStorage.getItem('aadaa-session'))"
+        refresh_token = stored + ".refresh_token"
         for _ in range(9):
+            issued = len(pretend.refresh_tokens)
             context.clock.fast_forward("04:00")
+            # The clock would cut off a renewal that is still under way, after the
+            # server has used its token. Supabase forgives that, this server doesn't.
+            deadline = time.monotonic() + 10
+            while len(pretend.refresh_tokens) == issued or (
+                page.evaluate(refresh_token) != pretend.refresh_tokens[-1]
+            ):
+                assert time.monotonic() < deadline, "The tokens were not renewed"
+                page.wait_for_timeout(50)
             page.keyboard.press("Shift")
             page.get_by_role("searchbox").fill("")
             for tab in (page, other):
                 expect(tab.locator("[data-transaction-id]")).to_have_count(1)
         other.reload()
         expect(other.locator("[data-transaction-id]")).to_contain_text("owner 1")
-        assert len(pretend.used) >= 8
+        assert len(pretend.used) >= 9
         assert len(set(pretend.used)) == len(pretend.used)
         assert open_sessions(admin) == 1
 
