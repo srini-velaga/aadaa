@@ -3,6 +3,7 @@
 import io
 import re
 from collections.abc import Callable
+from urllib.parse import urljoin
 from zipfile import ZipFile
 
 import pytest
@@ -34,11 +35,11 @@ def open_settings(page: Page, url: str, email: str) -> None:
 
 def end_session(page: Page) -> None:
     """Do what another tab with the same session does when it signs out."""
-    page.evaluate("""() => {
-        const frame = document.body.appendChild(document.createElement("iframe"));
-        frame.contentWindow.localStorage.clear();
-        frame.remove();
-    }""")
+    other = page.context.new_page()
+    # A page that does not look at the session itself.
+    other.goto(urljoin(page.url, "/preview/none"))
+    other.evaluate("localStorage.clear()")
+    other.close()
 
 
 def press_until(page: Page, done: Callable[[], bool]) -> None:

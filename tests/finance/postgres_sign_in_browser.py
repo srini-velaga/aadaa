@@ -62,6 +62,7 @@ class PretendAuth:
         self.sessions: dict[str, tuple[int, str, str]] = {}
         self.logout_status = self.delete_status = 204
         self.user_status = self.user_status_after_delete = 200
+        self.first_method = "otp"
         self.codes = {f"factor-{i}": MFA_CODE for i in USERS.values()}
         self.factors = {
             i: [self.factor(f"factor-{i}", "Authenticator 1", "verified")]
@@ -81,7 +82,7 @@ class PretendAuth:
     def session(self, user: int, aal: str, session: str) -> dict[str, Any]:
         now = int(time.time())
         # How the person signed in, with the time of the latest code of each kind.
-        methods = [{"method": "otp", "timestamp": now}]
+        methods = [{"method": self.first_method, "timestamp": now}]
         if aal == "aal2":
             methods.append({"method": "totp", "timestamp": now})
         access = self.token(user, aal=aal, session_id=session, amr=methods)
@@ -626,9 +627,8 @@ def test_browser_signs_out_without_activity(
         context.clock.fast_forward("28:05")
         expect(warning).to_be_visible()
         context.clock.fast_forward("02:00")
-        # Each tab has a clock of its own here, so one can notice before the other.
         for tab in (page, other):
-            signed_out(tab, "signed out")
+            signed_out(tab, why)
         if shots:
             page.screenshot(path=f"{shots}/signed-out-inactive.png", full_page=True)
         page.wait_for_timeout(500)
@@ -673,6 +673,65 @@ def test_browser_signs_out_without_activity(
             assert open_sessions(admin) == 1
             private = [r for r in asked if "/api/private" in r]
             assert all(r.endswith("/v1/auth/sign-out") for r in private), private
+        browser.close()
+
+
+@pytest.mark.parametrize("refused", ["too old", "without an emailed code"])
+def test_browser_says_when_the_api_refuses_a_session(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+    refused: str,
+) -> None:
+    pretend, issuer = auth
+    alex = next(iter(USERS))
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context()
+        page = context.new_page()
+        asked: list[str] = []
+        context.on("request", lambda request: asked.append(request.url))
+        page.goto(url + "/transactions")
+        if refused == "too old":
+            sign_in(page, alex)
+            other = context.new_page()
+            other.goto(url + "/transactions")
+            expect(other.locator("[data-transaction-id]")).to_have_count(1)
+            with admin.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE auth.sessions SET created_at = now() - interval"
+                        " '7 days' WHERE id <> ALL(:setup)"
+                    ),
+                    {"setup": [UUID(int=101), UUID(int=102)]},
+                )
+            asked.clear()
+            page.get_by_role("searchbox").fill("synthetic")
+        else:
+            other = context.new_page()
+            other.goto(url + "/transactions")
+            pretend.first_method = "password"
+            email_code(page, alex)
+            page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
+            asked.clear()
+            page.keyboard.press("Enter")
+
+        # Every tab says so, and none of them tries the session again.
+        for tab in (page, other):
+            signed_out(tab, "Your session ended")
+        page.wait_for_timeout(3000)
+        for tab in (page, other):
+            signed_out(tab, "Your session ended")
+        assert open_sessions(admin) == 0
+        assert len([a for a in asked if a.endswith("/v1/auth/sign-out")]) == 1
+        # Each tab's first question at most, and nothing after the answer.
+        assert len([a for a in asked if "/api/private" in a]) <= 5, asked
+
+        # Signing in again opens both.
+        pretend.first_method = "otp"
+        sign_in(page, alex)
+        for tab in (page, other):
+            expect(tab.locator("[data-transaction-id]")).to_contain_text("owner 1")
         browser.close()
 
 
