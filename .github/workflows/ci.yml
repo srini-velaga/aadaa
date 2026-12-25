@@ -11,39 +11,23 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+# The parts run at the same time on their own machines. Each always runs, and skips the
+# steps that a change does not need. A skipped part would fail the last job.
 jobs:
-  verify:
-    name: Verify affected targets
+  code:
+    name: Code, images and previews
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-
-      # A PR checkout is the merge commit, so depth 2 always includes its parents.
-      # Never use the event's base SHA. It goes stale when main moves.
-      - name: Select affected targets
+      - uses: ./.github/actions/setup
         id: targets
-        env:
-          MODE: ${{ github.event_name == 'pull_request' && '--pull-request' || '' }}
-        run: python3 scripts/affected.py $MODE | tee -a "$GITHUB_OUTPUT"
-        shell: bash
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-      - uses: actions/setup-python@v6
-        with:
-          python-version-file: .python-version
-      - name: Install pinned tools and workspace
-        run: |
-          npm install -g pnpm@11.25.0
-          python -m pip install uv==0.9.28
-          make doctor setup
       - name: Test path selection
         run: .venv/bin/python -m pytest -q tests/ci
 
@@ -56,14 +40,11 @@ jobs:
       - name: Verify web
         if: steps.targets.outputs.web == 'true' || steps.targets.outputs.api == 'true'
         run: make check-web build-web smoke-web
-      - name: Verify money and PostgreSQL ownership
-        if: steps.targets.outputs.api == 'true' || steps.targets.outputs.worker == 'true'
-        run: make check-database
-      - name: Verify the local demo and UI previews in Chromium
+      - name: Verify UI previews in Chromium
         if: steps.targets.outputs.web == 'true' || steps.targets.outputs.api == 'true'
         run: |
           .venv/bin/playwright install --with-deps chromium --only-shell
-          make test-demo test-previews
+          make test-previews
       - name: Verify API image
         if: steps.targets.outputs.api == 'true'
         run: |
@@ -80,3 +61,49 @@ jobs:
       - name: Verify local startup, outage recovery and shutdown
         if: steps.targets.outputs.stack == 'true'
         run: make check-dev
+
+  database:
+    name: Database tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        id: targets
+      - name: Verify money and PostgreSQL ownership
+        if: steps.targets.outputs.api == 'true' || steps.targets.outputs.worker == 'true'
+        run: make check-database
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        id: targets
+      - name: Verify the local demo in Chromium
+        if: steps.targets.outputs.web == 'true' || steps.targets.outputs.api == 'true'
+        run: |
+          .venv/bin/playwright install --with-deps chromium --only-shell
+          make check-demo
+
+  # Branch rules require this job by its name. GitHub counts a skipped required job as
+  # passed, so it always runs, and passes only if every part above passed.
+  verify:
+    name: Verify affected targets
+    if: always()
+    needs: [code, database, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: echo "$RESULTS" | grep -Ex 'success(,success)*'
