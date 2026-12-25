@@ -39,13 +39,15 @@ beforeEach(() => {
 });
 
 describe("app shell", () => {
-  it("puts a skip link to main first, then the five routes, then the page", () => {
+  it("puts a skip link to main first, then the homepage, the five routes and the page", () => {
     const html = renderShell("/overview");
-    const [skip, ...rest] = links(html);
+    const [skip, home, ...rest] = links(html);
     expect(skip).toMatchObject({
       href: "#main-content",
       label: "Skip to main content",
     });
+    expect(home.href).toBe("/");
+    expect(html).toMatch(/<a [^>]*href="\/"[^>]*><img alt="aadaa"/);
     expect(rest.map(({ href, label }) => [href, label])).toEqual([
       ...ROUTES,
       [expect.stringContaining("github.com"), "How it was built"],

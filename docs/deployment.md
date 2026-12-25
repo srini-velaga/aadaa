@@ -151,6 +151,11 @@ It ends with the address for Vercel. Use `/health` from outside. Cloud Run answe
 2. Add these environment variables for Production:
    - `API_BASE_URL`: the address the script printed.
    - `ENABLE_EXPERIMENTAL_COREPACK`: `1`, so that Vercel uses the pinned pnpm.
+   - `SIGN_IN_URL`, only once there is a private site: its sign-in page, such as
+     `https://YOUR_PRIVATE_SITE/sign-in`. The homepage then links to it, so anyone can
+     find that address. Without it, or with any other kind of address, the homepage has no
+     sign-in link. If you add or change it later, redeploy. It is only a link: the
+     two sites still share nothing.
 3. Deploy. The first build can fail on Vercel's newer default Node version.
 4. In **Settings → Build and Deployment**, set **Node.js Version** to 24.x. Then
    redeploy. [vercel.json](../apps/web/vercel.json) keeps the functions in Cleveland
@@ -169,7 +174,8 @@ branch, so a branch from before it needs an update from main first.
 
 ## Check it
 
-- The overview shows net worth and cash flow, and **Check API** in Settings says it is online.
+- The homepage opens at the site's address, and **Try the demo** opens Overview.
+- Overview shows net worth and cash flow, and **Check API** in Settings says it is online.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
 - `/preview/charts` on the site returns 404.

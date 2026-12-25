@@ -158,7 +158,7 @@ left deleted, and the worker ends their access at the pretend banks.
 Afterwards, delete the Supabase secret key again, and `.env.plaid`, so that Plaid's keys
 are only in Secret Manager and your password manager.
 
-**The off switch.** Run `off`, open the site and check that saved accounts still show. In
+**The off switch.** Run `off`, open **Accounts** on the site and check that saved accounts still show. In
 Cloud Shell, this must print nothing, which means that the API can no longer make links or
 open bank tokens:
 

@@ -35,7 +35,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `series-primary` | Green for income and single series | Action buttons |
 | `series-secondary` | Orange for spending on white cards only | Text or data marks on tinted surfaces |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/overview/frame.tsx) and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/overview/frame.tsx), the homepage and the auth preview also uses orange. It carries no data.
 
 ## Layout, type and controls
 
@@ -52,6 +52,12 @@ Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [Chart
 Charts stay still. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
 The Overview layout keeps one decorative landscape behind the card from the route placeholder through loading, failures, retries and expanded details. On each visit the sun and three green hills rise once and the birds glide in. The ink hill stays still. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+
+## Homepage
+
+The [homepage](../apps/web/app/components/home/home.tsx) is the only page without the app menu, besides sign-in. It leads with a headline, not a figure. Its landscape spans the window, ends in ink and follows the motion rules above. Text on `ink` is ivory. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
+
+It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They are still pictures, so the trend line has no arrow keys or table; the linked page has both. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
 
 ## Logo
 

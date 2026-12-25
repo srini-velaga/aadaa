@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AppShell, demoIntroduction } from "../components/shell";
+import { sharePreview } from "../components/share-preview";
 import { signInConfig } from "../session/config";
 import { SessionLink } from "../session/session-link";
 
@@ -10,18 +11,7 @@ export const dynamic = "force-dynamic";
 /** What a shared link to the demo shows. A private address gets no preview. */
 export function generateMetadata(): Metadata {
   if (signInConfig()) return {};
-  return {
-    openGraph: {
-      title: "aadaa demo",
-      description: demoIntroduction,
-      siteName: "aadaa",
-      type: "website",
-      images: [
-        { url: "/social-ivory.png", width: 1200, height: 630, alt: "aadaa" },
-      ],
-    },
-    twitter: { card: "summary_large_image" },
-  };
+  return sharePreview("aadaa demo", demoIntroduction);
 }
 
 export default function ShellLayout({
