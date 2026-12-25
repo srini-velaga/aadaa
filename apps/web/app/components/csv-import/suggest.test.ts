@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import * as files from "./bank-files.fixtures";
+import { readCsv, type CsvFile } from "./read-csv";
+import { formatOf, readAmount, readDate } from "./read-values";
+import { isUneven, suggest, suggestFormat, suggestSign } from "./suggest";
+
+const read = (text: string) =>
+  readCsv(new TextEncoder().encode(text)) as CsvFile;
+const NOTHING = { date: "", amount: "", merchant: "", format: "" };
+const US = "MM/DD/YYYY";
+
+describe("suggesting the columns of a bank's file", () => {
+  it.each([
+    ["CHASE_CARD", "Post Date", "Amount", "Description", US],
+    ["CHASE_CHECKING", "Posting Date", "Amount", "Description", US],
+    ["DISCOVER", "Post Date", "Amount", "Description", US],
+    ["AMEX", "Date", "Amount", "Description", US],
+    ["APPLE_CARD", "Clearing Date", "Amount (USD)", "Merchant", US],
+    ["BANK_OF_AMERICA_CARD", "Posted Date", "Amount", "Payee", US],
+    ["BANK_OF_AMERICA_CHECKING", "", "", "", ""],
+    ["CAPITAL_ONE_CARD", "Posted Date", "", "Description", "YYYY-MM-DD"],
+    [
+      "SIGN_IN_ANOTHER_COLUMN",
+      "Transaction Date",
+      "Transaction Amount",
+      "Transaction Description",
+      "MM/DD/YY",
+    ],
+  ] as const)("reads %s", (name, date, amount, merchant, format) => {
+    const file = read(files[name]);
+    expect(file.complete).toBe(true);
+    expect(suggest(file)).toEqual({ date, amount, merchant, format });
+  });
+
+  it("says when most rows don't line up with the names", () => {
+    expect(isUneven(read(files.BANK_OF_AMERICA_CHECKING))).toBe(true);
+    expect(isUneven(read(files.CHASE_CHECKING))).toBe(false);
+  });
+
+  it("goes by the values where the names say nothing", () => {
+    expect(
+      suggest(
+        read(
+          "A,B,C,D\n03/01/26,Oak,1.50,7\n03/02/26,Birch,2,8\n03/03/26,Fern,3,9",
+        ),
+      ),
+    ).toEqual({ date: "A", amount: "C", merchant: "B", format: "MM/DD/YY" });
+  });
+
+  it("leaves what is not clear empty", () => {
+    // Nothing to go by, two that fit equally, and names that the values don't bear out.
+    for (const text of [
+      "Date,Amount,Description",
+      "Day one,Day two,Paid,Due,One,Two\n2026-03-01,2026-03-01,1.50,2.50,Oak,Fir\n2026-03-02,2026-03-02,1.50,2.50,Ash,Elm\n2026-03-03,2026-03-03,3.50,4.50,Yew,Box",
+      "Date,Amount,Merchant\nMarch 1,free,7",
+    ])
+      expect(suggest(read(text))).toEqual(NOTHING);
+    // A doubled name could be either column.
+    expect(
+      suggest(read("Date,Amount,Amount\n2026-03-01,1.50,2.50")),
+    ).toMatchObject({ amount: "" });
+    for (const name of ["Debit Amount", "Running Bal.", "Withdrawals"])
+      expect(suggest(read(`Date,${name}\n2026-03-01,1.50`)).amount).toBe("");
+  });
+
+  it("prefers a date that no row lacks", () => {
+    const text =
+      "Transaction Date,Post Date\n2026-03-01,2026-03-02\n2026-03-02,2026-03-03\n2026-03-03,";
+    expect(suggest(read(text)).date).toBe("Transaction Date");
+  });
+});
+
+describe("suggesting the date format", () => {
+  const format = (...dates: string[]) =>
+    suggestFormat(read(["Date", ...dates].join("\n")), "Date");
+
+  it("needs every date to fit the same one", () => {
+    expect(format("3/1/2026", "03/02/2026", "Total")).toBe(US);
+    expect(format("03/01/2026", "2026-03-02")).toBe("");
+    expect(format("03/01/2026", "03/02/26")).toBe("");
+    expect(format("03/01/2026", "25/03/2026")).toBe("");
+    expect(format("03/01/2026", "02/30/2026")).toBe("");
+    expect(format("Total")).toBe("");
+  });
+
+  it("needs the whole file to be read", () => {
+    const file = read('Date,Name\n03/01/2026,Oak\n03/02/2026,"Fir"x\n');
+    expect(suggestFormat(file, "Date")).toBe("");
+  });
+});
+
+describe("suggesting the sign", () => {
+  const sign = (text: string, kind: Parameters<typeof suggestSign>[2]) => {
+    const file = read(text);
+    return suggestSign(file, suggest(file).amount, kind);
+  };
+
+  it("gives its reason", () => {
+    for (const text of [files.DISCOVER, files.AMEX, files.APPLE_CARD])
+      expect(sign(text, "credit_card")).toEqual({
+        positive: "money_out",
+        reason: "Most amounts have no minus sign, and this is a card.",
+      });
+    for (const text of [files.CHASE_CARD, files.BANK_OF_AMERICA_CARD])
+      expect(sign(text, "credit_card")).toEqual({
+        positive: "money_in",
+        reason: "Most amounts have a minus sign, and this is a card.",
+      });
+    expect(sign(files.CHASE_CHECKING, "checking")).toMatchObject({
+      positive: "money_in",
+      reason: expect.stringContaining("a checking account"),
+    });
+  });
+
+  it("gives none where either could be right", () => {
+    expect(sign(files.DISCOVER, "checking")).toBeNull();
+    expect(sign(files.CHASE_CARD, "savings")).toBeNull();
+    expect(sign(files.CAPITAL_ONE_CARD, "credit_card")).toBeNull();
+    expect(
+      sign("Date,Amount\n2026-03-01,1.00\n2026-03-02,-1.00", "credit_card"),
+    ).toBeNull();
+  });
+
+  it("names a column that alone tells money in from money out", () => {
+    for (const kind of ["checking", "credit_card"] as const)
+      expect(sign(files.SIGN_IN_ANOTHER_COLUMN, kind)).toBe("Transaction Type");
+    // With one word throughout, the rows could all be payments or all purchases.
+    expect(
+      sign("Date,Amount,Type\n2026-03-01,1.00,Credit", "credit_card"),
+    ).toBeNull();
+  });
+});
+
+describe("reading single values as the API does", () => {
+  it("reads dates in the three formats", () => {
+    expect(readDate("3/1/26", "MM/DD/YY")).toBe("2026-03-01");
+    expect(readDate("3/1/26", "MM/DD/YYYY")).toBeNull();
+    expect(readDate("2024-02-29", "YYYY-MM-DD")).toBe("2024-02-29");
+    expect(readDate("2026-02-29", "YYYY-MM-DD")).toBeNull();
+    expect(formatOf("2026-3-1")).toBeNull();
+  });
+
+  it.each([
+    ["75.00", "75.00"],
+    ["-$1,234.5", "-1234.5"],
+    ["$-3", "-3"],
+    ["(4.50)", "-4.50"],
+    ["\u22122", "-2"],
+    ["+.5", "0.5"],
+    ["(-4)", null],
+    ["1.234", null],
+    ["0.00", null],
+    ["1,23", null],
+    ["", null],
+    ["12 USD", null],
+  ])("reads the amount %s", (text, amount) => {
+    expect(readAmount(text)).toBe(amount);
+  });
+
+  it("turns the amount around and minds the currency", () => {
+    expect(readAmount("75.00", "money_out")).toBe("-75.00");
+    expect(readAmount("(75.00)", "money_out")).toBe("75.00");
+    expect(readAmount("$5", "money_in", "EUR")).toBeNull();
+    expect(readAmount("5.5", "money_in", "JPY")).toBeNull();
+  });
+});

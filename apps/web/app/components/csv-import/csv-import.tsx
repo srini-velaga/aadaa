@@ -2,12 +2,11 @@
 
 import { FileUp } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   ERROR_BOX_CLASS,
   ICON_CLASS,
-  INPUT_CLASS,
   LABEL_CLASS,
   NOTICE_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
@@ -22,13 +21,16 @@ import type {
   Mapping,
   Problems,
 } from "./csv-import.types";
+import { Choice } from "./choice";
 import { EarlierImports } from "./earlier-imports";
-import { MAX_BYTES, readStart, type CsvStart } from "./read-csv";
+import { COLUMNS, MatchColumns, type Suggested } from "./match-columns";
+import { MAX_BYTES, readCsv, type CsvFile } from "./read-csv";
 import { carryOver, readDecisions, type Decisions } from "./review";
 import { count, money, ReviewRows } from "./review-rows";
+import { suggest } from "./suggest";
 
 type Step = "choose" | "columns" | "review" | "done";
-type ChosenFile = { name: string; content: Uint8Array; start: CsvStart };
+type ChosenFile = { name: string; content: Uint8Array; csv: CsvFile };
 type Checked = {
   request: ImportRequest;
   preview: ImportPreview;
@@ -46,22 +48,10 @@ const NO_MAPPING: Mapping = {
   format: "",
   positive: "",
 };
-const COLUMNS = [
-  ["date", "Date"],
-  ["amount", "Amount"],
-  ["merchant", "Merchant"],
-] as const;
-const FORMATS = [
-  { value: "YYYY-MM-DD", label: "YYYY-MM-DD, such as 2026-12-04" },
-  { value: "MM/DD/YYYY", label: "MM/DD/YYYY, such as 12/04/2026" },
-  { value: "MM/DD/YY", label: "MM/DD/YY, such as 12/04/26" },
-];
-const SIGNS = [
-  { value: "money_in", label: "Money in" },
-  { value: "money_out", label: "Money out" },
-];
 const DISABLED_CLASS =
   "disabled:cursor-not-allowed disabled:bg-soft disabled:text-muted";
+/** What can be filled in for the owner. The sign needs their agreement. */
+const FILLED = ["date", "amount", "merchant", "format"] as const;
 const STEPS = { choose: 1, columns: 2, review: 3 };
 
 function transactions(size: number) {
@@ -82,57 +72,6 @@ function missing(mapping: Mapping): Problems {
   if (!mapping.format) problems.format = "Choose a date format.";
   if (!mapping.positive) problems.positive = "Choose money in or money out.";
   return problems;
-}
-
-function Choice({
-  label,
-  value,
-  options,
-  hint,
-  problem,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: readonly { value: string; label: string }[];
-  hint?: string;
-  problem?: string;
-  onChange: (value: string) => void;
-}) {
-  const id = useId();
-  const described = [hint && `${id}-hint`, problem && `${id}-problem`];
-  return (
-    <div className="min-w-0">
-      <label className={LABEL_CLASS} htmlFor={id}>
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value}
-        aria-invalid={!!problem}
-        aria-describedby={described.filter(Boolean).join(" ") || undefined}
-        onChange={({ target }) => onChange(target.value)}
-        className={INPUT_CLASS}
-      >
-        <option value="">Choose…</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      {hint && (
-        <p id={`${id}-hint`} className="mt-1.5 text-sm text-muted">
-          {hint}
-        </p>
-      )}
-      {problem && (
-        <p id={`${id}-problem`} className="mt-1.5 text-sm text-error">
-          {problem}
-        </p>
-      )}
-    </div>
-  );
 }
 
 function Totals({ preview }: { preview: ImportPreview }) {
@@ -166,7 +105,7 @@ function Totals({ preview }: { preview: ImportPreview }) {
 
 /**
  * Takes a file from the owner's device through the API's check into one account.
- * Nothing is added before they confirm, and nothing is guessed. See ADR 0014.
+ * Nothing is added before they confirm, and suggestions only fill in the form. See ADR 0014.
  */
 export function CsvImport({
   accounts,
@@ -187,6 +126,7 @@ export function CsvImport({
     accounts.some(({ id }) => id === initialAccount) ? initialAccount! : "",
   );
   const [mapping, setMapping] = useState(NO_MAPPING);
+  const [suggested, setSuggested] = useState<Suggested>([]);
   const [attempted, setAttempted] = useState(false);
   const [refused, setRefused] = useState<Problems>({});
   const [checked, setChecked] = useState<Checked | null>(null);
@@ -249,25 +189,27 @@ export function CsvImport({
     if (!chosen) return;
     const mine = ++reading.current;
     let content = new Uint8Array();
-    let start: CsvStart | string;
+    let csv: CsvFile | string;
     try {
       if (chosen.size <= MAX_BYTES)
         content = new Uint8Array(await chosen.arrayBuffer());
-      start = readStart(
+      csv = readCsv(
         chosen.size > MAX_BYTES ? new Uint8Array(MAX_BYTES + 1) : content,
       );
     } catch {
-      start = "This file could not be opened. Choose it again.";
+      csv = "This file could not be opened. Choose it again.";
     }
     // A file that was chosen later wins.
     if (mine !== reading.current) return;
     setNotice(null);
-    setMapping(NO_MAPPING);
-    if (typeof start === "string") {
+    const found = typeof csv === "string" ? null : suggest(csv);
+    setMapping({ ...NO_MAPPING, ...found });
+    setSuggested(FILLED.filter((field) => found?.[field]));
+    if (typeof csv === "string") {
       setFile(null);
-      setProblem(`${chosen.name}: ${start}`);
+      setProblem(`${chosen.name}: ${csv}`);
     } else {
-      setFile({ name: chosen.name, content, start });
+      setFile({ name: chosen.name, content, csv });
       setProblem(null);
     }
   }
@@ -409,7 +351,11 @@ export function CsvImport({
       );
     startOver();
     go("choose");
-    setNotice(`Cancelled. Nothing was added. ${deleted}`);
+    // Nothing more is known about another account than what the list below shows.
+    const { name } = accounts.find(
+      ({ id }) => id === checked.request.accountId,
+    )!;
+    setNotice(`Cancelled. Nothing was added to ${name}. ${deleted}`);
   }
 
   const back = (to: Step) => (
@@ -534,64 +480,24 @@ export function CsvImport({
 
         {step === "columns" && file && (
           <>
-            <p className="mt-4 max-w-prose leading-7">
-              Say what is where in this file. Its other columns are not saved.
-            </p>
             <fieldset
               ref={form}
               disabled={busy}
               className="mt-4 min-w-0 space-y-5"
             >
               <legend className="sr-only">Columns</legend>
-              <div className="grid gap-5 sm:grid-cols-3">
-                {COLUMNS.map(([field, label]) => (
-                  <Choice
-                    key={field}
-                    label={label}
-                    value={mapping[field]}
-                    options={file.start.columns.map((name) => ({
-                      value: name,
-                      label: name,
-                    }))}
-                    hint={
-                      mapping[field] &&
-                      `In the first row: ${file.start.example[mapping[field]] || "empty"}`
-                    }
-                    problem={problems[field]}
-                    onChange={(value) => {
-                      setMapping({ ...mapping, [field]: value });
-                      setRefused({ ...refused, [field]: undefined });
-                    }}
-                  />
-                ))}
-              </div>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <Choice
-                  label="Date format"
-                  value={mapping.format}
-                  options={FORMATS}
-                  problem={problems.format}
-                  onChange={(format) =>
-                    setMapping({
-                      ...mapping,
-                      format: format as Mapping["format"],
-                    })
-                  }
-                />
-                <Choice
-                  label="An amount without a minus sign is"
-                  value={mapping.positive}
-                  options={SIGNS}
-                  hint="Card files often list purchases without one. Then choose money out."
-                  problem={problems.positive}
-                  onChange={(positive) =>
-                    setMapping({
-                      ...mapping,
-                      positive: positive as Mapping["positive"],
-                    })
-                  }
-                />
-              </div>
+              <MatchColumns
+                file={file.csv}
+                account={account!}
+                mapping={mapping}
+                suggested={suggested}
+                problems={problems}
+                onChange={(field, next, filled) => {
+                  setMapping(next);
+                  setSuggested(filled);
+                  setRefused({ ...refused, [field]: undefined });
+                }}
+              />
             </fieldset>
             <div className="mt-6 flex flex-wrap gap-2">
               {back("choose")}

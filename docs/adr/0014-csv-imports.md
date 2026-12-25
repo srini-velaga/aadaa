@@ -17,9 +17,8 @@ import goes into one manual account that is not archived. Balances do not change
 because the owner enters those separately.
 
 Signed-in owners do this on `/transactions/import`
-([RKI-108](https://linear.app/rkive15/issue/RKI-108)). The browser reads the first two
-rows to offer the column names, and sends the original bytes only once the columns are
-chosen. It keeps the file in memory, so that after a 409 it can send it again and say why.
+([RKI-108](https://linear.app/rkive15/issue/RKI-108)). The browser reads the file to offer
+its columns, and sends the original bytes only once they are chosen. It keeps the file in memory, so that after a 409 it can send it again and say why.
 Decisions stay for rows that read the same as before. When the answer to a confirmation is
 lost, the page looks for the import in the list before it checks the file again or cancels,
 because its rows would look like duplicates and cancelling would undo them. The public demo has no upload.
@@ -50,6 +49,31 @@ values. Two kinds of damage can look like a good row:
   has cents or a short suffix such as `CR`. In the file, quote the amount if it was 2,500.00,
   or write 2.00 if it was 2. A spare comma at the end of a row is accepted only when every
   complete row has it.
+
+## Suggestions
+
+Nothing is guessed when saving: the API refuses a request without a format and a sign.
+The page only fills in its form with what the file makes clear, marks it as suggested and
+shows how the first rows would be read
+([RKI-115](https://linear.app/rkive15/issue/RKI-115)). This happens in the browser, by fixed
+rules without AI. What is not clear stays empty.
+
+- **Columns:** most of a column's values must be dates, amounts or text. Its name decides
+  between several, and the values alone do when only one fits. With two dates it is the
+  posted one, as the ledger keeps, unless some rows lack it. A column whose name speaks of
+  debits, credits or a balance is never the amount.
+- **Date format:** only when the whole file could be read and every date fits the same one.
+- **Sign:** never filled in. The page gives a reason, such as “Most amounts have no minus
+  sign, and this is a card”, and a button to agree. It says so when no amount has a minus
+  sign and only another column tells money in from money out, because either sign would
+  then read some rows wrongly.
+
+A name above two columns, columns without a name, rows that don't line up with the names
+and a file that starts with a transaction are explained before anything is sent. The rules
+for single values are written twice, in Python and in
+[read-values.ts](../../apps/web/app/components/csv-import/read-values.ts). A change to one
+needs the other, but the API's check decides. The tests use made-up files in the layouts of
+Chase, Discover, American Express, Apple Card, Bank of America, Capital One and Wells Fargo.
 
 Files with separate debit and credit columns, other separators or lines above the column
 names are not supported.
