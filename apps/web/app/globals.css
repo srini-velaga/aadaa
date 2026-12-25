@@ -45,6 +45,9 @@ body {
   background: var(--color-ivory);
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
+  /* These are zero unless a page reaches the edges of an iPhone, as the app's do. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 /* The app's own pages. The homepage and sign-in keep ivory until RKI-124 and 125. */
 :root:has(.app-shell) {
@@ -52,11 +55,6 @@ body {
 }
 :root:has(.app-shell) body {
   background: var(--color-page);
-}
-.app-shell {
-  padding-top: env(safe-area-inset-top);
-  padding-right: env(safe-area-inset-right);
-  padding-left: env(safe-area-inset-left);
 }
 /* The menu stays at the bottom of a small window, unless that window is so short, for
    example zoomed in far, that it would hide much of the page. */
@@ -67,7 +65,7 @@ body {
     );
   }
   .app-shell {
-    padding-bottom: calc(min(4rem, 72px) + 1px + env(safe-area-inset-bottom));
+    padding-bottom: calc(min(4rem, 72px) + 1px);
   }
   .main-menu {
     position: fixed;
