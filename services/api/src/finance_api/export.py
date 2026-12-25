@@ -5,10 +5,10 @@ import io
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 # A spreadsheet can run a cell that starts with one of these as a formula. The last
 # four are the wide forms that some of them treat the same way.
@@ -56,13 +56,20 @@ def write_zip(
     output = io.BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         archive.writestr("README.txt", README)
+        now = datetime.now(UTC).timetuple()[:6]
         for name, columns, rows in files:
-            text = io.StringIO()
-            # Quoting everything keeps a separator in a value from starting a new cell.
-            writer = csv.writer(text, quoting=csv.QUOTE_ALL)
-            writer.writerow(columns)
-            for row in rows:
-                writer.writerow([safe_cell(row[column]) for column in columns])
-            # The mark tells Excel that the file is UTF-8.
-            archive.writestr(f"{name}.csv", "\ufeff" + text.getvalue())
+            info = ZipInfo(f"{name}.csv", now)
+            info.compress_type = ZIP_DEFLATED
+            # Each row is compressed as it comes. The mark in "utf-8-sig" tells Excel
+            # that the file is UTF-8.
+            with (
+                archive.open(info, "w") as file,
+                io.TextIOWrapper(file, "utf-8-sig", newline="") as text,
+            ):
+                # Quoting everything keeps a separator in a value from starting a new
+                # cell.
+                writer = csv.writer(text, quoting=csv.QUOTE_ALL)
+                writer.writerow(columns)
+                for row in rows:
+                    writer.writerow([safe_cell(row[column]) for column in columns])
     return output.getvalue()

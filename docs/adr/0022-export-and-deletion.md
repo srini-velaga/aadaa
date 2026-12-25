@@ -81,6 +81,29 @@ private login, so row security limits it to its owner.
 The answer is the file itself, not a job. A stored export would be one more copy to
 protect and delete.
 
+### Very long histories
+
+The web app waits 30 seconds for this answer and 10 for any other. The API's host also
+stops at 30. Rows are read in batches and compressed as they come, because holding them
+all would have stopped the hosted API, which has 512 MiB, for everyone. Measured on one
+core of a development machine, with a local database and made-up transactions:
+
+| Transactions | Time | File | Memory before | Memory now |
+| --- | --- | --- | --- | --- |
+| 20,000 | 0.7 s | 1.2 MB | 137 MB | 108 MB |
+| 100,000 | 3.0 s | 5.9 MB | 302 MB | 112 MB |
+| 200,000 | 6.3 s | 11.8 MB | 500 MB | 119 MB |
+| 500,000 | 14.8 s | 29.4 MB | 1,093 MB | 136 MB |
+
+The program takes 102 MB before it starts, and now adds little more than the file itself.
+So about 200,000 transactions fit before, limited by memory, and 400,000 to 500,000 fit
+now, depending on their text. Then the file reaches the
+[32 MiB](https://docs.cloud.google.com/run/quotas) that Cloud Run allows for one answer.
+The hosted API is probably slower, so measure it there. An export over a limit ends with
+a message that no file could be made, and a new code does not help. The web app also
+refuses a file without the closing record of a ZIP, so one that was cut off is never
+saved.
+
 ## Deleting an account
 
 The request adds a row to `erasures` and withdraws consent for every bank. From then on,
@@ -143,9 +166,6 @@ sign-in from Supabase's own tables and refuses for anyone who did not ask.
   deletion is lost, Settings says that it does not know, but only until the page is reloaded.
   Settings has the export and the deletion, and Accounts disconnects a bank and shows when its
   access has ended. One submitted code runs all three steps, so nobody has to hurry.
-- **Very large exports.** The web app waits 10 seconds for an answer. Building the file
-  took 6 seconds for 100,000 made-up transactions, so a much longer history would need
-  another way.
 - **A run against real Supabase and Plaid.** Check there that a new code moves the time in
   `amr` and sets `factor_id` in `auth.sessions`, that signing in by email is listed as
   `otp`, that deleting a row of `auth.users` also deletes its sessions and authenticators,

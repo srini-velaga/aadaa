@@ -8,6 +8,7 @@ import csv
 import io
 import os
 import time
+import tracemalloc
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -22,6 +23,7 @@ import sqlalchemy as sa
 from alembic import command
 from fastapi.testclient import TestClient
 from finance_api import app
+from finance_api.export import write_zip
 from finance_worker.bank import stored_access
 from financial_core.accounts import Money
 from financial_core.cash_flow import TransferPair
@@ -32,7 +34,7 @@ from financial_core.ledger import Category
 from financial_core.privacy import Action
 from postgres import admin, runtime  # noqa: F401
 from postgres_jobs import Killed, System, running_system
-from postgres_ledger import record, state
+from postgres_ledger import add_long_history, record, state
 from postgres_overview import BROKERAGE, owners  # noqa: F401
 from postgres_sync import CARD, CHECKING, CONFIG, worker  # noqa: F401
 from providers.contracts import ProviderUnavailable, Secret
@@ -47,7 +49,13 @@ from database.erasure import (
     erase_requested,
     withdraw_again,
 )
-from database.export import FILES, LEFT_OUT_COLUMNS, LEFT_OUT_TABLES, columns_of
+from database.export import (
+    FILES,
+    LEFT_OUT_COLUMNS,
+    LEFT_OUT_TABLES,
+    columns_of,
+    load_export,
+)
 from database.holdings import record_holdings
 from database.imports import save_preview
 from database.jobs import add_job, owners_with_work
@@ -613,6 +621,29 @@ def test_the_export_holds_everything_of_one_owner(two: Owners) -> None:
     secrets = [two.system.credential.reveal(), *cursors, *theirs, two.ids[2]]
     assert len(secrets) > 4
     assert not [s for s in secrets if str(s) in content]
+
+
+def test_a_very_long_history_is_exported_in_little_memory(
+    two: Owners,
+    runtime: Engine,  # noqa: F811
+) -> None:
+    """Holding all rows at once would stop the hosted API, which has 512 MiB."""
+    with two.admin.begin() as conn:
+        add_long_history(conn, two.ids[1])
+    tracemalloc.start()
+    try:
+        with owner_transaction(runtime, two.ids[1]) as conn:
+            write_zip(load_export(conn, two.ids[1]))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 15_000_000
+
+    rows = two.export()["transactions"]
+    assert len(rows) == owned(two.admin, two.ids[1])["transactions"]
+    long = [r for r in rows if r["merchant"] == "Synthetic long history"]
+    assert {r["source_id"] for r in long} == {f"long-{n}" for n in range(20_000)}
+    assert sum(Decimal(r["amount"]) for r in long) == -200
 
 
 def test_deleting_an_owner_leaves_only_the_record(
