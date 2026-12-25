@@ -27,6 +27,7 @@ export function CodeForm({
   onSubmit: (code: string) => void;
 }) {
   const id = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -37,11 +38,20 @@ export function CodeForm({
   }, [focusFirst]);
 
   useEffect(() => {
-    if (refusal && !disabled) inputRef.current?.focus();
+    if (!refusal || disabled) return;
+    // Someone may have gone on to another part of the page while the code was checked.
+    // Otherwise nothing has the focus, because the form was disabled.
+    const { activeElement } = document;
+    if (
+      activeElement === document.body ||
+      formRef.current?.contains(activeElement)
+    )
+      inputRef.current?.focus();
   }, [refusal, disabled]);
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="mt-6"
       onSubmit={(event) => {

@@ -149,6 +149,19 @@ def test_browser_downloads(
         expect(results.get_by_text("60 transactions in")).to_be_visible()
         expect(page.get_by_label("Search")).to_be_focused()
 
+        # A refusal leaves them there too.
+        def refused(route: Route) -> None:
+            page.get_by_label("Search").fill("nothing like that")
+            route.fulfill(status=503)
+
+        page.unroute("**/v1/transactions/download")
+        page.route("**/v1/transactions/download", refused)
+        start.click()
+        next_code()
+        save.click()
+        expect(results.get_by_role("alert")).to_contain_text("could not be made")
+        expect(page.get_by_label("Search")).to_be_focused()
+
         # Nothing to download, so nothing to press.
         page.reload()
         expect(start).to_be_visible()
