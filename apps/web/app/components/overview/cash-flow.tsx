@@ -27,7 +27,9 @@ export function CashFlow({
   ) : (
     <Link
       href={transactionsLink(months, "income")}
-      className={linkClass + " -my-2.5 py-2.5"}
+      className={
+        linkClass + " -my-3 inline-flex min-h-11 min-w-11 items-center"
+      }
     >
       {money(total.income)}
     </Link>

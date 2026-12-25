@@ -246,7 +246,7 @@ export function Spending({
         <p className="mt-3 max-w-prose text-sm leading-6 text-muted">
           {report.total.spending === null
             ? "No spending is known for these months yet. It appears here once an account has posted transactions in USD."
-            : "Nothing was spent in these months."}
+            : "No spending is counted in these months."}
         </p>
       )}
       <div className="mt-auto space-y-3 pt-4">

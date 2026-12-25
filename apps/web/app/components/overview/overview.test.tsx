@@ -255,7 +255,7 @@ it("shows a single empty state without report content", async () => {
       request.url.endsWith("/accounts")
         ? []
         : request.url.includes("/transactions")
-          ? { items: [], next_cursor: null, limit: 6, coverage_gaps: [] }
+          ? { items: [], next_cursor: null, limit: 6, unsaved: [] }
           : {
               ...(request.url.endsWith("/overview") ? balances : flow),
               coverage,
@@ -455,10 +455,11 @@ it("lists active accounts with what is owed or unknown", () => {
           balance: { ...balance, as_of: "2025-12-29", amount: null },
         },
         { ...savings, id: "d", name: "New", balance: null },
-        { ...savings, id: "e", name: "Old", archived_at: common.as_of },
+        { ...savings, id: "e", name: "Retired", archived_at: common.as_of },
       ]}
     >
       <Totals
+        accounts={accounts}
         report={{
           ...balances,
           assets: null,
@@ -477,9 +478,9 @@ it("lists active accounts with what is owed or unknown", () => {
   expect(html).toMatch(/Synthetic savings.*Savings.*Dec 31, 2025.*\$0\.00/);
   expect(html).toMatch(/Rewards.*Credit card.*\$642\.18 owed/);
   expect(html).toMatch(/Lost.*Unknown on .*Dec 29, 2025.*Unavailable/);
-  expect(html).not.toContain("Old");
+  expect(html).not.toContain("Retired");
   expect(html).toMatch(
-    /1 account may be a copy\..*assets<\/dt>.*Unavailable.*debts<\/dt>.*\$200\.00/,
+    /1 account may be a copy\..*assets<\/dt>.*Unavailable.*debts<\/dt>.*\$200\.00.*Partial: 1 of 2 accounts included, possible copies left out/,
   );
   expect(html).not.toContain("-$");
 });
@@ -552,6 +553,18 @@ it("says what is missing where nothing is known yet", () => {
   );
   expect(spending).toContain(">Unavailable</span>");
   expect(spending).toContain("No spending is known for these months yet.");
+  const uncounted = render(
+    <Spending
+      report={{
+        ...flow,
+        total: { ...flow.total, spending: "0" },
+        categories: [],
+      }}
+      accounts={accounts}
+    />,
+  );
+  // One-sided transfers and choices of the owner are money that left all the same.
+  expect(uncounted).toMatch(/No spending is counted.*One-sided transfer/);
   const netWorth = render(
     <Balances
       report={{
@@ -638,7 +651,7 @@ it.each([
       items: [{ ...row, merchant: "Cafe", status: "posted" }],
       next_cursor: null,
       limit: 6,
-      coverage_gaps: [],
+      unsaved: [],
     },
   };
   const timeout = vi.spyOn(AbortSignal, "timeout");

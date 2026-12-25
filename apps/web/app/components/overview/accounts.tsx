@@ -12,6 +12,7 @@ import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
 import { balanceLabel } from "../accounts/balance-label";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
+import { Coverage, type AccountNames } from "./coverage";
 import { Tile } from "./tile";
 import { money } from "./format";
 
@@ -61,7 +62,13 @@ function Row({ account: { name, kind, balance } }: { account: Account }) {
 }
 
 /** The two sides of net worth, and what they leave out. */
-export function Totals({ report }: { report: Overview }) {
+export function Totals({
+  report,
+  accounts,
+}: {
+  report: Overview;
+  accounts: AccountNames;
+}) {
   const copies = report.warnings.find(({ code }) => code === "possible_copies");
   return (
     <>
@@ -76,6 +83,9 @@ export function Totals({ report }: { report: Overview }) {
           </div>
         ))}
       </dl>
+      <div className="mt-2">
+        <Coverage report={report} accounts={accounts} range="1Y" />
+      </div>
     </>
   );
 }
@@ -101,7 +111,7 @@ export function Accounts({
           <Row key={account.id} account={account} />
         ))}
       </ul>
-      <div className="mt-auto min-h-16 pt-4">{children}</div>
+      <div className="mt-auto min-h-29 pt-4">{children}</div>
     </Tile>
   );
 }

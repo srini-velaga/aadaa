@@ -92,7 +92,7 @@ RESPONSES = {
             }
         ],
         "next_cursor": None,
-        "coverage_gaps": [],
+        "unsaved": [],
     },
 }
 
@@ -213,4 +213,6 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     for region in (balances, spending, flow):
         expect(region).to_contain_text("Accounts: Synthetic savings")
     assert scene.evaluate("el => el.offsetHeight") == height
+    for link in (*spending.get_by_role("link").all(), *flow.get_by_role("link").all()):
+        assert link.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
     assert_stable_layout(page)

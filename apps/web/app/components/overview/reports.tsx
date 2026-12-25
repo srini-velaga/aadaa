@@ -7,6 +7,7 @@ import type { TransactionPage } from "../transactions/transactions.types";
 import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
+import type { AccountNames } from "./coverage";
 import { Latest } from "./latest";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 import { Spending } from "./spending";
@@ -60,16 +61,21 @@ function useAnswer<T>(request: Promise<T>) {
   return answer;
 }
 
-/** Someone without an account sees only the first step. */
+/**
+ * Someone without an account sees only the first step. Only an empty page waits for the
+ * accounts, and only the first time, so that trying them again leaves it alone.
+ */
 function LatestOrNothing({
   page,
   accounts,
+  names,
 }: {
   page: TransactionPage;
   accounts: OverviewRequests["accounts"];
+  names: AccountNames;
 }) {
-  // Only an empty page has to wait for the accounts.
-  if (page.items.length === 0 && use(accounts)?.length === 0) return null;
+  if (page.items.length === 0 && (names ?? use(accounts))?.length === 0)
+    return null;
   return <Latest page={page} />;
 }
 
@@ -122,7 +128,7 @@ export function Reports({
                 name="Assets and debts"
                 fallback={<p className="text-sm">Loading assets and debts…</p>}
               >
-                {(report) => <Totals report={report} />}
+                {(report) => <Totals report={report} accounts={items} />}
               </Section>
             </Accounts>
           )}
@@ -133,7 +139,9 @@ export function Reports({
           fallback={<LoadingTile name="Latest" />}
           failureWrapper={FailedTile}
         >
-          {(page) => <LatestOrNothing page={page} accounts={list.request} />}
+          {(page) => (
+            <LatestOrNothing page={page} accounts={accounts} names={names} />
+          )}
         </Section>
         <Section
           {...cashFlow}

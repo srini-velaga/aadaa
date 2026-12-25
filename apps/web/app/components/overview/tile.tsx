@@ -28,8 +28,8 @@ export function BigAmount({
 const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
 /** About as tall as with figures, so that a tile that loads or fails moves no other. */
 const heights: Record<string, string> = {
-  Spending: "min-h-152 sm:min-h-120",
-  Accounts: "min-h-134 lg:min-h-120",
+  Spending: "min-h-152 sm:min-h-120 lg:min-h-134",
+  Accounts: "min-h-147 lg:min-h-134",
   Latest: "min-h-134 lg:min-h-152",
   "Cash flow": "min-h-152",
 };
@@ -61,7 +61,10 @@ export function Tile({
           {link && (
             <Link
               href={link.href}
-              className={linkClass + " -my-2.5 py-2.5 text-sm font-medium"}
+              className={
+                linkClass +
+                " -my-3 inline-flex min-h-11 items-center text-sm font-medium"
+              }
             >
               {link.label}
             </Link>

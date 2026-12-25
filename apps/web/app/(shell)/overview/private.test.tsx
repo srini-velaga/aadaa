@@ -35,12 +35,20 @@ it("reads the signed-in owner's reports, never the demo ones", async () => {
 });
 
 it("asks for the six newest posted transactions", async () => {
-  const data = { items: [], next_cursor: null, coverage_gaps: [] };
+  const data = {
+    items: [],
+    next_cursor: null,
+    unsaved: [{ account_id: "a", count: 2 }],
+  };
   const { GET, options, loadLatest } = source(async () => ({
     data,
     response: new Response(),
   }));
-  expect(await loadLatest()).toMatchObject({ items: [] });
+  expect(await loadLatest()).toEqual({
+    items: [],
+    nextCursor: null,
+    coverageGaps: [{ accountId: "a", count: 2 }],
+  });
   expect(GET.mock.calls).toEqual([
     [
       "/v1/transactions",
