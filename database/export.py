@@ -31,7 +31,7 @@ FILES = {
 }
 # Everything else must be named here with a reason, or a test fails.
 LEFT_OUT_TABLES = {
-    "owners": "Holds only the random ID of the owner.",
+    "owners": "Holds only a random ID and how many bank links we added.",
     "identities": "Links the sign-in to that ID.",
     "erasures": "An owner who asked to be deleted cannot export any more.",
     "connection_credentials": "Opens the bank connection.",

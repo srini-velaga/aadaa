@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSession } from "./session";
+import { ACTIVITY_KEY, IDLE_LIMIT_MS, SESSION_KEY } from "./snapshot";
 
 const ISSUER = "https://synthetic.supabase.co/auth/v1";
 const ORIGIN = "https://web.example.test";
@@ -14,6 +15,34 @@ function memory() {
     setItem: (key: string, value: string) => void items.set(key, value),
     removeItem: (key: string) => void items.delete(key),
   };
+}
+
+/** What one tab of a browser can store: for itself, and for every tab. */
+function storages(shared = memory()) {
+  return { own: memory(), shared };
+}
+
+type Storages = ReturnType<typeof storages>;
+
+const kept = ({ own, shared }: Storages) => [
+  ...own.items.values(),
+  ...shared.items.values(),
+];
+
+/** As a finished sign-in leaves it, last used some time ago. */
+function finished(session: object, ago = 0) {
+  const stored = storages();
+  stored.shared.setItem(SESSION_KEY, JSON.stringify(session));
+  stored.shared.setItem(ACTIVITY_KEY, String(Date.now() - ago));
+  return stored;
+}
+
+/** As a sign-in that stopped after the email code leaves it in its own tab. */
+function unfinished(ago = 0, session = "session-1") {
+  const stored = storages();
+  stored.own.setItem(SESSION_KEY, JSON.stringify(tokens("aal1", session)));
+  stored.own.setItem(ACTIVITY_KEY, String(Date.now() - ago));
+  return stored;
 }
 
 const part = (value: object) =>
@@ -37,6 +66,15 @@ const fail = (status: number, error_code: string) =>
 type Answer = () => Response | Promise<Response>;
 let answers: Record<string, Answer>;
 let calls: { path: string; request: Request; body: string }[];
+
+// A tab's timer runs until the tab closes, so each test has to stop its own.
+const timers = new Set<ReturnType<typeof setInterval>>();
+const startTimer = globalThis.setInterval;
+globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+  const timer = startTimer(...args);
+  timers.add(timer);
+  return timer;
+}) as typeof setInterval;
 
 beforeEach(() => {
   calls = [];
@@ -67,20 +105,22 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  for (const timer of timers) clearInterval(timer);
+  timers.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 const paths = () => calls.map((call) => call.path);
 
-function create(storage: ReturnType<typeof memory>) {
+function create(storage: Storages) {
   return createSession(
     { issuer: ISSUER, publishableKey: "sb_publishable_synthetic" },
-    { storage, origin: ORIGIN },
+    { ...storage, origin: ORIGIN },
   );
 }
 
-async function open(storage = memory()) {
+async function open(storage = storages()) {
   const session = create(storage);
   await vi.waitFor(() => expect(session.getSnapshot().flow).not.toBeNull());
   return { session, storage };
@@ -130,7 +170,8 @@ it("signs in with an email code and then an authenticator code", async () => {
     pendingAction: null,
     error: null,
   });
-  expect([...storage.items.keys()]).toEqual(["aadaa-session"]);
+  expect(storage.own.items.size).toBe(0);
+  expect([...storage.shared.items.keys()]).toEqual([ACTIVITY_KEY, SESSION_KEY]);
 });
 
 it("answers the same way when an address has no account", async () => {
@@ -171,7 +212,7 @@ it("rejects a wrong email code without a pointless retry", async () => {
     flow: { step: "verification_required" },
     error: { kind: "invalid_code", canRetry: false },
   });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
 });
 
 it("does not spend the email code twice when only the next step failed", async () => {
@@ -360,14 +401,14 @@ it("forgets the setup key on leaving, and never stores or logs it", async () => 
     fail(503, "unexpected_failure");
   await session.confirmSetup("135791");
   expect(session.getSnapshot().error?.canRetry).toBe(true);
-  expect([...storage.items.values()].join()).not.toContain(SECRET);
+  expect(kept(storage).join()).not.toContain(SECRET);
   for (const { request } of calls) {
     expect(request.cache).toBe("no-store");
     expect(request.url).not.toContain(SECRET);
   }
   await session.back();
   expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
   expect(paths()).toContain("/api/private/v1/auth/sign-out");
   expect(written.map(String).join()).not.toContain(SECRET);
 });
@@ -381,7 +422,7 @@ it("starts over when the session ends during setup", async () => {
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out", reason: "session_expired" },
   });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
 });
 
 it("adds a backup authenticator only after a current code", async () => {
@@ -554,7 +595,7 @@ it("clears a setup key from an old page that the browser brings back", async () 
   await session.startSetup();
   page.dispatchEvent(new Event("pageshow"));
   expect(session.getSnapshot().flow?.step).toBe("authenticator_setup");
-  storage.items.clear();
+  storage.own.items.clear();
   page.dispatchEvent(new Event("pageshow"));
   expect(JSON.stringify(session.getSnapshot())).not.toContain(SECRET);
 });
@@ -626,8 +667,7 @@ it("restores a session after a reload and resumes an unfinished one", async () =
     sessionId: "session-1",
   });
 
-  const half = memory();
-  half.setItem("aadaa-session", JSON.stringify(tokens("aal1")));
+  const half = unfinished();
   const resumed = await open(half);
   expect(resumed.session.getSnapshot()).toMatchObject({
     flow: { step: "mfa_challenge", email: EMAIL },
@@ -638,17 +678,13 @@ it("restores a session after a reload and resumes an unfinished one", async () =
 it("says a stored session expired when it can no longer be refreshed", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   answers["/auth/v1/token"] = () => fail(400, "refresh_token_not_found");
-  const storage = memory();
-  storage.setItem(
-    "aadaa-session",
-    JSON.stringify(tokens("aal2", "session-1", -10)),
-  );
+  const storage = finished(tokens("aal2", "session-1", -10));
   const { session } = await open(storage);
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out", reason: "session_expired" },
     sessionId: null,
   });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
 });
 
 it("starts over when the session ends during the MFA step", async () => {
@@ -661,17 +697,13 @@ it("starts over when the session ends during the MFA step", async () => {
     flow: { step: "signed_out", reason: "session_expired" },
     pendingAction: null,
   });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
 });
 
 it("never continues an older session after a new sign-in", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   answers["/auth/v1/token"] = () => fail(503, "unexpected_failure");
-  const storage = memory();
-  storage.setItem(
-    "aadaa-session",
-    JSON.stringify(tokens("aal2", "older-session", -10)),
-  );
+  const storage = finished(tokens("aal2", "older-session", -10));
   // The library keeps trying to refresh for half a minute.
   vi.useFakeTimers();
   const session = create(storage);
@@ -684,7 +716,7 @@ it("never continues an older session after a new sign-in", async () => {
   await session.signIn({ email: EMAIL });
   await session.verifyEmail("246810");
   expect(session.getSnapshot().flow?.step).toBe("mfa_challenge");
-  expect(storage.items.get("aadaa-session")).not.toContain("older-session");
+  expect(kept(storage).join()).not.toContain("refresh-aal2-older-session");
 });
 
 it("ends the unfinished session when leaving the MFA step", async () => {
@@ -696,7 +728,7 @@ it("ends the unfinished session when leaving the MFA step", async () => {
   await session.verifyEmail("246810");
   await session.back();
   expect(session.getSnapshot().flow).toMatchObject({ step: "signed_out" });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
   expect(paths()).toContain("/api/private/v1/auth/sign-out");
 });
 
@@ -706,7 +738,7 @@ it("clears private state before the server confirms the sign-out", async () => {
   answers["/api/private/v1/auth/sign-out"] = () =>
     new Promise((resolve) => (confirm = resolve));
   const done = session.signOut();
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out", reason: "user_signed_out" },
     sessionId: null,
@@ -731,7 +763,7 @@ it("says so when the server did not confirm the sign-out, and can retry", async 
     sessionId: null,
     error: { canRetry: true, message: expect.stringContaining("not confirm") },
   });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
 
   answers["/api/private/v1/auth/sign-out"] = () =>
     new Response(null, { status: 204 });
@@ -764,7 +796,7 @@ it("renews an expired token to finish a sign-out that failed at first", async ()
     "/api/private/v1/auth/sign-out",
   ]);
   expect(session.getSnapshot().error).toBeNull();
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
 });
 
 it("believes a rejected sign-out only when Supabase says the session is gone", async () => {
@@ -808,7 +840,7 @@ it("never stores an answer that arrives after signing out", async () => {
   answer(Response.json(tokens("aal2")));
   await verifying;
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "verification_required", email: "sam.rivera@example.test" },
     error: null,
@@ -825,7 +857,7 @@ it("never stores an answer that arrives after signing out", async () => {
 it("checks the email code even if a session appeared in storage", async () => {
   const { session, storage } = await open();
   await session.signIn({ email: "sam.rivera@example.test" });
-  storage.setItem("aadaa-session", JSON.stringify(tokens("aal2")));
+  storage.shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2")));
   answers["/auth/v1/verify"] = () => fail(403, "otp_expired");
   await session.verifyEmail("000000");
   expect(session.getSnapshot()).toMatchObject({
@@ -852,8 +884,7 @@ it("does not use up an accepted email code when the next step fails", async () =
 
 it("says the session ended when a reload finds it gone during MFA", async () => {
   answers["/auth/v1/user"] = () => fail(403, "session_not_found");
-  const storage = memory();
-  storage.setItem("aadaa-session", JSON.stringify(tokens("aal1")));
+  const storage = unfinished();
   const { session } = await open(storage);
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out", reason: "session_expired" },
@@ -867,7 +898,7 @@ it("clears an old page that the browser brings back", async () => {
   const { session, storage } = await signedIn();
   page.dispatchEvent(new Event("pageshow"));
   expect(session.getSnapshot().sessionId).toBe("session-1");
-  storage.items.clear();
+  storage.shared.items.clear();
   page.dispatchEvent(new Event("pageshow"));
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out" },
@@ -886,7 +917,7 @@ it("ends the session when the API rejects it", async () => {
     flow: { step: "signed_out", reason: "session_expired" },
     sessionId: null,
   });
-  expect(storage.items.size).toBe(0);
+  expect(kept(storage)).toEqual([]);
   // The API also refuses people it does not know, whose session is still open.
   await vi.waitFor(() =>
     expect(paths()).toContain("/api/private/v1/auth/sign-out"),
@@ -921,4 +952,642 @@ it("never writes tokens or codes to the console", async () => {
   expect(written.map(String).join()).not.toMatch(
     /refresh-|eyJ|246810|135791|c2lnbmF0dXJl/,
   );
+});
+
+/** Tabs of one browser, which hear of each other's changes to what they share. */
+function browser(shared = memory()) {
+  const pages: EventTarget[] = [];
+  return {
+    shared,
+    async tab(own = memory()) {
+      const page = new EventTarget();
+      const tell = (key: string, oldValue: string | null) => {
+        const newValue = shared.getItem(key);
+        for (const other of pages)
+          if (other !== page && oldValue !== newValue)
+            other.dispatchEvent(
+              Object.assign(new Event("storage"), { key, oldValue, newValue }),
+            );
+      };
+      const mine: Storages["shared"] = {
+        ...shared,
+        setItem(key, value) {
+          const before = shared.getItem(key);
+          shared.setItem(key, value);
+          tell(key, before);
+        },
+        removeItem(key) {
+          const before = shared.getItem(key);
+          shared.removeItem(key);
+          tell(key, before);
+        },
+      };
+      vi.stubGlobal("window", page);
+      const opened = await open({ own, shared: mine });
+      pages.push(page);
+      return {
+        ...opened,
+        page,
+        own,
+        shown: () => opened.session.getSnapshot(),
+        press: () => page.dispatchEvent(new Event("keydown")),
+      };
+    },
+  };
+}
+
+type Tab = Awaited<ReturnType<ReturnType<typeof browser>["tab"]>>;
+
+async function finish({ session }: Tab) {
+  await session.signIn({ email: EMAIL });
+  await session.verifyEmail("246810");
+  await session.verifyMfa({ code: "135791", method: "authenticator" });
+}
+
+const read = ({ session }: Tab) =>
+  session.call((api, options) => api.GET("/v1/accounts", options));
+
+const MINUTE = 60_000;
+
+/** Moves the clock without running timers, as a computer that sleeps does. */
+function sleep(ms: number) {
+  vi.setSystemTime(Date.now() + ms);
+}
+
+it("shares a finished sign-in with every tab, and never half of one", async () => {
+  const { tab } = browser();
+  const first = await tab();
+  await first.session.signIn({ email: EMAIL });
+  await first.session.verifyEmail("246810");
+  const other = await tab();
+  expect(other.shown().flow).toEqual({ step: "signed_out" });
+  await first.session.verifyMfa({ code: "135791", method: "authenticator" });
+
+  const opened = { sessionId: "session-1", flow: { step: "authenticated" } };
+  expect(other.shown()).toMatchObject(opened);
+  calls = [];
+  const later = await tab();
+  expect(later.shown()).toMatchObject(opened);
+  expect(calls).toEqual([]);
+  expect((await read(later)).response.status).toBe(200);
+});
+
+it("finishes a sign-in in a duplicated tab without ending it", async () => {
+  const { tab } = browser();
+  const first = await tab();
+  await first.session.signIn({ email: EMAIL });
+  await first.session.verifyEmail("246810");
+  const { own } = unfinished();
+  const copy = await tab(own);
+  expect(copy.shown().flow?.step).toBe("mfa_challenge");
+  await first.session.verifyMfa({ code: "135791", method: "authenticator" });
+  for (const { shown, own } of [first, copy]) {
+    expect(shown().sessionId).toBe("session-1");
+    expect(own.items.size).toBe(0);
+  }
+  expect(paths()).not.toContain("/api/private/v1/auth/sign-out");
+});
+
+it("signs out every tab at once, and a late answer brings nothing back", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  let answer: (response: Response) => void = () => {};
+  answers["/auth/v1/factors/factor-1/verify"] = () =>
+    new Promise((resolve) => (answer = resolve));
+  const checking = other.session.authenticators.check("135791");
+  await vi.waitFor(() =>
+    expect(paths().filter((path) => path.endsWith("/verify"))).toHaveLength(3),
+  );
+  const late = shared.getItem(SESSION_KEY)!;
+  const signingOut = first.session.signOut();
+  const signedOut = {
+    sessionId: null,
+    flow: { step: "signed_out", reason: "user_signed_out" },
+  };
+  expect(other.shown()).toMatchObject(signedOut);
+  await signingOut;
+  answer(Response.json(tokens("aal2")));
+  expect(await checking).toHaveProperty("problem");
+  expect(shared.items.size).toBe(0);
+
+  // Even if the browser had stored it, no tab would use it.
+  shared.setItem(ACTIVITY_KEY, String(Date.now()));
+  shared.setItem(SESSION_KEY, late);
+  for (const { page, shown } of [first, other]) {
+    page.dispatchEvent(new Event("visibilitychange"));
+    expect(shown()).toMatchObject(signedOut);
+    expect(shared.items.size).toBe(0);
+  }
+});
+
+it("follows someone else's sign-in, and drops what the first person asked for", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  let answer: (response: Response) => void = () => {};
+  answers["/api/private/v1/accounts"] = () =>
+    new Promise((resolve) => (answer = resolve));
+  const outcome = expect(read(first)).rejects.toThrow();
+  await vi.waitFor(() => expect(paths()).toContain("/api/private/v1/accounts"));
+  // As when the other tab was half-way through its own sign-in.
+  other.own.setItem(SESSION_KEY, JSON.stringify(tokens("aal1", "session-2")));
+  other.storage.shared.setItem(
+    SESSION_KEY,
+    JSON.stringify(tokens("aal2", "session-2")),
+  );
+  expect(first.shown().sessionId).toBe("session-2");
+  answer(Response.json([{ name: "Private" }]));
+  await outcome;
+  expect(shared.getItem(SESSION_KEY)).toContain("refresh-aal2-session-2");
+});
+
+it("renews the tokens in one tab at a time", async () => {
+  const { tab, shared } = browser();
+  const tabs = [await tab()];
+  await finish(tabs[0]);
+  tabs.push(await tab(), await tab());
+  const used: string[] = [];
+  answers["/auth/v1/token"] = async () => {
+    used.push(JSON.parse(calls.at(-1)!.body).refresh_token);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const renewed = tokens("aal2");
+    return Response.json({
+      ...renewed,
+      refresh_token: `renewed-${used.length}`,
+    });
+  };
+  shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2", "session-1", 10)));
+  const answersOfAll = await Promise.all(tabs.map(read));
+  expect(answersOfAll.map(({ response }) => response.status)).toEqual([
+    200, 200, 200,
+  ]);
+  expect(used).toEqual(["refresh-aal2-session-1"]);
+  expect(shared.getItem(SESSION_KEY)).toContain("renewed-1");
+});
+
+it("goes ahead when a paused tab never gives way", async () => {
+  let release = () => {};
+  void navigator.locks.request(
+    `${SESSION_KEY}-tokens`,
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(new Error("Too long")), 20);
+    return stop.signal;
+  });
+  const { session } = await open();
+  await session.signIn({ email: EMAIL });
+  await session.verifyEmail("246810");
+  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  expect(session.getSnapshot().flow?.step).toBe("authenticated");
+  release();
+});
+
+it("warns every tab shortly before the limit, and use of one keeps them all", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+  const { tab } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  await vi.advanceTimersByTimeAsync(27 * MINUTE);
+  expect(first.shown().signOutAt).toBeNull();
+  first.press();
+  await vi.advanceTimersByTimeAsync(27 * MINUTE);
+  expect(other.shown()).toMatchObject({
+    sessionId: "session-1",
+    signOutAt: null,
+  });
+
+  await vi.advanceTimersByTimeAsync(MINUTE + 1_000);
+  const signOutAt = expect.any(Number);
+  expect(first.shown().signOutAt).toEqual(signOutAt);
+  expect(other.shown().signOutAt).toBe(first.shown().signOutAt);
+  // Only the button counts now, so that a stray key does not hide the question.
+  first.press();
+  expect(first.shown().signOutAt).toEqual(signOutAt);
+  first.session.stay();
+  for (const { shown } of [first, other])
+    expect(shown()).toMatchObject({ sessionId: "session-1", signOutAt: null });
+  await vi.advanceTimersByTimeAsync(27 * MINUTE);
+  expect(first.shown().sessionId).toBe("session-1");
+});
+
+it("signs out every tab after the limit, whatever runs in the background", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  answers["/auth/v1/token"] = () => Response.json(tokens("aal2"));
+  for (let minute = 1; minute < 30; minute += 1) {
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect((await read(other)).response.status).toBe(200);
+  }
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  for (const { shown } of [first, other])
+    expect(shown()).toMatchObject({
+      flow: { step: "signed_out", reason: "inactive" },
+      sessionId: null,
+    });
+  expect(shared.items.size).toBe(0);
+  // Supabase has no limit of its own on the free plan, so end it there too.
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it.each(["keydown", "visibilitychange", "pageshow", "a request", "stay"])(
+  "ends the session when a computer wakes after the limit, first noticed by %s",
+  async (sign) => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+    const { tab, shared } = browser();
+    const first = await tab();
+    await finish(first);
+    calls = [];
+    sleep(IDLE_LIMIT_MS);
+    if (sign === "stay") first.session.stay();
+    else if (sign === "a request")
+      await expect(read(first)).rejects.toThrow("Not signed in");
+    else first.page.dispatchEvent(new Event(sign));
+    expect(first.shown()).toMatchObject({
+      flow: { step: "signed_out", reason: "inactive" },
+      sessionId: null,
+    });
+    expect(shared.items.size).toBe(0);
+    expect(paths()).not.toContain("/api/private/v1/accounts");
+  },
+);
+
+it.each([
+  ["used too long ago", IDLE_LIMIT_MS],
+  ["used in the future", -2 * MINUTE],
+])("never opens a stored session that was %s", async (_, ago) => {
+  const storage = finished(tokens("aal2"), ago);
+  const { session } = await open(storage);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "inactive" },
+    sessionId: null,
+  });
+  expect(kept(storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toEqual(["/api/private/v1/auth/sign-out"]),
+  );
+});
+
+it("never opens a stored session without the time it was used", async () => {
+  const storage = finished(tokens("aal2"));
+  storage.shared.removeItem(ACTIVITY_KEY);
+  const { session } = await open(storage);
+  expect(session.getSnapshot().sessionId).toBeNull();
+  expect(kept(storage)).toEqual([]);
+});
+
+it("ends a finished session that an earlier version kept in one tab", async () => {
+  const storage = storages();
+  storage.own.setItem(SESSION_KEY, JSON.stringify(tokens("aal2")));
+  const { session } = await open(storage);
+  expect(session.getSnapshot().sessionId).toBeNull();
+  expect(kept(storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("never sends what one person's page asked with the next person's session", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  // Stored by another tab, before this one has heard of it.
+  shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2", "session-2")));
+  await expect(read(first)).rejects.toThrow();
+  expect(paths()).not.toContain("/api/private/v1/accounts");
+  expect(first.shown().sessionId).toBe("session-2");
+});
+
+it("tries again to end a session when the computer woke without a network", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "setTimeout"] });
+  const { tab } = browser();
+  const first = await tab();
+  await finish(first);
+  const end = "/api/private/v1/auth/sign-out";
+  const ends = () => paths().filter((path) => path === end).length;
+  const online = answers[end];
+  answers[end] = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  sleep(IDLE_LIMIT_MS);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(first.shown().flow).toMatchObject({ reason: "inactive" });
+  expect(ends()).toBe(1);
+  answers[end] = online;
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  expect(ends()).toBe(2);
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+  expect(ends()).toBe(2);
+});
+
+it("clears an unfinished sign-in and its setup key after the limit too", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+  keepFactors();
+  const first = await browser().tab();
+  await first.session.signIn({ email: EMAIL });
+  await first.session.verifyEmail("246810");
+  await first.session.startSetup();
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+  first.press();
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+  expect(JSON.stringify(first.shown())).toContain(SECRET);
+  await vi.advanceTimersByTimeAsync(10 * MINUTE + 1_000);
+  expect(first.shown()).toMatchObject({
+    flow: { step: "signed_out", reason: "inactive" },
+  });
+  expect(JSON.stringify(first.shown())).not.toContain(SECRET);
+  expect(kept(first.storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("keeps the newest tokens when an older answer arrives after them", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  const issued = (iat: number) => {
+    const token = tokens("aal2");
+    const claims = { aal: "aal2", session_id: "session-1", iat };
+    return {
+      ...token,
+      access_token: `${part({ alg: "ES256" })}.${part(claims)}.c2lnbmF0dXJl`,
+      refresh_token: `issued-${iat}`,
+    };
+  };
+  answers["/auth/v1/factors/factor-1/verify"] = () => {
+    // Another tab went ahead while this one was paused.
+    shared.setItem(SESSION_KEY, JSON.stringify(issued(200)));
+    return Response.json(issued(100));
+  };
+  await first.session.authenticators.check("135791");
+  expect(shared.getItem(SESSION_KEY)).toContain("issued-200");
+});
+
+it.each([
+  ["left too long ago", IDLE_LIMIT_MS],
+  ["left in the future", -2 * MINUTE],
+])("never resumes an unfinished sign-in that was %s", async (_, ago) => {
+  keepFactors();
+  const storage = unfinished(ago);
+  const { session } = await open(storage);
+  expect(session.getSnapshot().flow).toEqual({
+    step: "signed_out",
+    reason: "inactive",
+  });
+  expect(kept(storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toEqual(["/api/private/v1/auth/sign-out"]),
+  );
+});
+
+it("says in every tab that the API refused the session, and stays signed out", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+  const { tab, shared } = browser();
+  const tabs = [await tab()];
+  await finish(tabs[0]);
+  tabs.push(await tab(), await tab());
+  calls = [];
+  answers["/api/private/v1/accounts"] = () =>
+    Response.json({}, { status: 401 });
+  await expect(read(tabs[1])).rejects.toThrow("Session ended");
+  await vi.advanceTimersByTimeAsync(5_000);
+  for (const { shown } of tabs)
+    expect(shown()).toMatchObject({
+      flow: { step: "signed_out", reason: "session_expired" },
+      sessionId: null,
+    });
+  expect(shared.items.size).toBe(0);
+  expect(paths().sort()).toEqual([
+    "/api/private/v1/accounts",
+    "/api/private/v1/auth/sign-out",
+  ]);
+});
+
+it.each(["waits for its turn", "has been sent"])(
+  "never goes on with someone else's session while a renewal %s",
+  async (moment) => {
+    const { tab, shared } = browser();
+    const first = await tab();
+    await finish(first);
+    shared.setItem(
+      SESSION_KEY,
+      JSON.stringify(tokens("aal2", "session-1", 10)),
+    );
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    if (moment === "waits for its turn")
+      void navigator.locks.request(`${SESSION_KEY}-tokens`, () => held);
+    answers["/auth/v1/token"] = async () => {
+      await held;
+      return Response.json(tokens("aal2"));
+    };
+    calls = [];
+    const checking = first.session.authenticators.check("135791");
+    if (moment === "has been sent")
+      await vi.waitFor(() => expect(paths()).toContain("/auth/v1/token"));
+    shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2", "session-2")));
+    first.page.dispatchEvent(new Event("visibilitychange"));
+    expect(first.shown().sessionId).toBe("session-2");
+    go();
+    expect(await checking).toHaveProperty("problem");
+    const next = `Bearer ${tokens("aal2", "session-2").access_token}`;
+    const sent = calls.map(
+      ({ request }) => request.headers.get("authorization")?.split(".")[1],
+    );
+    expect(sent).not.toContain(next.split(".")[1]);
+    expect(paths().join()).not.toContain("/factors/");
+  },
+);
+
+it("ignores an older first-level answer, and ends a session that lost its level", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  const at = (aal: string, iat: number, life = 3600) => ({
+    ...tokens(aal, "session-1", life),
+    access_token: `${part({ alg: "ES256" })}.${part({ aal, session_id: "session-1", iat })}.c2lnbmF0dXJl`,
+  });
+  shared.setItem(SESSION_KEY, JSON.stringify(at("aal2", 200, 10)));
+  answers["/auth/v1/token"] = () => Response.json(at("aal1", 100));
+  await read(first).catch(() => {});
+  expect(shared.getItem(SESSION_KEY)).toContain("refresh-aal2-session-1");
+
+  answers["/auth/v1/token"] = () => Response.json(at("aal1", 300));
+  await expect(read(other)).rejects.toThrow();
+  for (const { shown, storage } of [first, other]) {
+    expect(shown().flow).toEqual({
+      step: "signed_out",
+      reason: "session_expired",
+    });
+    expect(kept(storage)).toEqual([]);
+  }
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("still ends an unconfirmed session when the next person signs in", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  const { access_token } = JSON.parse(shared.getItem(SESSION_KEY)!);
+  const end = "/api/private/v1/auth/sign-out";
+  const online = answers[end];
+  answers[end] = () => Response.json({}, { status: 503 });
+  await first.session.signOut();
+  expect(first.shown().error?.canRetry).toBe(true);
+  answers[end] = online;
+  calls = [];
+  shared.setItem(ACTIVITY_KEY, String(Date.now()));
+  shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2", "session-2")));
+  first.page.dispatchEvent(new Event("visibilitychange"));
+  expect(first.shown().sessionId).toBe("session-2");
+  await vi.waitFor(() => expect(paths()).toEqual([end]));
+  expect(calls[0].request.headers.get("authorization")).toBe(
+    `Bearer ${access_token}`,
+  );
+});
+
+it("does not say that someone signed out when a tab missed the reason", async () => {
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  shared.items.clear();
+  first.page.dispatchEvent(new Event("pageshow"));
+  expect(first.shown().flow).toEqual({
+    step: "signed_out",
+    reason: "session_expired",
+  });
+});
+
+it("does not finish a sign-in whose answer comes after the limit", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { session, storage } = await open();
+  await session.signIn({ email: EMAIL });
+  await session.verifyEmail("246810");
+  answers["/auth/v1/factors/factor-1/verify"] = () => {
+    vi.setSystemTime(Date.now() + 31 * MINUTE);
+    return Response.json(tokens("aal2"));
+  };
+  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "inactive" },
+    sessionId: null,
+  });
+  expect(kept(storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("ends an unfinished sign-in that could not be opened when another starts", async () => {
+  answers["/auth/v1/user"] = () => fail(503, "unexpected_failure");
+  const { session } = await open(unfinished());
+  calls = [];
+  await session.signIn({ email: EMAIL });
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("ends the session at Supabase when it refuses to renew it", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { tab, shared } = browser();
+  const first = await tab();
+  await finish(first);
+  shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2", "session-1", -10)));
+  answers["/auth/v1/token"] = () => fail(429, "over_request_rate_limit");
+  await read(first).catch(() => {});
+  expect(first.shown().flow?.step).toBe("signed_out");
+  expect(shared.items.size).toBe(0);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("sends the next email code after a late answer to an earlier one", async () => {
+  const { session } = await open();
+  await session.signIn({ email: EMAIL });
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  answers["/auth/v1/verify"] = () => {
+    const body = new ReadableStream({
+      async start(stream) {
+        await held;
+        stream.enqueue(
+          new TextEncoder().encode(JSON.stringify(tokens("aal1"))),
+        );
+        stream.close();
+      },
+    });
+    return new Response(body);
+  };
+  const late = session.verifyEmail("246810");
+  await vi.waitFor(() => expect(paths()).toContain("/auth/v1/verify"));
+  await sleep(20);
+  await session.back();
+  await session.signIn({ email: EMAIL });
+  go();
+  await late;
+  answers["/auth/v1/verify"] = () => Response.json(tokens("aal1", "session-2"));
+  await session.verifyEmail("135790");
+  expect(session.getSnapshot().flow?.step).toBe("mfa_challenge");
+});
+
+it("lets a duplicated tab that slept half-way leave the finished sign-in alone", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { tab, shared } = browser();
+  const copy = await tab(unfinished().own);
+  answers["/auth/v1/factors/factor-1/verify"] = () => {
+    vi.setSystemTime(Date.now() + 31 * MINUTE);
+    // Another tab finished it, and its message is still on the way.
+    shared.items.set(ACTIVITY_KEY, String(Date.now() - 10 * MINUTE));
+    shared.items.set(SESSION_KEY, JSON.stringify(tokens("aal2")));
+    return Response.json(tokens("aal2"));
+  };
+  const used = () => Date.now() - Number(shared.getItem(ACTIVITY_KEY));
+  await copy.session.verifyMfa({ code: "135791", method: "authenticator" });
+  expect(copy.shown().sessionId).toBe("session-1");
+  expect(used()).toBe(10 * MINUTE);
+  expect(paths()).not.toContain("/api/private/v1/auth/sign-out");
+});
+
+it("ends a session once when a duplicated tab still has half of it", async () => {
+  const { tab, shared } = browser();
+  const copy = await tab(unfinished().own);
+  shared.items.set(ACTIVITY_KEY, String(Date.now()));
+  shared.items.set(SESSION_KEY, JSON.stringify(tokens("aal2")));
+  calls = [];
+  await copy.session.signOut();
+  expect(paths()).toEqual(["/api/private/v1/auth/sign-out"]);
+});
+
+it("stops trying to end a session that a duplicated tab has finished", async () => {
+  vi.useFakeTimers();
+  const end = "/api/private/v1/auth/sign-out";
+  answers["/auth/v1/user"] = () => fail(503, "unexpected_failure");
+  answers[end] = () => Response.json({}, { status: 503 });
+  const storage = unfinished();
+  const { session } = await open(storage);
+  calls = [];
+  await session.signIn({ email: EMAIL });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(paths().filter((path) => path === end)).toHaveLength(1);
+  storage.shared.setItem(ACTIVITY_KEY, String(Date.now()));
+  storage.shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2")));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(paths().filter((path) => path === end)).toHaveLength(1);
 });

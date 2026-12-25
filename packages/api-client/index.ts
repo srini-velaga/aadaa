@@ -435,6 +435,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bank Links
+         * @description Read how many bank links the owner has used. Show it before a new one.
+         */
+        get: operations["bank_links_v1_connections_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/accounts": {
         parameters: {
             query?: never;
@@ -1055,6 +1075,19 @@ export interface components {
              */
             withdrawn_at: string | null;
         };
+        /**
+         * BankLinks
+         * @description Every bank that was ever linked counts, whatever became of it.
+         */
+        BankLinks: {
+            /**
+             * Limit
+             * @description Can be below used after it was lowered. That disconnects nothing, and only refuses new banks.
+             */
+            limit: number;
+            /** Used */
+            used: number;
+        };
         /** CashFlow */
         CashFlow: {
             /**
@@ -1600,6 +1633,12 @@ export interface components {
             connection_id?: string | null;
             /** Detail */
             detail: string;
+            /**
+             * Limit Reached
+             * @description True if the owner has used every bank link that they have.
+             * @default false
+             */
+            limit_reached: boolean;
             /**
              * Start Again
              * @description True if this sign-in is used up, so going on needs a new one.
@@ -3501,6 +3540,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description No bank link is left */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkRefused"];
+                };
+            };
             /** @description Not the current terms */
             422: {
                 headers: {
@@ -3509,6 +3557,47 @@ export interface operations {
                 content?: never;
             };
             /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bank_links_v1_connections_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankLinks"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

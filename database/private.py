@@ -37,6 +37,7 @@ def verified_transaction(
                 AND row_security_active('public.balance_observations')
                 AND row_security_active('public.transactions')
                 AND row_security_active('public.category_overrides')
+                AND row_security_active('public.owners')
                 AND row_security_active('public.transfer_links')
                 AND row_security_active('public.left_out_transactions')
                 AND row_security_active('public.securities')

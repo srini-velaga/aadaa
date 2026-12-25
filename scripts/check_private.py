@@ -11,7 +11,7 @@ import os
 import struct
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from io import BytesIO
 from secrets import token_hex
@@ -27,11 +27,20 @@ from database.connection import maintenance_url
 from database.invite import authenticators, give_access, hosted_issuer
 from database.models import AccountRow, Confirmation, Identity, Observation, Owner
 
-READS = ("accounts", "overview", "cash-flow", "transactions", "connections")
+READS = (
+    "accounts",
+    "overview",
+    "cash-flow",
+    "transactions",
+    "connections",
+    "connections/links",
+)
 # The same statements as in docs/deployment.md, Reset a lost authenticator.
 RESET = (
     "DELETE FROM auth.mfa_factors WHERE user_id = :id",
     "DELETE FROM auth.sessions WHERE user_id = :id",
+    # Nobody signs in with one. Only somebody who stole a session would set it.
+    "UPDATE auth.users SET encrypted_password = NULL WHERE id = :id",
 )
 
 
@@ -96,6 +105,10 @@ class Environment:
         response = self.sign_in_server("POST", "/verify", body=body)
         response.raise_for_status()
         return str(response.json()["access_token"])
+
+    def password_step(self, person: Person, password: str) -> httpx.Response:
+        body = {"email": person.email, "password": password}
+        return self.sign_in_server("POST", "/token?grant_type=password", body=body)
 
     def add_authenticator(self, token: str) -> httpx.Response:
         body = {"factor_type": "totp", "friendly_name": token_hex(4), "issuer": "aadaa"}
@@ -191,15 +204,44 @@ def check_isolation(env: Environment, first: Person, second: Person) -> None:
         )
 
 
+def check_password(env: Environment, person: Person) -> str:
+    """Whoever steals a session can set a password, which must not open anything."""
+    password = token_hex(16)
+    env.administer("PUT", f"users/{person.id}", {"password": password})
+    begun = env.password_step(person, password)
+    begun.raise_for_status()
+    thief = replace(person)
+    env.enter_code(thief, begun.json()["access_token"])
+    refused = env.private(thief, "GET", "accounts").status_code
+    check(refused == 401, "A password opens no data, not even with an authenticator")
+    return password
+
+
 def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
+    for change, expected in (("-", 401), ("+", 200)):
+        with admin.begin() as conn:
+            moved = f"created_at = created_at {change} interval '7 days'"
+            conn.execute(
+                text(f"UPDATE auth.sessions SET {moved} WHERE user_id = :id"),
+                {"id": person.id},
+            )
+        answer = env.private(person, "GET", "accounts").status_code
+        check(answer == expected, "A session ends after 7 days, and not before")
+    password = check_password(env, person)
     stolen = env.email_step(person)
     refused = env.add_authenticator(stolen).status_code
     check(refused in (401, 403), "An email code alone cannot add an authenticator")
+    # Setting a password ended the earlier session, and the reset has to end a live one.
+    env.enter_code(person, stolen)
+    opened = env.private(person, "GET", "accounts").status_code
+    check(opened == 200, "The person is signed in before the reset")
     with admin.begin() as conn:
         for statement in RESET:
             conn.execute(text(statement), {"id": person.id})
     ended = env.private(person, "GET", "accounts").status_code
     check(ended == 401, "A reset ends every session at once")
+    begun = env.password_step(person, password)
+    check(begun.status_code == 400, "A reset removes a password")
     env.first_sign_in(person)
     opened = env.private(person, "GET", "accounts").status_code
     check(opened == 200, "After a reset the person can set up again")

@@ -21,7 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from database.connection import maintenance_url
 from database.invite import give_access, hosted_issuer
-from database.models import ConnectionCredential, ProviderConnection
+from database.models import ConnectionCredential, Owner, ProviderConnection
 from database.privacy import request_erasure
 from scripts.check_bank_updates import (
     LIMIT,
@@ -54,6 +54,17 @@ def show_codes(env: Environment, person: Person) -> None:
     code = env.administer("POST", "generate_link", link)["email_otp"]
     print(f"  Email code:         {code}")
     print(f"  Authenticator code: {one_time_code(person.setup_key)}\n", flush=True)
+
+
+def check_sandbox(env: Environment, person: Person) -> None:
+    """The banks must be pretend ones, because a real one can't be given back."""
+    terms = env.private(person, "GET", "connections/consent")
+    terms.raise_for_status()
+    agreed = {"consent_version": terms.json()["version"]}
+    started = env.private(person, "POST", "connections/link-token", agreed)
+    started.raise_for_status()
+    token = str(started.json()["link_token"])
+    check(token.startswith("link-sandbox-"), "The site connects pretend banks only")
 
 
 def banks(admin: Engine, owner: UUID, pause: float = 5) -> list[sa.Row[Any]]:
@@ -118,6 +129,10 @@ def run(
         env.first_sign_in(person)
         with admin.begin() as conn:
             owner = person.owner = give_access(conn, issuer, person.id)
+            # Each device links a bank, and some try more than once.
+            more = sa.update(Owner).where(Owner.id == owner)
+            conn.execute(more.values(extra_bank_links=20))
+        check_sandbox(env, person)
         print(INSTRUCTIONS.format(email))
         while ask("Enter for codes, or type done: ").strip().lower() != "done":
             try:

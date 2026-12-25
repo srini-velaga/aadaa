@@ -84,6 +84,7 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 - An account shows its balance and the date of that balance, because a bank can be up to date while one of its accounts is not. Its history opens below it.
 - An account whose bank has no tile, such as when the banks could not be loaded, stays on the page under “Accounts from your banks”. Archived accounts have their own tile at the end, which starts closed.
 - “Add account” is beside the page's title, and below the scene on phones. It asks how: [upload a file, type it in, or connect a bank](<../apps/web/app/(shell)/accounts/add-account.tsx>), in that order. Then only the way that was picked is on the page, directly below the scene, with “All ways to add” to go back. Never offer one way inside another.
+- The [bank links](adr/0029-free-bank-links.md) that are used are counted below “Your banks”, and the limit is the first thing in “Connect a bank”. Once none is left, that way stays in place, is off, and says why.
 - Without an open account or a bank, the page starts with that question. Leave out “Your banks” and “Accounts you keep by hand” while they are empty, instead of filling them with advice.
 - The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
 

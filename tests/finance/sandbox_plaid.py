@@ -418,7 +418,7 @@ def test_plaid_sandbox(
     same = warned["connection_id"] == connection["id"]
     again_needed = same and warned["start_again"]
     report.check("Plaid's own account names are compared as well", again_needed)
-    gone = bank.provider.connection_status(Secret(plaid.tokens[-1]))
+    gone = bank.provider.fetch_access(Secret(plaid.tokens[-1])).status
     report.check("The unwanted second Item is removed", gone == "disconnected")
 
     print("Sharing investments")

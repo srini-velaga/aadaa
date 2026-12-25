@@ -49,6 +49,7 @@ from database.models import (
     Base,
     ConnectionCredential,
     OutboxTask,
+    Owner,
     ProviderAccountRow,
     ProviderConnection,
     SyncJob,
@@ -121,6 +122,8 @@ class Item:
     consented: set[str] = field(default_factory=lambda: {"transactions"})
     products: set[str] = field(default_factory=lambda: {"transactions"})
     holdings: list[dict[str, Any]] = field(default_factory=list)
+    # When the bank's permission runs out, if it does.
+    expires: str | None = None
 
 
 @dataclass
@@ -135,6 +138,7 @@ class FakePlaid:
     reusable: bool = False
     # Every transaction there is.
     history: list[dict[str, Any]] = field(default_factory=lambda: [purchase()])
+    link_token: str = "link-sandbox-new"
     # What the next sync with a cursor finds.
     added: list[dict[str, Any]] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
@@ -183,7 +187,7 @@ class FakePlaid:
             self.items[token] = item
             return self.reply(access_token=token, item_id=item.id)
         if path == "/link/token/create" and "access_token" not in body:
-            return self.reply(link_token="link-sandbox-new")
+            return self.reply(link_token=self.link_token)
         item = self.items.get(body["access_token"])
         if item is None:
             return self.refuse("ITEM_NOT_FOUND")
@@ -201,6 +205,7 @@ class FakePlaid:
                     "institution_id": item.institution,
                     "institution_name": "Synthetic Harbor Bank",
                     "products": sorted(item.products),
+                    "consent_expiration_time": item.expires,
                     "error": error,
                 },
                 status=dict.fromkeys(item.products, updated),
@@ -542,7 +547,9 @@ def test_linking_the_same_bank_again_warns_first(
     assert plaid.paths().count("/item/public_token/exchange") == exchanged
     assert len(rows(admin, ProviderConnection)) == 1
 
-    # Another login, bank or owner is not a duplicate.
+    # Another login, bank or owner is not a duplicate. Four banks are over the limit.
+    with admin.begin() as conn:
+        conn.execute(sa.update(Owner).values(extra_bank_links=1))
     link(send, plaid, CHECKING, user=2)
     link(send, plaid, CHECKING | {"mask": "0009"})
     other_bank = plaid.sign_in(CHECKING, institution="ins_000002")

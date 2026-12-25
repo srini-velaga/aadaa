@@ -42,6 +42,7 @@ class Scenario:
     syncs: tuple[tuple[Delta, ...], ...] | None = None
     positions: PositionReport | None = None
     status: ConnectionStatus = ConnectionStatus.ACTIVE
+    access_expires_at: datetime | None = None
 
     @property
     def capabilities(self) -> frozenset[Capability]:

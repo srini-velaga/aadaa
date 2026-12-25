@@ -115,10 +115,14 @@ def _fetch(provider: PositionSource, credential: Secret) -> list[HoldingsReading
                         is_cash=position.security.kind == SecurityType.CASH,
                         quantity=position.quantity,
                         price=position.price,
+                        type=position.security.type,
+                        sector=position.security.sector,
+                        cost_basis=position.cost_basis,
                     )
                     for position in snapshot.positions
                 ],
                 snapshot.complete,
+                snapshot.margin_loan,
             )
             for snapshot in report.snapshots
         ),

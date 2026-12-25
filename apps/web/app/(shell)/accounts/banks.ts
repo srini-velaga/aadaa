@@ -5,6 +5,8 @@ import { type Bank, type Copy, isOver } from "./bank-state";
 import type { PlaidResult } from "./plaid-link";
 
 export type Terms = components["schemas"]["ConsentTerms"];
+/** How many banks were ever linked, and how many can be. */
+export type Links = components["schemas"]["BankLinks"];
 /** A finished sign-in, kept in memory until the API has answered. */
 type SignIn = components["schemas"]["FinishedLink"];
 type OpenPlaid = (linkToken: string) => Promise<PlaidResult>;
@@ -30,6 +32,8 @@ export type Finished =
     }
   /** No clear answer yet. Sending the same request again is safe. */
   | { state: "unsure"; request: SignIn }
+  /** Every free link is used. Nothing was connected. */
+  | { state: "limit" }
   | Stopped;
 export type Connected =
   | Finished
@@ -189,8 +193,11 @@ export function bankSource(session: Session) {
       if (result?.data) return { state: "connected", bank: result.data };
       const status = result?.response.status;
       if (status === 409) {
-        const { connection_id, start_again, detail } = (result?.error ??
-          {}) as Partial<components["schemas"]["LinkRefused"]>;
+        const { connection_id, start_again, limit_reached, detail } =
+          (result?.error ?? {}) as Partial<
+            components["schemas"]["LinkRefused"]
+          >;
+        if (limit_reached) return { state: "limit" };
         if (connection_id)
           return {
             state: "duplicate",
@@ -227,6 +234,7 @@ export function bankSource(session: Session) {
       }),
     );
     if (started?.response.status === 422) return { state: "terms" };
+    if (started?.response.status === 409) return { state: "limit" };
     if (!started?.data)
       return {
         state: "stopped",
@@ -385,6 +393,14 @@ export function bankSource(session: Session) {
 
   return {
     list,
+
+    async links(): Promise<Links | null> {
+      const result = await ask((api, options) =>
+        api.GET("/v1/connections/links", options),
+      );
+      return result?.data ?? null;
+    },
+
     finish,
     finishSharing,
     connect,

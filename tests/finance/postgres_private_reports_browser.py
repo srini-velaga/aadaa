@@ -135,7 +135,8 @@ def test_browser_private_reports(
         expect(flow.get_by_role("link")).to_have_count(0)
         assert fits(page)
         assert page.url == url + "/overview"
-        assert "80.50" not in page.evaluate("JSON.stringify(sessionStorage)")
+        stored = "JSON.stringify([sessionStorage, localStorage])"
+        assert "80.50" not in page.evaluate(stored)
 
         costs.get_by_role("link", name="See transactions").click()
         expect(main.locator("[data-transaction-id]")).to_have_count(3)
@@ -187,16 +188,9 @@ def test_browser_private_reports(
         expect(maple).to_contain_text("$500.00")
 
         # Signing out in one tab clears both pages, also one that is still loading.
-        copy = page.evaluate("JSON.stringify(sessionStorage)")
         tabs: list[Page] = []
         for path in ("/overview", "/overview", "/settings"):
             tab = context.new_page()
-            tab.goto(url + "/settings")
-            tab.evaluate(
-                "copy => Object.entries(JSON.parse(copy))"
-                ".forEach(([key, value]) => sessionStorage.setItem(key, value))",
-                copy,
-            )
             if len(tabs) == 1:
                 tab.route("**/api/private/v1/overview", held.append)
             observe_layout_shifts(tab)

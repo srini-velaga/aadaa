@@ -8,6 +8,7 @@ from uuid import UUID
 from financial_core.connections import ConnectionState
 from providers.contracts import (
     ConnectionClosed,
+    KeysRejected,
     Provider,
     ProviderError,
     ProviderUnavailable,
@@ -69,7 +70,8 @@ def refresh_connection(
                     if isinstance(error, ProviderUnavailable)
                     else None
                 )
-                record_failure(conn, owner_id, connection_id, seen, wait)
+                give_up = not isinstance(error, KeysRejected)
+                record_failure(conn, owner_id, connection_id, seen, wait, give_up)
         if not isinstance(error, ProviderError | UnknownAccount | ConsentWithdrawn):
             raise
         report(connection_id, error)
@@ -96,8 +98,10 @@ def revoke_connection(
         provider.disconnect(credential)
     except ProviderError as error:
         wait = error.retry_after if isinstance(error, ProviderUnavailable) else None
+        # Giving up deletes the token, which works again once our keys are right.
+        give_up = not isinstance(error, KeysRejected)
         with owner_transaction(engine, owner_id) as conn:
-            record_failure(conn, owner_id, connection_id, seen, wait)
+            record_failure(conn, owner_id, connection_id, seen, wait, give_up)
         report(connection_id, error)
     else:
         with owner_transaction(engine, owner_id) as conn:
@@ -117,7 +121,8 @@ def _refresh(
     unlinked: set[str] = set()
     if not isinstance(balances, Unsupported):
         readings = [
-            BalanceReading(b.account_id, b.current, b.observed_at) for b in balances
+            BalanceReading(b.account_id, b.current, b.observed_at, b.credit_limit)
+            for b in balances
         ]
         with owner_transaction(engine, owner_id) as conn:
             unlinked = save_balances(conn, owner_id, connection_id, readings)
