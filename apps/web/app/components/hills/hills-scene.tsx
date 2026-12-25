@@ -1,17 +1,10 @@
 "use client";
 
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  type FocusEvent,
-  type KeyboardEvent,
-  type PointerEvent,
-} from "react";
+import { useId, useMemo } from "react";
 import { axisFormatter } from "../charts/charts-format";
 import { Ground } from "./ground";
 import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
+import { useSceneSlider } from "./use-scene-slider";
 
 /** At most this many month names fit on a phone. */
 const NAMES_ON_PHONE = 5;
@@ -129,69 +122,23 @@ export function HillsScene({
     (value) => highX > WIDTH / 4 || Math.abs(yOf(value, scale) - highY) > 32,
   );
 
-  function pick(event: PointerEvent) {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - left) / width) * WIDTH;
-    const distances = picture.x.map((position) => Math.abs(position - x));
-    onSelect(distances.indexOf(Math.min(...distances)));
-  }
-
-  function handleKeyDown(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const targets: Record<string, number | null> = {
-      ArrowRight: Math.min(current + 1, last),
-      ArrowUp: Math.min(current + 1, last),
-      ArrowLeft: Math.max(current - 1, 0),
-      ArrowDown: Math.max(current - 1, 0),
-      Home: 0,
-      End: last,
-      Escape: null,
-    };
-    if (!Object.hasOwn(targets, event.key)) return;
-    event.preventDefault();
-    onSelect(targets[event.key]);
-  }
-
-  // A month picked by touch stays until the next touch elsewhere, which need not move the
-  // focus.
-  const scene = useRef<HTMLDivElement>(null);
-  const picked = selected !== null;
-  useEffect(() => {
-    if (!picked) return;
-    function clear({ target }: Event) {
-      if (!scene.current?.contains(target as Node)) onSelect(null);
-    }
-    document.addEventListener("pointerdown", clear);
-    return () => document.removeEventListener("pointerdown", clear);
-  }, [picked, onSelect]);
-
-  const slider = {
-    role: "slider",
-    tabIndex: 0,
-    "aria-label": label,
-    "aria-describedby": id,
-    "aria-orientation": "horizontal" as const,
-    "aria-valuemin": 1,
-    "aria-valuemax": last + 1,
-    "aria-valuenow": current + 1,
-    "aria-valuetext": `${months[current].name}: ${describe(current)}`,
-    onKeyDown: handleKeyDown,
-    onPointerDown: pick,
-    onPointerMove: pick,
-    // A finger always leaves when it lifts.
-    onPointerLeave: (event: PointerEvent) => {
-      if (event.pointerType !== "touch") onSelect(null);
+  const slider = useSceneSlider({
+    last,
+    current,
+    picked: selected !== null,
+    nearest(place) {
+      const distances = picture.x.map((x) => Math.abs(x - place * WIDTH));
+      return distances.indexOf(Math.min(...distances));
     },
-    onPointerCancel: () => onSelect(null),
-    onBlur: (event: FocusEvent) => {
-      if (event.currentTarget === event.target) onSelect(null);
-    },
-  };
+    onSelect,
+  });
 
   return (
     <div
-      ref={scene}
       {...slider}
+      aria-label={label}
+      aria-describedby={id}
+      aria-valuetext={`${months[current].name}: ${describe(current)}`}
       className="absolute inset-0 touch-pan-y rounded-b-[1.75rem] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink"
     >
       <span id={id} className="sr-only">

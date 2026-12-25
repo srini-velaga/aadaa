@@ -19,6 +19,11 @@ export const palette = {
   peach: "#ffd9bf",
   mist: "#6fb698",
   sun: "#f26b21",
+  // Fields on Accounts and Investments, after action and before ivory for cash.
+  wheat: "#f2b92e",
+  lake: "#1b7f9e",
+  clay: "#8c4a2f",
+  stone: "#b3bcb7",
   "on-ink-spending": "#f08a4b",
   "on-ink-muted": "#b7c4bd",
   housing: "#3b5bdb",

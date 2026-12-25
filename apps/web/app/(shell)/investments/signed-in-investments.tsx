@@ -1,7 +1,9 @@
 "use client";
 
-import { InvestmentAccounts } from "../../components/investments/accounts";
-import { Loading } from "../../components/report";
+import {
+  InvestmentAccounts,
+  LoadingInvestments,
+} from "../../components/investments/accounts";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { privateSource } from "./private";
@@ -16,6 +18,6 @@ export default function SignedInInvestments({ session }: { session: Session }) {
   return investments ? (
     <InvestmentAccounts {...investments} signedIn />
   ) : (
-    <Loading name="Investments" announce={false} />
+    <LoadingInvestments announce={false} />
   );
 }

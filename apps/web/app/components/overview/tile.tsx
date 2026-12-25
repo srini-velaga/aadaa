@@ -8,12 +8,14 @@ export const linkClass =
 /** An amount with its cents at half the size. */
 export function BigAmount({
   amount,
+  currency,
   className,
 }: {
   amount: string | null;
+  currency?: string;
   className: string;
 }) {
-  const text = money(amount);
+  const text = money(amount, currency);
   const cents = text.lastIndexOf(".");
   return (
     <span
@@ -26,15 +28,22 @@ export function BigAmount({
 }
 
 /** The figure of a scene, in a container. Undefined keeps its place while loading. */
-export function SceneAmount({ amount }: { amount?: string | null }) {
+export function SceneAmount({
+  amount,
+  currency,
+}: {
+  amount?: string | null;
+  currency?: string;
+}) {
   return (
     <p className="mt-1 flex min-h-[min(14cqi,5.25rem)] items-end">
       {amount !== undefined && (
         <BigAmount
           amount={amount}
+          currency={currency}
           // Long amounts are smaller, so that they stay on one line.
           className={
-            money(amount).length > 14
+            money(amount, currency).length > 14
               ? "text-[min(7cqi,3.5rem)]"
               : "text-[min(14cqi,5.25rem)]"
           }
@@ -59,6 +68,7 @@ export function Tile({
   name,
   size = name,
   note,
+  sum,
   link,
   ink = false,
   children,
@@ -68,6 +78,8 @@ export function Tile({
   size?: string;
   /** The dates that it covers. */
   note?: ReactNode;
+  /** A sum of what it lists. */
+  sum?: string | null;
   link?: { href: string; label: string };
   /** At most one on a page. Everything in it changes to its colors for ink. */
   ink?: boolean;
@@ -76,11 +88,12 @@ export function Tile({
   return (
     <section
       aria-label={name}
-      className={`${shape} ${heights[size]} ${ink ? "bg-ink" : "bg-white"}`}
+      className={`${shape} ${heights[size] ?? ""} ${ink ? "bg-ink" : "bg-white"}`}
     >
       <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
           <h2 className="text-xl font-bold tracking-tight">{name}</h2>
+          {sum && <p className="text-sm text-muted">{sum}</p>}
           {link && (
             <Link
               href={link.href}

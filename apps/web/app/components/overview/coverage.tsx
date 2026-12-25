@@ -42,6 +42,21 @@ export const ABOUT_THE_RANGE = new Set([
   "unknown_periods",
 ]);
 
+/** How many accounts the figures include, starting with "Partial" where some are missing. */
+export function coverageText({
+  coverage: { included, total },
+  warnings,
+}: Pick<Report, "coverage" | "warnings">) {
+  const unsaved = warnings.some(({ code }) => code === "unsaved_transactions");
+  const copies = warnings.some(({ code }) => code === "possible_copies");
+  return [
+    included < total || copies || unsaved ? "Partial: " : "",
+    `${included} of ${total} accounts included`,
+    copies ? ", possible copies left out" : "",
+    unsaved ? ", some transactions missing" : "",
+  ].join("");
+}
+
 export function Coverage({
   report,
   accounts,
@@ -52,20 +67,12 @@ export function Coverage({
   /** Its longest range, where the reader can pick a shorter one. */
   range?: string;
 }) {
-  const { included, total } = report.coverage;
-  const unsaved = report.warnings.some(
-    ({ code }) => code === "unsaved_transactions",
-  );
-  const copies = report.warnings.some(({ code }) => code === "possible_copies");
   const read = formatTimestamp(report.as_of);
   const oldest = "oldest_balance" in report && report.oldest_balance;
   return (
     <details className="text-sm leading-6 text-muted open:space-y-1">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-        {(included < total || copies || unsaved) && "Partial: "}
-        {included} of {total} accounts included
-        {copies && ", possible copies left out"}
-        {unsaved && ", some transactions missing"}
+        {coverageText(report)}
       </summary>
       {oldest && <p>Oldest included balance {date(oldest)}</p>}
       {read && (

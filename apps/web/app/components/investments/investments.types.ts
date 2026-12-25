@@ -11,4 +11,10 @@ export interface InvestmentsData {
 
 export type InvestmentsProps =
   | { state: "loading" | "empty" | "failed" }
-  | { state: "ready"; data: InvestmentsData };
+  | {
+      state: "ready";
+      name: string;
+      data: InvestmentsData;
+      /** Whether its dates stand beside the page's title, for an account on its own. */
+      beside?: boolean;
+    };

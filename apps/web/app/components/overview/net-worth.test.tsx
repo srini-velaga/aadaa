@@ -60,7 +60,7 @@ it("labels the highest month and every gap, and draws no circles in the hills", 
 
 it("tells screen readers about the last month", () => {
   expect(slider(render())).toMatch(
-    /aria-valuemin="1" aria-valuemax="4" aria-valuenow="4" aria-valuetext="Dec 2025: \$21,429\.52\. No figure for Nov 2025 to compare"/,
+    /aria-valuemin="1" aria-valuemax="4" aria-valuenow="4" .*aria-valuetext="Dec 2025: \$21,429\.52\. No figure for Nov 2025 to compare"/,
   );
 });
 

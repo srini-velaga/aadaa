@@ -13,14 +13,15 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 | The rest of Overview | New | RKI-122 |
 | Transactions | New | RKI-123 |
 | Settings and sign-in | New | RKI-124 |
-| Accounts and Investments | Old | RKI-124 |
+| Accounts and Investments | New | RKI-124 |
+| Banks and accounts kept by hand, on the private Accounts | Old | RKI-124 |
 | Homepage and link preview | New | RKI-125 |
 
 Update this table in the pull request that moves a page.
 
 ### Tiles
 
-Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
+Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. Investments has one of each per account. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
 
 A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
 
@@ -33,14 +34,17 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `page` | `#EEF2F0` | Page background |
 | `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
 | `peach` | `#FFD9BF` | Sky of the spending scene, last section of the homepage |
-| `action` | `#065B4C` | Net worth hills |
-| `mist` | `#6FB698` | Months without data in the net worth scene, far hill of the homepage |
+| `action` | `#065B4C` | Net worth hills, the first field |
+| `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field |
+| `stone` | `#B3BCB7` | The field of everything after those |
+| `ivory` | `#F9F5EA` | The field of cash |
+| `mist` | `#6FB698` | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage |
 | `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
 | `sun` | `#F26B21` | The sun only. It carries no data |
-| `on-ink-spending` | `#F08A4B` | Spending bars on ink |
+| `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
 | `on-ink-muted` | `#B7C4BD` | Supporting text on ink |
 
-Use ink for text on mint, peach and mist, and `muted` for supporting text on white and on the page.
+Use ink for text on mint, peach, mist, wheat, stone and ivory, white on action, lake and clay, and `muted` for supporting text on white and on the page.
 
 ### Categories
 
@@ -72,6 +76,20 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
 
 Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.tsx).
+
+### Fields
+
+What makes up a total is drawn as fields side by side under one crest: cash and investments on Accounts, and the positions of an account on Investments. A field's width is its share of the total.
+
+- The headline is the total. On hover, touch or arrow keys it changes to one field with its amount and share, and the other fields turn a little darker. The arrow keys start at the total, and Escape goes back to it.
+- Write the name and the share in the field, and leave them out where they don't fit. The list below names every part with its amount, so no color stands alone. On Investments each row of the list has the color of its field.
+- Color the largest positions in the order of the table above. Everything after the fourth shares one gray field, such as “2 more”. Cash is always ivory and always last.
+- Don't draw a part at or below zero. Say that it is missing, because the other shares are larger for it. Without a total above zero there are no fields.
+- Take the total on Accounts from Overview, and draw its parts only when they add up to it exactly. Otherwise show the total alone and say why.
+- What is owed is a bar on ink below the fields, on the same scale. Where it is more than the total, the bar is cut off and the page says so.
+- Say what the figures cover in one line beside the page's title, and below the scene on phones. With several investment accounts, each has its own scene, with that line below it.
+
+Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
 ### Menu and rows
 
@@ -105,7 +123,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | Token | Use | Avoid |
 | --- | --- | --- |
 | `ink` | Main text, focus outlines, the ink tile | Fading important figures |
-| `ivory` | Labels on dark fills, the transaction details window, quiet panels on Accounts until RKI-124 | New backgrounds, text on light cards |
+| `ivory` | Labels on dark fills, the transaction details window, the field of cash | New backgrounds, text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links, net worth hills | Income series |
@@ -128,7 +146,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 ## Charts and motion
 
-Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
+Except for the hills and the fields, pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
 
 Charts stay still, apart from the hills. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
@@ -138,7 +156,7 @@ On each visit the sun and the hills of a scene rise once and the birds glide in.
 
 The [homepage](../apps/web/app/components/home/home.tsx) and [sign-in](../apps/web/app/components/public-frame.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
 
-The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They take their figures, icons and hills from the tiles of the app. They are still pictures, so the hills have no arrow keys, table or label for the highest month; the linked page has them. The hills end where their scale starts. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
+The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They take their figures, icons and hills from the tiles of the app. They are still pictures, so the hills and the fields have no arrow keys, and the hills no table or label for the highest month; the linked page has them. The hills end where their scale starts. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
 
 ## Sign-in
 

@@ -3,8 +3,9 @@
 import type { components } from "@finance/api-client";
 import { ChartLine } from "lucide-react";
 import Link from "next/link";
-import { Suspense, use } from "react";
-import { Report } from "../report";
+import { Suspense, use, type ReactNode } from "react";
+import { LoadingScene, SceneFrame } from "../fields/field-scene";
+import { Section, useRequest } from "../report";
 import { NOTICE_BOX_CLASS } from "../transactions/transactions.styles";
 import { EmptyState } from "../shell/page-parts";
 import { closingDay } from "./closing-day";
@@ -64,6 +65,69 @@ function KnownNotice({ request }: { request: PendingNotice }) {
   );
 }
 
+function FailedScene({ children }: { children: ReactNode }) {
+  return (
+    <SceneFrame size="high">
+      <div className="max-w-xl">{children}</div>
+    </SceneFrame>
+  );
+}
+
+/** Route fallbacks show the same scene. Only the page announces it. */
+export function LoadingInvestments({ announce }: { announce?: boolean }) {
+  return <LoadingScene size="high" name="investments" announce={announce} />;
+}
+
+function InvestmentAccount({
+  account: { name, holdings, notice },
+  load,
+  alone,
+}: {
+  account: {
+    name: string;
+    holdings: Holdings;
+    notice?: PendingNotice;
+  };
+  load: () => Holdings;
+  /** Whether it is the only one on the page. */
+  alone: boolean;
+}) {
+  return (
+    <section aria-label={name} className="grid grid-cols-1 gap-4">
+      <Notice request={notice} />
+      <Section
+        {...useRequest(holdings, load)}
+        name={`Holdings for ${name}`}
+        fallback={
+          <LoadingScene
+            size="high"
+            title={name}
+            name={`holdings for ${name}`}
+          />
+        }
+        failureWrapper={FailedScene}
+      >
+        {(report) => (
+          <Investments
+            state="ready"
+            name={name}
+            beside={alone}
+            data={{
+              currency: report.currency,
+              accountValue: report.account_value?.amount ?? null,
+              accountAsOf: report.account_value?.as_of ?? null,
+              holdingsAsOf:
+                report.holdings && closingDay(report.holdings.as_of),
+              positions: report.holdings?.positions ?? [],
+              cash: report.holdings?.cash?.amount ?? null,
+            }}
+          />
+        )}
+      </Section>
+    </section>
+  );
+}
+
 export function InvestmentAccounts({
   source,
   accounts,
@@ -74,9 +138,14 @@ export function InvestmentAccounts({
   signedIn?: boolean;
 }) {
   return (
-    <Report initial={accounts} load={source.loadInvestments} name="Investments">
+    <Section
+      {...useRequest(accounts, source.loadInvestments)}
+      name="Investments"
+      fallback={<LoadingInvestments />}
+      failureWrapper={FailedScene}
+    >
       {({ accounts: items, notice: missing }) => (
-        <div className="space-y-10">
+        <div className="relative grid grid-cols-1 gap-10">
           <Notice request={missing} />
           {items.length === 0 ? (
             <EmptyState icon={ChartLine} title="No investment accounts">
@@ -97,40 +166,17 @@ export function InvestmentAccounts({
               )}
             </EmptyState>
           ) : (
-            <div className="space-y-10 wrap-anywhere">
-              {items.map(({ id, name, holdings, notice }) => (
-                <section key={id} aria-label={name} className="space-y-4">
-                  <h2 className="font-semibold text-3xl tracking-tight">
-                    {name}
-                  </h2>
-                  <Notice request={notice} />
-                  <Report
-                    initial={holdings}
-                    load={() => source.loadHoldings(id)}
-                    name={`Holdings for ${name}`}
-                  >
-                    {(report) => (
-                      <Investments
-                        state="ready"
-                        data={{
-                          currency: report.currency,
-                          accountValue: report.account_value?.amount ?? null,
-                          accountAsOf: report.account_value?.as_of ?? null,
-                          holdingsAsOf:
-                            report.holdings &&
-                            closingDay(report.holdings.as_of),
-                          positions: report.holdings?.positions ?? [],
-                          cash: report.holdings?.cash?.amount ?? null,
-                        }}
-                      />
-                    )}
-                  </Report>
-                </section>
-              ))}
-            </div>
+            items.map((account) => (
+              <InvestmentAccount
+                key={account.id}
+                account={account}
+                load={() => source.loadHoldings(account.id)}
+                alone={items.length === 1}
+              />
+            ))
           )}
         </div>
       )}
-    </Report>
+    </Section>
   );
 }
