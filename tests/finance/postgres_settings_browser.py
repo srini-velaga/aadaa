@@ -72,7 +72,7 @@ def test_browser_export_and_deletion(
             add_long_history(conn, conn.scalars(query).one())
         browser = playwright.chromium.launch()
         first, second = USERS
-        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page = browser.new_context(viewport={"width": 360, "height": 800}).new_page()
         main = page.get_by_role("main")
         controls = main.get_by_role("button", name=re.compile("Download|Delete|Cancel"))
         code = main.get_by_label(CODE)
@@ -149,7 +149,7 @@ def test_browser_export_and_deletion(
 
         # Someone who comes back before the answer sees that the request is on its way.
         # Trouble with the next try must not hide that it may have started.
-        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page = browser.new_context(viewport={"width": 360, "height": 800}).new_page()
         main = page.get_by_role("main")
         open_settings(page, url, second)
 
