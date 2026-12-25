@@ -89,6 +89,7 @@ function details(account: Account) {
     currency: account.currency,
     archivedAt: account.archived_at,
     institutionName: account.institution_name ?? undefined,
+    mask: account.mask ?? undefined,
     readOnly: account.source !== "manual",
     unsavedTransactions: account.unsaved_transactions,
   };

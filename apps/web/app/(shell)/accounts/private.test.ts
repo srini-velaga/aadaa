@@ -14,6 +14,7 @@ const account = {
   archived_at: null,
   institution_name: null,
   unsaved_transactions: 0,
+  mask: null,
 };
 const create = {
   name: account.name,

@@ -28,7 +28,7 @@ from database.balances import (
     record_balance,
     shown_balances,
 )
-from database.models import AccountRow, Observation
+from database.models import AccountRow, Observation, ProviderAccountRow
 from database.refresh import is_disconnected
 from database.sync import unsaved_transactions
 
@@ -133,6 +133,12 @@ class AccountDetails(BaseModel):
 
 
 class Account(AccountDetails):
+    mask: str | None = Field(
+        description=(
+            "The last digits of its number, at most four characters. Null for an "
+            "account that is not from a bank, or whose bank does not tell."
+        )
+    )
     unsaved_transactions: int = Field(
         description=(
             "How many of its bank transactions could not be saved. Above zero, its "
@@ -287,8 +293,22 @@ def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
         for gap in unsaved_transactions(conn, owner).values()
         for account_id in {account_id for account_id, _ in gap.places}
     )
+    # The full number is never stored. An account can have had several provider IDs.
+    links = conn.execute(
+        select(ProviderAccountRow.account_id, ProviderAccountRow.mask).where(
+            ProviderAccountRow.owner_id == owner,
+            ProviderAccountRow.account_id.is_not(None),
+            ~ProviderAccountRow.retired,
+        )
+    )
+    masks = {link.account_id: link.mask for link in links}
     return [
-        Account(**row._mapping, unsaved_transactions=unsaved[row.id]) for row in rows
+        Account(
+            **row._mapping,
+            mask=masks.get(row.id),
+            unsaved_transactions=unsaved[row.id],
+        )
+        for row in rows
     ]
 
 

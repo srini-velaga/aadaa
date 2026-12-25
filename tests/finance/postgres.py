@@ -493,6 +493,7 @@ def test_manual_account_api(
                 "currency": "USD",
                 "source": "manual",
                 "institution_name": "Synthetic bank",
+                "mask": None,
                 "archived_at": None,
                 "unsaved_transactions": 0,
             }
