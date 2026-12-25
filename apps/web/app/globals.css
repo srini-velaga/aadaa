@@ -42,19 +42,15 @@
 }
 
 body {
-  background: var(--color-ivory);
+  background: var(--color-page);
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
   /* These are zero unless a page reaches the edges of an iPhone, as the app's do. */
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-/* Sign-in keeps ivory until RKI-124. */
 :root:has(.app-shell) {
   --wrap: 1200px;
-}
-:root:has(.app-shell, .home-landscape) body {
-  background: var(--color-page);
 }
 /* The menu stays at the bottom of a small window, unless that window is so short, for
    example zoomed in far, that it would hide much of the page. */
@@ -105,6 +101,28 @@ body {
     16px,
     clamp(-190px, 200px - 30vw, 16px) + 13 * max(0px, 1rem - 16px)
   );
+}
+/* Sign-in. The hills fill what its tiles leave of the window, up to a point. */
+.public-frame {
+  min-height: calc(
+    100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+}
+.public-frame > .home-landscape {
+  flex: 1 0 auto;
+  height: clamp(200px, 26vw, 380px);
+  max-height: 560px;
+  margin-top: auto;
+}
+/* Beside the tiles they would fly half behind one. */
+@media (width >= 40rem) {
+  .public-frame > .home-landscape > g {
+    display: none;
+  }
+}
+/* The sky and the ground go on past the edges of the page. */
+:root:has(.public-frame) body {
+  background: linear-gradient(var(--color-mint) 50%, var(--color-ink) 0);
 }
 /* Beyond this width the sun would reach the header. */
 @media (min-width: 1920px) {

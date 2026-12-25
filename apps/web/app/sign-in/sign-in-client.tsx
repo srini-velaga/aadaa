@@ -43,7 +43,7 @@ export function SignInClient({ config }: { config: SignInConfig }) {
           <p className="mt-5 text-center text-sm">
             <Link
               href="/overview"
-              className="inline-flex min-h-11 items-center font-medium underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              className="inline-flex min-h-11 items-center rounded-full bg-ink px-6 font-semibold text-white transition-colors hover:bg-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               Go to Overview
             </Link>

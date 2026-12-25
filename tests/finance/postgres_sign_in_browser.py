@@ -568,8 +568,17 @@ def test_browser_authenticator_setup_backup_and_reset(
         page.on("request", lambda r: ours.append(r) if r.url.startswith(url) else None)
 
         def fits(name: str) -> None:
-            wide = "document.documentElement.scrollWidth > innerWidth"
+            # Also with text twice as large on a very small phone. The page hides what
+            # sticks out, so ask the part with the steps.
+            wide = """() => [document.documentElement, document.querySelector("main")]
+                .some((part) => part.scrollWidth > part.clientWidth)"""
+            size = page.viewport_size
+            assert size and not page.evaluate(wide), name
+            page.set_viewport_size({"width": 320, "height": 800})
+            page.evaluate("document.documentElement.style.fontSize = '200%'")
             assert not page.evaluate(wide), name
+            page.evaluate("document.documentElement.style.fontSize = ''")
+            page.set_viewport_size(size)
             if shots:
                 page.screenshot(path=f"{shots}/{name}.png", full_page=True)
 

@@ -74,7 +74,7 @@ export function CodeForm({
           aria-required="true"
           aria-invalid={problem ? "true" : undefined}
           aria-describedby={problem ? `${id}-problem` : undefined}
-          className={`mt-2 block min-h-12 w-full rounded-xl border bg-ivory px-4 py-2.5 text-center font-mono text-lg tracking-[0.22em] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
+          className={`mt-2 block min-h-12 w-full rounded-xl border bg-white px-4 py-2.5 text-center font-mono text-lg tracking-[0.22em] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
             problem ? "border-warning" : "border-muted"
           }`}
         />

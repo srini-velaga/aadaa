@@ -13,6 +13,10 @@ export const ACTIVE_PILL_CLASS = "border-ink bg-mint";
 
 export const TILE_CLASS = "rounded-[1.75rem] bg-white p-5 sm:p-7";
 
+/** The round-cornered square of an icon that opens a tile. */
+export const ICON_CLASS =
+  "grid size-11 shrink-0 place-items-center rounded-2xl bg-mint text-ink";
+
 export const LABEL_CLASS = "block text-sm font-medium text-ink";
 
 export const SECONDARY_BUTTON_CLASS = `inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft ${FOCUS} aria-disabled:cursor-progress aria-disabled:text-ink/65 aria-disabled:border-dashed`;
