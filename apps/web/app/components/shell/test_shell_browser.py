@@ -96,39 +96,90 @@ def test_every_route_fits_the_viewport(page: Page, width: int) -> None:
             assert link.evaluate("e => e.scrollWidth <= e.clientWidth"), path
 
 
-def test_large_text_does_not_scroll_sideways(page: Page) -> None:
-    page.set_viewport_size({"width": 320, "height": 800})
+@pytest.mark.parametrize("width", [320, 1024])
+def test_large_text_does_not_scroll_sideways(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
     for path, _ in ROUTES[1:]:
         page.goto(path)
         page.add_style_tag(content="html { font-size: 200% }")
-        assert page.evaluate("document.documentElement.scrollWidth") <= 320, path
+        assert page.evaluate("document.documentElement.scrollWidth") <= width, path
 
 
-@pytest.mark.parametrize(("width", "edge"), [(360, "Bottom"), (1280, "Left")])
-def test_current_page_is_visible_in_forced_colors(
-    page: Page, width: int, edge: str
-) -> None:
+@pytest.mark.parametrize("width", [360, 1280])
+def test_current_page_is_visible_in_forced_colors(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.emulate_media(forced_colors="active")
     page.goto("/accounts")
     background = page.evaluate("getComputedStyle(document.body).backgroundColor")
     for link in main_nav(page).get_by_role("link").all():
-        color = link.evaluate(f"e => getComputedStyle(e).border{edge}Color")
+        color = link.evaluate("e => getComputedStyle(e).borderTopColor")
         is_current = link.get_attribute("aria-current") is not None
         assert (color != background) is is_current
 
 
-def test_navigation_is_beside_main_on_desktop_and_above_it_on_mobile(
-    page: Page,
-) -> None:
+def test_menu_is_across_the_top_on_desktop(page: Page) -> None:
     page.goto("/accounts")
     nav, main = main_nav(page), page.get_by_role("main")
-    assert box(nav)["x"] + box(nav)["width"] <= box(main)["x"]
-
-    page.set_viewport_size({"width": 360, "height": 800})
     assert box(nav)["y"] + box(nav)["height"] <= box(main)["y"]
-    tops = {box(link)["y"] for link in nav.get_by_role("link").all()}
-    assert len(tops) == 1, "compact navigation must stay on one row"
+    links = nav.get_by_role("link").all()
+    assert len({box(link)["y"] for link in links}) == 1, "one row"
+    colors = "e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]"
+    current = nav.get_by_role("link", name="Accounts")
+    assert current.evaluate(colors) == ["rgb(11, 11, 11)", "rgb(255, 255, 255)"]
+    assert nav.evaluate(colors)[0] == "rgb(255, 255, 255)"
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == (
+        "rgb(238, 242, 240)"
+    )
+
+
+@pytest.mark.parametrize("text", ["100%", "200%"])
+def test_menu_stays_at_the_bottom_of_a_phone(page: Page, text: str) -> None:
+    page.set_viewport_size({"width": 360, "height": 640})
+    page.goto("/settings", wait_until="networkidle")
+    page.add_style_tag(content=f"html {{ font-size: {text} }}")
+    nav = main_nav(page)
+    assert len({box(link)["y"] for link in nav.get_by_role("link").all()}) == 1
+
+    def bottom_edge() -> float:
+        return box(nav)["y"] + box(nav)["height"]
+
+    assert bottom_edge() == 640
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    assert bottom_edge() == 640
+    main = box(page.get_by_role("main"))
+    assert main["y"] + main["height"] <= box(nav)["y"], "covers the end of the page"
+
+
+def test_menu_never_covers_the_focused_control(page: Page) -> None:
+    page.set_viewport_size({"width": 360, "height": 640})
+    page.goto("/settings", wait_until="networkidle")
+    button, nav = page.get_by_role("button", name="Check API"), main_nav(page)
+    # Inside the window but behind the menu, so a browser alone sees no need to scroll.
+    down = box(nav)["y"] + 8 - box(button)["y"]
+    page.add_style_tag(content=f"main {{ padding: {down}px 0 600px }}")
+    assert box(button)["y"] + box(button)["height"] > box(nav)["y"]
+    for _ in range(len(ROUTES) + 4):
+        page.keyboard.press("Tab")
+    expect(button).to_be_focused()
+    assert box(button)["y"] + box(button)["height"] <= box(nav)["y"]
+
+
+def test_menu_prints_once_above_the_page(page: Page) -> None:
+    page.set_viewport_size({"width": 800, "height": 1000})
+    page.emulate_media(media="print")
+    page.goto("/settings")
+    nav, main = main_nav(page), page.get_by_role("main")
+    assert box(nav)["y"] + box(nav)["height"] <= box(main)["y"]
+
+
+def test_menu_scrolls_away_in_a_very_short_window(page: Page) -> None:
+    # A 1280 by 1024 window at 400% zoom.
+    page.set_viewport_size({"width": 320, "height": 256})
+    page.goto("/settings")
+    nav, main = main_nav(page), page.get_by_role("main")
+    assert box(nav)["y"] + box(nav)["height"] <= box(main)["y"]
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    expect(nav).not_to_be_in_viewport()
 
 
 @pytest.mark.parametrize("width", [360, 1280])

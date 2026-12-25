@@ -114,7 +114,14 @@ it("keeps text and placeholders at 4.5:1 including disabled text", () => {
   expect(new Set(translucentText)).toEqual(
     new Set(["text-ink/" + disabledOpacity]),
   );
-  for (const surface of [p.white, p.ivory, p.soft, p.caution, p.danger]) {
+  for (const surface of [
+    p.white,
+    p.ivory,
+    p.page,
+    p.soft,
+    p.caution,
+    p.danger,
+  ]) {
     for (const text of [p.ink, p.muted, p.action, p.warning, p.error]) {
       expect(
         contrast(text, surface),
@@ -125,7 +132,9 @@ it("keeps text and placeholders at 4.5:1 including disabled text", () => {
       contrast(p.ink, surface, disabledOpacity / 100),
     ).toBeGreaterThanOrEqual(4.5);
   }
-  expect(contrast(p.ink, p.mint)).toBeGreaterThanOrEqual(4.5);
+  for (const scene of [p.mint, p.peach, p.mist])
+    expect(contrast(p.ink, scene)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(4.5);
   for (const fill of [p.action, p.warning, p.ink, p.muted]) {
     for (const label of [p.white, p.ivory])
       expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
@@ -144,6 +153,7 @@ it("keeps the category axis, chart series, controls and focus rings at 3:1", () 
   for (const surface of [
     p.white,
     p.ivory,
+    p.page,
     p.soft,
     p.caution,
     p.danger,
@@ -152,4 +162,27 @@ it("keeps the category axis, chart series, controls and focus rings at 3:1", () 
     for (const edge of [p.action, p.muted, p.ink, p.warning, p.error])
       expect(contrast(edge, surface)).toBeGreaterThanOrEqual(3);
   }
+});
+it.each([
+  "housing",
+  "transport",
+  "groceries",
+  "utilities",
+  "dining",
+  "other",
+] as const)("keeps the %s colors readable", (name) => {
+  const text = palette[`${name}-text`];
+  expect(contrast(text, palette[`${name}-tint`])).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(palette[name], palette.white)).toBeGreaterThanOrEqual(3);
+});
+it("keeps the marks of the scenes and the ink tile at 3:1", () => {
+  const p = palette;
+  for (const [mark, surface] of [
+    [p.action, p.mint],
+    [p.action, p.mist],
+    [p.ink, p.peach],
+    [p.mint, p.ink],
+    [p["on-ink-spending"], p.ink],
+  ])
+    expect(contrast(mark, surface)).toBeGreaterThanOrEqual(3);
 });
