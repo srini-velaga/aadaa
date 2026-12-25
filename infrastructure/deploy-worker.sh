@@ -17,7 +17,7 @@ if [ -n "$(git status --porcelain)" ]; then
     echo "Commit or discard local changes first, so the images match their commit." >&2
     exit 1
 fi
-if ! gcloud secrets describe bank-token-keys >/dev/null; then
+if ! gcloud kms keys describe bank-tokens --keyring aadaa --location "$region" >/dev/null; then
     echo "Run infrastructure/setup-worker.sh for $project first." >&2
     exit 1
 fi
@@ -40,6 +40,8 @@ receiver="https://aadaa-webhooks-$number.$region.run.app"
 settings="POSTGRES_HOST=$host,POSTGRES_PORT=5432,POSTGRES_DB=postgres,PGSSLMODE=verify-full,PGSSLROOTCERT=/certs/supabase.crt,PLAID_ENV=sandbox"
 secrets="/certs/supabase.crt=supabase-ca:latest,PLAID_CLIENT_ID=plaid-client-id:latest,PLAID_SECRET=plaid-secret:latest"
 
+key="projects/$project/locations/$region/keyRings/aadaa/cryptoKeys/bank-tokens"
+
 # Google checks both the network and the caller, because the worker itself does not.
 # The timeout is RUN_LIMIT in financial_core.jobs.
 gcloud run deploy aadaa-worker --region "$region" --image "$images/worker:$commit" \
@@ -47,8 +49,8 @@ gcloud run deploy aadaa-worker --region "$region" --image "$images/worker:$commi
     --service-account "aadaa-worker@$domain" \
     --min-instances 0 --max-instances 1 --concurrency 4 \
     --cpu 1 --memory 512Mi --cpu-boost --timeout 600 \
-    --set-env-vars "$settings,POSTGRES_USER=finance_worker.$ref,TASKS_QUEUE=projects/$project/locations/$tasks_region/queues/bank-refresh,TASKS_WORKER_URL=$worker,TASKS_INVOKER=aadaa-invoker@$domain" \
-    --set-secrets "$secrets,WORKER_DB_PASSWORD=worker-db-password:latest,BANK_TOKEN_KEYS=bank-token-keys:latest"
+    --set-env-vars "$settings,POSTGRES_USER=finance_worker.$ref,TASKS_QUEUE=projects/$project/locations/$tasks_region/queues/bank-refresh,TASKS_WORKER_URL=$worker,TASKS_INVOKER=aadaa-invoker@$domain,BANK_TOKEN_KMS_KEY=$key" \
+    --set-secrets "$secrets,WORKER_DB_PASSWORD=worker-db-password:latest"
 gcloud run services add-iam-policy-binding aadaa-worker --region "$region" \
     --role roles/run.invoker --member "serviceAccount:aadaa-invoker@$domain" >/dev/null
 

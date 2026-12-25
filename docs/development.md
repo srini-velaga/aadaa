@@ -71,9 +71,9 @@ Database commands use 127.0.0.1 unless `POSTGRES_HOST` is set. A remote host als
 needs `PGSSLMODE=verify-full`. See the [deployment guide](deployment.md).
 
 Only the API receives `PRIVATE_DB_*` and `DEMO_DB_*` settings, only the worker receives
-`WORKER_DB_*`, and both receive `PLAID_*` and `BANK_TOKEN_KEYS`. Keep these
-credentials out of the web application's environment files. Set API_BASE_URL in the
-web server's environment to override http://127.0.0.1:8000.
+`WORKER_DB_*`, and both receive `PLAID_*` and `BANK_TOKEN_KEYS`, or `BANK_TOKEN_KMS_KEY`
+when hosted. Keep these credentials out of the web application's environment files. Set
+API_BASE_URL in the web server's environment to override http://127.0.0.1:8000.
 
 Sign-in is off by default. To try it against a local Supabase Auth server, set
 SUPABASE_ISSUER to `http://127.0.0.1:54321/auth/v1` and SUPABASE_PUBLISHABLE_KEY for the

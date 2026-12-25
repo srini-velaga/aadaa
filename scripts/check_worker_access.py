@@ -19,17 +19,18 @@ PLAID = {"plaid-client-id", "plaid-secret"}
 READERS = {
     "plaid-client-id": {API, WORKER, RECEIVER},
     "plaid-secret": {API, WORKER, RECEIVER},
-    "bank-token-keys": {API, WORKER},
     "worker-db-password": {WORKER},
     "webhook-db-password": {RECEIVER},
     "private-db-password": {API},
 }
 # The secrets that each service may receive. The API has the bank's while links are on.
 RECEIVES = {
-    WORKER: PLAID | {"bank-token-keys", "worker-db-password", "supabase-ca"},
+    WORKER: PLAID | {"worker-db-password", "supabase-ca"},
     RECEIVER: PLAID | {"webhook-db-password", "supabase-ca"},
-    API: PLAID | {"bank-token-keys", "private-db-password", "supabase-ca"},
+    API: PLAID | {"private-db-password", "supabase-ca"},
 }
+# The key that seals bank tokens, and the one that it replaced.
+RING, KEY, OLD_KEY = "aadaa", "bank-tokens", "bank-token-keys"
 DEMO_SECRETS = {"demo-db-password", "supabase-ca"}
 BANK_APIS = {"cloudtasks.googleapis.com", "cloudscheduler.googleapis.com"}
 INGRESS = "run.googleapis.com/ingress"
@@ -131,6 +132,16 @@ def check_private(project: Project) -> list[str]:
         role = "roles/secretmanager.secretAccessor"
         if found != {(role, project.account(reader)) for reader in readers}:
             problems.append(f"{secret} can be read by others than {sorted(readers)}")
+
+    if OLD_KEY in project.secrets:
+        problems.append(f"{OLD_KEY} is still there, though nothing needs it")
+    place = ("--location", project.region)
+    role = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+    users = {(role, project.account(name)) for name in (API, WORKER)}
+    ring = ("kms", "keyrings", "get-iam-policy", RING, *place)
+    key = ("kms", "keys", "get-iam-policy", KEY, "--keyring", RING, *place)
+    if project.policy(*ring) or project.policy(*key) != users:
+        problems.append("Others than the API and the worker can use the bank token key")
 
     queue = ("tasks", "queues", "get-iam-policy", "bank-refresh")
     if project.policy(*queue, "--location", TASKS_REGION) != {

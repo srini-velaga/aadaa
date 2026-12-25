@@ -1654,9 +1654,9 @@ export interface components {
             account_id: string;
             /**
              * Amount Column
-             * @description A name from the file's first row, as written there.
+             * @description The one column with all amounts. Leave it and positive_amounts out for a file that has a column each for money out and money in.
              */
-            amount_column: string;
+            amount_column?: string | null;
             /**
              * Content
              * @description The original file, Base64 encoded. UTF-8 text of at most 1000000 bytes and 5000 rows, separated by commas.
@@ -1675,8 +1675,18 @@ export interface components {
              * @description A name from the file's first row, as written there.
              */
             merchant_column: string;
-            /** @description What an amount without a minus sign means in this file. Ask the owner, because many card files list purchases as positive numbers. */
-            positive_amounts: components["schemas"]["PositiveAmounts"];
+            /**
+             * Money In Column
+             * @description Often called Credit. Needs money_out_column too.
+             */
+            money_in_column?: string | null;
+            /**
+             * Money Out Column
+             * @description Often called Debit. Needs money_in_column too.
+             */
+            money_out_column?: string | null;
+            /** @description What an amount without a minus sign means in amount_column, which needs it. Ask the owner, because many card files list purchases as positive numbers. */
+            positive_amounts?: components["schemas"]["PositiveAmounts"] | null;
         };
         /** NewLink */
         NewLink: {

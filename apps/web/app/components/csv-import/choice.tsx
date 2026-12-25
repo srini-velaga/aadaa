@@ -7,6 +7,7 @@ export function Choice({
   value,
   options,
   suggested,
+  settled,
   hint,
   problem,
   onChange,
@@ -16,6 +17,8 @@ export function Choice({
   options: readonly { value: string; label: string }[];
   /** Whether the page filled it in. */
   suggested?: boolean;
+  /** Whether it always has a value, so that there is no empty option. */
+  settled?: boolean;
   hint?: ReactNode;
   problem?: string;
   onChange: (value: string) => void;
@@ -49,7 +52,7 @@ export function Choice({
         onChange={({ target }) => onChange(target.value)}
         className={INPUT_CLASS}
       >
-        <option value="">Choose…</option>
+        {!settled && <option value="">Choose…</option>}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
