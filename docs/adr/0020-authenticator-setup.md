@@ -56,7 +56,8 @@ it, so Supabase will probably end the session in both tabs when the other one re
 
 The tests use a pretend server that follows
 [the rules in Supabase's code](https://github.com/supabase/auth/blob/master/internal/api/mfa.go).
-Before inviting anyone:
+Before inviting anyone, do these. On 2026-12-24 `make check-private` passed the third and the
+session part of the fifth on the real project. The others are still open.
 
 1. Set up with a real app by scanning, by the link on a phone and by typing the key.
 2. Add a backup, sign in with each, then remove one while it is signed in elsewhere. The

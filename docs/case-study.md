@@ -95,7 +95,7 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 ## What it does not do yet
 
 - **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, but its server side has only run in Plaid's free test environment, and its screens only against a stand-in.
-- **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has not run on a hosted site yet.
+- **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy, with made-up data.
 - **No custom alerts.** They are one of the reasons for building the app, and they are still to come.
 - **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.
 - **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging and a rehearsed rollback are still to do. Nightly backups and a restore are built, but have not run on a hosted database.
