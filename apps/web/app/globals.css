@@ -15,6 +15,30 @@
   --color-danger: #fdf2f0;
   --color-series-primary: #067a52;
   --color-series-secondary: #df7631;
+  --color-page: #eef2f0;
+  --color-peach: #ffd9bf;
+  --color-mist: #6fb698;
+  --color-sun: #f26b21;
+  --color-on-ink-spending: #f08a4b;
+  --color-on-ink-muted: #b7c4bd;
+  --color-housing: #3b5bdb;
+  --color-housing-text: #2b45ae;
+  --color-housing-tint: #e3e8fb;
+  --color-transport: #e8590c;
+  --color-transport-text: #a83f06;
+  --color-transport-tint: #fde5d6;
+  --color-groceries: #0e9f6e;
+  --color-groceries-text: #08694a;
+  --color-groceries-tint: #d8f3e7;
+  --color-utilities: #7048e8;
+  --color-utilities-text: #5433bd;
+  --color-utilities-tint: #e9e3fd;
+  --color-dining: #d6336c;
+  --color-dining-text: #a32150;
+  --color-dining-tint: #fbe0ea;
+  --color-other: #6b7a73;
+  --color-other-text: #3c4843;
+  --color-other-tint: #e6ebe8;
 }
 
 body {
@@ -22,12 +46,42 @@ body {
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
 }
+/* The app's own pages. The homepage and sign-in keep ivory until RKI-124 and 125. */
+:root:has(.app-shell) {
+  --wrap: 1200px;
+}
+:root:has(.app-shell) body {
+  background: var(--color-page);
+}
+.app-shell {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+/* The menu stays at the bottom of a small window, unless that window is so short, for
+   example zoomed in far, that it would hide much of the page. */
+@media screen and (width < 64rem) and (height >= 20rem) {
+  :root:has(.app-shell) {
+    scroll-padding-bottom: calc(
+      min(4rem, 72px) + 1rem + env(safe-area-inset-bottom)
+    );
+  }
+  .app-shell {
+    padding-bottom: calc(min(4rem, 72px) + 1px + env(safe-area-inset-bottom));
+  }
+  .main-menu {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+}
 /* ECharts can set an inline font shorthand on SVG labels. */
 [role="slider"] svg text {
   font-variant-numeric: tabular-nums !important;
 }
 .wrap {
-  width: min(1120px, 90%);
+  width: min(var(--wrap, 1120px), 90%);
   margin-inline: auto;
 }
 .balance-report {
