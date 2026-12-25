@@ -6,12 +6,12 @@ from unittest.mock import Mock, patch
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from finance_api.limits import ANYONE, SIGNED_IN
 from providers.csv_import import MAX_BYTES
 from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
 app = import_module("finance_api").app
+limits = import_module("finance_api.limits")
 
 
 def test_private_accounts_require_authentication() -> None:
@@ -84,7 +84,7 @@ def test_a_large_body_needs_a_sign_in(
         )
         return answer
 
-    assert send(ANYONE, None).status_code == 401
+    assert send(limits.ANYONE, None).status_code == 401
     for access, status in (
         (None, 413),
         ("invalid", 401),
@@ -92,14 +92,14 @@ def test_a_large_body_needs_a_sign_in(
         (token(amr=[]), 401),
         (token(aal="aal1"), 403),
     ):
-        refused = send(ANYONE + 1, access)
+        refused = send(limits.ANYONE + 1, access)
         assert refused.status_code == status
         assert "no-store" in refused.headers["cache-control"]
     # Large enough for the largest file, in Base64.
-    assert SIGNED_IN > MAX_BYTES * 4 / 3 + 10_000
+    assert limits.SIGNED_IN > MAX_BYTES * 4 / 3 + 10_000
     # It gets as far as the database, which is not there.
-    assert send(SIGNED_IN, token()).status_code == 503
-    assert send(SIGNED_IN + 1, token()).status_code == 413
+    assert send(limits.SIGNED_IN, token()).status_code == 503
+    assert send(limits.SIGNED_IN + 1, token()).status_code == 413
 
 
 def test_api_signature_and_mfa(token: Callable[..., str]) -> None:
