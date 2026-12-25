@@ -155,13 +155,17 @@ On each visit the sun and the hills or fields of a scene rise once and the birds
 
 ## Homepage
 
-The [homepage](../apps/web/app/components/home/home.tsx) and [sign-in](../apps/web/app/components/public-frame.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
+The [homepage](../apps/web/app/components/home/home.tsx), [sign-in](../apps/web/app/components/public-frame.tsx) and the [privacy policy](../apps/web/app/privacy/policy.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
 
 The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They take their figures, icons and hills from the tiles of the app. They are still pictures, so the hills and the fields have no arrow keys, and the hills no table or label for the highest month; the linked page has them. The hills end where their scale starts. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
 
 ## Sign-in
 
 [Sign-in](../apps/web/app/components/public-frame.tsx), the authenticator steps and the page after a deletion are white tiles in the homepage's sky, one below the other and at most 576px wide. The homepage's landscape stays at the bottom and keeps its size from step to step. It carries no data and follows the same motion rules. From 640px it has no birds, because they would fly half behind a tile. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
+
+## Privacy policy
+
+The [policy](../apps/web/app/privacy/policy.tsx) is one white tile in the same sky, at most 768px wide. Its tables are lists of a name and its details, side by side from 640px and stacked below. The demo and the private site show the same text. The homepage, sign-in and Settings link to it.
 
 ## Logo
 

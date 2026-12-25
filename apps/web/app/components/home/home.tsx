@@ -180,6 +180,11 @@ export function Home(places: Places) {
         </p>
         <ul className="flex flex-wrap gap-x-6">
           <li>
+            <Link href="/privacy" prefetch={false} className={footerLink}>
+              Privacy policy
+            </Link>
+          </li>
+          <li>
             <a href={CASE_STUDY} className={footerLink}>
               How it was built
             </a>

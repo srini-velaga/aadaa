@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   useEffect,
   useId,
@@ -557,6 +558,20 @@ export function AuthPanel({
                   </p>
                 ) : null}
               </div>
+
+              {live ? (
+                <p className="text-sm leading-6 text-muted">
+                  Before your first sign-in, read what we store and why in our{" "}
+                  <Link
+                    href="/privacy"
+                    prefetch={false}
+                    className="font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  >
+                    privacy policy
+                  </Link>
+                  .
+                </p>
+              ) : null}
 
               <div className="pt-1">
                 <button

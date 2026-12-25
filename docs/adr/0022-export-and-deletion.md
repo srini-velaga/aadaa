@@ -136,10 +136,11 @@ refused and removed at Plaid.
 | Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
 | Our nightly copies, which only the owner of the app can open | Up to 7 days ([0024](0024-backups.md)) |
 | Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
+| The emails we sent, at Resend, with the email address | Up to [30 days](https://resend.com/pricing) on its free plan |
 | What Plaid keeps under [its own rules](https://plaid.com/legal/#end-user-privacy-policy). It knows our random ID, which we send when a bank is linked | Plaid decides |
 | Requests in the host's logs, which can hold a search text | Until those logs expire |
 
-Say in the app that backups keep a copy for up to 7 days.
+Say in the app that backups keep a copy for up to 7 days. The [privacy policy](../../apps/web/app/privacy/policy.tsx) repeats these limits, so change both together.
 
 ### After restoring a backup
 

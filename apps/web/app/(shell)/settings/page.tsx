@@ -1,4 +1,5 @@
-import { Activity, Settings } from "lucide-react";
+import { Activity, Settings, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { EmptyState, PageTitle } from "../../components/shell";
 import {
   ICON_CLASS,
@@ -28,6 +29,30 @@ export default function SettingsPage() {
           now.
         </EmptyState>
       )}
+      <section
+        aria-labelledby="privacy-heading"
+        className={`${TILE_CLASS} mt-4 wrap-anywhere`}
+      >
+        <span aria-hidden="true" className={ICON_CLASS}>
+          <ShieldCheck size={20} />
+        </span>
+        <h2
+          id="privacy-heading"
+          className="mt-4 text-2xl font-bold tracking-tight"
+        >
+          Privacy
+        </h2>
+        <p className="mt-3 max-w-prose leading-7 text-muted">
+          What we store, why, for how long and who else handles it.
+        </p>
+        <Link
+          href="/privacy"
+          prefetch={false}
+          className="mt-2 inline-flex min-h-11 items-center font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          Read the privacy policy
+        </Link>
+      </section>
       <section
         aria-labelledby="connection-heading"
         className={`${TILE_CLASS} mt-4 wrap-anywhere`}
