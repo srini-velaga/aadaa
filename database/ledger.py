@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from itertools import batched
 from typing import Any
@@ -15,6 +15,7 @@ from financial_core.cash_flow import TransferDecision, TransferPair
 from financial_core.ledger import Category, Transaction
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 
 from database.models import (
     CategoryOverride,
@@ -445,6 +446,179 @@ def _replace(
     _move_answers(conn, owner_id, old_id, new_id)
     remove_transaction(conn, owner_id, *old)
     _settle(conn, owner_id, *new)
+
+
+def split_transactions(
+    conn: Connection,
+    owner_id: UUID,
+    old_account_id: UUID,
+    new_account_id: UUID,
+    link_number: int,
+    since: datetime,
+) -> None:
+    """Give a new account the rows that came under this link or a later one.
+
+    What was hidden in the old account since then counts there again, unless its source
+    lists it in another account now. A pending row is hidden or stays so, because its
+    source reports nothing more under the old link. Where both now hold an equal row,
+    the owner's answer returns to the one in the old account.
+    """
+    lock_ledger(conn, owner_id)
+    elsewhere = aliased(TransactionRow)
+    synced = (
+        TransactionRow.owner_id == owner_id,
+        TransactionRow.account_id == old_account_id,
+        TransactionRow.import_id.is_(None),
+    )
+    conn.execute(
+        sa.update(TransactionRow)
+        .where(*synced, TransactionRow.link_number >= link_number)
+        .values(account_id=new_account_id, link_number=0)
+    )
+    conn.execute(
+        sa.update(TransactionRow)
+        .where(*synced, TransactionRow.removed_at.is_(None), TransactionRow.pending)
+        .values(removed_at=sa.func.now(), current=False)
+    )
+    conn.execute(
+        sa.update(TransactionRow)
+        .where(
+            *synced,
+            TransactionRow.removed_at >= since,
+            ~TransactionRow.pending,
+            ~sa.exists().where(
+                elsewhere.owner_id == TransactionRow.owner_id,
+                elsewhere.source_id == TransactionRow.source_id,
+                elsewhere.import_id.is_(None),
+                elsewhere.removed_at.is_(None),
+            ),
+        )
+        .values(removed_at=None)
+    )
+    _settle_waiting(conn, owner_id, old_account_id)
+    answered = answered_transactions(conn, owner_id)
+    moved: dict[tuple[Any, ...], list[UUID]] = {}
+    # The source may have withdrawn the row that the answer had gone to.
+    for current in (True, False):
+        for row in _facts(conn, owner_id, new_account_id, current):
+            if row.id in answered:
+                moved.setdefault(tuple(row)[1:], []).append(row.id)
+    for row in _facts(conn, owner_id, old_account_id, True) if moved else ():
+        if row.id not in answered and (equal := moved.get(tuple(row)[1:])):
+            _move_answers(conn, owner_id, equal.pop(0), row.id)
+
+
+def combine_transactions(
+    conn: Connection,
+    owner_id: UUID,
+    old_account_id: UUID,
+    new_account_id: UUID,
+    link_number: int,
+) -> None:
+    """Move every row into another account, under this link, and leave none behind."""
+    lock_ledger(conn, owner_id)
+    of_owner = TransactionRow.owner_id == owner_id
+    held = select(TransactionRow.source_id).where(
+        of_owner, TransactionRow.account_id == new_account_id
+    )
+    old = (of_owner, TransactionRow.account_id == old_account_id)
+    shared = conn.execute(
+        select(TransactionRow.__table__).where(*old, TransactionRow.source_id.in_(held))
+    ).all()
+    conn.execute(
+        sa.update(TransactionRow)
+        .where(*old, TransactionRow.source_id.not_in(held))
+        .values(account_id=new_account_id, link_number=link_number)
+    )
+    conn.execute(
+        # Also if both were withdrawn, because the days still count as covered.
+        sa.update(TransactionRow)
+        .where(
+            of_owner,
+            TransactionRow.account_id == new_account_id,
+            TransactionRow.source_id.in_([row.source_id for row in shared]),
+        )
+        .values(link_number=link_number)
+    )
+    changes: list[Change] = []
+    for row in shared:
+        if row.removed_at is None:
+            changes.append(
+                Record(
+                    account_id=new_account_id,
+                    source_id=row.source_id,
+                    currency=row.currency,
+                    amount=row.amount,
+                    posted_on=row.posted_on,
+                    pending=row.pending,
+                    merchant=row.merchant,
+                    provider_category=_category(row.provider_category),
+                    predecessor_source_id=row.predecessor_source_id,
+                    link_number=link_number,
+                )
+            )
+        changes.append(Move(row.source_id, old_account_id, new_account_id))
+    apply_changes(conn, owner_id, changes)
+    if shared:
+        conn.execute(sa.delete(TransactionRow).where(*old))
+    _settle_waiting(conn, owner_id, new_account_id)
+
+
+def _settle_waiting(conn: Connection, owner_id: UUID, account_id: UUID) -> None:
+    """Settle what the rows that came to an account change in it.
+
+    A row that its source still lists may count now. One that was here can have been
+    replaced by one that came, which then takes over its answers.
+    """
+    row, newer = TransactionRow, aliased(TransactionRow)
+    waiting = (
+        row.owner_id == owner_id,
+        row.account_id == account_id,
+        row.removed_at.is_(None),
+        ~row.current,
+    )
+    linked = sa.exists().where(
+        newer.owner_id == row.owner_id,
+        newer.account_id == row.account_id,
+        newer.predecessor_source_id == row.source_id,
+    )
+    # Most rows replace nothing and are not replaced.
+    conn.execute(
+        sa.update(row)
+        .where(*waiting, row.predecessor_source_id.is_(None), ~linked)
+        .values(current=True)
+    )
+    answered = answered_transactions(conn, owner_id)
+    replaced = select(row.source_id).where(
+        row.owner_id == owner_id,
+        row.account_id == account_id,
+        sa.or_(row.current, row.id.in_(answered)),
+        linked.where(newer.removed_at.is_(None)),
+    )
+    unsettled = select(row.source_id).where(*waiting).union(replaced)
+    for source_id in conn.scalars(unsettled).all():
+        _settle(conn, owner_id, account_id, source_id)
+
+
+def _facts(
+    conn: Connection, owner_id: UUID, account_id: UUID, current: bool
+) -> Sequence[Row[Any]]:
+    """The ID of each row that is current, or is not, and what an equal one has too."""
+    return conn.execute(
+        select(
+            TransactionRow.id,
+            TransactionRow.posted_on,
+            TransactionRow.pending,
+            TransactionRow.amount,
+            TransactionRow.merchant,
+        )
+        .where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.account_id == account_id,
+            TransactionRow.current == current,
+        )
+        .order_by(TransactionRow.id)
+    ).all()
 
 
 def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) -> None:

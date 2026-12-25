@@ -118,10 +118,9 @@ export function whatBecame(
   const bank = banks.find((row) => row.id === id);
   if (!bank || isOver(bank)) return { state: "ended" };
   if (bank.possible_copies.some((row) => row.id === copy.id)) return null;
-  // One that was added keeps the question's ID. Without that, it may have been taken for
-  // any of the others, or the bank no longer lists it.
-  const added = bank.accounts.some((row) => row.account_id === copy.id);
-  return same_as === null && added
+  // Without this answer, another one was given or the bank no longer lists it.
+  const answer = bank.answered_copies.find((row) => row.id === copy.id);
+  return answer?.same_as === same_as
     ? { state: "answered", bank }
     : { state: "settled", bank };
 }
@@ -331,6 +330,59 @@ export function bankSource(session: Session) {
     return { state: "unsure", consent: consent_id };
   }
 
+  /** `became` tells what the list says of an answer whose reply was lost. */
+  async function sayWhich(
+    method: "POST" | "PUT",
+    id: string,
+    copy_id: string,
+    same_as: string | null,
+    became: (banks: readonly Bank[]) => Settled | null,
+  ): Promise<Answered> {
+    const began = Date.now();
+    const path = "/v1/connections/{connection_id}/possible-copies/{copy_id}";
+    const result = await ask((api, options) => {
+      const request = {
+        ...options,
+        params: { path: { connection_id: id, copy_id } },
+        body: { same_as },
+      };
+      return method === "PUT"
+        ? api.PUT(path, request)
+        : api.POST(path, request);
+    });
+    const status = result?.response.status;
+    if (status === 404) {
+      const banks = await list();
+      const bank = banks?.find((row) => row.id === id);
+      return {
+        state: banks && (!bank || isOver(bank)) ? "ended" : "settled",
+      };
+    }
+    if (status === 422)
+      return {
+        state: "stopped",
+        message:
+          "That account is no longer one of the choices. Look at the question again.",
+      };
+    // An update follows by itself, or the answer may still get through.
+    expectMore(copy_id, false);
+    if (result?.data) return { state: "answered", bank: result.data };
+    // The reply was lost, so look what the list says now.
+    const cutOff = Date.now() - began >= CUT_OFF_MS;
+    for (const wait of cutOff ? [0, 5_000, 10_000] : [0]) {
+      if (wait) await pause(wait);
+      const banks = await list();
+      const now = banks && became(banks);
+      if (now) return now;
+    }
+    return {
+      state: "stopped",
+      late: true,
+      message:
+        "We could not confirm that your answer was saved. Wait a minute. If nothing has changed here then, answer again.",
+    };
+  }
+
   return {
     list,
     finish,
@@ -430,54 +482,24 @@ export function bankSource(session: Session) {
       return finishSharing(id, started.data.consent_id);
     },
 
-    /** Says which account a possible copy is, or null for another. It is final. */
-    async answerCopy(
-      id: string,
-      copy: Copy,
-      same_as: string | null,
-    ): Promise<Answered> {
-      const copy_id = copy.id;
-      const began = Date.now();
-      const result = await ask((api, options) =>
-        api.POST("/v1/connections/{connection_id}/possible-copies/{copy_id}", {
-          ...options,
-          params: { path: { connection_id: id, copy_id } },
-          body: { same_as },
-        }),
-      );
-      const status = result?.response.status;
-      if (status === 404) {
-        const banks = await list();
-        const bank = banks?.find((row) => row.id === id);
-        return {
-          state: banks && (!bank || isOver(bank)) ? "ended" : "settled",
-        };
-      }
-      if (status === 422)
-        return {
-          state: "stopped",
-          message:
-            "That account is no longer one of the choices. Look at the question again.",
-        };
-      // An update follows by itself, or the answer may still get through.
-      expectMore(copy_id, false);
-      if (result?.data) return { state: "answered", bank: result.data };
-      // The reply was lost, so look whether the question is still there.
-      const cutOff = Date.now() - began >= CUT_OFF_MS;
-      for (const wait of cutOff ? [0, 5_000, 10_000] : [0]) {
-        if (wait) await pause(wait);
-        const banks = await list();
-        if (!banks) continue;
-        const now = whatBecame(banks, id, copy, same_as);
-        if (now) return now;
-      }
-      return {
-        state: "stopped",
-        late: true,
-        message:
-          "We could not confirm that your answer was saved. Wait a minute. If the question is still here then, answer again.",
-      };
-    },
+    /** Says which account a possible copy is, or null for another. */
+    answerCopy: (id: string, copy: Copy, same_as: string | null) =>
+      sayWhich("POST", id, copy.id, same_as, (banks) =>
+        whatBecame(banks, id, copy, same_as),
+      ),
+
+    /** Says it again, for one that was answered. The worker carries it out later. */
+    changeAnswer: (id: string, copy: Copy, same_as: string | null) =>
+      sayWhich("PUT", id, copy.id, same_as, (banks) => {
+        const bank = banks.find((row) => row.id === id);
+        if (!bank || isOver(bank)) return { state: "ended" };
+        const answer = bank.answered_copies.find((row) => row.id === copy.id);
+        if (!answer) return { state: "settled", bank };
+        // One that is late was given before, so this one may not have arrived.
+        return answer.same_as === same_as && !answer.change_is_late
+          ? { state: "answered", bank }
+          : null;
+      }),
 
     async disconnect(id: string, code: string): Promise<Disconnected> {
       checkSession();

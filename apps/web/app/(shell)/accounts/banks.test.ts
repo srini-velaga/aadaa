@@ -25,6 +25,7 @@ const bank: Bank = {
   holdings_updated_at: null,
   accounts: [],
   possible_copies: [],
+  answered_copies: [],
 };
 const ok = (data: unknown) => ({ data, response: new Response() });
 const no = (status: number, error: object = {}) => ({
@@ -52,6 +53,7 @@ function source(sessionId = "first") {
   const api = {
     GET: vi.fn(async (): Promise<unknown> => ok([bank])),
     POST: vi.fn(async (): Promise<unknown> => ok(bank)),
+    PUT: vi.fn(async (): Promise<unknown> => ok(bank)),
     DELETE: vi.fn(async (): Promise<unknown> => ok(bank)),
   };
   const check = vi.fn(async (): Promise<object> => ({ value: true }));
@@ -440,19 +442,30 @@ it("sends an answer about a possible copy, then looks for the update", async () 
 it("finds out what became of an answer that was lost", async () => {
   const s = source();
   const open = { ...bank, possible_copies: [{ id: "copy-1" }] };
-  const added = { ...bank, accounts: [{ account_id: "copy-1" }] };
+  const says = (same_as: string | null) => ({
+    ...bank,
+    answered_copies: [{ id: "copy-1", same_as }],
+  });
   const answer = (same_as: string | null, ...banks: unknown[]) => {
     s.POST.mockRejectedValueOnce(new Error("lost"));
     s.GET.mockResolvedValueOnce(ok(banks));
     return s.answerCopy("bank-1", COPY, same_as);
   };
   const settled = { state: "settled", bank };
-  expect(await answer(null, added)).toEqual({ state: "answered", bank: added });
-  // It may be this answer, or the bank no longer lists the account.
+  for (const one of [null, "old"])
+    expect(await answer(one, says(one))).toEqual({
+      state: "answered",
+      bank: says(one),
+    });
+  // The bank no longer lists the account.
   expect(await answer("old", bank)).toEqual(settled);
-  // Another tab gave the other answer, or the access is over.
   expect(await answer(null, bank)).toEqual(settled);
-  expect(await answer("old", added)).toEqual({ state: "settled", bank: added });
+  // Another tab gave another answer, or the access is over.
+  for (const other of [null, "other"])
+    expect(await answer("old", says(other))).toEqual({
+      state: "settled",
+      bank: says(other),
+    });
   const over = { ...bank, state: "disconnected" };
   expect(await answer("old", over)).toEqual({ state: "ended" });
   expect(await answer("old")).toEqual({ state: "ended" });
@@ -480,6 +493,55 @@ it("waits for an answer that was cut off and may still be saved", async () => {
   await vi.runAllTimersAsync();
   expect(await answer).toEqual({ state: "settled", bank });
   expect(s.POST).toHaveBeenCalledTimes(1);
+});
+
+it("changes an answer, also when the reply is lost", async () => {
+  const s = source("changes");
+  const says = (same_as: string | null, changing = true) => ({
+    ...bank,
+    answered_copies: [{ id: "copy-1", same_as, changing }],
+  });
+  const change = (same_as: string | null) =>
+    s.changeAnswer("bank-1", COPY, same_as);
+  s.PUT.mockResolvedValueOnce(ok(says("old")));
+  expect(await change("old")).toEqual({
+    state: "answered",
+    bank: says("old"),
+  });
+  expect(s.PUT).toHaveBeenCalledWith(
+    "/v1/connections/{connection_id}/possible-copies/{copy_id}",
+    {
+      params: { path: { connection_id: "bank-1", copy_id: "copy-1" } },
+      body: { same_as: "old" },
+    },
+  );
+  expect(s.POST).not.toHaveBeenCalled();
+  s.PUT.mockResolvedValueOnce(no(404));
+  expect(await change(null)).toEqual({ state: "settled" });
+
+  const lost = (same_as: string | null, ...banks: unknown[]) => {
+    s.PUT.mockRejectedValueOnce(new Error("lost"));
+    s.GET.mockResolvedValueOnce(ok(banks));
+    return change(same_as);
+  };
+  expect(await lost(null, says(null, false))).toEqual({
+    state: "answered",
+    bank: says(null, false),
+  });
+  // It was given before, and the worker failed to carry it out.
+  const [answer] = says("old").answered_copies;
+  const late = {
+    ...bank,
+    answered_copies: [{ ...answer, change_is_late: true }],
+  };
+  expect(await lost("old", late)).toMatchObject({ state: "stopped" });
+  expect(await lost("old", bank)).toEqual({ state: "settled", bank });
+  expect(await lost("old")).toEqual({ state: "ended" });
+  expect(await lost("old", says(null, false))).toEqual({
+    state: "stopped",
+    late: true,
+    message: expect.stringMatching(/could not confirm/),
+  });
 });
 
 it("disconnects one bank with a new code", async () => {

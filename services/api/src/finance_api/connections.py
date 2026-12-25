@@ -1,7 +1,8 @@
 """The signed-in owner's bank connections and how current their balances are."""
 
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from financial_core.privacy import Action
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row
 
-from database.linking import possible_copies
+from database.linking import answered_copies, possible_copies
 from database.refresh import connections, linked_balances, withdraw_consent
 
 from .accounts import NOT_FOUND, Access
@@ -25,6 +26,10 @@ ACTIONS: dict[ConnectionState, Literal["reconnect", "retry"]] = {
     ConnectionState.REAUTH_REQUIRED: "reconnect",
     ConnectionState.PAUSED: "retry",
 }
+
+
+# Longer than the three tasks of a job take, see financial_core.jobs.
+CHANGES_WITHIN = timedelta(hours=1)
 
 
 class LinkedAccount(BaseModel):
@@ -53,6 +58,27 @@ class PossibleCopy(BaseModel):
     currency: str
     may_be: list[UUID] = Field(
         description="The accounts it may be. The bank no longer lists these."
+    )
+
+
+class AnsweredCopy(PossibleCopy):
+    may_be: list[UUID] = Field(
+        description="The accounts that the owner can still say it is."
+    )
+    same_as: UUID | None = Field(
+        description="The owner's last answer. Null if it is another account."
+    )
+    changing: bool = Field(
+        description=(
+            "True until a background update has carried out that answer. Every total "
+            "still follows the one before."
+        )
+    )
+    change_is_late: bool = Field(
+        description=(
+            "True when that takes so long that it may have failed. Sending the answer "
+            "again starts another update."
+        )
     )
 
 
@@ -116,6 +142,9 @@ class BankConnection(BaseModel):
             "account that is already here a new ID. Ask the owner about each one."
         )
     )
+    answered_copies: list[AnsweredCopy] = Field(
+        description="Those that the owner has answered and can change the answer of."
+    )
 
 
 def _revocation(
@@ -161,8 +190,16 @@ def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
             )
         )
     asked: dict[UUID, list[PossibleCopy]] = defaultdict(list)
-    for row in possible_copies(conn, owner):
-        asked[row.connection_id].append(PossibleCopy.model_validate(dict(row._mapping)))
+    for copy in possible_copies(conn, owner):
+        asked[copy.connection_id].append(PossibleCopy.model_validate(asdict(copy)))
+    answered: dict[UUID, list[AnsweredCopy]] = defaultdict(list)
+    for copy in answered_copies(conn, owner):
+        changing = copy.change_asked_at is not None
+        facts = asdict(copy) | {"changing": changing, "change_is_late": False}
+        if copy.change_asked_at is not None:
+            facts["same_as"] = copy.change_to
+            facts["change_is_late"] = copy.change_asked_at < now - CHANGES_WITHIN
+        answered[copy.connection_id].append(AnsweredCopy.model_validate(facts))
     return [
         BankConnection(
             id=row.id,
@@ -181,6 +218,7 @@ def load_connections(conn: Connection, owner: UUID) -> list[BankConnection]:
             holdings_updated_at=row.holdings_success_at,
             accounts=linked[row.id],
             possible_copies=asked[row.id],
+            answered_copies=answered[row.id],
         )
         for row in conn.execute(connections(owner))
     ]

@@ -131,7 +131,7 @@ was disconnected. Stop the worker and keep people signed out until this is done:
 | Login | New access |
 | --- | --- |
 | `finance_private` | Ask for a deletion, add and use confirmations, withdraw consent. It cannot delete an owner's data or undo a withdrawal |
-| `finance_worker` | Delete rows, but only of an owner in `erasures`, where it can add none. A policy on each table enforces this, so any other delete finds no rows. A token goes only after its connection has ended |
+| `finance_worker` | Delete rows, but only of an owner in `erasures`, where it can add none. A policy on each table enforces this, so any other delete finds no rows. The one exception is moving what a bank reported after an owner changed an answer ([0021](0021-linking-a-bank.md)). A token goes only after its connection has ended |
 
 `finance_sync.owners_with_work` from [0018](0018-bank-events-and-jobs.md) now also returns
 the IDs of owners who asked to be deleted. `finance_sync.erase_login` deletes one owner's

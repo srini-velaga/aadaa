@@ -68,9 +68,9 @@ for every account when it links a connection.
 | Not linked at all, such as one opened later | The sync stops with `UnknownAccount` and stores nothing. Link the account and sync again |
 
 Giving an account to one that had none clears the cursor, so that the next sync fetches the
-history that was skipped. A link never moves from one account to another. An account can
-continue under a new ID from the provider, though, and [0021](0021-linking-a-bank.md) says
-when. Its old ID is then retired. If the provider lists that one again, the update counts as
+history that was skipped. A sync never moves a link from one account to another. An account
+can continue under a new ID from the provider, though, and an owner can change what they
+said about that. [0021](0021-linking-a-bank.md) says when. Its old ID is then retired. If the provider lists that one again, the update counts as
 failed, as with an ID that is not linked at all.
 
 If the provider moves a transaction to another account, the old copy is hidden and the
