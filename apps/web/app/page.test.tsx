@@ -50,7 +50,6 @@ it("shows all three loading states without inventing balances", () => {
   expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(3);
   expect(html).not.toContain("Unavailable");
   expect(html).toContain("Loading cash flow");
-  expect(html).toContain("Sample data only");
   expect(html).not.toMatch(/local|synthetic/i);
   expect(html).not.toMatch(/\$\d/);
 });

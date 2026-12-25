@@ -39,14 +39,17 @@ beforeEach(() => {
 });
 
 describe("app shell", () => {
-  it("puts a skip link to main first, then the five routes in order", () => {
+  it("puts a skip link to main first, then the five routes, then the page", () => {
     const html = renderShell("/");
-    const [skip, ...nav] = links(html);
+    const [skip, ...rest] = links(html);
     expect(skip).toMatchObject({
       href: "#main-content",
       label: "Skip to main content",
     });
-    expect(nav.map(({ href, label }) => [href, label])).toEqual(ROUTES);
+    expect(rest.map(({ href, label }) => [href, label])).toEqual([
+      ...ROUTES,
+      [expect.stringContaining("github.com"), "How it was built"],
+    ]);
     expect(html.match(/<nav\b/g)).toHaveLength(1);
     expect(html).toContain('<nav aria-label="Main"');
     expect(html).toMatch(

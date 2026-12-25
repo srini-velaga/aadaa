@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { PageTitle } from "../../components/shell";
-import { signInConfig } from "../../session/config";
 import { Landscape } from "./frame";
 
 export default function OverviewLayout({ children }: { children: ReactNode }) {
@@ -13,11 +12,6 @@ export default function OverviewLayout({ children }: { children: ReactNode }) {
         </div>
         {children}
       </div>
-      {!signInConfig() && (
-        <footer className="py-6">
-          <p className="text-sm text-muted">Sample data only</p>
-        </footer>
-      )}
     </>
   );
 }

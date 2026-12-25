@@ -39,7 +39,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         main = page.get_by_role("main")
         expect(main.get_by_role("heading", name="No accounts yet")).to_be_visible()
         for role in ("article", "table", "link"):
-            expect(main.get_by_role(role)).to_have_count(0)
+            expect(main.locator(".balance-report").get_by_role(role)).to_have_count(0)
         expect(main).not_to_contain_text("Unavailable")
         seed(demo)
         seed_history(demo)
