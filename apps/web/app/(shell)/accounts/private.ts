@@ -160,6 +160,7 @@ export function privateSource(session: Session, update: Update) {
       : `Saved ${account.name}.`;
     return {
       ok: true,
+      created: earlier ? undefined : account.id,
       message:
         message +
         (balances.historyFailed ? " Reload its history with Try again." : ""),

@@ -360,7 +360,8 @@ describe("manual account UI accessibility and rendering", () => {
       />,
     );
     expect(emptyActiveHtml).toContain('role="status"');
-    expect(emptyActiveHtml).toContain("None that is open.");
+    expect(emptyActiveHtml).toContain("Archived accounts");
+    expect(emptyActiveHtml).not.toContain("Accounts you keep by hand");
   });
 });
 
@@ -558,9 +559,8 @@ it("shows bank accounts under their own title when their bank has no tile", () =
   expect(html.indexOf("Accounts from your banks")).toBeLessThan(
     html.indexOf(bankAccount.name),
   );
-  expect(html.indexOf(bankAccount.name)).toBeLessThan(
-    html.indexOf("Accounts you keep by hand"),
-  );
+  // None is kept by hand, so that list is left out.
+  expect(html).not.toContain("Accounts you keep by hand");
 });
 
 it("lists the accounts before the form, and can keep the form closed", () => {

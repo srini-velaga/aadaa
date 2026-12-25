@@ -1,6 +1,7 @@
 """Manual accounts through Next.js and the private API with synthetic owners."""
 
 import os
+import re
 import sys
 from collections.abc import Callable
 from decimal import Decimal
@@ -51,16 +52,28 @@ def test_browser_manual_accounts(
         expect(email).to_be_visible()
         expect(main.get_by_role("button", name="Add account")).to_have_count(0)
         sign_in(page, first)
-        empty = main.get_by_text("None yet.")
-        expect(empty).to_be_visible()
+        # Without an account the page starts with the ways to add one.
+        ways = main.get_by_role("heading", name="How do you want to add an account?")
+        expect(ways).to_be_visible()
         # Without an account there is nothing to draw.
         scene = main.locator(".scene")
         expect(scene).to_have_count(0)
         opener = main.get_by_role("button", name="Add account")
-        form = main.get_by_role("region", name="Add an account")
+        expect(opener).to_have_count(0)
+        form = main.get_by_role("region", name="Type in an account")
+        upload = main.get_by_role("region", name="Upload a file")
+        by_hand = main.get_by_role("button", name="Type it in")
+        by_file = main.get_by_role("button", name="Upload a file")
+        back = main.get_by_role("button", name="All ways to add")
         expect(form).to_have_count(0)
-        opener.click()
-        expect(form.get_by_role("heading", name="Add an account")).to_be_focused()
+        by_hand.click()
+        expect(form.get_by_role("heading", name="Type in an account")).to_be_focused()
+        # Only the way that was picked is on the page.
+        expect(ways).to_have_count(0)
+        expect(main.get_by_text(re.compile("Connect a bank|Plaid"))).to_have_count(0)
+        back.click()
+        expect(ways).to_be_focused()
+        by_hand.click()
         name = form.get_by_label("Account name")
         add = form.get_by_role("button", name="Save account")
         currency = form.get_by_label("Currency")
@@ -97,17 +110,35 @@ def test_browser_manual_accounts(
         page.reload()
         expect(reserve).to_contain_text("Unavailable")
 
-        # What was typed survives closing the form.
+        # What was typed survives closing the form and picking the other way.
         opener.click()
+        expect(ways).to_be_focused()
+        expect(opener).to_have_count(0)
+        by_hand.click()
         name.fill("Half a na")
-        form.get_by_role("button", name="Close").click()
+        form.get_by_role("button", name="Cancel").click()
         expect(form).to_have_count(0)
         expect(opener).to_be_focused()
         opener.click()
-        expect(name).to_have_value("Half a na")
-        name.fill("")
+        by_file.click()
+        expect(upload.get_by_role("heading", name="Upload a file")).to_be_focused()
+        named = upload.get_by_label("Account name")
+        expect(named).to_have_value("Half a na")
+        named.fill("")
+        # An account that exists only needs the file.
+        into = upload.get_by_label("Which account is the file from?")
+        into.select_option("Reserve")
+        expect(named).to_be_hidden()
+        upload.get_by_role("link", name="Choose the file").click()
+        page.wait_for_url("**/transactions/import")
+        expect(main.get_by_label("Account", exact=True)).to_contain_text("Reserve")
+        chosen = "el => el.selectedOptions[0].textContent"
+        assert main.get_by_label("Account", exact=True).evaluate(chosen) == "Reserve"
+        page.go_back()
         opener.click()
-        expect(form).to_have_count(0)
+        main.get_by_role("button", name="Cancel").click()
+        expect(ways).to_have_count(0)
+        expect(opener).to_be_focused()
         page.set_viewport_size({"width": 1280, "height": 900})
         controls = reserve.get_by_role("button")
         expect(controls).to_have_count(4)
@@ -179,6 +210,7 @@ def test_browser_manual_accounts(
         # The figures above follow each change.
         expect(scene).to_contain_text("$500")
         opener.click()
+        by_hand.click()
         form.get_by_text("Debt", exact=True).click()
         name.fill("Travel card")
         currency.select_option("USD")
@@ -212,6 +244,9 @@ def test_browser_manual_accounts(
         expect(confirm).not_to_be_checked()
         amount.fill("100")
         add.click()
+        # The form closes, and the page says what was saved.
+        expect(main.get_by_text("Saved Travel card.")).to_be_focused()
+        expect(form).to_have_count(0)
         card = main.get_by_role("article", name="Travel card")
         expect(card).to_contain_text("$100.00 owed")
         expect(scene).to_contain_text("You owe $100.00")
@@ -263,6 +298,7 @@ def test_browser_manual_accounts(
         assert worth() == 200
 
         opener.click()
+        by_hand.click()
         for original in ("Wallet", "Cash"):
             name.fill(original)
             currency.select_option("USD")
@@ -271,8 +307,8 @@ def test_browser_manual_accounts(
             with page.expect_request("**/api/private/v1/accounts"):
                 add.click()
             # Only the form tells what became of a save, so it can't be closed yet.
-            expect(form.get_by_role("button", name="Close")).to_be_disabled()
-            opener.dispatch_event("click")
+            expect(form.get_by_role("button", name="Cancel")).to_be_disabled()
+            back.dispatch_event("click")
             expect(form).to_be_visible()
             lose_reply(held[0])
             expect(form.get_by_role("alert")).to_contain_text("could not confirm")
@@ -284,9 +320,10 @@ def test_browser_manual_accounts(
             add.click()
             expect(main.get_by_role("article", name=original)).to_have_count(1)
             if original == "Cash":
-                expect(form.get_by_role("status")).to_contain_text("created Cash")
+                expect(main.get_by_text(re.compile("created Cash"))).to_be_focused()
             page.reload()
             opener.click()
+            by_hand.click()
             expect(main.get_by_role("article", name=original)).to_have_count(1)
         # Totals that failed along with the accounts are asked for again.
         for path in ("accounts", "overview"):
@@ -319,12 +356,18 @@ def test_browser_manual_accounts(
         expect(page).to_have_url(url + "/")
         page.goto(url + "/accounts")
         sign_in(page, second)
-        expect(empty).to_be_visible()
+        expect(ways).to_be_visible()
         expect(main.locator("article")).to_have_count(0)
-        opener.click()
-        name.fill("Second owner")
-        currency.select_option("USD")
-        add.click()
+        # A new account for a file is saved first, then the import opens with it.
+        by_file.click()
+        expect(into).to_have_count(0)
+        named.fill("Second owner")
+        upload.get_by_role("button", name="Save and choose the file").click()
+        page.wait_for_url("**/transactions/import")
+        account = main.get_by_label("Account", exact=True)
+        expect(account).to_be_visible()
+        assert account.evaluate(chosen) == "Second owner"
+        page.goto(url + "/accounts")
         other = main.get_by_role("article", name="Second owner")
         expect(other).to_be_visible()
         expect(main).to_contain_text("accounts included")

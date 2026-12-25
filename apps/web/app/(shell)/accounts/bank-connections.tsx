@@ -11,11 +11,15 @@ import {
 import { flushSync } from "react-dom";
 import { Plus } from "lucide-react";
 import { Loading, Retry } from "../../components/report";
-import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
+import type {
+  ManualAccountCallbacks,
+  ManualAccountRecord,
+} from "../../components/manual-accounts/manual-accounts.types";
 import {
   PRIMARY_BUTTON_CLASS,
   TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
+import { AddByHand, AddChoice, BackToWays, type Way } from "./add-account";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver } from "./bank-state";
@@ -39,7 +43,6 @@ const NO_CHANGE =
   "That answer can’t change any more. Your accounts below show how things are.";
 
 type Task =
-  | { kind: "connect" }
   | { kind: "repair"; id: string; step: "asking" | "plaid" }
   /** What the list said about its investments when the panel opened. */
   | { kind: "share"; id: string; was: Bank["holdings"] }
@@ -221,20 +224,22 @@ export function BankConnections({
   source,
   accounts,
   renderAccount,
-  addAccount,
-  addForm,
-  state: { banks, read, current, watch, retry, put },
+  onCreateAccount,
+  onSaved,
+  state: { banks, failed, read, current, watch, retry, put },
 }: {
   source: BankSource;
   /** Undefined until they have loaded. */
   accounts: readonly ManualAccountRecord[] | undefined;
   renderAccount: (account: ManualAccountRecord) => ReactNode;
-  /** The button beside the one that connects a bank, and what it opens. */
-  addAccount: ReactNode;
-  addForm: ReactNode;
+  onCreateAccount: ManualAccountCallbacks["onCreateAccount"];
+  /** Tells what became of an account that was typed in. */
+  onSaved: (message: string) => void;
   state: ReturnType<typeof useBanks>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
+  /** The way to add an account that is open, or the question which one. */
+  const [way, setWay] = useState<Way | "ask" | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [asked, setAsked] = useState<readonly Asked[]>([]);
@@ -243,7 +248,8 @@ export function BankConnections({
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
-  const connectRef = useRef<HTMLButtonElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLHeadingElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const stopRef = useRef<AbortController | null>(null);
   useEffect(() => () => stopRef.current?.abort(), []);
@@ -271,9 +277,29 @@ export function BankConnections({
 
   function begin(next: Task | null) {
     setTask(next);
+    // Something about a bank takes the place of connecting one, not of a form.
+    setWay((open) => (open === "bank" ? null : open));
     setMessage(null);
     setRefusal(null);
     setDone(null);
+  }
+
+  /** Opens a way to add an account, or the question, or neither. */
+  function show(next: Way | "ask" | null) {
+    flushSync(() => {
+      if (next === "bank") begin(null);
+      setWay(next);
+    });
+    // A way that opens takes the focus itself.
+    if (next === "ask") askRef.current?.focus();
+    if (next === null) (addRef.current ?? askRef.current)?.focus();
+  }
+
+  /** Leaves the connecting of a bank. It may have been connected after all. */
+  function leaveConnect(next: "ask" | null) {
+    flushSync(() => begin(null));
+    show(next);
+    read().catch(ignoreEnded);
   }
 
   /** Says what was done, where the focus goes too. What was pressed is gone. */
@@ -508,7 +534,7 @@ export function BankConnections({
   // An answer that got through late takes its question away. Whatever the owner does
   // meanwhile comes first.
   const late =
-    busy || task || !banks
+    busy || task || way === "bank" || !banks
       ? undefined
       : asked.find(({ bank, copy, sameAs }) =>
           whatBecame(banks, bank.id, copy, sameAs?.id ?? null),
@@ -565,26 +591,85 @@ export function BankConnections({
     finishWith(left(result.bank));
   }
 
+  const none = accounts && !accounts.some(({ archivedAt }) => !archivedAt);
+  // With nothing on the page yet, the question is what it shows.
+  const first = none && visible?.length === 0;
+  const asking = way === "ask" || (way === null && first);
+  // While the banks load at first, the page may still turn out to be empty.
+  const canAdd = accounts && !(none && banks === undefined && !failed);
+  const noBanks =
+    visible?.length === 0 &&
+    !done &&
+    !questions.length &&
+    !reopened &&
+    !source.mayConnect();
+
   return (
     <>
-      {/* Beside the page's title, and below the scene on phones. */}
-      <div className="flex flex-wrap gap-2 *:grow sm:absolute sm:right-0 sm:bottom-full sm:max-w-[70%] sm:justify-end sm:pb-5 sm:*:grow-0">
-        {addAccount}
-        {visible && task?.kind !== "connect" ? (
+      {canAdd && way === null && !first ? (
+        // Beside the page's title, and below the scene on phones.
+        <div className="flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:pb-5 sm:*:grow-0">
           <button
-            ref={connectRef}
+            ref={addRef}
             type="button"
-            aria-disabled={busy || undefined}
-            onClick={() => !busy && begin({ kind: "connect" })}
+            onClick={() => show("ask")}
             className={PRIMARY_BUTTON_CLASS}
           >
             <Plus size={16} aria-hidden />
-            Connect a bank
+            Add account
           </button>
-        ) : null}
-      </div>
-      {addForm}
-      <section aria-labelledby="banks-heading" className="min-w-0">
+        </div>
+      ) : null}
+      {asking ? (
+        <AddChoice
+          headingRef={askRef}
+          notBank={
+            !banks
+              ? "Not possible until your banks have loaded."
+              : busy
+                ? "Not possible until the change to your bank is done."
+                : null
+          }
+          onPick={show}
+          onCancel={first ? undefined : () => show(null)}
+        />
+      ) : null}
+      {accounts ? (
+        <AddByHand
+          way={way === "file" || way === "type" ? way : null}
+          accounts={accounts.filter((row) => !row.readOnly && !row.archivedAt)}
+          onCreateAccount={onCreateAccount}
+          onSaved={(message) => {
+            setWay(null);
+            onSaved(message);
+          }}
+          onBack={() => show("ask")}
+          onClose={() => show(null)}
+        />
+      ) : null}
+      {way === "bank" && banks ? (
+        <ConnectBank
+          source={source}
+          banks={banks}
+          back={<BackToWays locked={busy} onBack={() => leaveConnect("ask")} />}
+          onBusy={setBusy}
+          onDuplicate={read}
+          onUnsure={watch}
+          onConnected={(bank) => {
+            put(bank);
+            finishWith(`${bankName(bank)} is connected.`);
+          }}
+          onRepair={(id) => {
+            repair(id).catch(ignoreEnded);
+          }}
+          onClose={() => leaveConnect(null)}
+        />
+      ) : null}
+      <section
+        hidden={noBanks}
+        aria-labelledby="banks-heading"
+        className="min-w-0"
+      >
         <h2
           id="banks-heading"
           className="mt-2 px-2 text-2xl font-extrabold tracking-tight sm:mt-4 sm:px-0"
@@ -604,29 +689,6 @@ export function BankConnections({
         >
           {done}
         </p>
-
-        {task?.kind === "connect" && banks ? (
-          <ConnectBank
-            source={source}
-            banks={banks}
-            onBusy={setBusy}
-            onDuplicate={read}
-            onUnsure={watch}
-            onConnected={(bank) => {
-              put(bank);
-              finishWith(`${bankName(bank)} is connected.`);
-            }}
-            onRepair={(id) => {
-              repair(id).catch(ignoreEnded);
-            }}
-            onClose={() => {
-              flushSync(() => begin(null));
-              connectRef.current?.focus();
-              // It may have been connected after all.
-              read().catch(ignoreEnded);
-            }}
-          />
-        ) : null}
 
         {questions.length ? (
           <div className="mt-5 space-y-4">
@@ -742,13 +804,12 @@ export function BankConnections({
                 );
               })}
             </div>
-          ) : task?.kind === "connect" ? null : (
+          ) : source.mayConnect() ? (
             <p className={`${TILE_CLASS} leading-7 text-muted`}>
-              {source.mayConnect()
-                ? "Your last bank sign-in may still finish. The bank then appears here by itself."
-                : "No bank is connected. Connect one to see its accounts here with balances and transactions that update by themselves. You can also add accounts by hand."}
+              Your last bank sign-in may still finish. The bank then appears
+              here by itself.
             </p>
-          )}
+          ) : null}
         </div>
       </section>
     </>
