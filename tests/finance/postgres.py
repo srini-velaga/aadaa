@@ -1442,9 +1442,18 @@ def test_browser_manual_preview() -> None:
         history.click()
         expect(card.get_by_role("list").get_by_text("x" * 240)).to_be_visible()
 
+        # Another currency counts for one account. The next one starts with USD again.
+        currency = page.get_by_role("combobox", name="Currency")
+        name.fill("Travel cash")
+        currency.select_option("EUR")
+        page.get_by_role("textbox", name="Amount", exact=True).fill("5")
+        page.get_by_role("button", name="Save account").click()
+        travel = page.get_by_role("article", name="Travel cash")
+        expect(travel.get_by_text("€5.00")).to_be_visible()
+        expect(currency).to_have_value("USD")
+
         # Max-length account name wraps without horizontal overflow at 320px and 1280px.
         name.fill("A" * 80)
-        page.get_by_role("combobox", name="Currency").select_option("USD")
         page.get_by_role("button", name="Save account").click()
         created = page.get_by_role("article", name="A" * 80)
         expect(created.get_by_text("No balance recorded")).to_be_visible()

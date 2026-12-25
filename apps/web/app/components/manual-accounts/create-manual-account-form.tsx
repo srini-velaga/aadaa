@@ -33,7 +33,6 @@ import {
   SUPPORTED_CURRENCY_OPTIONS,
   today,
   getAccountTypeOptions,
-  isValidCurrencyCode,
   isValidDecimalString,
   isZeroDecimalString,
   validateCreateAccount,
@@ -43,7 +42,7 @@ const EMPTY_CREATE_DRAFT: CreateManualAccountDraft = {
   name: "",
   classification: "asset",
   accountType: "checking",
-  currency: "",
+  currency: "USD",
   institutionName: "",
   openingBalanceAmount: "",
   openingBalanceDate: "",
@@ -120,7 +119,6 @@ export function CreateManualAccountForm({
 
   const typeOptions = getAccountTypeOptions(draft.classification);
   const trimmedAmount = draft.openingBalanceAmount.trim();
-  const trimmedCurrency = draft.currency.trim();
   const hasValidPreviewAmount =
     trimmedAmount.length > 0 && isValidDecimalString(trimmedAmount);
   const previewIsZero =
@@ -412,7 +410,6 @@ export function CreateManualAccountForm({
                   )}
                   className={INPUT_CLASS}
                 >
-                  <option value="">Select currency…</option>
                   {SUPPORTED_CURRENCY_OPTIONS.map((currency) => (
                     <option key={currency} value={currency}>
                       {currency}
@@ -420,7 +417,7 @@ export function CreateManualAccountForm({
                   ))}
                 </select>
                 <p id={currencyHintId} className={HINT_CLASS}>
-                  Choose the currency used on your statement.
+                  Change this if your statement uses another currency.
                 </p>
                 {fieldErrors.currency ? (
                   <p
@@ -487,12 +484,10 @@ export function CreateManualAccountForm({
                   : previewIsZero
                     ? "Zero balance"
                     : hasValidPreviewAmount
-                      ? isValidCurrencyCode(trimmedCurrency)
-                        ? balanceLabel(draft.accountType, {
-                            amount: trimmedAmount,
-                            currency: trimmedCurrency,
-                          })
-                        : `${trimmedAmount} (pick currency)`
+                      ? balanceLabel(draft.accountType, {
+                          amount: trimmedAmount,
+                          currency: draft.currency,
+                        })
                       : "Check decimal format"}
               </span>
             </div>
