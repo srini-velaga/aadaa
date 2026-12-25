@@ -142,7 +142,10 @@ shows after a deployment whether the login works.
 
 **The numbers belong together.** A run may take 10 minutes (`RUN_LIMIT`), which stays below
 `FINISH_WITHIN`. The queue tries a task three times and is done within `START_WITHIN`, so a
-retry never meets the next task. A test compares them.
+retry never meets the next task. A test compares them. Cloud Run's own timeout
+[only closes the connection](https://docs.cloud.google.com/run/docs/configuring/request-timeout),
+so the worker ends its whole process half a minute earlier. What it had not committed is
+rolled back, and the other runs in that process are tried again like any killed run.
 
 **The switch acts in three places:** it pauses the schedule and the queue, and takes the
 Plaid settings from the API. Deploying a newer version changes none of them. Events that

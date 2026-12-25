@@ -6,6 +6,7 @@ from pathlib import Path
 
 import jwt
 import pytest
+from finance_worker.service import STOP_AFTER
 from financial_core.jobs import FINISH_WITHIN, RUN_LIMIT, START_WITHIN
 from test_deploy import HOST, INFRASTRUCTURE, run
 
@@ -156,6 +157,7 @@ def test_the_worker_is_private(tmp_path: Path) -> None:
     # The numbers that ADR 0018 depends on.
     timeout = int(flag(line, "--timeout"))
     assert timeout == RUN_LIMIT.total_seconds() < FINISH_WITHIN.total_seconds()
+    assert STOP_AFTER < RUN_LIMIT
     [invoker] = lines(log, "roles/run.invoker")
     assert "services add-iam-policy-binding aadaa-worker" in invoker
     assert "serviceAccount:aadaa-invoker@" in invoker
