@@ -120,6 +120,22 @@ it("loads histories concurrently, keeps a null latest entry and retries only the
   });
 });
 
+it("knows a balance from the list when its history can't be read", async () => {
+  const s = source();
+  const balance = { amount: "12.50", currency: "USD", as_of: "2025-01-02" };
+  s.GET.mockResolvedValueOnce(
+    ok([{ ...account, balance }]),
+  ).mockRejectedValueOnce(new Error());
+  await s.load();
+  expect(s.rows()).toMatchObject([
+    {
+      historyFailed: true,
+      currentBalance: { amount: "12.50", asOfDate: "2025-01-02" },
+      balanceHistory: [],
+    },
+  ]);
+});
+
 it("keeps a create ID after a lost reply and uses the returned account", async () => {
   const s = source();
   s.POST.mockRejectedValueOnce(new Error("private")).mockResolvedValueOnce(

@@ -1,14 +1,23 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ManualAccountsWorkspace } from "../../components/manual-accounts/manual-accounts-workspace";
+import { CreateManualAccountForm } from "../../components/manual-accounts/create-manual-account-form";
+import { ManualAccountItem } from "../../components/manual-accounts/manual-account-item";
+import {
+  AccountLists,
+  useArchiving,
+} from "../../components/manual-accounts/manual-accounts-workspace";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
-import { Loading, Retry } from "../../components/report";
+import { Retry } from "../../components/report";
+import { SECONDARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
 import type { Session } from "../../session/session";
-import { BankConnections, useBanks } from "./bank-connections";
+import { privateSource as reportSource } from "../overview/private";
+import { BankConnections, shownBanks, useBanks } from "./bank-connections";
 import { isOver } from "./bank-state";
 import { bankSource } from "./banks";
 import { privateSource } from "./private";
+import { SignedInTotals, useTotals } from "./signed-in-totals";
 import { withBankAccounts } from "./with-bank-accounts";
 
 export default function SignedInAccounts({ session }: { session: Session }) {
@@ -50,29 +59,34 @@ export default function SignedInAccounts({ session }: { session: Session }) {
   }, [readAccounts]);
   const banks = useBanks(bank, readBankAccounts);
 
+  const [{ loadOverview }] = useState(() => reportSource(session));
+  const totals = useTotals(loadOverview, accounts);
+  const { status, archive } = useArchiving(source.onArchiveAccount);
+  const [adding, setAdding] = useState(false);
+  // The form says what became of a save, so it stays open until then.
+  const [saving, setSaving] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const actions = { ...source, onArchiveAccount: archive };
+
   const over = new Set(
     banks.banks
       ?.filter(isOver)
       .flatMap((row) => row.accounts.map(({ account_id }) => account_id)),
   );
+  const rows = accounts?.map((account) =>
+    over.has(account.id) ? { ...account, archivable: true } : account,
+  );
+  const inTiles = new Set(
+    shownBanks(banks.banks ?? [], rows).flatMap((bank) =>
+      bank.accounts.map(({ account_id }) => account_id),
+    ),
+  );
+  const fromBank = (row: ManualAccountRecord) =>
+    row.readOnly && row.archivedAt === null;
+
   return (
-    <>
-      <BankConnections
-        source={bank}
-        accounts={accounts ?? undefined}
-        state={banks}
-      />
-      {outdated && accounts ? (
-        <div className="mb-6">
-          <Retry
-            name="The latest accounts from your bank"
-            retry={() => void readBankAccounts()}
-          />
-        </div>
-      ) : null}
-      {accounts === undefined ? (
-        <Loading name="Accounts" />
-      ) : accounts === null ? (
+    <div className="relative grid grid-cols-1 gap-4">
+      {accounts === null ? (
         <Retry
           name="Accounts"
           retry={() => {
@@ -81,13 +95,74 @@ export default function SignedInAccounts({ session }: { session: Session }) {
           }}
         />
       ) : (
-        <ManualAccountsWorkspace
-          accounts={accounts.map((account) =>
-            over.has(account.id) ? { ...account, archivable: true } : account,
-          )}
-          {...source}
+        <SignedInTotals accounts={rows} totals={totals} />
+      )}
+      <BankConnections
+        source={bank}
+        accounts={rows}
+        renderAccount={(account) => (
+          <ManualAccountItem
+            key={account.id}
+            account={account}
+            inBank
+            {...actions}
+          />
+        )}
+        addAccount={
+          accounts && (
+            <button
+              ref={addRef}
+              type="button"
+              aria-expanded={adding}
+              aria-disabled={saving || undefined}
+              onClick={() => !saving && setAdding(!adding)}
+              className={SECONDARY_BUTTON_CLASS}
+            >
+              <Plus size={16} aria-hidden />
+              Add account
+            </button>
+          )
+        }
+        addForm={
+          accounts && (
+            <CreateManualAccountForm
+              open={adding}
+              onCreateAccount={async (input) => {
+                setSaving(true);
+                try {
+                  return await source.onCreateAccount(input);
+                } finally {
+                  setSaving(false);
+                }
+              }}
+              onClose={() => {
+                setAdding(false);
+                addRef.current?.focus();
+              }}
+            />
+          )
+        }
+        state={banks}
+      />
+      {outdated && accounts ? (
+        <Retry
+          name="The latest accounts from your bank"
+          retry={() => void readBankAccounts()}
+        />
+      ) : null}
+      {status}
+      {rows && (
+        <AccountLists
+          accounts={rows.filter((row) => !fromBank(row))}
+          // While the banks load at first, their accounts may still get a tile.
+          fromBanks={
+            banks.banks === undefined && !banks.failed
+              ? []
+              : rows.filter((row) => fromBank(row) && !inTiles.has(row.id))
+          }
+          {...actions}
         />
       )}
-    </>
+    </div>
   );
 }

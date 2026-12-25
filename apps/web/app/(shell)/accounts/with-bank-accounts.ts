@@ -23,8 +23,11 @@ export function withBankAccounts(
         if (row.archivedAt || !now) return row;
         if (!now.historyFailed) return now;
         // The last known balance shows its date, so it says more than none.
-        const { currentBalance, balanceHistory } = row;
-        return { ...now, currentBalance, balanceHistory };
+        return {
+          ...now,
+          currentBalance: now.currentBalance ?? row.currentBalance,
+          balanceHistory: row.balanceHistory,
+        };
       }),
   ];
 }

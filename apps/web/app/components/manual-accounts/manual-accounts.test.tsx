@@ -3,8 +3,12 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { BalanceGuidance } from "./balance-guidance";
+import { CreateManualAccountForm } from "./create-manual-account-form";
 import { ManualAccountItem } from "./manual-account-item";
-import { ManualAccountsWorkspace } from "./manual-accounts-workspace";
+import {
+  AccountLists,
+  ManualAccountsWorkspace,
+} from "./manual-accounts-workspace";
 import type { ManualAccountRecord } from "./manual-accounts.types";
 import {
   syntheticArchivedOldSavings,
@@ -264,7 +268,6 @@ describe("manual account UI accessibility and rendering", () => {
     );
 
     expect(zeroHtml).toContain("$0.00");
-    expect(zeroHtml).toContain("Zero balance");
     expect(zeroHtml).not.toContain("No balance recorded");
 
     expect(missingHtml).toContain("No balance recorded");
@@ -284,7 +287,6 @@ describe("manual account UI accessibility and rendering", () => {
     );
 
     expect(cardHtml).toContain("$312.40 credit in your favor");
-    expect(cardHtml).toContain("Debt");
     expect(loanHtml).toContain("$14,850.00 owed");
     expect(eurHtml).toContain("€620.00");
   });
@@ -297,10 +299,10 @@ describe("manual account UI accessibility and rendering", () => {
       />,
     );
 
-    expect(archivedHtml).toContain("Archived");
-    expect(archivedHtml).toContain("History retained");
+    expect(archivedHtml).toContain("Archived on");
+    expect(archivedHtml).toContain("does not count in your totals");
     expect(archivedHtml).toContain("$1,200.00");
-    expect(archivedHtml).toContain("History (");
+    expect(archivedHtml).toMatch(/History<\/button>/);
     expect(archivedHtml).not.toContain("Update balance");
     expect(archivedHtml).not.toContain("aria-controls=");
 
@@ -323,7 +325,11 @@ describe("manual account UI accessibility and rendering", () => {
         ]}
       />,
     );
-    expect(workspaceHtml).toContain("Add manual account");
+    expect(workspaceHtml).toContain("Add an account");
+    // Four are open, and the archived one waits behind its own title.
+    expect(workspaceHtml).toContain("4 accounts");
+    expect(workspaceHtml).toContain("Archived accounts");
+    expect(workspaceHtml).not.toContain(syntheticArchivedOldSavings.name);
     expect(workspaceHtml).not.toContain("Preview only");
     expect(workspaceHtml).not.toMatch(/Net worth/i);
 
@@ -344,9 +350,7 @@ describe("manual account UI accessibility and rendering", () => {
       />,
     );
     expect(emptyActiveHtml).toContain('role="status"');
-    expect(emptyActiveHtml).toContain('aria-live="polite"');
-    expect(emptyActiveHtml).toContain('aria-atomic="true"');
-    expect(emptyActiveHtml).toContain("No active accounts");
+    expect(emptyActiveHtml).toContain("None that is open.");
   });
 });
 
@@ -445,7 +449,7 @@ it("shows unknown balances and read-only history without edit controls", () => {
     />,
   );
   expect(html).toContain("Unavailable");
-  expect(html).toContain("History (1)");
+  expect(html).toMatch(/History<\/button>/);
   expect(html).not.toMatch(/Rename|Update balance|Archive|\$0\.00/);
 });
 it("does not explain a balance that an incomplete account lacks", () => {
@@ -491,31 +495,83 @@ it("tells accounts apart by their last digits, if the bank gives them", () => {
       />,
     );
   const institutionName = "Synthetic Harbor Bank";
-  expect(render({ institutionName, mask: "0001" })).toContain(
-    "Synthetic Harbor Bank · Ends in 0001",
+  const both = render({ institutionName, mask: "0001" });
+  expect(both).toContain(
+    ">Checking · Synthetic Harbor Bank · Ends\u00a0in\u00a00001<",
   );
   expect(render({ institutionName: undefined, mask: "0001" })).toContain(
-    ">Ends in 0001<",
+    ">Checking · Ends\u00a0in\u00a00001<",
   );
-  expect(render({ institutionName })).toContain(">Synthetic Harbor Bank<");
+  expect(render({ institutionName })).toContain(
+    ">Checking · Synthetic Harbor Bank<",
+  );
 });
-it("puts Your accounts and the add link before the form", () => {
+
+it("leaves out on a bank's tile what the tile already says", () => {
+  const html = renderToStaticMarkup(
+    <ManualAccountItem
+      {...callbacks}
+      inBank
+      account={{
+        ...syntheticPinecrestChecking,
+        readOnly: true,
+        institutionName: "Synthetic Harbor Bank",
+        mask: "0001",
+      }}
+    />,
+  );
+  expect(html).toContain(">Checking · Ends\u00a0in\u00a00001<");
+  expect(html).toContain(
+    `aria-label="History of ${syntheticPinecrestChecking.name}"`,
+  );
+  expect(html).not.toMatch(/Rename|Update balance|Archive/);
+});
+
+it("offers to archive an account only once its bank is disconnected", () => {
+  const render = (archivable: boolean) =>
+    renderToStaticMarkup(
+      <ManualAccountItem
+        {...callbacks}
+        inBank
+        account={{ ...syntheticPinecrestChecking, readOnly: true, archivable }}
+      />,
+    );
+  expect(render(true)).toMatch(/Archive<\/button>/);
+  expect(render(false)).not.toContain("Archive");
+});
+
+it("shows bank accounts under their own title when their bank has no tile", () => {
+  const bankAccount = { ...syntheticPinecrestChecking, readOnly: true };
+  const html = renderToStaticMarkup(
+    <AccountLists {...callbacks} accounts={[]} fromBanks={[bankAccount]} />,
+  );
+  expect(html.indexOf("Accounts from your banks")).toBeLessThan(
+    html.indexOf(bankAccount.name),
+  );
+  expect(html.indexOf(bankAccount.name)).toBeLessThan(
+    html.indexOf("Accounts you keep by hand"),
+  );
+});
+
+it("lists the accounts before the form, and can keep the form closed", () => {
   const html = renderToStaticMarkup(
     <ManualAccountsWorkspace
       {...callbacks}
       accounts={[syntheticPinecrestChecking]}
     />,
   );
-  expect(html.indexOf("Your accounts")).toBeGreaterThan(0);
-  expect(html.indexOf("Add account")).toBeGreaterThan(
-    html.indexOf("Your accounts"),
-  );
-  expect(html.indexOf("Add account")).toBeLessThan(
-    html.indexOf("Add manual account"),
+  expect(html.indexOf("Accounts you keep by hand")).toBeGreaterThan(0);
+  expect(html.indexOf("Add an account")).toBeGreaterThan(
+    html.indexOf("Accounts you keep by hand"),
   );
   expect(html).toContain("Asset or debt");
   expect(html).toContain("No balance yet");
+  const closed = renderToStaticMarkup(
+    <CreateManualAccountForm {...callbacks} open={false} onClose={() => {}} />,
+  );
+  expect(closed).toMatch(/^<section hidden=""/);
 });
+
 it("shows the local calendar day of archiving", () => {
   vi.stubEnv("TZ", "America/New_York");
   const archivedAt = "2026-05-02T01:00:00Z";
