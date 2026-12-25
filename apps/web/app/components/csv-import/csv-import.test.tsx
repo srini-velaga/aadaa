@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ImportPreview } from "./csv-import.types";
-import { MAX_BYTES, readRows, readStart } from "./read-csv";
+import { WELLS_FARGO } from "./bank-files.fixtures";
+import { MAX_BYTES, readCsv, readRows } from "./read-csv";
 import { carryOver, readDecisions, sortRows } from "./review";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -9,39 +10,45 @@ describe("reading the start of a file", () => {
   it("follows quotes, line ends and blank rows as the API does", () => {
     const text =
       'Date,"Name, full",Note\r\n\r\n , ,\n1,"a ""b""\nc",5" pipe\r2,x,';
-    expect(readRows(text, 9)).toEqual([
-      ["Date", "Name, full", "Note"],
-      ["1", 'a "b"\nc', '5" pipe'],
-      ["2", "x", ""],
-    ]);
-    expect(readRows(text, 1)).toHaveLength(1);
+    expect(readRows(text, 9)).toEqual({
+      rows: [
+        ["Date", "Name, full", "Note"],
+        ["1", 'a "b"\nc', '5" pipe'],
+        ["2", "x", ""],
+      ],
+      complete: true,
+    });
+    expect(readRows(text, 1).rows).toHaveLength(1);
   });
 
   it("stops at a row whose quotes are wrong", () => {
-    expect(readRows('A,B\n1,"open\n2,3', 9)).toEqual([["A", "B"]]);
-    expect(readRows('A,B\n"1"x,2\n3,4', 9)).toEqual([["A", "B"]]);
+    const start = { rows: [["A", "B"]], complete: false };
+    expect(readRows('A,B\n1,"open\n2,3', 9)).toEqual(start);
+    expect(readRows('A,B\n"1"x,2\n3,4', 9)).toEqual(start);
   });
 
-  it("offers each name once with the value of its first column", () => {
+  it("offers only names that stand above one column", () => {
     expect(
-      readStart(bytes("\ufeffPosted , Value,,Value\n03/01, 1,9,2\n")),
+      readCsv(bytes("\ufeffPosted , Value,,Value,\n03/01, 1,9,2,\n")),
     ).toEqual({
-      columns: ["Posted", "Value"],
-      example: { Posted: "03/01", Value: "1" },
-    });
-    expect(readStart(bytes("Posted,Value"))).toMatchObject({
-      example: { Posted: "", Value: "" },
+      columns: ["Posted"],
+      doubled: ["Value"],
+      // The last column is a spare comma.
+      unnamed: 1,
+      header: ["Posted", "Value", "", "Value", ""],
+      spare: true,
+      rows: [["03/01", "1", "9", "2", ""]],
+      complete: true,
     });
   });
 
   it("explains a file that can't be used", () => {
-    expect(readStart(bytes(""))).toMatch("no column names");
-    expect(readStart(bytes("\n,,\n"))).toMatch("no column names");
-    expect(readStart(new Uint8Array([65, 0xff, 0xfe]))).toMatch("UTF-8");
-    expect(readStart(bytes("A,\0"))).toMatch("UTF-8");
-    expect(readStart(new Uint8Array(MAX_BYTES + 1))).toMatch(
-      "larger than 1 MB",
-    );
+    expect(readCsv(bytes(""))).toMatch("no column names");
+    expect(readCsv(bytes("\n,,\n"))).toMatch("no column names");
+    expect(readCsv(new Uint8Array([65, 0xff, 0xfe]))).toMatch("UTF-8");
+    expect(readCsv(bytes("A,\0"))).toMatch("UTF-8");
+    expect(readCsv(new Uint8Array(MAX_BYTES + 1))).toMatch("larger than 1 MB");
+    expect(readCsv(bytes(WELLS_FARGO))).toMatch("not column names");
   });
 });
 
