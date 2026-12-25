@@ -194,8 +194,8 @@ export function CsvImport({
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [task, setTask] = useState<"check" | "confirm" | "cancel" | null>(null);
-  /** Accounts whose last check had no answer, so an unknown copy may wait there. */
-  const [unanswered, setUnanswered] = useState<readonly string[]>([]);
+  /** Accounts where a copy of a file may still wait, because an answer was lost. */
+  const [mayWait, setMayWait] = useState<readonly string[]>([]);
 
   const running = useRef(false);
   const reading = useRef(0);
@@ -212,7 +212,7 @@ export function CsvImport({
   const problems = attempted ? { ...refused, ...missing(mapping) } : refused;
   const review = checked && readDecisions(checked.preview, checked.decisions);
   const busy = task !== null;
-  const deleted = unanswered.length
+  const deleted = mayWait.length
     ? "If a copy of the file is still waiting, it is deleted within 24 hours."
     : "The file was deleted.";
 
@@ -283,12 +283,8 @@ export function CsvImport({
     // A reason means that the last confirmation is known to have added nothing.
     if (!why && checked?.sent && (await settled(checked))) return;
     const result = await source.check(request);
-    if (result.state === "checked" || result.unanswered)
-      setUnanswered((ids) => [
-        ...ids.filter((id) => id !== request.accountId),
-        ...(result.state === "checked" ? [] : [request.accountId]),
-      ]);
     if (result.state === "refused") {
+      if (result.unanswered) setMayWait((ids) => [...ids, request.accountId]);
       setProblem([why, result.problem].filter(Boolean).join(" ") || null);
       if (why)
         setChecked((last) => last && { ...last, sent: false, outdated: why });
@@ -308,14 +304,18 @@ export function CsvImport({
       checked.request.accountId === request.accountId &&
       JSON.stringify(checked.request.mapping) ===
         JSON.stringify(request.mapping);
-    // The API replaces a waiting file of the same account only.
-    if (
-      checked &&
-      !checked.sent &&
-      checked.request.accountId !== request.accountId
-    )
-      void source.undo(checked.preview.id);
+    // The API replaces a waiting file of the same account only. One that a lost
+    // confirmation may still add is left alone, so that nothing is undone unasked.
+    const left =
+      checked && checked.request.accountId !== request.accountId
+        ? checked
+        : null;
+    const kept = left && (left.sent || !(await source.undo(left.preview.id)));
     flushSync(() => {
+      setMayWait((ids) => [
+        ...ids.filter((id) => id !== request.accountId),
+        ...(kept ? [left.request.accountId] : []),
+      ]);
       go("review");
       setChecked({
         request,

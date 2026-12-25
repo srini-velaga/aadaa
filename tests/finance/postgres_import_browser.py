@@ -426,6 +426,16 @@ def test_browser_import_problems(
         expect(main).to_contain_text("The file was deleted")
         assert (waiting_files(admin), imported(admin)) == (0, 10)
 
+        def cancel_in_card() -> None:
+            button(page, "Back").click()
+            page.get_by_label("Account", exact=True).select_option(label=CARD)
+            button(page, "Continue").click()
+            check(page)
+            button(page, "Cancel").click()
+            expect(main).to_contain_text("If a copy of the file is still waiting")
+            expect(main).not_to_contain_text("The file was deleted")
+            assert waiting_files(admin) == 1
+
         # A copy whose check had no answer stays in the other account, so nothing
         # says that it was deleted.
         upload(page, twice % (4, 4))
@@ -433,14 +443,20 @@ def test_browser_import_problems(
         page.route(path, lose_reply, times=1)
         button(page, "Check the file").click()
         expect(alert).to_contain_text("could not be checked")
-        button(page, "Back").click()
-        page.get_by_label("Account", exact=True).select_option(label=CARD)
-        button(page, "Continue").click()
-        check(page)
-        button(page, "Cancel").click()
-        expect(main).to_contain_text("If a copy of the file is still waiting")
-        expect(main).not_to_contain_text("The file was deleted")
-        assert waiting_files(admin) == 1
+        cancel_in_card()
+        # The same goes for one that a lost confirmation may still add, and for one
+        # that could not be deleted.
+        for lost in (confirm, re.compile("/v1/imports/[0-9a-f-]{36}$")):
+            upload(page, twice % (4, 4))
+            match_columns(page)
+            check(page)
+            main.get_by_role("radio", name="Add").check()
+            page.route(lost, lambda route: route.fulfill(status=503), times=1)
+            if lost == confirm:
+                button(page, "Add 2 transactions").click()
+                expect(alert).to_contain_text("could not confirm")
+            button(page, "Back").click()
+            cancel_in_card()
         upload(page, twice % (4, 4))
         match_columns(page)
         check(page)
@@ -490,6 +506,7 @@ def test_browser_import_problems(
         expect(main).to_contain_text("No account to import into")
         expect(main.get_by_role("link", name="Accounts")).to_be_visible()
         main.get_by_role("button", name="Undo April 1.csv").click()
+        expect(dialog).to_contain_text("This account is archived")
         dialog.get_by_role("button", name="Undo import").click()
         expect(dialog).to_be_hidden()
         assert imported(admin) == 5010

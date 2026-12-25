@@ -174,8 +174,11 @@ export function EarlierImports({
             <>
               This takes the {size(selected)} of {selected.file_name} out of{" "}
               {accountName(selected.account_id, accounts)}, with any category or
-              other choice you gave them. To bring them back, import the file
-              again.
+              other choice you gave them.{" "}
+              {accounts.find(({ id }) => id === selected.account_id)
+                ?.archived_at
+                ? "This account is archived, so you can’t bring them back into it."
+                : "To bring them back, import the file again."}
             </>
           )}
         </p>

@@ -6,7 +6,11 @@ export type PastImport = Schemas["Import"];
 export type DateFormat = Schemas["DateFormat"];
 export type PositiveAmounts = Schemas["PositiveAmounts"];
 
-export type ImportAccount = { id: string; name: string };
+export type ImportAccount = {
+  id: string;
+  name: string;
+  archived_at: string | null;
+};
 
 /** What the owner says about a file. Empty until they choose. */
 export type Mapping = {
