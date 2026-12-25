@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
+from http.client import HTTPException
 from statistics import median
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,6 +30,10 @@ PAGES = "home|overview|accounts|transactions|import|investments|settings|sign-in
 BROWSER_ERROR = re.compile(
     rf"Browser error on ((?:{PAGES}): [A-Za-z]{{1,30}})((?:\n  {PLACE})*)"
 )
+# Vercel serves our code from the first folder, and a local build from the second.
+FOLDERS = ("immutable/chunks", "chunks")
+# The most frequent errors come first. Made-up reports can name any number of files.
+MAX_FILES = 40
 ELSEWHERE = "another address"
 DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -86,27 +91,32 @@ class Maps:
     """Finds places in our code with the source maps that the website publishes."""
 
     def __init__(self, site: str) -> None:
-        self.chunks = f"{site.rstrip('/')}/_next/static/chunks/"
+        self.static = f"{site.rstrip('/')}/_next/static"
         self.known: dict[str, Any] = {}
 
     def _load(self, file: str) -> Any:
-        try:
-            with urlopen(self.chunks + file, timeout=20) as answer:
-                code = answer.read().decode()
-            # The last line names the map, which is not called like the file.
-            named = re.search(r"//# sourceMappingURL=([\w.-]+)\s*$", code)
-            if not named:
-                return {}
-            with urlopen(self.chunks + named[1], timeout=20) as answer:
-                return json.load(answer)
-        # A missing file, no network, or a page in place of the file.
-        except (OSError, ValueError):  # fmt: skip
-            return {}
+        for folder in FOLDERS:
+            try:
+                with urlopen(f"{self.static}/{folder}/{file}", timeout=10) as answer:
+                    code = answer.read().decode()
+                # The last line names the map, which is not called like the file.
+                named = re.search(r"//# sourceMappingURL=([\w.-]+)\s*$", code)
+                if not named:
+                    return {}
+                address = f"{self.static}/{folder}/{named[1]}"
+                with urlopen(address, timeout=10) as answer:
+                    return json.load(answer)
+            # A missing file, no network, or a page in place of the file.
+            except (OSError, ValueError, HTTPException):  # fmt: skip
+                continue
+        return {}
 
     def locate(self, place: str) -> str:
         """Say where a place is, or repeat it if the website has changed since."""
         file, line, column = place.split(":")
         if file not in self.known:
+            if len(self.known) >= MAX_FILES:
+                return place
             self.known[file] = self._load(file)
         return find(self.known[file], int(line) - 1, int(column) - 1) or place
 

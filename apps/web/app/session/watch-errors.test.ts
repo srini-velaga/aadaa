@@ -48,6 +48,23 @@ it("reads the stack of Safari and Firefox", () => {
   ]);
 });
 
+it("finds our code in the folder that Vercel serves it from", () => {
+  const place = `${ORIGIN}/_next/static/immutable/chunks/${CHUNK}:1:5`;
+  const error = thrown(`TypeError: Coffee 4.50\n    at s (${place})`);
+  expect(describeError(error, "/", ORIGIN).places).toEqual([`${CHUNK}:1:5`]);
+});
+
+it.each(["1", "s", "https", "", "0hc5"])(
+  "keeps the place when the text is only %j",
+  (text) => {
+    for (const start of [`Error: ${text}\n`, ""]) {
+      const error = thrown(`${start}${at(`${CHUNK}:1:1`)}`, Error(text));
+      const { places } = describeError(error, "/", ORIGIN);
+      expect(places).toEqual([`${CHUNK}:1:1`]);
+    }
+  },
+);
+
 it("does not take a place from the error's own text", () => {
   const text = `Coffee\n${at("coffee-alex-m.js:4:50")}`;
   const error = thrown(`Error: ${text}\n${at(`${CHUNK}:1:1`)}`, Error(text));

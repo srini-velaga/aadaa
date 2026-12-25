@@ -36,17 +36,24 @@ const MAX_PLACES = 10;
 /** One broken page can fail again and again. Loading it anew starts over. */
 const MAX_REPORTS = 5;
 
+// Vercel serves our code from the folder "immutable", and a local build does not.
+const PLACE =
+  /^\/_next\/static\/(?:immutable\/)?chunks\/([0-9a-z_-]{13}\.js)(?:\?[^:]*)?(:\d{1,6}:\d{1,8})\)?$/;
+
+/** Chrome begins the stack with the error's text, which can quote anything. */
+function withoutText({ stack, message }: Error) {
+  const calls = String(stack);
+  const start = calls.indexOf(message);
+  return start >= 0 && /^[\w$]*(: )?$/.test(calls.slice(0, start))
+    ? calls.slice(start + message.length)
+    : calls;
+}
+
 function places(error: Error, origin: string) {
-  // Chrome begins the stack with the error's text, which can quote anything.
-  const stack = String(error.stack).replaceAll(error.message || "\n\n", "");
   const found: string[] = [];
-  for (const line of stack.split("\n")) {
-    const from = line.indexOf(`${origin}/_next/static/chunks/`);
-    if (from < 0) continue;
-    const place =
-      /^\/_next\/static\/chunks\/([0-9a-z_-]{13}\.js)(?:\?[^:]*)?(:\d{1,6}:\d{1,8})\)?$/.exec(
-        line.slice(from + origin.length),
-      );
+  for (const line of withoutText(error).split("\n")) {
+    const from = line.indexOf(`${origin}/_next/`);
+    const place = from >= 0 && PLACE.exec(line.slice(from + origin.length));
     if (place) found.push(place[1] + place[2]);
   }
   return found.slice(0, MAX_PLACES);

@@ -36,7 +36,7 @@ this or `deploy-backup.sh` with another one changes all of them.
 Browser errors also need the API and the website from the same version or a later one.
 
 Then test all four emails. Wait five minutes first, until Google knows the new alerts.
-This writes three made-up errors, and an email about each must arrive within a few minutes:
+This writes two made-up errors, and an email about each must arrive within a few minutes:
 
 ```sh
 for service in aadaa-worker aadaa-api; do
@@ -45,12 +45,21 @@ for service in aadaa-worker aadaa-api; do
         --monitored-resource-labels "service_name=$service,location=us-east5" \
         --project YOUR_PRIVATE_PROJECT
 done
-gcloud logging write aadaa-test --payload-type json \
-    '{"message": "Browser error on other: Error"}' --severity WARNING \
-    --monitored-resource-type cloud_run_revision \
-    --monitored-resource-labels service_name=aadaa-api,location=us-east5 \
-    --project YOUR_PRIVATE_PROJECT
 ```
+
+For the third one, sign in on the private website, open the browser's developer tools and
+run this under **Console**. It makes up an error in our code, so it tests the whole way:
+
+```js
+const made = new TypeError("Synthetic");
+const code = [...document.scripts].find(({ src }) => src.includes("/chunks/"));
+made.stack = `    at ${code.src}:1:9999`;
+dispatchEvent(new ErrorEvent("error", { error: made }));
+```
+
+The [command below](#see-what-happened) must then show a `TypeError` with a file and a line
+under it, not a place such as `0hc5zsreujg2c.js:1:9999`. Run this test again after an update
+of Next.js, which decides how these files are named.
 
 An error sends at most one email in 12 hours. So if one does not come, first look under
 [Incidents](https://console.cloud.google.com/monitoring/alerting/incidents) for an earlier

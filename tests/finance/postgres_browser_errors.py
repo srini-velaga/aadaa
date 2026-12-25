@@ -2,6 +2,7 @@
 
 import os
 import re
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Request, Route, expect, sync_playwright
@@ -77,15 +78,28 @@ def test_browser_error_is_reported_without_what_the_page_held(
         expect(main).to_contain_text("Synthetic shop of owner 1")
 
         assert "coffee" in "".join(console)
+        # The guide's own test, on another page.
+        guide = Path("docs/alerts.md").read_text()
+        made_up = guide.split("```js\n")[1].split("```")[0]
+        page.goto(url + "/settings")
+        expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        with page.expect_response("**/v1/browser-errors") as answer:
+            page.evaluate(f"() => {{ {made_up} }}")
+        assert answer.value.status == 204
+
         for request in reports:
             assert request.post_data
             assert not re.search("coffee|4.50|search|http", request.post_data)
         logs = "".join(capfd.readouterr())
-        (first, second) = found = list(BROWSER_ERROR.finditer(logs))
-        assert len(reports) == 2 and first[0] != second[0]
+        (first, second, third) = found = list(BROWSER_ERROR.finditer(logs))
+        assert len(reports) == 3 and first[0] != second[0]
         assert first[1].startswith("overview: ")
         assert "coffee" not in "".join(match[0] for match in found)
         # The published source maps lead back to our code.
         places = [Maps(url).locate(place) for place in first[2].split()]
         assert any(re.match(r"apps/web/app/.*\.tsx?:\d+$", x) for x in places), places
+        assert third[1] == "settings: TypeError"
+        assert ":1:9999" in third[2] and ":1:9999" not in Maps(url).locate(
+            third[2].strip()
+        )
         browser.close()

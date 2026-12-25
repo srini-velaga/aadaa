@@ -4,8 +4,11 @@ import ast
 import json
 import subprocess
 import sys
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from scripts import list_problems
 from scripts.list_problems import Maps, endpoint, find, report
@@ -110,8 +113,11 @@ def test_a_place_is_found_in_our_own_code() -> None:
     assert find({"sources": [], "mappings": ""}, 0, 0) is None
 
 
-def test_a_place_from_an_older_website_stays_as_it_is(tmp_path: Path) -> None:
-    folder = tmp_path / "_next/static/chunks"
+@pytest.mark.parametrize("where", ["immutable/chunks", "chunks"])
+def test_a_place_from_an_older_website_stays_as_it_is(
+    tmp_path: Path, where: str
+) -> None:
+    folder = tmp_path / "_next/static" / where
     folder.mkdir(parents=True)
     code = "void 0\n\n//# sourceMappingURL=2_other-name3.js.map"
     (folder / "0hc5zsreujg2c.js").write_text(code)
@@ -120,6 +126,21 @@ def test_a_place_from_an_older_website_stays_as_it_is(tmp_path: Path) -> None:
     assert maps.locate(PLACE) == "apps/web/app/b.ts:41"
     gone = "1hc5zsreujg2c.js:1:15"
     assert maps.locate(gone) == gone
+
+
+def test_made_up_reports_cannot_hold_it_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = []
+
+    def cut_off(address: str, timeout: int) -> None:
+        asked.append(address)
+        raise IncompleteRead(b"")
+
+    monkeypatch.setattr(list_problems, "urlopen", cut_off)
+    maps = Maps("https://web.example")
+    for number in range(1000):
+        place = f"{number:013}.js:1:1"
+        assert maps.locate(place) == place
+    assert len(asked) < 100
 
 
 def test_it_asks_google_for_one_period(tmp_path: Path) -> None:
