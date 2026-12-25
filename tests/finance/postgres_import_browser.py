@@ -579,15 +579,48 @@ def test_browser_import_problems(
             add_account(conn, FIRST, 799, kind="credit_card", currency="KWD")
         open_import()
         rows = b"10.125,Oak\n20.125,Fir\n30.250,Elm\n-5.00,Ash\n-6.00,Yew\n"
-        upload(page, b"Amount,Payee\n" + rows, BANK)
+        dinars = b"Amount,Payee\n" + rows
+        upload(page, dinars, BANK)
         expect(amount).to_have_value("")
+        merchant = page.get_by_label("Merchant", exact=True)
+        expect(merchant).to_have_value("Payee")
+        page.get_by_label("Date", exact=True).select_option("Payee")
         button(page, "Back").click()
-        page.get_by_label("Account", exact=True).select_option(
-            label="Synthetic manual 799"
-        )
+        account = page.get_by_label("Account", exact=True)
+        account.select_option(label="Synthetic manual 799")
         button(page, "Continue").click()
         expect(amount).to_have_value("Amount")
-        expect(button(page, "Use money out")).to_be_visible()
+        button(page, "Use money out").click()
+        # Another currency asks about the amounts again, and keeps the other choices.
+        button(page, "Back").click()
+        account.select_option(label=BANK)
+        button(page, "Continue").click()
+        expect(amount).to_have_value("")
+        expect(sign).to_have_value("")
+        expect(merchant).to_have_value("Payee")
+        expect(page.get_by_label("Date", exact=True)).to_have_value("Payee")
+
+        # While another file is still being opened, the one before it can't be used.
+        button(page, "Back").click()
+        page.evaluate(
+            """() => {
+              const open = File.prototype.arrayBuffer;
+              const wait = new Promise((done) => { window.openFile = done; });
+              File.prototype.arrayBuffer = async function () {
+                await wait;
+                return open.call(this);
+              };
+            }"""
+        )
+        file.set_input_files(
+            {"name": "card.csv", "mimeType": "text/csv", "buffer": card}
+        )
+        expect(button(page, "Continue")).to_be_disabled()
+        page.evaluate("() => window.openFile()")
+        button(page, "Continue").click()
+        expect(amount).to_have_value("Amount")
+        expect(merchant).to_have_value("Description")
+        expect(sign).to_have_value("")
 
         # Without an account there is nowhere to import to, but undoing still works.
         with admin.begin() as conn:

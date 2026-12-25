@@ -194,6 +194,8 @@ export function CsvImport({
   async function choose(chosen: File | undefined) {
     if (!chosen) return;
     const mine = ++reading.current;
+    // Until this one is read there is none, so that the last one is not used for it.
+    setFile(null);
     let content = new Uint8Array();
     let csv: CsvFile | string;
     try {
@@ -208,23 +210,32 @@ export function CsvImport({
     // A file that was chosen later wins.
     if (mine !== reading.current) return;
     setNotice(null);
-    if (typeof csv === "string") {
-      setFile(null);
-      setProblem(`${chosen.name}: ${csv}`);
-    } else {
+    if (typeof csv === "string") setProblem(`${chosen.name}: ${csv}`);
+    else {
       setFile({ name: chosen.name, content, csv });
       setProblem(null);
     }
   }
 
-  /** Fills in what the file makes clear, unless that was done in the same currency. */
+  /** Fills in what the file makes clear, once for each file. */
   function matchColumns() {
     if (!file || !account) return;
     const { currency } = account;
     if (file.matchedIn !== currency) {
       const found = suggest(file.csv, currency);
-      setMapping({ ...NO_MAPPING, ...found });
-      setSuggested(FILLED.filter((field) => found[field]));
+      if (!file.matchedIn) {
+        setMapping({ ...NO_MAPPING, ...found });
+        setSuggested(FILLED.filter((field) => found[field]));
+      } else {
+        // Another currency can read the amounts in another way, and nothing else.
+        const isTheirs = mapping.amount && !suggested.includes("amount");
+        const amount = isTheirs ? mapping.amount : found.amount;
+        setMapping({ ...mapping, amount, positive: "" });
+        setSuggested([
+          ...suggested.filter((field) => field !== "amount"),
+          ...(!isTheirs && amount ? (["amount"] as const) : []),
+        ]);
+      }
       setFile({ ...file, matchedIn: currency });
     }
     go("columns");

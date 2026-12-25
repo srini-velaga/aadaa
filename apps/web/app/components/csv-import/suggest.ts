@@ -71,6 +71,12 @@ export function suggestFormat(file: CsvFile, column: string) {
 
 type Column = { name: string; values: string[] };
 
+/** Whether it looks like an amount, also one that this account could not take. */
+const isNumber = (value: string) =>
+  /^[-+(\s]*[\d.][\d.,'\s]*[-+)\s]*$/.test(
+    value.replaceAll("\u2212", "-").replace(/[A-Z]{0,2}\p{Sc}|\b[A-Z]{2,3}\b/gu, ""),
+  );
+
 const names = (columns: readonly Column[]) =>
   columns.map(({ name }) => name).filter(Boolean);
 
@@ -110,8 +116,7 @@ export function suggest(file: CsvFile, currency: string): Suggestions {
       ? plain
       : all.filter(
           ({ name, values }) =>
-            !NOT_A_RIVAL.test(name) &&
-            values.some((value) => readAmount(value, currency)),
+            !NOT_A_RIVAL.test(name) && values.some(isNumber),
         ),
     ({ name, values }) =>
       !NOT_AMOUNT.test(name) &&

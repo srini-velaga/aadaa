@@ -66,6 +66,22 @@ describe("suggesting the columns of a bank's file", () => {
     expect(suggest(file, "USD").amount).toBe("");
   });
 
+  it("minds other numbers that can't be read as amounts", () => {
+    for (const value of [
+      "$75.00",
+      "75.00 USD",
+      "75.125",
+      "€75,00",
+      "(75.00 €)",
+      "US$75.00",
+      "75.00 CR",
+    ]) {
+      const row = `2026-03-01,"${value}",Oak,0.75`;
+      const file = read(`Date,Value,Merchant,Cashback\n${row}\n${row}`);
+      expect(suggest(file, "EUR")).toMatchObject({ date: "Date", amount: "" });
+    }
+  });
+
   it("leaves what is not clear empty", () => {
     // Nothing to go by, two that fit equally, and names that the values don't bear out.
     for (const text of [
