@@ -1,4 +1,6 @@
 import { Monitor } from "lucide-react";
+import Link from "next/link";
+import { CASE_STUDY } from "../links";
 import { Wordmark } from "../wordmark";
 import { MainNav } from "./main-nav";
 
@@ -24,7 +26,16 @@ export function AppShell({
       <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
         <header className="flex flex-wrap items-center justify-between gap-y-4 border-b border-ink/10 pt-4 lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:flex-nowrap lg:items-stretch lg:justify-start lg:gap-y-8 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-4 lg:py-7">
           <div className="flex min-w-0 items-center pl-[5%] lg:pl-3">
-            <Wordmark />
+            {session ? (
+              <Wordmark />
+            ) : (
+              <Link
+                href="/"
+                className="flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              >
+                <Wordmark />
+              </Link>
+            )}
           </div>
           {session || (
             <span className="mr-[5%] flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last lg:mt-auto lg:mr-0 lg:self-start">
@@ -41,7 +52,7 @@ export function AppShell({
                 {demoIntroduction}{" "}
                 {/* The padding makes the target 44px high without moving the text. */}
                 <a
-                  href="https://github.com/srini-velaga/aadaa/blob/main/docs/case-study.md"
+                  href={CASE_STUDY}
                   className="py-3.5 whitespace-nowrap text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   How it was built

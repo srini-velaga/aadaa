@@ -1,0 +1,191 @@
+{
+  "overview": {
+    "day": "2026-01-01",
+    "net_worth": "21429.52",
+    "coverage": {
+      "included": 4,
+      "total": 5
+    },
+    "history": [
+      {
+        "period": "2025-01",
+        "amount": "19012.52"
+      },
+      {
+        "period": "2025-02",
+        "amount": "19309.38"
+      },
+      {
+        "period": "2025-03",
+        "amount": "19139.24"
+      },
+      {
+        "period": "2025-04",
+        "amount": "19614.21"
+      },
+      {
+        "period": "2025-05",
+        "amount": "20819.03"
+      },
+      {
+        "period": "2025-06",
+        "amount": "21651.49"
+      },
+      {
+        "period": "2025-07",
+        "amount": "22157.49"
+      },
+      {
+        "period": "2025-08",
+        "amount": null
+      },
+      {
+        "period": "2025-09",
+        "amount": "23730.34"
+      },
+      {
+        "period": "2025-10",
+        "amount": "24467.59"
+      },
+      {
+        "period": "2025-11",
+        "amount": "24987.14"
+      },
+      {
+        "period": "2025-12",
+        "amount": "21429.52"
+      },
+      {
+        "period": "2026-01",
+        "amount": "21429.52"
+      }
+    ]
+  },
+  "transactions": [
+    {
+      "id": "92637d90-1e9c-5d24-8ed4-5e9f58a5882b",
+      "merchant": "Pharmacy",
+      "amount": "-12.40",
+      "currency": "USD",
+      "posted_on": "2025-12-31",
+      "status": "pending",
+      "provider_category": "health",
+      "exclusion": {
+        "kind": "pending",
+        "counterpart_account_id": null
+      }
+    },
+    {
+      "id": "d01ae029-3578-5828-ba9b-b6bfc6b02ce4",
+      "merchant": "Cafe",
+      "amount": "-31.75",
+      "currency": "USD",
+      "posted_on": "2025-12-27",
+      "status": "posted",
+      "provider_category": "dining",
+      "exclusion": null
+    },
+    {
+      "id": "2292c583-e438-5319-baf5-43458c4f3604",
+      "merchant": "Card payment",
+      "amount": "468.38",
+      "currency": "USD",
+      "posted_on": "2025-12-26",
+      "status": "posted",
+      "provider_category": "card_payment",
+      "exclusion": {
+        "kind": "card_payment",
+        "counterpart_account_id": "00000000-0000-0000-0000-000000000065"
+      }
+    },
+    {
+      "id": "d8a8d816-771b-53be-8860-a0c75fd2b7a1",
+      "merchant": "Grocer",
+      "amount": "-68.42",
+      "currency": "USD",
+      "posted_on": "2025-12-25",
+      "status": "posted",
+      "provider_category": "groceries",
+      "exclusion": null
+    },
+    {
+      "id": "c8c2348f-0819-59ee-aaa2-edccaaada5ff",
+      "merchant": "Fuel",
+      "amount": "-41.75",
+      "currency": "USD",
+      "posted_on": "2025-12-22",
+      "status": "posted",
+      "provider_category": "transport",
+      "exclusion": null
+    }
+  ],
+  "accounts": [
+    {
+      "id": "00000000-0000-0000-0000-000000000065",
+      "name": "Main checking",
+      "kind": "checking",
+      "balance": {
+        "amount": "4285.50",
+        "currency": "USD",
+        "as_of": "2026-01-01"
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000068",
+      "name": "Vacation savings",
+      "kind": "savings",
+      "balance": {
+        "amount": null,
+        "currency": "USD",
+        "as_of": "2026-01-01"
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000067",
+      "name": "Rewards card",
+      "kind": "credit_card",
+      "balance": {
+        "amount": "642.18",
+        "currency": "USD",
+        "as_of": "2026-01-01"
+      }
+    }
+  ],
+  "investments": {
+    "account_id": "00000000-0000-0000-0000-000000000069",
+    "account_value": {
+      "amount": "17786.20"
+    },
+    "holdings": {
+      "as_of": "2025-12-31T21:00:00Z",
+      "positions": [
+        {
+          "security_id": "842a6e92-6166-5361-8db1-c4d6a84dc8cd",
+          "name": "Total market fund",
+          "share": "0.667372",
+          "value": {
+            "amount": "10868.95000"
+          }
+        },
+        {
+          "security_id": "e40030c4-26b9-5266-8d1e-a85749f46fd9",
+          "name": "Bond fund",
+          "share": "0.184021",
+          "value": {
+            "amount": "2997.00"
+          }
+        },
+        {
+          "security_id": "8a69df38-e0d0-5a92-82f7-d964c45c98a8",
+          "name": "Private note",
+          "share": null,
+          "value": null
+        }
+      ],
+      "cash": {
+        "amount": "2420.25",
+        "share": "0.148607"
+      }
+    }
+  }
+}

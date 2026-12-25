@@ -44,5 +44,6 @@ it("never presents an environment with sign-in as the demo", () => {
   vi.stubEnv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1");
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic");
   expect(page()).not.toMatch(/demo|made-up|how it was built/i);
+  expect(page()).not.toContain('href="/"');
   expect(generateMetadata()).toEqual({});
 });

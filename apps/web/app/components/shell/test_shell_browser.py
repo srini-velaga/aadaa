@@ -143,6 +143,11 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.keyboard.press("Tab")
     expect(skip).to_be_focused()
     expect(skip).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Tab")
+    home = page.get_by_role("link", name="aadaa", exact=True)
+    expect(home).to_be_focused()
+    assert box(home)["height"] >= 44
+    assert home.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
     for _, title in ROUTES:
         page.keyboard.press("Tab")
         link = main_nav(page).get_by_role("link", name=title)
@@ -170,8 +175,8 @@ def test_check_api_on_settings(page: Page, width: int) -> None:
     button = page.get_by_role("button", name="Check API")
     assert box(button)["height"] >= 44
 
-    # The skip link, the navigation, the introduction link, then the button.
-    for _ in range(len(ROUTES) + 3):
+    # The skip link, the logo, the navigation, the introduction link, then the button.
+    for _ in range(len(ROUTES) + 4):
         page.keyboard.press("Tab")
     expect(button).to_be_focused()
     outline = """e => {
@@ -208,13 +213,7 @@ def test_current_page_follows_client_navigation(page: Page) -> None:
     expect(current).to_have_text("Settings")
 
 
-def test_the_old_overview_address_still_works(page: Page) -> None:
-    answer = page.request.get("/?ref=shared", max_redirects=0)
-    # Browsers keep a permanent redirect, which would hide a later homepage.
-    assert answer.status == 307
-    assert answer.headers["location"] == "/overview?ref=shared"
-    page.goto("/")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Overview")
+def test_an_installed_copy_opens_on_overview(page: Page) -> None:
     manifest = page.request.get("/manifest.webmanifest").json()
     # A new id would make browsers treat an installed copy as another app.
     assert (manifest["id"], manifest["start_url"]) == ("/", "/overview")
