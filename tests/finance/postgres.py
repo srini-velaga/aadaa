@@ -486,6 +486,7 @@ def test_manual_account_api(
         }
         for user in (1, 2):
             created = call(user, "POST", "/v1/accounts", 201, json=opening)
+            assert created["balance"].pop("observed_at")
             assert created == {
                 "id": str(savings),
                 "name": "Synthetic savings",
@@ -495,9 +496,17 @@ def test_manual_account_api(
                 "institution_name": "Synthetic bank",
                 "mask": None,
                 "archived_at": None,
+                "balance": {
+                    "amount": "100.10",
+                    "currency": "USD",
+                    "as_of": "2026-03-01",
+                    "note": None,
+                },
                 "unsaved_transactions": 0,
             }
-            assert call(user, "GET", url(savings), 200) == created
+            read = call(user, "GET", url(savings), 200)
+            assert read["balance"].pop("observed_at")
+            assert read == created
             assert shown(user, savings) == [("2026-03-01", "100.10")]
             assert call(user, "GET", url(provider, "/balances"), 200)[0]["amount"] is (
                 None
@@ -619,6 +628,39 @@ def test_manual_account_api(
         ):
             call(1, "GET", url(savings, "/balances"), 422, params=params)
 
+        # The list has the balances that the overview counts today, and no later ones.
+        with admin.begin() as conn:
+            # Two days, because the API's today is the latest date anywhere on Earth.
+            later_day = datetime.now(UTC).date() + timedelta(days=2)
+            record_balance(conn, owners[1], savings, "USD", Decimal(999), later_day)
+        listed = {}
+        for user in (1, 2):
+            rows = call(user, "GET", "/v1/accounts", 200)
+            listed[user] = {UUID(row["id"]): row["balance"] for row in rows}
+            assert listed[user][unknown] is None
+            assert listed[user][provider]["amount"] is None
+            for account, balance in listed[user].items():
+                past = call(
+                    user,
+                    "GET",
+                    url(account, "/balances"),
+                    200,
+                    params={"end": later_day.isoformat()},
+                )
+                assert balance == (past[0] if past else None)
+            debts = {UUID(row["id"]) for row in rows if row["kind"] == "credit_card"}
+            assert call(user, "GET", "/v1/overview", 200)["net_worth"] == str(
+                sum(
+                    Decimal(balance["amount"]) * (-1 if account in debts else 1)
+                    for account, balance in listed[user].items()
+                    if balance and balance["amount"] is not None
+                )
+            )
+        # Both owners have an account with this ID, each with its own balance.
+        assert listed[1][savings]["as_of"] == "2026-03-04"
+        assert listed[2][savings]["as_of"] == "2026-03-02"
+        assert card in listed[1] and card not in listed[2]
+
         # Invalid input is explained and never saved.
         before = count(AccountRow), count(Observation)
         fresh = {"request_id": str(UUID(int=700))}
@@ -701,6 +743,19 @@ def test_manual_account_api(
                         return
                 time.sleep(0.05)
             pytest.fail("The request did not wait for the account lock")
+
+        # More accounts must not mean more queries.
+        queries: list[str] = []
+
+        def note(*args: Any) -> None:
+            queries.append(args[2])
+
+        sa.event.listen(private_engine(), "before_cursor_execute", note)
+        accounts = len(call(1, "GET", "/v1/accounts", 200))
+        for_many, queries[:] = len(queries), []
+        few = len(call(2, "GET", "/v1/accounts", 200))
+        assert few < accounts and len(queries) == for_many > 0
+        sa.event.remove(private_engine(), "before_cursor_execute", note)
 
         with ThreadPoolExecutor(1) as pool:
             # An archive that waits for a balance is dated after that balance.
