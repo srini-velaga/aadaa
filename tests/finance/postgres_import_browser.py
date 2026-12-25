@@ -386,6 +386,7 @@ def test_browser_import_problems(
         expect(main).to_contain_text("+$250.00")
         expect(main).to_contain_text("-$87.40")
         expect(main).to_contain_text("both have an amount")
+        expect(main).to_contain_text("exchange the columns for money out and money in")
         button(page, "Back").click()
         # The owner can say otherwise, and is then asked for the sign.
         layout.select_option("one")

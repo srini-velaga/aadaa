@@ -95,7 +95,13 @@ function missing(mapping: Mapping): Problems {
   return problems;
 }
 
-function Totals({ preview }: { preview: ImportPreview }) {
+function Totals({
+  preview,
+  layout,
+}: {
+  preview: ImportPreview;
+  layout: Mapping["layout"];
+}) {
   const { currency, money_in, money_out, rows } = preview;
   return (
     <div>
@@ -118,7 +124,11 @@ function Totals({ preview }: { preview: ImportPreview }) {
         In{" "}
         {rows.length === 1 ? "the one row" : `all ${count(rows.length)} rows`}{" "}
         that can be read, also those you skip. If these two look swapped, go
-        back and change what an amount without a minus sign is.
+        back and{" "}
+        {layout === "one"
+          ? "change what an amount without a minus sign is"
+          : "exchange the columns for money out and money in"}
+        .
       </p>
     </div>
   );
@@ -567,7 +577,10 @@ export function CsvImport({
         {step === "review" && checked && review && (
           <>
             <div className="mt-5">
-              <Totals preview={checked.preview} />
+              <Totals
+                preview={checked.preview}
+                layout={checked.request.mapping.layout}
+              />
             </div>
             <fieldset disabled={busy} className="mt-6 min-w-0">
               <legend className="sr-only">Rows</legend>

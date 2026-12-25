@@ -59,7 +59,8 @@ values. Two kinds of damage can look like a good row:
 
 ## Suggestions
 
-Nothing is guessed when saving: the API refuses a request without a format and a sign.
+Nothing is guessed when saving: the API refuses a request without a format, or
+without a sign for one amount column.
 The page only fills in its form with what the file makes clear, marks it as suggested and
 shows how the first rows would be read
 ([RKI-115](https://linear.app/rkive15/issue/RKI-115)). This happens in the browser, by fixed
