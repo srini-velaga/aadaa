@@ -6,7 +6,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from financial_core.accounts import Account, AccountType
-from financial_core.cash_flow import TransferDecision, cash_flow
+from financial_core.cash_flow import CashFlow
 from financial_core.ledger import Category, Transaction
 
 
@@ -26,15 +26,10 @@ class Exclusion:
     counterpart_account_id: UUID | None = None
 
 
-def exclusions(
-    owner_id: UUID,
-    accounts: Iterable[Account],
-    transactions: Iterable[Transaction],
-    decisions: Iterable[TransferDecision] = (),
+def explain(
+    flow: CashFlow, accounts: Iterable[Account], transactions: Iterable[Transaction]
 ) -> dict[UUID, Exclusion]:
-    """Explain every row that cash_flow does not count. Pass the whole ledger."""
-    accounts, transactions = list(accounts), list(transactions)
-    flow = cash_flow(owner_id, accounts, transactions, decisions)
+    """Explain every row that cash_flow did not count. Pass everything it was given."""
     cards = {a.id for a in accounts if a.kind == AccountType.CREDIT_CARD}
     rows = {row.id: row for row in transactions}
     found: dict[UUID, Exclusion] = {}

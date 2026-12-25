@@ -23,6 +23,20 @@ export interface TransactionExclusion {
   counterpartAccountId: string | null;
 }
 
+/** Another transaction that may be the other side of the same move. */
+export interface TransactionTransfer {
+  outflowId: string;
+  inflowId: string;
+  other: Pick<
+    TransactionRecord,
+    "id" | "accountId" | "merchant" | "amount" | "currency" | "date"
+  >;
+  /** Only a matched pair counts as one move. Review waits for the owner. */
+  state: "matched" | "review" | "separate";
+  /** The owner's answer, or null without one. */
+  accepted: boolean | null;
+}
+
 export interface TransactionRecord {
   id: string;
   accountId: string;
@@ -39,6 +53,8 @@ export interface TransactionRecord {
   /** The person's own category, or null to follow the original. */
   categoryOverride: string | null;
   exclusion: TransactionExclusion | null;
+  /** Left out by an API from before RKI-109. */
+  transfers?: readonly TransactionTransfer[];
 }
 
 /** Empty strings mean "no filter". */
@@ -85,7 +101,15 @@ export interface UpdateCategoryInput {
   categoryOverride: string | null;
 }
 
-export type UpdateCategoryResult = { ok: true } | { ok: false; error: string };
+/** Another category can also change whether it counts, and as which transfer. */
+export type UpdateCategoryResult =
+  | {
+      ok: true;
+      change?: Pick<TransactionRecord, "exclusion" | "transfers">;
+      /** Other transactions that changed with it, such as the other side of a pair. */
+      others?: readonly TransactionRecord[];
+    }
+  | { ok: false; error: string };
 
 export interface UpdateLeftOutInput {
   transactionId: string;
@@ -96,6 +120,41 @@ export interface UpdateLeftOutInput {
 export type UpdateLeftOutResult =
   | { ok: true; exclusion: TransactionExclusion | null }
   | { ok: false; error: string };
+
+export interface AnswerTransferInput {
+  outflowId: string;
+  inflowId: string;
+  /** Null takes an answer back. */
+  accepted: boolean | null;
+}
+
+export type AnswerTransferResult =
+  | {
+      ok: true;
+      state: TransactionTransfer["state"];
+      /** Every transaction that the answer can change. */
+      transactions: readonly TransactionRecord[];
+    }
+  /** An unconfirmed answer may have been saved. Any other failure was a refusal. */
+  | { ok: false; error: string; unconfirmed?: boolean };
+
+/** An answer that was saved beside the list, with the transactions it changed. */
+export type AnsweredElsewhere = Pick<
+  AnswerTransferInput,
+  "outflowId" | "inflowId"
+> & { transactions: readonly TransactionRecord[] };
+
+/** Never rejects. */
+export type AnswerTransfer = (
+  input: AnswerTransferInput,
+) => Promise<AnswerTransferResult>;
+
+export type TransferSaveStatus = AnswerTransferInput &
+  (
+    | { status: "saving" }
+    | { status: "saved" }
+    | { status: "failed"; error: string; unconfirmed?: boolean }
+  );
 
 export type LeftOutSaveStatus =
   | { status: "saving"; leftOut: boolean }

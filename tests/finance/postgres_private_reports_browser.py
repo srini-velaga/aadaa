@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from financial_core.accounts import Money
 from financial_core.investments import HoldingsSnapshot, Position, Security
+from financial_core.ledger import Category
 from playwright.sync_api import Page, Request, Route, expect, sync_playwright
 from postgres import (  # noqa: F401
     add_account,
@@ -301,4 +302,281 @@ def test_browser_marks_what_could_not_be_saved(
         )
         expect(birch).to_contain_text("$40.00")
         assert fits(page)
+        browser.close()
+
+
+def take(page: Page, held: list[Route]) -> Route:
+    """The next request that a route holds back, once the page has sent it."""
+    for _ in range(100):
+        if held:
+            return held.pop(0)
+        page.wait_for_timeout(50)
+    raise AssertionError("The page sent no request")
+
+
+def test_browser_answers_transfers(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        moved = {"provider_category": Category.TRANSFER}
+        paid = {"provider_category": Category.CARD_PAYMENT}
+        with admin.begin() as conn:
+            record(conn, FIRST, "out", "-40", merchant="Sent", **moved)
+            for source in ("in", "again"):
+                record(
+                    conn,
+                    FIRST,
+                    source,
+                    "40",
+                    merchant=f"Received {source}",
+                    account_id=CARD,
+                    provider_category=Category.INCOME,
+                )
+            record(conn, FIRST, "pay", "-20", merchant="Card bill", **paid)
+            record(conn, FIRST, "paid", "20", account_id=CARD, **paid)
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        main = page.get_by_role("main")
+        flow = main.get_by_role("region", name="Cash flow", exact=True)
+        latest = main.get_by_role("region", name="Latest", exact=True)
+        pairs = main.get_by_role("group").filter(has_text="To Mar 1, 2026")
+        first = pairs.filter(has_text="Received in")
+        second = pairs.filter(has_text="Received again")
+        yes = "Same money, moved"
+        no = "Not a transfer"
+        page.goto(url + "/sign-in")
+        sign_in(page, next(iter(USERS)))
+        page.goto(url + "/overview")
+        expect(pairs).to_have_count(2)
+        expect(flow).to_contain_text("$80.00 of income")
+        expect(latest.get_by_text("Received in")).to_be_visible()
+        assert fits(page)
+        page.evaluate("window.sameDocument = true")
+
+        # While an answer is saved and the figures are read, the old ones stay.
+        held: list[Route] = []
+        page.route("**/api/private/v1/transfers/**", held.append)
+        page.route("**/api/private/v1/cash-flow", held.append)
+        button = first.get_by_role("button", name=yes)
+        button.focus()
+        page.keyboard.press("Enter")
+        expect(first.get_by_role("status")).to_have_text("Saving your answer…")
+        page.keyboard.press("Enter")
+        put = take(page, held)
+        assert put.request.method == "PUT"
+        put.continue_()
+        expect(first.get_by_role("status")).to_have_text("Answer saved.")
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(button).to_be_focused()
+        expect(flow).to_contain_text("$80.00 of income")
+        expect(main.get_by_text(re.compile("^Loading"))).to_have_count(0)
+        read = take(page, held)
+        assert (read.request.method, held) == ("GET", [])
+        read.continue_()
+        expect(flow).to_contain_text("$40.00 of income")
+        page.unroute("**/api/private/v1/transfers/**")
+        page.unroute("**/api/private/v1/cash-flow")
+        # Its other possible partner is gone, and the answer can still be changed.
+        expect(second).to_have_count(0)
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        expect(button).to_be_focused()
+        assert fits(page)
+        first.get_by_role("button", name="Take back").press("Enter")
+        expect(first.get_by_role("status")).to_have_text("Answer taken back.")
+        expect(first.get_by_role("button", name=no)).to_be_focused()
+        expect(second).to_have_count(1)
+        expect(flow).to_contain_text("$80.00 of income")
+
+        # A lost answer says so. It may have been saved, so the figures are read again.
+        page.route(
+            "**/api/private/v1/transfers/**",
+            lambda route: (route.fetch(), route.abort())[1],
+        )
+        for choice, words in ((yes, "the same money, moved."), (no, "not a transfer.")):
+            second.get_by_role("button", name=choice).click()
+            # What the API read again is right, whatever became of the response.
+            expect(second).to_contain_text(words)
+            expect(second.get_by_role("status")).to_have_text("Answer saved.")
+            expect(second.get_by_role("alert")).to_have_count(0)
+            pressed = second.get_by_role("button", name=choice)
+            expect(pressed).to_have_attribute("aria-pressed", "true")
+            expect(pressed).to_be_focused()
+        page.unroute("**/api/private/v1/transfers/**")
+
+        # The figures for one answer can arrive while the next one is saved.
+        page.route("**/api/private/v1/transfers/**", held.append)
+        page.route("**/api/private/v1/cash-flow", held.append)
+        button.click()
+        take(page, held).continue_()
+        early = take(page, held)
+        expect(first.get_by_role("status")).to_have_text("Answer saved.")
+        first.get_by_role("button", name="Take back").click()
+        put = take(page, held)
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        early.continue_()
+        expect(flow).to_contain_text("$40.00 of income")
+        put.continue_()
+        expect(first.get_by_role("status")).to_have_text("Answer taken back.")
+        expect(first).to_contain_text("Until you answer")
+        expect(flow).to_contain_text("$40.00 of income")
+        take(page, held).continue_()
+        expect(flow).to_contain_text("$80.00 of income")
+        page.unroute("**/api/private/v1/transfers/**")
+        page.unroute("**/api/private/v1/cash-flow")
+
+        # Figures that are known to be old go. The focus is not lost with them.
+        page.route("**/api/private/v1/cash-flow", lambda route: route.abort())
+        button.click()
+        again = main.get_by_role("button", name="Try again: Spending")
+        expect(again).to_be_focused()
+        page.unroute("**/api/private/v1/cash-flow")
+        again.click()
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        first.get_by_role("button", name="Take back").click()
+        expect(flow).to_contain_text("$80.00 of income")
+
+        # Without a connection the figures stay, and so does the reason.
+        page.route("**/api/private/**", lambda route: route.abort())
+        first.get_by_role("button", name=yes).click()
+        expect(first.get_by_role("alert")).to_contain_text("could not confirm")
+        page.wait_for_timeout(500)
+        expect(first.get_by_role("alert")).to_be_visible()
+        expect(first.get_by_role("button", name=yes)).to_be_focused()
+        expect(flow).to_contain_text("$80.00 of income")
+        page.unroute("**/api/private/**")
+        second.get_by_role("button", name=no).click()
+        expect(second.get_by_role("alert")).to_have_count(0)
+        expect(second.get_by_role("status")).to_have_text("Answer saved.")
+        expect(second).to_contain_text("You said this is not a transfer.")
+        assert page.evaluate("window.sameDocument")
+
+        # An answer settles the month, and the list below it follows.
+        page.goto(url + "/transactions")
+        scene = main.locator(".scene")
+        expect(scene).to_contain_text("Spent in Mar 2026 (partial)")
+        expect(pairs).to_have_count(1)
+        rows = main.locator("[data-transaction-id]")
+        expect(rows).to_have_count(6)
+        sent = main.get_by_role("row").filter(has_text="Sent")
+        expect(sent).to_contain_text("Not counted, own transfer")
+        received = main.get_by_role("row").filter(has_text="Received in")
+        expect(received).not_to_contain_text("Not counted")
+        # Its first response is lost. The answer is sent again for what else changed.
+        page.route("**/api/private/v1/transfers/**", held.append)
+        first.get_by_role("button", name=yes).click()
+        lost = take(page, held)
+        lost.fetch()
+        lost.abort()
+        take(page, held).continue_()
+        expect(received).to_contain_text("Not counted, card payment")
+        page.unroute("**/api/private/v1/transfers/**")
+        expect(scene).to_contain_text("$40.00 came in")
+        expect(scene).not_to_contain_text("(partial)")
+
+        # An answer in the list replaces one that failed in the details.
+        page.route("**/api/private/v1/transfers/**", lambda route: route.abort())
+        main.get_by_role("button", name="Received in").click()
+        detail = page.get_by_role("dialog")
+        detail.get_by_role("button", name=no).click()
+        expect(detail.get_by_role("alert")).to_contain_text("could not confirm")
+        page.keyboard.press("Escape")
+        unsaved = main.get_by_text("may not have been saved")
+        expect(unsaved).to_have_count(1)
+        page.unroute("**/api/private/v1/transfers/**")
+        first.get_by_role("button", name=yes).click()
+        expect(unsaved).to_have_count(0)
+
+        # A category rules a pair out and brings it back. The list above follows.
+        first.get_by_role("button", name="Take back").click()
+        expect(first).to_contain_text("Until you answer")
+        main.get_by_role("button", name="Received in").click()
+        for category, listed in (("Groceries", 0), ("Use original (Income)", 1)):
+            detail.get_by_label("Your category").select_option(label=category)
+            detail.get_by_role("button", name="Save category").click()
+            expect(detail).to_contain_text("Category saved.")
+            expect(pairs.filter(has_text="Until you answer")).to_have_count(listed)
+        page.keyboard.press("Escape")
+        first.get_by_role("button", name=yes).click()
+        expect(received).to_contain_text("Not counted")
+
+        # A match that nobody answered can be rejected from the details, and back.
+        bill = main.get_by_role("button", name="Card bill")
+        bill.click()
+        expect(detail).to_contain_text("Matched automatically")
+        expect(detail.get_by_role("button", name=yes)).to_have_count(0)
+        assert fits(page)
+        detail.get_by_role("button", name=no).click()
+        expect(detail).to_contain_text("You said this is not a transfer.")
+        expect(detail).to_contain_text("No matching transaction is known.")
+        expect(detail.get_by_role("button", name=no)).to_be_focused()
+        detail.get_by_role("button", name="Take back").click()
+        expect(detail).to_contain_text("Matched automatically")
+        page.keyboard.press("Escape")
+        expect(bill).to_be_focused()
+        # A category parts the two, and the other side says so without a reload.
+        for category, matched in (
+            ("Groceries", 0),
+            ("Use original (Card payment)", 1),
+        ):
+            bill.click()
+            detail.get_by_label("Your category").select_option(label=category)
+            detail.get_by_role("button", name="Save category").click()
+            expect(detail).to_contain_text("Category saved.")
+            page.keyboard.press("Escape")
+            main.get_by_role("button", name="Synthetic shop", exact=True).click()
+            expect(detail).to_contain_text("Your category")
+            expect(detail.get_by_text("Matched automatically")).to_have_count(matched)
+            page.keyboard.press("Escape")
+
+        # A pair that was rejected is on no list, but its details still have it.
+        main.get_by_role("button", name="Received again").click()
+        expect(detail).to_contain_text("You said this is not a transfer.")
+        # Two answers for one transaction go back to review, and no longer count.
+        detail.get_by_role("button", name=yes).click()
+        expect(detail).to_contain_text("Two answers claim the same transaction")
+        page.keyboard.press("Escape")
+        expect(pairs).to_have_count(2)
+        expect(first).to_contain_text("Two answers claim the same transaction")
+        expect(second).to_contain_text("Two answers claim the same transaction")
+        first.get_by_role("button", name=no).click()
+        expect(first).to_contain_text("You said this is not a transfer.")
+        expect(received).not_to_contain_text("Not counted")
+        assert fits(page)
+
+        # Two pairs of one transaction can be answered without waiting.
+        main.get_by_role("button", name="Sent").click()
+        held.clear()
+        page.route("**/api/private/v1/transfers/**", held.append)
+        for source in ("Received in", "Received again"):
+            pair = detail.get_by_role("group").filter(has_text=source)
+            pair.get_by_role("button", name="Take back").click()
+            expect(pair.get_by_role("status")).to_have_text("Saving your answer…")
+        page.unroute("**/api/private/v1/transfers/**", held.append)
+        for source in ("Received in", "Received again"):
+            pair = detail.get_by_role("group").filter(has_text=source)
+            expect(pair.get_by_role("status")).to_have_text("Answer taken back.")
+            expect(pair).to_contain_text("Until you answer")
+        page.keyboard.press("Escape")
+
+        # After one side changes, the answer no longer holds and can only go.
+        first.get_by_role("button", name=yes).click()
+        expect(received).to_contain_text("Not counted")
+        with admin.begin() as conn:
+            conn.execute(
+                text("UPDATE transactions SET amount = 41 WHERE merchant = :name"),
+                {"name": "Received in"},
+            )
+        page.reload()
+        main.get_by_role("button", name="Received in").click()
+        expect(detail).to_contain_text("One side changed after you answered")
+        expect(detail.get_by_role("button", name=yes)).to_have_count(0)
+        expect(detail.get_by_role("button", name=no)).to_have_count(0)
+        pair = detail.get_by_role("group").filter(has_text="With")
+        pair.get_by_role("button", name="Take back").click()
+        expect(pair.get_by_role("status")).to_have_text("Answer taken back.")
+        expect(pair).to_be_focused()
+        assert page.url == url + "/transactions"
         browser.close()
