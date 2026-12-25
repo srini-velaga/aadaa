@@ -41,7 +41,8 @@ off() {
     failed=
     schedule_is PAUSED || gcloud scheduler jobs pause $schedule || failed="$failed schedule"
     gcloud tasks queues pause $queue || failed="$failed queue"
-    api --remove-env-vars PLAID_ENV,PLAID_WEBHOOK_URL \
+    # BANK_TOKEN_KEYS is the key that was used before the one at Google.
+    api --remove-env-vars PLAID_ENV,PLAID_WEBHOOK_URL,BANK_TOKEN_KMS_KEY \
         --remove-secrets PLAID_CLIENT_ID,PLAID_SECRET,BANK_TOKEN_KEYS &&
         uses_latest || failed="$failed API"
     if [ -n "$failed" ]; then
@@ -98,8 +99,8 @@ if [ "$answer" != 204 ]; then
     echo "The worker answered ${answer:-nothing} instead of 204." >&2
     exit 1
 fi
-api --update-env-vars "PLAID_ENV=sandbox,PLAID_WEBHOOK_URL=https://aadaa-webhooks-$number.$region.run.app/webhooks/plaid" \
-    --update-secrets "PLAID_CLIENT_ID=plaid-client-id:latest,PLAID_SECRET=plaid-secret:latest,BANK_TOKEN_KEYS=bank-token-keys:latest"
+api --update-env-vars "PLAID_ENV=sandbox,PLAID_WEBHOOK_URL=https://aadaa-webhooks-$number.$region.run.app/webhooks/plaid,BANK_TOKEN_KMS_KEY=projects/$2/locations/$region/keyRings/aadaa/cryptoKeys/bank-tokens" \
+    --update-secrets "PLAID_CLIENT_ID=plaid-client-id:latest,PLAID_SECRET=plaid-secret:latest"
 uses_latest
 finished=yes
 echo "Bank updates and new links are on."

@@ -106,6 +106,7 @@ The line about the update says why:
 | The same after `UnknownAccount` | The person has a new account at that bank | They choose **Try again**, which adds it |
 | `ProviderError`, `_InvalidField` or `_NotOffered`, with files and lines | Plaid refused our request, or we could not read its answer | Check the Plaid keys. Otherwise our code has to change |
 | `Job … failed:` with files and lines | Our own code failed | Fix it and [deploy the worker](bank-updates.md#3-deploy-then-turn-on). The update is tried again by itself |
+| `could not use the bank token key` | Google did not open the token. No token is lost, and it is tried again at least once a day | See [below](#the-bank-token-key-cannot-be-used) |
 | `exhausted` | It failed for about a week, so nothing tries again | Run it again, as below. If the person had disconnected that bank, ask Plaid's support to end the access |
 | `No run of job … ever reported back` | The worker was killed or never called three times | Look for a crash, a timeout or a paused queue. If it ends in `now paused`, run it again, as below |
 | `The holdings of connection … failed` | Balances arrive, but Plaid has sent no investments for about 17 hours | Look at Plaid's status. Wait |
@@ -114,6 +115,53 @@ The line about the update says why:
 | `A run took too long` | It was stopped after almost 10 minutes and is tried again | If it repeats, our code has to change |
 | `Exception in ASGI application` with files and lines | A whole run failed, often because the database did not answer | Nothing if the next lines are fine. Otherwise as for a [paused database](#bank-updates-have-stopped) |
 | `may still be open after a deletion` | Plaid did not confirm that access ended | Ask Plaid's support to remove that Item |
+
+### The bank token key cannot be used
+
+The reason is at the end of the line. After a repair, waiting updates run by themselves.
+
+- **`HTTP 403`:** a role is missing. Run
+  [`setup-worker.sh`](bank-updates.md#2-accounts-secrets-the-key-and-the-queue) again.
+- **`HTTP 400`:** the version of the key is disabled, or waits to be destroyed. In Cloud
+  Shell, this shows which:
+
+  ```sh
+  key="--key bank-tokens --keyring aadaa --location us-east5 --project YOUR_PRIVATE_PROJECT"
+  gcloud kms keys versions list $key
+  ```
+
+  For `DESTROY_SCHEDULED`, run `gcloud kms keys versions restore NUMBER $key` within
+  30 days. It is disabled then. For `DISABLED`, run
+  `gcloud kms keys versions enable NUMBER $key`.
+- **`HTTP 404`:** the services name another key. Run
+  [`deploy-worker.sh` and `bank-updates.sh on`](bank-updates.md#3-deploy-then-turn-on).
+- **`HTTP 429`, `HTTP 5…` or a name such as `ConnectTimeout`:** Google does not answer. Wait.
+- **Anything else:** our code has to change.
+
+**If every version says `DESTROYED`,** no stored token opens any more, and the worker would
+wait forever for the key. If any version says something else, some tokens still open, so do
+not do this.
+
+1. List the banks whose access cannot be ended here. Save the list, and ask Plaid's support
+   to remove these Items:
+
+   ```sql
+   SELECT source_id FROM provider_connections WHERE state <> 'disconnected';
+   ```
+
+2. Let the worker finish without them, in Supabase's SQL editor:
+
+   ```sql
+   BEGIN;
+   UPDATE bank_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL;
+   UPDATE provider_connections SET state = 'disconnected', next_attempt_at = NULL,
+       withdrawn_at = coalesce(withdrawn_at, now()) WHERE state <> 'disconnected';
+   DELETE FROM connection_credentials;
+   COMMIT;
+   ```
+
+3. Make a new version with `gcloud kms keys versions create --primary $key`. Then every
+   person can link their banks again.
 
 ### Run a failed update again
 
@@ -131,5 +179,6 @@ not answer. That usually passes, unless Google emailed that the
 [spend cap](deployment.md#stop-at-a-fixed-amount) was reached. If `Private data
 unavailable` repeats, the lines below it name the reason, such as a right that is missing after a migration. After `The bank
 service is unavailable`, anything but `ProviderUnavailable` means that Plaid refused the
-request, so check the Plaid keys. `500` is a mistake in our code, and the message names
+request, so check the Plaid keys. `The bank token key could not be used` is
+explained [here](#the-bank-token-key-cannot-be-used). `500` is a mistake in our code, and the message names
 the files and lines. It never holds the text of the error, because that can quote a row.

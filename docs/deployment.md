@@ -49,7 +49,7 @@ one is used.
 | Secret | Where it goes |
 | --- | --- |
 | Plaid client ID and secret | Your password manager, and Secret Manager as `plaid-client-id` and `plaid-secret`. The webhook receiver needs them too |
-| Key that seals bank tokens | Make it with `openssl rand -base64 32`. Your password manager, and Secret Manager as `bank-token-keys`, written as `NAME:KEY`. If it is lost, every bank must be linked again |
+| Key that seals bank tokens | Only in Google Cloud KMS, as `bank-tokens`. The [setup](bank-updates.md) creates it, and nobody can copy it. If it is destroyed, every bank must be linked again |
 
 ## 1. Supabase
 

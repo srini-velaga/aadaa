@@ -178,6 +178,12 @@ check-private:
 check-bank-updates:
 	uv run --no-sync --env-file .env.plaid --env-file $(ENV_FILE) python -m scripts.check_bank_updates
 
+# Shows sign-in codes for a test user who links pretend banks by hand on real devices,
+# then has the hosted worker delete them. See docs/bank-updates.md.
+.PHONY: try-devices
+try-devices:
+	uv run --no-sync --env-file $(ENV_FILE) python -m scripts.try_devices
+
 .PHONY: db-demo check-demo test-demo
 db-demo:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_demo
