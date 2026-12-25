@@ -12,7 +12,7 @@ import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
 import { balanceLabel } from "../accounts/balance-label";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
-import { Coverage, type AccountNames } from "./coverage";
+import { ABOUT_THE_RANGE, Coverage, type AccountNames } from "./coverage";
 import { Tile } from "./tile";
 import { money } from "./format";
 
@@ -70,6 +70,10 @@ export function Totals({
   accounts: AccountNames;
 }) {
   const copies = report.warnings.find(({ code }) => code === "possible_copies");
+  // These two figures have no range.
+  const warnings = report.warnings.filter(
+    ({ code }) => !ABOUT_THE_RANGE.has(code),
+  );
   return (
     <>
       {copies && <p className="mb-3 text-sm text-warning">{copies.message}</p>}
@@ -84,7 +88,7 @@ export function Totals({
         ))}
       </dl>
       <div className="mt-2">
-        <Coverage report={report} accounts={accounts} range="1Y" />
+        <Coverage report={{ ...report, warnings }} accounts={accounts} />
       </div>
     </>
   );

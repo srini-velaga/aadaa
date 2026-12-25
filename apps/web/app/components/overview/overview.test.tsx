@@ -470,6 +470,12 @@ it("lists active accounts with what is owed or unknown", () => {
               account_ids: ["b"],
               transaction_ids: [],
             },
+            {
+              code: "unknown_periods",
+              message: "Unknown in 1 period.",
+              account_ids: [],
+              transaction_ids: [],
+            },
           ],
         }}
       />
@@ -479,6 +485,7 @@ it("lists active accounts with what is owed or unknown", () => {
   expect(html).toMatch(/Rewards.*Credit card.*\$642\.18 owed/);
   expect(html).toMatch(/Lost.*Unknown on .*Dec 29, 2025.*Unavailable/);
   expect(html).not.toContain("Retired");
+  expect(html).not.toContain("Unknown in 1 period.");
   expect(html).toMatch(
     /1 account may be a copy\..*assets<\/dt>.*Unavailable.*debts<\/dt>.*\$200\.00.*Partial: 1 of 2 accounts included, possible copies left out/,
   );

@@ -36,7 +36,7 @@ export function PossibleCopies({ warnings }: Pick<Report, "warnings">) {
 }
 
 /** These are about everything that the API sent, whatever range is on screen. */
-const ABOUT_THE_RANGE = new Set([
+export const ABOUT_THE_RANGE = new Set([
   "change_unavailable",
   "percent_unavailable",
   "unknown_periods",
