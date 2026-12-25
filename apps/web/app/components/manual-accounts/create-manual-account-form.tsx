@@ -633,6 +633,7 @@ export function CreateManualAccountForm({
           {onClose && (
             <button
               type="button"
+              disabled={busy}
               onClick={onClose}
               className={ACTION_BUTTON_CLASS}
             >

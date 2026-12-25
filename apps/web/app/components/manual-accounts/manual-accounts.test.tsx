@@ -350,7 +350,7 @@ describe("manual account UI accessibility and rendering", () => {
       />,
     );
     expect(emptyActiveHtml).toContain('role="status"');
-    expect(emptyActiveHtml).toContain("None yet.");
+    expect(emptyActiveHtml).toContain("None that is open.");
   });
 });
 

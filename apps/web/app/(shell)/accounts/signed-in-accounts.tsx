@@ -63,6 +63,8 @@ export default function SignedInAccounts({ session }: { session: Session }) {
   const totals = useTotals(loadOverview, accounts);
   const { status, archive } = useArchiving(source.onArchiveAccount);
   const [adding, setAdding] = useState(false);
+  // The form says what became of a save, so it stays open until then.
+  const [saving, setSaving] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const actions = { ...source, onArchiveAccount: archive };
 
@@ -112,7 +114,8 @@ export default function SignedInAccounts({ session }: { session: Session }) {
               ref={addRef}
               type="button"
               aria-expanded={adding}
-              onClick={() => setAdding(!adding)}
+              aria-disabled={saving || undefined}
+              onClick={() => !saving && setAdding(!adding)}
               className={SECONDARY_BUTTON_CLASS}
             >
               <Plus size={16} aria-hidden />
@@ -124,7 +127,14 @@ export default function SignedInAccounts({ session }: { session: Session }) {
           accounts && (
             <CreateManualAccountForm
               open={adding}
-              onCreateAccount={source.onCreateAccount}
+              onCreateAccount={async (input) => {
+                setSaving(true);
+                try {
+                  return await source.onCreateAccount(input);
+                } finally {
+                  setSaving(false);
+                }
+              }}
               onClose={() => {
                 setAdding(false);
                 addRef.current?.focus();
@@ -144,9 +154,9 @@ export default function SignedInAccounts({ session }: { session: Session }) {
       {rows && (
         <AccountLists
           accounts={rows.filter((row) => !fromBank(row))}
-          // While the banks load, their accounts may still get a tile.
+          // While the banks load at first, their accounts may still get a tile.
           fromBanks={
-            banks.banks === undefined
+            banks.banks === undefined && !banks.failed
               ? []
               : rows.filter((row) => fromBank(row) && !inTiles.has(row.id))
           }

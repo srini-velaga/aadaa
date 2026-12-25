@@ -90,6 +90,7 @@ function contents(banks: readonly Bank[] | null | undefined) {
 export function useBanks(source: BankSource, onNewContents: () => void) {
   const [banks, setBanks] = useState<BankView[] | null>();
   const shown = useRef<readonly Bank[] | null>(undefined);
+  const [failed, setFailed] = useState(false);
   // Reads can overlap. One that began before what is shown is out of date.
   const reads = useRef({ begun: 0, shown: 0 });
 
@@ -166,6 +167,8 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
 
   return {
     banks,
+    /** Whether they are read again after they could not be loaded. */
+    failed,
     read,
     current: (id: string) => shown.current?.find((bank) => bank.id === id),
     watch() {
@@ -173,6 +176,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       setNews((n) => n + 1);
     },
     retry() {
+      setFailed(true);
       setBanks(undefined);
       read().catch(ignoreEnded);
     },
@@ -307,10 +311,11 @@ export function BankConnections({
   );
   const settle = useEffectEvent((bank: Bank) => {
     const heading = headings.current.get(bank.id);
-    // Only from what is about to go, never from something else on the page.
-    const focus = !!heading
-      ?.closest("article")
-      ?.contains(document.activeElement);
+    // Only from what is about to go, never from something else, such as an account of
+    // this bank, which is an article of its own.
+    const focus =
+      !!heading &&
+      document.activeElement?.closest("article") === heading.closest("article");
     if (task?.kind === "share" && !isOver(bank))
       return finishWith(agreed(bank), focus);
     if (bank.state === "active") return finishWith(resumed(bank), focus);
@@ -680,7 +685,7 @@ export function BankConnections({
             <Retry name="Your banks" retry={retry} />
           ) : visible.length ? (
             <div
-              className={`grid grid-cols-1 gap-4 ${columns[Math.min(visible.length, 3) - 1]} ${task && "id" in task ? "items-start" : ""}`}
+              className={`grid grid-cols-1 gap-4 ${columns[Math.min(visible.length, 3) - 1]} ${task && "id" in task && task.kind !== "answer" ? "items-start" : ""}`}
             >
               {visible.map((bank) => {
                 const mine = accountsOf(bank, accounts);

@@ -92,16 +92,13 @@ export function ManualAccountItem({
   const renameTriggerRef = useRef<HTMLButtonElement>(null);
   const balanceTriggerRef = useRef<HTMLButtonElement>(null);
   const archiveTriggerRef = useRef<HTMLButtonElement>(null);
-  const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const renameFormRef = useRef<HTMLFormElement>(null);
   const balanceFormRef = useRef<HTMLFormElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const balanceAmountInputRef = useRef<HTMLInputElement>(null);
   const archiveCancelRef = useRef<HTMLButtonElement>(null);
-  const restoreFocusTargetRef = useRef<AccountActionPanel | "history" | null>(
-    null,
-  );
+  const restoreFocusTargetRef = useRef<AccountActionPanel | null>(null);
   const invalidPanelRef = useRef<"rename" | "balance" | null>(null);
   const shouldFocusPanelRef = useRef(false);
   const isMountedRef = useRef(true);
@@ -148,9 +145,6 @@ export function ManualAccountItem({
       if (target === "rename") renameTriggerRef.current?.focus();
       if (target === "balance") balanceTriggerRef.current?.focus();
       if (target === "archive") archiveTriggerRef.current?.focus();
-      // A history that could not load has no History button.
-      if (target === "history")
-        (historyTriggerRef.current ?? headingRef.current)?.focus();
     }
   }, [activePanel]);
 
@@ -183,7 +177,7 @@ export function ManualAccountItem({
 
   function closePanel(
     restoreFocus: boolean,
-    explicitTarget?: AccountActionPanel | "history",
+    explicitTarget?: AccountActionPanel,
   ) {
     operationIdRef.current += 1;
     if (restoreFocus && (explicitTarget || activePanel !== "none")) {
@@ -330,13 +324,8 @@ export function ManualAccountItem({
       if (!result.ok) {
         if (operationIdRef.current !== submittedOpId) return;
         setPanelError(result.error);
-        return;
       }
-      setStatusMessage(result.message);
-      // If the card stays mounted (e.g. All filter), focus the surviving History button.
-      if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "history");
-      }
+      // Once archived it moves to another list, which tells what was done.
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
@@ -436,7 +425,6 @@ export function ManualAccountItem({
         </div>
         {inBank && hasHistory ? (
           <button
-            ref={historyTriggerRef}
             type="button"
             aria-label={`History of ${account.name}`}
             {...historyToggle}
@@ -535,7 +523,6 @@ export function ManualAccountItem({
             />
           ) : inBank ? null : (
             <button
-              ref={historyTriggerRef}
               type="button"
               {...historyToggle}
               className={ACTION_BUTTON_CLASS}

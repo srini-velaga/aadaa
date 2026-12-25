@@ -255,7 +255,7 @@ export function CopyQuestion({
 
       {known.length < candidates.length ? (
         <p className="mt-4 text-sm leading-6">
-          You can answer once your accounts below have loaded.
+          You can answer once your accounts have loaded.
         </p>
       ) : !candidates.length ? null : confirming ? (
         <div

@@ -87,13 +87,13 @@ What makes up a total is drawn as fields side by side under one crest: cash and 
 - Don't draw a part at or below zero. Say that it is missing, because the other shares are larger for it. Without a total above zero there are no fields.
 - Take the total on Accounts from Overview, and draw its parts only when they add up to it exactly. Otherwise show the total alone and say that the two do not match.
 - What is owed is a bar on ink below the fields, on the same scale. Where it is more than the total, the bar is cut off and the page says so.
-- Say what the figures cover in one line beside the page's title, and below the scene on phones. With several investment accounts, each has its own scene, with that line below it.
+- Say what the figures cover in one line beside the page's title, and below the scene on phones and where buttons are beside the title. With several investment accounts, each has its own scene, with that line below it.
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
 ### Banks and accounts kept by hand
 
-- Each bank is a tile with its status, its accounts and what can be done about it. A status is an icon and words, never a color alone. Where a panel asks for something, it opens in the tile, and the other tiles keep their height.
+- Each bank is a tile with its status, its accounts and what can be done about it. A status is an icon and words, never a color alone. Where a panel asks for something, it opens in the tile, and the tiles beside it don’t grow with it.
 - An account shows its balance and the date of that balance, because a bank can be up to date while one of its accounts is not. Its history opens below it.
 - An account whose bank has no tile, such as when the banks could not be loaded, stays on the page under “Accounts from your banks”. Archived accounts have their own tile at the end, which starts closed.
 - “Add account” and “Connect a bank” are beside the page's title, and below the scene on phones. What they open is directly below the scene or under “Your banks”.

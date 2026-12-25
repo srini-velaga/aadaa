@@ -56,7 +56,11 @@ export function useTotals(
     first.current = load();
   }, [load]);
   useEffect(() => {
-    if (!accounts) return;
+    if (!accounts) {
+      // By the time they can be read again, the first answer may be old or a failure.
+      if (accounts === null) first.current = undefined;
+      return;
+    }
     let current = true;
     const request = first.current ?? load();
     first.current = undefined;
@@ -76,6 +80,8 @@ export function useTotals(
   };
 }
 
+const isOpen = (row: ManualAccountRecord) => row.archivedAt === null;
+
 /** What the owner has and owes, above their banks. */
 export function SignedInTotals({
   accounts,
@@ -85,10 +91,11 @@ export function SignedInTotals({
   totals: ReturnType<typeof useTotals>;
 }) {
   if (!accounts) return <LoadingAccounts />;
-  const open = accounts.filter(({ archivedAt }) => archivedAt === null);
+  const open = accounts.filter(isOpen);
   // Nothing to draw. The page says below how to begin.
   if (open.length === 0) return null;
-  if (!shown)
+  // What was read before the first account says nothing about it.
+  if (!shown?.accounts.some(isOpen))
     return (
       <LoadingTotals owes={open.some((row) => isDebt(row.accountType))}>
         <p className={SCENE_NOTE_CLASS.below + " min-h-lh"} />

@@ -150,8 +150,9 @@ export function AccountLists({
           list(active)
         ) : (
           <p className="mt-2 max-w-prose leading-7 text-muted">
-            None yet. Add cash, a loan or anything else that no bank here
-            covers, and update its balance yourself.
+            {archived.length > 0 ? "None that is open." : "None yet."} Add cash,
+            a loan or anything else that no bank here covers, and update its
+            balance yourself.
           </p>
         )}
       </AccountsTile>

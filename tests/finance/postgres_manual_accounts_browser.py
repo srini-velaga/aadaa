@@ -83,7 +83,13 @@ def test_browser_manual_accounts(
         expect(currency).to_be_focused()
         page.keyboard.press("u")
         page.keyboard.press("Tab")
+        # The figures from before the first account say nothing about it.
+        held: list[Route] = []
+        page.route("**/api/private/v1/overview", held.append, times=1)
         page.keyboard.press("Enter")
+        expect(scene).to_contain_text("Loading totals")
+        held[0].continue_()
+        expect(scene).to_contain_text("No USD balance is known yet")
         reserve = main.get_by_role("article", name="Reserve")
         expect(reserve).to_contain_text("Unavailable")
         page.reload()
@@ -258,8 +264,14 @@ def test_browser_manual_accounts(
         for original in ("Wallet", "Cash"):
             name.fill(original)
             currency.select_option("USD")
-            page.route("**/api/private/v1/accounts", lose_reply, times=1)
+            held.clear()
+            page.route("**/api/private/v1/accounts", held.append, times=1)
             add.click()
+            # Only the form tells what became of a save, so it can't be closed yet.
+            expect(form.get_by_role("button", name="Close")).to_be_disabled()
+            opener.dispatch_event("click")
+            expect(form).to_be_visible()
+            lose_reply(held[0])
             expect(form.get_by_role("alert")).to_contain_text("could not confirm")
             expect(add).to_be_focused()
             expect(form.get_by_role("alert")).to_be_in_viewport()
@@ -273,6 +285,12 @@ def test_browser_manual_accounts(
             page.reload()
             opener.click()
             expect(main.get_by_role("article", name=original)).to_have_count(1)
+        # Totals that failed along with the accounts are asked for again.
+        for path in ("accounts", "overview"):
+            page.route(f"**/api/private/v1/{path}", lambda r: r.abort(), times=1)
+        page.reload()
+        main.get_by_role("button", name="Try again: Accounts").click()
+        expect(scene).to_contain_text("$200.00 credit in your favor")
         # A history that can't load can be tried again, also in the archive.
         page.route("**/api/private/v1/accounts/*/balances", lambda r: r.abort())
         page.reload()
@@ -306,6 +324,7 @@ def test_browser_manual_accounts(
         add.click()
         other = main.get_by_role("article", name="Second owner")
         expect(other).to_be_visible()
+        expect(main).to_contain_text("accounts included")
         with admin.begin() as conn:
             conn.execute(text("DELETE FROM auth.sessions"))
         other.get_by_role("button", name="Rename").click()

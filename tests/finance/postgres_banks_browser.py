@@ -202,7 +202,7 @@ def test_browser_bank_connections(
         page.on("console", lambda message: console.append(message.text))
         page.on("request", lambda request: addresses.append(request.url))
         main = page.get_by_role("main")
-        section = main.get_by_role("region", name="Your banks")
+        section = main.get_by_role("region", name="Your banks", exact=True)
         connect = main.get_by_role("button", name="Connect a bank")
         panel = main.get_by_role("region", name="Connect a bank")
         agree = panel.get_by_role("button", name="I agree")
@@ -461,7 +461,7 @@ def test_browser_late_answers(
         page.clock.install()
         page.reload()
         main = page.get_by_role("main")
-        section = main.get_by_role("region", name="Your banks")
+        section = main.get_by_role("region", name="Your banks", exact=True)
         card = main.get_by_role("article", name=BANK)
         alert = main.get_by_role("alert")
         window = page.get_by_role("dialog", name="Pretend Plaid")
@@ -599,7 +599,7 @@ def test_browser_share_investments(
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, width, [BROKERAGE, CHECKING])
         main = page.get_by_role("main")
-        section = main.get_by_role("region", name="Your banks")
+        section = main.get_by_role("region", name="Your banks", exact=True)
         card = main.get_by_role("article", name=BANK)
         alert = card.get_by_role("alert")
         done = section.get_by_role("status").first
@@ -752,7 +752,11 @@ def test_browser_possible_copies(
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, width, [CHECKING, BROKERAGE])
         main = page.get_by_role("main")
-        done = main.get_by_role("region", name="Your banks").get_by_role("status").first
+        done = (
+            main.get_by_role("region", name="Your banks", exact=True)
+            .get_by_role("status")
+            .first
+        )
         card = main.get_by_role("article", name=BANK)
         checking = main.get_by_role("article", name="Is Main Checking an account")
         ira = main.get_by_role("article", name="Is Rollover IRA an account")
@@ -940,7 +944,11 @@ def test_browser_copies_of_one_account(
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, 360, [CHECKING, twin])
         main = page.get_by_role("main")
-        done = main.get_by_role("region", name="Your banks").get_by_role("status").first
+        done = (
+            main.get_by_role("region", name="Your banks", exact=True)
+            .get_by_role("status")
+            .first
+        )
         confirm = main.get_by_role("group", name="Confirm your answer")
 
         def question(name: str) -> Locator:
