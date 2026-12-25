@@ -76,13 +76,17 @@ list. To bring the rows back, import the file again.
 | --- | --- |
 | Confirmed or cancelled | Deleted in the same step |
 | Another preview for the same account | Replaced |
-| 24 hours pass | Unusable at once. Deleted by the owner's next preview or by `make db-expire-imports`, whichever comes first |
+| 24 hours pass | Unusable at once. Deleted by the owner's next preview or by the bank worker, whichever comes first |
 
-Run `make db-expire-imports` once a day in any environment with real users, so that a file is
-gone within 48 hours even if its owner never returns. **Nothing schedules it yet**, because no
-such environment exists. It needs an administrator that can see every owner and fails for any
-other login. The nightly copy leaves these files
-out ([0024](0024-backups.md)).
+The worker's five-minute run ([0018](0018-bank-events-and-jobs.md)) deletes expired files,
+so a file is gone soon after 24 hours even if its owner never returns. It calls
+`finance_sync.expire_imports`, which runs with the administrator's rights and deletes nothing
+else. The worker's own login can read no file. `make db-worker` creates the function, so
+there is no migration.
+
+**While the worker is off or not set up,** run `make db-expire-imports` once a day if there
+are real users. It needs an administrator that can see every owner and fails for any
+other login. The nightly copy leaves these files out ([0024](0024-backups.md)).
 
 We considered keeping no file and sending it again to confirm. Then the server could not
 tell whether the confirmed file is the one that was previewed.

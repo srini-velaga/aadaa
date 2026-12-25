@@ -13,11 +13,11 @@ from base64 import b64decode
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from secrets import token_hex
 from threading import Barrier, Thread
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import jwt
@@ -58,6 +58,7 @@ from database.history import seed_history
 from database.jobs import add_job, owners_with_work, plan_tasks
 from database.models import (
     AccountRow,
+    ImportPreviewRow,
     OutboxTask,
     ProviderConnection,
     SyncJob,
@@ -756,6 +757,55 @@ def test_one_owners_trouble_does_not_hold_up_the_others(
     assert len(system.google.waiting) == 2
 
 
+def test_a_sweep_deletes_only_expired_files(
+    system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    """For every owner, also one without a bank."""
+    now = datetime.now(UTC)
+    kept = set()
+    with system.admin.begin() as conn:
+        for owner in (DEMO, SECOND):
+            query = select(AccountRow.id).where(AccountRow.owner_id == owner)
+            for expired, account in enumerate(conn.scalars(query.limit(2)).all()):
+                file = uuid4()
+                row = {
+                    "owner_id": owner,
+                    "id": file,
+                    "account_id": account,
+                    "file_name": "synthetic.csv",
+                    "content": b"coffee",
+                    "mapping": {},
+                    "expires_at": now + timedelta(minutes=-1 if expired else 1),
+                }
+                conn.execute(sa.insert(ImportPreviewRow).values(row))
+                if not expired:
+                    kept.add(file)
+
+    def files() -> set[UUID]:
+        with system.admin.connect() as conn:
+            return set(conn.scalars(select(ImportPreviewRow.id)))
+
+    assert len(kept) == 2 and len(files()) == 4
+    # The login itself can neither read a file nor delete one.
+    with owner_transaction(system.worker_engine, DEMO) as conn:
+        assert not conn.execute(sa.delete(ImportPreviewRow)).rowcount
+    with (
+        pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+        owner_transaction(system.worker_engine, DEMO) as conn,
+    ):
+        conn.execute(select(ImportPreviewRow.content))
+    assert system.sweep() == 204
+    assert files() == kept
+
+    # A failure is reported and holds nothing up.
+    with system.admin.begin() as conn:
+        conn.execute(sa.text("DROP FUNCTION finance_sync.expire_imports()"))
+    system.webhook()
+    assert system.sweep() == 503
+    assert system.outbox() == [(1, True)]
+    assert "Could not delete expired files: ProgrammingError" in caplog.text
+
+
 def test_owners_cannot_reach_each_others_jobs(
     system: System,
     runtime: Engine,  # noqa: F811
@@ -808,6 +858,7 @@ def test_the_receiver_can_only_add_jobs(system: System) -> None:
         sa.update(SyncJob).values(state="succeeded"),
         sa.delete(SyncJob),
         sa.text("SELECT * FROM finance_sync.owners_with_work()"),
+        sa.text("SELECT finance_sync.expire_imports()"),
     ]
     for statement in forbidden:
         with (
@@ -837,7 +888,7 @@ def test_no_other_login_can_use_the_lookups(
     system: System,
     runtime: Engine,  # noqa: F811
 ) -> None:
-    for call in ("route('plaid', 'bank:1')", "owners_with_work()"):
+    for call in ("route('plaid', 'bank:1')", "owners_with_work()", "expire_imports()"):
         with (
             pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
             runtime.connect() as conn,
