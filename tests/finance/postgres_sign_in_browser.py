@@ -276,6 +276,20 @@ def sign_in(page: Page, email: str) -> None:
     expect(page.get_by_role("link", name="Signed in")).to_be_visible()
 
 
+def assert_fits(page: Page, name: str) -> None:
+    """Also with text twice as large on a very small phone."""
+    # The frame hides what sticks out, so ask the part with the steps too.
+    wide = """() => [document.documentElement, document.querySelector("main")]
+        .some((part) => part.scrollWidth > part.clientWidth)"""
+    size = page.viewport_size
+    assert size and not page.evaluate(wide), name
+    page.set_viewport_size({"width": 320, "height": 800})
+    page.evaluate("document.documentElement.style.fontSize = '200%'")
+    assert not page.evaluate(wide), name
+    page.evaluate("document.documentElement.style.fontSize = ''")
+    page.set_viewport_size(size)
+
+
 def test_browser_sign_in(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],
@@ -322,6 +336,7 @@ def test_browser_sign_in(
         code.fill("999999")
         page.keyboard.press("Enter")
         expect(alert).to_contain_text("wrong or has expired")
+        assert_fits(page, "emailed code")
         code.fill(EMAIL_CODE)
         page.keyboard.press("Enter")
         mfa = page.get_by_label("6-digit authenticator code")
@@ -356,12 +371,14 @@ def test_browser_sign_in(
         expect(detail).to_contain_text("Shopping")
 
         # Leaving it out survives a reload, and so does bringing it back.
+        spent = page.locator(".scene")
+        expect(spent).to_contain_text("$75.00")
         detail.get_by_role("button", name="Leave out").click()
         expect(detail).to_contain_text("Left out of income and spending.")
+        # The spending above the list is read again after a change.
+        expect(spent).to_contain_text("$0.00$0.00 came in")
         page.reload()
-        expect(page.get_by_role("listitem").filter(has=rows)).to_contain_text(
-            "Left out"
-        )
+        expect(page.get_by_role("row").filter(has=rows)).to_contain_text("Left out")
         rows.click()
         detail.get_by_role("button", name="Bring back").click()
         expect(detail).to_contain_text("Brought back")
@@ -566,8 +583,7 @@ def test_browser_authenticator_setup_backup_and_reset(
         page.on("request", lambda r: ours.append(r) if r.url.startswith(url) else None)
 
         def fits(name: str) -> None:
-            wide = "document.documentElement.scrollWidth > innerWidth"
-            assert not page.evaluate(wide), name
+            assert_fits(page, name)
             if shots:
                 page.screenshot(path=f"{shots}/{name}.png", full_page=True)
 
@@ -735,8 +751,52 @@ def test_browser_sign_in_says_when_it_cannot_start(
             alert = page.get_by_role("main").get_by_role("alert")
             expect(alert).to_contain_text("Sign-in could not start")
             expect(alert.get_by_role("button", name="Reload")).to_be_visible()
+        # In a window too low for the whole sun, it is left out.
+        page.emulate_media(reduced_motion="reduce")
+        for height, shown in ((860, True), (850, False)):
+            page.set_viewport_size({"width": 2560, "height": height})
+            sun = page.locator(".home-landscape circle")
+            expect(sun).to_be_visible(visible=shown)
+            box = sun.bounding_box()
+            assert (box is not None and box["y"] >= 0) == shown
         page.goto(url)
         expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
+        browser.close()
+
+
+def test_browser_sign_in_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic")
+    with web_server("http://127.0.0.1:1") as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page.route("https://synthetic.supabase.co/**", lambda r: r.abort())
+        hills = page.locator(".home-landscape")
+        page.goto(url + "/transactions")
+        email = page.get_by_label("Email address")
+        email.fill("alex.mercer@example.test")
+        assert_fits(page, "email address")
+        before = hills.bounding_box()
+        page.get_by_role("button", name="Email me a code").click()
+        expect(page.locator("main [role=alert]")).to_be_visible()
+        after = hills.bounding_box()
+        assert before and after and before["height"] == after["height"]
+
+        # A phone on its side, with the camera on the left.
+        page.set_viewport_size({"width": 844, "height": 390})
+        page.context.new_cdp_session(page).send(
+            "Emulation.setSafeAreaInsetsOverride",
+            {"insets": {"left": 59, "right": 59, "bottom": 21}},
+        )
+        logo = page.get_by_alt_text("aadaa")
+        for path in ("/transactions", "/sign-in"):
+            page.goto(url + path)
+            expect(email).to_be_visible()
+            sky, name = hills.bounding_box(), logo.bounding_box()
+            assert sky and (sky["x"], sky["width"]) == (0, 844)
+            assert name and name["x"] >= 59
+            fit = page.locator("meta[name=viewport]").get_attribute("content")
+            assert fit and "viewport-fit=cover" in fit
         browser.close()
 
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import {
   UNCATEGORIZED_FILTER,
   UNFINISHED_DATE,
@@ -10,8 +10,9 @@ import {
   type DateProblem,
 } from "./transactions.filters";
 import {
-  INPUT_CLASS,
-  LABEL_CLASS,
+  ACTIVE_PILL_CLASS,
+  IDLE_PILL_CLASS,
+  PILL_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "./transactions.styles";
 import type {
@@ -44,11 +45,13 @@ function DateInput({
   value,
   onChange,
   errorId,
+  className,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   errorId?: string;
+  className: string;
 }) {
   const [initialValue] = useState(value);
   // A partly filled field already reads as empty, so filling in or erasing its
@@ -74,7 +77,7 @@ function DateInput({
       onBlur={read}
       aria-invalid={errorId !== undefined}
       aria-describedby={errorId}
-      className={INPUT_CLASS}
+      className={className}
     />
   );
 }
@@ -109,6 +112,9 @@ export function TransactionFiltersForm({
     };
   };
 
+  const pill = (value: string) =>
+    `${PILL_CLASS} ${value ? ACTIVE_PILL_CLASS : IDLE_PILL_CLASS}`;
+
   return (
     <form
       role="search"
@@ -118,133 +124,148 @@ export function TransactionFiltersForm({
         event.preventDefault();
         onSubmit();
       }}
-      className="rounded-3xl border border-ink/10 bg-white p-4 sm:p-6"
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="min-w-0">
-          <label htmlFor={`${id}-search`} className={LABEL_CLASS}>
+      <div className="flex flex-wrap gap-2">
+        <div className="relative min-w-0 grow basis-full sm:basis-48">
+          <label htmlFor={`${id}-search`} className="sr-only">
             Search
           </label>
+          <Search
+            size={18}
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2"
+          />
           <input
             id={`${id}-search`}
             type="search"
             autoComplete="off"
-            placeholder="Merchant name"
+            placeholder="Search by merchant"
             maxLength={100}
             value={filters.search}
             onChange={(event) => onChange({ search: event.target.value })}
-            className={INPUT_CLASS}
+            className={`${pill(filters.search.trim())} w-full pl-11`}
           />
         </div>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-account`} className={LABEL_CLASS}>
-            Account
-          </label>
-          <select
-            id={`${id}-account`}
-            disabled={accounts === null}
-            value={filters.accountId}
-            onChange={(event) => onChange({ accountId: event.target.value })}
-            className={INPUT_CLASS}
-          >
-            {accounts === null ? (
-              <option value={filters.accountId}>Accounts unavailable</option>
-            ) : (
-              <option value="">All accounts</option>
-            )}
-            {accounts &&
-            filters.accountId &&
-            !accounts.some((account) => account.id === filters.accountId) ? (
-              <option value={filters.accountId}>Unknown account</option>
-            ) : null}
-            {accounts?.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+        <label htmlFor={`${id}-account`} className="sr-only">
+          Account
+        </label>
+        <select
+          id={`${id}-account`}
+          disabled={accounts === null}
+          value={filters.accountId}
+          onChange={(event) => onChange({ accountId: event.target.value })}
+          className={`${pill(filters.accountId)} max-w-full grow sm:max-w-44 sm:grow-0`}
+        >
+          {accounts === null ? (
+            <option value={filters.accountId}>Accounts unavailable</option>
+          ) : (
+            <option value="">All accounts</option>
+          )}
+          {accounts &&
+          filters.accountId &&
+          !accounts.some((account) => account.id === filters.accountId) ? (
+            <option value={filters.accountId}>Unknown account</option>
+          ) : null}
+          {accounts?.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.name}
+            </option>
+          ))}
+        </select>
 
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={`${id}-more`}
-        onClick={() => setOpen((previous) => !previous)}
-        className={`${SECONDARY_BUTTON_CLASS} mt-4 w-full sm:hidden`}
-      >
-        {foldedCount > 0
-          ? `More filters (${foldedCount} active)`
-          : "More filters"}
-        {open ? (
-          <ChevronUp size={16} aria-hidden />
-        ) : (
-          <ChevronDown size={16} aria-hidden />
-        )}
-      </button>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-more`}
+          onClick={() => setOpen((previous) => !previous)}
+          className={`${SECONDARY_BUTTON_CLASS} grow sm:hidden`}
+        >
+          {foldedCount > 0
+            ? `More filters (${foldedCount} active)`
+            : "More filters"}
+          {open ? (
+            <ChevronUp size={16} aria-hidden />
+          ) : (
+            <ChevronDown size={16} aria-hidden />
+          )}
+        </button>
 
-      <div
-        id={`${id}-more`}
-        className={`${open ? "grid" : "hidden"} mt-4 grid-cols-1 gap-4 sm:grid sm:grid-cols-2 lg:grid-cols-4`}
-      >
-        <div className="min-w-0">
-          <label htmlFor={`${id}-from`} className={LABEL_CLASS}>
-            From
-          </label>
-          <DateInput
-            key={dateFieldsKey}
-            id={`${id}-from`}
-            {...dateField("dateFrom")}
-          />
+        <div
+          id={`${id}-more`}
+          className={`${open ? "contents" : "hidden"} *:max-sm:basis-full sm:contents`}
+        >
+          {(
+            [
+              ["dateFrom", "From", "pl-16"],
+              ["dateTo", "To", "pl-11"],
+            ] as const
+          ).map(([name, label, room]) => (
+            <div key={name} className="relative">
+              <label
+                htmlFor={`${id}-${name}`}
+                className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-sm text-ink"
+              >
+                {label}
+              </label>
+              <DateInput
+                key={dateFieldsKey}
+                id={`${id}-${name}`}
+                className={`${pill(isUnfinishedDate(filters[name]) ? "" : filters[name])} w-full ${room}`}
+                {...dateField(name)}
+              />
+            </div>
+          ))}
+          <div className="contents">
+            <label htmlFor={`${id}-category`} className="sr-only">
+              Category
+            </label>
+            <select
+              id={`${id}-category`}
+              value={filters.categoryId}
+              onChange={(event) => onChange({ categoryId: event.target.value })}
+              className={`${pill(filters.categoryId)} max-sm:basis-full`}
+            >
+              <option value="">All categories</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.label}
+                </option>
+              ))}
+              <option value={UNCATEGORIZED_FILTER}>Uncategorized</option>
+            </select>
+          </div>
+          <div className="contents">
+            <label htmlFor={`${id}-status`} className="sr-only">
+              Status
+            </label>
+            <select
+              id={`${id}-status`}
+              value={filters.status}
+              onChange={(event) =>
+                onChange({
+                  status: event.target.value as TransactionFilters["status"],
+                })
+              }
+              className={`${pill(filters.status)} max-sm:basis-full`}
+            >
+              <option value="">Any status</option>
+              <option value="pending">Pending</option>
+              <option value="posted">Posted</option>
+            </select>
+          </div>
         </div>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-to`} className={LABEL_CLASS}>
-            To
-          </label>
-          <DateInput
-            key={dateFieldsKey}
-            id={`${id}-to`}
-            {...dateField("dateTo")}
-          />
-        </div>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-status`} className={LABEL_CLASS}>
-            Status
-          </label>
-          <select
-            id={`${id}-status`}
-            value={filters.status}
-            onChange={(event) =>
-              onChange({
-                status: event.target.value as TransactionFilters["status"],
-              })
-            }
-            className={INPUT_CLASS}
+
+        {active.length > 0 ? (
+          <button
+            type="button"
+            onClick={onClear}
+            aria-label="Clear filters"
+            className={SECONDARY_BUTTON_CLASS}
           >
-            <option value="">Pending and posted</option>
-            <option value="pending">Pending</option>
-            <option value="posted">Posted</option>
-          </select>
-        </div>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-category`} className={LABEL_CLASS}>
-            Category
-          </label>
-          <select
-            id={`${id}-category`}
-            value={filters.categoryId}
-            onChange={(event) => onChange({ categoryId: event.target.value })}
-            className={INPUT_CLASS}
-          >
-            <option value="">All categories</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.label}
-              </option>
-            ))}
-            <option value={UNCATEGORIZED_FILTER}>Uncategorized</option>
-          </select>
-        </div>
+            <X size={16} aria-hidden />
+            Clear
+          </button>
+        ) : null}
       </div>
 
       {dateProblem ? (
@@ -258,17 +279,6 @@ export function TransactionFiltersForm({
             : "Finish the date, including the full year."}{" "}
           Results still use the previous dates.
         </p>
-      ) : null}
-
-      {active.length > 0 ? (
-        <button
-          type="button"
-          onClick={onClear}
-          className={`${SECONDARY_BUTTON_CLASS} mt-4`}
-        >
-          <X size={16} aria-hidden />
-          Clear filters
-        </button>
       ) : null}
     </form>
   );

@@ -104,3 +104,10 @@ it("accepts emailed codes of six to ten digits", () => {
   for (const code of ["", "12345", "12345a", "12345678901"])
     expect(validateEmailCode(code).ok).toBe(false);
 });
+
+it("gives the way back from the code a full-size target", () => {
+  const [button] = render(steps.mfa).match(
+    /<button[^>]*>(?:(?!<\/button>).)*Back to sign in<\/button>/,
+  )!;
+  expect(button).toMatch(/\bmin-h-11\b/);
+});

@@ -1,7 +1,6 @@
 import { gridOpacity, palette } from "../../palette";
 import type {
   BarSeriesOption,
-  LineSeriesOption,
   GridComponentOption,
   LegendComponentOption,
   MarkAreaComponentOption,
@@ -28,16 +27,15 @@ import {
   type PeriodInterval,
 } from "./charts-periods";
 import type {
+  AllocationData,
   CashFlowData,
   ChartAmount,
   ChartCoverage,
-  ChartItem,
   NetWorthData,
 } from "./charts.types";
 
 export type ChartOption = ComposeOption<
   | BarSeriesOption
-  | LineSeriesOption
   | GridComponentOption
   | LegendComponentOption
   | MarkAreaComponentOption
@@ -69,6 +67,8 @@ export interface ChartView {
 }
 
 export const TEXT = { color: palette.muted };
+/** Cash flow is drawn on the ink tile. */
+const TEXT_ON_INK = { color: palette["on-ink-muted"] };
 const TOOLTIP = {
   trigger: "axis",
   confine: true,
@@ -76,7 +76,7 @@ const TOOLTIP = {
   textStyle: { color: palette.ink },
 } as const;
 
-const TIME_CHART_HEIGHT = 300;
+const CASH_FLOW_HEIGHT = 260;
 const RANKED_ROW_HEIGHT = 40;
 /** Longer amounts are rounded on the bar. The tooltip and table stay exact. */
 const LONGEST_BAR_LABEL = 12;
@@ -128,10 +128,11 @@ function shading(
   gaps: readonly [number, number][],
   axis: "xAxis" | "yAxis",
   label?: string,
+  itemStyle = { color: palette.muted as string, opacity: 0.12 },
 ) {
   return {
     silent: true,
-    itemStyle: { color: palette.muted, opacity: 0.12 },
+    itemStyle,
     label: label
       ? { ...TEXT, show: true, position: "insideLeft" as const }
       : { show: false },
@@ -142,14 +143,7 @@ function shading(
   };
 }
 
-interface TimeSeries {
-  name: string;
-  amounts: ChartAmount[];
-}
-
 interface TimeRows {
-  /** Every row with a value is partial, so no single row stands out. */
-  allPartial: boolean;
   labels: string[];
   rows: ChartRow[];
   plotted: (number | null)[][];
@@ -160,13 +154,13 @@ interface TimeRows {
 function buildTimeRows(
   periods: string[],
   interval: PeriodInterval,
-  series: TimeSeries[],
+  series: ChartAmount[][],
   partial: (boolean | undefined)[],
   currency: string,
   locale: string,
 ): TimeRows {
   const labels = periods.map(periodFormatter(interval, locale));
-  const printed = series.map(({ amounts }) =>
+  const printed = series.map((amounts) =>
     amounts.map((amount) => formatExactAmount(amount, currency, locale)),
   );
   const coverage = periods.map((_, index) =>
@@ -175,7 +169,7 @@ function buildTimeRows(
       partial[index],
     ),
   );
-  const plotted = series.map(({ amounts }) => amounts.map(toPlotNumber));
+  const plotted = series.map((amounts) => amounts.map(toPlotNumber));
   const gaps = findRuns(
     periods.map((_, index) => plotted.some((values) => values[index] === null)),
   );
@@ -203,7 +197,6 @@ function buildTimeRows(
   }
 
   return {
-    allPartial,
     labels,
     rows: periods.map((period, index) => ({
       key: period,
@@ -222,7 +215,6 @@ function buildTimeRows(
 function timeOption(
   labels: string[],
   plotted: (number | null)[][],
-  baseline: number[],
   currency: string,
   locale: string,
 ): ChartOption {
@@ -244,17 +236,19 @@ function timeOption(
       axisTick: { show: false, interval: 0 },
       axisLine: {
         onZero: false,
-        lineStyle: { color: palette.muted, opacity: 1 },
+        lineStyle: { color: TEXT_ON_INK.color, opacity: 1 },
       },
-      axisLabel: { ...TEXT, hideOverlap: true },
+      axisLabel: { ...TEXT_ON_INK, hideOverlap: true },
     },
     yAxis: {
       type: "value",
       splitNumber: AXIS_STEPS,
-      splitLine: { lineStyle: { color: palette.muted, opacity: gridOpacity } },
+      splitLine: {
+        lineStyle: { color: TEXT_ON_INK.color, opacity: gridOpacity },
+      },
       axisLabel: {
-        ...TEXT,
-        formatter: axisFormatter([...known, ...baseline], currency, locale),
+        ...TEXT_ON_INK,
+        formatter: axisFormatter([...known, 0], currency, locale),
       },
     },
     tooltip: TOOLTIP,
@@ -274,90 +268,32 @@ function sortedByPeriod<Entry extends { period: string }>(
   return { periods, entries: periods.map((period) => byPeriod.get(period)) };
 }
 
-/** Returns null when the periods or currency cannot be trusted. */
-export function buildNetWorthView(
-  data: NetWorthData,
-  locale: string,
-): ChartView | null {
+/**
+ * The table and gaps of the net worth hills, which draw themselves. Returns null when
+ * the periods or currency cannot be trusted.
+ */
+export function readNetWorth(data: NetWorthData, locale: string) {
   const sorted = sortedByPeriod(data.points, data.interval);
   if (!sorted || !isSupportedCurrency(data.currency)) return null;
   const { periods, entries } = sorted;
-  const partial = entries.map((entry) => rowPartial(entry, data.coverage));
-  const { allPartial, labels, rows, plotted, gaps, statements } = buildTimeRows(
-    periods,
-    data.interval,
-    [
-      {
-        name: "Net worth",
-        amounts: entries.map((entry) => entry?.amount ?? null),
-      },
-    ],
-    partial,
-    data.currency,
-    locale,
-  );
-  const values = plotted[0];
-  const base = timeOption(labels, plotted, [], data.currency, locale);
-  const lastIndex = values.length - 1;
-
   return {
     rowHeading: data.interval === "day" ? "Date" : "Month",
     columns: ["Net worth", "Coverage"],
-    rows,
-    plotted,
-    gaps,
-    statements,
-    layout: "time",
-    height: TIME_CHART_HEIGHT,
-    option: {
-      ...base,
-      yAxis: { ...base.yAxis, scale: true } as ChartOption["yAxis"],
-      series: [
-        {
-          type: "line",
-          name: "Net worth",
-          connectNulls: false,
-          showAllSymbol: true,
-          symbolSize: 8,
-          color: palette["series-primary"],
-          lineStyle: { width: 2, cap: "round", join: "round" },
-          data: values.map((value, index) => {
-            const hollow = partial[index] === true;
-            // A point between two gaps has no line, so it needs a marker.
-            const alone =
-              (values[index - 1] ?? null) === null &&
-              (values[index + 1] ?? null) === null;
-            return {
-              value: value ?? "-",
-              symbol:
-                value !== null &&
-                ((hollow && !allPartial) || alone || index === lastIndex)
-                  ? "circle"
-                  : "none",
-              itemStyle: hollow
-                ? {
-                    color: palette.white,
-                    borderColor: palette["series-primary"],
-                    borderWidth: 2,
-                  }
-                : { color: palette["series-primary"] },
-            };
-          }),
-        },
-        // ECharts shades whole periods for bars but only point to point for
-        // lines. An empty bar series keeps known neighbours unshaded.
-        {
-          type: "bar",
-          silent: true,
-          data: values.map(() => "-"),
-          markArea: shading(gaps, "xAxis"),
-        },
-      ],
-    },
+    ...buildTimeRows(
+      periods,
+      data.interval,
+      [entries.map((entry) => entry?.amount ?? null)],
+      entries.map((entry) => rowPartial(entry, undefined)),
+      data.currency,
+      locale,
+    ),
   };
 }
 
-/** Returns null when the periods or currency cannot be trusted. */
+/**
+ * Drawn on ink. The bars leave out net, which the tooltip and table have. Returns null
+ * when the periods or currency cannot be trusted.
+ */
 export function buildCashFlowView(
   data: CashFlowData,
   locale: string,
@@ -369,25 +305,24 @@ export function buildCashFlowView(
     periods,
     "month",
     [
-      {
-        name: "Income",
-        amounts: entries.map((entry) => entry?.income ?? null),
-      },
-      {
-        name: "Spending",
-        amounts: entries.map((entry) => entry?.spending ?? null),
-      },
-      { name: "Net", amounts: entries.map((entry) => entry?.net ?? null) },
+      entries.map((entry) => entry?.income ?? null),
+      entries.map((entry) => entry?.spending ?? null),
+      entries.map((entry) => entry?.net ?? null),
     ],
     entries.map((entry) => rowPartial(entry, data.coverage)),
     data.currency,
     locale,
   );
-  const [income, spending, net] = plotted.map((values) =>
+  const [income, spending] = plotted.map((values) =>
     values.map((value) => value ?? "-"),
   );
-  const base = timeOption(labels, plotted, [0], data.currency, locale);
-  const bar = { type: "bar", barMaxWidth: 24, barGap: "10%" } as const;
+  const base = timeOption(labels, plotted, data.currency, locale);
+  const bar = {
+    type: "bar",
+    barMaxWidth: 24,
+    barGap: "10%",
+    itemStyle: { borderRadius: 3 },
+  } as const;
 
   return {
     rowHeading: "Month",
@@ -397,7 +332,7 @@ export function buildCashFlowView(
     gaps,
     statements,
     layout: "time",
-    height: TIME_CHART_HEIGHT,
+    height: CASH_FLOW_HEIGHT,
     option: {
       ...base,
       grid: { ...base.grid, top: 44 },
@@ -408,33 +343,25 @@ export function buildCashFlowView(
         itemHeight: 10,
         // The table always lists every series, so the chart does too.
         selectedMode: false,
-        textStyle: TEXT,
+        textStyle: TEXT_ON_INK,
       },
       tooltip: { ...base.tooltip, axisPointer: { type: "shadow" } },
       series: [
         {
           ...bar,
           name: "Income",
-          color: palette["series-primary"],
+          color: palette.mint,
           data: income,
-          markArea: shading(gaps, "xAxis"),
+          markArea: shading(gaps, "xAxis", undefined, {
+            color: palette["on-ink-muted"],
+            opacity: 0.24,
+          }),
         },
         {
           ...bar,
           name: "Spending",
-          color: palette["series-secondary"],
+          color: palette["on-ink-spending"],
           data: spending,
-        },
-        {
-          type: "line",
-          name: "Net",
-          connectNulls: false,
-          showAllSymbol: true,
-          symbol: "circle",
-          symbolSize: 8,
-          color: palette.ink,
-          lineStyle: { width: 2 },
-          data: net,
         },
       ],
     },
@@ -442,18 +369,12 @@ export function buildCashFlowView(
 }
 
 /** Horizontal bars, largest first. Returns null for an unknown currency. */
-export function buildRankedView(
-  data: {
-    currency: string;
-    items: readonly (ChartItem & { quantity?: string })[];
-    /** Allocation only. The value the brokerage reported. */
-    accountValue?: ChartAmount;
-  },
-  kind: "spending" | "allocation",
+export function buildAllocationView(
+  data: AllocationData,
   locale: string,
 ): ChartView | null {
   if (!isSupportedCurrency(data.currency)) return null;
-  const items = rankByAmount(data.items);
+  const items = rankByAmount(data.holdings);
   const amounts = items.map(({ amount }) => amount);
   const printed = amounts.map((amount) =>
     formatExactAmount(amount, data.currency, locale),
@@ -461,21 +382,15 @@ export function buildRankedView(
   const names = items.map(({ name }) => name);
   const values = amounts.map(toPlotNumber);
   const gaps = findRuns(values.map((value) => value === null));
-  const shares = kind === "allocation" ? sharesOfTotal(amounts, locale) : null;
+  const shares = sharesOfTotal(amounts, locale);
 
   const statements: string[] = [];
-  if (kind === "allocation") {
-    const covered = coverageOfAccount(
-      amounts,
-      data.accountValue ?? null,
-      locale,
-    );
-    statements.push(
-      covered
-        ? `Valued holdings cover ${covered} of the reported account value.`
-        : "How much of the account these holdings cover is unknown.",
-    );
-  }
+  const covered = coverageOfAccount(amounts, data.accountValue, locale);
+  statements.push(
+    covered
+      ? `Valued holdings cover ${covered} of the reported account value.`
+      : "How much of the account these holdings cover is unknown.",
+  );
   const quantities = items.map(({ quantity }) =>
     formatExactQuantity(quantity, locale),
   );
@@ -491,7 +406,7 @@ export function buildRankedView(
     if (rest > 0) listed.push(`${rest} more`);
     statements.push(`No value for ${joinList(listed, locale)}.`);
   }
-  if (kind === "allocation" && missing.length < items.length) {
+  if (missing.length < items.length) {
     if (!shares) {
       statements.push(
         "Shares are left out because the known values do not add up to more than zero.",
@@ -509,10 +424,10 @@ export function buildRankedView(
   const longest = Math.max(0, ...barLabels.map((label) => label.length));
 
   return {
-    rowHeading: kind === "spending" ? "Category" : "Holding",
+    rowHeading: "Holding",
     columns: [
       ...(showQuantity ? ["Quantity"] : []),
-      kind === "spending" ? "Amount" : "Value",
+      "Value",
       ...(shares ? ["Share"] : []),
     ],
     rows: items.map((item, index) => ({

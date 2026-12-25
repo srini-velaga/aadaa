@@ -15,49 +15,81 @@
   --color-danger: #fdf2f0;
   --color-series-primary: #067a52;
   --color-series-secondary: #df7631;
+  --color-page: #eef2f0;
+  --color-peach: #ffd9bf;
+  --color-mist: #6fb698;
+  --color-sun: #f26b21;
+  --color-wheat: #f2b92e;
+  --color-lake: #1b7f9e;
+  --color-clay: #8c4a2f;
+  --color-stone: #b3bcb7;
+  --color-on-ink-spending: #f08a4b;
+  --color-on-ink-muted: #b7c4bd;
+  --color-housing: #3b5bdb;
+  --color-housing-text: #2b45ae;
+  --color-housing-tint: #e3e8fb;
+  --color-transport: #e8590c;
+  --color-transport-text: #a83f06;
+  --color-transport-tint: #fde5d6;
+  --color-groceries: #0e9f6e;
+  --color-groceries-text: #08694a;
+  --color-groceries-tint: #d8f3e7;
+  --color-utilities: #7048e8;
+  --color-utilities-text: #5433bd;
+  --color-utilities-tint: #e9e3fd;
+  --color-dining: #d6336c;
+  --color-dining-text: #a32150;
+  --color-dining-tint: #fbe0ea;
+  --color-other: #6b7a73;
+  --color-other-text: #3c4843;
+  --color-other-tint: #e6ebe8;
 }
 
 body {
-  background: var(--color-ivory);
+  background: var(--color-page);
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
+  /* These are zero unless a page reaches the edges of an iPhone, as the app's do. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+:root:has(.app-shell) {
+  --wrap: 1200px;
+}
+/* The menu stays at the bottom of a small window, unless that window is so short, for
+   example zoomed in far, that it would hide much of the page. */
+@media screen and (width < 64rem) and (height >= 20rem) {
+  :root:has(.app-shell) {
+    scroll-padding-bottom: calc(
+      min(4rem, 72px) + 1rem + env(safe-area-inset-bottom)
+    );
+  }
+  .app-shell {
+    padding-bottom: calc(min(4rem, 72px) + 1px);
+  }
+  .main-menu {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
 }
 /* ECharts can set an inline font shorthand on SVG labels. */
 [role="slider"] svg text {
   font-variant-numeric: tabular-nums !important;
 }
+/* Inside a tile with an ink background, the same class names mean light colors. */
+.on-ink {
+  --color-action: var(--color-white);
+  --color-warning: var(--color-white);
+  --color-muted: var(--color-on-ink-muted);
+  --color-ink: var(--color-white);
+  color: var(--color-ink);
+}
 .wrap {
-  width: min(1120px, 90%);
+  width: min(var(--wrap, 1120px), 90%);
   margin-inline: auto;
-}
-.balance-report {
-  /* The first row holds the card and the landscape through every request state. */
-  --landscape-space: 0px;
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(calc(21.5rem + var(--landscape-space)), auto);
-  align-items: start;
-  gap: 1rem;
-  isolation: isolate;
-}
-.scene {
-  display: grid;
-  align-self: stretch;
-  padding-bottom: var(--landscape-space);
-}
-@media (width < 40rem) {
-  .balance-report {
-    /* Allow the change and percentage to wrap on phones. */
-    grid-template-rows: minmax(calc(19rem + var(--landscape-space)), auto);
-  }
-}
-.landscape {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 62%;
-  z-index: -1;
 }
 /* The hills end in ink and run into the section below. */
 .home-landscape {
@@ -74,6 +106,38 @@ body {
     clamp(-190px, 200px - 30vw, 16px) + 13 * max(0px, 1rem - 16px)
   );
 }
+/* Sign-in. The hills stay at the bottom and keep their size from step to step. */
+.public-frame {
+  min-height: calc(
+    100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+}
+.public-frame > .home-landscape {
+  flex: none;
+  height: clamp(240px, 26vw, 380px);
+  margin-top: auto;
+}
+/* Beside the tiles they would fly half behind one. */
+@media (width >= 40rem) {
+  .public-frame > .home-landscape > g {
+    display: none;
+  }
+}
+/* In a window this low and wide the sun would stick out at the top. */
+@media (width >= 1920px) and (min-aspect-ratio: 3/1) {
+  .public-frame > .home-landscape > circle {
+    display: none;
+  }
+}
+/* The sky and the hills reach every edge of an iPhone, and the content stays clear. */
+:root:has(.public-frame) body {
+  padding-inline: 0;
+  background: var(--color-mint)
+    linear-gradient(var(--color-mint) 50%, var(--color-ink) 0);
+}
+.public-frame > :is(header, main) {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
 /* Beyond this width the sun would reach the header. */
 @media (min-width: 1920px) {
   .home-landscape {
@@ -83,15 +147,11 @@ body {
 .home-landscape [data-hill="middle"] {
   fill: color-mix(in srgb, var(--color-action), var(--color-mint));
 }
-@media (max-width: 850px) {
-  .balance-report {
-    --landscape-space: 36vw;
-  }
-  .landscape {
-    width: 100%;
-  }
+/* The sky shows between two fields. */
+.field-gap {
+  stroke: var(--color-mint);
 }
-/* Distances are in Overview's 660 × 390 viewBox, and smaller on the homepage. */
+/* Distances are in the homepage's own units. */
 @keyframes rise-sun {
   from {
     transform: translateY(62.4px);
@@ -118,29 +178,56 @@ body {
     opacity: 0;
   }
 }
+/* A scene. Its ground hides the foot of the hills while they rise. */
+@keyframes settle-sun {
+  from {
+    transform: translateY(70%);
+    opacity: 0;
+  }
+}
+@keyframes settle-hills {
+  from {
+    transform: translateY(10%);
+  }
+}
+@keyframes settle-birds {
+  from {
+    transform: translate(-140%, 40%);
+    opacity: 0;
+  }
+}
 @keyframes reveal-figure {
   from {
     opacity: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.landscape, .home-landscape) {
+  .home-landscape {
     --settle: cubic-bezier(0.16, 1, 0.3, 1);
   }
-  :is(.landscape, .home-landscape) > circle {
+  .home-landscape > circle {
     animation: rise-sun 2.8s var(--settle);
   }
-  :is(.landscape, .home-landscape) [data-hill="far"] {
+  .home-landscape [data-hill="far"] {
     animation: rise-far 2s var(--settle);
   }
-  :is(.landscape, .home-landscape) [data-hill="middle"] {
+  .home-landscape [data-hill="middle"] {
     animation: rise-middle 2.2s var(--settle);
   }
-  :is(.landscape, .home-landscape) [data-hill="near"] {
+  .home-landscape [data-hill="near"] {
     animation: rise-near 2.4s var(--settle);
   }
-  :is(.landscape, .home-landscape) > g {
+  .home-landscape > g {
     animation: glide-birds 3.2s var(--settle);
+  }
+  .hills-sun > circle {
+    animation: settle-sun 2.8s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hills > g {
+    animation: settle-hills 2.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hills-birds > g {
+    animation: settle-birds 3.2s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .figure {
     animation: reveal-figure 200ms ease-out;

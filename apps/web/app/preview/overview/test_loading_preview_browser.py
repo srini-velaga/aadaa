@@ -71,12 +71,29 @@ RESPONSES = {
         **COMMON,
         "total": TOTAL,
         "months": [{"period": "2025-12", **TOTAL, "partial": True}],
-        "categories": [],
+        "categories": [{"category": "dining", "amount": "5"}],
         "excluded": [],
         "matched_transfers": [],
         "transfers_to_review": [],
     },
-    "transactions": {"items": [], "next_cursor": None},
+    "transactions": {
+        "items": [
+            {
+                "id": "t",
+                "account_id": "a",
+                "posted_on": "2025-12-30",
+                "merchant": "Synthetic cafe",
+                "amount": "-5",
+                "currency": "USD",
+                "provider_category": "dining",
+                "category_override": None,
+                "status": "posted",
+                "exclusion": None,
+            }
+        ],
+        "next_cursor": None,
+        "unsaved": [],
+    },
 }
 
 
@@ -96,6 +113,9 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
                 return
             if not gates[name].wait(timeout=10):
                 self.send_error(504)
+                return
+            if "start=" in self.path and gates.pop("fail_month", None):
+                self.send_error(503)
                 return
             if name == "overview" and gates.pop("fail_once", None):
                 gates[name].clear()
@@ -152,7 +172,6 @@ def test_menu_before_data(page: Page, gates: dict[str, Event], title: str) -> No
 def test_unknown_route_has_no_report_placeholder(page: Page) -> None:
     response = page.goto("/missing-page")
     assert response is not None and response.status == 404
-    expect(page.locator(".landscape")).to_have_count(0)
     expect(page.get_by_role("status").filter(has_text="Loading")).to_have_count(0)
 
 
@@ -163,20 +182,18 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     observe_layout_shifts(page)
     page.goto("/overview", wait_until="commit")
     main = page.get_by_role("main")
-    expect(main.locator(".landscape")).to_be_visible()
     scene = main.locator(".scene")
     expect(scene.get_by_role("heading", name="Net worth", exact=True)).to_be_visible()
-    expect(scene).to_have_text("Net worthLoading net worth…")
-    expect(main.locator(".landscape")).to_have_css("animation-name", "none")
-    for name in ("net worth", "cash flow", "account names"):
+    expect(scene).to_contain_text("Net worthLoading net worth…")
+    expect(scene).not_to_contain_text("$")
+    for name in ("net worth", "spending", "accounts", "latest", "cash flow"):
         status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
         expect(status).to_have_count(1)
     height = scene.evaluate("el => el.offsetHeight")
-    card = scene.get_by_role("heading", name="Net worth", exact=True).locator("..")
-    card_height = card.evaluate("el => el.offsetHeight")
     gates["overview"].set()
     balances = main.get_by_role("region", name="Balances", exact=True)
-    amount = balances.locator(".scene").get_by_text("$1,300.00", exact=True)
+    amount = balances.locator(".scene").locator(".figure").first
+    expect(amount).to_have_text("$1,300.00")
     expect(amount).to_be_visible()
     expect(amount).to_have_css(
         "animation-name", "none" if width == 390 else "reveal-figure"
@@ -186,52 +203,57 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(amount).to_have_css("transform", "none")
     gates["cash-flow"].set()
     flow = main.get_by_role("region", name="Cash flow", exact=True)
-    expect(flow.get_by_text("$95.00", exact=True).filter(visible=True)).to_be_visible()
+    expect(flow.locator(".figure").first).to_have_text("$95.00")
+    spending = main.get_by_role("region", name="Spending", exact=True)
+    expect(spending.locator(".figure").first).to_have_text("$5.00")
+    gates["transactions"].set()
+    latest = main.get_by_role("region", name="Latest", exact=True)
+    expect(latest).to_contain_text("Synthetic cafe")
+    accounts = main.get_by_role("region", name="Accounts", exact=True)
+    expect(accounts.get_by_role("status")).to_be_visible()
     gates["accounts"].set()
-    for region in (balances, flow):
+    expect(accounts).to_contain_text("Assets$1,500.00Debts$200.00", ignore_case=True)
+    for region in (balances, spending, flow):
         expect(region).to_contain_text("Accounts: Synthetic savings")
     assert scene.evaluate("el => el.offsetHeight") == height
-    assert card.evaluate("el => el.offsetHeight") == card_height
+    for link in (*spending.get_by_role("link").all(), *flow.get_by_role("link").all()):
+        assert link.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
     assert_stable_layout(page)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_retry_preserves_landscape(
+@pytest.mark.parametrize("width", [1280, 700, 360])
+def test_spending_before_transactions(
     page: Page, gates: dict[str, Event], width: int
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
-    gates["fail_once"] = Event()
-    page.goto("/overview", wait_until="commit")
+    observe_layout_shifts(page)
+    page.goto("/transactions", wait_until="commit")
     main = page.get_by_role("main")
-    landscape = main.locator("svg.landscape")
-    expect(
-        main.get_by_role("status").filter(has_text="Loading net worth…")
-    ).to_be_visible()
-    expect(landscape).to_be_visible()
-    position = landscape.bounding_box()
-    scene = landscape.locator("..").bounding_box()
-    card = main.get_by_role("heading", name="Net worth", exact=True).locator("..")
-    bounds = card.bounding_box()
-    assert scene and bounds
-    landscape.evaluate("el => window.originalLandscape = el")
-    for name in RESPONSES:
-        gates[name].set()
-    alert = main.get_by_role("alert").filter(has_text="Net worth could not be loaded.")
-    expect(alert).to_be_visible()
-    box = alert.locator("..").bounding_box()
-    assert box and box["width"] == bounds["width"]
-    for axis, size in (("x", "width"), ("y", "height")):
-        assert scene[axis] < box[axis] == bounds[axis]
-        assert box[axis] + box[size] < scene[axis] + scene[size]
-    expect(main.get_by_role("heading", name="Net worth", exact=True)).to_have_count(0)
-    assert landscape.evaluate("el => el === window.originalLandscape")
-    assert landscape.bounding_box() == position
-    main.get_by_role("button", name="Try again: Net worth", exact=True).click()
-    expect(main.get_by_text("Loading net worth…", exact=True)).to_be_visible()
-    assert landscape.evaluate("el => el === window.originalLandscape")
-    gates["overview"].set()
-    balances = main.get_by_role("region", name="Balances", exact=True)
-    expect(balances.locator(".scene")).to_contain_text("$1,300.00")
-    expect(alert).to_have_count(0)
-    assert landscape.evaluate("el => el === window.originalLandscape")
-    assert landscape.bounding_box() == position
+    scene = main.locator(".scene")
+    expect(scene).to_contain_text("Loading spending…")
+    expect(scene).not_to_contain_text("$")
+    height = scene.evaluate("el => el.offsetHeight")
+    gates["fail_month"] = Event()
+    gates["cash-flow"].set()
+    expect(scene).to_contain_text("Spent in Dec 2025 (partial)$5.00$100.00 came in")
+    went = main.get_by_role("region", name="Where December 2025 went")
+    expect(went).to_have_count(0)
+    main.get_by_role("button", name="Try again: Categories").click()
+    expect(went.get_by_role("link", name="Dining $5.00")).to_be_visible()
+    assert scene.evaluate("el => el.offsetHeight") == height
+
+    slider = scene.get_by_role("slider", name="Spending by month")
+    slider.press("End")
+    expect(slider).to_have_attribute(
+        "aria-valuetext", "Dec 2025: $5.00 spent (partial). $100.00 came in"
+    )
+    expect(scene.locator("[data-part=selected]")).to_be_visible()
+    expect(scene.locator("circle")).to_have_count(1)  # Only the sun.
+    slider.press("Escape")
+    expect(scene.locator("[data-part=selected]")).to_have_count(0)
+
+    gates["accounts"].set()
+    gates["transactions"].set()
+    expect(main.get_by_role("row").filter(has_text="Synthetic cafe")).to_be_visible()
+    expect(scene).to_contain_text("Accounts: Synthetic savings")
+    assert_stable_layout(page)

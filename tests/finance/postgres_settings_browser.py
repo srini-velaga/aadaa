@@ -13,6 +13,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     MFA_CODE,
     USERS,
     PretendAuth,
+    assert_fits,
     auth,
     email_code,
     running,
@@ -143,6 +144,7 @@ def test_browser_export_and_deletion(
         expect(done).to_be_focused()
         expect(controls).to_have_count(0)
         expect(page.get_by_role("link", name="Sign in", exact=True)).to_be_visible()
+        assert_fits(page, "after deletion")
         assert page.evaluate("sessionStorage.length") == 0
         assert asked_to_be_deleted() == [1]
 

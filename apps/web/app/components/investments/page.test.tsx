@@ -24,6 +24,7 @@ async function page() {
   const stream = await renderToReadableStream(<InvestmentsPage />);
   await stream.allReady;
   return (await new Response(stream).text())
+    .replace(/<span class="text-\[0\.5em\]">/g, "")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
 }
@@ -50,7 +51,7 @@ it("keeps a dated account value when holdings have never been reported", async (
   expect(text).toContain("Holdings are unknown");
   expect(text).toContain("$500.00");
   expect(text).toContain("Jan 1, 2026");
-  expect(text).not.toMatch(/Allocation|holds nothing/);
+  expect(text).not.toMatch(/How much has a price|holds nothing/);
 });
 
 it("recognizes an empty snapshot with reported zero cash", async () => {
@@ -119,10 +120,9 @@ it("reads only demo investments and isolates a failed account", async () => {
   const text = await page();
   expect(text).toContain("Birch");
   expect(text).toContain("Holdings for Maple could not be loaded. Try again");
-  expect(text).toContain("Valued holdings cover 60.0%");
-  expect(text).toContain(
-    "Oak Quantity 3 Price $100.00 Value $300.00 Share 100.0%",
-  );
+  expect(text).toContain("How much has a price 60.0%");
+  expect(text).toContain("$300.00 of the $500.00 that was reported");
+  expect(text).toContain("Oak 3 at $100.00 3 $100.00 $300.00 100.0% 100.0%");
   expect(text).toContain("Cash was not reported");
   expect(text).not.toMatch(/Price as of|return|performance|\bgain\b|local/i);
   expect(timeout.mock.calls).toEqual([[10000], [10000], [10000]]);

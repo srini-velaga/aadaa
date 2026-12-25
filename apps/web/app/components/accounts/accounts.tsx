@@ -2,77 +2,248 @@
 
 import type { components } from "@finance/api-client";
 import { Landmark } from "lucide-react";
-import Link from "next/link";
+import { Suspense, use, type ReactNode } from "react";
 import { loadAccounts } from "../../accounts";
+import { loadOverview } from "../../overview";
 import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
-import { balanceLabel } from "./balance-label";
+import { AccountIcon } from "../account-icon";
+import { LoadingScene, SceneFrame } from "../fields/field-scene";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
-import { Report } from "../report";
+import { coverageText } from "../overview/coverage";
+import { Tile } from "../overview/tile";
+import { Section, useAnswer, useRequest } from "../report";
 import { EmptyState } from "../shell/page-parts";
+import { SCENE_NOTE_CLASS } from "../fields/scene-note";
 import { formatTransactionDate } from "../transactions/transactions.format";
+import { AccountsScene } from "./accounts-scene";
+import { balanceLabel, isDebt } from "./balance-label";
+import { type AccountGroup, accountTotals } from "./totals";
 
 type Account = components["schemas"]["DemoAccount"];
+type Overview = components["schemas"]["Overview"];
+
 const labels: Partial<Record<Account["kind"], string>> = ACCOUNT_TYPE_LABELS;
 
-function AccountRow({ account }: { account: Account }) {
-  const { name, kind, balance, archived_at } = account;
+function AccountRow({
+  account: { name, kind, balance, archived_at },
+  leftOut,
+}: {
+  account: Account;
+  leftOut: boolean;
+}) {
   return (
-    <li className="py-5 sm:flex sm:items-center sm:justify-between sm:gap-6">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight">{name}</h2>
-        <p className="text-sm text-muted">
-          {labels[kind] ?? getAccountTypeLabel(kind)}
-          {archived_at && " · Archived"}
-        </p>
-        {kind === "investment" && (
-          <Link
-            href="/investments"
-            className="inline-flex min-h-11 items-center text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            View investments
-          </Link>
-        )}
-      </div>
-      <div className="mt-2 sm:mt-0 sm:text-right">
-        <p className="text-xl font-semibold tabular-nums">
-          {balanceLabel(kind, balance)}
-        </p>
-        {balance && (
+    <li className="flex min-h-18 flex-wrap items-center gap-x-3.5 gap-y-1 py-3">
+      <AccountIcon kind={kind} />
+      <div className="flex min-w-0 grow basis-48 flex-wrap items-center justify-between gap-x-4">
+        <div className="min-w-0 grow basis-28">
+          <h3 className="font-bold">{name}</h3>
           <p className="text-sm text-muted">
-            {balance.amount === null ? "Unknown on " : "As of "}
-            <time dateTime={balance.as_of}>
-              {formatTransactionDate(balance.as_of)}
-            </time>
+            {labels[kind] ?? getAccountTypeLabel(kind)}
+            {archived_at && " · Archived"}
+            {leftOut && " · Not in the totals"}
           </p>
-        )}
+        </div>
+        <div className="ml-auto text-right">
+          <p
+            className={`text-lg font-bold ${balance?.amount ? "" : "text-muted"}`}
+          >
+            {balanceLabel(kind, balance)}
+          </p>
+          {balance && (
+            <p className="text-sm text-muted">
+              {balance.amount === null ? "Unknown on " : "As of "}
+              <time dateTime={balance.as_of}>
+                {formatTransactionDate(balance.as_of)}
+              </time>
+            </p>
+          )}
+        </div>
       </div>
     </li>
   );
 }
 
-export function Accounts({
-  accounts,
+function GroupTile({
+  group: { id, name, accounts, sum },
+  leftOut,
 }: {
-  accounts: ReturnType<typeof loadAccounts>;
+  group: AccountGroup<Account>;
+  /** Null when the totals are not known. */
+  leftOut: ReadonlySet<string> | null;
+}) {
+  const investments = id === "investments";
+  return (
+    <Tile
+      name={name}
+      sum={
+        // One investment account shows the same figure right below.
+        sum !== null && (!investments || accounts.length > 1)
+          ? balanceLabel(id === "debts" ? "other_debt" : "other_asset", {
+              amount: sum,
+              currency: "USD",
+            })
+          : null
+      }
+      link={
+        investments
+          ? { href: "/investments", label: "View investments" }
+          : undefined
+      }
+    >
+      <ul aria-label={name} className="mt-2 -mb-3 divide-y divide-ink/10">
+        {accounts.map((account) => (
+          <AccountRow
+            key={account.id}
+            account={account}
+            leftOut={
+              leftOut !== null &&
+              (account.archived_at !== null || leftOut.has(account.id))
+            }
+          />
+        ))}
+      </ul>
+    </Tile>
+  );
+}
+
+/** One tile per group. The first is often the longest, so it has a column of its own. */
+function Groups({
+  accounts,
+  report,
+}: {
+  accounts: readonly Account[];
+  report: Overview | null;
+}) {
+  const { groups } = accountTotals(accounts, report);
+  const leftOut =
+    report &&
+    new Set([...report.coverage.unavailable, ...report.coverage.unsupported]);
+  const [first, ...rest] = groups.map((group) => (
+    <GroupTile key={group.id} group={group} leftOut={leftOut} />
+  ));
+  return (
+    <div
+      className={`grid grid-cols-1 items-start gap-4 wrap-anywhere ${rest.length > 0 ? "lg:grid-cols-2" : ""}`}
+    >
+      {first}
+      {rest.length > 0 && <div className="grid grid-cols-1 gap-4">{rest}</div>}
+    </div>
+  );
+}
+
+/** The accounts don't wait for the totals. */
+function KnownGroups({
+  accounts,
+  request,
+}: {
+  accounts: readonly Account[];
+  request: ReturnType<typeof loadOverview>;
+}) {
+  return <Groups accounts={accounts} report={use(request)} />;
+}
+
+/** Route fallbacks show the same scene. Only the page announces it. */
+export function LoadingAccounts({ announce }: { announce?: boolean }) {
+  return (
+    <LoadingScene
+      size="low"
+      title="What you have"
+      name="accounts"
+      announce={announce}
+    />
+  );
+}
+
+/** Keeps the places of the debts and of the note, so that the accounts stay put. */
+export function LoadingTotals({
+  owes,
+  children,
+}: {
+  owes: boolean;
+  /** The note of the page that shows it. */
+  children: ReactNode;
 }) {
   return (
-    <Report initial={accounts} load={loadAccounts} name="Accounts">
+    <>
+      <LoadingScene
+        size="low"
+        title="What you have"
+        name="totals"
+        band={owes && <div className="h-23.5 bg-ink sm:h-22" />}
+      />
+      {children}
+    </>
+  );
+}
+
+export function FailedScene({ children }: { children: ReactNode }) {
+  return (
+    <SceneFrame size="low">
+      <div className="max-w-xl">{children}</div>
+    </SceneFrame>
+  );
+}
+
+export function Accounts({
+  accounts,
+  overview,
+}: {
+  accounts: ReturnType<typeof loadAccounts>;
+  overview: ReturnType<typeof loadOverview>;
+}) {
+  const list = useRequest(accounts, loadAccounts);
+  const totals = useRequest(overview, loadOverview);
+  const report = useAnswer(totals.request);
+  function retry() {
+    list.retry();
+    // Both ask the same API, so they often fail together.
+    if (report === null) totals.retry();
+  }
+  return (
+    <Section
+      {...list}
+      retry={retry}
+      name="Accounts"
+      fallback={<LoadingAccounts />}
+      failureWrapper={FailedScene}
+    >
       {(items) =>
         items.length === 0 ? (
           <EmptyState icon={Landmark} title="No accounts">
             There are no accounts in this demo yet.
           </EmptyState>
         ) : (
-          <ul
-            aria-label="Accounts"
-            className="divide-y divide-ink/10 rounded-3xl border border-ink/10 bg-white px-4 wrap-anywhere sm:px-6"
-          >
-            {items.map((account) => (
-              <AccountRow key={account.id} account={account} />
-            ))}
-          </ul>
+          <div className="relative grid grid-cols-1 gap-4">
+            <Section
+              {...totals}
+              name="Totals"
+              fallback={
+                <LoadingTotals
+                  owes={items.some(
+                    ({ kind, archived_at }) =>
+                      isDebt(kind) && archived_at === null,
+                  )}
+                >
+                  <p className={SCENE_NOTE_CLASS.beside + " min-h-lh"} />
+                </LoadingTotals>
+              }
+              failureWrapper={FailedScene}
+            >
+              {(found) => (
+                <>
+                  <AccountsScene accounts={items} report={found} />
+                  <p className={SCENE_NOTE_CLASS.beside}>
+                    {coverageText(found)}
+                  </p>
+                </>
+              )}
+            </Section>
+            <Suspense fallback={<Groups accounts={items} report={null} />}>
+              <KnownGroups accounts={items} request={totals.request} />
+            </Suspense>
+          </div>
         )
       }
-    </Report>
+    </Section>
   );
 }

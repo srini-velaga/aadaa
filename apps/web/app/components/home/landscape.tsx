@@ -1,4 +1,4 @@
-/** The Overview landscape, drawn for the full width of the window. */
+/** Decorative hills, drawn for the full width of the window. */
 export function HomeLandscape() {
   return (
     <svg
@@ -7,9 +7,9 @@ export function HomeLandscape() {
       className="home-landscape"
       preserveAspectRatio="xMaxYMax slice"
     >
-      <circle cx="1090" cy="190" r="150" className="fill-series-secondary" />
+      <circle cx="1090" cy="190" r="150" className="fill-sun" />
       <path
-        className="fill-mint"
+        className="fill-mist"
         data-hill="far"
         d="M0 420Q240 300 520 340T1010 280T1440 190V600H0Z"
       />

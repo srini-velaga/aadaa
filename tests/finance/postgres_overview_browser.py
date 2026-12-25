@@ -39,7 +39,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         main = page.get_by_role("main")
         expect(main.get_by_role("heading", name="No accounts yet")).to_be_visible()
         for role in ("article", "table", "link"):
-            expect(main.locator(".balance-report").get_by_role(role)).to_have_count(0)
+            expect(main.locator(".bg-mint").get_by_role(role)).to_have_count(0)
         expect(main).not_to_contain_text("Unavailable")
         seed(demo)
         seed_history(demo)
@@ -49,6 +49,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             tab.goto(url + "/overview")
             for label, text in (
                 ("Balances", "Vacation savings"),
+                ("Spending", "Housing"),
+                ("Accounts", "$642.18 owed"),
+                ("Latest", "Grocer"),
                 ("Cash flow", "$31,200.00"),
             ):
                 region = tab.get_by_role("region", name=label, exact=True)
@@ -58,11 +61,14 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         page.reload()
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
+        costs = main.get_by_role("region", name="Spending", exact=True)
+        accounts = main.get_by_role("region", name="Accounts", exact=True)
+        latest = main.get_by_role("region", name="Latest", exact=True)
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$3,643.32")
-        expect(headline.get_by_text("Change since Dec 31, 2024")).to_be_visible()
+        expect(headline.get_by_text("since Dec 31, 2024")).to_be_visible()
         expect(headline.get_by_text("As of Jan 1, 2026")).to_be_visible()
-        summary = headline.locator("summary")
+        summary = headline.locator("summary").first
         expect(summary).to_have_text("Partial: 3 of 4 accounts included")
         expect(summary).to_be_visible()
         assert summary.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
@@ -73,7 +79,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             "Oldest included balance Jan 1, 2026",
             re.compile(r"Read .*\d+:\d\d [AP]M UTC"),
         ]
-        expect(headline.locator("details")).not_to_have_attribute("open", "")
+        expect(headline.locator("details").first).not_to_have_attribute("open", "")
         for fact in facts:
             expect(headline.get_by_text(fact)).to_be_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -84,44 +90,58 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         summary.press("Space")
         expect(headline.locator("details[open]")).to_have_count(0)
         expect(flow).to_contain_text("$31,200.00")
-        flow.locator("summary").first.press("Enter")
+        flow.locator("summary").last.press("Enter")
         expect(flow.get_by_text("3 transactions are not counted")).to_be_visible()
-        expect(flow.get_by_role("slider")).to_have_count(2)
+        expect(flow.get_by_role("slider")).to_have_count(1)
         trend = balances.get_by_role("slider")
+        chart = flow.get_by_role("slider").first
         figtree = re.compile("figtree", re.I)
         for element in (
             main.get_by_role("heading", name="Overview", exact=True),
             headline.locator("h2"),
-            headline.locator("summary"),
-            trend.locator("svg text").first,
+            headline.locator("summary").first,
+            chart.locator("svg text").first,
         ):
             expect(element).to_have_css("font-family", figtree)
         expect(headline.locator("h2")).to_have_css("font-weight", "600")
         expect(headline.locator(".figure").first).to_have_css(
             "font-variant-numeric", "tabular-nums"
         )
-        expect(trend.locator("svg text").first).to_have_css(
+        expect(chart.locator("svg text").first).to_have_css(
             "font-variant-numeric", "tabular-nums"
         )
         trend.press("Home")
         trend.press("ArrowRight")
-        tip = trend.locator("strong").first
+        expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
+        expect(headline.locator("h2")).to_have_text(re.compile("Net worth, Feb 2025"))
+        trend.press("Escape")
+        chart.press("Home")
+        tip = chart.locator("strong").first
         expect(tip).to_be_visible()
         expect(tip).to_have_css("font-family", figtree)
         expect(tip).to_have_css("font-variant-numeric", "tabular-nums")
-        expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
-        trend.press("Escape")
+        chart.press("Escape")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         link = "/transactions?start=2025-01-01&end=2026-01-01"
-        income = flow.get_by_role("link", name=re.compile("^Income"))
-        spending = flow.get_by_role("link", name=re.compile("^Spending"))
+        income = flow.get_by_role("link", name="$31,200.00")
+        spending = costs.get_by_role("link", name="See transactions")
         expect(income).to_have_attribute("href", link + "&category=income")
         expect(spending).to_have_attribute("href", link)
-        income.focus()
+        entries = costs.get_by_role("list", name="Spending by category")
+        expect(entries.get_by_role("link")).to_have_count(5)
+        more = entries.get_by_role("button", name=re.compile(r"^\d+ more"))
+        more.press("Enter")
+        expect(more).to_have_attribute("aria-expanded", "true")
         page.keyboard.press("Tab")
-        expect(spending).to_be_focused()
-        groceries = flow.get_by_role("link", name=re.compile("^Groceries"))
+        expect(entries.get_by_role("link").nth(5)).to_be_focused()
+        more.press("Enter")
+        expect(entries.get_by_role("link")).to_have_count(5)
+        rows = accounts.get_by_role("listitem")
+        expect(rows).to_have_count(4)
+        expect(rows.filter(has_text="Vacation savings")).to_contain_text("Unavailable")
+        expect(latest.get_by_role("listitem")).to_have_count(6)
+        groceries = entries.get_by_role("link", name=re.compile("^Groceries"))
         page.evaluate("window.overviewNavigation = true")
         groceries.press("Enter")
         expect(page).to_have_url(url + link + "&category=groceries")
@@ -138,10 +158,18 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(headline).to_contain_text("$3,643.32")
         retry = main.get_by_role("button", name="Try again: Cash flow")
         expect(retry).to_be_visible()
+        for name in ("Spending", "Latest"):
+            again = main.get_by_role("button", name=f"Try again: {name}")
+            expect(again).to_be_visible()
+        expect(accounts).to_contain_text("$642.18 owed")
         with demo.begin() as conn:
             conn.exec_driver_sql("GRANT SELECT ON transactions TO finance_demo_reader")
         retry.press("Enter")
         expect(flow).to_contain_text("$31,200.00")
+        expect(costs).to_contain_text("Housing")
+        expect(latest).to_have_count(0)
+        main.get_by_role("button", name="Try again: Latest").press("Enter")
+        expect(latest.get_by_role("listitem")).to_have_count(6)
 
         # Two assets and a card with a positive amount owed.
         def update(day: int, amounts: tuple[int | None, ...]) -> None:
@@ -155,8 +183,12 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
 
         update(1, (1000, 500, 200))
         expect(headline).to_contain_text("$1,300.00")
-        expect(balances.get_by_text("$1,500.00", exact=True)).to_be_visible()
-        expect(balances.get_by_text("$200.00", exact=True)).to_be_visible()
+        expect(
+            accounts.locator("dl").get_by_text("$1,500.00", exact=True)
+        ).to_be_visible()
+        expect(
+            accounts.locator("dl").get_by_text("$200.00", exact=True)
+        ).to_be_visible()
         update(2, (0, 0, 0))
         expect(headline).to_contain_text("$0.00")
         update(3, (None, None, None))

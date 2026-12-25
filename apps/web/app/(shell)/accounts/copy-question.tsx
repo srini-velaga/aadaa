@@ -9,6 +9,7 @@ import {
   NOTICE_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 import { formatTransactionDate } from "../../components/transactions/transactions.format";
 import { HEADING_CLASS } from "./bank-card";
@@ -87,9 +88,9 @@ function Details({
   lines: readonly (string | null | undefined)[];
 }) {
   return (
-    <div className="min-w-0 rounded-2xl border border-ink/10 bg-ivory p-4">
-      <p className="text-sm text-ink">{title}</p>
-      <p className="mt-1 font-semibold">{name}</p>
+    <div className="min-w-0 rounded-2xl bg-page p-4">
+      <p className="text-sm text-muted">{title}</p>
+      <p className="mt-1 font-bold">{name}</p>
       <ul className="mt-1 text-sm leading-6 tabular-nums">
         {lines.map((line) => line && <li key={line}>{line}</li>)}
       </ul>
@@ -182,7 +183,7 @@ export function CopyQuestion({
     <article
       ref={articleRef}
       aria-labelledby={id}
-      className="min-w-0 rounded-3xl border border-warning bg-white p-4 text-ink wrap-anywhere sm:p-6"
+      className={`${TILE_CLASS} min-w-0 border border-warning wrap-anywhere`}
     >
       <h3
         id={id}
@@ -254,7 +255,7 @@ export function CopyQuestion({
 
       {known.length < candidates.length ? (
         <p className="mt-4 text-sm leading-6">
-          You can answer once your accounts below have loaded.
+          You can answer once your accounts have loaded.
         </p>
       ) : !candidates.length ? null : confirming ? (
         <div
@@ -265,7 +266,7 @@ export function CopyQuestion({
           className={`${NOTICE_BOX_CLASS} mt-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink`}
         >
           <div>
-            <p className="font-semibold">
+            <p className="font-bold">
               {choice
                 ? `${title} and ${label(choice)} are the same account?`
                 : `${title} is a different account?`}

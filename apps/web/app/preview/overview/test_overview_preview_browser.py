@@ -27,7 +27,7 @@ def test_failed_reads_have_no_figures_or_dates(page: Page) -> None:
     expect(page.locator("body")).not_to_contain_text("Local")
     expect(
         main.get_by_role("alert").filter(has_text="could not be loaded.")
-    ).to_have_count(3)
+    ).to_have_count(5)
     expect(main.locator("time")).to_have_count(0)
     expect(main).not_to_contain_text("$")
     retry = main.get_by_role("button", name="Try again: Net worth")

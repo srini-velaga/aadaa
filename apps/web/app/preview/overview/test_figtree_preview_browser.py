@@ -14,7 +14,7 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
     gates["cash-flow"].set()
     page.goto("/overview", wait_until="commit")
     scene = page.locator(".scene")
-    summary = scene.locator("summary")
+    summary = scene.locator("summary").first
     expect(summary).to_be_visible()
     summary.press("Enter")
     expect(scene.get_by_text("One balance is missing.")).to_be_visible()
@@ -28,7 +28,7 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
         "[...document.fonts].some(f => "
         "/figtree/i.test(f.family) && f.status === 'loaded')"
     )
-    chart = page.get_by_role("region", name="Balances").get_by_role("slider")
+    chart = page.get_by_role("region", name="Cash flow").get_by_role("slider").first
     labels = chart.locator("svg text")
     expect(labels.first).to_be_visible()
     assert labels.evaluate_all("""nodes => nodes.every(node => {

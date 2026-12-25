@@ -8,13 +8,18 @@ import {
 import { syntheticInvestments as data } from "../../components/investments/investments.fixtures";
 
 const scenarios: Record<string, InvestmentsProps> = {
-  "Partial coverage": { state: "ready", data },
+  "Partial coverage": { state: "ready", name: "Brokerage", data },
   "Still loading": { state: "loading" },
   "Nothing recorded": { state: "empty" },
   "Load failed": { state: "failed" },
-  "Negative cash": { state: "ready", data: { ...data, cash: "-100.00" } },
+  "Negative cash": {
+    state: "ready",
+    name: "Brokerage",
+    data: { ...data, cash: "-100.00" },
+  },
   "Unknown account value": {
     state: "ready",
+    name: "Brokerage",
     data: { ...data, accountValue: null, accountAsOf: null },
   },
 };
@@ -41,7 +46,6 @@ export function InvestmentsPreviewClient() {
           ))}
         </select>
       </div>
-      <h2 className="sr-only">Synthetic investment account</h2>
       <Investments {...scenarios[scenario]} />
     </div>
   );

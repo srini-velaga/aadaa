@@ -1,10 +1,14 @@
 import type { LucideIcon } from "lucide-react";
+import { ICON_CLASS, TILE_CLASS } from "../transactions/transactions.styles";
 
 export function PageTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h1 className="my-9 text-4xl wrap-anywhere font-semibold tracking-tight sm:my-12 sm:text-5xl">
-      {children}
-    </h1>
+    // The menu names the page on a phone, so there the title is only spoken.
+    <div className="h-5 sm:h-auto sm:pt-6 sm:pb-5">
+      <h1 className="text-[2rem] leading-10 wrap-anywhere font-extrabold tracking-tight max-sm:sr-only">
+        {children}
+      </h1>
+    </div>
   );
 }
 
@@ -18,11 +22,11 @@ export function EmptyState({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border border-ink/10 bg-soft p-6 sm:p-10">
-      <span className="inline-flex rounded-full bg-white p-3">
-        <Icon size={22} aria-hidden />
+    <section className={TILE_CLASS}>
+      <span aria-hidden="true" className={ICON_CLASS}>
+        <Icon size={20} />
       </span>
-      <h2 className="mt-5 text-xl font-semibold tracking-tight">{title}</h2>
+      <h2 className="mt-4 text-xl font-bold tracking-tight">{title}</h2>
       <p className="mt-2 max-w-prose leading-7 text-muted">{children}</p>
     </section>
   );

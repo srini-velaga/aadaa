@@ -17,8 +17,8 @@ I always needed a place where I can dive deep into my personal finances: my spen
 1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $21,429.52, marked "Partial: 4 of 5 accounts included". One sample account has no known balance, so it is left out. It is not treated as zero.
 2. **Look at the net worth trend.** August 2025 is a shaded gap because a balance that is normally known is missing that month. The chart does not draw a line through it.
 3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts) and compare the two savings accounts.** Emergency savings shows $0.00, a known balance. Vacation savings shows "Unavailable", because its balance is unknown. Use the browser's back button to return to the overview.
-4. **Select Dining under "Transactions by category".** The transaction list opens with the same dates and category, so a category total can be traced to its rows.
-5. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** It says "Not counted" and gives the reason: the purchases on the card are already counted.
+4. **Select Dining under "Spending".** The transaction list opens with the same dates and category, so a category total can be traced to its rows.
+5. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** It says "Not counted, card payment". Select it for the reason: the purchases on the card are already counted.
 6. **Open [Investments](https://aadaa-seven.vercel.app/investments).** One holding has no price. It is listed as unavailable, and the page says that valued holdings cover 91.5% of the account.
 
 ![Overview page: net worth $21,429.52, marked Partial: 4 of 5 accounts included, and a net worth trend with a shaded gap for August 2025](case-study/overview.png)

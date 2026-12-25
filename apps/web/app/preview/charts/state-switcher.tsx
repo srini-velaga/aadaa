@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CashFlowChart } from "../../components/charts";
 import { syntheticCashFlow } from "../../components/charts/charts.fixtures";
+import { OnInk } from "./on-ink";
 
 const STATES = ["ready", "loading", "empty", "failed"] as const;
 
@@ -26,17 +27,19 @@ export function StateSwitcher() {
           </label>
         ))}
       </fieldset>
-      {state === "ready" ? (
-        <CashFlowChart state="ready" title={title} data={syntheticCashFlow} />
-      ) : state === "failed" ? (
-        <CashFlowChart
-          state="failed"
-          title={title}
-          onRetry={() => setState("loading")}
-        />
-      ) : (
-        <CashFlowChart state={state} title={title} />
-      )}
+      <OnInk>
+        {state === "ready" ? (
+          <CashFlowChart state="ready" title={title} data={syntheticCashFlow} />
+        ) : state === "failed" ? (
+          <CashFlowChart
+            state="failed"
+            title={title}
+            onRetry={() => setState("loading")}
+          />
+        ) : (
+          <CashFlowChart state={state} title={title} />
+        )}
+      </OnInk>
     </div>
   );
 }

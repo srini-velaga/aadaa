@@ -154,7 +154,8 @@
   "investments": {
     "account_id": "00000000-0000-0000-0000-000000000069",
     "account_value": {
-      "amount": "17786.20"
+      "amount": "17786.20",
+      "as_of": "2026-01-01"
     },
     "holdings": {
       "as_of": "2025-12-31T21:00:00Z",
@@ -164,28 +165,48 @@
           "name": "Total market fund",
           "share": "0.667372",
           "value": {
-            "amount": "10868.95000"
-          }
+            "amount": "10868.95000",
+            "currency": "USD"
+          },
+          "symbol": "SYNTM",
+          "quantity": "84.125",
+          "price": {
+            "amount": "129.20",
+            "currency": "USD"
+          },
+          "status": "valued"
         },
         {
           "security_id": "e40030c4-26b9-5266-8d1e-a85749f46fd9",
           "name": "Bond fund",
           "share": "0.184021",
           "value": {
-            "amount": "2997.00"
-          }
+            "amount": "2997.00",
+            "currency": "USD"
+          },
+          "symbol": "SYNBD",
+          "quantity": "60",
+          "price": {
+            "amount": "49.95",
+            "currency": "USD"
+          },
+          "status": "valued"
         },
         {
           "security_id": "8a69df38-e0d0-5a92-82f7-d964c45c98a8",
           "name": "Private note",
           "share": null,
-          "value": null
+          "value": null,
+          "symbol": null,
+          "quantity": "1",
+          "price": null,
+          "status": "unpriced"
         }
       ],
       "cash": {
-        "amount": "2420.25",
-        "share": "0.148607"
+        "amount": "2420.25"
       }
-    }
+    },
+    "currency": "USD"
   }
 }

@@ -3,6 +3,7 @@
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -92,6 +93,8 @@ def test_browser_private_reports(
         prompt = main.get_by_label("Email address")
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
+        costs = main.get_by_role("region", name="Spending", exact=True)
+        accounts = main.get_by_role("region", name="Accounts", exact=True)
         headline = balances.locator(".scene")
 
         for path in ("/investments", "/overview"):
@@ -114,23 +117,26 @@ def test_browser_private_reports(
         page.unroute("**/api/private/v1/overview")
         retry.press("Enter")
         expect(headline).to_contain_text("$1,500.00")
-        summary = headline.locator("summary")
+        summary = headline.locator("summary").first
         expect(summary).to_have_text("Partial: 2 of 4 accounts included")
         summary.press("Enter")
         expect(headline).to_contain_text("2 accounts have no known balance")
         expect(headline).to_contain_text("Accounts: Synthetic manual 702, Willow")
-        expect(headline.locator("strong").first).to_have_text("Unavailable")
-        expect(balances).to_contain_text("DebtsUnavailable")
-        expect(balances).not_to_contain_text("$0.00")
-        expect(flow).to_contain_text(
+        expect(headline.locator("strong").first).to_have_text("Change unavailable")
+        expect(accounts).to_contain_text("DebtsUnavailable", ignore_case=True)
+        for tile in (balances, accounts):
+            expect(tile).not_to_contain_text("$0.00")
+        expect(costs).to_contain_text(
             "You left 1 transaction out of income and spending."
         )
-        expect(flow.get_by_role("link")).to_have_count(1)
+        # An address that names a filter would show what the owner looked at.
+        expect(costs.get_by_role("link")).to_have_count(1)
+        expect(flow.get_by_role("link")).to_have_count(0)
         assert fits(page)
         assert page.url == url + "/overview"
         assert "80.50" not in page.evaluate("JSON.stringify(sessionStorage)")
 
-        flow.get_by_role("link", name="See your transactions").click()
+        costs.get_by_role("link", name="See transactions").click()
         expect(main.locator("[data-transaction-id]")).to_have_count(3)
         assert page.url == url + "/transactions"
 
@@ -138,10 +144,10 @@ def test_browser_private_reports(
         maple = main.get_by_role("region", name="Maple", exact=True)
         willow = main.get_by_role("region", name="Willow", exact=True)
         expect(maple).to_contain_text("$500.00")
-        expect(maple).to_contain_text("Valued holdings cover 60.0%")
+        expect(maple).to_contain_text("$300.00 of the $500.00 that was reported")
         expect(maple).to_contain_text("Cash was not reported.")
-        note = maple.get_by_role("listitem").filter(has_text="Private note")
-        expect(note.get_by_text("Unavailable", exact=True)).to_have_count(3)
+        note = maple.get_by_role("row").filter(has_text="Private note")
+        expect(note.get_by_role("cell", name="Unavailable")).to_have_count(3)
         expect(willow).to_contain_text("Unavailable")
         expect(willow).to_contain_text("Holdings are unknown")
         expect(willow).not_to_contain_text("$")
@@ -156,7 +162,11 @@ def test_browser_private_reports(
                 "$500.00",
                 "accounts connections holdings holdings".split(),
             ),
-            ("Overview", "$1,500.00", ["accounts", "cash-flow", "overview"]),
+            (
+                "Overview",
+                "$1,500.00",
+                "accounts cash-flow overview transactions".split(),
+            ),
         ):
             page.goto(url + "/settings")
             expect(page.get_by_role("link", name="Signed in")).to_be_visible()
@@ -164,7 +174,7 @@ def test_browser_private_reports(
 
             def note_request(request: Request, asked: list[str] = asked) -> None:
                 if "/api/private/" in request.url:
-                    asked.append(request.url.split("/")[-1])
+                    asked.append(urlsplit(request.url).path.split("/")[-1])
 
             page.on("request", note_request)
             page.get_by_role("link", name=link).click()
@@ -219,7 +229,7 @@ def test_browser_private_reports(
         expect(main).to_contain_text("No investment accounts")
         expect(main).not_to_contain_text("$")
         main.get_by_role("link", name="Add an investment account").click()
-        expect(main.get_by_role("region", name="Add manual account")).to_be_visible()
+        expect(main.get_by_role("button", name="Add account")).to_be_visible()
 
         # The server ending the session clears the page on the next request.
         with admin.begin() as conn:
@@ -263,11 +273,11 @@ def test_browser_marks_what_could_not_be_saved(
         page.goto(url + "/overview")
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         net_worth = main.get_by_role("region", name="Balances", exact=True)
-        for section, message in (
-            (net_worth, "1 account has bank transactions that could not be saved."),
-            (flow, "3 bank transactions could not be saved"),
+        for section, position, message in (
+            (net_worth, 0, "1 account has bank transactions that could not be saved."),
+            (flow, 1, "3 bank transactions could not be saved"),
         ):
-            summary = section.locator("summary").first
+            summary = section.locator("summary").nth(position)
             expect(summary).to_contain_text("Partial: ")
             expect(summary).to_contain_text("some transactions missing")
             summary.press("Enter")
@@ -289,7 +299,7 @@ def test_browser_marks_what_could_not_be_saved(
         assert fits(page)
 
         page.goto(url + "/accounts")
-        marked = main.get_by_text("Partial: ")
+        marked = main.get_by_role("article").get_by_text("Partial: ")
         expect(marked).to_have_count(1)
         birch = main.get_by_role("article", name="Birch")
         expect(birch).to_contain_text(

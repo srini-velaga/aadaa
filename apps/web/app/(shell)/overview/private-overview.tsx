@@ -14,6 +14,7 @@ function load(session: Session) {
     balances: source.loadOverview(),
     flow: source.loadCashFlow(),
     accounts: source.loadAccounts(),
+    latest: source.loadLatest(),
   };
 }
 

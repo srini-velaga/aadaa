@@ -67,7 +67,7 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
             ("Overview", "$21,429.52"),
             ("Transactions", "Pharmacy"),
             ("Accounts", "$642.18 owed"),
-            ("Investments", "Valued holdings cover 91.5% of the reported account"),
+            ("Investments", "91.5%"),
         ):
             page.goto(url)
             card = page.get_by_role("article").filter(

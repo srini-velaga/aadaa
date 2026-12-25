@@ -1,11 +1,11 @@
-import { Loading } from "../../components/report";
+import { LoadingAccounts } from "../../components/accounts/accounts";
 import { PageTitle } from "../../components/shell";
 
-export default function LoadingAccounts() {
+export default function Loading() {
   return (
     <>
       <PageTitle>Accounts</PageTitle>
-      <Loading name="Accounts" announce={false} />
+      <LoadingAccounts announce={false} />
     </>
   );
 }

@@ -119,6 +119,11 @@ def test_large_text_does_not_scroll_sideways(page: Page) -> None:
     page.goto("/")
     page.add_style_tag(content="html { font-size: 200% }")
     assert page.evaluate("document.documentElement.scrollWidth") <= 320
+    # A card clips what does not fit.
+    cards = page.get_by_role("article")
+    expect(cards).to_have_count(4)
+    clipped = "cards => cards.filter(e => e.scrollWidth > e.clientWidth).length"
+    assert cards.evaluate_all(clipped) == 0
 
 
 # The opening's lines of text that touch the sun, which is a circle.
@@ -184,7 +189,7 @@ def test_keyboard_reaches_every_link_in_order(page: Page, width: int) -> None:
         bounds = target.bounding_box()
         assert bounds is not None and bounds["height"] >= 44
         on_ink = target.evaluate("e => !!e.closest('section[aria-labelledby=demo]')")
-        ring = "rgb(249, 245, 234)" if on_ink else "rgb(11, 11, 11)"
+        ring = "rgb(255, 255, 255)" if on_ink else "rgb(11, 11, 11)"
         expect(target).to_have_css("outline-style", "solid")
         expect(target).to_have_css("outline-color", ring)
 

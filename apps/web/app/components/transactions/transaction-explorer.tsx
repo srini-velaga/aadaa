@@ -54,6 +54,8 @@ export interface TransactionExplorerProps {
   ) => Promise<UpdateCategoryResult>;
   /** Without it, transactions cannot be left out here. */
   onUpdateLeftOut?: (input: UpdateLeftOutInput) => Promise<UpdateLeftOutResult>;
+  /** For a link to part of the list, which is below the spending. */
+  startAtResults?: boolean;
 }
 
 /** The latest save of each transaction, which can outlive its dialog. */
@@ -133,6 +135,7 @@ export function TransactionExplorer({
   onFiltersChange,
   onUpdateCategory,
   onUpdateLeftOut,
+  startAtResults = false,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
   const [settledDateProblem, setSettledDateProblem] =
@@ -197,6 +200,13 @@ export function TransactionExplorer({
       clearTimeout(typingTimerRef.current);
     };
   }, [request, initialFilters]);
+
+  const explorerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!startAtResults) return;
+    headingRef.current?.focus({ preventScroll: true });
+    explorerRef.current?.scrollIntoView();
+  }, [startAtResults]);
 
   function applyFilters(next: TransactionFilters) {
     clearTimeout(typingTimerRef.current);
@@ -354,7 +364,7 @@ export function TransactionExplorer({
   );
 
   return (
-    <div className="space-y-8">
+    <div ref={explorerRef} className="scroll-mt-4 space-y-6">
       <TransactionFiltersForm
         filters={draft}
         accounts={accounts}

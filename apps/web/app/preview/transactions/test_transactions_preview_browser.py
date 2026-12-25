@@ -127,10 +127,16 @@ def test_loads_every_transaction_once_and_separates_pending(page: Page) -> None:
     assert len(ids) == len(set(ids)) == 30
     expect(page.get_by_role("button", name="Load more")).to_have_count(0)
     pending = page.get_by_role("region", name="Pending", exact=True)
-    expect(pending.get_by_role("listitem")).to_have_count(3)
+    # The first row names the columns.
+    expect(pending.get_by_role("row")).to_have_count(4)
+    transfer = page.get_by_role("row").filter(has_text="Transfer to Birch").first
     expect(
-        page.get_by_text("Moved between your own accounts (to Birch Rainy Day Savings)")
+        transfer.get_by_role("cell", name="Not counted, own transfer")
     ).to_be_visible()
+    transfer.get_by_role("button").click()
+    expect(page.get_by_role("dialog")).to_contain_text(
+        "Moved between your own accounts (to Birch Rainy Day Savings)"
+    )
 
 
 def test_filters_combine_and_clearing_restores_results(page: Page) -> None:
@@ -186,7 +192,7 @@ def test_keyboard_edits_a_category_and_returns_to_the_row(page: Page) -> None:
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     expect(first).to_be_focused()
-    expect(page.get_by_role("listitem").first).to_contain_text("Travel")
+    expect(page.get_by_role("row").nth(1)).to_contain_text("Travel")
 
     # The edit is part of what the category filter matches.
     page.get_by_label("Category", exact=True).select_option("travel")
@@ -245,7 +251,7 @@ def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
 
 
 def test_keyboard_leaves_a_transaction_out_and_brings_it_back(page: Page) -> None:
-    row = page.get_by_role("listitem").filter(has_text="Cedar Market").first
+    row = page.get_by_role("row").filter(has_text="Cedar Market").first
     row.get_by_role("button").focus()
     page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Cedar Market")
@@ -265,7 +271,7 @@ def test_keyboard_leaves_a_transaction_out_and_brings_it_back(page: Page) -> Non
     # The choice is the source's own answer, not only what the page remembers.
     page.get_by_role("searchbox", name="Search").fill("cedar")
     summary(page, "Showing all 5 transactions.")
-    marked = page.get_by_role("listitem").filter(has_text="Left out")
+    marked = page.get_by_role("row").filter(has_text="Left out")
     expect(marked).to_have_count(1)
     marked.get_by_role("button").click()
     choice.click()
@@ -317,7 +323,7 @@ def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
 
     # The source did save it. Asking to try again would now bring it back.
     page.get_by_role("searchbox", name="Search").fill("willow")
-    row = page.get_by_role("listitem").filter(has_text="Left out")
+    row = page.get_by_role("row").filter(has_text="Left out")
     expect(row).to_have_count(1)
     expect(alert).to_have_count(0)
     row.get_by_role("button").click()

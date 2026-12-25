@@ -1,8 +1,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { HomeLandscape } from "./home/landscape";
 import { Wordmark } from "./wordmark";
 
-/** A page of the private site for someone who is not signed in. It has no app menu. */
+/**
+ * A page of the private site for someone who is not signed in. It has no app menu, and
+ * its tiles stand in the sky of the homepage, above the hills.
+ */
 export function PublicFrame({
   title,
   link,
@@ -13,26 +17,25 @@ export function PublicFrame({
   children: ReactNode;
 }) {
   return (
-    <>
-      <header className="border-b border-ink/10">
-        <div className="wrap flex items-center justify-between gap-3 py-4">
-          <Link
-            href="/"
-            className="flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            <Wordmark />
-          </Link>
-          {link}
-        </div>
+    <div className="public-frame isolate flex flex-col overflow-hidden bg-mint">
+      <header className="wrap flex items-center justify-between gap-3 py-5">
+        <Link
+          href="/"
+          className="flex min-h-11 items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          <Wordmark />
+        </Link>
+        {link}
       </header>
       <main
         id="main-content"
         tabIndex={-1}
-        className="wrap py-9 outline-none sm:py-12"
+        className="wrap pt-2 pb-8 outline-none sm:pt-6"
       >
         <h1 className="sr-only">{title}</h1>
-        <div className="mx-auto max-w-xl">{children}</div>
+        <div className="mx-auto max-w-xl wrap-anywhere">{children}</div>
       </main>
-    </>
+      <HomeLandscape />
+    </div>
   );
 }

@@ -14,6 +14,36 @@ export const palette = {
   // Chart pair checked for color vision deficiency and 3:1 on white.
   "series-primary": "#067a52",
   "series-secondary": "#df7631",
+  // The new look. See docs/design.md for where each one goes.
+  page: "#eef2f0",
+  peach: "#ffd9bf",
+  mist: "#6fb698",
+  sun: "#f26b21",
+  // Fields on Accounts and Investments, after action and before ivory for cash.
+  wheat: "#f2b92e",
+  lake: "#1b7f9e",
+  clay: "#8c4a2f",
+  stone: "#b3bcb7",
+  "on-ink-spending": "#f08a4b",
+  "on-ink-muted": "#b7c4bd",
+  housing: "#3b5bdb",
+  "housing-text": "#2b45ae",
+  "housing-tint": "#e3e8fb",
+  transport: "#e8590c",
+  "transport-text": "#a83f06",
+  "transport-tint": "#fde5d6",
+  groceries: "#0e9f6e",
+  "groceries-text": "#08694a",
+  "groceries-tint": "#d8f3e7",
+  utilities: "#7048e8",
+  "utilities-text": "#5433bd",
+  "utilities-tint": "#e9e3fd",
+  dining: "#d6336c",
+  "dining-text": "#a32150",
+  "dining-tint": "#fbe0ea",
+  other: "#6b7a73",
+  "other-text": "#3c4843",
+  "other-tint": "#e6ebe8",
 } as const;
 
 export const gridOpacity = 0.14;

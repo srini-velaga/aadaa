@@ -143,7 +143,7 @@ describe("transaction list", () => {
     expect(html.slice(posted)).toContain("Posted Grocer");
   });
 
-  it("says why a transfer or card payment is excluded, in the list and the detail", () => {
+  it("gives the full reason for a transfer or card payment in the detail only", () => {
     const transfer = record({
       amount: "-300.00",
       exclusion: {
@@ -170,7 +170,12 @@ describe("transaction list", () => {
     expect(transferReason).toContain("not income or spending");
     expect(paymentReason).toContain("Harbor Rewards Card");
     expect(paymentReason).toContain("already counted");
-    expect(renderResults(ready([transfer]))).toContain(transferReason);
+    expect(renderDetail(transfer)).toContain(transferReason);
+    const list = renderResults(ready([transfer, cardPayment]));
+    expect(list).toMatch(
+      /Not counted, own transfer<.*Not counted, card payment</,
+    );
+    expect(list).not.toContain(transferReason);
     expect(renderDetail(cardPayment)).toContain(paymentReason);
     expect(
       describeExclusion(
@@ -254,6 +259,17 @@ describe("transaction list", () => {
   });
 });
 
+describe("transaction table", () => {
+  it("keeps its roles, and says a phone's line only once", () => {
+    const html = renderResults(ready([record({})]));
+    expect(html.match(/role="columnheader"/g)).toHaveLength(5);
+    expect(html.match(/role="row"/g)).toHaveLength(2);
+    expect(html.match(/role="cell"/g)).toHaveLength(5);
+    // The line under the merchant repeats three cells.
+    expect(html).toMatch(/<p aria-hidden="true"[^>]*>[^<]* · [^<]*<span/);
+  });
+});
+
 describe("transaction edge cases", () => {
   it("leaves out the direction of a transfer when the amount is unreadable", () => {
     const describeWith = (
@@ -292,8 +308,12 @@ describe("transaction edge cases", () => {
       ]),
     );
     const ids = html.match(/aria-describedby="([^"]+)"/)?.[1].split(" ") ?? [];
-    expect(ids).toHaveLength(3);
+    expect(ids).toHaveLength(4);
     for (const id of ids) expect(html).toContain(`id="${id}"`);
+    // The reason is part of the amount.
+    expect(html).toMatch(
+      new RegExp(`id="${ids[0]}"((?!</td>).)*Not counted, card payment`),
+    );
   });
 });
 
@@ -315,15 +335,23 @@ describe("transaction detail", () => {
   });
 
   it.each([
-    ["pending", "left out until it posts"],
-    ["unsupported_currency", "left out because its currency is not supported"],
-    ["uncategorized", "left out until it has a category"],
-    ["left_out_by_owner", "You left this transaction out"],
-  ] as const)("explains %s in the list and detail", (kind, reason) => {
+    ["pending", "Not counted, still pending", "left out until it posts"],
+    [
+      "unsupported_currency",
+      "Not counted, other currency",
+      "left out because its currency is not supported",
+    ],
+    [
+      "uncategorized",
+      "Not counted, no category",
+      "left out until it has a category",
+    ],
+    ["left_out_by_owner", "Left out by you", "You left this transaction out"],
+  ] as const)("explains %s in the list and detail", (kind, short, reason) => {
     const transaction = record({
       exclusion: { kind, counterpartAccountId: null },
     });
-    expect(renderResults(ready([transaction]))).toContain(reason);
+    expect(renderResults(ready([transaction]))).toContain(short);
     expect(renderDetail(transaction)).toContain(reason);
   });
 
@@ -381,8 +409,8 @@ describe("leaving a transaction out", () => {
         }),
       ]),
     );
-    expect(html.match(/>Left out<\/span>/g)).toHaveLength(1);
-    expect(html.match(/>Not counted<\/span>/g)).toHaveLength(1);
+    expect(html.match(/>Left out by you<\/span>/g)).toHaveLength(1);
+    expect(html.match(/>Not counted, [^<]*<\/span>/g)).toHaveLength(1);
     expect(renderDetail(leftOut)).toContain(">Left out</p>");
   });
 
