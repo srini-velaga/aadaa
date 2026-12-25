@@ -92,8 +92,15 @@ export interface ArchiveManualAccountInput {
   accountId: string;
 }
 
+export interface ManualAccountSaved {
+  ok: true;
+  message: string;
+  /** The new account. Left out where the save turned out to be an earlier one. */
+  created?: string;
+}
+
 export type ManualAccountActionResult =
-  | { ok: true; message: string }
+  | ManualAccountSaved
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 export interface ManualAccountCallbacks {
