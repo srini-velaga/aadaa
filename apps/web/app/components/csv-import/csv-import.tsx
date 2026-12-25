@@ -35,8 +35,8 @@ type Checked = {
   decisions: Decisions;
   /** A confirmation was sent and its answer may be lost, so the rows may be added. */
   sent: boolean;
-  /** It has to be checked again before it can be confirmed. */
-  outdated: boolean;
+  /** Why it has to be checked again before it can be confirmed, if it does. */
+  outdated: string | null;
 };
 
 const NO_MAPPING: Mapping = {
@@ -280,7 +280,8 @@ export function CsvImport({
     const result = await source.check(request);
     if (result.state === "refused") {
       setProblem([why, result.problem].filter(Boolean).join(" ") || null);
-      setChecked((last) => last && { ...last, outdated: true });
+      if (why)
+        setChecked((last) => last && { ...last, sent: false, outdated: why });
       if (Object.keys(result.fields).length) {
         setStep("columns");
         setRefused(result.fields);
@@ -313,7 +314,7 @@ export function CsvImport({
           ? carryOver(checked.preview, preview, checked.decisions)
           : {},
         sent: false,
-        outdated: false,
+        outdated: null,
       });
       if (why)
         setNotice(
@@ -341,7 +342,7 @@ export function CsvImport({
 
   async function confirm() {
     if (!checked || !review) return;
-    if (checked.outdated) return check(checked.request);
+    if (checked.outdated) return check(checked.request, checked.outdated);
     setChecked({ ...checked, sent: true });
     const result = await source.confirm(checked.preview.id, review.choices);
     if (result.state === "changed") return check(checked.request, result.why);
@@ -398,7 +399,12 @@ export function CsvImport({
       );
     startOver();
     go("choose");
-    setNotice("Cancelled. The file was deleted.");
+    setNotice(
+      // The answer to the last check may be what was lost, and with it the new copy.
+      checked.outdated
+        ? "Cancelled. Nothing was added. If a copy of the file is still waiting, it is deleted within 24 hours."
+        : "Cancelled. The file was deleted.",
+    );
   }
 
   const back = (to: Step) => (

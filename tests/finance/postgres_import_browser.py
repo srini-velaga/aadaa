@@ -356,7 +356,12 @@ def test_browser_import_problems(
                 ),
                 {"owner": FIRST, "account": CHECKING},
             )
+        page.route(path, lambda route: route.fulfill(status=503), times=1)
         button(page, "Add 4 transactions").click()
+        expect(alert).to_contain_text("Something in this account changed")
+        expect(alert).to_contain_text("could not be checked")
+        button(page, "Check the file again").click()
+        expect(heading(page, "Review the rows")).to_be_focused()
         expect(main).to_contain_text("Something in this account changed")
         expect(main).to_contain_text("1 row left to decide")
         expect(main.get_by_role("group", name="Birch Books")).to_contain_text("Birch")
