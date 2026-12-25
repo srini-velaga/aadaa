@@ -147,7 +147,8 @@ do not open with the new one. While bank updates are on:
 3. Make a [backup](backups.md) and wait until it has succeeded. On your computer, run
    `git pull && make setup`, then `make db-migrate ENV_FILE=.env.private`. In Supabase's SQL
    editor, run the statements of
-   [ADR 0028](adr/0028-provider-details.md) for logins that exist already.
+   [ADR 0028](adr/0028-provider-details.md) for logins that exist already, and the one of
+   [ADR 0004](adr/0004-verified-sessions.md) that lets sessions end after 7 days.
 4. In Cloud Shell, run `git pull`, then `setup-worker.sh`, `deploy-worker.sh`, `deploy-api.sh` and
    `bank-updates.sh on`.
 5. Run the first check of step 4 below. It says that `bank-token-keys` is still there and

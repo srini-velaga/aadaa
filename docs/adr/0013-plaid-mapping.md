@@ -56,8 +56,10 @@ outages, and the Item's ID is logged so that a leftover can be found.
 
 Errors are recognized by Plaid's [error codes](https://plaid.com/docs/errors/),
 never by message. An unlisted one becomes a plain `ProviderError`, which does not
-end the connection. `INVALID_ACCESS_TOKEN` is one of these, because it can mean
-that the API keys belong to another Plaid environment.
+end the connection. `INVALID_API_KEYS` and `INVALID_ACCESS_TOKEN` become
+`KeysRejected`. The second can mean that the API keys belong to another Plaid
+environment, so neither shows that access has ended, and the worker never deletes a
+token because of them.
 
 Plaid's documentation names no error for an expired or unknown cursor. The adapter
 treats `INVALID_FIELD` on a request with a cursor as `CursorRejected`, because the

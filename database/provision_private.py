@@ -11,6 +11,24 @@ from database.provision_demo import close_api_roles
 LOGIN = "finance_private"
 
 
+# A login that exists already needs a change by hand, see ADR 0004.
+ACTIVE_SESSION = """
+CREATE OR REPLACE VIEW finance_auth.active_session WITH (security_barrier=true) AS
+SELECT s.id, s.user_id, EXISTS (
+    SELECT FROM auth.mfa_factors f
+    WHERE f.id = s.factor_id AND f.user_id = s.user_id
+        AND f.created_at < s.created_at
+) AS has_older_factor
+FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id
+WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
+  AND u.id = nullif(current_setting('finance.subject', true), '')::uuid
+  AND u.email_confirmed_at IS NOT NULL AND u.deleted_at IS NULL
+  AND (u.banned_until IS NULL OR u.banned_until <= now())
+  AND (s.not_after IS NULL OR s.not_after > now())
+  AND s.created_at > now() - interval '7 days'
+"""
+
+
 def provision_private() -> None:
     password = os.environ["PRIVATE_DB_PASSWORD"]
     if not password or password in (
@@ -28,20 +46,7 @@ def provision_private() -> None:
         )
         # Keep auth tables, refresh tokens and email addresses inaccessible.
         conn.execute("CREATE SCHEMA finance_auth")
-        conn.execute("""
-            CREATE VIEW finance_auth.active_session WITH (security_barrier=true) AS
-            SELECT s.id, s.user_id, EXISTS (
-                SELECT FROM auth.mfa_factors f
-                WHERE f.id = s.factor_id AND f.user_id = s.user_id
-                    AND f.created_at < s.created_at
-            ) AS has_older_factor
-            FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id
-            WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
-              AND u.id = nullif(current_setting('finance.subject', true), '')::uuid
-              AND u.email_confirmed_at IS NOT NULL AND u.deleted_at IS NULL
-              AND (u.banned_until IS NULL OR u.banned_until <= now())
-              AND (s.not_after IS NULL OR s.not_after > now())
-        """)
+        conn.execute(ACTIVE_SESSION)
         conn.execute("GRANT USAGE ON SCHEMA finance_auth TO finance_private")
         conn.execute("""
             GRANT SELECT ON finance_auth.active_session, public.identities,

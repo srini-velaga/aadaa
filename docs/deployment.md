@@ -277,13 +277,14 @@ removes the lost one. The reasons are in [ADR 0020](adr/0020-authenticator-setup
 2. Check that it is them and that only they can read their email. If not, stop. After
    the reset, their mailbox is the only protection until they finish step 5.
 3. Copy their user ID from **Authentication → Users**. Run the query above and check that
-   the email is theirs. Then run this with the same ID. It removes their authenticators
-   and signs them out everywhere:
+   the email is theirs. Then run this with the same ID. It removes their authenticators,
+   signs them out everywhere, and removes a password that a thief may have set:
 
    ```sql
    BEGIN;
    DELETE FROM auth.mfa_factors WHERE user_id = 'USER_ID';
    DELETE FROM auth.sessions WHERE user_id = 'USER_ID';
+   UPDATE auth.users SET encrypted_password = NULL WHERE id = 'USER_ID';
    COMMIT;
    ```
 
@@ -291,6 +292,6 @@ removes the lost one. The reasons are in [ADR 0020](adr/0020-authenticator-setup
 5. Stay on the call while they sign in, set up a new authenticator and add a backup.
    Run the query once more and check that it lists only those two.
 
-On 2026-12-24 `make check-private` ran the two `DELETE` statements on the real project as the
+`make check-private` tries all three with a test user. On 2026-12-24 it ran the two `DELETE` statements on the real project as the
 same administrator. The old session ended at once and the test user could set up again. The
 whole procedure with a person has not been tried.

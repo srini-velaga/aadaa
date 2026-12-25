@@ -20,7 +20,7 @@ false, and an unknown address looks the same as a known one. An account without 
 authenticator has to set one up first ([0020](0020-authenticator-setup.md)).
 
 **Tokens stay in one tab.** They live in sessionStorage, so closing the tab ends
-access from that browser. The cost is signing in again in each new tab. Each
+access from that browser. The session itself lasts [7 days](0004-verified-sessions.md) at most. The cost is signing in again in each new tab. Each
 tab gives the Supabase client its own key, because the client otherwise sends the
 whole session to every open tab. Only `@supabase/auth-js` is installed, because the
 wider client can also query a database.

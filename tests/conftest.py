@@ -30,6 +30,7 @@ def token(monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
             exp=now + 300,
             role="authenticated",
             aal="aal2",
+            amr=[{"method": "otp", "timestamp": now}],
             is_anonymous=False,
         )
         return jwt.encode(

@@ -498,6 +498,24 @@ def test_trying_banks_by_hand_cleans_up_after_a_failure(
     assert not hosting.plaid.items and without_records(hosted) == before
 
 
+def test_trying_by_hand_is_refused_with_real_banks(
+    hosting: Hosting,
+    hosted: Engine,  # noqa: F811
+) -> None:
+    before = without_records(hosted)
+    hosting.plaid.link_token = "link-production-synthetic"
+
+    def nobody(prompt: str) -> str:
+        raise AssertionError("asked")
+
+    with pytest.raises(AssertionError, match="pretend banks only"):
+        try_devices.run(hosting.env, hosted, ISSUER, nobody, pause=0.02)
+    ends = time.monotonic() + 30
+    while time.monotonic() < ends and without_records(hosted) != before:
+        time.sleep(0.2)
+    assert without_records(hosted) == before
+
+
 @pytest.fixture
 def signals() -> Iterator[None]:
     """Put back what the check changes for its whole process."""

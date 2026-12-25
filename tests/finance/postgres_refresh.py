@@ -45,6 +45,7 @@ from postgres_sync import (
 )
 from providers.contracts import (
     ConnectionClosed,
+    KeysRejected,
     ProviderBalance,
     ProviderError,
     ProviderUnavailable,
@@ -361,6 +362,27 @@ def make_due(engine: Engine, connection: UUID) -> None:
             .where(ProviderConnection.id == connection)
             .values(next_attempt_at=sa.func.clock_timestamp())
         )
+
+
+def test_our_own_wrong_keys_do_not_pause_a_bank(
+    runtime: Engine,  # noqa: F811
+    refresher: Engine,
+    admin: Engine,  # noqa: F811
+) -> None:
+    bank = Branch()
+    connection, credential = connect(runtime, bank.scenario, bank)
+    for _ in range(len(RETRY_DELAYS) + 2):
+        with admin.begin() as conn:
+            conn.execute(
+                sa.update(ProviderConnection).values(
+                    next_attempt_at=sa.func.clock_timestamp()
+                )
+            )
+        bank.fail_next(credential, KeysRejected())
+        result = refresh_connection(refresher, bank, DEMO, connection, credential)
+        assert result.state == ConnectionState.ACTIVE and result.next_attempt_at
+    result = refresh_connection(refresher, bank, DEMO, connection, credential)
+    assert result.failures == 0
 
 
 def test_extra_attempts_do_not_use_up_the_retries(

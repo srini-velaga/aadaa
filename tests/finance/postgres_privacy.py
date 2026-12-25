@@ -37,7 +37,7 @@ from postgres_jobs import Killed, System, running_system
 from postgres_ledger import add_long_history, record, state
 from postgres_overview import BROKERAGE, owners  # noqa: F401
 from postgres_sync import CARD, CHECKING, CONFIG, worker  # noqa: F401
-from providers.contracts import ProviderUnavailable, Secret
+from providers.contracts import KeysRejected, ProviderUnavailable, Secret
 from sqlalchemy import Engine, select, text
 
 from database.balances import record_balance
@@ -422,6 +422,25 @@ def test_a_failed_revocation_is_repeated_and_then_reported(two: Owners) -> None:
     assert calls == len(RETRY_DELAYS) + 1
 
 
+def test_our_own_wrong_keys_never_cost_the_way_to_end_access(two: Owners) -> None:
+    remove = two.system.bank.disconnect
+
+    def refuse(credential: Secret) -> None:
+        raise KeysRejected
+
+    two.system.bank.disconnect = refuse  # type: ignore[method-assign]
+    two.disconnect()
+    for _ in range(len(RETRY_DELAYS) + 2):
+        two.work()
+        two.due()
+    assert two.connection()["state"] == "disconnecting"
+    assert owned(two.admin, two.ids[1])["connection_credentials"] == 1
+    two.system.bank.disconnect = remove  # type: ignore[method-assign]
+    two.work()
+    ended = two.connection()
+    assert (ended["state"], ended["revocation"]) == ("disconnected", "confirmed")
+
+
 def test_a_revocation_that_is_always_killed_ends_too(two: Owners) -> None:
     """The worker never gets to record a result."""
 
@@ -570,7 +589,7 @@ def test_a_stolen_session_cannot_add_its_own_authenticator(two: Owners) -> None:
     params = {"confirmation_id": proof["id"]}
     for method in ("password", "recovery", "oauth"):
         refused = {"signed_in_by": method, "params": params}
-        two.call(1, "DELETE", "/v1/me", 403, proof["code_at"], **refused)
+        two.call(1, "DELETE", "/v1/me", 401, proof["code_at"], **refused)
     two.export()
     assert owned(two.admin, two.ids[1])["erasures"] == 0
 

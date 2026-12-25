@@ -29,6 +29,7 @@ from providers.contracts import (
     ConnectionStatus,
     CursorRejected,
     EventKind,
+    KeysRejected,
     Link,
     LinkRejected,
     Position,
@@ -92,9 +93,11 @@ class WebhookKey:
     expired_at: int | None
 
 
-# https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN is left out, because it can
-# also mean that the API keys belong to another Plaid environment.
+# https://plaid.com/docs/errors/. INVALID_ACCESS_TOKEN can also mean that the API keys
+# belong to another Plaid environment, so it does not show that the access has ended.
 _ERRORS: Mapping[str, type[ProviderError]] = {
+    "INVALID_ACCESS_TOKEN": KeysRejected,
+    "INVALID_API_KEYS": KeysRejected,
     "INVALID_PUBLIC_TOKEN": LinkRejected,
     # The owner can repair these through a new sign-in.
     "ACCESS_NOT_GRANTED": ReauthRequired,

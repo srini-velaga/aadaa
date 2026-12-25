@@ -392,6 +392,24 @@ def test_private_sessions(
                 text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
                 {"sid": UUID(int=104), "id": UUID(int=1)},
             )
+            conn.execute(
+                text(
+                    "INSERT INTO auth.sessions VALUES"
+                    " (:sid, :id, NULL, now() - interval '7 days')"
+                ),
+                {"sid": UUID(int=105), "id": UUID(int=1)},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO auth.sessions VALUES"
+                    " (:sid, :id, NULL, now() - interval '167 hours')"
+                ),
+                {"sid": UUID(int=106), "id": UUID(int=1)},
+            )
+        last = {"Authorization": "Bearer " + token(1, session_id=str(UUID(int=106)))}
+        assert client.get("/v1/accounts", headers=last).status_code == 200
+        old = {"Authorization": "Bearer " + token(1, session_id=str(UUID(int=105)))}
+        assert client.get("/v1/accounts", headers=old).status_code == 401
         expired = token(1, session_id=str(UUID(int=103)))
         assert (
             client.get(
@@ -1354,7 +1372,10 @@ def test_browser_manual_preview() -> None:
             ),
         )
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
-        page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
+        opened = page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
+        assert opened
+        assert opened.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert opened.headers["x-content-type-options"] == "nosniff"
 
         card = page.get_by_role("article", name="Pinecrest Household Checking")
         active = page.get_by_text("6 accounts", exact=True)

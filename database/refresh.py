@@ -406,7 +406,7 @@ def record_failure(
     An extra attempt before the planned one changes nothing. Otherwise, repeated
     webhooks in a short outage could use up every retry.
 
-    Pass give_up=False if the provider was never asked. Such failures are counted only
+    Pass give_up=False if our own keys were the reason. Such failures are counted only
     until they need attention, so that the provider still gets five days of retries.
     """
     now = conn.execute(select(func.clock_timestamp())).scalar_one()
