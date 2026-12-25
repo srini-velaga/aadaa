@@ -22,6 +22,7 @@ from providers.contracts import (
 from sqlalchemy import Engine
 
 from database.connection import owner_transaction
+from database.refresh import record_expiry
 from database.sync import (
     Gap,
     SourcePage,
@@ -48,11 +49,13 @@ def sync_connection(
     other starts again from the newer cursor.
     """
     # A provider may keep answering from a saved cursor after a sign-in expires.
-    status = provider.connection_status(credential)
-    if status == ConnectionStatus.REAUTH_REQUIRED:
+    access = provider.fetch_access(credential)
+    if access.status == ConnectionStatus.REAUTH_REQUIRED:
         raise ReauthRequired
-    if status == ConnectionStatus.DISCONNECTED:
+    if access.status == ConnectionStatus.DISCONNECTED:
         raise ConnectionClosed
+    with owner_transaction(engine, owner_id) as conn:
+        record_expiry(conn, owner_id, connection_id, access.expires_at)
     for _ in range(ATTEMPTS):
         with owner_transaction(engine, owner_id) as conn:
             start = load_cursor(conn, owner_id, connection_id)
@@ -118,6 +121,10 @@ def _to_source(row: ProviderTransaction) -> SourceTransaction:
         merchant=row.merchant or row.description or None,
         category=_category(row.category),
         predecessor_source_id=row.pending_id,
+        authorized_on=row.authorized_on,
+        merchant_source_id=row.merchant_id,
+        category_detail=row.category_detail,
+        category_confidence=row.category_confidence,
     )
 
 

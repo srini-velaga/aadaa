@@ -113,15 +113,19 @@ class ConsentTerms(BaseModel):
 
 
 # A stored consent names its version. Never change the terms without a new one, and
-# keep the old text in ADR 0021.
+# keep the old text in ADR 0021, or 0025 for investments.
 TERMS = ConsentTerms(
-    version="2026-12-24",
+    version="2026-12-25",
     scopes=["accounts", "balances", "transactions"],
     summary=[
         "aadaa uses Plaid to connect to your bank. You sign in with Plaid or your "
         "bank, and aadaa never sees your password.",
         "aadaa reads the names, types and last digits of the accounts you choose, "
-        "their balances, and up to two years of transactions.",
+        "their balances and credit limits, and up to two years of transactions, with "
+        "the dates, merchant and category of each. It also reads when your bank's "
+        "permission runs out, if it does.",
+        "It stores all of this, including details that it does not show yet, such as "
+        "your credit limits.",
         "It keeps reading new balances and transactions until you disconnect.",
         "aadaa can only read. It cannot move money or change anything at your bank.",
     ],
@@ -129,11 +133,14 @@ TERMS = ConsentTerms(
 
 # Agreed to apart from the terms above, for a bank that is already linked.
 INVESTMENT_TERMS = ConsentTerms(
-    version="2026-12-24-investments",
+    version="2026-12-25-investments",
     scopes=[INVESTMENTS],
     summary=[
         "aadaa reads what your investment accounts at this institution hold: the name, "
-        "quantity, price and value of each investment, and your cash there.",
+        "type, sector, quantity, price and value of each investment, what you paid for "
+        "it, your cash there, and what you have borrowed there to invest.",
+        "It stores all of this, including details that it does not show yet, such as "
+        "what you paid.",
         "Plaid or the institution may ask you to approve this. Your accounts stay "
         "linked as they are.",
         "It keeps reading new holdings until you disconnect.",

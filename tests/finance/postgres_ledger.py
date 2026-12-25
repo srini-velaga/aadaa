@@ -676,6 +676,10 @@ def random_changes(pick: Random, known: dict[str, set[UUID]]) -> list[Change]:
                 provider_category=pick.choice([None, Category.DINING]),
                 predecessor_source_id=older and f"{older}{group}",
                 link_number=pick.randint(0, 2),
+                authorized_on=pick.choice([None, DAY]),
+                merchant_source_id=pick.choice([None, "synthetic-merchant"]),
+                category_detail=pick.choice([None, "FOOD_AND_DRINK_COFFEE"]),
+                category_confidence=pick.choice([None, "HIGH"]),
             )
         )
         if pick.random() < 0.9:
@@ -932,8 +936,21 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
             assert conn.scalar(text(forced), {"t": model.__tablename__}) is True
     with admin.begin() as conn:
         add_accounts(conn, SECOND)
-        out = record(conn, SECOND, "a")
-        back = record(conn, SECOND, "b", "75", account_id=CARD)
+        # Today's code needs newer columns, so it cannot write these.
+        out, back = UUID(int=901), UUID(int=902)
+        for id, account, amount in ((out, CHECKING, -75), (back, CARD, 75)):
+            conn.execute(
+                sa.insert(TransactionRow).values(
+                    owner_id=SECOND,
+                    id=id,
+                    account_id=account,
+                    source_id=str(id),
+                    currency="USD",
+                    amount=amount,
+                    posted_on=DAY,
+                    pending=False,
+                )
+            )
     # The owner's own answers cannot be downloaded again, so keep them.
     for model, values in (
         (CategoryOverride, dict(transaction_id=out, category="other")),

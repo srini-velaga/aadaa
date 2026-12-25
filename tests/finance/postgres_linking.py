@@ -119,6 +119,8 @@ class Item:
     consented: set[str] = field(default_factory=lambda: {"transactions"})
     products: set[str] = field(default_factory=lambda: {"transactions"})
     holdings: list[dict[str, Any]] = field(default_factory=list)
+    # When the bank's permission runs out, if it does.
+    expires: str | None = None
 
 
 @dataclass
@@ -199,6 +201,7 @@ class FakePlaid:
                     "institution_id": item.institution,
                     "institution_name": "Synthetic Harbor Bank",
                     "products": sorted(item.products),
+                    "consent_expiration_time": item.expires,
                     "error": error,
                 },
                 status=dict.fromkeys(item.products, updated),

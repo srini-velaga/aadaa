@@ -153,6 +153,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0016 | Details that nothing shows yet, such as credit limits, what was paid for a holding, and merchant IDs. Balances, transactions and holdings stay | Never |
 | 0015 | Which questions about possible copies were answered. The answers stay as they are | Never |
 | 0014 | Open questions about accounts that may be copies, and which IDs an account had before. Those accounts stay out of the totals | Never |
 | 0013 | How the last holdings update of each connection went. Holdings stay | Never |
@@ -182,7 +183,8 @@ only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 and 0014 (private and
 worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0022](adr/0022-export-and-deletion.md).
-[ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013 (private and worker logins). After
+[ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013, and
+[ADR 0028](adr/0028-provider-details.md) those for 0016 (both private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

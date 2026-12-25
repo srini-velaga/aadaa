@@ -21,9 +21,24 @@ Plaid's [update mode](https://plaid.com/docs/link/update-mode/) with
 `additional_consented_products`. Robinhood always requires it, and answers
 `ADDITIONAL_CONSENT_REQUIRED` without it.
 
-The terms are a consent of their own, version `2026-12-24-investments`, next to the one
+The terms are a consent of their own, version `2026-12-25-investments`, next to the one
 for the bank. The rules in 0021 apply: a change needs a new version, the old text stays
 here, and the text needs a legal review before real users.
+
+> aadaa reads what your investment accounts at this institution hold: the name, type,
+> sector, quantity, price and value of each investment, what you paid for it, your cash
+> there, and what you have borrowed there to invest.
+>
+> It stores all of this, including details that it does not show yet, such as what you paid.
+>
+> Plaid or the institution may ask you to approve this. Your accounts stay linked as they
+> are.
+>
+> It keeps reading new holdings until you disconnect.
+>
+> aadaa can only read. It cannot trade, move money or change anything there.
+
+The first version, `2026-12-24-investments`:
 
 > aadaa reads what your investment accounts at this institution hold: the name, quantity,
 > price and value of each investment, and your cash there.
@@ -121,7 +136,8 @@ Plaid's answer has no time, so the snapshot gets the time of the last update fro
 
 0013 adds `holdings_state`, `holdings_failures` and `holdings_success_at` to
 `provider_connections`. The worker may add securities and snapshots and rename a security,
-but not change or delete a stored snapshot. Deleting an owner works as in
+but not change or delete a stored snapshot. [0028](0028-provider-details.md) adds what was paid,
+a margin loan, and a security's type and sector. Deleting an owner works as in
 [0022](0022-export-and-deletion.md), whose export includes the new columns.
 
 Run this for a private login created before 0013, and again after a downgrade and upgrade:

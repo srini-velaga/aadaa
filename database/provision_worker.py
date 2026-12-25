@@ -1,6 +1,6 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022 and 0025.
+The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025 and 0028.
 """
 
 import os
@@ -71,7 +71,8 @@ GRANTS = """
 GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
 GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
-    pending, merchant, provider_category, removed_at, current, link_number)
+    pending, merchant, provider_category, removed_at, current, link_number,
+    authorized_on, merchant_source_id, category_detail, category_confidence)
     ON public.transactions TO finance_worker;
 CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
     FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
@@ -84,11 +85,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
 -- The owner's choice follows a row that is replaced, ADR 0019.
 GRANT SELECT, INSERT, DELETE ON public.left_out_transactions TO finance_worker;
 -- Balance snapshots and connection state, ADR 0017.
-GRANT UPDATE (state, failures, next_attempt_at, last_success_at)
+GRANT UPDATE (state, failures, next_attempt_at, last_success_at, access_expires_at)
     ON public.provider_connections TO finance_worker;
 GRANT SELECT, INSERT (owner_id, account_id, currency, amount, as_of, note,
     request_id) ON public.balance_observations TO finance_worker;
-GRANT SELECT, INSERT, UPDATE (observed_at, source_at)
+GRANT SELECT, INSERT, UPDATE (observed_at, source_at, credit_limit)
     ON public.balance_snapshots TO finance_worker;
 -- The bank's token, which it opens but never changes, ADR 0021.
 GRANT SELECT ON public.connection_credentials TO finance_worker;
@@ -110,7 +111,7 @@ GRANT INSERT (owner_id, job_id, number) ON public.job_outbox TO finance_webhooks
 -- Holdings, ADR 0025. A stored snapshot never changes.
 GRANT SELECT, INSERT ON public.securities, public.holding_snapshots, public.holdings
     TO finance_worker;
-GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
+GRANT UPDATE (name, symbol, type, sector) ON public.securities TO finance_worker;
 GRANT UPDATE (holdings_state, holdings_failures, holdings_success_at)
     ON public.provider_connections TO finance_worker;
 -- Another answer about an account that may be a copy, ADR 0021. The worker moves what
