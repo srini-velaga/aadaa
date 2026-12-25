@@ -63,9 +63,10 @@ rules without AI. What is not clear stays empty.
   posted one, as the ledger keeps, unless some rows lack it.
 - **Amount:** the column that is plainly called Amount, or else the only one with amounts
   besides a balance or a number such as a reference. A name that speaks of debits, credits
-  or a balance is never suggested. Amounts are read in the account's currency, and
-  one that the file says is in another currency is not suggested. After a change to an
-  account of another kind or currency the page asks for the amount and the sign again.
+  or a balance is never suggested. Amounts are read in the account's currency. None is
+  suggested when a code such as USD in its name, or a Currency column, gives another one.
+  After a change to an account of another kind or currency the page suggests the amount
+  again, unless the owner chose it, and asks for the sign again.
 - **Date format:** only when the whole file could be read and every date fits the same one.
 - **Sign:** never filled in. The page gives a reason, such as “Most amounts are positive, and
   this is a card”, and a button to agree. Another amount column asks again. When no amount
