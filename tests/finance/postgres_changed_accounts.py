@@ -786,7 +786,7 @@ def test_rollback_keeps_the_accounts_and_the_next_resume_asks_again(
         conn.exec_driver_sql(
             "GRANT UPDATE (account_id, retired, link_number, name, mask) "
             "ON public.provider_accounts TO finance_private;"
-            "GRANT SELECT, INSERT, DELETE, UPDATE (kind, currency, may_be) "
+            "GRANT SELECT, INSERT, DELETE, UPDATE "
             "ON public.possible_copies TO finance_private"
         )
     assert len(linked.resume()["possible_copies"]) == 1

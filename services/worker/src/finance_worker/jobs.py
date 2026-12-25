@@ -10,7 +10,7 @@ from typing import Protocol
 from uuid import UUID
 
 from financial_core.connections import SCHEDULED, ConnectionState
-from financial_core.jobs import JobCause, JobReason, JobState
+from financial_core.jobs import TASK_LIMIT, JobCause, JobReason, JobState
 from providers.contracts import Provider, Secret
 from sqlalchemy import Engine
 
@@ -26,6 +26,7 @@ from database.jobs import (
     plan_tasks,
     start_job,
 )
+from database.linking import carry_out_changes
 from database.refresh import ConnectionHealth, load_health, resume_connection
 
 from .refresh import refresh_connection, revoke_connection
@@ -114,10 +115,27 @@ def run_job(engine: Engine, access: Access, task: Task) -> None:
         ):
             resume_connection(conn, task.owner_id, job.connection_id)
             seen = load_health(conn, task.owner_id, job.connection_id)
+    changed = _change_answers(engine, task, job)
     reason = _refresh(engine, access, task, job, seen)
+    if not changed and task.number < TASK_LIMIT:
+        # Left unfinished, so that the sweep sends another task. An update may never be
+        # planned here, because the connection may not work. The last task ends the job
+        # as usual, because the connection has done nothing wrong.
+        return
     with owner_transaction(engine, task.owner_id) as conn:
         health = load_health(conn, task.owner_id, job.connection_id)
         finish_job(conn, task, *_result(seen, health, reason))
+
+
+def _change_answers(engine: Engine, task: Task, job: StartedJob) -> bool:
+    """Carry out what the owner changed about possible copies. False if that failed."""
+    try:
+        with owner_transaction(engine, task.owner_id) as conn:
+            carry_out_changes(conn, task.owner_id, job.connection_id)
+    except Exception as error:
+        logger.error("Job %s changed no answer: %s", task.job_id, type(error).__name__)
+        return False
+    return True
 
 
 def _refresh(

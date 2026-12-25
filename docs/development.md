@@ -152,6 +152,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0015 | Which questions about possible copies were answered. The answers stay as they are | Never |
 | 0014 | Open questions about accounts that may be copies, and which IDs an account had before. Those accounts stay out of the totals | Never |
 | 0013 | How the last holdings update of each connection went. Holdings stay | Never |
 | 0012 | When consent was withdrawn, confirmed actions and the record of deletions | A bank is still disconnecting, or any deletion is recorded |
@@ -178,7 +179,7 @@ only), [ADR 0009](adr/0009-ledger-storage.md) for 0004,
 [ADR 0018](adr/0018-bank-events-and-jobs.md) for 0009 (worker and receiver logins),
 [ADR 0019](adr/0019-leaving-transactions-out.md) for 0010 (private and worker logins),
 and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 and 0014 (private and
-worker logins). For 0012, create the logins again as described in
+worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0022](adr/0022-export-and-deletion.md).
 [ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs

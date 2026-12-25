@@ -136,6 +136,8 @@ class FakePlaid:
     # What the next sync with a cursor finds.
     added: list[dict[str, Any]] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    # When the banks last told Plaid something.
+    updated: str = "2026-12-20T12:00:00Z"
     # Endpoints that are down.
     down: set[str] = field(default_factory=set)
     before: Callable[[str], None] = lambda path: None
@@ -190,7 +192,7 @@ class FakePlaid:
             return self.reply()
         if path == "/item/get":
             error = item.error and {"error_code": item.error, "error_type": "ITEM"}
-            updated = {"last_successful_update": "2026-12-20T12:00:00Z"}
+            updated = {"last_successful_update": self.updated}
             return self.reply(
                 item={
                     "item_id": item.id,

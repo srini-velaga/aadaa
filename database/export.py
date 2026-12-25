@@ -25,7 +25,7 @@ FILES = {
     "csv_imports": "imports",
     "bank_connections": "provider_connections",
     "bank_accounts": "provider_accounts",
-    "bank_accounts_to_confirm": "possible_copies",
+    "bank_account_questions": "possible_copies",
     "bank_consents": "bank_consents",
     "confirmed_actions": "confirmations",
 }

@@ -40,6 +40,8 @@ from database.jobs import add_job
 from database.ledger import lock_ledger
 from database.linking import (
     SourceAccount,
+    answered_copies,
+    ask_for_change,
     claim_consent,
     find_duplicate,
     link_new_accounts,
@@ -473,7 +475,7 @@ def answer_possible_copy(
 ) -> BankConnection:
     """Say whether an account is one that is already here, and update the connection.
 
-    The answer is final. A question that was answered or settled is not found.
+    A question that was answered or settled is not found. PUT changes an answer.
     """
     with private_transaction(claims) as (conn, owner):
         lock_ledger(conn, owner)
@@ -486,6 +488,35 @@ def answer_possible_copy(
             raise HTTPException(422, "Choose one of the accounts it may be")
         add_job(conn, owner, connection_id, JobCause.OWNER)
         settle_possible_copy(conn, owner, copy, body.same_as)
+        return _connection(conn, owner, connection_id)
+
+
+@router.put(
+    "/{connection_id}/possible-copies/{copy_id}",
+    responses={
+        **NOT_FOUND,
+        422: {"description": "Invalid request, or not one of the accounts it may be"},
+    },
+)
+def change_answer(
+    connection_id: UUID, copy_id: UUID, body: CopyAnswer, claims: MfaClaims
+) -> BankConnection:
+    """Change an answer from answered_copies. A background update carries it out.
+
+    Until then the totals follow the answer before. An answer that can no longer change
+    is not found.
+    """
+    with private_transaction(claims) as (conn, owner):
+        lock_ledger(conn, owner)
+        for copy in answered_copies(conn, owner):
+            if (copy.connection_id, copy.id) == (connection_id, copy_id):
+                break
+        else:
+            raise HTTPException(404, "Answer not found")
+        if body.same_as is not None and body.same_as not in copy.may_be:
+            raise HTTPException(422, "Choose one of the accounts it may be")
+        ask_for_change(conn, owner, copy, body.same_as)
+        add_job(conn, owner, connection_id, JobCause.OWNER)
         return _connection(conn, owner, connection_id)
 
 

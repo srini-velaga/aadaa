@@ -21,11 +21,11 @@ from financial_core.overview import (
     next_month,
 )
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
-from sqlalchemy import Connection, Row
+from sqlalchemy import Connection
 
 from database.balances import accounts_on, shown_balances
 from database.ledger import load_ledger
-from database.linking import possible_copies
+from database.linking import Copy, possible_copies
 from database.sync import load_ledger_and_gaps, unsaved_transactions
 
 from .accounts import Access, Day, _invalid, today
@@ -274,7 +274,7 @@ def _unsupported(account_ids: Collection[UUID]) -> list[DataWarning]:
     )
 
 
-def _possible_copies(copies: Collection[Row[Any]]) -> list[DataWarning]:
+def _possible_copies(copies: Collection[Copy]) -> list[DataWarning]:
     return _warn(
         "possible_copies",
         copies,
@@ -370,7 +370,7 @@ def _overview(
     query: OverviewRange,
     stale: Mapping[UUID, date] | None = None,
     unsaved: Collection[Unsaved] = (),
-    copies: Collection[Row[Any]] = (),
+    copies: Collection[Copy] = (),
 ) -> Overview:
     """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
@@ -492,7 +492,7 @@ def _cash_flow(
     ledger: list[Transaction],
     decisions: list[TransferDecision],
     unsaved: Collection[Unsaved] = (),
-    copies: Collection[Row[Any]] = (),
+    copies: Collection[Copy] = (),
 ) -> CashFlow:
     as_of = datetime.now(UTC)
     accounts = accounts_on(conn, owner, today())

@@ -331,12 +331,19 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Change Answer
+         * @description Change an answer from answered_copies. A background update carries it out.
+         *
+         *     Until then the totals follow the answer before. An answer that can no longer change
+         *     is not found.
+         */
+        put: operations["change_answer_v1_connections__connection_id__possible_copies__copy_id__put"];
         /**
          * Answer Possible Copy
          * @description Say whether an account is one that is already here, and update the connection.
          *
-         *     The answer is final. A question that was answered or settled is not found.
+         *     A question that was answered or settled is not found. PUT changes an answer.
          */
         post: operations["answer_possible_copy_v1_connections__connection_id__possible_copies__copy_id__post"];
         delete?: never;
@@ -881,6 +888,44 @@ export interface components {
              */
             id: string;
         };
+        /** AnsweredCopy */
+        AnsweredCopy: {
+            /**
+             * Change Is Late
+             * @description True when that takes so long that it may have failed. Sending the answer again starts another update.
+             */
+            change_is_late: boolean;
+            /**
+             * Changing
+             * @description True until a background update has carried out that answer. Every total still follows the one before.
+             */
+            changing: boolean;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["AccountType"];
+            /**
+             * Mask
+             * @description The last digits of its number.
+             */
+            mask: string | null;
+            /**
+             * May Be
+             * @description The accounts that the owner can still say it is.
+             */
+            may_be: string[];
+            /** Name */
+            name: string | null;
+            /**
+             * Same As
+             * @description The owner's last answer. Null if it is another account.
+             */
+            same_as: string | null;
+        };
         /** Balance */
         Balance: {
             /**
@@ -917,6 +962,11 @@ export interface components {
              * @description What the owner can do. For both, call resume. If that answers 409, read the connection again. If its action is reconnect, open Link with a token from link-token and call resume again.
              */
             action: ("reconnect" | "retry") | null;
+            /**
+             * Answered Copies
+             * @description Those that the owner has answered and can change the answer of.
+             */
+            answered_copies: components["schemas"]["AnsweredCopy"][];
             /**
              * Holdings
              * @description How the last update of investments went. It never sets last_update_failed. Not shared: the owner has not agreed yet, so offer it. Waiting: agreed, and not fetched yet. Failed: at least one account was not saved, keeps any earlier holdings and is tried again. That includes an account that had holdings and is no longer listed. Unsupported: the institution shares none, or it was not approved there.
@@ -2971,6 +3021,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Not set up, or the bank service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_answer_v1_connections__connection_id__possible_copies__copy_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                copy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankConnection"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, or not one of the accounts it may be */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not set up, or the bank service is unavailable */
             503: {

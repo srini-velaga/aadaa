@@ -105,6 +105,22 @@ GRANT SELECT, INSERT ON public.securities, public.holding_snapshots, public.hold
 GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
 GRANT UPDATE (holdings_state, holdings_failures, holdings_success_at)
     ON public.provider_connections TO finance_worker;
+-- Another answer about an account that may be a copy, ADR 0021. The worker moves what
+-- the bank reported between two accounts, and only when the owner asked for that.
+GRANT INSERT ON public.accounts TO finance_worker;
+CREATE POLICY worker_adds_copies ON public.accounts AS RESTRICTIVE
+    FOR INSERT TO finance_worker WITH CHECK (EXISTS (
+        SELECT FROM public.possible_copies c
+        WHERE c.owner_id = accounts.owner_id AND c.id = accounts.id
+    ));
+-- A trigger from migration 0015 refuses it without an open change.
+GRANT UPDATE (account_id) ON public.transactions TO finance_worker;
+GRANT UPDATE (account_id, retired, link_number) ON public.provider_accounts
+    TO finance_worker;
+GRANT SELECT, UPDATE (answered_at, same_as, holdings_until, change_asked_at, change_to)
+    ON public.possible_copies TO finance_worker;
+CREATE POLICY worker_ends_changes ON public.possible_copies AS RESTRICTIVE
+    FOR UPDATE TO finance_worker USING (true) WITH CHECK (change_asked_at IS NULL);
 -- Withdrawn consent and deletion, ADR 0022.
 GRANT UPDATE (withdrawn_at, revoked_at) ON public.provider_connections
     TO finance_worker;
@@ -148,6 +164,26 @@ CREATE POLICY worker_erases ON public.{table} AS RESTRICTIVE
     FOR DELETE TO finance_worker
     USING (EXISTS (SELECT FROM public.erasures e WHERE e.owner_id = {table}.{key}));
 """
+# It may also delete what it has moved to the right account after another answer. That
+# is a copy that turned out to be the same account, or the part of an account that
+# belongs to the copy.
+MOVABLE = {
+    "accounts": "accounts.id = c.id",
+    "transactions": "transactions.account_id = c.id",
+    "balance_observations": "balance_observations.account_id IN (c.id, c.same_as)",
+    "balance_snapshots": "balance_snapshots.account_id IN (c.id, c.same_as)",
+    "holding_snapshots": "holding_snapshots.account_id IN (c.id, c.same_as)",
+    "holdings": "holdings.account_id IN (c.id, c.same_as)",
+}
+MOVE = """
+ALTER POLICY worker_erases ON public.{table}
+    USING (EXISTS (SELECT FROM public.erasures e WHERE e.owner_id = {table}.owner_id)
+        OR EXISTS (
+            SELECT FROM public.possible_copies c
+            WHERE c.owner_id = {table}.owner_id AND c.change_asked_at IS NOT NULL
+                AND {moved}
+        ));
+"""
 
 
 def provision_worker() -> None:
@@ -181,6 +217,10 @@ def provision_worker() -> None:
         for table in ERASABLE:
             key = sql.Identifier("id" if table == "owners" else "owner_id")
             conn.execute(sql.SQL(ERASE).format(table=sql.Identifier(table), key=key))
+        for table, moved in MOVABLE.items():
+            conn.execute(
+                sql.SQL(MOVE).format(table=sql.Identifier(table), moved=sql.SQL(moved))
+            )
         close_api_roles(conn)
 
 

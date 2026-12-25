@@ -117,11 +117,13 @@ export function BankCard({
   locked,
   repairing,
   message,
+  answers,
   disconnect,
   sharing,
   onRepair,
   onStopRepair,
   onShare,
+  onChangeAnswer,
   onDisconnect,
 }: {
   bank: BankView;
@@ -136,6 +138,8 @@ export function BankCard({
   repairing: "asking" | "plaid" | null;
   /** Why the last repair stopped. */
   message: string | null;
+  /** What the person said about accounts that this bank gave a new ID. */
+  answers: readonly { id: string; name: string; text: string }[];
   /** Set while the person is asked to confirm a disconnect. */
   disconnect: {
     busy: boolean;
@@ -148,6 +152,7 @@ export function BankCard({
   onRepair: () => void;
   onStopRepair: () => void;
   onShare: () => void;
+  onChangeAnswer: (id: string) => void;
   onDisconnect: () => void;
 }) {
   const id = useId();
@@ -193,6 +198,24 @@ export function BankCard({
       <p className="mt-3 text-sm leading-6">{status.text}</p>
       {investments ? (
         <p className="mt-2 text-sm leading-6">{investments}</p>
+      ) : null}
+      {answers.length ? (
+        <ul className="mt-3 border-t border-ink/10 pt-3 text-sm leading-6">
+          {answers.map((answer) => (
+            <li key={answer.id} className="flex flex-wrap items-center gap-x-2">
+              {answer.text}
+              <button
+                type="button"
+                aria-disabled={locked || undefined}
+                aria-label={`Change answer about ${answer.name}`}
+                onClick={() => !locked && onChangeAnswer(answer.id)}
+                className="inline-flex min-h-11 items-center font-medium text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Change answer
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : null}
       {message ? (
         <p
