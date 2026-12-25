@@ -141,6 +141,16 @@ export function Policy() {
               "When you downloaded your data, disconnected a bank or asked us to delete everything, and when we tried to update a bank.",
               "From aadaa.",
             ],
+            [
+              "Activity log",
+              "The changes you make, such as choosing a category, linking a bank or uploading a file, and when you sign in or a bank connection stops working. Each entry has the time and random IDs, and no amounts, names or search words.",
+              "From you, your bank and aadaa.",
+            ],
+            [
+              "Pages you open",
+              "The name of the page, such as Transactions, and the time. Nothing about your device or what you searched for. We record this for everyone who is signed in, and it can’t be turned off.",
+              "From aadaa.",
+            ],
           ]}
         />
         <p>
@@ -162,6 +172,7 @@ export function Policy() {
           </li>
           <li>To sign you in and protect your account</li>
           <li>To find and fix problems</li>
+          <li>To see which pages people use, so that we can improve aadaa</li>
           <li>To answer you when you write to us</li>
         </ul>
         <p>
@@ -250,10 +261,15 @@ export function Policy() {
               "The key to a bank",
               "Until our access has ended after you disconnect. That usually takes minutes, up to about a week if the bank doesn’t answer, and longer only if a fault on our side stops us.",
             ],
+            ["Activity log", "1 year, or until you delete everything."],
+            [
+              "Pages you open",
+              "90 days, or until you delete everything. After 90 days we keep only totals for each day and page, without your ID.",
+            ],
             ["Nightly backups", "Up to 7 days."],
             [
               "Sign-in and server logs",
-              "Up to 30 days. They can hold your email address, internet address and browser, the pages you opened, words you searched for, and random IDs.",
+              "Up to 30 days. They can hold your email address, internet address and browser, the pages you opened, words you searched for, and random IDs. If a page breaks while you are signed in, they also hold which page it was, the kind of error and where in our code it happened, without anything that identifies you.",
             ],
             ["Emails we sent you", "Up to 30 days at Resend."],
             [
@@ -323,9 +339,10 @@ export function Policy() {
 
       <Section title="Cookies and tracking">
         <p>
-          aadaa sets no cookies and has no analytics or ad trackers, so a “Do
-          Not Track” signal changes nothing. While you are signed in, your
-          browser stores your sign-in. It is removed when you sign out.
+          aadaa sets no cookies and uses no analytics or ad trackers from other
+          companies. We record ourselves which pages you open, as described
+          above. A “Do Not Track” signal changes nothing. While you are signed
+          in, your browser stores your sign-in. It is removed when you sign out.
         </p>
         <p>
           Plaid’s own window loads only after you agree to connect a bank. What
