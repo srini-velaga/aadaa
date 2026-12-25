@@ -286,7 +286,10 @@ that they had chosen the day before. It
   update counts as failed and is planned again, and the site says that the bank service is
   unavailable. A new link whose token cannot be sealed ends its access at the bank. Unlike
   after a week without an answer from a bank, the worker never gives up while the key
-  fails, because it would delete a token that opens again once the key is repaired.
+  fails, because it would delete a token that opens again once the key is repaired. Both
+  kinds of failure share one count, and those of the key stop at five. A bank that does
+  not answer right after a long failure of the key therefore gets five more days instead
+  of a week. The owner accepted this on 2026-12-25.
 - Every sealed token is opened once before it is stored. One that does not open could
   never be used to end the access.
 
