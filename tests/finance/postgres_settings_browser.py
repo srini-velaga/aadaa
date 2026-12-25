@@ -8,6 +8,7 @@ from zipfile import ZipFile
 import pytest
 from playwright.sync_api import Page, Route, expect, sync_playwright
 from postgres import admin  # noqa: F401
+from postgres_ledger import add_long_history
 from postgres_sign_in_browser import (  # noqa: F401
     MFA_CODE,
     USERS,
@@ -19,7 +20,7 @@ from postgres_sign_in_browser import (  # noqa: F401
 )
 from sqlalchemy import Engine, select
 
-from database.models import Erasure, Identity
+from database.models import Erasure, Identity, TransactionRow
 
 CODE = "New code from your authenticator app"
 
@@ -64,6 +65,11 @@ def test_browser_export_and_deletion(
             return sorted(subject.int for subject in conn.scalars(query))
 
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        with admin.begin() as conn:
+            query = select(TransactionRow.owner_id).where(
+                TransactionRow.merchant == "Synthetic shop of owner 1"
+            )
+            add_long_history(conn, conn.scalars(query).one())
         browser = playwright.chromium.launch()
         first, second = USERS
         page = browser.new_page(viewport={"width": 360, "height": 800})
@@ -93,8 +99,10 @@ def test_browser_export_and_deletion(
         name = download.value.suggested_filename
         assert re.fullmatch(r"aadaa-export-\d{4}-\d\d-\d\d\.zip", name)
         with ZipFile(io.BytesIO(download.value.path().read_bytes())) as archive:
+            assert archive.testzip() is None
             rows = archive.read("transactions.csv").decode()
         assert "Synthetic shop of owner 1" in rows
+        assert rows.count("Synthetic long history") == 20_000
         assert "owner 2" not in rows
 
         # With the keyboard alone, and not before the box is ticked.

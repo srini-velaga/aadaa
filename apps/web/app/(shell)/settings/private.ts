@@ -9,6 +9,11 @@ export type Deletion =
   /** No clear answer, so it may have started. */
   | { state: "unsure" };
 
+/** A ZIP file ends with a record of its contents, so a file that was cut off has none. */
+async function isComplete(file: Blob) {
+  return (await file.slice(-22, -18).text()) === "PK\x05\x06";
+}
+
 /**
  * Exporting and deleting. The API accepts each only with a code that was entered
  * after asking for it, so one submitted code runs all three steps. See ADR 0022.
@@ -28,9 +33,11 @@ export function privacySource(session: Session) {
             ...options,
             body: { confirmation_id },
             parseAs: "blob",
+            // A little longer than our server waits, so that its answer arrives.
+            signal: AbortSignal.timeout(35_000),
           }),
         );
-        if (data) return { value: data };
+        if (data && (await isComplete(data))) return { value: data };
         if (response.status === 403) return { problem: codeRefusal(error) };
       } catch {
         // The same as an answer without a file.

@@ -7,18 +7,22 @@ const ASKED = { data: { id: "confirmation-1" }, response: new Response() };
 const NEW_CODE = "Enter a new authenticator code for this action";
 const SIGN_IN_AGAIN =
   "This authenticator was added after signing in. Sign in again first";
+// An empty archive is only the record that every ZIP file ends with.
+const ZIP = new Blob(["PK\x05\x06", new Uint8Array(18)]);
 const answer = (status: number, detail?: string) => ({
   error: detail && { detail },
   response: new Response(null, { status }),
 });
 
+type Send = (path: string, init?: RequestInit) => Promise<unknown>;
+
 function source() {
   const steps: string[] = [];
   const api = {
-    POST: vi.fn(async (path: string): Promise<unknown> => {
+    POST: vi.fn<Send>(async (path) => {
       steps.push(path);
       return path.endsWith("/export")
-        ? { data: new Blob(["zip"]), response: new Response() }
+        ? { data: ZIP, response: new Response() }
         : ASKED;
     }),
     DELETE: vi.fn(async (path: string): Promise<unknown> => {
@@ -85,6 +89,27 @@ it("asks first, then enters the code, then acts", async () => {
   expect(s.DELETE).toHaveBeenCalledWith("/v1/me", {
     params: { query: { confirmation_id: "confirmation-1" } },
   });
+});
+
+it("gives the export more time than other requests", async () => {
+  const limit = vi.spyOn(AbortSignal, "timeout");
+  const s = source();
+  await s.download("135791");
+  expect(limit.mock.calls).toEqual([[35_000]]);
+  expect(s.POST.mock.lastCall![1]!.signal).toBe(limit.mock.results[0].value);
+});
+
+it("never hands over a file that was cut off", async () => {
+  const s = source();
+  for (const part of [ZIP.slice(0, -1), new Blob(["PK"]), new Blob([])]) {
+    s.POST.mockResolvedValueOnce(ASKED).mockResolvedValueOnce({
+      data: part,
+      response: new Response(),
+    });
+    expect(await s.download("135791")).toEqual({
+      problem: expect.stringContaining("could not be made"),
+    });
+  }
 });
 
 it("does nothing without an accepted code", async () => {

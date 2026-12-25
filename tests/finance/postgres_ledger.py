@@ -89,6 +89,23 @@ def record(
     )
 
 
+def add_long_history(conn: Connection, owner: UUID, count: int = 20_000) -> None:
+    """Add many transactions at once. Together they come to -count cents."""
+    row = dict(
+        owner_id=owner,
+        account_id=CHECKING,
+        currency="USD",
+        amount=Decimal("-0.01"),
+        posted_on=DAY,
+        pending=False,
+        merchant="Synthetic long history",
+    )
+    conn.execute(
+        sa.insert(TransactionRow),
+        [row | {"id": uuid4(), "source_id": f"long-{n}"} for n in range(count)],
+    )
+
+
 def everything(engine: Engine) -> dict[str, list[tuple[object, ...]]]:
     with engine.connect() as conn:
         return {

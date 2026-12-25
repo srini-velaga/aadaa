@@ -26,6 +26,8 @@ async function forward(
   if (!authorization?.startsWith("Bearer "))
     return refuse(401, "Invalid session");
 
+  // A file with a long history takes a while. The API's host allows no more than this.
+  const limit = path.join("/") === "v1/me/export" ? 30_000 : 10_000;
   const type = request.headers.get("content-type");
   const url =
     (process.env.API_BASE_URL ?? "http://127.0.0.1:8000") +
@@ -39,7 +41,7 @@ async function forward(
       cache: "no-store",
       // A redirect could carry the token somewhere else.
       redirect: "error",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(limit),
     });
     const answerType = response.headers.get("content-type");
     return new Response(response.body, {
