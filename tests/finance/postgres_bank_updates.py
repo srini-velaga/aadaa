@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 from secrets import token_bytes, token_hex
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from typing import Any
 from uuid import uuid4
 
@@ -156,8 +156,14 @@ class Hosting:
     env: check_private.Environment
     plaid: PretendSandbox
     keys: KeyRing
-    # The schedule. Clear it to pause.
+    # The schedule, and a lock that it holds during each run.
     running: Event
+    turn: Lock
+
+    def pause(self) -> None:
+        """Turn the schedule off, once a run that has started is finished."""
+        with self.turn:
+            self.running.clear()
 
     def sandbox(self) -> check_bank_updates.Sandbox:
         client = httpx.Client(transport=httpx.MockTransport(self.plaid.answer))
@@ -220,22 +226,25 @@ def hosting(
             assert answer.status_code == 204
 
         plaid.send = send
-        running, stop = Event(), Event()
+        running, stop, turn = Event(), Event(), Lock()
         running.set()
+
+        def run_once() -> None:
+            worker.post("/tasks/sweep")
+            names, google.waiting = google.waiting, []
+            for name in names:
+                # The headers that CloudTasks asks Google to send.
+                worker.post(
+                    "/tasks/refresh",
+                    content=google.tasks[name],
+                    headers={"Content-Type": "application/json"},
+                )
 
         def schedule() -> None:
             while not stop.wait(0.2):
-                if not running.is_set():
-                    continue
-                worker.post("/tasks/sweep")
-                names, google.waiting = google.waiting, []
-                for name in names:
-                    # The headers that CloudTasks asks Google to send.
-                    worker.post(
-                        "/tasks/refresh",
-                        content=google.tasks[name],
-                        headers={"Content-Type": "application/json"},
-                    )
+                with turn:
+                    if running.is_set():
+                        run_once()
 
         clock = Thread(target=schedule, daemon=True)
         clock.start()
@@ -244,7 +253,7 @@ def hosting(
         try:
             with serving() as url:
                 env = check_private.Environment(auth, url, PUBLISHABLE, SUPABASE_SECRET)
-                yield Hosting(env, plaid, keys, running)
+                yield Hosting(env, plaid, keys, running, turn)
         finally:
             stop.set()
             clock.join(timeout=30)
@@ -305,6 +314,7 @@ def test_a_worker_that_is_off_fails_the_check(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    hosting.pause()
     before = without_records(hosted)
     # Someone else is still being deleted. Their record must stay as it is.
     other = uuid4()
@@ -314,7 +324,6 @@ def test_a_worker_that_is_off_fails_the_check(
         conn.execute(sa.insert(Erasure).values(owner_id=other, erased_at=sa.func.now()))
         theirs = conn.execute(record).one()
     monkeypatch.setattr(check_bank_updates, "LIMIT", timedelta(seconds=1))
-    hosting.running.clear()
     with pytest.raises(AssertionError, match="The worker saves both banks"):
         run(hosting, hosted)
     assert "the next time it runs" in capsys.readouterr().out
@@ -469,7 +478,7 @@ def test_an_interrupted_run_is_cleaned_up_by_the_next_one(
     hosted: Engine,  # noqa: F811
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    hosting.running.clear()
+    hosting.pause()
     subjects = uuid4(), uuid4()
     emails = check_bank_updates.TEST_USER.format("0a"), "person@example.test"
     with hosted.begin() as conn:
