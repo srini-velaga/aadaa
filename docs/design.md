@@ -99,7 +99,7 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 ### Transfers to review
 
 - Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
-- An answered pair stays in its place until the page is left or shows a period without it, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back.
+- An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back.
 - The old figures stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
 
 ### Importing a file

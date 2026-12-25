@@ -152,16 +152,25 @@ export function Transfers({
     report.transfers_to_review.map((pair) => [transferKey(idsOf(pair)), pair]),
   );
   // An answered pair stays until the page is left, so that its answer can be taken back.
-  // Another period leaves it out, because its report does not know the pair.
+  // A period that it is not in leaves it out, but not before its answer is saved.
   const { dateFrom, dateTo } = range(report.months);
-  for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
-    if (
-      !pairs.has(key) &&
-      [pair.outflow, pair.inflow].some(
-        ({ posted_on }) => dateFrom <= posted_on && posted_on <= dateTo,
-      )
-    )
-      pairs.set(key, pair);
+  const outside = new Set<string>();
+  for (const [key, { pair, save }] of Object.entries(answers?.answered ?? {})) {
+    if (pairs.has(key)) continue;
+    const within = [pair.outflow, pair.inflow].some(
+      ({ posted_on }) => dateFrom <= posted_on && posted_on <= dateTo,
+    );
+    if (!within && (!save || save.status === "saved")) continue;
+    if (!within) outside.add(key);
+    pairs.set(key, pair);
+  }
+  function standingOf(key: string, pair: Pair): Standing {
+    const now = answers?.answered[key]?.now;
+    // This report does not know the pair, so what was known before still holds.
+    if (outside.has(key))
+      return now ?? { state: "review", accepted: pair.accepted };
+    return standing(key, report, now);
+  }
   const shown = [...pairs].sort(([, a], [, b]) =>
     position(a) < position(b) ? -1 : 1,
   );
@@ -188,7 +197,7 @@ export function Transfers({
             return answers ? (
               <div key={key} className="border-t border-ink/10 pt-3">
                 <TransferChoice
-                  {...standing(key, report, answers.answered[key]?.now)}
+                  {...standingOf(key, pair)}
                   label={`${from}. ${to}`}
                   save={answers.answered[key]?.save}
                   onAnswer={(accepted) => void answers.answer(pair, accepted)}

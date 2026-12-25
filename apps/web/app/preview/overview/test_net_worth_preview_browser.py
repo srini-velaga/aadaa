@@ -253,6 +253,46 @@ def test_a_period_without_the_first_cash_flow(
     expect(flow).to_contain_text("Oct 1, 2025 to Dec 31, 2025")
 
 
+def test_net_worth_starts_with_a_cash_flow_that_came_late(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worth = answers()["overview"]
+    monkeypatch.setitem(
+        RESPONSES, "overview", lambda query: worth(query) | {"day": "2026-01-01"}
+    )
+    gates["down_cash-flow"] = Event()
+    ready.goto("/overview", wait_until="networkidle")
+    period(ready, "YTD").click()
+    expect(tile(ready)).to_contain_text("since Dec 31, 2025")
+    del gates["down_cash-flow"]
+    ready.get_by_role("button", name="Try again: Cash flow").click()
+    flow = ready.get_by_role("region", name="Cash flow", exact=True)
+    expect(flow).to_contain_text("Jan 1, 2025 to Dec 31, 2025")
+    expect(tile(ready)).to_contain_text("since Dec 31, 2024")
+
+
+def test_a_period_keeps_its_length_when_data_arrives(
+    ready: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ready.goto("/overview", wait_until="networkidle")
+    december = answers()["cash-flow"]
+
+    def january(query: dict[str, str]) -> dict[str, Any]:
+        if query["start"] == "2026-01":
+            report = december({"start": "2025-12"})
+            return report | {"months": [report["months"][0] | {"period": "2026-01"}]}
+        report = december(query)
+        months = report["months"]
+        return report | {"months": [*months, months[0] | {"period": "2026-01"}]}
+
+    monkeypatch.setitem(RESPONSES, "cash-flow", january)
+    period(ready, "1M").click()
+    flow = ready.get_by_role("region", name="Cash flow", exact=True)
+    expect(flow).to_contain_text("Jan 1, 2026 to Jan 1, 2026. January is not over.")
+
+
 def test_days_of_one_month(ready: Page) -> None:
     ready.set_viewport_size({"width": 360, "height": 800})
     ready.goto("/overview", wait_until="networkidle")

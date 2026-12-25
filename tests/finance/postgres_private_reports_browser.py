@@ -401,11 +401,20 @@ def test_browser_follows_a_period(
         assert "dining" not in page.evaluate(stored)
         pages = [a for a in addresses if "/api/private/" not in a]
         assert pages and not [a for a in pages if "dining" in a or "2026" in a]
-        # Only once: the menu opens every transaction again.
-        page.get_by_role("link", name="Overview").click()
-        expect(costs).to_contain_text(year)
-        page.get_by_role("link", name="Transactions", exact=True).click()
-        expect(rows).to_have_count(5)
+        # Only once: the menu opens every transaction again, also for an owner who went
+        # to another page before the filtered one opened.
+        for leave in (False, True):
+            page.get_by_role("link", name="Overview").click()
+            expect(costs).to_contain_text(year)
+            if leave:
+                dining = costs.get_by_role("link", name=re.compile("^Dining"))
+                dining.evaluate(
+                    "link => { link.click();"
+                    " document.querySelector('nav a[href=\"/accounts\"]').click() }"
+                )
+                expect(page).to_have_url(url + "/accounts")
+            page.get_by_role("link", name="Transactions", exact=True).click()
+            expect(rows).to_have_count(5)
         page.get_by_role("link", name="Overview").click()
         flow.get_by_role("link", name="$900.00").click()
         expect(rows).to_have_count(1)

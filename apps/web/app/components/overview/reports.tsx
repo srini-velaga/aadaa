@@ -114,9 +114,16 @@ function usePeriod(
       ?.day;
     return latest.current.day;
   }
+  // Newer data can arrive while the page is open. An answer that ends later than expected
+  // is longer than its period, so the right one is asked for.
   async function loadCashFlow(of: Period) {
     const month = await latestMonth();
-    return month ? source.loadCashFlow({ start: firstMonth(of, month) }) : null;
+    if (!month) return null;
+    const report = await source.loadCashFlow({ start: firstMonth(of, month) });
+    const newer = report?.months.at(-1)?.period;
+    if (!newer || newer === month) return report;
+    latest.current.month = newer;
+    return source.loadCashFlow({ start: firstMonth(of, newer) });
   }
   async function loadOverview(of: Period) {
     const [day, month] = await Promise.all([
@@ -124,7 +131,13 @@ function usePeriod(
       // Net worth can do without cash flow.
       latestMonth().catch(() => undefined),
     ]);
-    return day ? source.loadOverview(overviewRange(of, day, month)) : null;
+    if (!day) return null;
+    const range = overviewRange(of, day, month);
+    const report = await source.loadOverview(range);
+    if (!report) return null;
+    latest.current.day = report.day;
+    const newer = overviewRange(of, report.day, latest.current.month);
+    return newer.start === range.start ? report : source.loadOverview(newer);
   }
   const overview = useRequest(balances, () => loadOverview(period));
   const cashFlow = useRequest(flow, () => loadCashFlow(period));
@@ -161,7 +174,15 @@ function usePeriod(
           ? `Net worth, spending and cash flow are for the ${period.words}.`
           : "",
     overview,
-    cashFlow,
+    cashFlow: {
+      ...cashFlow,
+      retry() {
+        // Net worth had to choose its months without cash flow.
+        const alone = latest.current.month === undefined;
+        cashFlow.retry();
+        if (alone) overview.refresh(false);
+      },
+    },
     choose(next: Period) {
       setPeriod(next);
       setChosen(true);

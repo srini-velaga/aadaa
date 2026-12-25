@@ -1,4 +1,5 @@
 import type { components } from "@finance/api-client";
+import type { TransferSaveStatus } from "../transactions/transactions.types";
 import {
   renderToStaticMarkup as render,
   renderToReadableStream,
@@ -555,7 +556,7 @@ it("shows an answered pair only in a period that it touches", () => {
     posted_on: "2025-12-31",
   };
   const pair = { outflow: row, inflow: row, accepted: null };
-  const show = (period: string) =>
+  const show = (period: string, save?: TransferSaveStatus) =>
     render(
       <Spending
         report={{
@@ -564,11 +565,20 @@ it("shows an answered pair only in a period that it touches", () => {
           transfers_to_review: [],
         }}
         accounts={accounts}
-        answers={{ ...unanswered, answered: { "1/2": { pair } } }}
+        answers={{ ...unanswered, answered: { "1/2": { pair, save } } }}
       />,
     );
   expect(show("2025-12")).toContain("Transfers to review");
   expect(show("2025-10")).not.toContain("Transfers to review");
+  const answer = { outflowId: "1", inflowId: "2", accepted: true };
+  expect(show("2025-10", { status: "saved", ...answer })).not.toContain(
+    "Transfers to review",
+  );
+  // An answer that was not saved must not go without a word.
+  const error = "Synthetic failure";
+  const failed = show("2025-10", { status: "failed", ...answer, error });
+  expect(failed).toContain(error);
+  expect(failed).toContain("Until you answer");
 });
 
 it("lists active accounts with what is owed or unknown", () => {

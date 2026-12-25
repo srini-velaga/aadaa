@@ -35,7 +35,7 @@ export function PeriodChoice({
             key={option.name}
             type="button"
             aria-pressed={option === period}
-            aria-disabled={!onChoose}
+            disabled={!onChoose}
             onClick={() => onChoose?.(option)}
             className={`min-h-11 min-w-14 flex-1 rounded-full px-2 text-[0.9375rem] font-semibold hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2 ${changing && option === period ? "motion-safe:animate-pulse" : ""}`}
           >

@@ -116,7 +116,7 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             if not gates[name].wait(timeout=10):
                 self.send_error(504)
                 return
-            if gates.pop(f"fail_{name}", None):
+            if gates.pop(f"fail_{name}", None) or f"down_{name}" in gates:
                 self.send_error(503)
                 return
             if "start=" in self.path and gates.pop("fail_month", None):
