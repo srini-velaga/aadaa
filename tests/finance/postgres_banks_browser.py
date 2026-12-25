@@ -203,7 +203,7 @@ def test_browser_bank_connections(
         page.on("request", lambda request: addresses.append(request.url))
         main = page.get_by_role("main")
         section = main.get_by_role("region", name="Your banks")
-        connect = section.get_by_role("button", name="Connect a bank")
+        connect = main.get_by_role("button", name="Connect a bank")
         panel = main.get_by_role("region", name="Connect a bank")
         agree = panel.get_by_role("button", name="I agree")
         alert = section.get_by_role("alert")
@@ -260,8 +260,9 @@ def test_browser_bank_connections(
         expect(done).to_be_focused()
         assert len(stored()) == len(plaid.items) == 1
         expect(card).to_contain_text("First update in progress")
-        expect(card).to_contain_text("Everyday Checking, Rewards Card")
-        account = main.get_by_role("article", name="Everyday Checking")
+        names = card.get_by_role("article").get_by_role("heading")
+        expect(names).to_have_text(["Everyday Checking", "Rewards Card"])
+        account = card.get_by_role("article", name="Everyday Checking")
         expect(account).to_contain_text("Unavailable")
         expect(account.get_by_role("button", name="Archive")).to_have_count(0)
         shot(page, f"connected-{width}")
@@ -285,7 +286,9 @@ def test_browser_bank_connections(
         held: list[Route] = []
         page.route(LIST, held.append, times=1)
         page.reload()
-        expect(account).to_contain_text("$10.50")
+        # The accounts have been read, but they get their place with the banks.
+        expect(main.locator(".scene")).to_contain_text("in 1 account")
+        expect(account).to_have_count(0)
         deliver()
         held[0].continue_()
         expect(card).to_contain_text("Connected")
@@ -357,7 +360,7 @@ def test_browser_bank_connections(
         expect(done).to_contain_text("its access is being ended")
         expect(done).to_be_focused()
         expect(card).to_contain_text("Disconnecting")
-        expect(card.get_by_role("button")).to_have_count(0)
+        expect(card.get_by_role("button", name=BANK)).to_have_count(0)
         deliver()
         expect(card).to_contain_text("Access to this bank has ended", timeout=15_000)
         assert not plaid.items
@@ -371,11 +374,17 @@ def test_browser_bank_connections(
         expect(alert).to_contain_text("Archive those accounts first")
         panel.get_by_role("button", name="Don’t connect it").click()
         for name in ("Everyday Checking", "Rewards Card"):
-            row = main.get_by_role("article", name=name)
+            row = card.get_by_role("article", name=name)
             row.get_by_role("button", name="Archive").click()
             row.get_by_role("button", name="Confirm archive").click()
+            expect(main.get_by_text(f"{name} archived.")).to_be_focused()
             expect(row).to_have_count(0)
         expect(card).to_have_count(0)
+        archived = main.get_by_role("region", name="Archived accounts")
+        archived.get_by_role("button", name="Archived accounts").click()
+        expect(archived.get_by_role("article", name="Rewards Card")).to_contain_text(
+            BANK
+        )
 
         # Tokens are in memory only. The pretend Plaid is the one place that saw them.
         tokens = re.compile("link-sandbox|public-sandbox|access-sandbox")
@@ -784,7 +793,7 @@ def test_browser_possible_copies(
         expect(checking).to_contain_text("Last balance $10.50")
         expect(checking.get_by_text("Number ends in 0001")).to_have_count(2)
         everyday = main.get_by_role("article", name="Everyday Checking", exact=True)
-        expect(everyday).to_contain_text(f"{BANK} · Ends in 0001")
+        expect(everyday).to_contain_text("Checking · Ends in 0001")
         shot(page, f"copies-{width}")
         checking.get_by_role("button", name="Same as Everyday Checking").click()
         expect(confirm).to_be_focused()
@@ -880,6 +889,7 @@ def test_browser_possible_copies(
         confirm.get_by_role("button", name="Confirm: different account").click()
         # The list shows the answer from before, which says nothing about this one.
         expect(again.get_by_role("alert")).to_contain_text("could not confirm")
+        main.get_by_role("button", name="Add account").click()
         name = main.get_by_label("Account name")
         name.focus()
         send_late(slow[-1])

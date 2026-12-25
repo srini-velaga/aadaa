@@ -14,7 +14,7 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 | Transactions | New | RKI-123 |
 | Settings and sign-in | New | RKI-124 |
 | Accounts and Investments | New | RKI-124 |
-| Banks and accounts kept by hand, on the private Accounts | Old | RKI-124 |
+| Banks and accounts kept by hand, on the private Accounts | New | RKI-124 |
 | Homepage and link preview | New | RKI-125 |
 
 Update this table in the pull request that moves a page.
@@ -90,6 +90,14 @@ What makes up a total is drawn as fields side by side under one crest: cash and 
 - Say what the figures cover in one line beside the page's title, and below the scene on phones. With several investment accounts, each has its own scene, with that line below it.
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
+
+### Banks and accounts kept by hand
+
+- Each bank is a tile with its status, its accounts and what can be done about it. A status is an icon and words, never a color alone. Where a panel asks for something, it opens in the tile, and the other tiles keep their height.
+- An account shows its balance and the date of that balance, because a bank can be up to date while one of its accounts is not. Its history opens below it.
+- An account whose bank has no tile, such as when the banks could not be loaded, stays on the page under “Accounts from your banks”. Archived accounts have their own tile at the end, which starts closed.
+- “Add account” and “Connect a bank” are beside the page's title, and below the scene on phones. What they open is directly below the scene or under “Your banks”.
+- The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
 
 ### Menu and rows
 

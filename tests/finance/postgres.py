@@ -1357,11 +1357,11 @@ def test_browser_manual_preview() -> None:
         page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
 
         card = page.get_by_role("article", name="Pinecrest Household Checking")
-        active = page.get_by_role("button", name="Active (6)")
+        active = page.get_by_text("6 accounts", exact=True)
         expect(active).to_be_visible()
 
         # Blank create submit focuses the first invalid required field.
-        page.get_by_role("button", name="Add manual account").click()
+        page.get_by_role("button", name="Save account").click()
         name = page.get_by_role("textbox", name="Account name", exact=True)
         expect(name).to_be_focused()
         expect(name).to_have_attribute("required", "")
@@ -1389,7 +1389,7 @@ def test_browser_manual_preview() -> None:
         page.get_by_label("Simulate slow save").check()
         name.fill("Slow Ghost Account")
         page.get_by_role("combobox", name="Currency").select_option("USD")
-        page.get_by_role("button", name="Add manual account").click()
+        page.get_by_role("button", name="Save account").click()
         expect(page.get_by_role("button", name="Saving account…")).to_be_disabled()
         page.get_by_role("button", name="Reset fixtures").click()
         page.clock.fast_forward(2000)
@@ -1427,23 +1427,25 @@ def test_browser_manual_preview() -> None:
         expect(card.get_by_role("list").get_by_text("x" * 240)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
-        # Keyboard archive moves focus to Active (5) and retains snapshot history.
+        # Keyboard archive tells what happened, and moves the account with its history.
         archive.press("Enter")
         confirm.press("Enter")
-        expect(page.get_by_role("button", name="Active (5)")).to_be_focused()
-        expect(page.get_by_role("status")).to_contain_text("archived")
-        page.get_by_role("button", name="Archived (2)").click()
-        # History stays open across filter switches since the card remains mounted.
-        expect(card.get_by_role("button", name="History")).to_have_attribute(
-            "aria-expanded", "true"
-        )
+        status = page.get_by_role("status").filter(has_text="archived")
+        expect(status).to_be_focused()
+        expect(page.get_by_text("5 accounts", exact=True)).to_be_visible()
+        expect(card).to_have_count(0)
+        archived = page.get_by_role("region", name="Archived accounts")
+        expect(archived).to_contain_text("2 accounts")
+        archived.get_by_role("button", name="Archived accounts").press("Enter")
+        expect(archived.get_by_role("article")).to_have_count(2)
+        expect(card.get_by_role("button", name="Archive")).to_have_count(0)
+        history.click()
         expect(card.get_by_role("list").get_by_text("x" * 240)).to_be_visible()
 
         # Max-length account name wraps without horizontal overflow at 320px and 1280px.
-        page.get_by_role("button", name="Active (5)").click()
         name.fill("A" * 80)
         page.get_by_role("combobox", name="Currency").select_option("USD")
-        page.get_by_role("button", name="Add manual account").click()
+        page.get_by_role("button", name="Save account").click()
         created = page.get_by_role("article", name="A" * 80)
         expect(created.get_by_text("No balance recorded")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -1470,6 +1472,9 @@ def test_browser_manual_preview_races() -> None:
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
         page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
 
+        six = page.get_by_text("6 accounts", exact=True)
+        entries = page.get_by_role("article").get_by_role("listitem")
+
         # 1. Immediate (same-task, slow save OFF) reset races for all 4 operations.
         # Create + immediate reset
         page.get_by_role("textbox", name="Account name", exact=True).fill(
@@ -1486,7 +1491,7 @@ def test_browser_manual_preview_races() -> None:
             }"""
         )
         page.wait_for_timeout(100)
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(six).to_be_visible()
         expect(page.get_by_role("article", name="Same Task Ghost")).to_have_count(0)
 
         # Archive + immediate reset
@@ -1508,7 +1513,7 @@ def test_browser_manual_preview_races() -> None:
             }"""
         )
         page.wait_for_timeout(100)
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(six).to_be_visible()
         expect(card).to_be_visible()
 
         # Rename + immediate reset
@@ -1528,7 +1533,7 @@ def test_browser_manual_preview_races() -> None:
             }"""
         )
         page.wait_for_timeout(100)
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(six).to_be_visible()
         expect(page.get_by_role("article", name="Same Task Rename")).to_have_count(0)
         expect(card).to_be_visible()
 
@@ -1550,10 +1555,9 @@ def test_browser_manual_preview_races() -> None:
             }"""
         )
         page.wait_for_timeout(100)
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
-        expect(card.get_by_role("button", name="History")).to_contain_text(
-            "History (3)"
-        )
+        expect(six).to_be_visible()
+        card.get_by_role("button", name="History").click()
+        expect(entries).to_have_count(3)
 
         # 2. Delayed (slow save ON) reset / unmount races for all 4 operations.
         page.clock.install()
@@ -1566,7 +1570,7 @@ def test_browser_manual_preview_races() -> None:
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
         expect(page.get_by_role("article", name="Slow Ghost Rename")).to_have_count(0)
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
+        expect(six).to_be_visible()
 
         page.get_by_label("Simulate slow save").check()
         card.get_by_role("button", name="Update balance").click()
@@ -1576,128 +1580,38 @@ def test_browser_manual_preview_races() -> None:
         page.get_by_role("button", name="Reset fixtures").click()
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
-        expect(card.get_by_role("button", name="History")).to_contain_text(
-            "History (3)"
-        )
+        card.get_by_role("button", name="History").click()
+        expect(entries).to_have_count(3)
 
-        # 3. Draft & error preserved across filter changes during failed slow save.
-        accounts_region = page.get_by_role("region", name="Accounts")
+        # 3. A failed slow save keeps the draft and says so on its own account.
         cedar = page.get_by_role("article", name="Cedar Travel Envelope")
         page.get_by_label("Simulate slow save").check()
         page.get_by_label("Simulate save failure").check()
         card.get_by_role("button", name="Update balance").click()
         card.get_by_placeholder("0.00").fill("123.45")
-        card.get_by_label("Note").fill("kept-across-filter")
+        card.get_by_label("Note").fill("kept-draft")
         card.get_by_role("button", name="Save balance update").click()
         cedar.get_by_role("button", name="Rename").click()
         cedar.get_by_label("New account name").fill("Cedar Pending Rename")
         cedar.get_by_role("button", name="Save name").click()
-        page.get_by_role("button", name="Archived (1)").click()
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
-        expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "The rename for Cedar Travel Envelope needs attention"
-        )
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
-        page.get_by_role("button", name="Active (6)").click()
-        expect(card.get_by_placeholder("0.00")).to_have_value("123.45")
-        expect(card.get_by_label("Note")).to_have_value("kept-across-filter")
         expect(card.get_by_role("alert")).to_contain_text("Simulated save failure")
+        expect(card.get_by_placeholder("0.00")).to_have_value("123.45")
+        expect(card.get_by_label("Note")).to_have_value("kept-draft")
+        expect(cedar.get_by_role("alert")).to_contain_text("Simulated save failure")
         expect(cedar.get_by_label("New account name")).to_have_value(
             "Cedar Pending Rename"
         )
-        expect(cedar.get_by_role("alert")).to_contain_text("Simulated save failure")
-
-        # Retrying Pinecrest balance clears only its warning; Cedar rename stays.
         page.get_by_label("Simulate save failure").uncheck()
         page.get_by_label("Simulate slow save").uncheck()
         card.get_by_role("button", name="Save balance update").click()
-        expect(card.get_by_role("button", name="History")).to_contain_text(
-            "History (4)"
-        )
         expect(card.get_by_role("status")).to_contain_text("Recorded 123.45 USD")
-        expect(accounts_region).not_to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        expect(accounts_region).to_contain_text(
-            "The rename for Cedar Travel Envelope needs attention"
-        )
-
-        # Retrying Cedar rename clears the remaining stale warning completely.
+        expect(entries).to_have_count(4)
         cedar.get_by_role("button", name="Save name").click()
         cedar_renamed = page.get_by_role("article", name="Cedar Pending Rename")
         expect(cedar_renamed.get_by_role("status")).to_contain_text(
             "Renamed account to Cedar Pending Rename"
-        )
-        expect(accounts_region).not_to_contain_text("needs attention")
-
-        # 3b. Canceling drafts clears only that warning; unrelated warnings remain.
-        page.get_by_role("button", name="Reset fixtures").click()
-        card = page.get_by_role("article", name="Pinecrest Household Checking")
-        cedar = page.get_by_role("article", name="Cedar Travel Envelope")
-        page.get_by_label("Simulate slow save").check()
-        page.get_by_label("Simulate save failure").check()
-        card.get_by_role("button", name="Update balance").click()
-        card.get_by_placeholder("0.00").fill("222.22")
-        card.get_by_role("button", name="Save balance update").click()
-        cedar.get_by_role("button", name="Rename").click()
-        cedar.get_by_label("New account name").fill("Cedar Canceled Rename")
-        cedar.get_by_role("button", name="Save name").click()
-        page.get_by_role("button", name="Archived (1)").click()
-        page.clock.fast_forward(2000)
-        page.clock.run_for(100)
-        expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "The rename for Cedar Travel Envelope needs attention"
-        )
-        page.get_by_role("button", name="Active (6)").click()
-        card.get_by_role("button", name="Cancel").click()
-        expect(accounts_region).not_to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        expect(accounts_region).to_contain_text(
-            "The rename for Cedar Travel Envelope needs attention"
-        )
-        cedar.get_by_label("New account name").press("Escape")
-        expect(accounts_region).not_to_contain_text("needs attention")
-
-        # 3c. Archiving clears obsolete warnings for that account; others remain.
-        page.get_by_label("Simulate slow save").check()
-        page.get_by_label("Simulate save failure").check()
-        card.get_by_role("button", name="Update balance").click()
-        card.get_by_placeholder("0.00").fill("333.33")
-        card.get_by_role("button", name="Save balance update").click()
-        cedar.get_by_role("button", name="Rename").click()
-        cedar.get_by_label("New account name").fill("Cedar Kept Warning")
-        cedar.get_by_role("button", name="Save name").click()
-        page.get_by_role("button", name="Archived (1)").click()
-        page.clock.fast_forward(2000)
-        page.clock.run_for(100)
-        expect(accounts_region.get_by_role("alert")).to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        page.get_by_role("button", name="Active (6)").click()
-        page.get_by_label("Simulate save failure").uncheck()
-        page.get_by_label("Simulate slow save").uncheck()
-        card.get_by_role("button", name="Archive", exact=True).click()
-        card.get_by_role("button", name="Confirm archive").click()
-        expect(accounts_region).not_to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        expect(accounts_region).to_contain_text(
-            "The rename for Cedar Travel Envelope needs attention"
-        )
-        page.get_by_role("button", name="Archived (2)").click()
-        expect(accounts_region).not_to_contain_text(
-            "The balance update for Pinecrest Household Checking needs attention"
-        )
-        expect(accounts_region).to_contain_text(
-            "The rename for Cedar Travel Envelope needs attention"
         )
 
         # 4. Same-tick duplicate submissions for all 4 operations dispatch 1 timer each.
@@ -1766,9 +1680,8 @@ def test_browser_manual_preview_races() -> None:
         assert page.evaluate("window.__slowTimers") == 1
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
-        expect(renamed.get_by_role("button", name="History")).to_contain_text(
-            "History (4)"
-        )
+        renamed.get_by_role("button", name="History").click()
+        expect(entries).to_have_count(4)
 
         # Archive x2 same-tick
         renamed.get_by_role("button", name="Archive", exact=True).click()
@@ -1786,8 +1699,9 @@ def test_browser_manual_preview_races() -> None:
         assert page.evaluate("window.__slowTimers") == 1
         page.clock.fast_forward(2000)
         page.clock.run_for(100)
-        expect(page.get_by_role("button", name="Active (6)")).to_be_visible()
-        expect(page.get_by_role("button", name="Archived (2)")).to_be_visible()
+        expect(six).to_be_visible()
+        archived = page.get_by_role("region", name="Archived accounts")
+        expect(archived).to_contain_text("2 accounts")
 
         assert console_errors == []
         assert page_errors == []

@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  CircleSlash,
+  Check,
+  Landmark,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { validateAuthenticatorCode } from "../../components/auth/auth.validation";
 import { CodeForm } from "../../components/auth/code-form";
@@ -8,7 +15,9 @@ import {
   NOTICE_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
+import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { isOver } from "./bank-state";
 import {
   bankName,
@@ -16,19 +25,35 @@ import {
   canShare,
   investmentsText,
   sharesInvestments,
+  type BankStatus,
   type BankView,
 } from "./bank-status";
 import { PLAID_HINT } from "./plaid-steps";
 
 export const HEADING_CLASS =
-  "w-fit rounded-lg font-semibold tracking-tight wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink";
+  "w-fit rounded-lg font-bold tracking-tight wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink";
 
 const BADGES = {
-  good: "bg-mint text-ink",
-  working: "border border-ink/15 bg-ivory text-ink",
-  problem: "border border-warning bg-caution text-warning",
-  over: "bg-soft text-ink",
+  good: { Icon: Check, colors: "bg-mint" },
+  working: { Icon: RefreshCw, colors: "border border-muted bg-white" },
+  problem: {
+    Icon: TriangleAlert,
+    colors: "border border-warning bg-caution text-warning",
+  },
+  over: { Icon: CircleSlash, colors: "bg-soft" },
 };
+
+function StatusBadge({ status: { tone, label } }: { status: BankStatus }) {
+  const { Icon, colors } = BADGES[tone];
+  return (
+    <span
+      className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium ${colors}`}
+    >
+      <Icon size={16} aria-hidden className="shrink-0" />
+      {label}
+    </span>
+  );
+}
 
 /** What a disconnect does, and the code that confirms it. */
 function DisconnectPanel({
@@ -111,7 +136,8 @@ function DisconnectPanel({
 
 export function BankCard({
   bank,
-  accountNames,
+  accounts,
+  renderAccount,
   holdsInvestments,
   headingRef,
   locked,
@@ -128,7 +154,8 @@ export function BankCard({
 }: {
   bank: BankView;
   /** Its accounts that are not archived. */
-  accountNames: readonly string[];
+  accounts: readonly ManualAccountRecord[];
+  renderAccount: (account: ManualAccountRecord) => ReactNode;
   /** Whether one of them is an investment account. */
   holdsInvestments: boolean;
   headingRef: (heading: HTMLHeadingElement | null) => void;
@@ -172,32 +199,41 @@ export function BankCard({
   return (
     <article
       aria-labelledby={id}
-      className="min-w-0 rounded-3xl border border-ink/10 bg-white p-4 text-ink wrap-anywhere sm:p-6"
+      className={`${TILE_CLASS} flex min-w-0 flex-col wrap-anywhere`}
     >
-      <span
-        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGES[status.tone]}`}
-      >
-        {status.label}
-      </span>
-      <h3
-        id={id}
-        ref={headingRef}
-        tabIndex={-1}
-        className={`${HEADING_CLASS} mt-2.5 text-xl`}
-      >
-        {name}
-      </h3>
-      {accountNames.length || !bank.accounts.length ? (
-        <p className="mt-1 text-sm leading-6 text-muted">
-          {accountNames.join(", ") ||
-            (connected
-              ? "None of its accounts can be shown yet."
-              : "Its accounts are archived.")}
+      <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2">
+        <span
+          aria-hidden="true"
+          className="grid size-13 shrink-0 place-items-center rounded-2xl bg-other-tint text-other-text"
+        >
+          <Landmark size={24} />
+        </span>
+        <div className="min-w-0 grow basis-40">
+          <h3
+            id={id}
+            ref={headingRef}
+            tabIndex={-1}
+            className={`${HEADING_CLASS} text-xl`}
+          >
+            {name}
+          </h3>
+          <StatusBadge status={status} />
+        </div>
+      </div>
+      {accounts.length ? (
+        <div className="mt-4 divide-y divide-ink/10 border-t border-ink/10">
+          {accounts.map(renderAccount)}
+        </div>
+      ) : bank.accounts.length ? null : (
+        <p className="mt-4 text-sm leading-6 text-muted">
+          {connected
+            ? "None of its accounts can be shown yet."
+            : "Its accounts are archived."}
         </p>
-      ) : null}
-      <p className="mt-3 text-sm leading-6">{status.text}</p>
+      )}
+      <p className="mt-4 text-sm leading-6 text-muted">{status.text}</p>
       {investments ? (
-        <p className="mt-2 text-sm leading-6">{investments}</p>
+        <p className="mt-2 text-sm leading-6 text-muted">{investments}</p>
       ) : null}
       {answers.length ? (
         <ul className="mt-3 border-t border-ink/10 pt-3 text-sm leading-6">
@@ -255,12 +291,12 @@ export function BankCard({
         <button
           type="button"
           onClick={onStopRepair}
-          className={`${SECONDARY_BUTTON_CLASS} mt-4`}
+          className={`${SECONDARY_BUTTON_CLASS} mt-4 self-start`}
         >
           Stop
         </button>
       ) : connected && !repairing ? (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-auto flex flex-wrap gap-2 pt-5">
           {bank.action ? (
             <button
               type="button"

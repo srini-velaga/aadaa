@@ -115,12 +115,12 @@ export function bankStatus(bank: BankView): BankStatus {
         return {
           tone: "over",
           label: "Disconnected",
-          text: "Access to this bank has ended. Its accounts keep their history and last balance. Archive them below to leave them out of your totals.",
+          text: "Access to this bank has ended. Its accounts keep their history and last balance. Archive them to leave them out of your totals.",
         };
       return {
         tone: "problem",
         label: "Access ended",
-        text: `${last} Your bank ended aadaa’s access. To go on, archive its accounts below, then connect the bank as new.`,
+        text: `${last} Your bank ended aadaa’s access. To go on, archive its accounts, then connect the bank as new.`,
       };
   }
 }

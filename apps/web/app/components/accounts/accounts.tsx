@@ -155,10 +155,14 @@ export function LoadingAccounts({ announce }: { announce?: boolean }) {
 }
 
 /** Keeps the places of the debts and of the note, so that the accounts stay put. */
-function LoadingTotals({ accounts }: { accounts: readonly Account[] }) {
-  const owes = accounts.some(
-    ({ kind, archived_at }) => isDebt(kind) && archived_at === null,
-  );
+export function LoadingTotals({
+  owes,
+  children,
+}: {
+  owes: boolean;
+  /** The note of the page that shows it. */
+  children: ReactNode;
+}) {
   return (
     <>
       <LoadingScene
@@ -167,12 +171,12 @@ function LoadingTotals({ accounts }: { accounts: readonly Account[] }) {
         name="totals"
         band={owes && <div className="h-23.5 bg-ink sm:h-22" />}
       />
-      <p className={SCENE_NOTE_CLASS.beside + " min-h-lh"} />
+      {children}
     </>
   );
 }
 
-function FailedScene({ children }: { children: ReactNode }) {
+export function FailedScene({ children }: { children: ReactNode }) {
   return (
     <SceneFrame size="low">
       <div className="max-w-xl">{children}</div>
@@ -213,7 +217,16 @@ export function Accounts({
             <Section
               {...totals}
               name="Totals"
-              fallback={<LoadingTotals accounts={items} />}
+              fallback={
+                <LoadingTotals
+                  owes={items.some(
+                    ({ kind, archived_at }) =>
+                      isDebt(kind) && archived_at === null,
+                  )}
+                >
+                  <p className={SCENE_NOTE_CLASS.beside + " min-h-lh"} />
+                </LoadingTotals>
+              }
               failureWrapper={FailedScene}
             >
               {(found) => (

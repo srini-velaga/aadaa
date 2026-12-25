@@ -229,7 +229,7 @@ def test_browser_private_reports(
         expect(main).to_contain_text("No investment accounts")
         expect(main).not_to_contain_text("$")
         main.get_by_role("link", name="Add an investment account").click()
-        expect(main.get_by_role("region", name="Add manual account")).to_be_visible()
+        expect(main.get_by_role("button", name="Add account")).to_be_visible()
 
         # The server ending the session clears the page on the next request.
         with admin.begin() as conn:
@@ -299,7 +299,7 @@ def test_browser_marks_what_could_not_be_saved(
         assert fits(page)
 
         page.goto(url + "/accounts")
-        marked = main.get_by_text("Partial: ")
+        marked = main.get_by_role("article").get_by_text("Partial: ")
         expect(marked).to_have_count(1)
         birch = main.get_by_role("article", name="Birch")
         expect(birch).to_contain_text(

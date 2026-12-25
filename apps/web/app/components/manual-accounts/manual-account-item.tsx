@@ -14,16 +14,29 @@ import {
   Archive,
   CalendarClock,
   ChevronDown,
-  ChevronUp,
   History,
   Pencil,
 } from "lucide-react";
+import { AccountIcon } from "../account-icon";
 import { balanceLabel } from "../accounts/balance-label";
 import {
   formatTransactionDate,
   unsavedTransactions,
 } from "../transactions/transactions.format";
+import {
+  ERROR_BOX_CLASS,
+  INPUT_CLASS,
+  LABEL_CLASS,
+} from "../transactions/transactions.styles";
 import { Loading, Retry } from "../report";
+import {
+  ACTION_BUTTON_CLASS,
+  ARCHIVE_BUTTON_CLASS,
+  CONFIRM_ARCHIVE_CLASS,
+  FIELD_ERROR_CLASS,
+  PANEL_CLASS,
+  SAVE_BUTTON_CLASS,
+} from "./styles";
 import { BalanceGuidance, creditConfirmed } from "./balance-guidance";
 import type {
   ManualAccountCallbacks,
@@ -34,7 +47,6 @@ import {
   today,
   getAccountTypeLabel,
   isValidDecimalString,
-  isZeroDecimalString,
   validateDatedBalance,
   validateRenameAccount,
 } from "./manual-accounts.validation";
@@ -46,22 +58,17 @@ interface ManualAccountItemProps extends Omit<
   "onCreateAccount"
 > {
   account: ManualAccountRecord;
-  onCancelPanel?: (panel: Exclude<AccountActionPanel, "none">) => void;
+  /** On the tile of its bank, where there is little room and nothing to edit. */
+  inBank?: boolean;
   onRetryHistory?: (id: string) => Promise<void>;
 }
-
-const INPUT_CLASS =
-  "mt-1.5 block min-h-11 min-w-0 w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
-
-const LABEL_CLASS = "block text-sm font-medium text-ink";
-const ERROR_CLASS = "mt-1.5 text-xs font-medium text-error";
 
 export function ManualAccountItem({
   account,
   onRenameAccount,
   onRecordBalance,
   onArchiveAccount,
-  onCancelPanel,
+  inBank = false,
   onRetryHistory,
 }: ManualAccountItemProps) {
   const idPrefix = useId();
@@ -157,9 +164,6 @@ export function ManualAccountItem({
   function openPanel(panel: Exclude<AccountActionPanel, "none">) {
     if (isArchived || busy || inFlightRef.current) return;
     operationIdRef.current += 1;
-    if (activePanel !== "none" && activePanel !== panel) {
-      onCancelPanel?.(activePanel);
-    }
     setPanelError(null);
     setFieldErrors({});
     setStatusMessage(null);
@@ -180,12 +184,8 @@ export function ManualAccountItem({
   function closePanel(
     restoreFocus: boolean,
     explicitTarget?: AccountActionPanel | "history",
-    reason: "cancel" | "complete" = "cancel",
   ) {
     operationIdRef.current += 1;
-    if (reason === "cancel" && activePanel !== "none") {
-      onCancelPanel?.(activePanel);
-    }
     if (restoreFocus && (explicitTarget || activePanel !== "none")) {
       restoreFocusTargetRef.current = explicitTarget ?? activePanel;
       shouldFocusPanelRef.current = true;
@@ -240,7 +240,7 @@ export function ManualAccountItem({
       setStatusMessage(result.message);
       // Do not close or reset if the user switched panels or started a newer draft.
       if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "rename", "complete");
+        closePanel(true, "rename");
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -301,7 +301,7 @@ export function ManualAccountItem({
       }
       setStatusMessage(result.message);
       if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "balance", "complete");
+        closePanel(true, "balance");
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -335,7 +335,7 @@ export function ManualAccountItem({
       setStatusMessage(result.message);
       // If the card stays mounted (e.g. All filter), focus the surviving History button.
       if (operationIdRef.current === submittedOpId) {
-        closePanel(true, "history", "complete");
+        closePanel(true, "history");
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -354,9 +354,6 @@ export function ManualAccountItem({
   }
 
   const currentBalance = account.currentBalance;
-  const isZeroBalance =
-    currentBalance?.amount != null &&
-    isZeroDecimalString(currentBalance.amount);
   const trimmedDraftAmount = balanceDraft.amount.trim();
   const draftAmountValid =
     trimmedDraftAmount.length > 0 && isValidDecimalString(trimmedDraftAmount);
@@ -374,92 +371,88 @@ export function ManualAccountItem({
   const archiveDescId = `${idPrefix}-archive-desc`;
   const historyPanelId = `${idPrefix}-history`;
 
+  const Heading = inBank ? "h4" : "h3";
+  const canEdit = !account.readOnly && !isArchived;
+  const canArchive = canEdit || (account.archivable && !isArchived);
+  const hasHistory =
+    !loadingHistory && !(account.historyFailed && onRetryHistory);
+  const historyToggle = {
+    "aria-expanded": historyOpen,
+    "aria-controls": historyOpen ? historyPanelId : undefined,
+    onClick: () => setHistoryOpen((open) => !open),
+  };
+
   return (
     <article
       aria-labelledby={headingId}
-      className={`min-w-0 rounded-3xl border p-5 transition-colors [overflow-wrap:anywhere] sm:p-6 ${
-        isArchived ? "border-ink/12 bg-soft" : "border-ink/10 bg-white"
-      }`}
+      className={`min-w-0 [overflow-wrap:anywhere] ${inBank ? "py-3" : "py-4"}`}
     >
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                account.classification === "asset"
-                  ? "bg-mint text-ink"
-                  : "bg-ivory text-warning"
-              }`}
+      <div
+        className={`flex flex-wrap items-center gap-y-1 ${inBank ? "gap-x-1" : "gap-x-3.5"}`}
+      >
+        {inBank ? null : <AccountIcon kind={account.accountType} />}
+        <div className="flex min-w-0 grow basis-40 flex-wrap items-center justify-between gap-x-4">
+          <div className="min-w-0 grow basis-28">
+            <Heading
+              id={headingId}
+              ref={headingRef}
+              tabIndex={-1}
+              className="w-fit rounded-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
             >
-              {account.classification === "asset" ? "Asset" : "Debt"}
-            </span>
-            <span className="rounded-full border border-ink/15 bg-ivory px-2.5 py-0.5 text-xs text-muted">
-              {getAccountTypeLabel(account.accountType)}
-            </span>
-            <span className="rounded-full border border-ink/15 bg-ivory px-2.5 py-0.5 text-xs font-medium tracking-wide text-ink">
-              {account.currency}
-            </span>
-            {isArchived ? (
-              <span className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium text-ink">
-                Archived · History retained
-              </span>
-            ) : null}
-          </div>
-
-          <h3
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="mt-2.5 w-fit rounded-lg font-semibold text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
-          >
-            {account.name}
-          </h3>
-          {account.institutionName || account.mask ? (
-            <p className="mt-0.5 text-xs text-muted tabular-nums">
+              {account.name}
+            </Heading>
+            <p className="text-sm text-muted tabular-nums">
               {[
-                account.institutionName,
-                account.mask && `Ends in ${account.mask}`,
+                getAccountTypeLabel(account.accountType),
+                // A bank's own tile already names the bank.
+                !inBank && account.institutionName,
+                // It breaks before these words, not in them.
+                account.mask && `Ends\u00a0in\u00a0${account.mask}`,
+                // Without an amount nothing else tells its currency.
+                !currentBalance?.amount && account.currency,
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-          ) : null}
-        </div>
-
-        <div className="min-w-0 sm:text-right">
-          {currentBalance === null ? (
-            <div>
-              <p className="text-lg font-medium text-muted">Unavailable</p>
-              {!account.historyFailed && (
-                <p className="text-xs text-muted">No balance recorded</p>
-              )}
-            </div>
-          ) : (
-            <div>
-              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                <span className="text-2xl font-medium tracking-tight text-ink tabular-nums">
-                  {balanceLabel(account.accountType, currentBalance)}
-                </span>
-                {isZeroBalance ? (
-                  <span className="rounded-full bg-mint px-2 py-0.5 text-xs font-medium text-ink">
-                    Zero balance
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 text-xs text-muted">
+          </div>
+          <div className="ml-auto text-right">
+            <p
+              className={`font-bold tabular-nums ${inBank ? "" : "text-lg"} ${currentBalance?.amount ? "" : "text-muted"}`}
+            >
+              {balanceLabel(account.accountType, currentBalance)}
+            </p>
+            {currentBalance ? (
+              <p className="text-sm text-muted">
                 {currentBalance.amount === null ? "Unknown on " : "As of "}
                 <time dateTime={currentBalance.asOfDate}>
                   {formatTransactionDate(currentBalance.asOfDate)}
                 </time>
                 {currentBalance.note ? ` · ${currentBalance.note}` : ""}
               </p>
-            </div>
-          )}
+            ) : account.historyFailed ? null : (
+              <p className="text-sm text-muted">No balance recorded</p>
+            )}
+          </div>
         </div>
+        {inBank && hasHistory ? (
+          <button
+            ref={historyTriggerRef}
+            type="button"
+            aria-label={`History of ${account.name}`}
+            {...historyToggle}
+            className="-mr-3 ml-auto grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            <ChevronDown
+              size={20}
+              aria-hidden
+              className={historyOpen ? "rotate-180" : ""}
+            />
+          </button>
+        ) : null}
       </div>
 
-      {isArchived && account.archivedAt ? (
-        <p className="mt-3 rounded-2xl border border-ink/10 bg-ivory px-3.5 py-2.5 text-xs leading-5 text-muted">
+      {account.archivedAt ? (
+        <p className="mt-2 text-sm leading-6 text-muted">
           Archived on{" "}
           <time dateTime={account.archivedAt}>
             {account.archivedAt.length === 10
@@ -470,13 +463,12 @@ export function ManualAccountItem({
                   year: "numeric",
                 })}
           </time>
-          . Its history is kept below and this account is excluded from current
-          totals.
+          . Its history is kept, and it does not count in your totals.
         </p>
       ) : null}
 
       {account.unsavedTransactions ? (
-        <p className="mt-3 rounded-2xl bg-caution px-3.5 py-2.5 text-sm text-warning">
+        <p className="mt-2 rounded-2xl bg-caution px-3.5 py-2.5 text-sm text-warning">
           Partial: {unsavedTransactions(account.unsavedTransactions)}.
           {currentBalance?.amount != null &&
             " The balance comes from the bank."}
@@ -487,95 +479,90 @@ export function ManualAccountItem({
         <p
           role="status"
           aria-live="polite"
-          className="mt-4 rounded-2xl border border-action bg-soft px-3.5 py-2.5 text-sm text-ink"
+          className="mt-3 rounded-2xl border border-action bg-white px-3.5 py-2.5 text-sm text-ink"
         >
           {statusMessage}
         </p>
       ) : null}
 
-      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink/8 pt-4">
-        {!account.readOnly && !isArchived && (
-          <>
-            <button
-              ref={renameTriggerRef}
-              type="button"
-              disabled={busy}
-              aria-expanded={activePanel === "rename"}
-              onClick={() =>
-                activePanel === "rename"
-                  ? closePanel(false)
-                  : openPanel("rename")
-              }
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-            >
-              <Pencil size={14} aria-hidden />
-              Rename
-            </button>
+      {canEdit || canArchive || !(inBank && hasHistory) ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {canEdit && (
+            <>
+              <button
+                ref={balanceTriggerRef}
+                type="button"
+                disabled={busy}
+                aria-expanded={activePanel === "balance"}
+                onClick={() =>
+                  activePanel === "balance"
+                    ? closePanel(false)
+                    : openPanel("balance")
+                }
+                className={ACTION_BUTTON_CLASS}
+              >
+                <CalendarClock size={16} aria-hidden />
+                Update balance
+              </button>
 
+              <button
+                ref={renameTriggerRef}
+                type="button"
+                disabled={busy}
+                aria-expanded={activePanel === "rename"}
+                onClick={() =>
+                  activePanel === "rename"
+                    ? closePanel(false)
+                    : openPanel("rename")
+                }
+                className={ACTION_BUTTON_CLASS}
+              >
+                <Pencil size={16} aria-hidden />
+                Rename
+              </button>
+            </>
+          )}
+          {loadingHistory ? (
+            <Loading name="History" />
+          ) : account.historyFailed && onRetryHistory ? (
+            <Retry
+              name={`History for ${account.name}`}
+              retry={() => {
+                // This button goes away while the history loads.
+                headingRef.current?.focus();
+                retryHistory(() => onRetryHistory(account.id));
+              }}
+            />
+          ) : inBank ? null : (
             <button
-              ref={balanceTriggerRef}
+              ref={historyTriggerRef}
+              type="button"
+              {...historyToggle}
+              className={ACTION_BUTTON_CLASS}
+            >
+              <History size={16} aria-hidden />
+              History
+            </button>
+          )}
+          {canArchive && (
+            <button
+              ref={archiveTriggerRef}
               type="button"
               disabled={busy}
-              aria-expanded={activePanel === "balance"}
+              aria-expanded={activePanel === "archive"}
               onClick={() =>
-                activePanel === "balance"
+                activePanel === "archive"
                   ? closePanel(false)
-                  : openPanel("balance")
+                  : openPanel("archive")
               }
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-muted bg-white px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className={ARCHIVE_BUTTON_CLASS}
             >
-              <CalendarClock size={14} aria-hidden />
-              Update balance
+              <Archive size={16} aria-hidden />
+              Archive
             </button>
-          </>
-        )}
-        {(!account.readOnly || account.archivable) && !isArchived && (
-          <button
-            ref={archiveTriggerRef}
-            type="button"
-            disabled={busy}
-            aria-expanded={activePanel === "archive"}
-            onClick={() =>
-              activePanel === "archive"
-                ? closePanel(false)
-                : openPanel("archive")
-            }
-            className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-warning bg-white px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-          >
-            <Archive size={14} aria-hidden />
-            Archive
-          </button>
-        )}
-        {loadingHistory ? (
-          <Loading name="History" />
-        ) : account.historyFailed && onRetryHistory ? (
-          <Retry
-            name={`History for ${account.name}`}
-            retry={() => {
-              // This button goes away while the history loads.
-              headingRef.current?.focus();
-              retryHistory(() => onRetryHistory(account.id));
-            }}
-          />
-        ) : (
-          <button
-            ref={historyTriggerRef}
-            type="button"
-            aria-expanded={historyOpen}
-            aria-controls={historyOpen ? historyPanelId : undefined}
-            onClick={() => setHistoryOpen((prev) => !prev)}
-            className="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            <History size={14} aria-hidden />
-            History ({account.balanceHistory.length})
-            {historyOpen ? (
-              <ChevronUp size={14} aria-hidden />
-            ) : (
-              <ChevronDown size={14} aria-hidden />
-            )}
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      ) : null}
 
       {activePanel === "rename" ? (
         <form
@@ -583,14 +570,11 @@ export function ManualAccountItem({
           onSubmit={handleRenameSubmit}
           onKeyDown={handlePanelKeyDown}
           noValidate
-          className="mt-4 rounded-2xl border border-ink/15 bg-ivory p-4"
+          className={PANEL_CLASS}
         >
-          <h4 className="text-sm font-semibold text-ink">Rename account</h4>
+          <h4 className="font-bold">Rename account</h4>
           {panelError ? (
-            <div
-              role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-error bg-danger px-3 py-2 text-xs text-error"
-            >
+            <div role="alert" className={`${ERROR_BOX_CLASS} mt-3`}>
               <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
               <span>{panelError}</span>
             </div>
@@ -615,7 +599,7 @@ export function ManualAccountItem({
               className={INPUT_CLASS}
             />
             {fieldErrors.name ? (
-              <p id={renameErrorId} role="alert" className={ERROR_CLASS}>
+              <p id={renameErrorId} role="alert" className={FIELD_ERROR_CLASS}>
                 {fieldErrors.name}
               </p>
             ) : null}
@@ -625,7 +609,7 @@ export function ManualAccountItem({
               ref={panelSubmitRef}
               type="submit"
               disabled={busy}
-              className="min-h-11 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              className={SAVE_BUTTON_CLASS}
             >
               {busy ? "Saving…" : "Save name"}
             </button>
@@ -633,7 +617,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-11 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className={ACTION_BUTTON_CLASS}
             >
               Cancel
             </button>
@@ -647,24 +631,21 @@ export function ManualAccountItem({
           onSubmit={handleBalanceSubmit}
           onKeyDown={handlePanelKeyDown}
           noValidate
-          className="mt-4 rounded-2xl border border-ink/15 bg-ivory p-4"
+          className={PANEL_CLASS}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold text-ink">Update balance</h4>
-            <span className="rounded-full border border-ink/15 bg-white px-2.5 py-0.5 text-xs font-medium text-ink">
+            <h4 className="font-bold">Update balance</h4>
+            <span className="rounded-full border border-ink/15 bg-white px-3 py-1 text-sm">
               Currency: {account.currency}
             </span>
           </div>
-          <p className="mt-1 text-xs leading-5 text-muted">
+          <p className="mt-1 text-sm leading-6 text-muted">
             An entry on the same date corrects that balance. Other dates stay in
             history.
           </p>
 
           {panelError ? (
-            <div
-              role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-error bg-danger px-3 py-2 text-xs text-error"
-            >
+            <div role="alert" className={`${ERROR_BOX_CLASS} mt-3`}>
               <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
               <span>{panelError}</span>
             </div>
@@ -702,7 +683,7 @@ export function ManualAccountItem({
                   className={`${INPUT_CLASS} tabular-nums`}
                 />
                 {draftAmountValid ? (
-                  <p className="mt-1 text-xs text-muted tabular-nums">
+                  <p className="mt-1 text-sm text-muted tabular-nums">
                     {balanceLabel(account.accountType, {
                       amount: trimmedDraftAmount,
                       currency: account.currency,
@@ -713,7 +694,7 @@ export function ManualAccountItem({
                   <p
                     id={balanceAmountErrorId}
                     role="alert"
-                    className={ERROR_CLASS}
+                    className={FIELD_ERROR_CLASS}
                   >
                     {fieldErrors.amount}
                   </p>
@@ -751,7 +732,7 @@ export function ManualAccountItem({
                   <p
                     id={balanceDateErrorId}
                     role="alert"
-                    className={ERROR_CLASS}
+                    className={FIELD_ERROR_CLASS}
                   >
                     {fieldErrors.asOfDate}
                   </p>
@@ -795,7 +776,11 @@ export function ManualAccountItem({
                 className={INPUT_CLASS}
               />
               {fieldErrors.note ? (
-                <p id={balanceNoteErrorId} role="alert" className={ERROR_CLASS}>
+                <p
+                  id={balanceNoteErrorId}
+                  role="alert"
+                  className={FIELD_ERROR_CLASS}
+                >
                   {fieldErrors.note}
                 </p>
               ) : null}
@@ -807,7 +792,7 @@ export function ManualAccountItem({
               ref={panelSubmitRef}
               type="submit"
               disabled={busy}
-              className="min-h-11 cursor-pointer rounded-full bg-action px-4 py-2 text-xs font-medium text-ivory hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              className={SAVE_BUTTON_CLASS}
             >
               {busy ? "Saving…" : "Save balance update"}
             </button>
@@ -815,7 +800,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-11 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className={ACTION_BUTTON_CLASS}
             >
               Cancel
             </button>
@@ -831,25 +816,19 @@ export function ManualAccountItem({
           onKeyDown={handlePanelKeyDown}
           className="mt-4 rounded-2xl border border-warning bg-caution p-4"
         >
-          <h4
-            id={archiveTitleId}
-            className="text-sm font-semibold text-warning"
-          >
+          <h4 id={archiveTitleId} className="font-bold text-warning">
             Archive {account.name}?
           </h4>
           <p
             id={archiveDescId}
-            className="mt-1.5 text-xs leading-5 text-warning"
+            className="mt-1.5 text-sm leading-6 text-warning"
           >
             History is retained. Archiving removes this account from current
             totals.
           </p>
 
           {panelError ? (
-            <div
-              role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-error bg-danger px-3 py-2 text-xs text-error"
-            >
+            <div role="alert" className={`${ERROR_BOX_CLASS} mt-3`}>
               <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
               <span>{panelError}</span>
             </div>
@@ -861,7 +840,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={() => closePanel(true)}
-              className="min-h-11 cursor-pointer rounded-full border border-muted bg-white px-4 py-2 text-xs font-medium text-ink hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+              className={ACTION_BUTTON_CLASS}
             >
               Cancel
             </button>
@@ -870,7 +849,7 @@ export function ManualAccountItem({
               type="button"
               disabled={busy}
               onClick={handleArchiveConfirm}
-              className="min-h-11 cursor-pointer rounded-full bg-warning px-4 py-2 text-xs font-medium text-white hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed disabled:bg-muted"
+              className={CONFIRM_ARCHIVE_CLASS}
             >
               {busy ? "Archiving…" : "Confirm archive"}
             </button>
@@ -879,23 +858,18 @@ export function ManualAccountItem({
       ) : null}
 
       {historyOpen && !account.historyFailed ? (
-        <div
-          id={historyPanelId}
-          className="mt-4 rounded-2xl border border-ink/10 bg-ivory p-4"
-        >
-          <p className="text-xs font-medium text-muted">
+        <div id={historyPanelId} className={PANEL_CLASS}>
+          <p className="text-sm text-muted">
             Balance history shows the latest entry for each date.
           </p>
           {account.balanceHistory.length === 0 ? (
-            <p className="mt-2.5 text-xs text-muted">
-              No balances recorded yet.
-            </p>
+            <p className="mt-2 text-sm text-muted">No balances recorded yet.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-ink/8">
+            <ul className="mt-2 -mb-2.5 divide-y divide-ink/10">
               {account.balanceHistory.map((snapshot, index) => (
                 <li
                   key={`${snapshot.asOfDate}-${snapshot.amount}-${index}`}
-                  className="flex flex-col gap-1 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-wrap items-baseline justify-between gap-x-4 py-2.5 text-sm"
                 >
                   <div>
                     <time
@@ -905,20 +879,12 @@ export function ManualAccountItem({
                       {formatTransactionDate(snapshot.asOfDate)}
                     </time>
                     {snapshot.note ? (
-                      <p className="text-xs text-muted">{snapshot.note}</p>
+                      <p className="text-muted">{snapshot.note}</p>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2 sm:justify-end">
-                    <span className="font-medium text-ink tabular-nums">
-                      {balanceLabel(account.accountType, snapshot)}
-                    </span>
-                    {snapshot.amount !== null &&
-                    isZeroDecimalString(snapshot.amount) ? (
-                      <span className="rounded-full bg-mint px-2 py-0.5 text-[11px] font-medium text-ink">
-                        Zero
-                      </span>
-                    ) : null}
-                  </div>
+                  <span className="font-medium text-ink tabular-nums">
+                    {balanceLabel(account.accountType, snapshot)}
+                  </span>
                 </li>
               ))}
             </ul>

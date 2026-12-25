@@ -6,6 +6,7 @@ import {
   NOTICE_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 
 import { HEADING_CLASS } from "./bank-card";
@@ -114,10 +115,7 @@ export function ConnectBank({
   }
 
   return (
-    <section
-      aria-labelledby={id}
-      className="mt-5 rounded-3xl border border-ink/10 bg-white p-4 text-ink sm:p-6"
-    >
+    <section aria-labelledby={id} className={`${TILE_CLASS} mt-3`}>
       <h3
         id={id}
         ref={headingRef}

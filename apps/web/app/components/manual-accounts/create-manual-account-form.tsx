@@ -8,9 +8,21 @@ import {
   useSyncExternalStore,
   type FormEvent,
 } from "react";
-import { AlertCircle, CheckCircle2, Plus } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { balanceLabel } from "../accounts/balance-label";
+import {
+  ERROR_BOX_CLASS,
+  INPUT_CLASS,
+  LABEL_CLASS,
+  TILE_CLASS,
+} from "../transactions/transactions.styles";
 import { BalanceGuidance, creditConfirmed } from "./balance-guidance";
+import {
+  ACTION_BUTTON_CLASS,
+  FIELD_ERROR_CLASS,
+  HINT_CLASS,
+  SAVE_BUTTON_CLASS,
+} from "./styles";
 import type {
   AccountClassification,
   CreateManualAccountDraft,
@@ -40,14 +52,10 @@ const EMPTY_CREATE_DRAFT: CreateManualAccountDraft = {
 
 interface CreateManualAccountFormProps {
   onCreateAccount: ManualAccountCallbacks["onCreateAccount"];
+  /** Where a button opens and closes it. What was typed stays in between. */
+  open?: boolean;
+  onClose?: () => void;
 }
-
-const INPUT_CLASS =
-  "mt-1.5 block min-h-11 min-w-0 w-full rounded-xl border border-muted bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink/65 aria-[invalid=true]:border-error aria-[invalid=true]:bg-danger";
-
-const LABEL_CLASS = "block text-sm font-medium text-ink";
-const HINT_CLASS = "mt-1 text-xs leading-5 text-muted";
-const ERROR_CLASS = "mt-1.5 text-xs font-medium text-error";
 
 function buildDescribedBy(
   ...ids: (string | undefined | false)[]
@@ -61,6 +69,8 @@ const subscribe = () => () => {};
 
 export function CreateManualAccountForm({
   onCreateAccount,
+  open = true,
+  onClose,
 }: CreateManualAccountFormProps) {
   const idPrefix = useId();
   const localDay = useSyncExternalStore(subscribe, today, () => "");
@@ -78,6 +88,7 @@ export function CreateManualAccountForm({
   const formRef = useRef<HTMLFormElement>(null);
   const isMountedRef = useRef(true);
   const submittingRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const wasBusyRef = useRef(false);
 
@@ -87,6 +98,11 @@ export function CreateManualAccountForm({
       isMountedRef.current = false;
     };
   }, []);
+
+  const opened = open && onClose !== undefined;
+  useEffect(() => {
+    if (opened) headingRef.current?.focus();
+  }, [opened]);
 
   useEffect(() => {
     if (focusInvalidSeq === 0) return;
@@ -216,237 +232,253 @@ export function CreateManualAccountForm({
 
   return (
     <section
-      id="add-account"
+      hidden={!open}
       aria-labelledby={`${idPrefix}-heading`}
-      className="min-w-0 rounded-3xl border border-ink/12 bg-soft p-6 [overflow-wrap:anywhere] sm:p-7"
+      className={`${TILE_CLASS} min-w-0 [overflow-wrap:anywhere]`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2
-            id={`${idPrefix}-heading`}
-            className="font-semibold text-2xl tracking-tight text-ink sm:text-3xl"
-          >
-            Add manual account
-          </h2>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
-            Add something you own or owe. Leave the balance blank if you
-            don&apos;t know it.
-          </p>
-        </div>
-      </div>
+      <h2
+        id={`${idPrefix}-heading`}
+        ref={headingRef}
+        tabIndex={-1}
+        className="w-fit rounded-lg text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+      >
+        Add an account
+      </h2>
+      <p className="mt-1.5 max-w-prose leading-7 text-muted">
+        Add something you own or owe. Leave the balance blank if you don&apos;t
+        know it.
+      </p>
 
       <form
         ref={formRef}
         onSubmit={handleSubmit}
         noValidate
-        className="mt-6 space-y-5"
+        className="mt-5 space-y-5"
       >
-        <fieldset disabled={busy} className="min-w-0 space-y-5">
-          <fieldset>
-            <legend className={LABEL_CLASS}>Asset or debt</legend>
-            <div className="mt-2 grid grid-cols-2 gap-2.5">
-              {(
-                [
-                  {
-                    value: "asset",
-                    label: "Asset",
-                    hint: "Cash, bank, or investment",
-                  },
-                  {
-                    value: "debt",
-                    label: "Debt",
-                    hint: "Card, loan, or mortgage",
-                  },
-                ] as const
-              ).map((option) => {
-                const selected = draft.classification === option.value;
-                const radioId = `${idPrefix}-class-${option.value}`;
-                return (
-                  <label
-                    key={option.value}
-                    htmlFor={radioId}
-                    className={`flex cursor-pointer flex-col rounded-2xl border px-3.5 py-2.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink ${
-                      selected
-                        ? "border-ink bg-action text-ivory"
-                        : "border-muted bg-white text-ink hover:bg-soft"
-                    }`}
-                  >
-                    <input
-                      id={radioId}
-                      type="radio"
-                      name={`${idPrefix}-classification`}
-                      value={option.value}
-                      checked={selected}
-                      onChange={() => handleClassificationChange(option.value)}
-                      className="sr-only"
-                    />
-                    <span className="text-sm font-medium">
-                      {option.label}
-                      {selected && <span aria-hidden> ✓</span>}
-                    </span>
-                    <span
-                      className={`mt-0.5 text-xs ${
-                        selected ? "text-ivory" : "text-muted"
+        <fieldset
+          disabled={busy}
+          className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:gap-8"
+        >
+          <div className="min-w-0 space-y-5">
+            <fieldset>
+              <legend className={LABEL_CLASS}>Asset or debt</legend>
+              <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2.5">
+                {(
+                  [
+                    {
+                      value: "asset",
+                      label: "Asset",
+                      hint: "Cash, bank, or investment",
+                    },
+                    {
+                      value: "debt",
+                      label: "Debt",
+                      hint: "Card, loan, or mortgage",
+                    },
+                  ] as const
+                ).map((option) => {
+                  const selected = draft.classification === option.value;
+                  const radioId = `${idPrefix}-class-${option.value}`;
+                  return (
+                    <label
+                      key={option.value}
+                      htmlFor={radioId}
+                      className={`flex cursor-pointer flex-col rounded-2xl border px-3.5 py-2.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink ${
+                        selected
+                          ? "border-ink bg-action text-ivory"
+                          : "border-muted bg-white text-ink hover:bg-soft"
                       }`}
                     >
-                      {option.hint}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            {fieldErrors.classification ? (
-              <p role="alert" className={ERROR_CLASS}>
-                {fieldErrors.classification}
-              </p>
-            ) : null}
-          </fieldset>
-
-          <div>
-            <label htmlFor={nameId} className={LABEL_CLASS}>
-              Account name{" "}
-              <span className="text-error" aria-hidden="true">
-                *
-              </span>
-            </label>
-            <input
-              id={nameId}
-              required
-              type="text"
-              value={draft.name}
-              onChange={(event) => updateField("name", event.target.value)}
-              placeholder={
-                draft.classification === "asset"
-                  ? "e.g. Pinecrest Checking"
-                  : "e.g. Harbor Rewards Card"
-              }
-              aria-invalid={Boolean(fieldErrors.name)}
-              aria-describedby={buildDescribedBy(
-                fieldErrors.name && nameErrorId,
-              )}
-              autoComplete="off"
-              className={INPUT_CLASS}
-            />
-            {fieldErrors.name ? (
-              <p id={nameErrorId} role="alert" className={ERROR_CLASS}>
-                {fieldErrors.name}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <label htmlFor={typeId} className={LABEL_CLASS}>
-                Account type
-              </label>
-              <select
-                id={typeId}
-                value={draft.accountType}
-                onChange={(event) =>
-                  updateField(
-                    "accountType",
-                    event.target.value as ManualAccountType,
-                  )
-                }
-                aria-invalid={Boolean(fieldErrors.accountType)}
-                aria-describedby={buildDescribedBy(
-                  fieldErrors.accountType && typeErrorId,
-                )}
-                className={INPUT_CLASS}
-              >
-                {typeOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.accountType ? (
-                <p id={typeErrorId} role="alert" className={ERROR_CLASS}>
-                  {fieldErrors.accountType}
+                      <input
+                        id={radioId}
+                        type="radio"
+                        name={`${idPrefix}-classification`}
+                        value={option.value}
+                        checked={selected}
+                        onChange={() =>
+                          handleClassificationChange(option.value)
+                        }
+                        className="sr-only"
+                      />
+                      <span className="text-sm font-medium">
+                        {option.label}
+                        {selected && <span aria-hidden> ✓</span>}
+                      </span>
+                      <span
+                        className={`mt-0.5 text-sm ${
+                          selected ? "text-ivory" : "text-muted"
+                        }`}
+                      >
+                        {option.hint}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {fieldErrors.classification ? (
+                <p role="alert" className={FIELD_ERROR_CLASS}>
+                  {fieldErrors.classification}
                 </p>
               ) : null}
-            </div>
+            </fieldset>
 
             <div>
-              <label htmlFor={currencyId} className={LABEL_CLASS}>
-                Currency{" "}
+              <label htmlFor={nameId} className={LABEL_CLASS}>
+                Account name{" "}
                 <span className="text-error" aria-hidden="true">
                   *
                 </span>
               </label>
-              <select
-                id={currencyId}
+              <input
+                id={nameId}
                 required
-                value={draft.currency}
-                onChange={(event) =>
-                  updateField("currency", event.target.value)
+                type="text"
+                value={draft.name}
+                onChange={(event) => updateField("name", event.target.value)}
+                placeholder={
+                  draft.classification === "asset"
+                    ? "e.g. Pinecrest Checking"
+                    : "e.g. Harbor Rewards Card"
                 }
-                aria-invalid={Boolean(fieldErrors.currency)}
+                aria-invalid={Boolean(fieldErrors.name)}
                 aria-describedby={buildDescribedBy(
-                  currencyHintId,
-                  fieldErrors.currency && currencyErrorId,
+                  fieldErrors.name && nameErrorId,
                 )}
+                autoComplete="off"
                 className={INPUT_CLASS}
-              >
-                <option value="">Select currency…</option>
-                {SUPPORTED_CURRENCY_OPTIONS.map((currency) => (
-                  <option key={currency} value={currency}>
-                    {currency}
-                  </option>
-                ))}
-              </select>
-              <p id={currencyHintId} className={HINT_CLASS}>
-                Choose the currency used on your statement.
-              </p>
-              {fieldErrors.currency ? (
-                <p id={currencyErrorId} role="alert" className={ERROR_CLASS}>
-                  {fieldErrors.currency}
+              />
+              {fieldErrors.name ? (
+                <p id={nameErrorId} role="alert" className={FIELD_ERROR_CLASS}>
+                  {fieldErrors.name}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label htmlFor={typeId} className={LABEL_CLASS}>
+                  Account type
+                </label>
+                <select
+                  id={typeId}
+                  value={draft.accountType}
+                  onChange={(event) =>
+                    updateField(
+                      "accountType",
+                      event.target.value as ManualAccountType,
+                    )
+                  }
+                  aria-invalid={Boolean(fieldErrors.accountType)}
+                  aria-describedby={buildDescribedBy(
+                    fieldErrors.accountType && typeErrorId,
+                  )}
+                  className={INPUT_CLASS}
+                >
+                  {typeOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {fieldErrors.accountType ? (
+                  <p
+                    id={typeErrorId}
+                    role="alert"
+                    className={FIELD_ERROR_CLASS}
+                  >
+                    {fieldErrors.accountType}
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label htmlFor={currencyId} className={LABEL_CLASS}>
+                  Currency{" "}
+                  <span className="text-error" aria-hidden="true">
+                    *
+                  </span>
+                </label>
+                <select
+                  id={currencyId}
+                  required
+                  value={draft.currency}
+                  onChange={(event) =>
+                    updateField("currency", event.target.value)
+                  }
+                  aria-invalid={Boolean(fieldErrors.currency)}
+                  aria-describedby={buildDescribedBy(
+                    currencyHintId,
+                    fieldErrors.currency && currencyErrorId,
+                  )}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Select currency…</option>
+                  {SUPPORTED_CURRENCY_OPTIONS.map((currency) => (
+                    <option key={currency} value={currency}>
+                      {currency}
+                    </option>
+                  ))}
+                </select>
+                <p id={currencyHintId} className={HINT_CLASS}>
+                  Choose the currency used on your statement.
+                </p>
+                {fieldErrors.currency ? (
+                  <p
+                    id={currencyErrorId}
+                    role="alert"
+                    className={FIELD_ERROR_CLASS}
+                  >
+                    {fieldErrors.currency}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor={institutionId} className={LABEL_CLASS}>
+                Institution or label{" "}
+                <span className="font-normal text-muted">(optional)</span>
+              </label>
+              <input
+                id={institutionId}
+                type="text"
+                value={draft.institutionName}
+                onChange={(event) =>
+                  updateField("institutionName", event.target.value)
+                }
+                placeholder="e.g. Pinecrest Credit Union"
+                aria-invalid={Boolean(fieldErrors.institutionName)}
+                aria-describedby={buildDescribedBy(
+                  fieldErrors.institutionName && institutionErrorId,
+                )}
+                autoComplete="off"
+                className={INPUT_CLASS}
+              />
+              {fieldErrors.institutionName ? (
+                <p
+                  id={institutionErrorId}
+                  role="alert"
+                  className={FIELD_ERROR_CLASS}
+                >
+                  {fieldErrors.institutionName}
                 </p>
               ) : null}
             </div>
           </div>
-
-          <div>
-            <label htmlFor={institutionId} className={LABEL_CLASS}>
-              Institution or label{" "}
-              <span className="font-normal text-muted">(optional)</span>
-            </label>
-            <input
-              id={institutionId}
-              type="text"
-              value={draft.institutionName}
-              onChange={(event) =>
-                updateField("institutionName", event.target.value)
-              }
-              placeholder="e.g. Pinecrest Credit Union"
-              aria-invalid={Boolean(fieldErrors.institutionName)}
-              aria-describedby={buildDescribedBy(
-                fieldErrors.institutionName && institutionErrorId,
-              )}
-              autoComplete="off"
-              className={INPUT_CLASS}
-            />
-            {fieldErrors.institutionName ? (
-              <p id={institutionErrorId} role="alert" className={ERROR_CLASS}>
-                {fieldErrors.institutionName}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="rounded-2xl border border-ink/12 bg-white p-4">
+          <div className="min-w-0 rounded-2xl bg-page p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-ink">
+              <h3 className="font-bold">
                 Opening balance{" "}
                 <span className="font-normal text-muted">(optional)</span>
               </h3>
               <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                className={`rounded-full px-3 py-1 text-sm font-medium ${
                   trimmedAmount === ""
-                    ? "bg-ivory text-warning"
+                    ? "border border-warning bg-caution text-warning"
                     : previewIsZero
                       ? "bg-mint text-ink"
                       : hasValidPreviewAmount
-                        ? "bg-soft text-ink"
+                        ? "bg-white text-ink"
                         : "bg-danger text-error"
                 }`}
               >
@@ -490,7 +522,11 @@ export function CreateManualAccountForm({
                   Leave blank if you don&apos;t know it.
                 </p>
                 {fieldErrors.openingBalanceAmount ? (
-                  <p id={amountErrorId} role="alert" className={ERROR_CLASS}>
+                  <p
+                    id={amountErrorId}
+                    role="alert"
+                    className={FIELD_ERROR_CLASS}
+                  >
                     {fieldErrors.openingBalanceAmount}
                   </p>
                 ) : null}
@@ -515,7 +551,11 @@ export function CreateManualAccountForm({
                   className={`${INPUT_CLASS} tabular-nums`}
                 />
                 {fieldErrors.openingBalanceDate ? (
-                  <p id={dateErrorId} role="alert" className={ERROR_CLASS}>
+                  <p
+                    id={dateErrorId}
+                    role="alert"
+                    className={FIELD_ERROR_CLASS}
+                  >
                     {fieldErrors.openingBalanceDate}
                   </p>
                 ) : null}
@@ -542,7 +582,7 @@ export function CreateManualAccountForm({
                 className={INPUT_CLASS}
               />
               {fieldErrors.openingBalanceNote ? (
-                <p id={noteErrorId} role="alert" className={ERROR_CLASS}>
+                <p id={noteErrorId} role="alert" className={FIELD_ERROR_CLASS}>
                   {fieldErrors.openingBalanceNote}
                 </p>
               ) : null}
@@ -560,10 +600,7 @@ export function CreateManualAccountForm({
         </fieldset>
 
         {formError ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-2xl border border-error bg-danger px-4 py-3 text-sm text-error"
-          >
+          <div role="alert" className={ERROR_BOX_CLASS}>
             <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden />
             <span>{formError}</span>
           </div>
@@ -584,15 +621,25 @@ export function CreateManualAccountForm({
           </div>
         ) : null}
 
-        <button
-          ref={submitRef}
-          type="submit"
-          disabled={busy}
-          className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-        >
-          <Plus size={16} aria-hidden />
-          {busy ? "Saving account…" : "Add manual account"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            ref={submitRef}
+            type="submit"
+            disabled={busy}
+            className={SAVE_BUTTON_CLASS}
+          >
+            {busy ? "Saving account…" : "Save account"}
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className={ACTION_BUTTON_CLASS}
+            >
+              Close
+            </button>
+          )}
+        </div>
       </form>
     </section>
   );

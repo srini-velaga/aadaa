@@ -1,7 +1,8 @@
 "use client";
 
 import { lazy, Suspense } from "react";
-import { Loading, Retry } from "../../components/report";
+import { LoadingAccounts } from "../../components/accounts/accounts";
+import { Retry } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
 import { SessionStatus } from "../../session/session-status";
 import { useSession } from "../../session/use-session";
@@ -19,7 +20,7 @@ export function PrivateAccounts({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
   if (session && snapshot.sessionId)
     return (
-      <Suspense fallback={<Loading name="Accounts" />}>
+      <Suspense fallback={<LoadingAccounts announce={false} />}>
         <SignedInAccounts key={snapshot.sessionId} session={session} />
       </Suspense>
     );

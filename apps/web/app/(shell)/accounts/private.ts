@@ -156,7 +156,7 @@ export function privateSource(session: Session, update: Update) {
     const record = { ...details(account), ...balances };
     update((rows) => [record, ...rows.filter((row) => row.id !== account.id)]);
     const message = earlier
-      ? `Your earlier save created ${account.name}. The changed details were not submitted. Rename the account or update its balance in Your accounts. If these details were for a different account, enter them again.`
+      ? `Your earlier save created ${account.name}. The changed details were not submitted. Rename the account or update its balance below. If these details were for a different account, enter them again.`
       : `Saved ${account.name}.`;
     return {
       ok: true,
@@ -321,10 +321,20 @@ export function privateSource(session: Session, update: Update) {
       return Promise.all(
         accounts
           .toSorted((a, b) => a.name.localeCompare(b.name))
-          .map(async (account) => ({
-            ...details(account),
-            ...(await history(account.id)),
-          })),
+          .map(async (account) => {
+            const balances = await history(account.id);
+            // The list has the balance too, so it doesn't take a history to know it.
+            if (balances.historyFailed && account.balance) {
+              const { amount, currency, as_of: asOfDate } = account.balance;
+              balances.currentBalance = {
+                amount,
+                currency,
+                asOfDate,
+                note: undefined,
+              };
+            }
+            return { ...details(account), ...balances };
+          }),
       );
     },
     async onRetryHistory(id: string) {

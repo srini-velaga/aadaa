@@ -6,12 +6,16 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { Plus } from "lucide-react";
 import { Loading, Retry } from "../../components/report";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
-import { PRIMARY_BUTTON_CLASS } from "../../components/transactions/transactions.styles";
+import {
+  PRIMARY_BUTTON_CLASS,
+  TILE_CLASS,
+} from "../../components/transactions/transactions.styles";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver } from "./bank-state";
@@ -25,8 +29,11 @@ import { ShareInvestments } from "./share-investments";
 const SOONEST_MS = 4_000;
 const LATEST_MS = 60_000;
 
+/** For one, two, and more banks. */
+const columns = ["", "lg:grid-cols-2", "md:grid-cols-2 xl:grid-cols-3"];
+
 const ENDED =
-  "This access has ended for good. Archive the old accounts below, then connect the bank as new.";
+  "This access has ended for good. Archive its accounts, then connect the bank as new.";
 
 const NO_CHANGE =
   "That answer can’t change any more. Your accounts below show how things are.";
@@ -182,14 +189,45 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
   };
 }
 
+/** The open accounts of a bank, by name. */
+function accountsOf(
+  bank: Bank,
+  accounts: readonly ManualAccountRecord[] | undefined,
+) {
+  const mine = new Set(bank.accounts.map(({ account_id }) => account_id));
+  return (accounts ?? [])
+    .filter(({ id, archivedAt }) => !archivedAt && mine.has(id))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The banks that have a tile. One that is over and holds nothing has nothing to say. */
+export function shownBanks(
+  banks: readonly BankView[],
+  accounts: readonly ManualAccountRecord[] | undefined,
+) {
+  return banks.filter(
+    (bank) =>
+      bank.state !== "disconnected" ||
+      bank.revocation === "unconfirmed" ||
+      (accounts ? accountsOf(bank, accounts) : bank.accounts).length,
+  );
+}
+
 export function BankConnections({
   source,
   accounts,
+  renderAccount,
+  addAccount,
+  addForm,
   state: { banks, read, current, watch, retry, put },
 }: {
   source: BankSource;
   /** Undefined until they have loaded. */
   accounts: readonly ManualAccountRecord[] | undefined;
+  renderAccount: (account: ManualAccountRecord) => ReactNode;
+  /** The button beside the one that connects a bank, and what it opens. */
+  addAccount: ReactNode;
+  addForm: ReactNode;
   state: ReturnType<typeof useBanks>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
@@ -206,20 +244,6 @@ export function BankConnections({
   const stopRef = useRef<AbortController | null>(null);
   useEffect(() => () => stopRef.current?.abort(), []);
 
-  const names = new Map(
-    accounts
-      ?.filter((account) => !account.archivedAt)
-      .map((account) => [account.id, account.name]),
-  );
-  const investments = new Set(
-    accounts
-      ?.filter((row) => !row.archivedAt && row.accountType === "investment")
-      .map(({ id }) => id),
-  );
-  const accountNames = (bank: Bank) =>
-    bank.accounts
-      .flatMap(({ account_id }) => names.get(account_id) ?? [])
-      .toSorted((a, b) => a.localeCompare(b));
   const answers = (bank: Bank) =>
     bank.answered_copies.map((copy) => {
       const same = accounts?.find(({ id }) => id === copy.same_as);
@@ -239,13 +263,7 @@ export function BankConnections({
             .map((copy) => ({ bank, copy })),
         )[0]
       : undefined;
-  // One that is over and holds nothing has nothing left to say.
-  const visible = banks?.filter(
-    (bank) =>
-      bank.state !== "disconnected" ||
-      bank.revocation === "unconfirmed" ||
-      (accounts ? accountNames(bank) : bank.accounts).length,
-  );
+  const visible = banks && shownBanks(banks, accounts);
 
   function begin(next: Task | null) {
     setTask(next);
@@ -543,14 +561,10 @@ export function BankConnections({
   }
 
   return (
-    <section aria-labelledby="banks-heading" className="mb-10 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2
-          id="banks-heading"
-          className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-        >
-          Your banks
-        </h2>
+    <>
+      {/* Beside the page's title, and below the scene on phones. */}
+      <div className="flex flex-wrap gap-2 *:grow sm:absolute sm:right-0 sm:bottom-full sm:max-w-[70%] sm:justify-end sm:pb-5 sm:*:grow-0">
+        {addAccount}
         {visible && task?.kind !== "connect" ? (
           <button
             ref={connectRef}
@@ -564,161 +578,174 @@ export function BankConnections({
           </button>
         ) : null}
       </div>
+      {addForm}
+      <section aria-labelledby="banks-heading" className="min-w-0">
+        <h2
+          id="banks-heading"
+          className="mt-2 px-2 text-2xl font-extrabold tracking-tight sm:mt-4 sm:px-0"
+        >
+          Your banks
+        </h2>
 
-      <p
-        ref={doneRef}
-        role="status"
-        tabIndex={-1}
-        className={
-          done
-            ? "mt-4 rounded-2xl border border-action bg-white px-4 py-3 text-sm leading-6 text-ink wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-            : "sr-only"
-        }
-      >
-        {done}
-      </p>
+        <p
+          ref={doneRef}
+          role="status"
+          tabIndex={-1}
+          className={
+            done
+              ? "mt-3 rounded-2xl border border-action bg-white px-4 py-3 text-sm leading-6 text-ink wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              : "sr-only"
+          }
+        >
+          {done}
+        </p>
 
-      {task?.kind === "connect" && banks ? (
-        <ConnectBank
-          source={source}
-          banks={banks}
-          onBusy={setBusy}
-          onDuplicate={read}
-          onUnsure={watch}
-          onConnected={(bank) => {
-            put(bank);
-            finishWith(`${bankName(bank)} is connected.`);
-          }}
-          onRepair={(id) => {
-            repair(id).catch(ignoreEnded);
-          }}
-          onClose={() => {
-            flushSync(() => begin(null));
-            connectRef.current?.focus();
-            // It may have been connected after all.
-            read().catch(ignoreEnded);
-          }}
-        />
-      ) : null}
-
-      {questions.length ? (
-        <div className="mt-5 space-y-4">
-          {questions.map(({ bank, copy }) => (
-            <CopyQuestion
-              key={copy.id}
-              bank={bank}
-              copy={copy}
-              accounts={accounts}
-              locked={busy}
-              problem={message?.id === copy.id ? message.text : null}
-              articleRef={(article) => {
-                if (article) questionRefs.current.set(copy.id, article);
-                else questionRefs.current.delete(copy.id);
-              }}
-              onAnswer={(sameAs) =>
-                answerCopy({ bank, copy, sameAs }).catch(ignoreEnded)
-              }
-            />
-          ))}
-        </div>
-      ) : null}
-
-      {reopened ? (
-        <div className="mt-5">
-          <CopyQuestion
-            key={reopened.copy.id}
-            bank={reopened.bank}
-            copy={reopened.copy}
-            before={reopened.copy}
-            articleRef={(article) => {
-              const { id } = reopened.copy;
-              if (article) questionRefs.current.set(id, article);
-              else questionRefs.current.delete(id);
+        {task?.kind === "connect" && banks ? (
+          <ConnectBank
+            source={source}
+            banks={banks}
+            onBusy={setBusy}
+            onDuplicate={read}
+            onUnsure={watch}
+            onConnected={(bank) => {
+              put(bank);
+              finishWith(`${bankName(bank)} is connected.`);
             }}
-            accounts={accounts}
-            locked={busy}
-            problem={message?.id === reopened.copy.id ? message.text : null}
-            onAnswer={(sameAs) =>
-              changeAnswer(reopened.bank, reopened.copy, sameAs).catch(
-                ignoreEnded,
-              )
-            }
+            onRepair={(id) => {
+              repair(id).catch(ignoreEnded);
+            }}
             onClose={() => {
-              begin(null);
-              headings.current.get(reopened.bank.id)?.focus();
+              flushSync(() => begin(null));
+              connectRef.current?.focus();
+              // It may have been connected after all.
+              read().catch(ignoreEnded);
             }}
           />
-        </div>
-      ) : null}
+        ) : null}
 
-      <div className="mt-5">
-        {banks === undefined ? (
-          <Loading name="Banks" />
-        ) : !visible ? (
-          <Retry name="Your banks" retry={retry} />
-        ) : visible.length ? (
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-            {visible.map((bank) => {
-              const mine = task && "id" in task && task.id === bank.id;
-              return (
-                <BankCard
-                  key={bank.id}
-                  bank={bank}
-                  accountNames={accountNames(bank)}
-                  holdsInvestments={bank.accounts.some(({ account_id }) =>
-                    investments.has(account_id),
-                  )}
-                  headingRef={(heading) => {
-                    if (heading) headings.current.set(bank.id, heading);
-                    else headings.current.delete(bank.id);
-                  }}
-                  locked={busy}
-                  repairing={mine && task.kind === "repair" ? task.step : null}
-                  message={message?.id === bank.id ? message.text : null}
-                  answers={answers(bank)}
-                  disconnect={
-                    mine && task.kind === "disconnect"
-                      ? {
-                          busy,
-                          refusal,
-                          onSubmit: (code) => {
-                            disconnect(bank.id, code).catch(ignoreEnded);
-                          },
-                          onCancel: () => {
-                            begin(null);
-                            headings.current.get(bank.id)?.focus();
-                          },
-                        }
-                      : null
-                  }
-                  sharing={
-                    mine && task.kind === "share" ? sharePanel(bank) : null
-                  }
-                  onRepair={() => {
-                    repair(bank.id).catch(ignoreEnded);
-                  }}
-                  onShare={() =>
-                    begin({ kind: "share", id: bank.id, was: bank.holdings })
-                  }
-                  onChangeAnswer={(copy) =>
-                    begin({ kind: "answer", id: bank.id, copy })
-                  }
-                  onStopRepair={() => stopRef.current?.abort()}
-                  onDisconnect={() =>
-                    begin({ kind: "disconnect", id: bank.id })
-                  }
-                />
-              );
-            })}
+        {questions.length ? (
+          <div className="mt-5 space-y-4">
+            {questions.map(({ bank, copy }) => (
+              <CopyQuestion
+                key={copy.id}
+                bank={bank}
+                copy={copy}
+                accounts={accounts}
+                locked={busy}
+                problem={message?.id === copy.id ? message.text : null}
+                articleRef={(article) => {
+                  if (article) questionRefs.current.set(copy.id, article);
+                  else questionRefs.current.delete(copy.id);
+                }}
+                onAnswer={(sameAs) =>
+                  answerCopy({ bank, copy, sameAs }).catch(ignoreEnded)
+                }
+              />
+            ))}
           </div>
-        ) : task?.kind === "connect" ? null : (
-          <p className="max-w-prose rounded-3xl border border-ink/10 bg-soft p-5 leading-7 text-muted sm:p-6">
-            {source.mayConnect()
-              ? "Your last bank sign-in may still finish. The bank then appears here by itself."
-              : "No bank is connected. Connect one to see its accounts here with balances and transactions that update by themselves. You can also add accounts by hand below."}
-          </p>
-        )}
-      </div>
-    </section>
+        ) : null}
+
+        {reopened ? (
+          <div className="mt-5">
+            <CopyQuestion
+              key={reopened.copy.id}
+              bank={reopened.bank}
+              copy={reopened.copy}
+              before={reopened.copy}
+              articleRef={(article) => {
+                const { id } = reopened.copy;
+                if (article) questionRefs.current.set(id, article);
+                else questionRefs.current.delete(id);
+              }}
+              accounts={accounts}
+              locked={busy}
+              problem={message?.id === reopened.copy.id ? message.text : null}
+              onAnswer={(sameAs) =>
+                changeAnswer(reopened.bank, reopened.copy, sameAs).catch(
+                  ignoreEnded,
+                )
+              }
+              onClose={() => {
+                begin(null);
+                headings.current.get(reopened.bank.id)?.focus();
+              }}
+            />
+          </div>
+        ) : null}
+
+        <div className="mt-5">
+          {banks === undefined ? (
+            <Loading name="Banks" />
+          ) : !visible ? (
+            <Retry name="Your banks" retry={retry} />
+          ) : visible.length ? (
+            <div
+              className={`grid grid-cols-1 gap-4 ${columns[Math.min(visible.length, 3) - 1]} ${task && "id" in task ? "items-start" : ""}`}
+            >
+              {visible.map((bank) => {
+                const mine = accountsOf(bank, accounts);
+                const at = task && "id" in task && task.id === bank.id;
+                return (
+                  <BankCard
+                    key={bank.id}
+                    bank={bank}
+                    accounts={mine}
+                    renderAccount={renderAccount}
+                    holdsInvestments={mine.some(
+                      ({ accountType }) => accountType === "investment",
+                    )}
+                    headingRef={(heading) => {
+                      if (heading) headings.current.set(bank.id, heading);
+                      else headings.current.delete(bank.id);
+                    }}
+                    locked={busy}
+                    repairing={at && task.kind === "repair" ? task.step : null}
+                    message={message?.id === bank.id ? message.text : null}
+                    answers={answers(bank)}
+                    disconnect={
+                      at && task.kind === "disconnect"
+                        ? {
+                            busy,
+                            refusal,
+                            onSubmit: (code) => {
+                              disconnect(bank.id, code).catch(ignoreEnded);
+                            },
+                            onCancel: () => {
+                              begin(null);
+                              headings.current.get(bank.id)?.focus();
+                            },
+                          }
+                        : null
+                    }
+                    sharing={
+                      at && task.kind === "share" ? sharePanel(bank) : null
+                    }
+                    onRepair={() => {
+                      repair(bank.id).catch(ignoreEnded);
+                    }}
+                    onShare={() =>
+                      begin({ kind: "share", id: bank.id, was: bank.holdings })
+                    }
+                    onChangeAnswer={(copy) =>
+                      begin({ kind: "answer", id: bank.id, copy })
+                    }
+                    onStopRepair={() => stopRef.current?.abort()}
+                    onDisconnect={() =>
+                      begin({ kind: "disconnect", id: bank.id })
+                    }
+                  />
+                );
+              })}
+            </div>
+          ) : task?.kind === "connect" ? null : (
+            <p className={`${TILE_CLASS} leading-7 text-muted`}>
+              {source.mayConnect()
+                ? "Your last bank sign-in may still finish. The bank then appears here by itself."
+                : "No bank is connected. Connect one to see its accounts here with balances and transactions that update by themselves. You can also add accounts by hand."}
+            </p>
+          )}
+        </div>
+      </section>
+    </>
   );
 }
