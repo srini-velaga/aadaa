@@ -9,20 +9,16 @@ const MERCHANT_NAMES = [
   /^(transaction )?(description|name)$/i,
   /description/i,
 ];
-const NAMES_MERCHANT = /merchant|payee|description|\bname\b/i;
 const PLAIN_AMOUNT = /^amount\b/i;
 /** Names of columns that hold money only one way, or money that did not move. */
 const NOT_AMOUNT =
-  /balance|\bbal\b|debit|credit|\bdr\b|\bcr\b|withdraw|deposit|inflow|outflow|charge|payment|refund|paid|received|spent|\bin\b|\bout\b|original|foreign|fee|tax|price|quantity|total/i;
+  /balance|\bbal\b|debit|credit|\bdr\b|\bcr\b|withdraw|deposit|inflow|outflow|charge|payment|refund|paid|received|spent|income|expense|addition|subtraction|\bin\b|\bout\b|original|foreign|fee|tax|price|quantity|total/i;
 const NOT_DATE = /due|birth|expir|statement/i;
 const NOT_MERCHANT =
   /categor|type|status|address|city|\bstate\b|country|zip|postal|phone|\bid\b|code|number|reference|memo|account|card|currency/i;
 /** Numbers that name something, and balances, which can stand beside any amount. */
 const NOT_A_RIVAL =
-  /balance|\bbal\b|^(?!.*amount).*(number|\bno\b|#|\bid\b|card|account|check|zip|postal|code|reference|phone)/i;
-/** Words that say which way money went. */
-const DIRECTION =
-  /^(?:d|c|in|out|[-+])$|(?:^|[^a-z])(debit|dr|credit|cr|withdrawal|deposit|purchase|sale|charge|fee|interest|expense|payment|refund|return|income)s?(?![a-z])/i;
+  /balance|\bbal\b|^(?!.*amount).*(number|\bno\b|#|\bid\b|card|account|\bcheck\b|zip|postal|code|reference|phone)/i;
 /** Accounts whose files are mostly money going out. */
 const SPENDING: Partial<Record<AccountKind, string>> = {
   credit_card: "a card",
@@ -131,45 +127,23 @@ export function suggest(file: CsvFile): Suggestions {
   return { date, amount, merchant, format: suggestFormat(file, date) };
 }
 
-/** The different words in a column that say which way money went. */
-function wordsIn(file: CsvFile, at: number) {
-  const found = file.rows.flatMap((cells) => {
-    const match = DIRECTION.exec(cells[at] ?? "");
-    return match ? (match[1] ?? match[0]).toLowerCase() : [];
-  });
-  return [...new Set(found)];
-}
-
-const isMoneyIn = (word: string) =>
-  /^(cr|credit|deposit|payment|refund|return|income)$/.test(word);
-
 /**
- * What a plain amount means, with the reason for the owner to judge. Where no amount is
- * negative, the name comes back instead of a column that may tell money in from money
- * out, because then one choice for all rows is likely to be wrong for some.
+ * What a plain amount means, with the reason for the owner to judge. When no amount is
+ * negative, nothing shows which way each one went, so there is no suggestion.
  */
 export function suggestSign(
   file: CsvFile,
   column: string,
   kind: AccountKind,
-): SignSuggestion | string | null {
-  // Half of the amounts, as in a "Credit" column, can need the opposite of the rest.
-  if (!column || NOT_AMOUNT.test(column)) return null;
+): SignSuggestion | "none negative" | null {
+  if (!column) return null;
   const values = valuesOf(file, column);
   if (!most(values, (value) => readAmount(value))) return null;
   const amounts = values.flatMap((value) => readAmount(value) ?? []);
   const isMinus = (amount: string) => amount.startsWith("-");
-  if (!amounts.some(isMinus)) {
-    let unclear = false;
-    for (const [at, name] of file.header.entries()) {
-      const found = wordsIn(file, at);
-      // A merchant's name can hold any of them, such as a late fee or a payment.
-      if (NAMES_MERCHANT.test(name)) unclear ||= found.some(isMoneyIn);
-      else if (found.length > 1 && name) return name;
-      else unclear ||= found.length > 0;
-    }
-    if (unclear) return null;
-  }
+  if (!amounts.some(isMinus)) return "none negative";
+  // It holds only a part of the amounts, which can need the opposite of the rest.
+  if (NOT_AMOUNT.test(column)) return null;
   const account = SPENDING[kind];
   if (account && most(amounts, isMinus))
     return {

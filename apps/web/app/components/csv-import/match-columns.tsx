@@ -224,9 +224,9 @@ export function MatchColumns({
             hint={
               typeof sign === "string" ? (
                 <span className="text-warning">
-                  No amount that can be read has a minus sign, so money in and
-                  money out look alike. “{sign}” may tell them apart, but it
-                  can’t be used. Your choice counts for every row.
+                  No amount that can be read has a minus sign. Your choice
+                  counts for every row, so it fits only if all of them went the
+                  same way.
                 </span>
               ) : sign ? (
                 `${sign.reason} So a plain one is probably ${way}.`
