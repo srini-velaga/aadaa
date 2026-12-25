@@ -149,19 +149,35 @@ def test_browser_import_and_undo(
             page.keyboard.press(key)
         expect(heading(page, "Match the columns")).to_be_focused()
         assert waiting_files(admin) == 0
-        # Neither the format nor the sign has a default.
-        for label in ("Date", "Amount", "Merchant", "Date format", SIGN):
-            expect(page.get_by_label(label, exact=True)).to_have_value("")
+        # What the file makes clear is filled in and marked. The sign never is.
+        merchant = page.get_by_label("Merchant", exact=True)
+        for label, value in (
+            ("Date", "Posted"),
+            ("Amount", "Value"),
+            ("Merchant", "Payee"),
+            ("Date format", "MM/DD/YYYY"),
+        ):
+            field = page.get_by_label(label, exact=True)
+            expect(field).to_have_value(value)
+            expect(field).to_have_accessible_description(re.compile("^Suggested"))
+        sample = main.get_by_role("region", name="How the first rows are read")
+        expect(sample.get_by_role("listitem")).to_have_count(3)
+        expect(sample).to_contain_text("Mar 1, 2026")
+        expect(sample.get_by_text("In or out?")).to_have_count(3)
+        expect(main).to_contain_text("Ignored and not saved: “Memo”")
+        merchant.focus()
+        page.keyboard.press("ArrowDown")
+        expect(merchant).to_have_value("Memo")
+        expect(merchant).to_have_accessible_description("In the first row: empty")
+        expect(sample.get_by_text("Unknown merchant")).to_have_count(3)
+        page.keyboard.press("ArrowUp")
         button(page, "Check the file").click()
-        expect(page.get_by_label("Date", exact=True)).to_be_focused()
-        expect(main.locator("select[aria-invalid=true]")).to_have_count(5)
-        for keys in ("Po", "V", "Pa", "MM/DD/YYYY"):
-            page.keyboard.type(keys)
-            page.keyboard.press("Tab")
+        expect(main.locator("select[aria-invalid=true]")).to_have_count(1)
         expect(page.get_by_label(SIGN)).to_be_focused()
         page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
-        expect(page.get_by_label("Merchant", exact=True)).to_have_value("Payee")
+        expect(merchant).to_have_value("Payee")
+        expect(sample).to_contain_text("-$75.00")
         expect(page.get_by_label("Date format")).to_have_value("MM/DD/YYYY")
         shot("import-columns")
         page.get_by_label(SIGN).focus()
@@ -276,6 +292,7 @@ def test_browser_import_problems(
             (b"", "no column names"),
             (b"Posted,Value\n\xff\xfe,1\n", "UTF-8"),
             (b"Posted,Value\n" + b"1" * 1_000_000, "larger than 1 MB"),
+            (b"03/01/2026,-75.00,Oak\n03/02/2026,-1.00,Fir\n", "not column names"),
         ):
             file.set_input_files(
                 {"name": "bad.csv", "mimeType": "text/csv", "buffer": content}
@@ -283,12 +300,77 @@ def test_browser_import_problems(
             expect(alert).to_contain_text(problem)
             expect(button(page, "Continue")).to_be_disabled()
 
-        # What only the API knows is shown beside its column, or above them all.
-        upload(page, b"Posted,Value,Value,Payee\n03/01/2026,1,1,Oak\n")
-        match_columns(page)
-        button(page, "Check the file").click()
+        # Names that can't be told apart, or are missing, are explained before that too.
+        upload(page, b"Posted,Value,Value,Payee,\n03/01/2026,1,1,Oak,x\n")
+        expect(main).to_contain_text("More than one column is called “Value”")
+        expect(main).to_contain_text("One column has no name")
+        expect(
+            page.get_by_label("Amount", exact=True).get_by_role("option")
+        ).to_have_text(["Choose…", "Posted", "Payee"])
+        button(page, "Back").click()
+        lines = b"Bank,March\n" + b"03/01/2026,1.00,Oak,\n" * 3
+        upload(page, lines)
+        expect(main).to_contain_text("don’t line up with the first row")
+        expect(page.get_by_label("Date", exact=True)).to_have_value("")
+        button(page, "Back").click()
+
+        # A card's sign is suggested with its reason, for the owner to agree to.
+        card = (
+            b"Trans. Date,Post Date,Description,Amount,Category\n"
+            b"03/01/2026,03/02/2026,CORNER SHOP,75.00,Supermarkets\n"
+            b"03/02/2026,03/03/2026,BIRCH BOOKS,12.40,Merchandise\n"
+            b"03/05/2026,03/05/2026,PAYMENT - THANK YOU,-250.00,Payments\n"
+        )
+        upload(page, card, CARD)
+        sign = page.get_by_label(SIGN)
+        expect(sign).to_have_value("")
+        expect(sign).to_have_accessible_description(
+            re.compile("Most amounts are positive, and this is a card")
+        )
+        if shots := os.environ.get("SCREENSHOTS"):
+            for width in (360, 1280):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.screenshot(path=f"{shots}/import-card-{width}.png", full_page=True)
+        button(page, "Use money out").click()
+        expect(sign).to_be_focused()
+        expect(sign).to_have_value("money_out")
+        expect(main).to_contain_text("+$250.00")
+        # The reason was the kind of account, so another kind asks again, like another
+        # amount does.
+        button(page, "Back").click()
+        page.get_by_label("Account", exact=True).select_option(label=BANK)
+        button(page, "Continue").click()
+        expect(sign).to_have_value("")
         amount = page.get_by_label("Amount", exact=True)
-        expect(amount).to_have_accessible_description(re.compile("More than one"))
+        expect(amount).to_have_value("Amount")
+        sign.select_option("money_out")
+        amount.select_option("Category")
+        expect(sign).to_have_value("")
+        sign.select_option("money_out")
+        # A file chosen after it starts over.
+        button(page, "Back").click()
+        upload(page, card)
+        expect(amount).to_have_value("Amount")
+        expect(sign).to_have_value("")
+        expect(button(page, "Use money out")).to_have_count(0)
+        button(page, "Back").click()
+
+        # What the API refuses is shown beside its column, or above them all.
+        path = "**/api/private/v1/imports/preview"
+        upload(page)
+        match_columns(page)
+        detail = {
+            "loc": ["body", "amount_column"],
+            "msg": "No column in the file has this name",
+            "type": "value_error",
+        }
+        page.route(
+            path,
+            lambda route: route.fulfill(status=422, json={"detail": [detail]}),
+            times=1,
+        )
+        button(page, "Check the file").click()
+        expect(amount).to_have_accessible_description(re.compile("No column in"))
         expect(amount).to_be_focused()
         button(page, "Back").click()
         upload(page, b'Posted,Value,Payee\n03/01/2026,1,"Oak\n')
@@ -309,7 +391,6 @@ def test_browser_import_problems(
         button(page, "Back").click()
         upload(page)
         match_columns(page)
-        path = "**/api/private/v1/imports/preview"
         page.route(path, lambda route: route.fulfill(status=503), times=1)
         button(page, "Check the file").click()
         expect(alert).to_contain_text("Nothing was added")
@@ -336,6 +417,7 @@ def test_browser_import_problems(
             button(page, "Back").click()
             page.get_by_label("Account", exact=True).select_option(label=account)
             button(page, "Continue").click()
+            sign.select_option("money_out")
             with page.expect_response(
                 lambda r: r.request.method == "DELETE" and r.status == 204
             ):
@@ -430,6 +512,7 @@ def test_browser_import_problems(
             button(page, "Back").click()
             page.get_by_label("Account", exact=True).select_option(label=CARD)
             button(page, "Continue").click()
+            sign.select_option("money_out")
             check(page)
             button(page, "Cancel").click()
             expect(main).to_contain_text("If a copy of the file is still waiting")
@@ -495,6 +578,54 @@ def test_browser_import_problems(
         button(page, "Add 5,000 transactions").click()
         expect(heading(page, "5,000 transactions added")).to_be_focused()
         assert imported(admin) == 5012
+
+        # Amounts are read in the account's currency, also for what is suggested.
+        with admin.begin() as conn:
+            add_account(conn, FIRST, 799, kind="credit_card", currency="KWD")
+        open_import()
+        rows = b"10.125,Oak\n20.125,Fir\n30.250,Elm\n-5.00,Ash\n-6.00,Yew\n"
+        dinars = b"Amount,Payee\n" + rows
+        upload(page, dinars, BANK)
+        expect(amount).to_have_value("")
+        merchant = page.get_by_label("Merchant", exact=True)
+        expect(merchant).to_have_value("Payee")
+        page.get_by_label("Date", exact=True).select_option("Payee")
+        button(page, "Back").click()
+        chosen = page.get_by_label("Account", exact=True)
+        chosen.select_option(label="Synthetic manual 799")
+        button(page, "Continue").click()
+        expect(amount).to_have_value("Amount")
+        button(page, "Use money out").click()
+        # Another currency asks about the amounts again, and keeps the other choices.
+        button(page, "Back").click()
+        chosen.select_option(label=BANK)
+        button(page, "Continue").click()
+        expect(amount).to_have_value("")
+        expect(sign).to_have_value("")
+        expect(merchant).to_have_value("Payee")
+        expect(page.get_by_label("Date", exact=True)).to_have_value("Payee")
+
+        # While another file is still being opened, the one before it can't be used.
+        button(page, "Back").click()
+        page.evaluate(
+            """() => {
+              const open = File.prototype.arrayBuffer;
+              const wait = new Promise((done) => { window.openFile = done; });
+              File.prototype.arrayBuffer = async function () {
+                await wait;
+                return open.call(this);
+              };
+            }"""
+        )
+        file.set_input_files(
+            {"name": "card.csv", "mimeType": "text/csv", "buffer": card}
+        )
+        expect(button(page, "Continue")).to_be_disabled()
+        page.evaluate("() => window.openFile()")
+        button(page, "Continue").click()
+        expect(amount).to_have_value("Amount")
+        expect(merchant).to_have_value("Description")
+        expect(sign).to_have_value("")
 
         # Without an account there is nowhere to import to, but undoing still works.
         with admin.begin() as conn:
