@@ -160,13 +160,16 @@ def test_settle_once(
     assert_stable_layout(page)
     still = svg.screenshot(style=hide_card)
     assert svg.evaluate("svg => visits.get(svg).size === 0")
-    tolerance = 8
+    # Chromium can keep pixels it drew during the animation, which leaves the edge of a
+    # bird up to 29 levels off. The one-pixel shifts below must still stand out.
+    tolerance = 32
     assert max_channel_delta(page, settled, still) <= tolerance
     assert page.evaluate("started") == []
 
     # Convert one screen pixel to SVG units at each viewport width.
     offset = svg.evaluate("svg => 1 / svg.getScreenCTM().d")
-    for part in ("circle", "[data-hill=far]", "[data-hill=middle]", "[data-hill=near]"):
+    hills = ("[data-hill=far]", "[data-hill=middle]", "[data-hill=near]")
+    for part in ("circle", *hills, "g"):
         shift = f".landscape > {part} {{ transform: translateY({offset}px); }}"
         moved = svg.screenshot(style=hide_card + shift)
         assert max_channel_delta(page, still, moved) > tolerance, part
