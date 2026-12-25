@@ -73,6 +73,17 @@ should return 404 for it and let the person reload. Sync workers must stage page
 before they start writing and must commit the rows with the sync checkpoint, which
 [RKI-11](https://linear.app/rkive15/issue/RKI-11) adds.
 
+`PUT /v1/transfers/{outflow_id}/{inflow_id}` saves the owner's answer about a pair
+([RKI-109](https://linear.app/rkive15/issue/RKI-109)). `accepted` is `true`, `false`, or
+`null` to take the answer back. It returns 409 and saves nothing for two rows that cannot
+be a transfer, because [0007](0007-cash-flow-and-transfers.md) would not apply the answer.
+An old answer that stopped fitting can still be taken back. The response holds every
+transaction that the answer can change. Those all have the same amount, because each
+possible partner of a row does, and so does each partner's rival.
+
+A transaction lists its match, its pairs to review and every pair with an answer. That is
+how the owner finds a rejected pair again, which no other list shows.
+
 ## Reading
 
 `load_ledger` returns the current rows and every decision, as `cash_flow` needs. It

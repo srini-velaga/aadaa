@@ -31,6 +31,9 @@ export {
   formatTransactionAmount,
 } from "./transactions.format";
 export type {
+  AnswerTransfer,
+  AnswerTransferInput,
+  AnswerTransferResult,
   LoadTransactionsResult,
   TransactionAccountOption,
   TransactionCategoryOption,
@@ -40,6 +43,8 @@ export type {
   TransactionPage,
   TransactionQuery,
   TransactionRecord,
+  TransactionTransfer,
+  TransferSaveStatus,
   UpdateCategoryInput,
   UpdateCategoryResult,
   UpdateLeftOutInput,
