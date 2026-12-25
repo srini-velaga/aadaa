@@ -102,16 +102,15 @@ body {
     clamp(-190px, 200px - 30vw, 16px) + 13 * max(0px, 1rem - 16px)
   );
 }
-/* Sign-in. The hills fill what its tiles leave of the window, up to a point. */
+/* Sign-in. The hills stay at the bottom and keep their size from step to step. */
 .public-frame {
   min-height: calc(
     100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)
   );
 }
 .public-frame > .home-landscape {
-  flex: 1 0 auto;
-  height: clamp(200px, 26vw, 380px);
-  max-height: 560px;
+  flex: none;
+  height: clamp(240px, 26vw, 380px);
   margin-top: auto;
 }
 /* Beside the tiles they would fly half behind one. */
@@ -120,9 +119,20 @@ body {
     display: none;
   }
 }
-/* The sky and the ground go on past the edges of the page. */
+/* In a window this low and wide the sun would stick out at the top. */
+@media (width >= 1920px) and (min-aspect-ratio: 3/1) {
+  .public-frame > .home-landscape > circle {
+    display: none;
+  }
+}
+/* The sky and the hills reach every edge of an iPhone, and the content stays clear. */
 :root:has(.public-frame) body {
-  background: linear-gradient(var(--color-mint) 50%, var(--color-ink) 0);
+  padding-inline: 0;
+  background: var(--color-mint)
+    linear-gradient(var(--color-mint) 50%, var(--color-ink) 0);
+}
+.public-frame > :is(header, main) {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 /* Beyond this width the sun would reach the header. */
 @media (min-width: 1920px) {

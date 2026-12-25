@@ -22,7 +22,7 @@ Update this table in the pull request that moves a page.
 
 Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
 
-A tile without a figure, as in [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), opens with a decorative icon on a mint square (`ICON_CLASS`), then its heading. Settings has no scene. Panels inside a tile are filled with `page` and have no border.
+A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
 
 Build Overview tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
@@ -105,7 +105,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | Token | Use | Avoid |
 | --- | --- | --- |
 | `ink` | Main text, focus outlines, the ink tile | Fading important figures |
-| `ivory` | Labels on dark fills | Backgrounds, text on light cards |
+| `ivory` | Labels on dark fills, quiet panels on Accounts until RKI-124 | New backgrounds, text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links, net worth hills | Income series |
@@ -142,7 +142,7 @@ The demo and the private site share it. It asks the API for nothing, so it opens
 
 ## Sign-in
 
-[Sign-in](../apps/web/app/components/public-frame.tsx), the authenticator steps and the page after a deletion are white tiles in the homepage's sky, one below the other and at most 576px wide. The homepage's landscape closes the page and fills what the tiles leave of the window. It carries no data and follows the same motion rules. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
+[Sign-in](../apps/web/app/components/public-frame.tsx), the authenticator steps and the page after a deletion are white tiles in the homepage's sky, one below the other and at most 576px wide. The homepage's landscape stays at the bottom and keeps its size from step to step. It carries no data and follows the same motion rules. From 640px it has no birds, because they would fly half behind a tile. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
 
 ## Logo
 

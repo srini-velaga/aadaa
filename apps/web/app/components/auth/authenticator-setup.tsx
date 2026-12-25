@@ -32,16 +32,15 @@ export function AuthenticatorSetupForm({
       >
         Scan this with your authenticator app
       </h3>
-      <div className="mt-3 rounded-2xl bg-page p-4">
-        {/* eslint-disable-next-line @next/next/no-img-element -- made in memory */}
-        <img
-          src={setup.qrCode}
-          alt="QR code for your authenticator app. The setup key below does the same."
-          width={200}
-          height={200}
-          className="mx-auto box-content size-50 rounded-xl bg-white p-3"
-        />
-      </div>
+      {/* The white of the tile is the quiet edge that a scanner needs. */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- made in memory */}
+      <img
+        src={setup.qrCode}
+        alt="QR code for your authenticator app. The setup key below does the same."
+        width={200}
+        height={200}
+        className="mx-auto mt-5 mb-2 size-[200px] max-w-full object-contain"
+      />
       <a
         href={setup.uri}
         className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"

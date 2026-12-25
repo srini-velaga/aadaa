@@ -8,7 +8,7 @@ it("puts its page between the sky and the hills, without the app menu", () => {
       <p>Steps</p>
     </PublicFrame>,
   );
-  expect(html).toMatch(/^<div class="[^"]* bg-mint"/);
+  expect(html).toMatch(/^<div class="[^"]*(?<= )bg-mint(?=[ "])/);
   expect(html.indexOf("<p>Steps</p>")).toBeLessThan(
     html.indexOf('class="home-landscape"'),
   );

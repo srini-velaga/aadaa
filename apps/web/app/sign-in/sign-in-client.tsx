@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { lastDeletion, shownDeletion } from "../(shell)/settings/deletion";
 import { Authenticators } from "../components/auth/authenticators";
+import { TILE_CLASS } from "../components/transactions/transactions.styles";
 import type { SignInConfig } from "../session/config";
 import { useSession } from "../session/use-session";
 import SignInSteps from "./sign-in-steps";
@@ -30,7 +31,12 @@ export function SignInClient({ config }: { config: SignInConfig }) {
     router.push(shownDeletion(lastDeletion()) ? "/settings" : "/");
   }
 
-  if (entering) return <p role="status">Opening Overview…</p>;
+  if (entering)
+    return (
+      <p role="status" className={TILE_CLASS}>
+        Opening Overview…
+      </p>
+    );
   return (
     <>
       <SignInSteps config={config} onSignedOut={leave} />
