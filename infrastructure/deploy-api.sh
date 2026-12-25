@@ -24,10 +24,12 @@ fi
 if [ -z "$key" ]; then
     login=finance_demo_reader other=private-db-password
     password=DEMO_DB_PASSWORD=demo-db-password:latest
-    sign_in=
+    sign_in= settings=--set-env-vars
 else
     login=finance_private other=demo-db-password
     password=PRIVATE_DB_PASSWORD=private-db-password:latest
+    # Keep the settings of bank-updates.sh, so that a new version turns nothing on or off.
+    settings=--update-env-vars
     issuer="https://$ref.supabase.co/auth/v1"
     # The API trusts one public key, pinned until the next deployment.
     jwk=$(curl -fsS --max-time 30 "$issuer/.well-known/jwks.json" | python3 -c '
@@ -62,7 +64,7 @@ gcloud run deploy aadaa-api --project "$project" --region "$region" \
     --service-account "aadaa-api@$project.iam.gserviceaccount.com" \
     --min-instances 0 --max-instances 1 --concurrency 10 \
     --cpu 1 --memory 512Mi --cpu-boost --timeout 30 \
-    --set-env-vars "^|^POSTGRES_HOST=$host|POSTGRES_PORT=5432|POSTGRES_DB=postgres|POSTGRES_USER=$login.$ref|PGSSLMODE=verify-full|PGSSLROOTCERT=/certs/supabase.crt$sign_in" \
+    "$settings" "^|^POSTGRES_HOST=$host|POSTGRES_PORT=5432|POSTGRES_DB=postgres|POSTGRES_USER=$login.$ref|PGSSLMODE=verify-full|PGSSLROOTCERT=/certs/supabase.crt$sign_in" \
     --update-secrets "$password,/certs/supabase.crt=supabase-ca:latest"
 
 url=$(gcloud run services describe aadaa-api --project "$project" --region "$region" \

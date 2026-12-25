@@ -37,7 +37,12 @@ REPLIES = {
 
 
 def run(
-    tmp_path: Path, script: str, *args: str, jwks: str = "", **replies: str
+    tmp_path: Path,
+    script: str,
+    *args: str,
+    jwks: str = "",
+    stdin: str = "",
+    **replies: str,
 ) -> tuple[int, str]:
     log = tmp_path / "log"
     log.write_text("")
@@ -52,7 +57,9 @@ def run(
         "JWKS": jwks,
     }
     command = ["sh", str(INFRASTRUCTURE / script), *args]
-    result = subprocess.run(command, env=env, capture_output=True, check=False)
+    result = subprocess.run(
+        command, env=env, input=stdin.encode(), capture_output=True, check=False
+    )
     return result.returncode, log.read_text()
 
 
@@ -76,6 +83,8 @@ def test_demo_receives_only_the_read_only_login(tmp_path: Path) -> None:
     assert "PGSSLMODE=verify-full" in line
     assert "DEMO_DB_PASSWORD=demo-db-password:latest" in line
     assert "--max-instances 1 " in line
+    # Whatever the demo was given by hand does not survive a deployment.
+    assert "--set-env-vars" in line and "--update-env-vars" not in line
     for private in ("PRIVATE_DB", "POSTGRES_PASSWORD", "SUPABASE_", "synthetic-"):
         assert private not in line
 
@@ -94,7 +103,7 @@ def test_private_receives_the_private_login_and_sign_in(
         assert other not in line
 
     # gcloud splits the settings at the character between the carets.
-    packed = line.split("--set-env-vars ^|^")[1].split(" --")[0]
+    packed = line.split("--update-env-vars ^|^")[1].split(" --")[0]
     settings = dict(pair.split("=", 1) for pair in packed.split("|"))
     assert settings["POSTGRES_USER"] == "finance_private.syntheticref"
     signed = token(7, iss="https://syntheticref.supabase.co/auth/v1")
