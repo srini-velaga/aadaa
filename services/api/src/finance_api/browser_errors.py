@@ -35,6 +35,7 @@ class Reports:
 
     def clear(self) -> None:
         self._sent.clear()
+        self._since = 0.0
 
     def allow(self, person: UUID) -> bool:
         with self._lock:
