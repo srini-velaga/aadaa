@@ -49,11 +49,11 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-/* The app's own pages. The homepage and sign-in keep ivory until RKI-124 and 125. */
+/* Sign-in keeps ivory until RKI-124. */
 :root:has(.app-shell) {
   --wrap: 1200px;
 }
-:root:has(.app-shell) body {
+:root:has(.app-shell, .home-landscape) body {
   background: var(--color-page);
 }
 /* The menu stays at the bottom of a small window, unless that window is so short, for

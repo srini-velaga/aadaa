@@ -13,7 +13,7 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 | The rest of Overview | New | RKI-122 |
 | Transactions | New | RKI-123 |
 | Accounts, Investments, Settings and sign-in | Old | RKI-124 |
-| Homepage | Old | RKI-125 |
+| Homepage and link preview | New | RKI-125 |
 
 Update this table in the pull request that moves a page.
 
@@ -28,10 +28,10 @@ A list that a tile cuts short ends in one entry for the rest, such as â€œ4 moreâ
 | Token | Value | Use |
 | --- | --- | --- |
 | `page` | `#EEF2F0` | Page background |
-| `mint` | `#A7E3C3` | Sky of the net worth scene, income bars on ink |
-| `peach` | `#FFD9BF` | Sky of the spending scene |
+| `mint` | `#A7E3C3` | Sky of the net worth scene and the homepage, income bars on ink |
+| `peach` | `#FFD9BF` | Sky of the spending scene, last section of the homepage |
 | `action` | `#065B4C` | Net worth hills |
-| `mist` | `#6FB698` | Months without data in the net worth scene |
+| `mist` | `#6FB698` | Months without data in the net worth scene, far hill of the homepage |
 | `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
 | `sun` | `#F26B21` | The sun only. It carries no data |
 | `on-ink-spending` | `#F08A4B` | Spending bars on ink |
@@ -102,7 +102,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | Token | Use | Avoid |
 | --- | --- | --- |
 | `ink` | Main text, focus outlines, the ink tile | Fading important figures |
-| `ivory` | Background of the homepage and sign-in, labels on dark fills | Text on light cards |
+| `ivory` | Background of sign-in, labels on dark fills | Text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links, net worth hills | Income series |
@@ -111,7 +111,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
 | `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
 | `series-primary` | Green for single series on white | Action buttons |
-| `series-secondary` | Orange of the decorative sun | Text or data marks |
+| `series-secondary` | Orange of the sun in the auth preview | Text or data marks |
 
 Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/hills-scene.tsx), the homepage and the auth preview also uses orange. It carries no data.
 
@@ -133,9 +133,9 @@ On each visit the sun and the hills of a scene rise once and the birds glide in.
 
 ## Homepage
 
-The [homepage](../apps/web/app/components/home/home.tsx) and [sign-in](../apps/web/app/components/public-frame.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape spans the window, ends in ink and follows the motion rules above. Text on `ink` is ivory. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
+The [homepage](../apps/web/app/components/home/home.tsx) and [sign-in](../apps/web/app/components/public-frame.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
 
-The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They are still pictures, so the trend line has no arrow keys or table; the linked page has both. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
+The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They take their figures, icons and hills from the tiles of the app. They are still pictures, so the hills have no arrow keys, table or label for the highest month; the linked page has them. The hills end where their scale starts. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
 
 ## Logo
 

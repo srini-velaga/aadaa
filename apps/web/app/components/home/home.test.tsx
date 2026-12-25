@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GROUND, WIDTH } from "../hills/hills";
 import HomePage, { generateMetadata } from "../../page";
 
 vi.mock("next/navigation", () => ({
@@ -76,6 +77,9 @@ it("shows what is unknown and what is partial", () => {
   expect(html()).toContain(
     'aria-label="Net worth from Jan 2025 to Jan 2026, with no data for Aug 2025"',
   );
+  expect(text()).toContain("The hills start at $16K, not zero.");
+  // So the picture has to end where the scale starts.
+  expect(html()).toContain(`viewBox="0 0 ${WIDTH} ${GROUND}"`);
   expect(text()).toMatch(/Vacation savings\s+Unknown on Jan 1, 2026/);
   expect(text().match(/Unavailable/g)).toHaveLength(2);
   expect(text()).toContain("Positions and cash as of Dec 31, 2025.");
@@ -89,7 +93,7 @@ it("has its own link preview", () => {
   expect(title).toBe("aadaa · Your money, in one clear view");
   expect(openGraph).toMatchObject({
     title: "aadaa",
-    images: [{ url: "/social-ivory.png" }],
+    images: [{ url: "/link-preview.png" }],
   });
 });
 
