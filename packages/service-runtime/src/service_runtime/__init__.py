@@ -30,6 +30,7 @@ def create_app(title: str) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get("/readyz", responses={503: {"description": "Database unavailable"}})
     async def ready(response: Response) -> dict[str, str]:
         try:
