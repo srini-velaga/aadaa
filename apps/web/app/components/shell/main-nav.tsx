@@ -33,9 +33,10 @@ export function MainNav() {
       aria-label="Main"
       className="main-menu w-full border-t border-ink/10 bg-white lg:w-auto lg:rounded-[1.75rem] lg:border-0 lg:p-1"
     >
-      <ul className="mx-auto grid max-w-xl grid-cols-5 lg:flex lg:max-w-none lg:flex-wrap lg:justify-center lg:gap-1">
+      <ul className="mx-auto flex max-w-xl lg:max-w-none lg:flex-wrap lg:justify-center lg:gap-1">
         {ROUTES.map(({ href, label, icon: Icon }) => (
-          <li key={href}>
+          // Longer names get more room, so that all five fit in any font.
+          <li key={href} className="min-w-11 flex-auto lg:flex-none">
             {/* The label stops growing where five of them would no longer fit. */}
             <Link
               href={href}
