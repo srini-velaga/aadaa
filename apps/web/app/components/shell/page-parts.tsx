@@ -2,9 +2,12 @@ import type { LucideIcon } from "lucide-react";
 
 export function PageTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h1 className="my-9 text-4xl wrap-anywhere font-semibold tracking-tight sm:my-12 sm:text-5xl">
-      {children}
-    </h1>
+    // The menu names the page on a phone, so there the title is only spoken.
+    <div className="h-5 sm:h-auto sm:pt-6 sm:pb-5">
+      <h1 className="text-[2rem] leading-10 wrap-anywhere font-extrabold tracking-tight max-sm:sr-only">
+        {children}
+      </h1>
+    </div>
   );
 }
 

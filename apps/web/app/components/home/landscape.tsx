@@ -1,4 +1,4 @@
-/** The Overview landscape, drawn for the full width of the window. */
+/** Decorative hills, drawn for the full width of the window. */
 export function HomeLandscape() {
   return (
     <svg
