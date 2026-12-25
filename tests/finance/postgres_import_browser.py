@@ -364,7 +364,10 @@ def test_browser_import_problems(
             b"2026-02-05,2026-02-05,1001,PAYMENT,Payment/Credit,,250.00\n"
             b"2026-02-06,2026-02-06,1001,OAK COFFEE,Dining,4.50,4.50\n"
         )
-        upload(page, two, CARD)
+        upload(page, two, BANK)
+        button(page, "Back").click()
+        page.get_by_label("Account", exact=True).select_option(label=CARD)
+        button(page, "Continue").click()
         layout = page.get_by_label("Amounts are")
         out, into = (page.get_by_label(name, exact=True) for name in MONEY)
         expect(layout).to_have_value("two")
@@ -393,6 +396,13 @@ def test_browser_import_problems(
         button(page, "Check the file").click()
         expect(page.get_by_label("Amount", exact=True)).to_be_focused()
         expect(sign).to_have_attribute("aria-invalid", "true")
+        # Unlike a suggestion, their choice stays with another kind of account.
+        amount.select_option("Credit")
+        button(page, "Back").click()
+        page.get_by_label("Account", exact=True).select_option(label=BANK)
+        button(page, "Continue").click()
+        expect(layout).to_have_value("one")
+        expect(amount).to_have_value("Credit")
         layout.select_option("two")
         check(page)
         button(page, "Cancel").click()
