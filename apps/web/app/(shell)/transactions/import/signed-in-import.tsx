@@ -4,6 +4,7 @@ import { FileUp } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { CsvImport } from "../../../components/csv-import/csv-import";
+import { EarlierImports } from "../../../components/csv-import/earlier-imports";
 import { Loading, Retry, useAnswer } from "../../../components/report";
 import { EmptyState } from "../../../components/shell/page-parts";
 import { readPrivate } from "../../../session/read";
@@ -33,14 +34,18 @@ function Loaded({ source, loadAccounts, accounts }: ReturnType<typeof load>) {
   );
   if (!open.length)
     return (
-      <EmptyState icon={FileUp} title="No account to import into">
-        A file goes into an account that you keep by hand. Add one on{" "}
-        <Link href="/accounts" className="font-semibold text-ink underline">
-          Accounts
-        </Link>
-        , then come back. Accounts from a bank get their transactions from the
-        bank.
-      </EmptyState>
+      <div className="grid grid-cols-1 gap-4 wrap-anywhere">
+        <EmptyState icon={FileUp} title="No account to import into">
+          A file goes into an account that you keep by hand. Add one on{" "}
+          <Link href="/accounts" className="font-semibold text-ink underline">
+            Accounts
+          </Link>
+          , then come back. Accounts from a bank get their transactions from the
+          bank.
+        </EmptyState>
+        {/* Those of an archived account can still be undone. */}
+        <EarlierImports source={source} accounts={all} />
+      </div>
     );
   return (
     <CsvImport

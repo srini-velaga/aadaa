@@ -29,8 +29,13 @@ export type Problems = Partial<Record<keyof Mapping, string>>;
 
 export type CheckResult =
   | { state: "checked"; preview: ImportPreview }
-  /** Nothing was added. */
-  | { state: "refused"; problem: string | null; fields: Problems };
+  /** Nothing was added, but without an answer the file may be waiting. */
+  | {
+      state: "refused";
+      problem: string | null;
+      fields: Problems;
+      unanswered?: boolean;
+    };
 
 export type ConfirmResult =
   /** By an earlier try, when its answer was lost and the choices were others. */

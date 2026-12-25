@@ -194,6 +194,8 @@ export function CsvImport({
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [task, setTask] = useState<"check" | "confirm" | "cancel" | null>(null);
+  /** Accounts whose last check had no answer, so an unknown copy may wait there. */
+  const [unanswered, setUnanswered] = useState<readonly string[]>([]);
 
   const running = useRef(false);
   const reading = useRef(0);
@@ -210,6 +212,9 @@ export function CsvImport({
   const problems = attempted ? { ...refused, ...missing(mapping) } : refused;
   const review = checked && readDecisions(checked.preview, checked.decisions);
   const busy = task !== null;
+  const deleted = unanswered.length
+    ? "If a copy of the file is still waiting, it is deleted within 24 hours."
+    : "The file was deleted.";
 
   function go(next: Step) {
     setNotice(null);
@@ -278,6 +283,11 @@ export function CsvImport({
     // A reason means that the last confirmation is known to have added nothing.
     if (!why && checked?.sent && (await settled(checked))) return;
     const result = await source.check(request);
+    if (result.state === "checked" || result.unanswered)
+      setUnanswered((ids) => [
+        ...ids.filter((id) => id !== request.accountId),
+        ...(result.state === "checked" ? [] : [request.accountId]),
+      ]);
     if (result.state === "refused") {
       setProblem([why, result.problem].filter(Boolean).join(" ") || null);
       if (why)
@@ -399,12 +409,7 @@ export function CsvImport({
       );
     startOver();
     go("choose");
-    setNotice(
-      // The answer to the last check may be what was lost, and with it the new copy.
-      checked.outdated
-        ? "Cancelled. Nothing was added. If a copy of the file is still waiting, it is deleted within 24 hours."
-        : "Cancelled. The file was deleted.",
-    );
+    setNotice(`Cancelled. Nothing was added. ${deleted}`);
   }
 
   const back = (to: Step) => (
@@ -665,7 +670,7 @@ export function CsvImport({
               <li>
                 Money in counts as income only once you give it a category.
               </li>
-              <li>The file was deleted.</li>
+              <li>{deleted}</li>
             </ul>
             <div className="mt-6 flex flex-wrap gap-2">
               <Link href="/transactions" className={PRIMARY_BUTTON_CLASS}>

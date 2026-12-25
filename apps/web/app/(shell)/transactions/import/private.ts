@@ -86,7 +86,7 @@ export function importSource(session: Session): ImportSource {
       } catch {
         // The same as no answer.
       }
-      return REFUSED;
+      return { ...REFUSED, unanswered: true };
     },
 
     async confirm(id, choices) {

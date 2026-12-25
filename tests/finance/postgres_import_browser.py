@@ -370,7 +370,7 @@ def test_browser_import_problems(
 
         # An answer that never arrives can be asked for again without adding twice.
         def lose_reply(route: Route) -> None:
-            assert route.fetch().status == 200
+            assert route.fetch().ok
             route.abort()
 
         confirm = "**/api/private/v1/imports/*/confirm"
@@ -425,6 +425,22 @@ def test_browser_import_problems(
         button(page, "Cancel").click()
         expect(main).to_contain_text("The file was deleted")
         assert (waiting_files(admin), imported(admin)) == (0, 10)
+
+        # A copy whose check had no answer stays in the other account, so nothing
+        # says that it was deleted.
+        upload(page, twice % (4, 4))
+        match_columns(page)
+        page.route(path, lose_reply, times=1)
+        button(page, "Check the file").click()
+        expect(alert).to_contain_text("could not be checked")
+        button(page, "Back").click()
+        page.get_by_label("Account", exact=True).select_option(label=CARD)
+        button(page, "Continue").click()
+        check(page)
+        button(page, "Cancel").click()
+        expect(main).to_contain_text("If a copy of the file is still waiting")
+        expect(main).not_to_contain_text("The file was deleted")
+        assert waiting_files(admin) == 1
         upload(page, twice % (4, 4))
         match_columns(page)
         check(page)
@@ -433,7 +449,8 @@ def test_browser_import_problems(
         page.on("request", lambda r: sent.append(r.url) if "confirm" in r.url else None)
         button(page, "Add 2 transactions").evaluate("el => { el.click(); el.click() }")
         expect(heading(page, "2 transactions added")).to_be_focused()
-        assert (len(sent), imported(admin)) == (1, 12)
+        expect(main).to_contain_text("The file was deleted")
+        assert (waiting_files(admin), len(sent), imported(admin)) == (0, 1, 12)
 
         # An undo that fails says so, even if its question was closed meanwhile.
         held: list[Route] = []
@@ -463,7 +480,7 @@ def test_browser_import_problems(
         expect(heading(page, "5,000 transactions added")).to_be_focused()
         assert imported(admin) == 5012
 
-        # Without an account there is nowhere to import to.
+        # Without an account there is nowhere to import to, but undoing still works.
         with admin.begin() as conn:
             conn.execute(
                 text("UPDATE accounts SET archived_at = now() WHERE owner_id = :id"),
@@ -472,6 +489,10 @@ def test_browser_import_problems(
         page.goto(url + "/transactions/import")
         expect(main).to_contain_text("No account to import into")
         expect(main.get_by_role("link", name="Accounts")).to_be_visible()
+        main.get_by_role("button", name="Undo April 1.csv").click()
+        dialog.get_by_role("button", name="Undo import").click()
+        expect(dialog).to_be_hidden()
+        assert imported(admin) == 5010
 
         # Someone else sees none of it.
         page.goto(url + "/sign-in")
