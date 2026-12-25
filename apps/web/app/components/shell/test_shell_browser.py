@@ -21,7 +21,7 @@ from playwright.sync_api import (
 from tests.finance.postgres import web_server
 
 ROUTES = [
-    ("/", "Overview"),
+    ("/overview", "Overview"),
     ("/accounts", "Accounts"),
     ("/transactions", "Transactions"),
     ("/investments", "Investments"),
@@ -185,12 +185,12 @@ def test_check_api_on_settings(page: Page, width: int) -> None:
         "API unavailable"
     )
 
-    page.goto("/", wait_until="networkidle")
+    page.goto("/overview", wait_until="networkidle")
     expect(page.get_by_role("button", name="Check API")).to_have_count(0)
 
 
 def test_current_page_follows_client_navigation(page: Page) -> None:
-    page.goto("/", wait_until="networkidle")
+    page.goto("/overview", wait_until="networkidle")
     page.evaluate("window.sameDocument = true")
     current = main_nav(page).locator("[aria-current]")
     for path, title in [*ROUTES[1:], ROUTES[0]]:
@@ -208,8 +208,20 @@ def test_current_page_follows_client_navigation(page: Page) -> None:
     expect(current).to_have_text("Settings")
 
 
-def test_previews_are_reachable_and_outside_the_shell(page: Page) -> None:
+def test_the_old_overview_address_still_works(page: Page) -> None:
+    answer = page.request.get("/?ref=shared", max_redirects=0)
+    # Browsers keep a permanent redirect, which would hide a later homepage.
+    assert answer.status == 307
+    assert answer.headers["location"] == "/overview?ref=shared"
     page.goto("/")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Overview")
+    manifest = page.request.get("/manifest.webmanifest").json()
+    # A new id would make browsers treat an installed copy as another app.
+    assert (manifest["id"], manifest["start_url"]) == ("/", "/overview")
+
+
+def test_previews_are_reachable_and_outside_the_shell(page: Page) -> None:
+    page.goto("/overview")
     assert page.locator("a[href*='preview']").count() == 0
     for path in PREVIEWS:
         response = page.goto(path)

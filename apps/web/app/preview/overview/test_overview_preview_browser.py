@@ -15,7 +15,7 @@ def page() -> Generator[Page]:
         tab = browser.new_page(viewport={"width": 360, "height": 800})
         errors = []
         tab.on("pageerror", lambda error: errors.append(str(error)))
-        tab.goto(url, wait_until="networkidle")
+        tab.goto(url + "/overview", wait_until="networkidle")
         yield tab
         browser.close()
         assert not errors

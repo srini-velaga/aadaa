@@ -12,7 +12,7 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
     page.route("**/*.woff2", lambda route: fonts.append(route))
     gates["overview"].set()
     gates["cash-flow"].set()
-    page.goto("/", wait_until="commit")
+    page.goto("/overview", wait_until="commit")
     scene = page.locator(".scene")
     summary = scene.locator("summary")
     expect(summary).to_be_visible()

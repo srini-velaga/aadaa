@@ -4,11 +4,11 @@ import ShellLayout from "../../(shell)/layout";
 import Settings from "../../(shell)/settings/page";
 import Transactions from "../../(shell)/transactions/page";
 
-const route = vi.hoisted(() => ({ pathname: "/" }));
+const route = vi.hoisted(() => ({ pathname: "/overview" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 
 const ROUTES = [
-  ["/", "Overview"],
+  ["/overview", "Overview"],
   ["/accounts", "Accounts"],
   ["/transactions", "Transactions"],
   ["/investments", "Investments"],
@@ -35,12 +35,12 @@ function links(html: string) {
 }
 
 beforeEach(() => {
-  route.pathname = "/";
+  route.pathname = "/overview";
 });
 
 describe("app shell", () => {
   it("puts a skip link to main first, then the five routes, then the page", () => {
-    const html = renderShell("/");
+    const html = renderShell("/overview");
     const [skip, ...rest] = links(html);
     expect(skip).toMatchObject({
       href: "#main-content",

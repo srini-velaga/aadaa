@@ -65,7 +65,7 @@ def wait_for(path: str) -> None:
     while True:
         try:
             with urlopen(f"http://127.0.0.1:{path}", timeout=5) as response:
-                if path.endswith("/"):
+                if path.endswith("/overview"):
                     # React can separate the report name and message with a comment.
                     assert b"Net worth could not be loaded." in response.read().replace(
                         b"<!-- -->", b""
@@ -109,7 +109,7 @@ def test_stack() -> None:
     make("db-down")
 
     stack = subprocess.Popen(["make", "dev"], start_new_session=True)
-    for path in ["8000/readyz", "8001/readyz", "3000/"]:
+    for path in ["8000/readyz", "8001/readyz", "3000/overview"]:
         wait_for(path)
     make("smoke")
     compose("stop", "db")
@@ -152,7 +152,7 @@ def test_stack() -> None:
     children = [
         subprocess.Popen(["make", f"dev-{name}"]) for name in ("api", "worker", "web")
     ]
-    for path in ["8000/readyz", "8001/readyz", "3000/"]:
+    for path in ["8000/readyz", "8001/readyz", "3000/overview"]:
         wait_for(path)
     make("down")
     for child in children:

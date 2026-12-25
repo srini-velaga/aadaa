@@ -751,7 +751,7 @@ def test_browser_possible_copies(
         ask = "Answer the question on Accounts"
 
         def worth(amount: str, warned: bool) -> None:
-            page.goto(url)
+            page.goto(url + "/overview")
             headline = main.locator(".scene")
             expect(headline).to_contain_text(amount)
             flow = main.get_by_role("region", name="Cash flow", exact=True)
@@ -1090,7 +1090,13 @@ def test_browser_demo_loads_no_plaid_code() -> None:
                 else None
             ),
         )
-        for path in ("/", "/accounts", "/investments", "/transactions", "/settings"):
+        for path in (
+            "/overview",
+            "/accounts",
+            "/investments",
+            "/transactions",
+            "/settings",
+        ):
             page.goto(url + path, wait_until="networkidle")
             expect(page.get_by_text("Demo", exact=True)).to_be_visible()
         for ours in (

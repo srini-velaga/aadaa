@@ -159,7 +159,7 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce" if width == 390 else "no-preference")
     observe_layout_shifts(page)
-    page.goto("/", wait_until="commit")
+    page.goto("/overview", wait_until="commit")
     main = page.get_by_role("main")
     expect(main.locator(".landscape")).to_be_visible()
     scene = main.locator(".scene")
@@ -199,7 +199,7 @@ def test_retry_preserves_landscape(
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     gates["fail_once"] = Event()
-    page.goto("/", wait_until="commit")
+    page.goto("/overview", wait_until="commit")
     main = page.get_by_role("main")
     landscape = main.locator("svg.landscape")
     expect(

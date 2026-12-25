@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import OverviewLayout from "./(shell)/(overview)/layout";
-import Overview from "./(shell)/(overview)/page";
-import LoadingOverview from "./(shell)/(overview)/loading";
+import OverviewLayout from "./(shell)/overview/layout";
+import Overview from "./(shell)/overview/page";
+import LoadingOverview from "./(shell)/overview/loading";
 import LoadingAccounts from "./(shell)/accounts/loading";
 import LoadingInvestments from "./(shell)/investments/loading";
 import LoadingTransactions from "./(shell)/transactions/loading";
