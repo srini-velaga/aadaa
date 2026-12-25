@@ -20,8 +20,9 @@ All need a full sign-in ([0004](0004-verified-sessions.md)).
 
 | Request | Effect |
 | --- | --- |
+| `GET /v1/connections/links` | How many bank links are used, and how many there are ([0029](0029-free-bank-links.md)) |
 | `GET /v1/connections/consent` | The terms to show |
-| `POST /v1/connections/link-token` | Stores the consent and opens a new sign-in |
+| `POST /v1/connections/link-token` | Stores the consent and opens a new sign-in, if a bank link is left |
 | `POST /v1/connections` | Exchanges the public token, once for each consent |
 | `POST /v1/connections/{id}/link-token` | Opens the sign-in again, to repair a connection |
 | `POST /v1/connections/{id}/resume` | Updates a repaired or paused connection again |
@@ -116,7 +117,8 @@ the start.
 
 One gap is left: if the same sign-in is sent twice under two consents, one request fails,
 and the other stores the bank just while the first removes it at Plaid, the stored
-connection no longer works. The owner then disconnects it and links the bank again.
+connection no longer works. The owner then disconnects it and links the bank again. That
+uses another bank link, so we [give one back](0029-free-bank-links.md#changing-the-number).
 
 ## An account that gets a new ID
 
@@ -296,7 +298,8 @@ that they had chosen the day before. It
   [Data Access logs](https://docs.cloud.google.com/logging/docs/audit/configure-data-access)
   are on for Cloud KMS, which the [setup](../bank-updates.md) asks for.
 - **There is no copy of the key.** If the key or its Google project is destroyed, every
-  bank has to be linked again, and nothing here can end the old access. Google waits
+  bank has to be linked again, and nothing here can end the old access. We then
+  [give the bank links back](../alerts.md#the-bank-token-key-cannot-be-used). Google waits
   [30 days](https://docs.cloud.google.com/kms/docs/destroy-restore) before it destroys a
   version, and it can be restored until then.
 - **Banks wait for Google.** Each request is tried twice within seconds. After that an

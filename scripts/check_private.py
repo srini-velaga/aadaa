@@ -27,7 +27,14 @@ from database.connection import maintenance_url
 from database.invite import authenticators, give_access, hosted_issuer
 from database.models import AccountRow, Confirmation, Identity, Observation, Owner
 
-READS = ("accounts", "overview", "cash-flow", "transactions", "connections")
+READS = (
+    "accounts",
+    "overview",
+    "cash-flow",
+    "transactions",
+    "connections",
+    "connections/links",
+)
 # The same statements as in docs/deployment.md, Reset a lost authenticator.
 RESET = (
     "DELETE FROM auth.mfa_factors WHERE user_id = :id",

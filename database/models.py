@@ -21,6 +21,11 @@ class Base(DeclarativeBase):
 class Owner(Base):
     __tablename__ = "owners"
     id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Bank links on top of the free ones. Only an administrator changes it, ADR 0029.
+    extra_bank_links: Mapped[int] = mapped_column(server_default="0")
+    __table_args__ = (
+        sa.CheckConstraint("extra_bank_links >= 0", name="only_adds_bank_links"),
+    )
 
 
 class AccountRow(Base):

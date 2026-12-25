@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ERROR_BOX_CLASS,
   NOTICE_BOX_CLASS,
@@ -12,7 +19,8 @@ import {
 import { HEADING_CLASS } from "./bank-card";
 import { bankName, type BankView } from "./bank-status";
 import { type Bank, isOver } from "./bank-state";
-import type { BankSource, Connected } from "./banks";
+import type { BankSource, Connected, Links } from "./banks";
+import { FreeLinks, NONE_LEFT } from "./free-links";
 import {
   Agreement,
   ignoreEnded,
@@ -32,6 +40,7 @@ export function ConnectBank({
   onUnsure,
   onConnected,
   onRepair,
+  onNoneLeft,
   onClose,
 }: {
   source: BankSource;
@@ -44,6 +53,8 @@ export function ConnectBank({
   onUnsure: () => void;
   onConnected: (bank: Bank) => void;
   onRepair: (id: string) => void;
+  /** Every free link is used, so the page has to know that too. */
+  onNoneLeft: () => void;
   onClose: () => void;
 }) {
   const id = useId();
@@ -56,6 +67,14 @@ export function ConnectBank({
   const [version, setVersion] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [links, setLinks] = useState<Links | null>(null);
+  const [full, setFull] = useState(false);
+  // Nobody agrees without having seen the limit, so both load or neither does.
+  const load = useCallback(async () => {
+    const [terms, found] = await Promise.all([source.terms(), source.links()]);
+    setLinks(found);
+    return found && terms;
+  }, [source]);
   /** The banks that were there when Plaid was opened. */
   const [known, setKnown] = useState<readonly string[]>([]);
 
@@ -77,6 +96,11 @@ export function ConnectBank({
     setStep(null);
     if (result.state === "connected") return onConnected(result.bank);
     if (result.state === "stopped") return setMessage(result.message);
+    if (result.state === "limit") {
+      setFull(true);
+      onNoneLeft();
+      return setMessage(`${NONE_LEFT} Nothing was connected.`);
+    }
     if (result.state !== "terms") return setQuestion(result);
     setMessage("The terms have changed. Read them again before you agree.");
     setVersion((n) => n + 1);
@@ -202,9 +226,10 @@ export function ConnectBank({
         </div>
       ) : null}
       <Agreement
-        hidden={step !== null || question !== null}
+        hidden={step !== null || question !== null || full}
         key={version}
-        load={source.terms}
+        before={links && <FreeLinks links={links} />}
+        load={load}
         cancel="Cancel"
         onAgree={(terms) => {
           agreed.current = terms.version;

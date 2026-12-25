@@ -183,10 +183,15 @@ not do this.
    SELECT source_id FROM provider_connections WHERE state <> 'disconnected';
    ```
 
-2. Let the worker finish without them, in Supabase's SQL editor:
+2. Let the worker finish without them, in Supabase's SQL editor. The first statement gives
+   back the [free bank links](adr/0029-free-bank-links.md) that this ends. It runs only once,
+   because it leaves out banks that are disconnected:
 
    ```sql
    BEGIN;
+   UPDATE owners o SET extra_bank_links = extra_bank_links + (
+       SELECT count(*) FROM provider_connections c WHERE c.owner_id = o.id
+       AND c.state NOT IN ('disconnecting', 'disconnected'));
    UPDATE bank_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL;
    UPDATE provider_connections SET state = 'disconnected', next_attempt_at = NULL,
        withdrawn_at = coalesce(withdrawn_at, now()) WHERE state <> 'disconnected';

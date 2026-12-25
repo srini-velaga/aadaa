@@ -282,6 +282,8 @@ def test_an_update_keeps_every_row_and_gives_the_same_rights(
 ) -> None:
     linked.plaid.history = [food(transaction_id="one") | DETAILS]
     linked.link(CHECKING, card(2000))
+    # Without what later revisions add.
+    command.downgrade(CONFIG, "0016")
     fresh = rights(admin)
     tables = [t.name for t in ProviderConnection.metadata.sorted_tables]
 
@@ -297,7 +299,7 @@ def test_an_update_keeps_every_row_and_gives_the_same_rights(
 
     command.downgrade(CONFIG, "0015")
     before, older = content(), rights(admin)
-    command.upgrade(CONFIG, "head")
+    command.upgrade(CONFIG, "0016")
     after = content()
     for table in tables:
         kept = [

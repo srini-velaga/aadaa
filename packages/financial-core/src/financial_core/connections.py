@@ -33,6 +33,10 @@ class HoldingsState(StrEnum):
     UNSUPPORTED = "unsupported"
 
 
+# How many banks a person can link for free, ever. See docs/adr/0029-free-bank-links.md.
+# A lower number disconnects nobody.
+FREE_BANK_LINKS = 3
+
 # What a stored consent calls the holdings. Without it they are never fetched.
 INVESTMENTS = "investments"
 
