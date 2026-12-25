@@ -13,15 +13,23 @@ export type CsvFile = {
   /** How many columns have values but no name. */
   unnamed: number;
   header: string[];
+  /** Whether every complete row is equally long, as when a bank ends each with a comma. */
+  spare: boolean;
   /** The values below the column names, trimmed. */
   rows: string[][];
   /** Whether it was read to its end. Wrong quotes stop it, so that nothing is misread. */
   complete: boolean;
 };
 
-/** Whether a row has a value for each name, and at most empty ones after them. */
-export const fits = (cells: readonly string[], { header }: CsvFile) =>
-  cells.length >= header.length && !cells.slice(header.length).some(Boolean);
+/** Whether a row has a value for each name. Spare commas count only if all rows have them. */
+export const fits = (
+  cells: readonly string[],
+  { header, spare }: Pick<CsvFile, "header" | "spare">,
+) =>
+  cells.length === header.length ||
+  (spare &&
+    cells.length > header.length &&
+    !cells.slice(header.length).some(Boolean));
 
 /**
  * Reads the first rows that are not blank, by the rules of the API's reader. It stops
@@ -96,6 +104,12 @@ export function readCsv(content: Uint8Array): CsvFile | string {
       (name, at) => !name && rows.some((cells) => cells[at]),
     ).length,
     header,
+    spare:
+      new Set(
+        rows
+          .map((cells) => cells.length)
+          .filter((length) => length >= header.length),
+      ).size === 1,
     rows,
     complete,
   };

@@ -10,12 +10,14 @@ const MERCHANT_NAMES = [
   /^(transaction )?(description|name)$/i,
   /description/i,
 ];
+/** Names of columns that hold money only one way, or money that did not move. */
 const NOT_AMOUNT =
-  /\bbal|debit|credit|withdraw|deposit|charge|payment|\bin\b|\bout\b|original|foreign|fee|tax|price|quantity|number|\bno\b|#/i;
+  /balance|\bbal\b|debit|credit|withdraw|deposit|inflow|outflow|charge|payment|\bin\b|\bout\b|original|foreign|fee|tax|price|quantity|number|\bno\b|#/i;
 const NOT_MERCHANT =
   /categor|type|status|address|city|\bstate\b|country|zip|postal|phone|\bid\b|code|number|reference|memo|account|card|currency/i;
-const DIRECTION = /^(debit|dr|withdrawal|credit|cr|deposit)$/i;
-const MONEY_IN = /^(credit|cr|deposit)$/i;
+const MONEY_IN = /^(credit|cr|c|deposit|payment|refund|return)$/i;
+const MONEY_OUT =
+  /^(debit|dr|d|withdrawal|purchase|sale|charge|fee|interest)$/i;
 /** Accounts whose files are mostly money going out. */
 const SPENDING: Partial<Record<AccountKind, string>> = {
   credit_card: "a card",
@@ -50,9 +52,6 @@ function byName(columns: readonly string[], names: readonly RegExp[]) {
   return undefined;
 }
 
-const only = (columns: readonly string[]) =>
-  columns.length === 1 ? columns[0] : "";
-
 /** The format that every date in a column fits, or none. */
 export function suggestFormat(file: CsvFile, column: string) {
   // Rows that were not read could hold another one.
@@ -64,41 +63,62 @@ export function suggestFormat(file: CsvFile, column: string) {
   return formats.size === 1 && format ? format : "";
 }
 
+type Column = { name: string; values: string[] };
+
 /** What the names and values of a file make clear. The rest stays empty. */
 export function suggest(file: CsvFile): Suggestions {
   if (isUneven(file)) return { date: "", amount: "", merchant: "", format: "" };
-  const values = new Map(
-    file.columns.map((column) => [column, valuesOf(file, column)]),
-  );
+  const rows = file.rows.filter((cells) => fits(cells, file));
+  // Also those that can't be chosen, because the right one may be among them.
+  const all = file.header.map((name, at) => ({
+    name,
+    values: rows.map((row) => row[at]),
+  }));
   const holding = (test: (value: string) => unknown) =>
-    file.columns.filter((column) => most(values.get(column)!, test));
+    all.filter(({ values }) => most(values, test));
+
+  /** By name, or else the only one that is left. */
+  function pick(
+    found: readonly Column[],
+    names: readonly RegExp[],
+    left: readonly Column[],
+  ) {
+    if (found.some(({ name }) => file.doubled.includes(name))) return "";
+    const named = found.map(({ name }) => name).filter(Boolean);
+    return (
+      byName(named, names) ??
+      (left.length === 1 && named.includes(left[0].name) ? left[0].name : "")
+    );
+  }
 
   // A posted date that is missing in some rows gives way to one that never is.
   const dated = holding(isDate);
-  const size = (column: string) => values.get(column)!.filter(isDate).length;
+  const size = ({ values }: Column) => values.filter(isDate).length;
   const largest = Math.max(...dated.map(size));
   const dates = dated.filter((column) => size(column) === largest);
-  const date = only(dates) || byName(dates, DATE_NAMES) || "";
+  const date = pick(dates, DATE_NAMES, dates);
 
-  const amounts = holding((value) => readAmount(value)).filter(
-    (column) => !NOT_AMOUNT.test(column),
+  const amount = pick(
+    holding((value) => readAmount(value)).filter(
+      ({ name }) => !NOT_AMOUNT.test(name),
+    ),
+    AMOUNT_NAMES,
+    // Whole numbers alone could count anything. A second column with cents could be the
+    // other half of the amounts, or a balance.
+    all.filter(({ values }) =>
+      values.some((value) => /\.\d\d\W*$/.test(value) && readAmount(value)),
+    ),
   );
-  const amount =
-    byName(amounts, AMOUNT_NAMES) ??
-    // Whole numbers alone could count anything.
-    only(
-      amounts.filter((column) =>
-        values.get(column)!.some((value) => /\.\d\d$/.test(value)),
-      ),
-    );
 
   const texts = holding((value) => /\p{L}/u.test(value)).filter(
-    (column) => !NOT_MERCHANT.test(column),
+    ({ name }) => !NOT_MERCHANT.test(name),
   );
-  const merchant =
-    byName(texts, MERCHANT_NAMES) ??
+  const merchant = pick(
+    texts,
+    MERCHANT_NAMES,
     // Two words that repeat are more likely a kind than a merchant.
-    only(texts.filter((column) => new Set(values.get(column)).size > 2));
+    texts.filter(({ values }) => new Set(values).size > 2),
+  );
 
   return { date, amount, merchant, format: suggestFormat(file, date) };
 }
@@ -107,10 +127,10 @@ export function suggest(file: CsvFile): Suggestions {
 function directions(file: CsvFile) {
   for (const column of file.columns) {
     const values = valuesOf(file, column).filter(Boolean);
-    if (values.length && values.every((value) => DIRECTION.test(value))) {
-      const incoming = values.filter((value) => MONEY_IN.test(value)).length;
-      return { column, both: incoming > 0 && incoming < values.length };
-    }
+    const incoming = values.filter((value) => MONEY_IN.test(value)).length;
+    const outgoing = values.filter((value) => MONEY_OUT.test(value)).length;
+    if (values.length && incoming + outgoing === values.length)
+      return { column, both: incoming > 0 && outgoing > 0 };
   }
 }
 
@@ -124,7 +144,8 @@ export function suggestSign(
   column: string,
   kind: AccountKind,
 ): SignSuggestion | string | null {
-  if (!column) return null;
+  // Half of the amounts, as in a "Credit" column, would need the opposite of the rest.
+  if (!column || NOT_AMOUNT.test(column)) return null;
   const amounts = valuesOf(file, column).flatMap(
     (value) => readAmount(value) ?? [],
   );

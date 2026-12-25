@@ -61,10 +61,11 @@ rules without AI. What is not clear stays empty.
 - **Columns:** most of a column's values must be dates, amounts or text. Its name decides
   between several, and the values alone do when only one fits. With two dates it is the
   posted one, as the ledger keeps, unless some rows lack it. A column whose name speaks of
-  debits, credits or a balance is never the amount.
+  debits, credits or a balance is never the amount. When the right column may be one that
+  can't be chosen, the next best is not taken for it.
 - **Date format:** only when the whole file could be read and every date fits the same one.
 - **Sign:** never filled in. The page gives a reason, such as “Most amounts have no minus
-  sign, and this is a card”, and a button to agree. It says so when no amount has a minus
+  sign, and this is a card”, and a button to agree. Another amount column asks again. It says so when no amount has a minus
   sign and only another column tells money in from money out, because either sign would
   then read some rows wrongly.
 

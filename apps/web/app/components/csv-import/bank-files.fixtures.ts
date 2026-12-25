@@ -76,3 +76,10 @@ export const SIGN_IN_ANOTHER_COLUMN = `Account Number,Transaction Description,Tr
 1001,Oak Payroll,03/02/26,Credit,2500.00,3425.00
 1001,Fern Supply,03/04/26,Debit,31.10,3393.90
 `;
+
+/** Money out, money in and the balance after them, each in a column of its own. */
+export const BALANCE_BESIDE_TWO_AMOUNTS = `"Date","Status","Type","CheckNumber","Description","Withdrawal","Deposit","RunningBalance"
+"03/04/2026","Posted","VISA","","CORNER SHOP","$75.00","","$3,337.60"
+"03/03/2026","Posted","ACH","","OAK PAYROLL","","$2,500.00","$3,412.60"
+"03/02/2026","Posted","VISA","","BIRCH BOOKS","$12.40","","$912.60"
+`;

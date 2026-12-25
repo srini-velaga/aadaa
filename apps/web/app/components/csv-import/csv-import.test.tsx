@@ -36,6 +36,7 @@ describe("reading the start of a file", () => {
       // The last column is a spare comma.
       unnamed: 1,
       header: ["Posted", "Value", "", "Value", ""],
+      spare: true,
       rows: [["03/01", "1", "9", "2", ""]],
       complete: true,
     });

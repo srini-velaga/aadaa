@@ -325,8 +325,8 @@ def test_browser_import_problems(
         upload(page, card, CARD)
         sign = page.get_by_label(SIGN)
         expect(sign).to_have_value("")
-        expect(main).to_contain_text(
-            "Most amounts have no minus sign, and this is a card."
+        expect(sign).to_have_accessible_description(
+            re.compile("Most amounts have no minus sign, and this is a card")
         )
         if shots := os.environ.get("SCREENSHOTS"):
             for width in (360, 1280):
@@ -336,7 +336,13 @@ def test_browser_import_problems(
         expect(sign).to_be_focused()
         expect(sign).to_have_value("money_out")
         expect(main).to_contain_text("+$250.00")
-        # For another account it is not.
+        # It belongs to the file, so another account keeps it. Another amount doesn't.
+        button(page, "Back").click()
+        page.get_by_label("Account", exact=True).select_option(label=BANK)
+        button(page, "Continue").click()
+        expect(sign).to_have_value("money_out")
+        page.get_by_label("Amount", exact=True).select_option("Category")
+        expect(sign).to_have_value("")
         button(page, "Back").click()
         upload(page, card)
         expect(sign).to_have_value("")

@@ -7,7 +7,7 @@ import {
 import { Choice } from "./choice";
 import type { ImportAccount, Mapping, Problems } from "./csv-import.types";
 import { fits, type CsvFile } from "./read-csv";
-import { readAmount, readDate } from "./read-values";
+import { isAccepted, isCutOff, readAmount, readDate } from "./read-values";
 import { count, money } from "./review-rows";
 import { isUneven, suggestFormat, suggestSign } from "./suggest";
 
@@ -82,9 +82,11 @@ function Sample({
                 This row doesn’t line up with the column names.
               </li>
             );
-          const day = format && readDate(cell(cells, date) ?? "", format);
+          const read = format && readDate(cell(cells, date) ?? "", format);
+          const day = read && isAccepted(read) ? read : null;
           const value =
             positive &&
+            !isCutOff(cells.slice(file.header.indexOf(amount))) &&
             readAmount(cell(cells, amount) ?? "", positive, currency);
           return (
             <li
@@ -155,10 +157,16 @@ export function MatchColumns({
     () => suggestSign(file, mapping.amount, account.kind),
     [file, mapping.amount, account.kind],
   );
+  const way =
+    sign && typeof sign !== "string" && sign.positive === "money_in"
+      ? "money in"
+      : "money out";
   const signChoice = useRef<HTMLDivElement>(null);
   const options = file.columns.map((name) => ({ value: name, label: name }));
   const chosen = COLUMNS.map(([field]) => mapping[field]);
-  const ignored = file.columns.filter((name) => !chosen.includes(name));
+  const ignored = [...new Set(file.header)].filter(
+    (name) => name && !chosen.includes(name),
+  );
 
   function change(field: keyof Mapping, value: string) {
     const next = { ...mapping, [field]: value } as Mapping;
@@ -169,6 +177,8 @@ export function MatchColumns({
       marks = marks.filter((name) => name !== "format");
       if (next.format) marks.push("format");
     }
+    // The sign was chosen for the amounts of the other column.
+    if (field === "amount") next.positive = "";
     onChange(field, next, marks);
   }
 
@@ -212,40 +222,33 @@ export function MatchColumns({
             value={mapping.positive}
             options={SIGNS}
             hint={
-              sign
-                ? undefined
-                : "Card files often list purchases without one. Then choose money out."
+              typeof sign === "string" ? (
+                <span className="text-warning">
+                  No amount that can be read has a minus sign, and only “{sign}”
+                  says which way each one went. Either choice would read some of
+                  them the wrong way round.
+                </span>
+              ) : sign ? (
+                `${sign.reason} So one without is probably ${way}.`
+              ) : (
+                "Card files often list purchases without one. Then choose money out."
+              )
             }
             problem={problems.positive}
             onChange={(value) => change("positive", value)}
           />
-          {typeof sign === "string" ? (
-            <p className="mt-1.5 text-sm text-warning">
-              No amount in this file has a minus sign, and only “{sign}” says
-              which way each one went. Either choice would read some of them the
-              wrong way round.
-            </p>
-          ) : (
-            sign &&
-            !mapping.positive && (
-              <div className="mt-2 rounded-2xl bg-page p-3 text-sm leading-6">
-                <p>
-                  {sign.reason} So one without is probably{" "}
-                  {sign.positive === "money_in" ? "money in" : "money out"}.
-                </p>
-                <button
-                  type="button"
-                  className={`${SECONDARY_BUTTON_CLASS} mt-2`}
-                  onClick={() => {
-                    change("positive", sign.positive);
-                    // The button goes away.
-                    signChoice.current?.querySelector("select")?.focus();
-                  }}
-                >
-                  Use {sign.positive === "money_in" ? "money in" : "money out"}
-                </button>
-              </div>
-            )
+          {sign && typeof sign !== "string" && !mapping.positive && (
+            <button
+              type="button"
+              className={`${SECONDARY_BUTTON_CLASS} mt-2`}
+              onClick={() => {
+                change("positive", sign.positive);
+                // The button goes away.
+                signChoice.current?.querySelector("select")?.focus();
+              }}
+            >
+              Use {way}
+            </button>
           )}
         </div>
       </div>

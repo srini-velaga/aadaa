@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as files from "./bank-files.fixtures";
 import { readCsv, type CsvFile } from "./read-csv";
-import { formatOf, readAmount, readDate } from "./read-values";
+import {
+  formatOf,
+  isAccepted,
+  isCutOff,
+  readAmount,
+  readDate,
+} from "./read-values";
 import { isUneven, suggest, suggestFormat, suggestSign } from "./suggest";
 
 const read = (text: string) =>
@@ -19,6 +25,7 @@ describe("suggesting the columns of a bank's file", () => {
     ["BANK_OF_AMERICA_CARD", "Posted Date", "Amount", "Payee", US],
     ["BANK_OF_AMERICA_CHECKING", "", "", "", ""],
     ["CAPITAL_ONE_CARD", "Posted Date", "", "Description", "YYYY-MM-DD"],
+    ["BALANCE_BESIDE_TWO_AMOUNTS", "Date", "", "Description", US],
     [
       "SIGN_IN_ANOTHER_COLUMN",
       "Transaction Date",
@@ -55,12 +62,23 @@ describe("suggesting the columns of a bank's file", () => {
       "Date,Amount,Merchant\nMarch 1,free,7",
     ])
       expect(suggest(read(text))).toEqual(NOTHING);
-    // A doubled name could be either column.
-    expect(
-      suggest(read("Date,Amount,Amount\n2026-03-01,1.50,2.50")),
-    ).toMatchObject({ amount: "" });
-    for (const name of ["Debit Amount", "Running Bal.", "Withdrawals"])
+    for (const name of ["Debit Amount", "Running Bal.", "EndingBalance"])
       expect(suggest(read(`Date,${name}\n2026-03-01,1.50`)).amount).toBe("");
+  });
+
+  it("does not take what is left when the right column can't be chosen", () => {
+    const row = "03/0%/2026,03/0%/2026,Oak %,Fir %,Yew %,%.50,%.50,%.10";
+    const rows = ["1", "2", "3"].map((day) => row.replaceAll("%", day));
+    const names = "Date,Date,Name,Name,Notes,Amount,Amount,Total";
+    expect(suggest(read([names, ...rows].join("\n")))).toEqual(NOTHING);
+    // A second column with cents could be the other half, even with few values.
+    expect(
+      suggest(
+        read(
+          "Date,Paid,Got\n2026-03-01,1.50,\n2026-03-02,2.50,\n2026-03-03,,9.50",
+        ),
+      ).amount,
+    ).toBe("");
   });
 
   it("prefers a date that no row lacks", () => {
@@ -112,6 +130,12 @@ describe("suggesting the sign", () => {
     });
   });
 
+  it("gives none for a column that holds one way only", () => {
+    const file = read(files.CAPITAL_ONE_CARD);
+    for (const column of ["Debit", "Credit"])
+      expect(suggestSign(file, column, "credit_card")).toBeNull();
+  });
+
   it("gives none where either could be right", () => {
     expect(sign(files.DISCOVER, "checking")).toBeNull();
     expect(sign(files.CHASE_CARD, "savings")).toBeNull();
@@ -124,6 +148,9 @@ describe("suggesting the sign", () => {
   it("names a column that alone tells money in from money out", () => {
     for (const kind of ["checking", "credit_card"] as const)
       expect(sign(files.SIGN_IN_ANOTHER_COLUMN, kind)).toBe("Transaction Type");
+    const types =
+      "Date,Amount,Type\n2026-03-01,1.00,Purchase\n2026-03-02,2.00,Payment";
+    expect(sign(types, "credit_card")).toBe("Type");
     // With one word throughout, the rows could all be payments or all purchases.
     expect(
       sign("Date,Amount,Type\n2026-03-01,1.00,Credit", "credit_card"),
@@ -138,6 +165,11 @@ describe("reading single values as the API does", () => {
     expect(readDate("2024-02-29", "YYYY-MM-DD")).toBe("2024-02-29");
     expect(readDate("2026-02-29", "YYYY-MM-DD")).toBeNull();
     expect(formatOf("2026-3-1")).toBeNull();
+    expect(["1899-12-31", "1900-01-01", "2999-01-01"].map(isAccepted)).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 
   it.each([
@@ -155,6 +187,14 @@ describe("reading single values as the API does", () => {
     ["12 USD", null],
   ])("reads the amount %s", (text, amount) => {
     expect(readAmount(text)).toBe(amount);
+  });
+
+  it("finds an amount without quotes that a comma cut off", () => {
+    expect(isCutOff(["2", "500.00"])).toBe(true);
+    expect(isCutOff(["-$2", "500", ""])).toBe(true);
+    expect(isCutOff(["2,500.00", "100"])).toBe(false);
+    expect(isCutOff(["2.00", "500"])).toBe(false);
+    expect(isCutOff(["2", "Oak"])).toBe(false);
   });
 
   it("turns the amount around and minds the currency", () => {

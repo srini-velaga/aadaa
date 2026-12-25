@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { INPUT_CLASS, LABEL_CLASS } from "../transactions/transactions.styles";
 
 /** A labelled select, with what helps to choose and what is wrong with the choice. */
@@ -16,7 +16,7 @@ export function Choice({
   options: readonly { value: string; label: string }[];
   /** Whether the page filled it in. */
   suggested?: boolean;
-  hint?: string;
+  hint?: ReactNode;
   problem?: string;
   onChange: (value: string) => void;
 }) {

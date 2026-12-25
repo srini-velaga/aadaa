@@ -25,11 +25,24 @@ export function readDate(text: string, format: DateFormat): string | null {
     : day;
 }
 
+/** Whether the API takes this day: from 1900, and not after today anywhere on earth. */
+export const isAccepted = (day: string) =>
+  day >= "1900" &&
+  day <= new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 /** The one format that a date fits. No date fits two of them. */
 export const formatOf = (text: string) =>
   FORMATS.find((format) => readDate(text, format)) ?? null;
 
 export const isDate = (text: string) => formatOf(text) !== null;
+
+// An amount such as 2,500.00 without quotes, which CSV reads as two values.
+const CUT_OFF =
+  /^\(?[-+\u2212]?\$?[-+\u2212]?\d{1,3}(?:,\d{3})+(?:\.\d|[^\w,]*(?:[A-Za-z]{2,3}[^\w,]*)?(?:,|$))/;
+
+/** Whether an amount may go on in the next value, given all values from it on. */
+export const isCutOff = (cells: readonly string[]) =>
+  !cells[0]?.includes(",") && CUT_OFF.test(cells.join(","));
 
 /** The exact amount with money in as positive, or null if it can't be used. */
 export function readAmount(
