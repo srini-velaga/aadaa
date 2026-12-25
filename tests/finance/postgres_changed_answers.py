@@ -100,6 +100,8 @@ def report(linked: Linked) -> Any:  # noqa: F811
         seen[name] = found
     seen["accounts"] = linked.send(1, "GET", "/v1/accounts", 200)
     for one in seen["accounts"]:
+        # The bank's balance is saved again each time it is read.
+        (one["balance"] or {}).pop("observed_at", None)
         path = f"/v1/accounts/{one['id']}/balances"
         one["balances"] = [
             (b["as_of"], b["amount"]) for b in linked.send(1, "GET", path, 200)
