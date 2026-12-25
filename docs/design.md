@@ -31,7 +31,7 @@ A list that a tile cuts short ends in one entry for the rest, such as â€œ4 moreâ
 | `mint` | `#A7E3C3` | Sky of the net worth scene and the homepage, income bars on ink |
 | `peach` | `#FFD9BF` | Sky of the spending scene, last section of the homepage |
 | `action` | `#065B4C` | Net worth hills |
-| `mist` | `#6FB698` | Months without data in the net worth scene |
+| `mist` | `#6FB698` | Months without data in the net worth scene, far hill of the homepage |
 | `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
 | `sun` | `#F26B21` | The sun only. It carries no data |
 | `on-ink-spending` | `#F08A4B` | Spending bars on ink |
