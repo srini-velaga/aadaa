@@ -11,6 +11,8 @@ import type { Session } from "../../../session/session";
 const FIELDS: Record<string, keyof Mapping> = {
   date_column: "date",
   amount_column: "amount",
+  money_out_column: "out",
+  money_in_column: "in",
   merchant_column: "merchant",
   date_format: "format",
   positive_amounts: "positive",
@@ -56,8 +58,8 @@ export function importSource(session: Session): ImportSource {
     loadImports,
 
     async check({ accountId, fileName, content, mapping }) {
-      const { format, positive } = mapping;
-      if (!format || !positive) return REFUSED;
+      const { format, layout, positive } = mapping;
+      if (!format || (layout === "one" && !positive)) return REFUSED;
       try {
         const { data, error, response } = await session.call((api, options) =>
           api.POST("/v1/imports/preview", {
@@ -69,9 +71,16 @@ export function importSource(session: Session): ImportSource {
               content: toBase64(content),
               date_column: mapping.date,
               date_format: format,
-              amount_column: mapping.amount,
-              positive_amounts: positive,
               merchant_column: mapping.merchant,
+              ...(layout === "one"
+                ? {
+                    amount_column: mapping.amount,
+                    positive_amounts: positive || null,
+                  }
+                : {
+                    money_out_column: mapping.out,
+                    money_in_column: mapping.in,
+                  }),
             },
           }),
         );

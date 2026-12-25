@@ -23,6 +23,7 @@ CLOSED = UUID(int=705)
 BANK = "Synthetic manual 701"
 CARD = "Synthetic manual 702"
 SIGN = "An amount without a minus sign is"
+MONEY = ("Money out", "Money in")
 # Line 2 matches the stored -75 of March 1. Line 5 repeats line 4. Lines 6 and 7 are
 # one row. Line 8 has no amount, and line 9 is not a date.
 MARCH = b"""\xef\xbb\xbfPosted,Payee,Memo,Value
@@ -354,6 +355,48 @@ def test_browser_import_problems(
         expect(sign).to_have_value("")
         expect(button(page, "Use money out")).to_have_count(0)
         button(page, "Back").click()
+
+        # A file with a column each for money out and money in needs no sign.
+        two = (
+            b"Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n"
+            b"2026-02-01,2026-02-02,1001,CORNER SHOP,Merchandise,75.00,\n"
+            b"2026-02-02,2026-02-03,1001,BIRCH BOOKS,Merchandise,12.40,0.00\n"
+            b"2026-02-05,2026-02-05,1001,PAYMENT,Payment/Credit,,250.00\n"
+            b"2026-02-06,2026-02-06,1001,OAK COFFEE,Dining,4.50,4.50\n"
+        )
+        upload(page, two, CARD)
+        layout = page.get_by_label("Amounts are")
+        out, into = (page.get_by_label(name, exact=True) for name in MONEY)
+        expect(layout).to_have_value("two")
+        expect(out).to_have_value("Debit")
+        expect(into).to_have_value("Credit")
+        expect(sign).to_have_count(0)
+        expect(main).to_contain_text("-$75.00")
+        expect(main).to_contain_text("+$250.00")
+        if shots:
+            for width in (360, 1280):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.screenshot(path=f"{shots}/import-two-{width}.png", full_page=True)
+        into.select_option("Debit")
+        button(page, "Check the file").click()
+        expect(out).to_be_focused()
+        expect(into).to_have_accessible_description(re.compile("different column"))
+        into.select_option("Credit")
+        check(page)
+        expect(main).to_contain_text("+$250.00")
+        expect(main).to_contain_text("-$87.40")
+        expect(main).to_contain_text("both have an amount")
+        button(page, "Back").click()
+        # The owner can say otherwise, and is then asked for the sign.
+        layout.select_option("one")
+        button(page, "Check the file").click()
+        expect(page.get_by_label("Amount", exact=True)).to_be_focused()
+        expect(sign).to_have_attribute("aria-invalid", "true")
+        layout.select_option("two")
+        check(page)
+        button(page, "Cancel").click()
+        expect(main).to_contain_text("The file was deleted")
+        assert waiting_files(admin) == 0
 
         # What the API refuses is shown beside its column, or above them all.
         path = "**/api/private/v1/imports/preview"

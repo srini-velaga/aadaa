@@ -296,3 +296,86 @@ def test_every_mapped_column_exists_once() -> None:
     # An unmapped column can have any name, even a repeated one.
     extra = "Date,Description,Amount,Note,Note\n03/01/2026,Shop,1,a,b\n"
     assert parse_csv(extra.encode(), MAPPING, "USD", LATEST).rows
+
+
+TWO = replace(
+    MAPPING,
+    amount_column=None,
+    positive_amounts=None,
+    money_out_column="Debit",
+    money_in_column="Credit",
+)
+
+
+def parse_two(*lines: str, currency: str = "USD") -> ParsedFile:
+    text = "\n".join(("Date,Description,Debit,Credit,Balance", *lines))
+    return parse_csv(text.encode(), TWO, currency, LATEST)
+
+
+def test_a_column_each_for_money_out_and_money_in() -> None:
+    parsed = parse_two(
+        "03/01/2026,Shop,75.00,,925.00",
+        '03/02/2026,Employer,,"$2,500.10",',
+        # An explicit zero in the other column is no amount.
+        "03/03/2026,Shop,4.50,0.00,1",
+        "03/04/2026,Refund,$0,+500,1",
+        "03/05/2026,Shop,2,-0,1",
+    )
+    assert parsed.rejected == ()
+    assert [str(row.amount.amount) for row in parsed.rows] == [
+        "-75.00",
+        "2500.10",
+        "-4.50",
+        "500",
+        "-2",
+    ]
+    assert parse_two("03/01/2026,Shop,1500,,", currency="JPY").rows
+
+
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ("5,6", "both"),
+        (",", "neither"),
+        ("0.00,0", "neither"),
+        ("-5,", "minus sign"),
+        (",(5)", "minus sign"),
+        ("-5,6", "minus sign"),
+        ("abc,", "plain number"),
+        ("5,abc", "plain number"),
+        ("1.234,", "more decimals"),
+        # Each of these may be one amount that its own comma cut in two.
+        ("2,500.00", "cut off"),
+        (",2,500.00", "cut off"),
+    ],
+)
+def test_two_columns_need_one_plain_amount(values: str, reason: str) -> None:
+    fill = "," * (3 - 1 - values.count(","))
+    parsed = parse_two(f"07/01/2026,Shop,{values}{fill}")
+    assert not parsed.rows
+    [bad] = parsed.rejected
+    assert bad.line == 2
+    if reason != "cut off":
+        # The date is in the future, and every reason is given.
+        assert "future" in bad.reasons[0]
+    assert reason in bad.reasons[-1]
+
+
+def test_amounts_are_in_one_column_or_in_two() -> None:
+    content = b"Date,Description,Debit,Credit,Amount\n03/01/2026,secret,1,,1\n"
+    one = replace(MAPPING, positive_amounts=None)
+    for mapping, field in (
+        (replace(MAPPING, amount_column=None), "amount_column"),
+        (one, "positive_amounts"),
+        (replace(TWO, money_in_column=None), "money_in_column"),
+        (replace(TWO, money_out_column=None), "money_out_column"),
+        (replace(TWO, amount_column="Amount"), "amount_column"),
+        (
+            replace(TWO, positive_amounts=PositiveAmounts.MONEY_IN),
+            "positive_amounts",
+        ),
+        (replace(TWO, money_in_column="Paid in"), "money_in_column"),
+        (replace(TWO, money_in_column="Debit"), "money_in_column"),
+        (replace(TWO, merchant_column="Debit"), "merchant_column"),
+    ):
+        assert rejects(content, mapping)[0] == field

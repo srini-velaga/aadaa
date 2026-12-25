@@ -371,6 +371,58 @@ def test_only_an_open_manual_account_of_the_owner(
     send(1, "DELETE", f"{IMPORTS}/{done['id']}", 204)
 
 
+def test_money_out_and_money_in_from_two_columns(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    send: Send,
+) -> None:
+    def stored() -> dict[str, str]:
+        with admin.connect() as conn:
+            return conn.execute(select(ImportPreviewRow.mapping)).scalar_one()
+
+    one = send(1, "POST", PREVIEW, 201, file(SHOP))
+    # A file that waits during a deployment is read by the code of the other version.
+    assert stored() == {
+        "date_column": "Date",
+        "date_format": "MM/DD/YYYY",
+        "amount_column": "Amount",
+        "positive_amounts": "money_in",
+        "merchant_column": "Description",
+    }
+    send(1, "POST", confirm_url(one), 200, {})
+
+    lines = (
+        "Date,Description,Debit,Credit",
+        "03/01/2026,Synthetic shop,75.00,0.00",
+        "03/02/2026,Synthetic employer,,1200.00",
+        "03/03/2026,Synthetic cafe,4.50,4.50",
+    )
+    body = file() | {"content": b64encode("\n".join(lines).encode()).decode()}
+    del body["amount_column"], body["positive_amounts"]
+    body |= {"money_out_column": "Debit", "money_in_column": "Credit"}
+    two = send(1, "POST", PREVIEW, 201, body)
+    assert (two["money_in"], two["money_out"]) == ("1200.00", "-75.00")
+    [shop, employer] = two["rows"]
+    assert (shop["amount"], employer["amount"]) == ("-75.00", "1200.00")
+    # The row from the other layout is the same transaction.
+    assert shop["possible_duplicate"]["merchant"] == "Synthetic shop"
+    [cafe] = two["rejected"]
+    assert cafe["line"] == 4 and "both" in cafe["reasons"][0]
+    assert stored().keys() == {
+        "date_column",
+        "date_format",
+        "money_out_column",
+        "money_in_column",
+        "merchant_column",
+    }
+    done = send(1, "POST", confirm_url(two), 200, {"skip_lines": [2, 4]})
+    assert done["added"] == 1
+    assert shown(send, 1) == [
+        (str(CHECKING), "Synthetic employer", "1200.00"),
+        (str(CHECKING), "Synthetic shop", "-75.00"),
+    ]
+
+
 def test_unusable_requests_store_nothing(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811
@@ -402,9 +454,14 @@ def test_unusable_requests_store_nothing(
     for change in changes:
         error = send(1, "POST", PREVIEW, 422, file(SHOP, **change))
         assert error["detail"][0]["loc"] == ["body", next(iter(change))]
-    without_sign = file(SHOP)
-    del without_sign["positive_amounts"]
-    send(1, "POST", PREVIEW, 422, without_sign)
+    for field in ("amount_column", "positive_amounts"):
+        without = file(SHOP)
+        del without[field]
+        error = send(1, "POST", PREVIEW, 422, without)
+        assert error["detail"][0]["loc"] == ["body", field]
+    both = file(SHOP, money_out_column="Debit", money_in_column="Credit")
+    error = send(1, "POST", PREVIEW, 422, both)
+    assert error["detail"][0]["loc"] == ["body", "amount_column"]
     assert everything(admin) == before
     preview = send(1, "POST", PREVIEW, 201, file(f"{future},Shop,-1"))
     assert not preview["rows"] and len(preview["rejected"]) == 1
