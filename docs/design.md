@@ -1,6 +1,6 @@
 # Designing for aadaa
 
-Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/overview.tsx), show “Net worth”, the amount, “Change since” with its start date and change, then “As of” with the report date. **Unknown is never zero.**
+Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/overview.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
 
 ## The new look
 
@@ -9,7 +9,8 @@ The owner approved a new look on December 25, 2026. Pages move to it one ticket 
 | Part | Look | Ticket |
 | --- | --- | --- |
 | Colors, category icons and menu | New | RKI-119 |
-| Overview | Old | RKI-120 and RKI-122 |
+| Net worth on Overview | New | RKI-120 |
+| The rest of Overview | Old | RKI-122 |
 | Transactions | Old | RKI-123 |
 | Accounts, Investments, Settings and sign-in | Old | RKI-124 |
 | Homepage | Old | RKI-125 |
@@ -58,8 +59,11 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - Draw a month without data as a pale gap marked “No data”, with no line across it.
 - Label the highest month with its amount.
 - On hover, touch or arrow keys, show one vertical line and change the figure above to that month and its change from the month before. Show **no circles**, on hover or at rest.
+- Take every change from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
 - The sun stays in one place. It never follows the pointer or the timeline.
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
+
+Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.tsx).
 
 ### Menu and rows
 
@@ -92,7 +96,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `ivory` | Background of the homepage and sign-in, labels on dark fills | Text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds and decorative hills only | Text, borders, chart marks |
-| `action` | Primary buttons, links, green hills | Income series |
+| `action` | Primary buttons, links, net worth hills | Income series |
 | `muted` | Supporting text, placeholders, input borders, axes | Text on mint |
 | `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
@@ -100,7 +104,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `series-primary` | Green for income and single series | Action buttons |
 | `series-secondary` | Orange for spending on white cards only | Text or data marks on tinted surfaces |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/(shell)/overview/frame.tsx), the homepage and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/hills-scene.tsx), the homepage and the auth preview also uses orange. It carries no data.
 
 ## Layout, type and controls
 
@@ -114,9 +118,9 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 Pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, shade unknown gaps and break lines across them.
 
-Charts stay still. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
+Charts stay still, apart from the hills. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-The Overview layout keeps one decorative landscape behind the card from the route placeholder through loading, failures, retries and expanded details. On each visit the sun and three green hills rise once and the birds glide in. The ink hill stays still. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills of the net worth scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
 
 ## Homepage
 
@@ -133,4 +137,4 @@ Use the Ink kit artwork and [Wordmark](../apps/web/app/components/wordmark.tsx) 
 - [ ] Capture 360px phone and desktop screenshots with made-up data only.
 - [ ] Tab through controls, check focus and use chart arrows and tables.
 - [ ] Check contrast on actual backgrounds, including disabled and error states.
-- [ ] Enable reduced motion and verify loading and the landscape stay still.
+- [ ] Enable reduced motion and verify that loading, the hills and the homepage landscape stay still.

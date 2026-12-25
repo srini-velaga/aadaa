@@ -39,7 +39,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         main = page.get_by_role("main")
         expect(main.get_by_role("heading", name="No accounts yet")).to_be_visible()
         for role in ("article", "table", "link"):
-            expect(main.locator(".balance-report").get_by_role(role)).to_have_count(0)
+            expect(main.locator(".bg-mint").get_by_role(role)).to_have_count(0)
         expect(main).not_to_contain_text("Unavailable")
         seed(demo)
         seed_history(demo)
@@ -60,9 +60,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$3,643.32")
-        expect(headline.get_by_text("Change since Dec 31, 2024")).to_be_visible()
+        expect(headline.get_by_text("since Dec 31, 2024")).to_be_visible()
         expect(headline.get_by_text("As of Jan 1, 2026")).to_be_visible()
-        summary = headline.locator("summary")
+        summary = headline.locator("summary").first
         expect(summary).to_have_text("Partial: 3 of 4 accounts included")
         expect(summary).to_be_visible()
         assert summary.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
@@ -73,7 +73,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             "Oldest included balance Jan 1, 2026",
             re.compile(r"Read .*\d+:\d\d [AP]M UTC"),
         ]
-        expect(headline.locator("details")).not_to_have_attribute("open", "")
+        expect(headline.locator("details").first).not_to_have_attribute("open", "")
         for fact in facts:
             expect(headline.get_by_text(fact)).to_be_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -88,29 +88,33 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(flow.get_by_text("3 transactions are not counted")).to_be_visible()
         expect(flow.get_by_role("slider")).to_have_count(2)
         trend = balances.get_by_role("slider")
+        chart = flow.get_by_role("slider").first
         figtree = re.compile("figtree", re.I)
         for element in (
             main.get_by_role("heading", name="Overview", exact=True),
             headline.locator("h2"),
-            headline.locator("summary"),
-            trend.locator("svg text").first,
+            headline.locator("summary").first,
+            chart.locator("svg text").first,
         ):
             expect(element).to_have_css("font-family", figtree)
         expect(headline.locator("h2")).to_have_css("font-weight", "600")
         expect(headline.locator(".figure").first).to_have_css(
             "font-variant-numeric", "tabular-nums"
         )
-        expect(trend.locator("svg text").first).to_have_css(
+        expect(chart.locator("svg text").first).to_have_css(
             "font-variant-numeric", "tabular-nums"
         )
         trend.press("Home")
         trend.press("ArrowRight")
-        tip = trend.locator("strong").first
+        expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
+        expect(headline.locator("h2")).to_have_text(re.compile("Net worth, Feb 2025"))
+        trend.press("Escape")
+        chart.press("Home")
+        tip = chart.locator("strong").first
         expect(tip).to_be_visible()
         expect(tip).to_have_css("font-family", figtree)
         expect(tip).to_have_css("font-variant-numeric", "tabular-nums")
-        expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
-        trend.press("Escape")
+        chart.press("Escape")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         link = "/transactions?start=2025-01-01&end=2026-01-01"

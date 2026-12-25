@@ -1,24 +1,21 @@
 import type { components } from "@finance/api-client";
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import { categories, transactionUrl } from "../../(shell)/transactions/filters";
 import { formatTimestamp } from "../account-balance-card-format";
-import { CashFlowChart, NetWorthChart, SpendingChart } from "../charts";
-import {
-  formatExactAmount,
-  UNAVAILABLE,
-  rankByAmount,
-} from "../charts/charts-format";
+import { CashFlowChart, SpendingChart } from "../charts";
+import { rankByAmount } from "../charts/charts-format";
 import {
   EMPTY_TRANSACTION_FILTERS,
   UNCATEGORIZED_FILTER,
 } from "../transactions/transactions.filters";
 import {
   accountName,
-  amountDirection,
   categoryLabel,
   formatTransactionDate as date,
 } from "../transactions/transactions.format";
+import { money } from "./format";
+import { NetWorth, NetWorthFrame } from "./net-worth";
 import type { TransactionAccountOption } from "../transactions/transactions.types";
 
 type Schema = components["schemas"];
@@ -27,14 +24,6 @@ type Props<T> = { report: T; accounts: TransactionAccountOption[] | null };
 const card = "rounded-3xl border border-ink/10 bg-white p-4 sm:p-6";
 const link =
   "text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2";
-const money = (amount: string | null, currency = "USD") =>
-  formatExactAmount(amount, currency, "en-US") ?? UNAVAILABLE;
-
-function signed(value: string, label = value) {
-  const direction = amountDirection(value);
-  if (direction === "none") return label.replace(/^-/, "");
-  return direction === "in" ? "+" + label : label;
-}
 
 /** The owner's own choice to leave transactions out is not a problem with the data. */
 function isProblem({ code }: { code: string }) {
@@ -131,73 +120,14 @@ function Figure({
   );
 }
 
-export function NetWorthFrame({ children }: { children: ReactNode }) {
-  return <div className="grid w-full max-w-lg p-4 sm:p-8">{children}</div>;
-}
-
-export function NetWorthCard({
-  report,
-  accounts,
-  announce = true,
-}: {
-  report?: Schema["Overview"];
-  accounts: TransactionAccountOption[] | null;
-  announce?: boolean;
-}) {
-  return (
-    <div className="scene">
-      <NetWorthFrame>
-        <div className={card + " space-y-3"}>
-          <h2 className="font-semibold text-2xl">Net worth</h2>
-          <p className="min-h-lh text-4xl font-medium tracking-tight tabular-nums sm:text-5xl">
-            {report && (
-              <span className="figure">{money(report.net_worth)}</span>
-            )}
-          </p>
-          {report ? (
-            <BalanceDetails report={report} accounts={accounts} />
-          ) : (
-            <p role={announce ? "status" : undefined}>Loading net worth…</p>
-          )}
-        </div>
-      </NetWorthFrame>
-    </div>
-  );
-}
-
-function BalanceDetails({ report, accounts }: Props<Schema["Overview"]>) {
-  const { change, day, oldest_balance } = report;
-  return (
-    <div className="figure space-y-3">
-      <p>
-        Change since {date(change.since)} ·{" "}
-        <strong>
-          {change.amount === null
-            ? UNAVAILABLE
-            : signed(change.amount, money(change.amount))}
-          {change.percent !== null && ` (${signed(change.percent)}%)`}
-        </strong>
-      </p>
-      <p>
-        As of <time dateTime={day}>{date(day)}</time>
-        {oldest_balance && oldest_balance < day && (
-          <strong className="text-warning"> · Stale</strong>
-        )}
-      </p>
-      <PossibleCopies warnings={report.warnings} />
-      <Coverage report={report} accounts={accounts} />
-    </div>
-  );
-}
-
 function FirstStep({
   archived,
   warnings,
 }: { archived: boolean } & Pick<Report, "warnings">) {
   return (
     <NetWorthFrame>
-      <div className={card + " space-y-3"}>
-        <h2 className="font-semibold text-2xl">
+      <div className="space-y-3">
+        <h2 className="font-extrabold text-3xl tracking-tight">
           {archived ? "No active accounts" : "Start with an account"}
         </h2>
         <p>
@@ -221,44 +151,30 @@ export function Balances({
   accounts,
   signedIn = false,
 }: Props<Schema["Overview"]> & SignedIn) {
-  const trend = useMemo(
-    () => ({
-      currency: report.currency,
-      interval: report.interval,
-      points: report.history,
-    }),
-    [report],
-  );
-  const known = report.history.some(({ amount }) => amount !== null);
-  const chart = (
-    <NetWorthChart state="ready" title="Net worth trend" data={trend} />
-  );
   if (report.coverage.total === 0) {
-    if (signedIn)
+    if (signedIn) {
+      const past = report.history.some(({ amount }) => amount !== null);
       return (
         <>
-          <FirstStep archived={known} warnings={report.warnings} />
-          {known && chart}
+          <FirstStep archived={past} warnings={report.warnings} />
+          {past && <NetWorth report={report} />}
         </>
       );
+    }
     return (
-      <div className={card}>
-        <h2 className="font-semibold text-2xl">No accounts yet</h2>
-      </div>
+      <NetWorthFrame>
+        <h2 className="font-extrabold text-3xl tracking-tight">
+          No accounts yet
+        </h2>
+      </NetWorthFrame>
     );
   }
   return (
-    <section aria-label="Balances" className="contents">
-      <NetWorthCard report={report} accounts={accounts} />
-      {known || report.net_worth !== null ? (
-        chart
-      ) : (
-        <NetWorthChart
-          state="empty"
-          title="Net worth trend"
-          message="No net worth is known for this period yet. The trend starts once an account has a balance in USD."
-        />
-      )}
+    <section aria-label="Balances" className="grid grid-cols-1 gap-4">
+      <NetWorth report={report}>
+        <PossibleCopies warnings={report.warnings} />
+        <Coverage report={report} accounts={accounts} />
+      </NetWorth>
       <div className={card + " grid grid-cols-2 gap-4"}>
         <Figure label="Assets" amount={report.assets} />
         <Figure label="Debts" amount={report.debts} />

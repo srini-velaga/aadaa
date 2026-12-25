@@ -4,7 +4,8 @@ import type { components } from "@finance/api-client";
 import { useEffect, useState } from "react";
 import { Loading, Report, Retry } from "../report";
 import type { TransactionAccountOption } from "../transactions/transactions.types";
-import { Balances, CashFlow, NetWorthCard, NetWorthFrame } from "./overview";
+import { NetWorth, NetWorthFrame } from "./net-worth";
+import { Balances, CashFlow } from "./overview";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource {
@@ -16,9 +17,8 @@ export interface OverviewSource {
 function PendingBalances({ announce = true }: { announce?: boolean }) {
   return (
     <>
-      <NetWorthCard accounts={null} announce={announce} />
-      <div aria-hidden className="h-[34rem] rounded-3xl bg-soft" />
-      <div aria-hidden className="h-24 rounded-3xl bg-soft" />
+      <NetWorth announce={announce} />
+      <div aria-hidden className="h-24 rounded-3xl bg-white" />
     </>
   );
 }

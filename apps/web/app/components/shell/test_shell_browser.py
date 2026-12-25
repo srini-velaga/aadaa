@@ -89,6 +89,8 @@ def test_every_route_fits_the_viewport(page: Page, width: int) -> None:
         assert page.evaluate("document.documentElement.scrollWidth") <= width, path
         links = main_nav(page).get_by_role("link")
         expect(links).to_have_count(len(ROUTES))
+        # The stand-in font can be wider, depending on what the computer has.
+        page.evaluate("document.fonts.ready.then(() => null)")
         for link in links.all():
             bounds = box(link)
             assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width

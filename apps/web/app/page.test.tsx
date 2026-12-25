@@ -44,7 +44,6 @@ it("shows all three loading states without inventing balances", () => {
   );
   expect(html).toContain("Overview");
   expect(html).not.toContain("Check API");
-  expect(html).toContain('class="landscape"');
   expect(html).toMatch(/<h2[^>]*>Net worth<\/h2>/);
   expect(html.match(/Loading net worth…/g)).toHaveLength(1);
   expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(3);

@@ -6,7 +6,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import OverviewLayout from "../../(shell)/overview/layout";
 import Overview from "../../(shell)/overview/page";
-import { Balances, CashFlow, NetWorthCard } from "./overview";
+import { Balances, CashFlow } from "./overview";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -57,7 +57,7 @@ it("dates a partial subtotal even when the trend has a gap", () => {
   const html = render(<Balances report={balances} accounts={accounts} />);
   const [headline, details] = html.split("</details>")[0].split("<details");
   expect(headline).toMatch(
-    /Net worth.*\$1,300\.00.*Change since Nov 30, 2025.*\$300\.00.*30\.00%.*As of .*Dec 31, 2025.*Stale/,
+    /Net worth.*\$1,300<span[^>]*>\.00<\/span>.*<strong>\+\$300\.00 \(\+30\.00%\)<\/strong> <span[^>]*>since Nov 30, 2025.*As of .*Dec 31, 2025.*Stale/,
   );
   expect(details).toContain("Partial: 1 of 2 accounts included</summary>");
   expect(details).toContain("Oldest included balance Dec 29, 2025");
@@ -78,7 +78,7 @@ it.each([balances.day, "2025-12-29"])(
       warnings: [],
       coverage: { ...common.coverage, included: 2, unavailable: [] },
     };
-    const html = render(<NetWorthCard report={report} accounts={accounts} />);
+    const html = render(<Balances report={report} accounts={accounts} />);
     expect(html).toMatch(
       /<summary[^>]*>2 of 2 accounts included<\/summary>.*1:25 PM UTC/,
     );
@@ -161,7 +161,7 @@ it("keeps missing balances and change unavailable", () => {
     />,
   );
   expect(html).toMatch(
-    /Unavailable.*Change since .*Unavailable.*Partial: 0 of 1 accounts included/,
+    /Unavailable.*<strong>Change unavailable<\/strong> <span[^>]*>since Nov 30, 2025.*Partial: 0 of 1 accounts included/,
   );
   expect(html).toContain("One balance is missing.");
   expect(html).not.toContain("Stale");
@@ -356,19 +356,26 @@ it("says what is missing where nothing is known yet", () => {
     />,
   );
   expect(cashFlow).toContain("once an account has posted transactions in USD");
+  expect(cashFlow).toContain("Unavailable");
+  expect(cashFlow).not.toContain("<table");
   const netWorth = render(
-    <Balances report={{ ...balances, net_worth: null }} accounts={accounts} />,
+    <Balances
+      report={{
+        ...balances,
+        net_worth: null,
+        change: { ...balances.change, ...unknownChange },
+      }}
+      accounts={accounts}
+    />,
   );
-  expect(netWorth).toContain("once an account has a balance in USD");
-  for (const html of [cashFlow, netWorth]) {
-    expect(html).toContain("Unavailable");
-    expect(html).not.toContain("<table");
-  }
+  expect(netWorth).toContain(">Unavailable</span>");
+  expect(netWorth).toContain("No net worth is known for this period yet.");
+  expect(netWorth).not.toMatch(/<table|role="slider"|The hills start/);
 });
 
 it("does not call net worth unknown because its trend has only gaps", () => {
   const html = render(<Balances report={balances} accounts={accounts} />);
-  expect(html).toContain("$1,300.00");
+  expect(html).toContain("$1,300<");
   expect(html).not.toContain("No net worth is known");
 });
 
@@ -402,7 +409,7 @@ it("keeps the past of a signed-in owner whose accounts are all archived", () => 
   );
   expect(html).toContain("No active accounts");
   expect(html).not.toContain("Start with an account");
-  expect(html).toContain("Net worth trend");
+  expect(html).toContain("View net worth as a table");
   expect(html).toContain("$900.00");
 });
 
@@ -424,8 +431,8 @@ it("gives a signed-in owner without accounts a first step", () => {
 });
 
 it.each([
-  ["/v1/demo/overview", "Net worth", "$105.00", "$1,300.00"],
-  ["/v1/demo/cash-flow", "Cash flow", "$1,300.00", "$105.00"],
+  ["/v1/demo/overview", "Net worth", "$105.00", "$1,300<"],
+  ["/v1/demo/cash-flow", "Cash flow", "$1,300<", "$105.00"],
 ])(
   "keeps the other report when %s fails",
   async (failed, name, visible, absent) => {
@@ -450,7 +457,6 @@ it.each([
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain("Try again: " + name);
-    expect(html).toContain('class="landscape"');
     if (name === "Net worth") {
       expect(html).not.toMatch(/Loading net worth|>Net worth<\/h2>/);
     }
