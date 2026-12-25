@@ -81,10 +81,13 @@ it("shows what is unknown and what is partial", () => {
   // So the picture has to end where the scale starts.
   expect(html()).toContain(`viewBox="0 0 ${WIDTH} ${GROUND}"`);
   expect(text()).toMatch(/Vacation savings\s+Unknown on Jan 1, 2026/);
-  expect(text().match(/Unavailable/g)).toHaveLength(2);
+  expect(text().match(/Unavailable/g)).toHaveLength(1);
   expect(text()).toContain("Positions and cash as of Dec 31, 2025.");
   expect(text()).toContain(
-    "Valued holdings cover 91.5% of the reported account value.",
+    "91.5% of it has a price. Private note has none, so it is not in the shares.",
+  );
+  expect(html()).toContain(
+    'aria-label="Total market fund 66.7%, Bond fund 18.4%, and Cash 14.9%"',
   );
 });
 

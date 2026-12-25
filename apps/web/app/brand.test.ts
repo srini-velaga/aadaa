@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { buildCashFlowView } from "./components/charts/charts-views";
 import { syntheticCashFlow } from "./components/charts/charts.fixtures";
+import { FIELD_COLORS } from "./components/fields/fields";
 import { palette } from "./palette";
 
 const generated = new Set([
@@ -106,6 +107,15 @@ function contrast(front: string, back: string, alpha = 1) {
   const b = luminance(bg);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
+function over(front: string, back: string, alpha: number) {
+  const below = channels(back);
+  const mixed = channels(front).map((v, i) =>
+    Math.round((v * alpha + below[i] * (1 - alpha)) * 255)
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return "#" + mixed.join("");
+}
 it("keeps text and placeholders at 4.5:1 including disabled text", () => {
   const p = palette;
   const disabledOpacity = 65;
@@ -176,6 +186,18 @@ it.each([
   const text = palette[`${name}-text`];
   expect(contrast(text, palette[`${name}-tint`])).toBeGreaterThanOrEqual(4.5);
   expect(contrast(palette[name], palette.white)).toBeGreaterThanOrEqual(3);
+});
+it("keeps the names and shares on the fields at 4.5:1", () => {
+  const p = palette;
+  for (const { square, text } of Object.values(FIELD_COLORS)) {
+    const fill = p[square.replace("bg-", "") as keyof typeof p];
+    const label = p[text.replace("text-", "") as keyof typeof p];
+    expect(contrast(label, fill), square).toBeGreaterThanOrEqual(4.5);
+    // A field beside the one that is picked, behind a quarter of ink.
+    expect(contrast(label, over(p.ink, fill, 0.25))).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  }
 });
 it("keeps the marks of the scenes and the ink tile at 3:1", () => {
   const p = palette;

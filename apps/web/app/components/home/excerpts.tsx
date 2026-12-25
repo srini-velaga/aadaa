@@ -11,8 +11,11 @@ import {
   toPlotNumber,
   UNAVAILABLE,
 } from "../charts/charts-format";
+import { FieldPicture } from "../fields/field-picture";
 import { scaleOf } from "../hills/hills";
 import { closingDay } from "../investments/closing-day";
+import type { InvestmentsData } from "../investments/investments.types";
+import { readHoldings } from "../investments/parts";
 import type { ManualAccountType } from "../manual-accounts/manual-accounts.types";
 import { BigAmount } from "../overview/tile";
 import {
@@ -208,59 +211,55 @@ function AccountsExcerpt({ demo }: { demo: string }) {
   );
 }
 
-const percent = new Intl.NumberFormat("en-US", {
-  style: "percent",
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-});
-const FILLS = ["bg-action", "bg-series-primary", "bg-muted"];
+const list = new Intl.ListFormat("en-US");
 
 function InvestmentsExcerpt({ demo }: { demo: string }) {
-  const { account_value, holdings } = excerpts.investments;
-  const { as_of, positions, cash } = holdings;
+  const { currency, account_value, holdings: snapshot } = excerpts.investments;
+  const { holdings, fields } = readHoldings({
+    currency,
+    positions: snapshot.positions as InvestmentsData["positions"],
+    cash: snapshot.cash.amount,
+  });
   const covered = coverageOfAccount(
-    [cash.amount, ...positions.map(({ value }) => value?.amount ?? null)],
+    holdings.map(({ amount }) => amount),
     account_value.amount,
     "en-US",
   );
-  const parts = [
-    ...positions.filter(({ share }) => share !== null),
-    { name: "Cash", share: cash.share },
-    ...positions.filter(({ share }) => share === null),
-  ];
+  const unpriced = holdings.filter(({ amount }) => amount === null);
   return (
     <Excerpt
       href={demo + "/investments"}
       title="Investments"
       about="What you hold, and how it splits"
+      picture={
+        <div
+          role="img"
+          aria-label={list.format(
+            fields.map(({ name, share }) => `${name} ${share}`),
+          )}
+          className="relative mt-auto h-47.5 sm:h-56"
+        >
+          <FieldPicture fields={fields} still />
+        </div>
+      }
     >
-      <ul className="mt-auto space-y-4">
-        {parts.map(({ name, share }, index) => (
-          <li key={name}>
-            <p className="flex flex-wrap justify-between gap-x-4">
-              <span>{name}</span>
-              <span className="font-medium">
-                {share === null ? UNAVAILABLE : percent.format(Number(share))}
-              </span>
-            </p>
-            {share !== null && (
-              <div
-                aria-hidden
-                className="mt-1.5 h-2 overflow-hidden rounded-full bg-soft"
-              >
-                <div
-                  className={`h-full rounded-full ${FILLS[index % FILLS.length]}`}
-                  style={{ width: `${Number(share) * 100}%` }}
-                />
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      <p className="text-sm text-muted">
-        Positions and cash as of {date(closingDay(as_of))}. Valued holdings
-        cover {covered} of the reported account value.
-      </p>
+      <div>
+        <p>
+          <BigAmount
+            amount={account_value.amount}
+            className="text-5xl sm:text-6xl"
+          />
+        </p>
+        <p className="mt-3">
+          Reported account value, {date(account_value.as_of)}
+        </p>
+        <p>
+          {covered} of it has a price.{" "}
+          {unpriced.length > 0 &&
+            `${list.format(unpriced.map(({ name }) => name))} has none, so it is not in the shares.`}
+        </p>
+        <p>Positions and cash as of {date(closingDay(snapshot.as_of))}.</p>
+      </div>
     </Excerpt>
   );
 }

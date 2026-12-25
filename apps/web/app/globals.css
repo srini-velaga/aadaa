@@ -19,6 +19,10 @@
   --color-peach: #ffd9bf;
   --color-mist: #6fb698;
   --color-sun: #f26b21;
+  --color-wheat: #f2b92e;
+  --color-lake: #1b7f9e;
+  --color-clay: #8c4a2f;
+  --color-stone: #b3bcb7;
   --color-on-ink-spending: #f08a4b;
   --color-on-ink-muted: #b7c4bd;
   --color-housing: #3b5bdb;
@@ -142,6 +146,10 @@ body {
 }
 .home-landscape [data-hill="middle"] {
   fill: color-mix(in srgb, var(--color-action), var(--color-mint));
+}
+/* The sky shows between two fields. */
+.field-gap {
+  stroke: var(--color-mint);
 }
 /* Distances are in the homepage's own units. */
 @keyframes rise-sun {

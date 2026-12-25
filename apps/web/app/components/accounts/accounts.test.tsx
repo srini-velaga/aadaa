@@ -24,8 +24,29 @@ const card: Account = {
   },
 };
 
-async function render(accounts: Account[] | null) {
-  vi.mocked(read).mockResolvedValueOnce(accounts);
+const report: components["schemas"]["Overview"] = {
+  currency: "USD",
+  as_of: "2026-01-02T12:00:00Z",
+  day: "2026-01-02",
+  oldest_balance: "2026-01-01",
+  net_worth: "-642.18",
+  assets: "0",
+  debts: "642.18",
+  change: { since: "2025-01-31", baseline: null, amount: null, percent: null },
+  interval: "month",
+  history: [],
+  coverage: { included: 1, total: 1, unavailable: [], unsupported: [] },
+  warnings: [],
+};
+
+async function render(
+  accounts: Account[] | null,
+  overview: typeof report | null = null,
+) {
+  // The page asks for its accounts first.
+  vi.mocked(read)
+    .mockResolvedValueOnce(accounts)
+    .mockResolvedValueOnce(overview);
   const stream = await renderToReadableStream(<AccountsPage />);
   await stream.allReady;
   return (await new Response(stream).text()).replace(/<!--.*?-->/g, "");
@@ -33,25 +54,25 @@ async function render(accounts: Account[] | null) {
 
 it("shows loading while the accounts request is pending", () => {
   vi.mocked(read).mockReturnValueOnce(new Promise(() => {}));
-  expect(renderToStaticMarkup(<AccountsPage />)).toContain("Loading accounts…");
+  vi.mocked(read).mockResolvedValueOnce(report);
+  const html = renderToStaticMarkup(<AccountsPage />);
+  expect(html).toContain("Loading accounts…");
+  expect(html).not.toMatch(/\$|Unavailable/);
 });
 
-it("keeps API order, archived accounts and exact amounts", async () => {
-  const html = await render([
-    card,
-    {
-      ...card,
-      id: "2",
-      name: "Cash",
-      kind: "cash",
-      archived_at: "2026-01-03T12:00:00Z",
-      balance: { ...card.balance!, amount: "-9007199254740993.125" },
-    },
-  ]);
+it("groups accounts, and keeps archived ones and exact amounts", async () => {
+  const wallet: Account = {
+    ...card,
+    id: "2",
+    name: "Wallet",
+    kind: "cash",
+    archived_at: "2026-01-03T12:00:00Z",
+    balance: { ...card.balance!, amount: "-9007199254740993.125" },
+  };
+  const html = await render([card, wallet], report);
   expect(html).toMatch(
-    /Rewards.*Credit card.*\$642.18 owed.*Jan 1, 2026.*Cash/,
+    /Wallet.*Cash · Archived · Not in the totals.*Cards and loans.*Rewards.*Credit card.*\$642.18 owed.*Jan 1, 2026/,
   );
-  expect(html).toContain("Archived");
   expect(html).toContain("-$9,007,199,254,740,993.125");
   expect(html).not.toMatch(/<button|<a /);
 });
@@ -82,4 +103,107 @@ it("distinguishes an unknown entry from no entry", async () => {
 it("separates empty and failed reads", async () => {
   expect(await render([])).toContain("No accounts");
   expect(await render(null)).toContain("Try again: Accounts");
+  // The accounts stay without their totals.
+  const html = await render([card]);
+  expect(html).toContain("Try again: Totals");
+  expect(html).toContain("$642.18 owed");
+});
+
+function text(html: string) {
+  return html
+    .replace(/<span class="text-\[0\.5em\]">/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+const checking: Account = {
+  ...card,
+  id: "2",
+  name: "Main checking",
+  kind: "checking",
+  balance: { ...card.balance!, amount: "4285.50" },
+};
+const brokerage: Account = {
+  ...card,
+  id: "3",
+  name: "Brokerage",
+  kind: "investment",
+  balance: { ...card.balance!, amount: "17786.20", as_of: "2025-12-31" },
+};
+const vacation: Account = {
+  ...card,
+  id: "4",
+  name: "Vacation",
+  kind: "savings",
+  balance: { ...card.balance!, amount: null },
+};
+const all = [card, checking, brokerage, vacation];
+const totals = {
+  ...report,
+  assets: "22071.70",
+  coverage: { included: 3, total: 4, unavailable: ["4"], unsupported: [] },
+};
+
+it("shows what the overview counts as fields, and debts on the same scale", async () => {
+  const html = await render(all, totals);
+  const words = text(html);
+  expect(words).toContain(
+    "What you have $22,071.70 in 2 accounts, with balances from Dec 31, 2025 to Jan 1, 2026",
+  );
+  expect(words).toContain("Investments 80.6% Cash 19.4%");
+  expect(words).toContain("You owe $642.18 Rewards, drawn on the same scale");
+  expect(html).toMatch(/data-part="debts"[^>]*style="width:2\.9\d+%"/);
+  expect(words).toContain("Partial: 3 of 4 accounts included");
+  expect(words).toContain("Cash $4,285.50 Main checking");
+  expect(words).toContain("Savings · Not in the totals");
+  expect(html).toContain('aria-valuetext="What you have: $22,071.70"');
+});
+
+it("cuts the bar off when more is owed than there is", async () => {
+  const html = await render(
+    [{ ...card, balance: { ...card.balance!, amount: "9000" } }, checking],
+    {
+      ...report,
+      assets: "4285.50",
+      debts: "9000",
+      coverage: { ...report.coverage, included: 2, total: 2 },
+    },
+  );
+  expect(html).toMatch(/data-part="debts"[^>]*style="width:100%"/);
+  expect(text(html)).toContain(
+    "You owe $9,000.00 Rewards. It is more than what you have, so the bar is cut off",
+  );
+});
+
+it("draws no parts that do not add up to the total", async () => {
+  const html = await render(all, { ...totals, assets: "1.00" });
+  expect(html).not.toMatch(/role="slider"|data-part=/);
+  expect(text(html)).toContain("What you have $1.00 The parts are left out");
+  expect(text(html)).toContain("You owe $642.18");
+});
+
+it("never shows zero for totals that are not known", async () => {
+  const html = await render([vacation], {
+    ...totals,
+    net_worth: null,
+    assets: null,
+    debts: null,
+    coverage: { ...totals.coverage, included: 0, total: 1 },
+  });
+  expect(text(html)).toContain(
+    "What you have Unavailable No USD balance is known yet for what you have",
+  );
+  expect(html).not.toMatch(/\$|You owe|role="slider"/);
+});
+
+it("does not call a known debt unknown when no asset is known", async () => {
+  const html = await render([card, vacation], {
+    ...totals,
+    assets: null,
+    coverage: { ...totals.coverage, included: 1, total: 2 },
+  });
+  expect(text(html)).toContain("No USD balance is known yet for what you have");
+  // There is no scale to draw it on.
+  expect(text(html)).toContain("You owe $642.18 Rewards Partial: 1 of 2");
+  expect(html).not.toContain('data-part="debts"');
 });

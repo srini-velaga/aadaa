@@ -1,6 +1,7 @@
 import { loadAccounts } from "../../accounts";
 import { Accounts } from "../../components/accounts/accounts";
 import { PageTitle } from "../../components/shell";
+import { loadOverview } from "../../overview";
 import { signInConfig } from "../../session/config";
 import { PrivateAccounts } from "./private-accounts";
 
@@ -19,7 +20,7 @@ export default function AccountsPage() {
       {config ? (
         <PrivateAccounts config={config} />
       ) : (
-        <Accounts accounts={loadAccounts()} />
+        <Accounts accounts={loadAccounts()} overview={loadOverview()} />
       )}
     </>
   );

@@ -1,7 +1,8 @@
 "use client";
 
 import { lazy, Suspense } from "react";
-import { Loading, Retry } from "../../components/report";
+import { LoadingInvestments } from "../../components/investments/accounts";
+import { Retry } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
 import { SessionStatus } from "../../session/session-status";
 import { useSession } from "../../session/use-session";
@@ -20,7 +21,7 @@ export function PrivateInvestments({ config }: { config: SignInConfig }) {
   // The key drops everything on screen when the session changes.
   if (session && snapshot.sessionId)
     return (
-      <Suspense fallback={<Loading name="Investments" announce={false} />}>
+      <Suspense fallback={<LoadingInvestments announce={false} />}>
         <SignedInInvestments key={snapshot.sessionId} session={session} />
       </Suspense>
     );

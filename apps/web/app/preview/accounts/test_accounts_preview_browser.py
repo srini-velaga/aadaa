@@ -15,6 +15,7 @@ def test_accounts_preview_browser() -> None:
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            # The totals fail, and the accounts still show.
             if self.path != "/v1/demo/accounts":
                 self.send_error(404)
                 return
@@ -49,7 +50,7 @@ def test_accounts_preview_browser() -> None:
                 loading = main.get_by_text("Loading accounts…", exact=True)
                 expect(loading).to_be_visible()
                 ready.set()
-                accounts = main.get_by_role("list", name="Accounts", exact=True)
+                accounts = main.get_by_role("list", name="Investments", exact=True)
                 expect(
                     accounts.get_by_role("heading", name=name, exact=True)
                 ).to_be_visible()
@@ -59,9 +60,9 @@ def test_accounts_preview_browser() -> None:
                 assert page.evaluate(
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
-                main.get_by_role("link", name="How it was built").focus()
+                main.get_by_role("button", name="Try again: Totals").focus()
                 page.keyboard.press("Tab")
-                link = accounts.get_by_role("link", name="View investments", exact=True)
+                link = main.get_by_role("link", name="View investments", exact=True)
                 expect(link).to_be_focused()
                 expect(link).to_have_attribute("href", "/investments")
                 browser.close()
