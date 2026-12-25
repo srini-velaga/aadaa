@@ -61,11 +61,18 @@ it("reads the holdings of the owner's active investment accounts", async () => {
       { ...fund, id: "c", archived_at: "2026-01-01T00:00:00Z" },
     ],
     "/v1/connections": [
-      { ...bank, holdings: "waiting", accounts: [{ account_id: "b" }] },
+      {
+        ...bank,
+        holdings: "waiting",
+        accounts: [{ account_id: "b" }],
+        possible_copies: [{ kind: "checking", may_be: ["a"] }],
+      },
     ],
     [HOLDINGS]: { account_id: "b", holdings: null },
   });
-  const accounts = await loadInvestments();
+  const found = await loadInvestments();
+  const accounts = found?.accounts;
+  expect(await found?.notice).toBeNull();
   expect(accounts).toMatchObject([{ id: "b", name: "Birch" }]);
   expect(await accounts?.[0].notice).toMatchObject({
     text: expect.stringContaining("on the way"),
@@ -81,9 +88,32 @@ it("reads the holdings of the owner's active investment accounts", async () => {
   ]);
 });
 
+it.each([
+  [[{ kind: "investment", may_be: ["gone"] }], /^1 account is left out/],
+  [
+    [
+      { kind: "checking", may_be: ["b"] },
+      { kind: "investment", may_be: ["b"] },
+    ],
+    /^2 accounts are left out/,
+  ],
+])("says that a possible copy is left out", async (possible_copies, text) => {
+  const { loadInvestments } = source({
+    "/v1/accounts": [fund],
+    "/v1/connections": [{ ...bank, accounts: [], possible_copies }],
+  });
+  expect(await (await loadInvestments())?.notice).toEqual({
+    text: expect.stringMatching(text),
+    atBanks: true,
+  });
+});
+
 it("keeps an account whose holdings could not be loaded", async () => {
   const { loadInvestments } = source({ "/v1/accounts": [fund] });
-  const accounts = await loadInvestments();
+  const found = await loadInvestments();
+  const accounts = found?.accounts;
+  // Without the banks nobody knows whether something is left out.
+  expect((await found?.notice)?.text).toMatch(/could not be checked/);
   expect(accounts).toMatchObject([{ id: "b" }]);
   expect(await accounts?.[0].notice).toBeNull();
   expect(await accounts?.[0].holdings).toBeNull();
@@ -96,7 +126,7 @@ it("shows holdings before the banks have answered", async () => {
   s.GET.mockImplementation((path, options) =>
     path === "/v1/connections" ? new Promise(() => {}) : answer(path, options),
   );
-  const accounts = await s.loadInvestments();
+  const accounts = (await s.loadInvestments())?.accounts;
   expect(await accounts?.[0].holdings).toEqual({ account_id: "b" });
 });
 
