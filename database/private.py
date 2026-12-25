@@ -4,8 +4,10 @@ from contextlib import contextmanager
 from functools import cache
 from uuid import UUID
 
+from financial_core.activity import Activity
 from sqlalchemy import Connection, Engine, select, text
 
+from database.activity import is_recorded, record_activity
 from database.connection import service_engine
 from database.models import Identity
 from database.privacy import is_closing
@@ -25,6 +27,22 @@ class InactiveSession(Exception):
 def verified_transaction(
     engine: Engine, issuer: str, subject: UUID, session: UUID
 ) -> Iterator[tuple[Connection, UUID]]:
+    with _verified(engine, issuer, subject, session) as (conn, owner, known):
+        if known:
+            yield conn, owner
+            return
+        # Stored by itself. It is a sign-in even if this request is refused later, and
+        # the session's other requests wait only this long for it.
+        record_activity(conn, owner, Activity.SIGNED_IN, once_for=session)
+    with _verified(engine, issuer, subject, session) as (conn, owner, _):
+        yield conn, owner
+
+
+@contextmanager
+def _verified(
+    engine: Engine, issuer: str, subject: UUID, session: UUID
+) -> Iterator[tuple[Connection, UUID, bool]]:
+    """The last value says whether this session's sign-in is already in the log."""
     with engine.begin() as conn:
         if (
             conn.scalar(
@@ -52,6 +70,7 @@ def verified_transaction(
                 AND row_security_active('public.unreadable_transactions')
                 AND row_security_active('public.confirmations')
                 AND row_security_active('public.erasures')
+                AND row_security_active('public.activity_events')
                 AND row_security_active('public.possible_copies')
                 AND row_security_active('public.connection_credentials')
                 AND row_security_active('public.bank_consents')
@@ -91,7 +110,9 @@ def verified_transaction(
             text("SELECT set_config('finance.owner_id', :owner, true)"),
             {"owner": str(owner)},
         )
+        signed_in = is_recorded(owner, Activity.SIGNED_IN, session)
+        closing, known = conn.execute(select(is_closing(owner), signed_in)).one()
         # Nobody can use an account that is being deleted, or change it any more.
-        if is_closing(conn, owner):
+        if closing:
             raise InactiveSession
-        yield conn, owner
+        yield conn, owner, bool(known)

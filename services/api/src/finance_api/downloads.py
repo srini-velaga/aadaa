@@ -8,9 +8,11 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter
+from financial_core.activity import Activity
 from financial_core.privacy import Action
 from pydantic import BaseModel, Field
 
+from database.activity import record_activity
 from database.ledger import load_ledger
 
 from .accounts import NOT_FOUND, Access, _accounts
@@ -61,6 +63,7 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
     """
     conn, owner = access
     require_new_code(conn, owner, claims, body.confirmation_id, Action.EXPORT)
+    record_activity(conn, owner, Activity.TRANSACTIONS_DOWNLOADED, body.confirmation_id)
     every, decisions = load_ledger(conn, owner)
     ledger = _ledger(conn, owner, every, decisions)
     found = _found(body, every, ledger.account_ids)

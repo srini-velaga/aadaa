@@ -9,9 +9,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from financial_core.activity import Activity
 from financial_core.imports import ImportRow
 from sqlalchemy import Connection, Engine, Row, create_engine, select, text
 
+from database.activity import record_activity
 from database.connection import maintenance_url
 from database.ledger import lock_ledger
 from database.models import (
@@ -41,7 +43,7 @@ def save_preview(
             ImportPreviewRow.account_id == account_id,
         )
     )
-    return conn.execute(
+    saved = conn.execute(
         sa.insert(ImportPreviewRow)
         .values(
             owner_id=owner_id,
@@ -53,6 +55,8 @@ def save_preview(
         )
         .returning(ImportPreviewRow.id, ImportPreviewRow.expires_at)
     ).one()
+    record_activity(conn, owner_id, Activity.FILE_UPLOADED, saved.id)
+    return saved
 
 
 def load_preview(conn: Connection, owner_id: UUID, import_id: UUID) -> Row[Any] | None:
@@ -67,7 +71,14 @@ def load_preview(conn: Connection, owner_id: UUID, import_id: UUID) -> Row[Any] 
 
 
 def discard_preview(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
-    """Delete a waiting file. False if there is none."""
+    """Delete a waiting file that the owner does not want. False if there is none."""
+    if not _delete_preview(conn, owner_id, import_id):
+        return False
+    record_activity(conn, owner_id, Activity.UPLOAD_CANCELLED, import_id)
+    return True
+
+
+def _delete_preview(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
     deleted = conn.execute(
         sa.delete(ImportPreviewRow).where(
             ImportPreviewRow.owner_id == owner_id, ImportPreviewRow.id == import_id
@@ -144,7 +155,8 @@ def record_import(
             for row in rows
         ],
     )
-    discard_preview(conn, owner_id, preview.id)
+    _delete_preview(conn, owner_id, preview.id)
+    record_activity(conn, owner_id, Activity.IMPORT_CONFIRMED, preview.id)
 
 
 def undo_import(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
@@ -193,6 +205,7 @@ def undo_import(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
         )
         .values(removed_at=sa.func.now(), current=False)
     )
+    record_activity(conn, owner_id, Activity.IMPORT_UNDONE, import_id)
     return True
 
 

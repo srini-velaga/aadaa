@@ -1,0 +1,68 @@
+"""What a person can do that changes something, and what happens to their bank.
+
+Each one is stored as an event. The rules are in docs/adr/0031-activity-log.md.
+"""
+
+from enum import StrEnum
+
+
+class Activity(StrEnum):
+    """Only lowercase letters and underscores, at most 40. The database checks that."""
+
+    SIGNED_IN = "signed_in"
+
+    # The record is the account. For a balance it is the entry's request ID.
+    ACCOUNT_ADDED = "account_added"
+    ACCOUNT_RENAMED = "account_renamed"
+    ACCOUNT_ARCHIVED = "account_archived"
+    BALANCE_ADDED = "balance_added"
+
+    # The record is the import, which has one ID from the upload on.
+    FILE_UPLOADED = "file_uploaded"
+    UPLOAD_CANCELLED = "upload_cancelled"
+    IMPORT_CONFIRMED = "import_confirmed"
+    IMPORT_UNDONE = "import_undone"
+
+    # The record is the transaction. For a transfer it is the one with money going out.
+    CATEGORY_CHOSEN = "category_chosen"
+    CATEGORY_REMOVED = "category_removed"
+    # A category that is always used for a merchant. Never which merchant or category.
+    CATEGORY_RULE_SET = "category_rule_set"
+    CATEGORY_RULE_REMOVED = "category_rule_removed"
+    TRANSACTION_LEFT_OUT = "transaction_left_out"
+    TRANSACTION_BROUGHT_BACK = "transaction_brought_back"
+    TRANSFER_ANSWERED = "transfer_answered"
+    TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
+
+    # The record is the consent.
+    BANK_LINK_STARTED = "bank_link_started"
+    INVESTMENTS_STARTED = "investments_started"
+    # The record is the bank connection.
+    BANK_LINKED = "bank_linked"
+    INVESTMENTS_SHARED = "investments_shared"
+    BANK_RESUMED = "bank_resumed"
+    # Accounts that the person shared later, all at once.
+    BANK_ACCOUNTS_ADDED = "bank_accounts_added"
+    BANK_DISCONNECTED = "bank_disconnected"
+    # What happened to the connection. Never the person's own action. First what the
+    # bank or Plaid said, then what we did after trying for days.
+    BANK_NEEDS_SIGN_IN = "bank_needs_sign_in"
+    BANK_ACCESS_ENDED = "bank_access_ended"
+    BANK_PAUSED = "bank_paused"
+    # Disconnected here, but nobody confirmed that the bank's access has ended.
+    BANK_END_UNCONFIRMED = "bank_end_unconfirmed"
+
+    # The record is the question about an account that may be a copy, ADR 0021.
+    COPY_ANSWERED = "copy_answered"
+    COPY_ANSWER_CHANGED = "copy_answer_changed"
+    # Settled without asking, because no other account was left that it could be.
+    COPY_SETTLED = "copy_settled"
+    # The other answer was carried out, or was no longer possible.
+    COPY_CHANGE_DONE = "copy_change_done"
+    COPY_CHANGE_DROPPED = "copy_change_dropped"
+
+    # The record is the confirmation with the new code.
+    DATA_DOWNLOADED = "data_downloaded"
+    TRANSACTIONS_DOWNLOADED = "transactions_downloaded"
+    # No record. These events are deleted with everything else, minutes later.
+    DELETION_REQUESTED = "deletion_requested"

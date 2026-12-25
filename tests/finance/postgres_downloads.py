@@ -183,9 +183,10 @@ def test_only_the_owners_own_rows_and_only_with_a_new_code(
         {"start": "2026-03-02", "end": "2026-03-01"},
     ):
         two.call(1, "POST", DOWNLOAD, 422, now + 2, json=body | bad)
-    # Nothing is stored but the confirmations.
+    # Nothing is stored but the confirmations and the event of the one download.
     after = owned(two.admin, two.ids[1])
-    assert after == before | {"confirmations": before["confirmations"] + 2}
+    added = {"confirmations": 2, "activity_events": 1}
+    assert after == before | {name: before[name] + n for name, n in added.items()}
 
 
 def test_a_csv_can_be_uploaded_again(

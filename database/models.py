@@ -701,6 +701,41 @@ class Erasure(Base):
     completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
+class ActivityEvent(Base):
+    """Something that a person or the worker changed. Events are only ever added.
+
+    Write with database.activity. The database fills in the time and the writer."""
+
+    __tablename__ = "activity_events"
+    # A worker from before this table does not know it, and must still delete an owner.
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    happened_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # A name from financial_core.activity. A new one needs no migration, so the database
+    # only makes sure that it cannot be an amount, an address or a file name.
+    action: Mapped[str]
+    # What was changed. The action says which kind of record it is.
+    record_id: Mapped[UUID | None]
+    # From the login, so the worker's changes cannot pass for the person's own.
+    written_by: Mapped[str] = mapped_column(
+        server_default=sa.text(
+            "CASE CURRENT_USER WHEN 'finance_private' THEN 'app' "
+            "WHEN 'finance_worker' THEN 'worker' ELSE 'administrator' END"
+        )
+    )
+    __table_args__ = (
+        sa.CheckConstraint("action ~ '^[a-z_]{1,40}$'", name="activity_name"),
+        sa.CheckConstraint(
+            "written_by IN ('app', 'worker', 'administrator')", name="activity_writer"
+        ),
+        sa.Index("activity_by_time", "happened_at"),
+    )
+
+
 class SecurityRow(Base):
     """Identified by ID within an owner. The symbol is only a label."""
 

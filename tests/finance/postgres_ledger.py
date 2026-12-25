@@ -108,10 +108,12 @@ def add_long_history(conn: Connection, owner: UUID, count: int = 20_000) -> None
 
 
 def everything(engine: Engine) -> dict[str, list[tuple[object, ...]]]:
+    """Every row but the activity log, which grows with each change and sign-in."""
     with engine.connect() as conn:
         return {
             t.name: sorted((tuple(r) for r in conn.execute(select(t))), key=repr)
             for t in Base.metadata.tables.values()
+            if t.name != "activity_events"
         }
 
 

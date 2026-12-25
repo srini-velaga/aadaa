@@ -19,6 +19,7 @@ from providers.contracts import Provider, Secret
 from service_runtime.logs import describe
 from sqlalchemy import Engine
 
+from database.activity import expire_events
 from database.connection import owner_transaction
 from database.credentials import KeyUnavailable
 from database.erasure import erase_requested
@@ -65,7 +66,11 @@ def sweep(engine: Engine, queue: Queue) -> bool:
     owners = owners_with_work(engine)
     # Deleting needs neither the queue nor a bank, so it does not wait for them.
     complete = all(
-        [_expire_files(engine), *(_erase(engine, owner_id) for owner_id in owners)]
+        [
+            _expire(engine, "files", expire_files),
+            _expire(engine, "events", expire_events),
+            *(_erase(engine, owner_id) for owner_id in owners),
+        ]
     )
     for owner_id in owners:
         try:
@@ -91,12 +96,12 @@ def sweep(engine: Engine, queue: Queue) -> bool:
     return complete
 
 
-def _expire_files(engine: Engine) -> bool:
-    """Delete uploads that nobody confirmed in time. False if that failed."""
+def _expire(engine: Engine, what: str, delete: Callable[[Engine], None]) -> bool:
+    """Delete what is past its deadline. False if that failed."""
     try:
-        expire_files(engine)
+        delete(engine)
     except Exception as error:
-        logger.error("Could not delete expired files: %s", describe(error))
+        logger.error("Could not delete expired %s: %s", what, describe(error))
         return False
     return True
 

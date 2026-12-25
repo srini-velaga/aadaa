@@ -8,11 +8,13 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from financial_core.activity import Activity
 from financial_core.privacy import CONFIRM_WITHIN, Action
-from sqlalchemy import Connection, Row, func, select, text
+from sqlalchemy import Connection, Row, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
+from database.activity import record_activity
 from database.models import Confirmation, Erasure
 from database.refresh import withdraw_consent
 
@@ -93,9 +95,16 @@ def request_erasure(conn: Connection, owner_id: UUID) -> None:
 
     The worker deletes the data. See database.erasure.
     """
-    conn.execute(insert(Erasure).values(owner_id=owner_id).on_conflict_do_nothing())
+    asked = conn.scalar(
+        insert(Erasure)
+        .values(owner_id=owner_id)
+        .on_conflict_do_nothing()
+        .returning(Erasure.owner_id)
+    )
+    if asked is not None:
+        record_activity(conn, owner_id, Activity.DELETION_REQUESTED)
     withdraw_consent(conn, owner_id)
 
 
-def is_closing(conn: Connection, owner_id: UUID) -> bool:
-    return bool(conn.scalar(select(sa.exists().where(Erasure.owner_id == owner_id))))
+def is_closing(owner_id: UUID) -> sa.ColumnElement[bool]:
+    return sa.exists().where(Erasure.owner_id == owner_id)

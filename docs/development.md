@@ -119,6 +119,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
 | `make check-bank-updates` | Try the hosted [bank updates](bank-updates.md) with pretend banks |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
+| `make activity OWNER=ID` | Print what one person changed, in order. See [ADR 0031](adr/0031-activity-log.md) |
 | `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make backup-key`, `make db-backup`, `make db-restore`, `make db-reconnect` | Set up and restore the encrypted [backups](backups.md) of the private environment |
 | `make db-rollback` | Go back one revision. **This can delete data** |
@@ -153,6 +154,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0019 | The whole activity log. What the actions changed stays | Never |
 | 0018 | Which category the owner always wants for a merchant. Transactions and their own categories stay | Any rule is stored |
 | 0017 | Bank links that were given to people on top of the free ones. Linked banks stay | Never |
 | 0016 | Details that nothing shows yet, such as credit limits, what was paid for a holding, and merchant IDs. Balances, transactions and holdings stay | Never |
@@ -187,8 +189,9 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0022](adr/0022-export-and-deletion.md).
 [ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013, and
 [ADR 0028](adr/0028-provider-details.md) those for 0016 (both private and worker logins).
-[ADR 0029](adr/0029-free-bank-links.md) has the one for 0017 (private login only), and
-[ADR 0030](adr/0030-category-rules.md) those for 0018 (private and worker logins). After
+[ADR 0029](adr/0029-free-bank-links.md) has the one for 0017 (private login only).
+[ADR 0030](adr/0030-category-rules.md) has those for 0018, and
+[ADR 0031](adr/0031-activity-log.md) those for 0019 (both private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

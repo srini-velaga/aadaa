@@ -700,6 +700,7 @@ def test_deleting_an_owner_leaves_only_the_record(
     # The other owner's rows are the same, and they can still sign in.
     assert rows_of(two.admin, other) == before
     assert two.call(2, "GET", "/v1/accounts", 200)
+    before = rows_of(two.admin, other)
     two.call(1, "GET", "/v1/accounts", 401)
     # Nothing is left to do, and late events find nothing.
     caplog.clear()

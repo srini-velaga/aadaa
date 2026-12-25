@@ -131,6 +131,11 @@ check-database:
 db-worker:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_worker
 
+# Prints one person's activity log. OWNER is their random ID. See ADR 0031.
+.PHONY: activity
+activity:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.activity $(OWNER)
+
 # After restoring a backup, repeats the deletions and disconnects that it undid. See ADR 0022.
 .PHONY: db-after-restore
 db-after-restore:

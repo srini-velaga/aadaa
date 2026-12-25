@@ -9,9 +9,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from financial_core.activity import Activity
 from financial_core.ledger import SPENDING, Category
 from sqlalchemy import Connection, select
 
+from database.activity import record_activity
 from database.ledger import lock_ledger, rule_applies, rule_may_change
 from database.models import CategoryOverride, CategoryRule, TransactionRow
 
@@ -159,6 +161,7 @@ def save_rule(
                 only_after=sa.func.clock_timestamp() if agreed is None else None,
             )
         )
+        record_activity(conn, owner_id, Activity.CATEGORY_RULE_SET, rule_id)
     elif agreed is not None:
         _update(conn, owner_id, rule_id, category=category, only_after=None)
     [saved] = load_rules(conn, owner_id, rule_id)
@@ -189,16 +192,24 @@ def remove_rule(conn: Connection, owner_id: UUID, rule_id: UUID, agreed: int) ->
     found = load_rules(conn, owner_id, rule_id)
     if found and found[0].transactions != agreed:
         raise RuleConflict
-    conn.execute(
+    removed = conn.execute(
         sa.delete(CategoryRule).where(
             CategoryRule.owner_id == owner_id, CategoryRule.id == rule_id
         )
     )
+    if removed.rowcount:
+        record_activity(conn, owner_id, Activity.CATEGORY_RULE_REMOVED, rule_id)
 
 
 def _update(conn: Connection, owner_id: UUID, rule_id: UUID, **values: Any) -> None:
-    conn.execute(
+    new = [getattr(CategoryRule, k).is_distinct_from(v) for k, v in values.items()]
+    changed = conn.execute(
         sa.update(CategoryRule)
-        .where(CategoryRule.owner_id == owner_id, CategoryRule.id == rule_id)
+        .where(
+            CategoryRule.owner_id == owner_id, CategoryRule.id == rule_id, sa.or_(*new)
+        )
         .values(**values)
     )
+    # Repeating a save changes nothing.
+    if changed.rowcount:
+        record_activity(conn, owner_id, Activity.CATEGORY_RULE_SET, rule_id)
