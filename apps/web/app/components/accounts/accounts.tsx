@@ -5,7 +5,7 @@ import { Landmark } from "lucide-react";
 import { Suspense, use, type ReactNode } from "react";
 import { loadAccounts } from "../../accounts";
 import { loadOverview } from "../../overview";
-import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
+import { ACCOUNT_TYPE_LABELS } from "../account-format";
 import { AccountIcon } from "../account-icon";
 import { LoadingScene, SceneFrame } from "../fields/field-scene";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";

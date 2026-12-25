@@ -2,22 +2,9 @@
 
 Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
 
-## The new look
+## Look
 
-The owner approved a new look on December 25, 2026. Pages move to it one ticket at a time under [RKI-117](https://linear.app/rkive15/issue/RKI-117). A page listed as old keeps the rules in the rest of this guide until its ticket. Where the two differ on a new page, this section wins. Everything about words, numbers, states, keyboard use, focus and target size holds for both.
-
-| Part | Look | Ticket |
-| --- | --- | --- |
-| Colors, category icons and menu | New | RKI-119 |
-| Net worth on Overview | New | RKI-120 |
-| The rest of Overview | New | RKI-122 |
-| Transactions | New | RKI-123 |
-| Settings and sign-in | New | RKI-124 |
-| Accounts and Investments | New | RKI-124 |
-| Banks and accounts kept by hand, on the private Accounts | New | RKI-124 |
-| Homepage and link preview | New | RKI-125 |
-
-Update this table in the pull request that moves a page.
+The owner approved this look on December 25, 2026 ([RKI-117](https://linear.app/rkive15/issue/RKI-117)).
 
 ### Tiles
 
@@ -135,12 +122,10 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links, net worth hills | Income series |
-| `muted` | Supporting text, placeholders, input borders, axes | Text on mint |
+| `muted` | Supporting text, placeholders, input borders | Text on mint |
 | `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
 | `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
-| `series-primary` | Green for single series on white | Action buttons |
-| `series-secondary` | Orange of the sun in the auth preview | Text or data marks |
 
 Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/hills-scene.tsx), the homepage and the auth preview also uses orange. It carries no data.
 
@@ -148,7 +133,6 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 - Center content with `.wrap` at 90% of available width, capped at 1,120px, or 1,200px inside the app. The [shell](../apps/web/app/components/shell/app-shell.tsx) places the menu across the top from 1,024px and at the bottom of the window below that. In a window under 20rem tall it scrolls with the page instead. App pages reach the edges of an iPhone, so anything attached to an edge, such as a side panel, adds the `safe-area-inset` of that edge. At 360px, check that long names wrap and amounts stay readable.
 - Use self-hosted variable Figtree for body text, forms, headings and charts, including previews. Keep existing monospace text. Use semibold (600) headings and tabular digits for amounts, quantities, percentages and dates. Next.js downloads the Latin font at build time and supplies a size-adjusted fallback.
-- Group related figures in a [white card](../apps/web/app/components/charts/chart-panel.tsx) with `rounded-3xl`, a thin `border-ink/10` and `p-4 sm:p-6` to leave room for data on phones.
 - Follow [Transactions styles](../apps/web/app/components/transactions/transactions.styles.ts). Notices use `rounded-2xl px-4 py-3` with a matching status border. Inputs use `rounded-xl`, white fill and a muted border. Use full pills for buttons and badges. Give buttons action labels to distinguish them from status badges.
 - Give each target at least **44 × 44px** with `min-h-11` and enough width. Keep a visible 2px focus outline with 2px offset, inset where navigation could clip it.
 

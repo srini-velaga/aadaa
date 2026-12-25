@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import ChartsPreviewPage from "../../preview/charts/page";
 import {
-  formatBarAmount,
   formatExactAmount,
   resolveLocale,
   coverageOfAccount,
@@ -12,15 +11,14 @@ import {
 } from "./charts-format";
 import { fillPeriods } from "./charts-periods";
 import {
-  buildAllocationView,
   buildCashFlowView,
   readNetWorth,
   type ChartView,
 } from "./charts-views";
-import { syntheticAllocation, syntheticCashFlow } from "./charts.fixtures";
+import { syntheticCashFlow } from "./charts.fixtures";
 import type { CashFlowData, NetWorthData } from "./charts.types";
 import { echarts } from "./echarts-runtime";
-import { AllocationChart, CashFlowChart } from "./index";
+import { CashFlowChart } from "./index";
 
 function draw(view: ChartView | null): string {
   if (!view) throw new Error("expected a drawable view");
@@ -174,23 +172,6 @@ describe("exact amounts", () => {
     expect(cells(html)).toContain("$9,007,199,254,740,993.25");
   });
 
-  it("shortens bar labels without turning an amount into zero", () => {
-    const label = (amount: string | null, currency = "USD") =>
-      formatBarAmount(amount, currency, "en-US", 12);
-    expect(label("1850.00")).toBe("$1,850.00");
-    expect(label("12.3456789012")).toBe("$12.35");
-    expect(label("0.9612345678901")).toBe("$0.96");
-    expect(label("12345678.90", "MXN")).toBe("MX$12.3M");
-    expect(label("0.0012345678901")).toBe("");
-    expect(label("-0.0012345678901")).toBe("");
-    expect(label("0.000000000000000")).toBe("$0.00");
-    expect(label(null)).toBe("");
-    // Long currency text must not fall through to a compact zero either.
-    for (const locale of ["ar-KW", "ar", "he-IL"]) {
-      expect(formatBarAmount("-0.041", "KWD", locale, 12)).toBe("");
-    }
-  });
-
   it("computes shares from decimals and drops them when they mislead", () => {
     expect(sharesOfTotal(["0.1", "0.2", null], "en-US")).toEqual([
       "33.3%",
@@ -224,35 +205,6 @@ describe("tables", () => {
     expect(table).toContain("<caption");
     expect(table).toContain('scope="row"');
     expect(table).toContain('scope="col"');
-
-    const view = buildAllocationView(syntheticAllocation, "en-US");
-    expect(view?.rows.map((row) => row.label)).toEqual([
-      "Synthetic US Stock Fund",
-      "Synthetic International Fund",
-      "Synthetic Bond Fund",
-      "Cash",
-      "Synthetic Private Note",
-    ]);
-    expect(view?.plotted[0]).toEqual([16400.25, 8210.11, 5180.08, 3000, null]);
-  });
-
-  it("states allocation coverage and never gives an unpriced holding a share", () => {
-    const html = renderToStaticMarkup(
-      <AllocationChart state="ready" data={syntheticAllocation} />,
-    );
-    expect(html).toContain(
-      "Valued holdings cover 89.1% of the reported account value.",
-    );
-    expect(html).toContain(
-      "No value for Synthetic Private Note (quantity 25).",
-    );
-    expect(cells(html)).toEqual(
-      expect.arrayContaining(["Quantity", "82.125", "51.8008", "–"]),
-    );
-    expect(html).toContain("Shares are of the known values only.");
-    const row = html.slice(html.lastIndexOf("Synthetic Private Note"));
-    expect(row).toContain("Unavailable");
-    expect(row).not.toMatch(/\d%|\$\d/);
   });
 
   it("measures allocation coverage by value, as ADR 0008 does", () => {
@@ -417,26 +369,21 @@ describe("the net worth table", () => {
 });
 
 describe("states", () => {
-  const charts = [CashFlowChart, AllocationChart] as const;
-
-  it.each(charts)(
-    "covers loading, empty and failed without amounts",
-    (Chart) => {
-      const loading = renderToStaticMarkup(<Chart state="loading" />);
-      expect(loading).toContain('aria-busy="true"');
-      const empty = renderToStaticMarkup(<Chart state="empty" />);
-      expect(empty).toContain("No data yet");
-      const failed = renderToStaticMarkup(
-        <Chart state="failed" onRetry={() => {}} />,
-      );
-      expect(failed).toContain('role="status"');
-      expect(failed).toContain("Try again");
-      for (const html of [loading, empty, failed]) {
-        expect(html).not.toMatch(/\$\d/);
-        expect(html).not.toContain("<table");
-      }
-    },
-  );
+  it("covers loading, empty and failed without amounts", () => {
+    const loading = renderToStaticMarkup(<CashFlowChart state="loading" />);
+    expect(loading).toContain('aria-busy="true"');
+    const empty = renderToStaticMarkup(<CashFlowChart state="empty" />);
+    expect(empty).toContain("No data yet");
+    const failed = renderToStaticMarkup(
+      <CashFlowChart state="failed" onRetry={() => {}} />,
+    );
+    expect(failed).toContain('role="status"');
+    expect(failed).toContain("Try again");
+    for (const html of [loading, empty, failed]) {
+      expect(html).not.toMatch(/\$\d/);
+      expect(html).not.toContain("<table");
+    }
+  });
 
   it("treats an empty list as empty, not as a zero chart", () => {
     const html = renderToStaticMarkup(
@@ -470,9 +417,9 @@ describe("states", () => {
 });
 
 describe("boundaries", () => {
-  it("renders the preview page with every chart", () => {
+  it("renders the preview page", () => {
     const html = renderToStaticMarkup(<ChartsPreviewPage />);
-    for (const title of ["Monthly cash flow", "Allocation"]) {
+    for (const title of ["Monthly cash flow", "Long amounts"]) {
       expect(html).toContain(title);
     }
   });

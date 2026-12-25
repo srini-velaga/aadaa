@@ -21,7 +21,7 @@ function AuthLandscapeBackdrop() {
       className="pointer-events-none h-auto w-full select-none"
       preserveAspectRatio="xMidYMax slice"
     >
-      <circle cx="480" cy="84" r="56" className="fill-series-secondary" />
+      <circle cx="480" cy="84" r="56" className="fill-sun" />
       <path
         className="fill-mint"
         d="M0 220Q160 115 290 130T560 90T720 110V240H0"

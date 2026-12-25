@@ -1,4 +1,4 @@
-import type { AllocationData, CashFlowData } from "./charts.types";
+import type { CashFlowData } from "./charts.types";
 
 /** Synthetic fixtures. Every name, amount and date here is fictional. */
 
@@ -39,59 +39,21 @@ export const syntheticCashFlow: CashFlowData = {
   ],
 };
 
-export const syntheticAllocation: AllocationData = {
-  currency: "USD",
-  asOf: AS_OF,
-  accountValue: "36790.44",
-  holdings: [
-    {
-      id: "us",
-      name: "Synthetic US Stock Fund",
-      quantity: "82.125",
-      amount: "16400.25",
-    },
-    {
-      id: "intl",
-      name: "Synthetic International Fund",
-      quantity: "140",
-      amount: "8210.11",
-    },
-    {
-      id: "bond",
-      name: "Synthetic Bond Fund",
-      quantity: "51.8008",
-      amount: "5180.08",
-    },
-    { id: "cash", name: "Cash", amount: "3000.00" },
-    {
-      id: "private",
-      name: "Synthetic Private Note",
-      quantity: "25",
-      amount: null,
-    },
-  ],
-};
-
 /** Precise amounts and long currency symbols squeeze the narrowest layout. */
-export const syntheticLongAmounts: AllocationData = {
+export const syntheticLongAmounts: CashFlowData = {
   currency: "MXN",
-  accountValue: null,
-  holdings: [
-    { id: "large", name: "Large fund", amount: "12345678.90" },
+  months: [
     {
-      id: "precise",
-      name: "Small fund",
-      amount: "152415.012345678901234567890123456789",
+      period: "2026-01",
+      income: "12345678.90",
+      spending: "152415.012345678901234567890123456789",
+      net: "12193263.887654321098765432109876543211",
     },
-  ],
-};
-
-/** Names come from people and providers, so some have no place to wrap. */
-export const syntheticLongNames: AllocationData = {
-  currency: "USD",
-  accountValue: null,
-  holdings: [
-    { id: "priced", name: "SyntheticPriced".repeat(6), amount: "120.00" },
-    { id: "unknown", name: "SyntheticUnknown".repeat(6), amount: null },
+    {
+      period: "2026-02",
+      income: "12345678.90",
+      spending: null,
+      net: null,
+    },
   ],
 };

@@ -1,6 +1,6 @@
 import type { components } from "@finance/api-client";
 import Link from "next/link";
-import { formatTimestamp } from "../account-balance-card-format";
+import { formatTimestamp } from "../account-format";
 import {
   accountName,
   formatTransactionDate as date,

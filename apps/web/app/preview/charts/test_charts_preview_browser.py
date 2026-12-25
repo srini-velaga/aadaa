@@ -88,7 +88,7 @@ def test_every_chart_fits_its_viewport(
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(preview_url)
     sliders = page.get_by_role("slider")
-    expect(sliders).to_have_count(4)
+    expect(sliders).to_have_count(2)
     for slider in sliders.all():
         svg = slider.locator("svg")
         expect(svg).to_be_visible()
@@ -97,7 +97,7 @@ def test_every_chart_fits_its_viewport(
         assert drawn["width"] <= card["width"] + 1
     for summary in page.locator("summary").all():
         summary.click()
-    expect(page.get_by_role("table")).to_have_count(4)
+    expect(page.get_by_role("table")).to_have_count(2)
     assert page.locator("tbody th, tbody td").evaluate_all(
         """cells => cells.every(cell =>
             getComputedStyle(cell).fontVariantNumeric === 'tabular-nums')"""
@@ -146,23 +146,6 @@ def test_arrow_keys_read_values_and_gaps(page: Page, preview_url: str) -> None:
     expect(chart).to_be_focused()
 
 
-def test_ranked_rows_follow_the_down_arrow(page: Page, preview_url: str) -> None:
-    page.goto(preview_url)
-    chart = page.get_by_role("slider", name="Allocation chart")
-    expect(chart.locator("svg")).to_be_visible()
-    chart.focus()
-    page.keyboard.press("End")
-    expect(chart).to_have_attribute(
-        "aria-valuetext",
-        "Synthetic Private Note: Quantity 25, Value Unavailable, Share Unavailable",
-    )
-    assert "Synthetic Private Note" in _tooltip(page, "Allocation chart")
-    page.keyboard.press("ArrowUp")
-    assert "$3,000.00" in _tooltip(page, "Allocation chart")
-    page.keyboard.press("ArrowDown")
-    assert "Unavailable" in _tooltip(page, "Allocation chart")
-
-
 def test_keyboard_opens_a_table_with_the_same_values(
     page: Page, preview_url: str
 ) -> None:
@@ -194,8 +177,8 @@ def test_table_survives_a_failed_chart_download(page: Page, preview_url: str) ->
 
     page.route("**/*.js", block_echarts)
     page.goto(preview_url)
-    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(4)
-    expect(page.get_by_role("table")).to_have_count(4)
+    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(2)
+    expect(page.get_by_role("table")).to_have_count(2)
     expect(page.get_by_role("slider")).to_have_count(0)
 
 
@@ -212,7 +195,7 @@ def test_new_data_retries_a_failed_chart_download(page: Page, preview_url: str) 
     page.route("**/*.js", block_echarts)
     page.goto(preview_url)
     page.get_by_role("radio", name="ready").check()
-    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(5)
+    expect(page.get_by_text("The chart could not be drawn.")).to_have_count(3)
     blocked = False
     page.get_by_role("radio", name="loading").check()
     page.get_by_role("radio", name="ready").check()
@@ -221,10 +204,10 @@ def test_new_data_retries_a_failed_chart_download(page: Page, preview_url: str) 
 
 
 @pytest.mark.parametrize("width", [320, 360])
-@pytest.mark.parametrize("name", ["Long fund names chart", "Long amounts chart"])
-def test_long_text_never_hides_the_tooltip_or_widens_the_page(
-    page: Page, preview_url: str, name: str, width: int
+def test_long_amounts_never_hides_the_tooltip_or_widens_the_page(
+    page: Page, preview_url: str, width: int
 ) -> None:
+    name = "Long amounts chart"
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(preview_url)
     chart = page.get_by_role("slider", name=name)

@@ -12,7 +12,7 @@ import { TEXT, type ChartRow, type ChartView } from "./charts-views";
 
 const PAGE_STEP = 10;
 
-/** Built with textContent because names can come from user data. */
+/** Built with textContent, so no label can ever become markup. */
 function tooltipContent(row: ChartRow, columns: readonly string[]) {
   const root = document.createElement("div");
   root.className = "tabular-nums";
@@ -32,27 +32,17 @@ function tooltipContent(row: ChartRow, columns: readonly string[]) {
   return root;
 }
 
-function moveIndex(
-  key: string,
-  index: number,
-  last: number,
-  layout: ChartView["layout"],
-): number | null {
-  // Time runs left to right. Ranked rows run top to bottom.
-  const next = layout === "time" ? "ArrowUp" : "ArrowDown";
-  const previous = layout === "time" ? "ArrowDown" : "ArrowUp";
-  const nextPage = layout === "time" ? "PageUp" : "PageDown";
-  const previousPage = layout === "time" ? "PageDown" : "PageUp";
+function moveIndex(key: string, index: number, last: number): number | null {
   switch (key) {
     case "ArrowRight":
-    case next:
+    case "ArrowUp":
       return Math.min(index + 1, last);
     case "ArrowLeft":
-    case previous:
+    case "ArrowDown":
       return Math.max(index - 1, 0);
-    case nextPage:
+    case "PageUp":
       return Math.min(index + PAGE_STEP, last);
-    case previousPage:
+    case "PageDown":
       return Math.max(index - PAGE_STEP, 0);
     case "Home":
       return 0;
@@ -84,8 +74,7 @@ export function ChartCanvas({
   const [tipVisible, setTipVisible] = useState(false);
 
   const last = view.rows.length - 1;
-  const start = view.layout === "time" ? last : 0;
-  const index = Math.min(selected ?? start, last);
+  const index = Math.min(selected ?? last, last);
   const row = view.rows[index];
 
   const reportError = useEffectEvent(onError);
@@ -140,18 +129,11 @@ export function ChartCanvas({
       return;
     }
     // A position works for rows without a value, which a data index does not.
-    const point =
-      view.layout === "time"
-        ? {
-            x: chart.convertToPixel({ xAxisIndex: 0 }, index),
-            y: chart.getHeight() / 2,
-          }
-        : {
-            // The zero line is always inside the plot, however narrow it is.
-            x: chart.convertToPixel({ xAxisIndex: 0 }, 0),
-            y: chart.convertToPixel({ yAxisIndex: 0 }, index),
-          };
-    chart.dispatchAction({ type: "showTip", ...point });
+    chart.dispatchAction({
+      type: "showTip",
+      x: chart.convertToPixel({ xAxisIndex: 0 }, index),
+      y: chart.getHeight() / 2,
+    });
   }, [chart, view, index, tipVisible]);
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -160,7 +142,7 @@ export function ChartCanvas({
       setTipVisible(false);
       return;
     }
-    const target = moveIndex(event.key, index, last, view.layout);
+    const target = moveIndex(event.key, index, last);
     if (target === null) return;
     event.preventDefault();
     setSelected(target);
@@ -173,7 +155,7 @@ export function ChartCanvas({
       tabIndex={0}
       aria-label={label}
       aria-describedby={describedBy}
-      aria-orientation={view.layout === "time" ? "horizontal" : "vertical"}
+      aria-orientation="horizontal"
       aria-valuemin={1}
       aria-valuemax={last + 1}
       aria-valuenow={index + 1}
