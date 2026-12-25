@@ -9,7 +9,7 @@ export function sharePreview(title: string, description: string): Metadata {
       siteName: "aadaa",
       type: "website",
       images: [
-        { url: "/social-ivory.png", width: 1200, height: 630, alt: "aadaa" },
+        { url: "/link-preview.png", width: 1200, height: 630, alt: "aadaa" },
       ],
     },
     twitter: { card: "summary_large_image" },

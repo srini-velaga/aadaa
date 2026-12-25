@@ -184,7 +184,7 @@ def test_keyboard_reaches_every_link_in_order(page: Page, width: int) -> None:
         bounds = target.bounding_box()
         assert bounds is not None and bounds["height"] >= 44
         on_ink = target.evaluate("e => !!e.closest('section[aria-labelledby=demo]')")
-        ring = "rgb(249, 245, 234)" if on_ink else "rgb(11, 11, 11)"
+        ring = "rgb(255, 255, 255)" if on_ink else "rgb(11, 11, 11)"
         expect(target).to_have_css("outline-style", "solid")
         expect(target).to_have_css("outline-color", ring)
 

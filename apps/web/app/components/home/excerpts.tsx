@@ -2,14 +2,19 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { categories } from "../../(shell)/transactions/filters";
+import { AccountIcon } from "../account-icon";
 import { balanceLabel } from "../accounts/balance-label";
+import { CategoryIcon } from "../category";
 import {
+  axisFormatter,
   coverageOfAccount,
-  formatExactAmount,
+  toPlotNumber,
   UNAVAILABLE,
 } from "../charts/charts-format";
+import { scaleOf } from "../hills/hills";
 import { closingDay } from "../investments/closing-day";
 import type { ManualAccountType } from "../manual-accounts/manual-accounts.types";
+import { BigAmount } from "../overview/tile";
 import {
   amountDirection,
   categoryLabel,
@@ -19,66 +24,81 @@ import {
 // Copied from the demo, so that this page needs no API.
 // tests/finance/postgres_homepage_browser.py fails when the demo's data moves on.
 import excerpts from "./excerpts.json";
-import { NetWorthLine } from "./net-worth-line";
+import { NetWorthHills } from "./net-worth-hills";
 
 function Excerpt({
   href,
   title,
   about,
+  picture,
   children,
 }: {
   href: string;
   title: string;
   about: string;
+  /** Spans the bottom of the card, which then has the same sky. */
+  picture?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <article className="relative flex min-w-0 flex-col gap-5 rounded-3xl bg-white p-5 wrap-break-word text-ink has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ivory sm:p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="text-xl font-semibold tracking-tight">
-            {/* The link covers the whole card, and its name stays short. */}
-            <Link
-              href={href}
-              prefetch={false}
-              className="outline-none after:absolute after:inset-0 after:rounded-3xl"
-            >
-              {title}
-            </Link>
-          </h3>
-          <p className="mt-1 text-sm text-muted">{about}</p>
+    <article
+      className={`relative flex min-w-0 flex-col overflow-hidden rounded-[1.75rem] wrap-break-word text-ink has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-white ${picture ? "bg-mint" : "bg-white"}`}
+    >
+      <div className="flex grow flex-col gap-5 p-5 sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-xl font-bold tracking-tight">
+              {/* The link covers the whole card with its picture, and its name stays short. */}
+              <Link
+                href={href}
+                prefetch={false}
+                className="outline-none after:absolute after:inset-0 after:z-10 after:rounded-[1.75rem]"
+              >
+                {title}
+              </Link>
+            </h3>
+            <p className={`mt-1 text-sm ${picture ? "" : "text-muted"}`}>
+              {about}
+            </p>
+          </div>
+          <ArrowRight
+            size={20}
+            aria-hidden
+            className="mt-1 shrink-0 text-action"
+          />
         </div>
-        <ArrowRight
-          size={20}
-          aria-hidden
-          className="mt-1 shrink-0 text-action"
-        />
+        {children}
       </div>
-      {children}
+      {picture}
     </article>
   );
 }
 
 function Row({
+  icon,
   name,
   detail,
   value,
   note,
 }: {
+  icon: ReactNode;
   name: string;
   detail: string;
   value: ReactNode;
   note?: string;
 }) {
   return (
-    <li className="flex flex-wrap justify-between gap-x-4 border-t border-ink/10 py-3">
-      <div className="min-w-0">
-        <p className="font-medium">{name}</p>
-        <p className="text-sm text-muted">{detail}</p>
-      </div>
-      <div className="ml-auto text-right">
-        <p className="font-medium">{value}</p>
-        {note && <p className="text-sm text-muted">{note}</p>}
+    <li className="flex min-h-15 items-center gap-3 py-1.5">
+      {icon}
+      <div className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3">
+        <div className="min-w-0 grow basis-24">
+          <p className="font-semibold">{name}</p>
+          <p className="text-sm text-muted">{detail}</p>
+        </div>
+        <div className="ml-auto text-right">
+          <p className="font-semibold">{value}</p>
+          {note && <p className="text-sm text-muted">{note}</p>}
+        </div>
       </div>
     </li>
   );
@@ -86,23 +106,29 @@ function Row({
 
 function OverviewExcerpt({ demo }: { demo: string }) {
   const { net_worth, day, coverage, history } = excerpts.overview;
+  const scale = scaleOf(history.map(({ amount }) => toPlotNumber(amount)));
   return (
     <Excerpt
       href={demo + "/overview"}
       title="Overview"
       about="What you have, minus what you owe"
+      picture={<NetWorthHills history={history} scale={scale} />}
     >
       <div>
-        <p className="text-4xl font-medium tracking-tight sm:text-5xl">
-          {formatExactAmount(net_worth, "USD", "en-US")}
+        <p>
+          <BigAmount amount={net_worth} className="text-5xl sm:text-6xl" />
         </p>
-        <p className="mt-2 text-muted">As of {date(day)}</p>
-        <p className="text-muted">
+        <p className="mt-3">
+          As of {date(day)}
+          {scale &&
+            scale.low !== 0 &&
+            `. The hills start at ${axisFormatter([scale.low, scale.high], "USD", "en-US")(scale.low)}, not zero.`}
+        </p>
+        <p>
           {coverage.included < coverage.total && "Partial: "}
           {coverage.included} of {coverage.total} accounts included
         </p>
       </div>
-      <NetWorthLine history={history} />
     </Excerpt>
   );
 }
@@ -148,6 +174,7 @@ function TransactionsExcerpt({ demo }: { demo: string }) {
         {excerpts.transactions.map((item) => (
           <Row
             key={item.id}
+            icon={<CategoryIcon category={item.provider_category} />}
             name={item.merchant}
             detail={detail(item)}
             value={<Amount {...item} />}
@@ -170,6 +197,7 @@ function AccountsExcerpt({ demo }: { demo: string }) {
         {excerpts.accounts.map(({ id, name, kind, balance }) => (
           <Row
             key={id}
+            icon={<AccountIcon kind={kind as ManualAccountType} />}
             name={name}
             detail={`${balance.amount === null ? "Unknown on" : "As of"} ${date(balance.as_of)}`}
             value={balanceLabel(kind as ManualAccountType, balance)}
@@ -239,7 +267,7 @@ function InvestmentsExcerpt({ demo }: { demo: string }) {
 
 export function Excerpts({ demo }: { demo: string }) {
   return (
-    <div className="mt-10 grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)_20rem]">
+    <div className="mt-10 grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)_22rem]">
       <div className="grid lg:col-span-2">
         <OverviewExcerpt demo={demo} />
       </div>

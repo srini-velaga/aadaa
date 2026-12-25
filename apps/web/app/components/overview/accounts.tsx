@@ -1,14 +1,7 @@
 import type { components } from "@finance/api-client";
-import {
-  CreditCard,
-  Landmark,
-  PiggyBank,
-  TrendingUp,
-  Wallet,
-  type LucideIcon,
-} from "lucide-react";
 import type { ReactNode } from "react";
 import { ACCOUNT_TYPE_LABELS } from "../account-balance-card-format";
+import { AccountIcon } from "../account-icon";
 import { balanceLabel } from "../accounts/balance-label";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
@@ -21,23 +14,11 @@ export type Account = components["schemas"]["DemoAccount"];
 type Overview = components["schemas"]["Overview"];
 
 const labels: Partial<Record<Account["kind"], string>> = ACCOUNT_TYPE_LABELS;
-const icons: Partial<Record<Account["kind"], LucideIcon>> = {
-  savings: PiggyBank,
-  credit_card: CreditCard,
-  investment: TrendingUp,
-  cash: Wallet,
-};
 
 function Row({ account: { name, kind, balance } }: { account: Account }) {
-  const Icon = icons[kind] ?? Landmark;
   return (
     <li className="flex min-h-15 items-center gap-3 py-1.5">
-      <span
-        aria-hidden="true"
-        className="grid size-10 shrink-0 place-items-center rounded-xl bg-other-tint text-other-text"
-      >
-        <Icon size={20} />
-      </span>
+      <AccountIcon kind={kind} />
       <span className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3">
         <span className="min-w-0 grow basis-32">
           <span className="block font-semibold">{name}</span>

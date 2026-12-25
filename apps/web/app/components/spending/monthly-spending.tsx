@@ -11,7 +11,8 @@ import {
 import { ChartTable } from "../charts/chart-panel";
 import { toPlotNumber } from "../charts/charts-format";
 import { buildCashFlowView } from "../charts/charts-views";
-import { Ground, HillsScene } from "../hills/hills-scene";
+import { Ground } from "../hills/ground";
+import { HillsScene } from "../hills/hills-scene";
 import {
   Coverage,
   PossibleCopies,
