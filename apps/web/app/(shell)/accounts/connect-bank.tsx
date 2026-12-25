@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ERROR_BOX_CLASS,
   NOTICE_BOX_CLASS,
@@ -26,6 +26,7 @@ type Question = Extract<Connected, { state: "duplicate" | "unsure" }>;
 export function ConnectBank({
   source,
   banks,
+  back,
   onBusy,
   onDuplicate,
   onUnsure,
@@ -35,6 +36,8 @@ export function ConnectBank({
 }: {
   source: BankSource;
   banks: readonly BankView[];
+  /** Stands above the title. */
+  back: ReactNode;
   onBusy: (busy: boolean) => void;
   /** Reads the banks again, because the page may not know the one that exists. */
   onDuplicate: () => Promise<unknown>;
@@ -115,15 +118,16 @@ export function ConnectBank({
   }
 
   return (
-    <section aria-labelledby={id} className={`${TILE_CLASS} mt-3`}>
-      <h3
+    <section aria-labelledby={id} className={`${TILE_CLASS} min-w-0`}>
+      {back}
+      <h2
         id={id}
         ref={headingRef}
         tabIndex={-1}
         className={`${HEADING_CLASS} text-xl`}
       >
         Connect a bank
-      </h3>
+      </h2>
 
       <PlaidStatus
         step={step}

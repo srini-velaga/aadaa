@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { balanceLabel } from "../accounts/balance-label";
@@ -27,6 +28,7 @@ import type {
   AccountClassification,
   CreateManualAccountDraft,
   ManualAccountCallbacks,
+  ManualAccountSaved,
   ManualAccountType,
 } from "./manual-accounts.types";
 import {
@@ -54,6 +56,17 @@ interface CreateManualAccountFormProps {
   /** Where a button opens and closes it. What was typed stays in between. */
   open?: boolean;
   onClose?: () => void;
+  /** What happens after a save, where the form does not say it itself. */
+  onSaved?: (saved: ManualAccountSaved) => void;
+  title?: string;
+  intro?: string;
+  submit?: string;
+  /** Stands above the title. */
+  back?: ReactNode;
+  /** Stands above the fields. */
+  children?: ReactNode;
+  /** Takes the place of the fields. What was typed in them stays. */
+  instead?: ReactNode;
 }
 
 function buildDescribedBy(
@@ -70,6 +83,13 @@ export function CreateManualAccountForm({
   onCreateAccount,
   open = true,
   onClose,
+  onSaved,
+  title = "Add an account",
+  intro = "Add something you own or owe. Leave the balance blank if you don’t know it.",
+  submit = "Save account",
+  back,
+  children,
+  instead,
 }: CreateManualAccountFormProps) {
   const idPrefix = useId();
   const localDay = useSyncExternalStore(subscribe, today, () => "");
@@ -196,7 +216,8 @@ export function CreateManualAccountForm({
       }
 
       setEdits({});
-      setStatusMessage(result.message);
+      if (onSaved) onSaved(result);
+      else setStatusMessage(result.message);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (!isMountedRef.current) {
@@ -234,20 +255,21 @@ export function CreateManualAccountForm({
       aria-labelledby={`${idPrefix}-heading`}
       className={`${TILE_CLASS} min-w-0 [overflow-wrap:anywhere]`}
     >
+      {back}
       <h2
         id={`${idPrefix}-heading`}
         ref={headingRef}
         tabIndex={-1}
         className="w-fit rounded-lg text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
-        Add an account
+        {title}
       </h2>
-      <p className="mt-1.5 max-w-prose leading-7 text-muted">
-        Add something you own or owe. Leave the balance blank if you don&apos;t
-        know it.
-      </p>
+      <p className="mt-1.5 max-w-prose leading-7 text-muted">{intro}</p>
+      {children}
+      {instead}
 
       <form
+        hidden={!!instead}
         ref={formRef}
         onSubmit={handleSubmit}
         noValidate
@@ -623,7 +645,7 @@ export function CreateManualAccountForm({
             disabled={busy}
             className={SAVE_BUTTON_CLASS}
           >
-            {busy ? "Saving account…" : "Save account"}
+            {busy ? "Saving account…" : submit}
           </button>
           {onClose && (
             <button
@@ -632,7 +654,7 @@ export function CreateManualAccountForm({
               onClick={onClose}
               className={ACTION_BUTTON_CLASS}
             >
-              Close
+              Cancel
             </button>
           )}
         </div>

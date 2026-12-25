@@ -230,7 +230,7 @@ def test_browser_private_reports(
         expect(main).to_contain_text("No investment accounts")
         expect(main).not_to_contain_text("$")
         main.get_by_role("link", name="Add an investment account").click()
-        expect(main.get_by_role("button", name="Add account")).to_be_visible()
+        expect(main.get_by_role("button", name="Type it in")).to_be_visible()
 
         # The server ending the session clears the page on the next request.
         with admin.begin() as conn:
