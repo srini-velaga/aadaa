@@ -8,6 +8,7 @@ from importlib import import_module
 from zipfile import ZipFile
 
 import pytest
+from providers.csv_import import DateFormat, Mapping, PositiveAmounts, parse_csv
 
 export = import_module("finance_api.export")
 
@@ -73,3 +74,27 @@ def test_a_value_cannot_leave_its_cell() -> None:
         assert archive.namelist() == ["README.txt", "shops.csv"]
         text = archive.read("shops.csv").decode("utf-8-sig")
     assert list(csv.reader(io.StringIO(text, newline=""))) == [["name"], [name]]
+
+
+@pytest.mark.parametrize(
+    "merchant",
+    [
+        '=HYPERLINK("https://example.test","Refund")',
+        '+1; =2;"@3',
+        "-2+3",
+        "＝1+1",
+        "Shop;=1+1",
+        "'Synthetic' O'Shop",
+        "Synthetic; 'plain'",
+    ],
+)
+def test_text_that_was_made_safe_for_a_spreadsheet_is_read_back(merchant: str) -> None:
+    content = export.write_csv(
+        ("date", "amount", "merchant"),
+        [{"date": date(2026, 3, 1), "amount": Decimal("-1.50"), "merchant": merchant}],
+    )
+    mapping = Mapping(
+        "date", DateFormat.ISO, "merchant", "amount", PositiveAmounts.MONEY_IN
+    )
+    [row] = parse_csv(content.encode(), mapping, "USD", date(2026, 3, 2)).rows
+    assert (row.amount.amount, row.merchant) == (Decimal("-1.50"), merchant)

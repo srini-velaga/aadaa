@@ -84,12 +84,6 @@ class Filters(BaseModel):
     search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
         Field("", description="Part of the merchant name, in any letter case.")
     )
-    cursor: Annotated[
-        Position | None,
-        BeforeValidator(Position.read),
-        WithJsonSchema({"type": "string"}),
-    ] = Field(None, description="The next_cursor of the page before.")
-    limit: int = Field(50, ge=1, le=100)
 
     @field_validator("end")
     @classmethod
@@ -110,7 +104,6 @@ class Filters(BaseModel):
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
             and self.search.casefold() in (row.merchant or "").casefold()
-            and (self.cursor is None or Position.of(row) < self.cursor)
         )
 
     def could_match(self, account_id: UUID | None, day: date | None) -> bool:
@@ -122,6 +115,15 @@ class Filters(BaseModel):
                 and (self.end is None or day < self.end)
             )
         )
+
+
+class PageFilters(Filters):
+    cursor: Annotated[
+        Position | None,
+        BeforeValidator(Position.read),
+        WithJsonSchema({"type": "string"}),
+    ] = Field(None, description="The next_cursor of the page before.")
+    limit: int = Field(50, ge=1, le=100)
 
 
 class TransactionExclusion(BaseModel):
@@ -225,17 +227,28 @@ def _item(row: Transaction, reasons: dict[UUID, Exclusion]) -> TransactionItem:
     )
 
 
+def _found(
+    filters: Filters, rows: list[Transaction], accounts: set[UUID]
+) -> list[Transaction]:
+    """Every row that matches, pending ones first, then the newest."""
+    if filters.account_id is not None and filters.account_id not in accounts:
+        raise HTTPException(404, "Account not found")
+    return sorted(filter(filters.match, rows), key=Position.of, reverse=True)
+
+
 def _page(
     conn: Connection,
     owner: UUID,
-    filters: Filters,
+    filters: PageFilters,
     rows: list[Transaction],
     decisions: list[TransferDecision],
 ) -> TransactionPage:
     accounts, reasons = _reasons(conn, owner, rows, decisions)
-    if filters.account_id is not None and filters.account_id not in accounts:
-        raise HTTPException(404, "Account not found")
-    found = sorted(filter(filters.match, rows), key=Position.of, reverse=True)
+    found = [
+        row
+        for row in _found(filters, rows, accounts)
+        if filters.cursor is None or Position.of(row) < filters.cursor
+    ]
     shown = found[: filters.limit]
     return TransactionPage(
         items=[_item(row, reasons) for row in shown],
@@ -256,7 +269,7 @@ def _saved(conn: Connection, owner: UUID, row_id: UUID, saved: bool) -> Transact
 
 @router.get("/transactions", responses=SIGN_IN | NOT_FOUND)
 def transactions(
-    access: Access, filters: Annotated[Filters, Query()]
+    access: Access, filters: Annotated[PageFilters, Query()]
 ) -> OwnTransactionPage:
     """List pending transactions, then posted ones, each with the newest first."""
     rows, decisions, gaps = load_ledger_and_gaps(*access)
@@ -312,7 +325,7 @@ def choose_left_out(
 
 @router.get("/demo/transactions", responses=NOT_FOUND)
 def demo_transactions(
-    access: DemoAccess, filters: Annotated[Filters, Query()]
+    access: DemoAccess, filters: Annotated[PageFilters, Query()]
 ) -> TransactionPage:
     """List the synthetic owner's transactions. No sign-in, and nothing to save."""
     rows, decisions = load_ledger(*access, left_out=False)

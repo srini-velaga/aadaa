@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type RefObject } from "react";
 import { AlertCircle, TriangleAlert } from "lucide-react";
 import { CategoryChip, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
+import { DownloadControl } from "./download-control";
 import {
   describeActiveFilters,
   effectiveCategory,
@@ -26,6 +27,7 @@ import {
   TILE_CLASS,
 } from "./transactions.styles";
 import type {
+  DownloadTransactions,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionRecord,
@@ -45,6 +47,7 @@ export interface TransactionResultsProps extends Labels {
   onRetry: () => void;
   onRemoveFilter: (filter: ActiveFilter) => void;
   onClearFilters: () => void;
+  onDownload?: DownloadTransactions;
 }
 
 export function TransactionAmount({
@@ -250,6 +253,7 @@ export function TransactionResults({
   onRetry,
   onRemoveFilter,
   onClearFilters,
+  onDownload,
 }: TransactionResultsProps) {
   const headingId = useId();
   const activeFilters = describeActiveFilters(
@@ -258,6 +262,10 @@ export function TransactionResults({
     categories,
   );
   const rowProps = { accounts, categories, onOpen };
+  const isEmpty =
+    state.phase === "ready" &&
+    state.items.length === 0 &&
+    state.nextCursor === null;
 
   // The last page removes "Load more". Carry its focus on to the first new row.
   const listRef = useRef<HTMLElement>(null);
@@ -283,18 +291,23 @@ export function TransactionResults({
       aria-busy={state.phase === "loading" || state.more === "loading"}
       className="space-y-4"
     >
-      <div>
-        <h2
-          id={headingId}
-          ref={headingRef}
-          tabIndex={-1}
-          className="w-fit rounded-md font-bold text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
-        >
-          Results
-        </h2>
-        <p role="status" className="mt-1 text-sm text-muted">
-          {summarize(state)}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div>
+          <h2
+            id={headingId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="w-fit rounded-md font-bold text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+          >
+            Results
+          </h2>
+          <p role="status" className="mt-1 text-sm text-muted">
+            {summarize(state)}
+          </p>
+        </div>
+        {onDownload && !isEmpty && state.phase !== "failed" ? (
+          <DownloadControl filters={state.applied} onDownload={onDownload} />
+        ) : null}
       </div>
 
       {state.phase === "loading" ? <LoadingRows /> : null}
@@ -334,9 +347,7 @@ export function TransactionResults({
         </div>
       ) : null}
 
-      {state.phase === "ready" &&
-      state.items.length === 0 &&
-      state.nextCursor === null ? (
+      {isEmpty ? (
         <div className={TILE_CLASS}>
           {activeFilters.length === 0 ? (
             <>

@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
 import { privateSource } from "./private";
 import { readFilters } from "./filters";
@@ -164,4 +164,69 @@ it("separates unavailable accounts from an empty list", async () => {
     { id: "b", name: "Checking", kind: "x" },
   ]);
   expect(await some.loadAccounts()).toEqual([{ id: "b", name: "Checking" }]);
+});
+
+describe("downloading the list", () => {
+  const filters = {
+    ...readFilters(new URLSearchParams("search=shop&status=posted")),
+    dateTo: "2025-12-31",
+  };
+  const input = { format: "csv", filters, code: "123456" } as const;
+
+  function downloader(answer: () => Promise<unknown>) {
+    const post = vi.fn((path: string) =>
+      path === "/v1/me/confirmations"
+        ? Promise.resolve({ data: { id: "c" }, response: new Response() })
+        : answer(),
+    );
+    const session = {
+      call: (request: (...args: unknown[]) => unknown) =>
+        request({ POST: post }, {}),
+      authenticators: { check: async () => ({ value: undefined }) },
+    } as unknown as Session;
+    return { post, download: privateSource(session).download };
+  }
+
+  it("sends the filters outside the address", async () => {
+    const data = { transactions: 2, content: "synthetic" };
+    const { post, download } = downloader(async () => ({
+      data,
+      response: new Response(),
+    }));
+    expect(await download(input)).toEqual({ value: data });
+    expect(post).toHaveBeenLastCalledWith("/v1/transactions/download", {
+      body: {
+        account_id: undefined,
+        category: undefined,
+        start: undefined,
+        end: "2026-01-01",
+        search: "shop",
+        status: "posted",
+        confirmation_id: "c",
+        format: "csv",
+      },
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("gives no file without a whole answer", async () => {
+    const refused = async () => ({
+      error: { detail: "Enter a new authenticator code for this action" },
+      response: new Response(null, { status: 403 }),
+    });
+    expect((await downloader(refused).download(input)).problem).toContain(
+      "used before",
+    );
+    for (const answer of [
+      async () => ({
+        error: {},
+        response: new Response(null, { status: 503 }),
+      }),
+      // What reading an answer that was cut off does.
+      async () => JSON.parse('{"transactions": 2, "content": "date,am'),
+    ])
+      expect((await downloader(answer).download(input)).problem).toContain(
+        "could not be made",
+      );
+  });
 });

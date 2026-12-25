@@ -23,6 +23,7 @@ import { formatTransactionDate, isLeftOut } from "./transactions.format";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   CategorySaveStatus,
+  DownloadTransactions,
   LeftOutSaveStatus,
   LoadTransactionsResult,
   TransactionAccountOption,
@@ -54,6 +55,8 @@ export interface TransactionExplorerProps {
   ) => Promise<UpdateCategoryResult>;
   /** Without it, transactions cannot be left out here. */
   onUpdateLeftOut?: (input: UpdateLeftOutInput) => Promise<UpdateLeftOutResult>;
+  /** Without it, the list cannot be downloaded. */
+  onDownload?: DownloadTransactions;
   /** For a link to part of the list, which is below the spending. */
   startAtResults?: boolean;
 }
@@ -135,6 +138,7 @@ export function TransactionExplorer({
   onFiltersChange,
   onUpdateCategory,
   onUpdateLeftOut,
+  onDownload,
   startAtResults = false,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
@@ -410,6 +414,7 @@ export function TransactionExplorer({
         }}
         onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
         onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
+        onDownload={onDownload}
       />
 
       {selected ? (

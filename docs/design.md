@@ -104,6 +104,8 @@ On desktop a long list is a table in a white tile. On phones each row is its ico
 
 Filters are pills in one row above the list, without a tile of their own. They wrap where there is no room, and on phones all but search and account fold behind “More filters” with a count. A pill that narrows the list turns mint. A link to part of a list goes to the filters and the results, past the scene.
 
+The button to download a list stands beside its heading. It opens a panel between the heading and the rows, which says that the file has every match and not only the rows on screen.
+
 ## Words, numbers and states
 
 - **Unavailable** means a figure is missing or cannot be shown reliably. Show zero only for a known zero.
