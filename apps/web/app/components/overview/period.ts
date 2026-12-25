@@ -7,7 +7,7 @@ import { formatTransactionDate as date } from "../transactions/transactions.form
 type CashFlow = components["schemas"]["CashFlow"];
 type Covered = Pick<CashFlow, "months" | "as_of">;
 
-/** What Overview can show. Each one ends with the latest month that has transactions. */
+/** What Overview can show. Each one ends with the latest data, not with today. */
 export const PERIODS = [
   { name: "1M", words: "latest month", months: 1 },
   { name: "3M", words: "latest 3 months", months: 3 },
@@ -50,9 +50,23 @@ export function firstMonth({ months }: Period, last: string): string {
     : addMonths(last, 1 - months);
 }
 
-/** Whether a month is drawn day by day. The API sends at most 400 days. */
-export function drawsDays({ months }: Period, first: string, day?: string) {
-  return months === 1 && !!day && day.slice(0, 7) <= addMonths(first, 3);
+/**
+ * What to ask net worth for, from its latest day with a balance and the latest month with
+ * transactions. It ends with that day, so where the two are more than a month apart it
+ * counts back from its own month. Otherwise it starts with cash flow, also when the
+ * balances are already from the month after.
+ */
+export function overviewRange(
+  period: Period,
+  day: string,
+  month?: string,
+): OverviewRange {
+  const own = day.slice(0, 7);
+  const last = month === addMonths(own, -1) ? month : own;
+  return {
+    start: firstMonth(period, last) + "-01",
+    ...(period.months === 1 && { interval: "day" }),
+  };
 }
 
 /** The range of one month, for the API. */

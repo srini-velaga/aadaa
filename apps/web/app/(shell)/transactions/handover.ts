@@ -15,6 +15,11 @@ export function handOver(session: Session, filters: TransactionFilters) {
   waiting = { filters, owner: ownerOf(session) };
 }
 
+/** For an owner who went to another page instead, before Transactions opened. */
+export function dropHandOver() {
+  waiting = null;
+}
+
 /** The filters that were handed over in the same session, once. */
 export function takeOver(session: Session): TransactionFilters {
   const found = waiting;

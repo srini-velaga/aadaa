@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
 import {
   coveredPeriod,
-  drawsDays,
   firstMonth,
   linkTo,
+  overviewRange,
   PERIODS,
   unfinishedMonth,
 } from "./period";
@@ -22,13 +22,25 @@ it.each([
   expect(PERIODS.map((period) => firstMonth(period, last))).toEqual(starts);
 });
 
-it("draws days only for one month, and only as many as the API sends", () => {
-  const [month, quarter] = PERIODS;
-  expect(drawsDays(month, "2025-12", "2025-12-09")).toBe(true);
-  expect(drawsDays(month, "2025-12", "2026-01-01")).toBe(true);
-  expect(drawsDays(month, "2025-12", "2027-12-01")).toBe(false);
-  expect(drawsDays(month, "2025-12", undefined)).toBe(false);
-  expect(drawsDays(quarter, "2025-10", "2025-12-09")).toBe(false);
+it.each([
+  // With cash flow, also when the balances are from the month after.
+  ["2025-12-09", "2025-12", ["2025-12", "2025-10", "2025-01", "2025-01"]],
+  ["2026-01-01", "2025-12", ["2025-12", "2025-10", "2025-01", "2025-01"]],
+  // By itself, with balances that are older, far newer, or all there is.
+  ["2025-10-15", "2025-12", ["2025-10", "2025-08", "2025-01", "2024-11"]],
+  ["2026-02-25", "2015-10", ["2026-02", "2025-12", "2026-01", "2025-03"]],
+  ["2026-02-25", undefined, ["2026-02", "2025-12", "2026-01", "2025-03"]],
+])("starts net worth of %s with cash flow of %s", (day, month, starts) => {
+  const ranges = PERIODS.map((period) => overviewRange(period, day, month));
+  expect(ranges.map(({ start }) => start)).toEqual(
+    starts.map((start) => start + "-01"),
+  );
+  expect(ranges.map(({ interval }) => interval)).toEqual([
+    "day",
+    undefined,
+    undefined,
+    undefined,
+  ]);
 });
 
 it.each([

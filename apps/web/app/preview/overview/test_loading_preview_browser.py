@@ -116,6 +116,9 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             if not gates[name].wait(timeout=10):
                 self.send_error(504)
                 return
+            if gates.pop(f"fail_{name}", None):
+                self.send_error(503)
+                return
             if "start=" in self.path and gates.pop("fail_month", None):
                 self.send_error(503)
                 return
@@ -172,6 +175,20 @@ def test_menu_before_data(page: Page, gates: dict[str, Event], title: str) -> No
     for gate in gates.values():
         gate.set()
     expect(loading).to_have_count(0)
+
+
+def test_first_figures_outlive_a_better_range_that_failed(
+    page: Page, gates: dict[str, Event]
+) -> None:
+    for gate in gates.values():
+        gate.set()
+    # Cash flow is for other months, so net worth is asked for again by itself.
+    gates["fail_month"] = Event()
+    page.goto("/overview", wait_until="networkidle")
+    assert "fail_month" not in gates
+    main = page.get_by_role("main")
+    expect(main.locator(".scene")).to_contain_text("$1,300.00")
+    expect(main.get_by_role("alert")).to_have_count(0)
 
 
 def test_unknown_route_has_no_report_placeholder(page: Page) -> None:

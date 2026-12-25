@@ -6,8 +6,12 @@ import { Ground } from "./ground";
 import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
 import { useSceneSlider } from "./use-scene-slider";
 
-/** At most this many month names fit on a phone. */
-const NAMES_ON_PHONE = 5;
+/** How many names of months or days fit, and what hides the others at that size. */
+const NAMES = [
+  ["max-sm:hidden", 5],
+  ["sm:max-lg:hidden", 16],
+  ["lg:hidden", 32],
+] as const;
 const across = (x: number) => `${(x / WIDTH) * 100}%`;
 const down = (y: number) => `${(y / HEIGHT) * 100}%`;
 
@@ -107,7 +111,11 @@ export function HillsScene({
   }, [months, fromZero]);
   const last = months.length - 1;
   const current = selected ?? last;
-  const every = Math.ceil(months.length / NAMES_ON_PHONE);
+  /** Where a name would run into the next one, as many as fit are left. */
+  const hiddenAt = (fromLast: number) =>
+    NAMES.filter(([, fit]) => fromLast % Math.ceil(months.length / fit) !== 0)
+      .map(([hidden]) => hidden)
+      .join(" ");
   const tick = axisFormatter(
     scale ? [scale.low, scale.high] : [],
     currency,
@@ -254,7 +262,7 @@ export function HillsScene({
         {months.map(({ name, short }, index) => (
           <span
             key={name}
-            className={`absolute -translate-x-1/2 whitespace-nowrap ${(last - index) % every === 0 ? "" : "max-sm:hidden"} ${index === current ? "font-bold" : ""}`}
+            className={`absolute -translate-x-1/2 whitespace-nowrap ${hiddenAt(last - index)} ${index === current ? "font-bold" : ""}`}
             style={{ left: across(picture.x[index]) }}
           >
             {short ?? name.split(" ")[0]}

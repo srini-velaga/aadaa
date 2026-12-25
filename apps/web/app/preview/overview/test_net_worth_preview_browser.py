@@ -235,6 +235,24 @@ def test_a_period_that_failed_can_be_tried_again(
     expect(ready.get_by_role("slider", name="Net worth by day")).to_be_visible()
 
 
+def test_a_period_without_the_first_cash_flow(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+) -> None:
+    gates["fail_cash-flow"] = Event()
+    ready.goto("/overview", wait_until="networkidle")
+    flow = ready.get_by_role("region", name="Cash flow", exact=True)
+    expect(ready.get_by_role("button", name="Try again: Cash flow")).to_be_visible()
+    expect(flow).to_have_count(0)
+    # The latest month is asked for, and not guessed from a balance in January.
+    period(ready, "1M").click()
+    expect(flow).to_contain_text("Dec 1, 2025 to Dec 31, 2025")
+    status = ready.get_by_role("status").filter(has_text="latest month")
+    expect(status).to_contain_text("are for the latest month.")
+    period(ready, "3M").click()
+    expect(flow).to_contain_text("Oct 1, 2025 to Dec 31, 2025")
+
+
 def test_days_of_one_month(ready: Page) -> None:
     ready.set_viewport_size({"width": 360, "height": 800})
     ready.goto("/overview", wait_until="networkidle")

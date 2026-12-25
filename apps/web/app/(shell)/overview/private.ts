@@ -1,3 +1,4 @@
+import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
@@ -27,4 +28,18 @@ export function privateSource(session: Session): OverviewSource {
         ),
       ),
   };
+}
+
+/**
+ * The same months as cash flow, which ends with the latest transaction. That is nearly
+ * always this month, and otherwise the reports ask again.
+ */
+export async function loadYear({
+  loadOverview,
+}: Pick<ReturnType<typeof privateSource>, "loadOverview">) {
+  const start = firstMonth(YEAR, thisMonth()) + "-01";
+  const report = await loadOverview({ start });
+  // Where every balance is older, the API answers for the first day of the range. Only
+  // without a range does it end with the latest balance.
+  return report?.day === start ? loadOverview() : report;
 }

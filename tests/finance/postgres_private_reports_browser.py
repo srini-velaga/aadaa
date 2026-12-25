@@ -220,6 +220,7 @@ def test_browser_private_reports(
         page.goto(url + "/overview")
         step = main.get_by_role("link", name="Add an account")
         expect(step).to_be_visible()
+        expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)
         expect(main).not_to_contain_text(re.compile(r"\$|Unavailable"))
         assert fits(page)

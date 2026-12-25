@@ -86,11 +86,10 @@ function periodChange(report: Overview) {
   };
 }
 
-/** The last month ends on the day of the report, which can be before the month does. */
-function isUnfinished({ interval, day }: Overview) {
-  const next = new Date(day);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return interval === "month" && next.getUTCDate() !== 1;
+/** The last month, if it was not over when the report was read. */
+function openMonth({ interval, day, as_of }: Overview) {
+  const month = day.slice(0, 7);
+  return interval === "month" && as_of.slice(0, 7) <= month ? month : null;
 }
 
 export function NetWorth({
@@ -125,19 +124,18 @@ export function NetWorth({
       })),
     [history, view, interval, currency],
   );
-  const last = (history?.length ?? 0) - 1;
   const known = history?.some(({ amount }) => amount !== null);
   const drawn = view && known;
   const scale = scaleOf(months.map(({ value }) => value));
 
   function read(index: number) {
-    const { amount, partial } = report!.history[index];
+    const { amount, partial, period } = report!.history[index];
     const total = isPartialTotal(report!, index);
     const names = view!.rows.map(({ label }) => label);
     return {
       amount: total ? report!.net_worth : amount,
       state:
-        (index === last && isUnfinished(report!) ? " so far" : "") +
+        (period === openMonth(report!) ? " so far" : "") +
         (total || (partial && amount !== null) ? " (partial)" : ""),
       change: { value: "", ...monthChange(report!, names, index) },
     };
@@ -226,7 +224,14 @@ export function NetWorth({
             {children}
             {drawn && (
               <ChartTable
-                view={view}
+                view={{
+                  ...view,
+                  rows: view.rows.map((row, index) =>
+                    history?.[index].period === openMonth(report)
+                      ? { ...row, label: `${row.label} so far` }
+                      : row,
+                  ),
+                }}
                 title="Net worth"
                 currency={currency}
                 open={false}

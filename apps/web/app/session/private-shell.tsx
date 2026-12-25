@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { AfterDeletion } from "../(shell)/settings/after-deletion";
 import { shownDeletion, useDeletion } from "../(shell)/settings/deletion";
 import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { AppShell } from "../components/shell/app-shell";
+import { dropHandOver } from "../(shell)/transactions/handover";
 import type { SignInConfig } from "./config";
 import { InactivityWarning } from "./inactivity-warning";
 import { SessionLink } from "./session-link";
@@ -62,6 +64,10 @@ export function PrivateShell({
   children: ReactNode;
 }) {
   const { snapshot, session } = useSession(config);
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname !== "/transactions") dropHandOver();
+  }, [pathname]);
   const signedIn = snapshot.sessionId !== null;
   const signedOut = !signedIn && (snapshot.flow ?? snapshot.error) !== null;
   // Also for someone who comes from the sign-in page, whose form is gone too.

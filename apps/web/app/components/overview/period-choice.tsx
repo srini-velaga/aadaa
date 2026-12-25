@@ -6,11 +6,14 @@ import { PERIODS, type Period } from "./period";
  */
 export function PeriodChoice({
   period,
+  hidden = false,
   changing = false,
   message = "",
   onChoose,
 }: {
   period: Period;
+  /** Without an account there is nothing to choose. It keeps its place on the page. */
+  hidden?: boolean;
   /** While the old figures are still on screen. */
   changing?: boolean;
   /** For screen readers, which don't see the figures change. */
@@ -19,7 +22,9 @@ export function PeriodChoice({
   onChoose?: (period: Period) => void;
 }) {
   return (
-    <div className="sm:absolute sm:right-0 sm:bottom-full sm:pb-4">
+    <div
+      className={`sm:absolute sm:right-0 sm:bottom-full sm:pb-4 ${hidden ? "invisible" : ""}`}
+    >
       <div
         role="group"
         aria-label="Period"

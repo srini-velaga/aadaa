@@ -139,8 +139,12 @@ it("draws one month day by day", () => {
 });
 
 it("says that the last month is not over", () => {
-  const html = render({ day: "2025-12-09" });
+  const day = "2025-12-09";
+  const html = render({ day, as_of: "2025-12-31T23:00:00Z" });
   expect(slider(html)).toContain("Dec 2025: $21,429.52 so far. No figure");
+  expect(html).toContain(">Dec 2025 so far</th>");
+  // Read later, the balance is old and the month is over.
+  expect(render({ day })).not.toContain("so far");
 });
 
 it("draws nothing when no month is known", () => {

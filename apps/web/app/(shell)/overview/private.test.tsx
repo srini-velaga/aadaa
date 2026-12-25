@@ -3,9 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
 import OverviewLayout from "./layout";
 import Overview from "./page";
-import { privateSource } from "./private";
+import { loadYear, privateSource } from "./private";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -33,6 +34,18 @@ it("reads the signed-in owner's reports, never the demo ones", async () => {
     ["/v1/cash-flow", { ...options, params: { query: { start: "2025-12" } } }],
     ["/v1/accounts", options],
   ]);
+});
+
+it.each([
+  ["2026-12-20", [{ start: "2026-01-01" }]],
+  // The API ends such a range on its first day, which would hide an older history.
+  ["2026-01-01", [{ start: "2026-01-01" }, undefined]],
+])("asks for a year that ends with the balance of %s", async (day, ranges) => {
+  vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z") });
+  const loadOverview = vi.fn(async () => ({ day }) as never);
+  expect(await loadYear({ loadOverview })).toEqual({ day });
+  const asked: unknown[][] = loadOverview.mock.calls;
+  expect(asked.map(([range]) => range)).toEqual(ranges);
 });
 
 it("asks for the six newest posted transactions", async () => {
