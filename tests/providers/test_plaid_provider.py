@@ -33,6 +33,7 @@ from providers.contracts import (
     ConnectionClosed,
     ConnectionStatus,
     CursorRejected,
+    KeysRejected,
     LinkRejected,
     Position,
     ProviderAccount,
@@ -1035,7 +1036,7 @@ def test_holdings_that_are_not_shared_are_unsupported(
     ("answer", "expected"),
     [
         (rejected("PRODUCT_NOT_READY"), ProviderUnavailable),
-        (rejected("INVALID_API_KEYS"), ProviderError),
+        (rejected("INVALID_API_KEYS"), KeysRejected),
         (Reply(200, b"not JSON"), ProviderError),
         (reply({"accounts": [], "holdings": []}), ProviderError),
         # An account that is not in the answer.
@@ -1110,9 +1111,9 @@ def test_a_sign_in_that_expires_during_the_request_is_not_unsupported(
         (Reply(502, DEEP_NESTING), ProviderUnavailable),
         (ConnectionResetError(DETAIL), ProviderUnavailable),
         # Trying these again would not help, and they do not end the connection.
-        (rejected("INVALID_API_KEYS"), ProviderError),
+        (rejected("INVALID_API_KEYS"), KeysRejected),
         # Plaid also answers this when the token belongs to another environment.
-        (rejected("INVALID_ACCESS_TOKEN"), ProviderError),
+        (rejected("INVALID_ACCESS_TOKEN"), KeysRejected),
         (rejected("INSTITUTION_NO_LONGER_SUPPORTED"), ProviderError),
         (rejected("TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED"), ProviderError),
         (Reply(200, b"not JSON"), ProviderError),
@@ -1155,7 +1156,7 @@ def test_a_configuration_mistake_does_not_look_like_a_removal(
         harness.plaid.queued[path] = [wrong_environment]
         with pytest.raises(ProviderError) as error:
             call(credential)
-        assert type(error.value) is ProviderError
+        assert type(error.value) is KeysRejected
 
 
 def test_an_expired_sign_in_is_noticed_behind_cached_data(

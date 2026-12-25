@@ -11,7 +11,7 @@ import os
 import struct
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from io import BytesIO
 from secrets import token_hex
@@ -32,6 +32,8 @@ READS = ("accounts", "overview", "cash-flow", "transactions", "connections")
 RESET = (
     "DELETE FROM auth.mfa_factors WHERE user_id = :id",
     "DELETE FROM auth.sessions WHERE user_id = :id",
+    # Nobody here has a password, except after somebody stole a session.
+    "UPDATE auth.users SET encrypted_password = NULL WHERE id = :id",
 )
 
 
@@ -96,6 +98,10 @@ class Environment:
         response = self.sign_in_server("POST", "/verify", body=body)
         response.raise_for_status()
         return str(response.json()["access_token"])
+
+    def password_step(self, person: Person, password: str) -> httpx.Response:
+        body = {"email": person.email, "password": password}
+        return self.sign_in_server("POST", "/token?grant_type=password", body=body)
 
     def add_authenticator(self, token: str) -> httpx.Response:
         body = {"factor_type": "totp", "friendly_name": token_hex(4), "issuer": "aadaa"}
@@ -191,7 +197,21 @@ def check_isolation(env: Environment, first: Person, second: Person) -> None:
         )
 
 
+def check_password(env: Environment, person: Person) -> str:
+    """Whoever steals a session can set a password, which must not open anything."""
+    password = token_hex(16)
+    env.administer("PUT", f"users/{person.id}", {"password": password})
+    begun = env.password_step(person, password)
+    begun.raise_for_status()
+    thief = replace(person)
+    env.enter_code(thief, begun.json()["access_token"])
+    refused = env.private(thief, "GET", "accounts").status_code
+    check(refused == 401, "A password opens no data, not even with an authenticator")
+    return password
+
+
 def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
+    password = check_password(env, person)
     stolen = env.email_step(person)
     refused = env.add_authenticator(stolen).status_code
     check(refused in (401, 403), "An email code alone cannot add an authenticator")
@@ -200,6 +220,8 @@ def check_recovery(env: Environment, admin: Engine, person: Person) -> None:
             conn.execute(text(statement), {"id": person.id})
     ended = env.private(person, "GET", "accounts").status_code
     check(ended == 401, "A reset ends every session at once")
+    begun = env.password_step(person, password)
+    check(begun.status_code == 400, "A reset removes a password")
     env.first_sign_in(person)
     opened = env.private(person, "GET", "accounts").status_code
     check(opened == 200, "After a reset the person can set up again")

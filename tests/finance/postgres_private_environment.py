@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from secrets import token_hex
 from threading import Thread
 from uuid import UUID, uuid4
@@ -30,7 +31,7 @@ from sqlalchemy import Engine, text
 from database import invite
 from database.connection import maintenance_url
 from database.models import AccountRow, Base, Identity, Owner
-from database.provision_private import provision_private
+from database.provision_private import ACTIVE_SESSION, provision_private
 from scripts import check_private
 
 AUTH_IMAGE = "supabase/gotrue:v2.189.0"
@@ -220,6 +221,8 @@ def test_private_environment(
             shown = capsys.readouterr().out
             assert "The other person's account cannot be opened or changed" in shown
             assert "A reset ends every session at once" in shown
+            assert "A password opens no data" in shown
+            assert "A reset removes a password" in shown
             assert "A new code allows one export" in shown
             assert counts(hosted) == before
 
@@ -250,6 +253,11 @@ def test_private_environment(
             # Without its owner, the user who is left opens no data.
             assert after["identities"] == before["identities"]
             assert after["accounts"] == before["accounts"]
+
+
+def test_the_guide_has_the_view_of_today() -> None:
+    guide = Path(__file__).parents[2] / "docs/adr/0004-verified-sessions.md"
+    assert ACTIVE_SESSION.strip() in guide.read_text()
 
 
 def test_open_sign_ups_fail_the_check(

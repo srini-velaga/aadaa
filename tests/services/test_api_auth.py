@@ -6,6 +6,8 @@ from unittest.mock import Mock, patch
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from finance_api.limits import ANYONE, SIGNED_IN
+from providers.csv_import import MAX_BYTES
 from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
@@ -39,6 +41,59 @@ def test_api_rejects_invalid_claims(
             "/v1/accounts", headers={"Authorization": "Bearer " + token(**override)}
         )
         assert result.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "began",
+    [
+        # A stolen session can set a password, and that opens others without the email.
+        [{"method": "password", "timestamp": 1}, {"method": "totp", "timestamp": 1}],
+        [{"method": "password", "timestamp": 1}, {"method": "otp", "timestamp": 1}],
+        [{"method": "totp", "timestamp": 1}],
+        [],
+        None,
+        "otp",
+    ],
+)
+def test_only_sessions_that_began_with_an_email_code_are_accepted(
+    token: Callable[..., str], began: object
+) -> None:
+    headers = {"Authorization": "Bearer " + token(amr=began)}
+    with TestClient(app) as client:
+        assert client.get("/v1/accounts", headers=headers).status_code == 401
+        # Everybody may still leave.
+        with patch("httpx.post", side_effect=httpx.TimeoutException("private")):
+            left = client.post("/v1/auth/sign-out", headers=headers)
+        assert left.status_code == 503
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_a_large_body_needs_a_sign_in(
+    token: Callable[..., str], declared: bool
+) -> None:
+    """Reading it takes many times its size, and it is read before the sign-in."""
+
+    def send(size: int, access: str | None) -> httpx.Response:
+        data = b"[" + b" " * (size - 2) + b"]"
+        headers = {"Content-Type": "application/json"}
+        if access:
+            headers["Authorization"] = "Bearer " + access
+        parts = (data[i : i + 9999] for i in range(0, size, 9999))
+        answer: httpx.Response = TestClient(app).post(
+            "/v1/imports/preview", headers=headers, content=data if declared else parts
+        )
+        return answer
+
+    assert send(ANYONE, None).status_code == 401
+    for access in (None, "invalid", token(aal="aal1"), token(amr=[])):
+        refused = send(ANYONE + 1, access)
+        assert refused.status_code == 413
+        assert "no-store" in refused.headers["cache-control"]
+    # Large enough for the largest file, in Base64.
+    assert SIGNED_IN > MAX_BYTES * 4 / 3 + 10_000
+    # It gets as far as the database, which is not there.
+    assert send(SIGNED_IN, token()).status_code == 503
+    assert send(SIGNED_IN + 1, token()).status_code == 413
 
 
 def test_api_signature_and_mfa(token: Callable[..., str]) -> None:

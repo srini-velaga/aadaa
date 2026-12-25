@@ -252,6 +252,12 @@ class ReauthRequired(ProviderError):
     message = "The owner must sign in to the institution again."
 
 
+class KeysRejected(ProviderError):
+    """Our own keys are wrong, or belong to another environment than the token does."""
+
+    message = "The provider does not accept our keys for this connection."
+
+
 class ConnectionClosed(ProviderError):
     message = "The connection has been closed."
 

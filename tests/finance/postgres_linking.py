@@ -135,6 +135,7 @@ class FakePlaid:
     reusable: bool = False
     # Every transaction there is.
     history: list[dict[str, Any]] = field(default_factory=lambda: [purchase()])
+    link_token: str = "link-sandbox-new"
     # What the next sync with a cursor finds.
     added: list[dict[str, Any]] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
@@ -183,7 +184,7 @@ class FakePlaid:
             self.items[token] = item
             return self.reply(access_token=token, item_id=item.id)
         if path == "/link/token/create" and "access_token" not in body:
-            return self.reply(link_token="link-sandbox-new")
+            return self.reply(link_token=self.link_token)
         item = self.items.get(body["access_token"])
         if item is None:
             return self.refuse("ITEM_NOT_FOUND")

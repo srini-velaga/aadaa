@@ -21,6 +21,14 @@ local-scope logout with the caller's token, including during MFA. The client
 must clear tokens and private state and handle failed revocation explicitly.
 An in-flight request can finish after logout.
 
+**Only an email code opens a session** (2026-12-25, RKI-147). Whoever steals a live session
+can set a password and add an authenticator with it. Both would open new sessions after
+every old one was ended. So the token's `amr` claim must name `otp` and not `password`, or
+the API answers 401. Resetting an authenticator removes a password too.
+
+**A session ends after 7 days,** however often it is renewed. Supabase's own limit needs a
+paid plan, so the view checks when the session began.
+
 GET /v1/accounts, GET /v1/accounts/{id} and PATCH /v1/accounts/{id} use the
 same transaction for identity lookup and account access. Only manual names
 are editable. A foreign ID looks absent.
@@ -78,6 +86,25 @@ SUPABASE_PUBLISHABLE_KEY for sign-out. Leave these unset for demo use.
 Replace the pin and restart on key rotation. Other signing keys fail closed.
 Before hosted use verify Auth schema compatibility, project-specific grants,
 key rotation, TLS, timeout policy and real MFA/logout behavior in staging.
+
+A login from before 2026-12-25 has a view without the 7 days. Replace it as an
+administrator, for example in Supabase's SQL editor. Its rights stay:
+
+```sql
+CREATE OR REPLACE VIEW finance_auth.active_session WITH (security_barrier=true) AS
+SELECT s.id, s.user_id, EXISTS (
+    SELECT FROM auth.mfa_factors f
+    WHERE f.id = s.factor_id AND f.user_id = s.user_id
+        AND f.created_at < s.created_at
+) AS has_older_factor
+FROM auth.sessions s JOIN auth.users u ON u.id = s.user_id
+WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
+  AND u.id = nullif(current_setting('finance.subject', true), '')::uuid
+  AND u.email_confirmed_at IS NOT NULL AND u.deleted_at IS NULL
+  AND (u.banned_until IS NULL OR u.banned_until <= now())
+  AND (s.not_after IS NULL OR s.not_after > now())
+  AND s.created_at > now() - interval '7 days';
+```
 
 ## Rollback
 

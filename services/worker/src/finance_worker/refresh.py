@@ -8,6 +8,7 @@ from uuid import UUID
 from financial_core.connections import ConnectionState
 from providers.contracts import (
     ConnectionClosed,
+    KeysRejected,
     Provider,
     ProviderError,
     ProviderUnavailable,
@@ -96,8 +97,10 @@ def revoke_connection(
         provider.disconnect(credential)
     except ProviderError as error:
         wait = error.retry_after if isinstance(error, ProviderUnavailable) else None
+        # Giving up deletes the token, which works again once our keys are right.
+        give_up = not isinstance(error, KeysRejected)
         with owner_transaction(engine, owner_id) as conn:
-            record_failure(conn, owner_id, connection_id, seen, wait)
+            record_failure(conn, owner_id, connection_id, seen, wait, give_up)
         report(connection_id, error)
     else:
         with owner_transaction(engine, owner_id) as conn:
