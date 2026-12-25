@@ -20,6 +20,7 @@ from service_runtime.logs import describe
 from sqlalchemy import Engine
 
 from database.connection import owner_transaction
+from database.credentials import KeyUnavailable
 from database.erasure import erase_requested
 from database.imports import expire_files
 from database.jobs import (
@@ -201,17 +202,28 @@ def _refresh(
         # Also for restoring a backup, like the owners that were erased.
         logger.warning("Consent withdrawn for connection %s", job.connection_id)
     attempt = revoke_connection if revoking else refresh_connection
+    give_up = True
     try:
         provider, credential = access(task.owner_id, job.connection_id)
         attempt(engine, provider, task.owner_id, job.connection_id, credential)
         return JobReason.PROVIDER
+    except KeyUnavailable as error:
+        # The bank was never asked. Giving up would delete the token, and nobody could
+        # end the access any more once the key works again.
+        give_up = False
+        logger.log(
+            logging.INFO if error.temporary else logging.ERROR,
+            "Job %s could not use the bank token key: %s",
+            task.job_id,
+            error,
+        )
     except Exception as error:
         logger.error("Job %s failed: %s", task.job_id, describe(error))
     with owner_transaction(engine, task.owner_id) as conn:
         # Not every error has been counted. Without this the connection could stay
         # due, and every sweep would try again without a limit.
         if load_health(conn, task.owner_id, job.connection_id) == seen:
-            fail_connection(conn, task.owner_id, job.connection_id)
+            fail_connection(conn, task.owner_id, job.connection_id, give_up)
     return JobReason.ERROR
 
 

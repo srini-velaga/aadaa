@@ -5,7 +5,7 @@ from providers.plaid_http import plaid_from_env
 from service_runtime import create_app
 
 from database.connection import service_engine
-from database.credentials import KeyRing
+from database.kms import keys_from_env
 from database.provision_worker import WORKER
 
 from .bank import stored_access
@@ -23,7 +23,7 @@ def _app() -> FastAPI:
         os.environ["TASKS_WORKER_URL"],
         os.environ["TASKS_INVOKER"],
     )
-    access = stored_access(engine, plaid_from_env(), KeyRing.from_env())
+    access = stored_access(engine, plaid_from_env(), keys_from_env())
     return create_worker(engine, queue, access)
 
 

@@ -9,6 +9,7 @@ from scripts import check_worker_access as access
 
 DOMAIN = "iam.gserviceaccount.com"
 ACCESSOR = "roles/secretmanager.secretAccessor"
+USES_KEY = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
 type Cloud = dict[str, dict[str, Any]]
 
 
@@ -39,6 +40,11 @@ def cloud(monkeypatch: pytest.MonkeyPatch) -> Cloud:
             "services": services,
             "secrets": {"supabase-ca", "backup-db-password", *access.READERS},
             "policies": {
+                access.RING: set(),
+                access.KEY: {
+                    (USES_KEY, member(access.API)),
+                    (USES_KEY, member(access.WORKER)),
+                },
                 access.WORKER: {("roles/run.invoker", member(access.INVOKER))},
                 "bank-refresh": {("roles/cloudtasks.enqueuer", member(access.WORKER))},
                 f"{access.INVOKER}@mine.{DOMAIN}": {
@@ -84,7 +90,7 @@ def cloud(monkeypatch: pytest.MonkeyPatch) -> Cloud:
             return [{"config": {"name": api}} for api in found["apis"]]
         if args[:3] == ("iam", "service-accounts", "list"):
             return [{"email": f"{a}@demo.{DOMAIN}"} for a in found["accounts"]]
-        if "keys" in args:
+        if args[:3] == ("iam", "service-accounts", "keys"):
             account = args[args.index("--iam-account") + 1]
             return [k for k in found["keys"] if k == account]
         target = args[args.index("get-iam-policy") + 1]
@@ -124,8 +130,13 @@ WRONG: dict[str, Callable[[Cloud], object]] = {
         **{access.INGRESS: "internal", access.UNCHECKED: "true"}
     ),
     "role on the worker": grant(access.WORKER, "roles/run.invoker", "allUsers"),
-    "bank-token-keys can be read": grant(
-        "bank-token-keys", ACCESSOR, member(access.RECEIVER)
+    "plaid-secret can be read": grant("plaid-secret", ACCESSOR, member("backup")),
+    "can use the bank token key": grant(access.KEY, USES_KEY, member(access.RECEIVER)),
+    "the API and the worker can use": grant(
+        access.RING, "roles/cloudkms.admin", "user:friend@example.test"
+    ),
+    "bank-token-keys is still there": lambda cloud: cloud["mine"]["secrets"].add(
+        "bank-token-keys"
     ),
     "role on the queue": grant(
         "bank-refresh", "roles/cloudtasks.enqueuer", member(access.API)

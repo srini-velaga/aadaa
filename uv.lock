@@ -582,13 +582,13 @@ source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
     { name = "financial-core" },
+    { name = "httpx" },
     { name = "psycopg", extra = ["binary"] },
     { name = "sqlalchemy" },
 ]
 
 [package.optional-dependencies]
 backup = [
-    { name = "httpx" },
     { name = "pyrage" },
 ]
 
@@ -608,7 +608,7 @@ dev = [
 requires-dist = [
     { name = "cryptography", specifier = ">=51,<52" },
     { name = "financial-core", editable = "packages/financial-core" },
-    { name = "httpx", marker = "extra == 'backup'", specifier = ">=0.28,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pyrage", marker = "extra == 'backup'", specifier = ">=1.4,<2" },
     { name = "sqlalchemy", specifier = ">=2.0,<2.1" },

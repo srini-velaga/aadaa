@@ -4,7 +4,7 @@ import os
 from base64 import b64decode
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Self
+from typing import Protocol, Self
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -21,9 +21,32 @@ class Unreadable(Exception):
     """The stored token was changed or moved, or its key is missing."""
 
 
+class KeyUnavailable(Exception):
+    """The key could not be used now. The stored token may be fine.
+
+    The reason never holds anything secret, so it can be logged.
+    """
+
+    def __init__(self, reason: str, temporary: bool = False) -> None:
+        super().__init__(reason)
+        # Waiting may help. Otherwise somebody has to repair the key or its roles.
+        self.temporary = temporary
+
+
+class TokenKeys(Protocol):
+    def seal(
+        self, token: str, owner_id: UUID, connection_id: UUID
+    ) -> tuple[str, bytes]:
+        """Return the key's ID and the encrypted token."""
+
+    def open(
+        self, key_id: str, sealed: bytes, owner_id: UUID, connection_id: UUID
+    ) -> str: ...
+
+
 @dataclass(frozen=True)
 class KeyRing:
-    """AES-256-GCM keys by ID. New tokens use the current one."""
+    """AES-256-GCM keys by ID, for development. New tokens use the current one."""
 
     keys: Mapping[str, bytes] = field(repr=False)
     current: str
@@ -53,7 +76,7 @@ class KeyRing:
         """Return the key's ID and the encrypted token."""
         nonce = os.urandom(NONCE)
         sealed = AESGCM(self.keys[self.current]).encrypt(
-            nonce, token.encode(), _place(owner_id, connection_id)
+            nonce, token.encode(), place(owner_id, connection_id)
         )
         return self.current, nonce + sealed
 
@@ -65,19 +88,19 @@ class KeyRing:
             raise Unreadable
         nonce, text = sealed[:NONCE], sealed[NONCE:]
         try:
-            opened = AESGCM(key).decrypt(nonce, text, _place(owner_id, connection_id))
+            opened = AESGCM(key).decrypt(nonce, text, place(owner_id, connection_id))
         except InvalidTag, ValueError:
             raise Unreadable from None
         return opened.decode()
 
 
-def _place(owner_id: UUID, connection_id: UUID) -> bytes:
+def place(owner_id: UUID, connection_id: UUID) -> bytes:
     """Ties a token to its row, so that a copy in another row does not open."""
     return owner_id.bytes + connection_id.bytes
 
 
 def store_credential(
-    conn: Connection, keys: KeyRing, owner_id: UUID, connection_id: UUID, token: str
+    conn: Connection, keys: TokenKeys, owner_id: UUID, connection_id: UUID, token: str
 ) -> None:
     key_id, sealed = keys.seal(token, owner_id, connection_id)
     conn.execute(
@@ -101,7 +124,7 @@ def forget_credential(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
 
 
 def load_credential(
-    conn: Connection, keys: KeyRing, owner_id: UUID, connection_id: UUID
+    conn: Connection, keys: TokenKeys, owner_id: UUID, connection_id: UUID
 ) -> str:
     """Return the token. Wrap it in a Secret at once, so that no log can show it."""
     row = conn.execute(
