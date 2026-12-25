@@ -64,6 +64,7 @@ def test_browser_manual_accounts(
         name = form.get_by_label("Account name")
         add = form.get_by_role("button", name="Save account")
         currency = form.get_by_label("Currency")
+        expect(currency).to_have_value("USD")
         amount = form.get_by_label("Amount")
         today = page.evaluate("new Date().toLocaleDateString('sv-SE')")
         expect(form.get_by_label("As-of date")).to_have_value(today)
@@ -81,7 +82,6 @@ def test_browser_manual_accounts(
         page.keyboard.press("Tab")
         page.keyboard.press("Tab")
         expect(currency).to_be_focused()
-        page.keyboard.press("u")
         page.keyboard.press("Tab")
         # The figures from before the first account say nothing about it.
         held: list[Route] = []

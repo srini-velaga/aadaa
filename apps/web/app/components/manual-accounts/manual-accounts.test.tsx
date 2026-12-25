@@ -275,6 +275,16 @@ describe("manual account UI accessibility and rendering", () => {
     expect(missingHtml).not.toContain("$0.00");
   });
 
+  it("starts a new account in USD and offers other currencies", () => {
+    const html = renderToStaticMarkup(
+      <CreateManualAccountForm onCreateAccount={vi.fn()} />,
+    );
+
+    expect(html).toContain('<option value="USD" selected="">USD</option>');
+    expect(html).toContain('<option value="EUR">EUR</option>');
+    expect(html).not.toContain('<option value="">');
+  });
+
   it("spells out debt direction and formats other currencies", () => {
     const cardHtml = renderToStaticMarkup(
       <ManualAccountItem {...callbacks} account={syntheticHarborCreditCard} />,
