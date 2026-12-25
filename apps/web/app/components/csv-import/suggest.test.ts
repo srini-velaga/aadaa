@@ -48,7 +48,7 @@ describe("suggesting the columns of a bank's file", () => {
     expect(
       suggest(
         read(
-          "A,B,C,D\n03/01/26,Oak,1.50,7\n03/02/26,Birch,2,8\n03/03/26,Fern,3,9",
+          "A,B,C,D No.\n03/01/26,Oak,1.50,7\n03/02/26,Birch,2,8\n03/03/26,Fern,3,9",
         ),
       ),
     ).toEqual({ date: "A", amount: "C", merchant: "B", format: "MM/DD/YY" });
@@ -71,14 +71,18 @@ describe("suggesting the columns of a bank's file", () => {
     const rows = ["1", "2", "3"].map((day) => row.replaceAll("%", day));
     const names = "Date,Date,Name,Name,Notes,Amount,Amount,Total";
     expect(suggest(read([names, ...rows].join("\n")))).toEqual(NOTHING);
-    // A second column with cents could be the other half, even with few values.
-    expect(
-      suggest(
-        read(
-          "Date,Paid,Got\n2026-03-01,1.50,\n2026-03-02,2.50,\n2026-03-03,,9.50",
-        ),
-      ).amount,
-    ).toBe("");
+    // The amounts themselves are in the other columns, also with few or whole values.
+    for (const text of [
+      "Withdrawal,Deposit,Left\n40,,925.25\n60,,865.25\n,9,874.25",
+      "Withdrawals,Deposits,Total Amount\n40.50,,925.25\n60,,865.25\n,9,874.25",
+      "Debit,Credit,Available Amount\n40,,925.25\n60,,865.25\n,9,874.25",
+      "Amount,Amount,Net Amount\n40,,925.25\n60,,865.25\n,9,874.25",
+      "Amount,Rewards Amount\n40.50 USD,1.25\n60.00 USD,1.50",
+      "Money,Got\n1.50,\n2.50,\n,9.50",
+      "DR Amount,CR Amount\n40.50,\n60.00,\n,9.00",
+      "Transaction Amount,Billing Amount\n75.50,80.10\n9.00,9.55",
+    ])
+      expect(suggest(read(text)).amount).toBe("");
   });
 
   it("prefers a date that no row lacks", () => {
@@ -117,12 +121,12 @@ describe("suggesting the sign", () => {
     for (const text of [files.DISCOVER, files.AMEX, files.APPLE_CARD])
       expect(sign(text, "credit_card")).toEqual({
         positive: "money_out",
-        reason: "Most amounts have no minus sign, and this is a card.",
+        reason: "Most amounts are positive, and this is a card.",
       });
     for (const text of [files.CHASE_CARD, files.BANK_OF_AMERICA_CARD])
       expect(sign(text, "credit_card")).toEqual({
         positive: "money_in",
-        reason: "Most amounts have a minus sign, and this is a card.",
+        reason: "Most amounts are negative, and this is a card.",
       });
     expect(sign(files.CHASE_CHECKING, "checking")).toMatchObject({
       positive: "money_in",
@@ -134,6 +138,8 @@ describe("suggesting the sign", () => {
     const file = read(files.CAPITAL_ONE_CARD);
     for (const column of ["Debit", "Credit"])
       expect(suggestSign(file, column, "credit_card")).toBeNull();
+    const refunds = read("Date,Refunds\n2026-03-01,9.00");
+    expect(suggestSign(refunds, "Refunds", "credit_card")).toBeNull();
   });
 
   it("gives none where either could be right", () => {
@@ -145,12 +151,21 @@ describe("suggesting the sign", () => {
     ).toBeNull();
   });
 
-  it("names a column that alone tells money in from money out", () => {
+  it("names a column that may tell money in from money out", () => {
     for (const kind of ["checking", "credit_card"] as const)
       expect(sign(files.SIGN_IN_ANOTHER_COLUMN, kind)).toBe("Transaction Type");
-    const types =
-      "Date,Amount,Type\n2026-03-01,1.00,Purchase\n2026-03-02,2.00,Payment";
-    expect(sign(types, "credit_card")).toBe("Type");
+    for (const types of [
+      ["Purchase", "Payment", "Adjustment"],
+      ["Purchases", "Payments", ""],
+      ["Debit", "Credit", "Pending"],
+      ["CARD_SALE", "ONLINE PAYMENT", "Sale"],
+      ["+", "-", "+"],
+      ["D", "C", "D"],
+    ]) {
+      const rows = types.map((type) => `2026-03-01,1.00,Sale,${type}`);
+      const text = ["Date,Amount,Kind,Way", ...rows].join("\n");
+      expect(sign(text, "credit_card")).toBe("Way");
+    }
     // With one word throughout, the rows could all be payments or all purchases.
     expect(
       sign("Date,Amount,Type\n2026-03-01,1.00,Credit", "credit_card"),

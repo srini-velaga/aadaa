@@ -304,10 +304,9 @@ def test_browser_import_problems(
         upload(page, b"Posted,Value,Value,Payee,\n03/01/2026,1,1,Oak,x\n")
         expect(main).to_contain_text("More than one column is called “Value”")
         expect(main).to_contain_text("One column has no name")
-        amount = page.get_by_label("Amount", exact=True)
-        expect(amount.get_by_role("option")).to_have_text(
-            ["Choose…", "Posted", "Payee"]
-        )
+        expect(
+            page.get_by_label("Amount", exact=True).get_by_role("option")
+        ).to_have_text(["Choose…", "Posted", "Payee"])
         button(page, "Back").click()
         lines = b"Bank,March\n" + b"03/01/2026,1.00,Oak,\n" * 3
         upload(page, lines)
@@ -326,7 +325,7 @@ def test_browser_import_problems(
         sign = page.get_by_label(SIGN)
         expect(sign).to_have_value("")
         expect(sign).to_have_accessible_description(
-            re.compile("Most amounts have no minus sign, and this is a card")
+            re.compile("Most amounts are positive, and this is a card")
         )
         if shots := os.environ.get("SCREENSHOTS"):
             for width in (360, 1280):
@@ -341,10 +340,14 @@ def test_browser_import_problems(
         page.get_by_label("Account", exact=True).select_option(label=BANK)
         button(page, "Continue").click()
         expect(sign).to_have_value("money_out")
-        page.get_by_label("Amount", exact=True).select_option("Category")
+        amount = page.get_by_label("Amount", exact=True)
+        amount.select_option("Category")
         expect(sign).to_have_value("")
+        sign.select_option("money_out")
+        # A file chosen after it starts over.
         button(page, "Back").click()
         upload(page, card)
+        expect(amount).to_have_value("Amount")
         expect(sign).to_have_value("")
         expect(button(page, "Use money out")).to_have_count(0)
         button(page, "Back").click()

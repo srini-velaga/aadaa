@@ -58,16 +58,17 @@ shows how the first rows would be read
 ([RKI-115](https://linear.app/rkive15/issue/RKI-115)). This happens in the browser, by fixed
 rules without AI. What is not clear stays empty.
 
-- **Columns:** most of a column's values must be dates, amounts or text. Its name decides
+- **Date and merchant:** most of a column's values must be dates or text. Its name decides
   between several, and the values alone do when only one fits. With two dates it is the
-  posted one, as the ledger keeps, unless some rows lack it. A column whose name speaks of
-  debits, credits or a balance is never the amount. When the right column may be one that
-  can't be chosen, the next best is not taken for it.
+  posted one, as the ledger keeps, unless some rows lack it.
+- **Amount:** the column that is plainly called Amount, or else the only one with amounts
+  besides a balance or a number such as a reference. A name that speaks of debits, credits
+  or a balance is never suggested.
 - **Date format:** only when the whole file could be read and every date fits the same one.
-- **Sign:** never filled in. The page gives a reason, such as “Most amounts have no minus
-  sign, and this is a card”, and a button to agree. Another amount column asks again. It says so when no amount has a minus
-  sign and only another column tells money in from money out, because either sign would
-  then read some rows wrongly.
+- **Sign:** never filled in. The page gives a reason, such as “Most amounts are positive, and
+  this is a card”, and a button to agree. Another amount column asks again. When no amount
+  is negative and another column holds words such as debit and credit, the page names that
+  column and suggests nothing, because one sign for every row may be wrong for some.
 
 A name above two columns, columns without a name, rows that don't line up with the names
 and a file that starts with a transaction are explained before anything is sent. The rules
