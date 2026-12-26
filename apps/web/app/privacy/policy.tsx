@@ -148,7 +148,7 @@ export function Policy() {
             ],
             [
               "Pages you open",
-              "The name of the page, such as Transactions, and the time. Nothing about your device or what you searched for. We record this for everyone who is signed in, and it can’t be turned off.",
+              "The name of the page, such as Transactions, and the time. Nothing about your device or what you searched for. We record this for everyone who is signed in.",
               "From aadaa.",
             ],
           ]}
