@@ -12,7 +12,7 @@ and for anything shared passed. The owner did the sign-in checks by hand and tri
 **What may go in:** the first check in
 [RKI-92](https://linear.app/rkive15/issue/RKI-92) passed on 2026-12-25, so the owner may
 type in real balances. Real CSV files wait until the version with the upload is online here
-and checked, and real banks wait for the second check.
+and checked, and real banks may be connected since the second check passed.
 
 Nothing here updates by itself. A merge to main changes only the demo. Once it all works,
 add the bank worker with [Bank updates](bank-updates.md) and the emails about failures

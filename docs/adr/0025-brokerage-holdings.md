@@ -2,8 +2,8 @@
 
 Proposed for [RKI-89](https://linear.app/rkive15/issue/RKI-89). A refresh also fetches
 what investment accounts hold, once the owner has agreed. It saves complete snapshots as
-in [0010](0010-holdings-storage.md), and nothing adds them to an account's value. This
-works with Plaid's Sandbox only.
+in [0010](0010-holdings-storage.md), and nothing adds them to an account's value. No
+real brokerage has been tried yet.
 
 ## Agreeing to share investments
 

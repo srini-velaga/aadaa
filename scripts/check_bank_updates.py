@@ -556,7 +556,7 @@ def undisturbed() -> Iterator[None]:
 
 def main() -> None:
     issuer = hosted_issuer()
-    plaid_from_env()  # Refuses anything but complete Sandbox settings.
+    plaid_from_env()  # Refuses anything but complete Sandbox settings here.
     client_id, secret = os.environ["PLAID_CLIENT_ID"], os.environ["PLAID_SECRET"]
     env = Environment(
         issuer,

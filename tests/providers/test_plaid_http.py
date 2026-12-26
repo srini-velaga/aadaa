@@ -7,7 +7,9 @@ from contextlib import nullcontext
 
 import httpx
 import pytest
-from providers.plaid_http import SANDBOX, HttpTransport, plaid_from_env
+from providers.contracts import ConnectionClosed, KeysRejected, Secret
+from providers.plaid import PlaidProvider, Reply
+from providers.plaid_http import PRODUCTION, SANDBOX, HttpTransport, plaid_from_env
 
 SECRET, TOKEN = "synthetic-secret", "access-sandbox-synthetic"
 SETTINGS = {
@@ -90,13 +92,14 @@ def test_keys_stay_out_of_reprs() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"PLAID_ENV": "production"},
+        {"PLAID_ENV": "Production"},
         {"PLAID_ENV": ""},
+        {"PLAID_ENV": "production"},  # Nothing outside Cloud Run ends a real bank.
         {"PLAID_CLIENT_ID": ""},
         {"PLAID_SECRET": ""},
     ],
 )
-def test_only_complete_sandbox_settings_are_accepted(
+def test_only_complete_settings_are_accepted(
     monkeypatch: pytest.MonkeyPatch, change: dict[str, str]
 ) -> None:
     for name, value in SETTINGS.items():
@@ -107,6 +110,45 @@ def test_only_complete_sandbox_settings_are_accepted(
     with pytest.raises(ValueError) as error:
         plaid_from_env()
     assert SECRET not in str(error.value)
+
+
+def test_production_asks_its_own_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    hosts: list[str] = []
+
+    def send(self: HttpTransport, path: str, body: object) -> Reply:
+        hosts.append(self.host)
+        return Reply(200, b"{}")
+
+    monkeypatch.setattr(HttpTransport, "_send", send)
+    for name, value in SETTINGS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("K_SERVICE", "aadaa-api")
+    for environment in ("sandbox", "production"):
+        monkeypatch.setenv("PLAID_ENV", environment)
+        plaid_from_env().disconnect(Secret("access-production-synthetic"))
+    assert hosts == ["https://sandbox.plaid.com", "https://production.plaid.com"]
+
+
+def test_production_treats_a_pretend_bank_as_closed() -> None:
+    asked: list[object] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content)["access_token"])
+        body = b'{"error_code": "INVALID_ACCESS_TOKEN"}'
+        return httpx.Response(400, content=body)
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    plaid = HttpTransport(PRODUCTION, "synthetic-client", SECRET, client)
+    PlaidProvider(plaid).disconnect(Secret(TOKEN))
+    with pytest.raises(ConnectionClosed):
+        PlaidProvider(plaid).fetch_accounts(Secret(TOKEN))
+    assert asked == []
+    # A real bank's token stays, whatever Plaid says about it.
+    with pytest.raises(KeysRejected):
+        PlaidProvider(plaid).disconnect(Secret("access-production-synthetic"))
+    # So does a pretend one while the Sandbox is in use.
+    with pytest.raises(KeysRejected):
+        PlaidProvider(transport(answer)).disconnect(Secret(TOKEN))
 
 
 def test_holdings_get_the_minute_that_plaid_can_need() -> None:

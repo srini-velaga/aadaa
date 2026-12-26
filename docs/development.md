@@ -118,7 +118,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
-| `make check-bank-updates` | Try the hosted [bank updates](bank-updates.md) with pretend banks |
+| `make check-bank-updates` | Try the hosted [bank updates](bank-updates.md) with pretend banks. Only for a version from before real ones |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make activity OWNER=ID` | Print what one person changed, in order. See [ADR 0031](adr/0031-activity-log.md) |
 | `make db-usage`, `make usage` | Set up and print how many people use what. See [ADR 0032](adr/0032-usage.md) |

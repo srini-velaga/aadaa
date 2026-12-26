@@ -193,13 +193,14 @@ check-private:
 	uv run --no-sync --env-file $(ENV_FILE) python -m scripts.check_private
 
 # Links pretend banks to a test user in the private environment, then has the hosted
-# worker delete them. Needs .env.plaid. See docs/bank-updates.md.
+# worker delete them. Needs .env.plaid, and a version that still uses Plaid's Sandbox.
+# See docs/bank-updates.md.
 .PHONY: check-bank-updates
 check-bank-updates:
 	uv run --no-sync --env-file .env.plaid --env-file $(ENV_FILE) python -m scripts.check_bank_updates
 
 # Shows sign-in codes for a test user who links pretend banks by hand on real devices,
-# then has the hosted worker delete them. See docs/bank-updates.md.
+# then has the hosted worker delete them. Needs such a version too.
 .PHONY: try-devices
 try-devices:
 	uv run --no-sync --env-file $(ENV_FILE) python -m scripts.try_devices
