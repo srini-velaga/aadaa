@@ -61,7 +61,7 @@ registry="$region-docker.pkg.dev"
 image="$registry/$project/aadaa/backup:$(git rev-parse --short=12 HEAD)"
 gcloud auth configure-docker "$registry" --quiet
 docker build --platform linux/amd64 -f infrastructure/backup.Dockerfile -t "$image" .
-docker push "$image"
+sh infrastructure/push-image.sh "$image"
 gc run jobs deploy aadaa-backup --region "$region" --image "$image" \
     --service-account "$job" --tasks 1 --max-retries 2 --task-timeout 10m \
     --cpu 1 --memory 512Mi \
