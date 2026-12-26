@@ -13,6 +13,7 @@ const row = {
   status: "posted",
   provider_category: "shopping",
   category_override: "dining",
+  rule_category: null,
   exclusion: null,
   transfers: [
     {
@@ -223,6 +224,37 @@ it.each([
   expect(
     await answerTransfer({ outflowId: "a", inflowId: "c", accepted: true }),
   ).toEqual({ ok: false, error: expect.stringContaining(words) });
+});
+
+it("counts and saves a category to always use, without naming the merchant", async () => {
+  const input = { transactionId: "a", category: "dining" };
+  const seen = source(new Response(), { rule_category: null, changes: 3 });
+  expect(await seen.previewRule(input)).toEqual({
+    ok: true,
+    preview: { ruleCategory: null, changes: 3 },
+  });
+  for (const agreedChanges of [3, 0, null]) {
+    expect(await seen.saveRule({ ...input, agreedChanges })).toEqual({
+      ok: true,
+    });
+    expect(seen.send).toHaveBeenLastCalledWith(
+      "/v1/transactions/{transaction_id}/category-rule",
+      expect.objectContaining({
+        body: { category: "dining", agreed_changes: agreedChanges },
+      }),
+    );
+  }
+  for (const [status, text] of [
+    [404, "Reload"],
+    [409, "new number"],
+    [503, "not saved"],
+  ] as const) {
+    const failing = source(new Response(null, { status }));
+    expect(
+      await failing.saveRule({ ...input, agreedChanges: 3 }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining(text) });
+    expect(await failing.previewRule(input)).toMatchObject({ ok: false });
+  }
 });
 
 it("separates unavailable accounts from an empty list", async () => {

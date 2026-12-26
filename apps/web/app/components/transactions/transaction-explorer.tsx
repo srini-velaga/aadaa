@@ -20,7 +20,12 @@ import {
   sameFilters,
   type DateProblem,
 } from "./transactions.filters";
-import { formatTransactionDate, isLeftOut } from "./transactions.format";
+import {
+  categoryLabel,
+  countTransactions,
+  formatTransactionDate,
+  isLeftOut,
+} from "./transactions.format";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   AnsweredElsewhere,
@@ -30,6 +35,9 @@ import type {
   DownloadTransactions,
   LeftOutSaveStatus,
   LoadTransactionsResult,
+  RuleSaveStatus,
+  RuleSource,
+  SaveRuleResult,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionFilters,
@@ -65,6 +73,8 @@ export interface TransactionExplorerProps {
   /** Without it, the details do not ask about transfers. */
   onAnswerTransfer?: AnswerTransfer;
   changed?: AnsweredElsewhere;
+  /** Without it, a category cannot be used for every transaction of a merchant. */
+  rules?: RuleSource;
   /** For a link to part of the list, which is below the spending. */
   startAtResults?: boolean;
 }
@@ -176,6 +186,7 @@ export function TransactionExplorer({
   onDownload,
   onAnswerTransfer,
   changed,
+  rules,
   startAtResults = false,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
@@ -188,6 +199,7 @@ export function TransactionExplorer({
   const selected = opened && latestVersion(state, opened);
   const categorySaves = useSaves<CategorySaveStatus>();
   const leftOutSaves = useSaves<LeftOutSaveStatus>();
+  const ruleSaves = useSaves<RuleSaveStatus>();
   const transferSaves = useSaves<TransferSaveStatus>();
   const settleTransfer = transferSaves.settle;
 
@@ -408,8 +420,47 @@ export function TransactionExplorer({
     );
   }
 
+  async function saveRule(
+    transaction: TransactionRecord,
+    category: string,
+    agreedChanges: number | null,
+  ) {
+    const { id } = transaction;
+    if (!rules || ruleSaves.saves[id]?.status === "saving") return;
+    ruleSaves.record(transaction, { status: "saving", category });
+    let result: SaveRuleResult;
+    try {
+      result = await rules.save({ transactionId: id, category, agreedChanges });
+    } catch {
+      result = {
+        ok: false,
+        error:
+          "We could not confirm that your choice was saved. Try it again to be sure.",
+      };
+    }
+    if (!result.ok) {
+      ruleSaves.record(transaction, {
+        status: "failed",
+        category,
+        error: result.error,
+      });
+      return;
+    }
+    const label = categoryLabel(category, categories);
+    if (agreedChanges !== null) showSaved(id, { ruleCategory: category });
+    ruleSaves.record(transaction, {
+      status: "saved",
+      category,
+      message: agreedChanges
+        ? `Saved. ${label} is now used for ${countTransactions(agreedChanges)} from before and for every new one.`
+        : `Saved. ${label} is now used for every new transaction.`,
+    });
+    // Any row on screen can have the same merchant.
+    void request(stateRef.current.applied, null);
+  }
+
   function openTransaction(transaction: TransactionRecord) {
-    for (const { saves, dismiss } of [categorySaves, leftOutSaves])
+    for (const { saves, dismiss } of [categorySaves, ruleSaves, leftOutSaves])
       if (saves[transaction.id]?.status === "saved") dismiss(transaction.id);
     for (const [key, save] of Object.entries(transferSaves.saves))
       if (save.status === "saved") transferSaves.dismiss(key);
@@ -434,6 +485,13 @@ export function TransactionExplorer({
       status: save.status,
       transaction: latestVersion(state, save.transaction),
       dismiss: () => categorySaves.dismiss(key),
+    })),
+    ...Object.entries(ruleSaves.saves).map(([key, save]) => ({
+      key,
+      subject: "The category to always use, from",
+      status: save.status,
+      transaction: latestVersion(state, save.transaction),
+      dismiss: () => ruleSaves.dismiss(key),
     })),
     ...Object.entries(leftOutSaves.saves).map(([key, save]) => {
       const transaction = latestVersion(state, save.transaction);
@@ -521,6 +579,14 @@ export function TransactionExplorer({
             onUpdateCategory
               ? (categoryOverride) =>
                   void saveCategory(selected, categoryOverride)
+              : undefined
+          }
+          ruleSave={ruleSaves.saves[selected.id]}
+          onPreviewRule={rules?.preview}
+          onSaveRule={
+            rules
+              ? (category, agreedChanges) =>
+                  void saveRule(selected, category, agreedChanges)
               : undefined
           }
           leftOutSave={unsettled(leftOutSaves.saves[selected.id], selected)}

@@ -84,6 +84,8 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("PUT", f"/v1/transactions/{ID}/left-out") in ENDPOINTS
     assert ("POST", "/v1/transactions/download") in ENDPOINTS
     assert ("PUT", f"/v1/transfers/{ID}/{ID}") in ENDPOINTS
+    assert ("PUT", f"/v1/transactions/{ID}/category-rule") in ENDPOINTS
+    assert ("PUT", f"/v1/category-rules/{ID}") in ENDPOINTS
     assert ("POST", "/v1/imports/preview") in ENDPOINTS
     assert ("POST", f"/v1/imports/{ID}/confirm") in ENDPOINTS
     assert ("POST", "/v1/me/confirmations") in ENDPOINTS

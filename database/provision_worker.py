@@ -1,6 +1,7 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025 and 0028.
+The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028 and
+0030.
 """
 
 import os
@@ -72,7 +73,8 @@ GRANT SELECT ON public.accounts, public.provider_accounts TO finance_worker;
 GRANT SELECT, UPDATE (cursor) ON public.provider_connections TO finance_worker;
 GRANT SELECT, INSERT, UPDATE (predecessor_source_id, currency, amount, posted_on,
     pending, merchant, provider_category, removed_at, current, link_number,
-    authorized_on, merchant_source_id, category_detail, category_confidence)
+    authorized_on, merchant_source_id, category_detail, category_confidence,
+    known_since)
     ON public.transactions TO finance_worker;
 CREATE POLICY worker_adds_synced ON public.transactions AS RESTRICTIVE
     FOR INSERT TO finance_worker WITH CHECK (import_id IS NULL);
@@ -153,6 +155,7 @@ ERASABLE = (
     "balance_observations",
     "balance_snapshots",
     "bank_consents",
+    "category_rules",
     "confirmations",
     "holding_snapshots",
     "holdings",

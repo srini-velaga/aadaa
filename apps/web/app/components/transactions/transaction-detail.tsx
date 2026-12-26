@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
+import { AlwaysUseControl } from "./always-use-control";
 import { LeaveOutControl } from "./leave-out-control";
 import { TransactionAmount } from "./transaction-results";
 import { TransferChoice, transferKey } from "./transfer-choice";
@@ -24,6 +25,8 @@ import {
 import type {
   CategorySaveStatus,
   LeftOutSaveStatus,
+  RuleSaveStatus,
+  RuleSource,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionRecord,
@@ -39,6 +42,10 @@ export interface TransactionDetailProps {
   /** Progress of this transaction's latest save, which can outlive the dialog. */
   save?: CategorySaveStatus;
   onSave?: (categoryOverride: string | null) => void;
+  ruleSave?: RuleSaveStatus;
+  /** Without it, a category can only be chosen for this one transaction. */
+  onPreviewRule?: RuleSource["preview"];
+  onSaveRule?: (category: string, agreedChanges: number | null) => void;
   leftOutSave?: LeftOutSaveStatus;
   /** Without it, the detail only says whether the transaction is counted. */
   onLeaveOut?: (leftOut: boolean) => void;
@@ -79,6 +86,9 @@ export function TransactionDetail({
   categories,
   save,
   onSave,
+  ruleSave,
+  onPreviewRule,
+  onSaveRule,
   leftOutSave,
   onLeaveOut,
   transferSaves,
@@ -173,6 +183,11 @@ export function TransactionDetail({
           <Fact term="Original category">
             {categoryLabel(transaction.providerCategory, categories)}
           </Fact>
+          {transaction.ruleCategory ? (
+            <Fact term="Always used for this merchant">
+              {categoryLabel(transaction.ruleCategory, categories)}
+            </Fact>
+          ) : null}
           {!onSave && transaction.categoryOverride ? (
             <Fact term="Your category">
               {categoryLabel(transaction.categoryOverride, categories)}
@@ -200,8 +215,15 @@ export function TransactionDetail({
               className={INPUT_CLASS}
             >
               <option value="">
-                Use original (
-                {categoryLabel(transaction.providerCategory, categories)})
+                {transaction.ruleCategory
+                  ? "Use the one for this merchant"
+                  : "Use original"}{" "}
+                (
+                {categoryLabel(
+                  transaction.ruleCategory ?? transaction.providerCategory,
+                  categories,
+                )}
+                )
               </option>
               {choiceIsListed ? null : (
                 <option value={choice}>Unknown category</option>
@@ -213,8 +235,8 @@ export function TransactionDetail({
               ))}
             </select>
             <p id={`${id}-help`} className="mt-2 text-sm text-muted">
-              Your choice is kept separately. The original category does not
-              change.
+              Your choice is for this transaction only and is kept separately.
+              The original category does not change.
             </p>
             {save?.status === "failed" ? (
               <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
@@ -245,6 +267,18 @@ export function TransactionDetail({
             Category edits are not available yet.
           </p>
         )}
+
+        {onPreviewRule && onSaveRule ? (
+          <AlwaysUseControl
+            // A new choice starts over.
+            key={transaction.categoryOverride}
+            transaction={transaction}
+            categories={categories}
+            save={ruleSave}
+            onPreview={onPreviewRule}
+            onSave={onSaveRule}
+          />
+        ) : null}
 
         {onAnswerTransfer && transfers.length > 0 ? (
           <section

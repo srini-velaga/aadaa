@@ -279,6 +279,44 @@ def test_the_owners_answers_follow_their_transactions(
         assert names[chosen.transaction_id] == "old-2"
 
 
+def test_transactions_that_a_rule_left_alone_stay_so(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+) -> None:
+    """See ADR 0030. The rule began after all of them, in both accounts."""
+    first, copy = asked(
+        linked,
+        *(
+            shape
+            | {"transaction_id": f"{shape['transaction_id']}-2", "account_id": "chk-2"}
+            for shape in OLD
+        ),
+    )
+    linked.answer(copy, first)
+    linked.deliver()
+    [row] = [r.id for r in rows(admin, TransactionRow) if r.source_id == "old-2"]
+    linked.send(
+        1,
+        "PUT",
+        f"/v1/transactions/{row}/category-rule",
+        200,
+        {"category": "health", "agreed_changes": None},
+    )
+    for answer, count in ((None, 4), (first, 2), (None, 4)):
+        change(linked, copy, answer)
+        linked.deliver()
+        items = linked.send(1, "GET", "/v1/transactions", 200)["items"]
+        assert [item["rule_category"] for item in items] == [None] * count
+    # One that the bank adds later is new.
+    linked.plaid.history = [
+        *linked.plaid.history,
+        food(transaction_id="later", account_id="chk-2"),
+    ]
+    linked.sync_again()
+    items = linked.send(1, "GET", "/v1/transactions", 200)["items"]
+    assert [i["rule_category"] for i in items if i["rule_category"]] == ["health"]
+
+
 def test_a_transaction_that_kept_its_id_counts_once(
     admin: Engine,  # noqa: F811
     linked: Linked,  # noqa: F811

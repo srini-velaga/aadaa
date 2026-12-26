@@ -650,6 +650,7 @@ it("lists the newest transactions and why some are not counted", () => {
     merchant: "Cafe",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     amount: "-31.75",
     currency: "USD",
     status: "posted" as const,

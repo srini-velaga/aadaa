@@ -406,6 +406,74 @@ describe("transaction detail", () => {
   });
 });
 
+describe("always using a category for a merchant", () => {
+  const rules = {
+    onPreviewRule: async () => ({ ok: false, error: "" }) as const,
+    onSaveRule: noop,
+  };
+  const dining = record({
+    merchant: "Synthetic cafe",
+    providerCategory: null,
+    categoryOverride: "dining",
+  });
+  const offer = ">Always use Dining</button>";
+
+  it("offers a saved spending category, and nothing else", () => {
+    expect(renderDetail(dining, rules)).toContain(offer);
+    expect(renderDetail(dining)).not.toContain("Always use");
+    for (const change of [
+      { categoryOverride: null },
+      { categoryOverride: "transfer" },
+      { providerCategory: "income" },
+      { merchant: null },
+      { merchant: " " },
+    ])
+      expect(renderDetail({ ...dining, ...change }, rules)).not.toContain(
+        "Always use",
+      );
+  });
+
+  it("says when the category comes from the merchant's rule", () => {
+    const ruled = record({
+      providerCategory: "travel",
+      ruleCategory: "dining",
+    });
+    const html = renderDetail(ruled, rules);
+    expect(html).toContain("Always used for this merchant");
+    expect(html).toContain("Original category");
+    expect(html).toContain("Use the one for this merchant (Dining)");
+    expect(html).toContain("You always use Dining for this merchant.");
+    expect(html).toContain('href="/settings#categories"');
+    expect(renderResults(ready([ruled]))).toContain("Dining");
+    expect(renderResults(ready([ruled]))).not.toContain("Travel");
+    // The choice for this one still wins.
+    const own = renderResults(
+      ready([{ ...ruled, categoryOverride: "health" }]),
+    );
+    expect(own).toContain("Health");
+    expect(own).not.toContain("Dining");
+  });
+
+  it("shows only what happened to this category", () => {
+    const failed = {
+      status: "failed",
+      category: "dining",
+      error: "It was not saved.",
+    } as const;
+    const html = renderDetail(dining, { ...rules, ruleSave: failed });
+    expect(html).toContain("It was not saved.");
+    expect(html).toContain(offer);
+    const saved = {
+      status: "saved",
+      category: "travel",
+      message: "Saved.",
+    } as const;
+    const other = renderDetail(dining, { ...rules, ruleSave: saved });
+    expect(other).not.toContain("Saved.");
+    expect(other).toContain(offer);
+  });
+});
+
 describe("leaving a transaction out", () => {
   const leftOut = record({
     exclusion: { kind: "left_out_by_owner", counterpartAccountId: null },

@@ -20,7 +20,11 @@ export const EMPTY_TRANSACTION_FILTERS: TransactionFilters = {
 export function effectiveCategory(
   transaction: TransactionRecord,
 ): string | null {
-  return transaction.categoryOverride ?? transaction.providerCategory;
+  return (
+    transaction.categoryOverride ??
+    transaction.ruleCategory ??
+    transaction.providerCategory
+  );
 }
 
 export function matchesCategoryFilter(

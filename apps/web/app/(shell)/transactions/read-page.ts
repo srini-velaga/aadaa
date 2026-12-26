@@ -38,6 +38,7 @@ export function readRow(
     status: row.status,
     providerCategory: row.provider_category,
     categoryOverride: row.category_override,
+    ruleCategory: row.rule_category,
     exclusion: readExclusion(row.exclusion),
     transfers: row.transfers?.map(({ other, ...pair }) => ({
       outflowId: pair.outflow_id,

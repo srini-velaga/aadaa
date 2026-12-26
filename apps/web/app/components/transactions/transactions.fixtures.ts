@@ -18,15 +18,15 @@ export const syntheticTransactionAccounts: readonly TransactionAccountOption[] =
 
 export const syntheticTransactionCategories: readonly TransactionCategoryOption[] =
   [
-    { id: "groceries", label: "Groceries" },
-    { id: "dining", label: "Dining" },
-    { id: "shopping", label: "Shopping" },
-    { id: "housing", label: "Housing" },
-    { id: "utilities", label: "Utilities" },
-    { id: "travel", label: "Travel" },
-    { id: "health", label: "Health" },
-    { id: "income", label: "Income" },
-    { id: "transfer", label: "Transfer" },
+    { id: "groceries", label: "Groceries", spending: true },
+    { id: "dining", label: "Dining", spending: true },
+    { id: "shopping", label: "Shopping", spending: true },
+    { id: "housing", label: "Housing", spending: true },
+    { id: "utilities", label: "Utilities", spending: true },
+    { id: "travel", label: "Travel", spending: true },
+    { id: "health", label: "Health", spending: true },
+    { id: "income", label: "Income", spending: false },
+    { id: "transfer", label: "Transfer", spending: false },
   ];
 
 export const syntheticTransactions: readonly TransactionRecord[] = [
@@ -40,6 +40,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "pending",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -52,6 +53,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "pending",
     providerCategory: "groceries",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -64,6 +66,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "pending",
     providerCategory: null,
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -76,6 +79,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "income",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -88,6 +92,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "transfer",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: {
       kind: "internal_transfer",
       counterpartAccountId: "acct-synth-savings",
@@ -103,6 +108,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "transfer",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: {
       kind: "internal_transfer",
       counterpartAccountId: "acct-synth-checking",
@@ -118,6 +124,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "groceries",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -130,6 +137,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "shopping",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -142,6 +150,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -154,6 +163,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "transfer",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: {
       kind: "card_payment",
       counterpartAccountId: "acct-synth-credit-card",
@@ -169,6 +179,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "transfer",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: {
       kind: "card_payment",
       counterpartAccountId: "acct-synth-checking",
@@ -184,6 +195,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "shopping",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -196,6 +208,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "utilities",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -208,6 +221,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "travel",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -220,6 +234,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -232,6 +247,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "groceries",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -245,6 +261,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "shopping",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -257,6 +274,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: null,
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -269,6 +287,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "groceries",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -281,6 +300,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "travel",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -293,6 +313,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -305,6 +326,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "housing",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -317,6 +339,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "income",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -329,6 +352,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "groceries",
     categoryOverride: "health",
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -341,6 +365,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "transfer",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: { kind: "internal_transfer", counterpartAccountId: null },
   },
   {
@@ -353,6 +378,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "shopping",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -365,6 +391,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "income",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -377,6 +404,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "groceries",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -389,6 +417,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "utilities",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
   {
@@ -401,6 +430,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     status: "posted",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     exclusion: null,
   },
 ];

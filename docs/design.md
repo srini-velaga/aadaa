@@ -115,6 +115,8 @@ On desktop the menu is a white pill across the top with the current page in ink.
 
 A row that does not count says “Not counted” and the reason in a few words, or “Left out by you”. The full sentence goes in the details window.
 
+A choice that also changes past months first says how many transactions would change, in the place where it was made, and its button repeats the number, such as “Change all 12 too”. The answer that leaves the past alone is beside it.
+
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.
 
 Filters are pills in one row above the list, without a tile of their own. They wrap where there is no room, and on phones all but search and account fold behind “More filters” with a count. A pill that narrows the list turns mint. A link to part of a list goes to the filters and the results, past the scene.

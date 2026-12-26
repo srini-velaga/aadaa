@@ -83,7 +83,7 @@ class Filters(BaseModel):
     )
     category: Category | Literal["uncategorized"] | None = Field(
         None,
-        description="The category in effect, so an override replaces the original.",
+        description="The category in effect, after overrides and rules.",
     )
     status: Status | None = None
     search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
@@ -203,7 +203,13 @@ class TransactionItem(BaseModel):
         description="What the source reported. Edits never change it."
     )
     category_override: Category | None = Field(
-        description="The owner's own category, or null to use the original."
+        description="The owner's own category for this one, which wins over the others."
+    )
+    rule_category: Category | None = Field(
+        description=(
+            "What the owner always uses for this merchant, which wins over the "
+            "original. Null when no rule applies here."
+        )
     )
     exclusion: TransactionExclusion | None = Field(
         description="Why income and spending leave this out. Null means it counts."
@@ -250,7 +256,10 @@ class OwnTransactionPage(TransactionPage):
 class CategoryChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: Category | None = Field(
-        description="Null removes the override and returns to the original category."
+        description=(
+            "Null removes the override. Then the owner's rule for the merchant or the "
+            "original category is in effect."
+        )
     )
 
 
@@ -365,6 +374,7 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
         status=Status.PENDING if row.pending else Status.POSTED,
         provider_category=row.provider_category,
         category_override=row.user_category,
+        rule_category=row.rule_category,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
         transfers=ledger.transfers.get(row.id, []),
     )
@@ -516,5 +526,5 @@ def demo_transactions(
     access: DemoAccess, filters: Annotated[PageFilters, Query()]
 ) -> TransactionPage:
     """List the synthetic owner's transactions. No sign-in, and nothing to save."""
-    rows, decisions = load_ledger(*access, left_out=False)
+    rows, decisions = load_ledger(*access, demo=True)
     return _page(*access, filters, rows, decisions)

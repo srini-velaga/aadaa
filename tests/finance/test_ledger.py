@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from financial_core.accounts import Money
-from financial_core.ledger import Category, Transaction
+from financial_core.ledger import SPENDING, Category, Transaction
 
 
 def transaction(**changes: Any) -> Transaction:
@@ -31,6 +31,25 @@ def test_user_category_survives_provider_changes() -> None:
         assert row.category == Category.GROCERIES
 
 
+def test_a_rule_replaces_the_provider_but_never_the_owners_choice() -> None:
+    rule = {"rule_category": Category.DINING}
+    for provider in (None, Category.SHOPPING):
+        assert transaction(provider_category=provider, **rule).category == "dining"
+        for choice in (Category.HEALTH, Category.TRANSFER):
+            row = transaction(provider_category=provider, user_category=choice, **rule)
+            assert row.category == choice
+
+
+@pytest.mark.parametrize("outside", sorted(set(Category) - SPENDING))
+def test_a_rule_stays_within_spending(outside: Category) -> None:
+    for changes in (
+        {"rule_category": outside},
+        {"rule_category": Category.DINING, "provider_category": outside},
+    ):
+        with pytest.raises(ValueError, match="within spending"):
+            transaction(**changes)
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -41,6 +60,7 @@ def test_user_category_survives_provider_changes() -> None:
         {"left_out": None},
         {"provider_category": "dining"},
         {"user_category": "groceries"},
+        {"rule_category": "groceries"},
     ],
 )
 def test_invalid_fields(changes: dict[str, Any]) -> None:

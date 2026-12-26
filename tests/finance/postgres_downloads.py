@@ -22,6 +22,7 @@ from postgres_privacy import SHOP, Owners, owned, two  # noqa: F401
 from postgres_sync import CARD, CHECKING, worker  # noqa: F401
 from sqlalchemy import Engine
 
+from database.category_rules import save_rule
 from database.connection import owner_transaction
 from database.ledger import set_category
 
@@ -90,6 +91,8 @@ def test_a_file_holds_exactly_the_filtered_list(
             )
         own = record(conn, owner, "own", "0.123456789012345678")
         assert set_category(conn, owner, own, Category.TRAVEL)
+        kiosk = record(conn, owner, "kiosk", merchant="Synthetic kiosk")
+        assert save_rule(conn, owner, kiosk, Category.HEALTH, 1)
     names = {a["id"]: a["name"] for a in two.call(1, "GET", "/v1/accounts", 200)}
     everything = {"start": "2026-02-01", "end": "2026-02-05"}
     caplog.set_level(logging.DEBUG)
@@ -98,6 +101,7 @@ def test_a_file_holds_exactly_the_filtered_list(
         {"account_id": str(CARD)},
         everything,
         {"category": "travel"},
+        {"category": "health"},
         {"category": "uncategorized"},
         {"status": "pending"},
         {"search": "  CAFÉ "},
@@ -113,7 +117,9 @@ def test_a_file_holds_exactly_the_filtered_list(
                 "merchant": row["merchant"],
                 "amount": row["amount"],
                 "currency": row["currency"],
-                "category": row["category_override"] or row["provider_category"],
+                "category": row["category_override"]
+                or row["rule_category"]
+                or row["provider_category"],
                 "status": row["status"],
                 "left_out_of_totals": row["exclusion"] and row["exclusion"]["kind"],
             }
@@ -138,6 +144,7 @@ def test_a_file_holds_exactly_the_filtered_list(
         assert "café" not in caplog.text.casefold()
         assert DOWNLOAD + "?" not in caplog.text
     assert len(listed(two)) > 9
+    assert len(listed(two, category="health")) == 1
     kinds = {row["exclusion"]["kind"] for row in listed(two) if row["exclusion"]}
     assert {"pending", "left_out_by_owner"} <= kinds
 
