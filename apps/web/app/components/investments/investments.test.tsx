@@ -196,6 +196,13 @@ describe("Investments", () => {
     );
   });
 
+  it("counts cash in cents too", () => {
+    const text = content(
+      render({ ...data, accountValue: "1.004", positions: [], cash: "1.004" }),
+    );
+    expect(text).toContain("100.0% $1.00 of the $1.00 that was reported.");
+  });
+
   it("does not call an account empty when cash is unreported", () => {
     const html = render({ ...data, positions: [], cash: null });
     const text = content(html);

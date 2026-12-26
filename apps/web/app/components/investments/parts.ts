@@ -30,8 +30,9 @@ const note = (share: string) => `${share} of the priced holdings`;
 export function readHoldings({
   currency,
   positions,
-  cash,
+  cash: exactCash,
 }: Pick<InvestmentsData, "currency" | "positions" | "cash">) {
+  const cash = exactCash && roundAmount(exactCash, currency);
   const held = rankByAmount(
     positions
       .filter(({ quantity }) => /[1-9]/.test(quantity))
