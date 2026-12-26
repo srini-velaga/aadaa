@@ -233,7 +233,9 @@ screen:
    password. Check that you come back to the site and that the bank appears with accounts.
    On the next device, choose another bank whose page opens the same way, such as Chase,
    because the site warns about a bank that is there already. In the Sandbox, Plaid shows a
-   page of its own instead of the bank's. **Never type a real password.**
+   page of its own instead of the bank's. **Never type a real password.** At one of the banks,
+   share only accounts without any transaction, such as unused savings or a mortgage, and check
+   that the site shows none. Such a bank must update too.
 
 Then type `done`, and keep the computer awake. It checks that the key at Google sealed each access, waits until the
 worker has updated every bank, and has the test user deleted. Allow 30 minutes, and

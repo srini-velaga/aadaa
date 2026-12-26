@@ -181,7 +181,8 @@ class TransactionPage:
     added: tuple[ProviderTransaction, ...]
     modified: tuple[ProviderTransaction, ...]
     removed: tuple[str, ...]
-    next_cursor: str
+    # None if no transaction exists yet, so that the next sync starts from none again.
+    next_cursor: str | None
     has_more: bool
     # Never drop a row silently. The checkpoint would hide the loss for good.
     unreadable: tuple[UnreadableTransaction, ...] = ()
@@ -191,6 +192,8 @@ class TransactionPage:
         ids += [row.id for row in self.unreadable]
         if len(ids) != len(set(ids)):
             raise ValueError("Expected only the newest version of a transaction")
+        if self.next_cursor is None and (ids or self.removed or self.has_more):
+            raise ValueError("Expected a cursor after a change")
 
 
 class SecurityType(StrEnum):
