@@ -65,7 +65,9 @@ function Rows({
 
 /**
  * What aadaa stores, why, for how long and who else handles it. It is a promise, so it
- * describes only what the code does today. A change that stores more, keeps it longer
+ * describes what the code does and what is about to start, never less. The activity log
+ * (RKI-149), page openings (RKI-141) and totals for costs (RKI-143) must not run on the
+ * private site before this text is live there. A change that stores more, keeps it longer
  * or sends it to another company changes this text and UPDATED too, and people with an
  * account hear about it first. See docs/adr/0022-export-and-deletion.md.
  */
