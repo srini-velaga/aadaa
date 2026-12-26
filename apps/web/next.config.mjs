@@ -19,7 +19,7 @@ const config = {
   productionBrowserSourceMaps: true,
   transpilePackages: ["@finance/api-client"],
   // Vercel sets VERCEL during its builds. This keeps what it was then.
-  env: { SHOW_PREVIEWS: process.env.VERCEL ? "" : "yes" },
+  env: { HIDE_PREVIEWS: process.env.VERCEL ? "yes" : "" },
   headers: () => [
     { source: "/:path*", headers },
     { source: "/api/:path*", headers: apiHeaders },

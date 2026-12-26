@@ -6,10 +6,10 @@ Plaid's script is a stand-in. The real one was tried by hand, see ADR 0035.
 import os
 import re
 import sys
-from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
+from playwright.sync_api import BrowserContext, Page, Route, expect, sync_playwright
 from postgres import admin, demo, server, web_server  # noqa: F401
 from postgres_sign_in_browser import (  # noqa: F401
     USERS,
@@ -79,14 +79,14 @@ def answer_for_others(context: BrowserContext) -> None:
     """Every other site would answer, so only the browser can be what refuses."""
     picture = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
 
-    def kind(url: str) -> tuple[str, str]:
-        if url.endswith(".js"):
-            return "text/javascript", ""
-        return ("image/svg+xml", picture) if url.endswith(".svg") else ("text/html", "")
-
-    def answer(route: Any) -> None:
-        content_type, body = kind(route.request.url)
-        route.fulfill(content_type=content_type, body=body)
+    def answer(route: Route) -> None:
+        path = urlsplit(route.request.url).path
+        if path.endswith(".js"):
+            route.fulfill(content_type="text/javascript", body="")
+        elif path.endswith(".svg"):
+            route.fulfill(content_type="image/svg+xml", body=picture)
+        else:
+            route.fulfill(content_type="text/html", body="")
 
     context.route(re.compile(r"^https://"), answer)
 
@@ -189,6 +189,7 @@ def test_browser_private_pages_load_only_known_code(
         for host in ("sandbox", "production"):
             assert page.evaluate(CONTACT, f"https://{host}.plaid.com/link/heartbeat")
         assert page.evaluate(CONTACT, issuer + "/user")
+        assert page.evaluate(IMAGE, "https://cdn.plaid.com/a.svg?size=1")
         assert refused == []
         assert_injected_code_is_stopped(page)
         # So the lists above were empty for the right reason.

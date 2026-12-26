@@ -40,6 +40,12 @@ describe("content security policy", () => {
       "https://production.plaid.com/",
       "https://sandbox.plaid.com/",
     ]);
+    expect(found["img-src"]).toEqual([
+      "'self'",
+      "data:",
+      "https://cdn.plaid.com/",
+    ]);
+    expect(found["default-src"]).toEqual(["'self'", "https://cdn.plaid.com/"]);
     expect(found["frame-src"]).toEqual(["https://cdn.plaid.com/"]);
   });
 

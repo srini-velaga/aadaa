@@ -2,7 +2,8 @@
 
 Proposed for [RKI-148](https://linear.app/rkive15/issue/RKI-148). The browser holds the
 session, so injected code or a bad package could send it anywhere. Now the browser refuses
-to run code that we didn't send and to contact hosts that we don't use.
+to run code that we didn't send, and our pages can't load from or send requests to hosts that
+we don't use. That closes the easy ways out, not [all of them](#limits).
 
 ## The policy
 
@@ -23,7 +24,10 @@ whether Plaid runs in Sandbox or production, so both are allowed.
   Next.js adds it to its own. A script of ours needs `nonce` from the `x-nonce` header, as on
   the homepage. Without `'strict-dynamic'`, a script that is allowed can't bring in others.
 - **No page is built ahead of time,** because it could not have a nonce. The root layout says
-  so for all of them. Every page people use was already built for each request.
+  so for all of them. Every page people use was already built for each request. Only
+  Next.js's own page for a failed server stays as it is, and it works without its scripts.
+- **The `/preview` pages check for themselves** that they are hidden on Vercel. They used to
+  be fixed 404 pages, and a layout can be skipped by a request made for that.
 - **Styles inside a page are allowed.** Our charts and Plaid's window set them. They can't
   run code, and what they could load is limited too.
 - **The API's answers** get a policy that allows nothing, from `next.config.mjs`.
@@ -32,10 +36,10 @@ whether Plaid runs in Sandbox or production, so both are allowed.
 
 - Plaid's own script can still read the page. Plaid does not give it a fixed version, so we
   can't pin it.
-- Injected code that got past this could still send something to an allowed host, or open
-  another page with it in the address. It could also act on our own API while the page is
-  open.
-- A bad package that is built into our code runs, but reaches only the allowed hosts.
+- A bad package that is built into our code still runs. It can't send requests to other hosts,
+  but it can go to another page with the session in the address, send something to an allowed
+  host, or use our own API while the page is open. No policy closes these ways. The same goes
+  for injected code that gets past this one.
 - The browser reports to nobody what it refused. It shows it in its console.
 
 ## Adding a host

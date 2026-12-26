@@ -5,6 +5,7 @@ import {
   syntheticCashFlow,
   syntheticLongAmounts,
 } from "../../components/charts/charts.fixtures";
+import { hideOnVercel } from "../hide-on-vercel";
 import { OnInk } from "./on-ink";
 import { StateSwitcher } from "./state-switcher";
 
@@ -15,6 +16,7 @@ export const metadata = {
 };
 
 export default function ChartsPreviewPage() {
+  hideOnVercel();
   return (
     <>
       <header className="border-b border-ink/10">

@@ -18,5 +18,5 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-// Files need no policy, and next.config.mjs has the one for /api.
+// Our code's files need no policy, and next.config.mjs has the one for /api.
 export const config = { matcher: "/((?!api/|_next/static/).*)" };
