@@ -8,9 +8,9 @@ import { LOADING, UNAVAILABLE } from "./snapshot";
 let shared: Session | null = null;
 let unavailable = false;
 let opening: Promise<Session> | null = null;
-let report: ((error: unknown) => void) | null = null;
-/** Errors from before they could be reported. */
-const early: unknown[] = [];
+let report: ((error: unknown, pathname: string) => void) | null = null;
+/** Errors from before they could be reported, each with the page it happened on. */
+const early: [error: unknown, pathname: string][] = [];
 
 /**
  * One session object for the whole tab. Pages must not create their own. Loaded on
@@ -30,7 +30,7 @@ function open(config: SignInConfig) {
   Promise.all([opening, import("./watch-errors")])
     .then(([session, { watchErrors }]) => {
       report = watchErrors(session);
-      early.splice(0).forEach(report);
+      for (const [error, pathname] of early.splice(0)) report(error, pathname);
     })
     .catch(() => {});
   return opening;
@@ -43,8 +43,12 @@ export function endStoredSession(config: SignInConfig) {
 
 /** Tells the API about an error that took the place of a page. */
 export function reportError(error: unknown) {
-  if (report) report(error);
-  else early.push(error);
+  const { pathname } = window.location;
+  if (report) return report(error, pathname);
+  const now = shared?.getSnapshot();
+  // Whoever signs in later was not there when it happened.
+  if (now?.flow && !now.sessionId) return;
+  early.push([error, pathname]);
 }
 
 const getSnapshot = () =>

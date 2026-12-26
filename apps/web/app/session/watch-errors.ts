@@ -105,9 +105,12 @@ export function watchErrors(session: Session) {
       .catch(() => {});
   }
 
-  function send(error: unknown, replacedPage: boolean) {
-    const { pathname, origin } = window.location;
-    const body = describeError(error, pathname, origin);
+  function send(
+    error: unknown,
+    replacedPage: boolean,
+    pathname = window.location.pathname,
+  ) {
+    const body = describeError(error, pathname, window.location.origin);
     // Browser extensions and Plaid's script fail in our page too.
     if (!replacedPage && !body.places.length) return;
     if (isKnown()) deliver(body);
@@ -121,5 +124,5 @@ export function watchErrors(session: Session) {
   window.addEventListener("unhandledrejection", ({ reason }) =>
     send(reason, false),
   );
-  return (error: unknown) => send(error, true);
+  return (error: unknown, pathname?: string) => send(error, true, pathname);
 }

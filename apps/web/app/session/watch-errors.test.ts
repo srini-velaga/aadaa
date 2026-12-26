@@ -183,6 +183,13 @@ it("leaves out errors of extensions and of other sites", () => {
   expect(sent).toEqual([{ page: "accounts", type: "TypeError", places: [] }]);
 });
 
+it("names the page that an error happened on, also when told late", () => {
+  const { report, sent } = watched();
+  report(ours(1), "/transactions");
+  report(ours(1));
+  expect(sent).toMatchObject([{ page: "transactions" }, { page: "accounts" }]);
+});
+
 it("waits until it is known whether someone is signed in", () => {
   const { report, sent, become } = watched(null, true);
   report(ours(1));
