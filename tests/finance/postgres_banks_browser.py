@@ -756,7 +756,46 @@ def test_browser_late_answers(
         browser.close()
 
 
-@pytest.mark.parametrize("width", [360, 1280])
+def test_browser_late_bank_with_investments(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The page asks about investments also when the bank's answer was lost."""
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, 390, [BROKERAGE])
+        main = page.get_by_role("main")
+        offer = main.get_by_role("article", name="see what your investments hold")
+        silent = True
+
+        def lose(route: Route) -> None:
+            if not silent:
+                route.fallback()
+            elif route.request.method == "GET":
+                route.fulfill(json=[])
+            else:
+                route.fetch()
+                route.fulfill(status=503, json={"detail": "Try again later."})
+
+        page.route("**/api/private/v1/connections", lose)
+        pick(page, "Connect a bank")
+        main.get_by_role("button", name="I agree").click()
+        window = page.get_by_role("dialog", name="Pretend Plaid")
+        window.get_by_role("button", name="Finish").click()
+        until(page, main.get_by_role("alert").count)
+        silent = False
+        until(page, main.get_by_text(f"{BANK} is connected now.").count)
+        expect(offer).to_have_count(0)
+        main.get_by_role("button", name="Close").click()
+        expect(offer).to_contain_text("only the value of Synthetic IRA.")
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [360, 768, 1280])
 def test_browser_share_investments(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],  # noqa: F811
@@ -796,7 +835,13 @@ def test_browser_share_investments(
         expect(done).to_be_focused()
         expect(offer).to_contain_text("only the value of Synthetic IRA.")
         shot(page, f"offer-{width}")
+        # The question stays gone, whichever button answers it.
         if width == 360:
+            share.click()
+            expect(offer).to_have_count(0)
+            card.get_by_role("button", name="Not now").click()
+            expect(card.get_by_role("heading", name=BANK)).to_be_focused()
+        elif width == 768:
             offer.get_by_role("button", name="Not now").click()
             expect(card.get_by_role("heading", name=BANK)).to_be_focused()
         else:
