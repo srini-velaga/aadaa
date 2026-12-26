@@ -261,6 +261,7 @@ export function BankConnections({
   /**
    * The banks without a question about their investments. Null until a sign-in may have
    * connected one. A bank that turns up after that is new, however late it is.
+   * Leaving the page forgets this. The bank's card goes on offering to share them.
    */
   const [known, setKnown] = useState<readonly string[] | null>(null);
   const expectBank = () =>

@@ -769,7 +769,8 @@ def test_browser_late_bank_with_investments(
     _, issuer = auth
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        page = open_accounts(browser, url, plaid, 390, [BROKERAGE])
+        shapes = [BROKERAGE]
+        page = open_accounts(browser, url, plaid, 390, shapes)
         main = page.get_by_role("main")
         offer = main.get_by_role("article", name="see what your investments hold")
         silent = True
@@ -799,6 +800,17 @@ def test_browser_late_bank_with_investments(
         until(page, offer.count)
         expect(offer).to_contain_text("only the value of Synthetic IRA.")
         offer.get_by_role("button", name="Not now").click()
+        expect(offer).to_have_count(0)
+
+        # Another bank brings no question about one that was there before.
+        page.reload()
+        shapes[:] = [CHECKING]
+        pick(page, "Connect a bank")
+        main.get_by_role("button", name="I agree").click()
+        window.get_by_role("button", name="Finish").click()
+        section = main.get_by_role("region", name="Your banks", exact=True)
+        expect(section.get_by_role("status").first).to_contain_text("is connected.")
+        expect(main.get_by_role("article", name=BANK)).to_have_count(2)
         expect(offer).to_have_count(0)
         browser.close()
 
