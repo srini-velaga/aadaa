@@ -12,6 +12,7 @@ import {
   isCutOff,
   readAmount,
   readDate,
+  readMerchant,
   readOneOfTwo,
 } from "./read-values";
 import { count, money } from "./review-rows";
@@ -125,7 +126,8 @@ function Sample({
               <div className="min-w-0">
                 <p className="font-semibold">
                   {merchant
-                    ? cell(cells, merchant) || "Unknown merchant"
+                    ? readMerchant(cell(cells, merchant) ?? "") ||
+                      "Unknown merchant"
                     : "No merchant column yet"}
                 </p>
                 <p className="text-sm">

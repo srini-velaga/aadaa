@@ -5,6 +5,7 @@ import type {
   TransactionExclusion,
   TransactionPage,
   TransactionQuery,
+  TransactionRecord,
 } from "../../components/transactions/transactions.types";
 import { filterQuery } from "./filters";
 
@@ -20,6 +21,40 @@ export function readExclusion(
       counterpartAccountId: exclusion.counterpart_account_id,
     }
   );
+}
+
+export function readRow(
+  // The demo's API can be from before RKI-109.
+  row: Omit<Page["items"][number], "transfers"> &
+    Partial<Pick<Page["items"][number], "transfers">>,
+): TransactionRecord {
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    merchant: row.merchant,
+    amount: row.amount,
+    currency: row.currency,
+    date: row.posted_on,
+    status: row.status,
+    providerCategory: row.provider_category,
+    categoryOverride: row.category_override,
+    ruleCategory: row.rule_category,
+    exclusion: readExclusion(row.exclusion),
+    transfers: row.transfers?.map(({ other, ...pair }) => ({
+      outflowId: pair.outflow_id,
+      inflowId: pair.inflow_id,
+      other: {
+        id: other.id,
+        accountId: other.account_id,
+        merchant: other.merchant,
+        amount: other.amount,
+        currency: other.currency,
+        date: other.posted_on,
+      },
+      state: pair.state,
+      accepted: pair.accepted,
+    })),
+  };
 }
 
 /** Turns one API page into the list's own shape, for demo and signed-in data. */
@@ -48,18 +83,7 @@ export async function readPage(
     return {
       ok: true,
       page: {
-        items: data.items.map((row) => ({
-          id: row.id,
-          accountId: row.account_id,
-          merchant: row.merchant,
-          amount: row.amount,
-          currency: row.currency,
-          date: row.posted_on,
-          status: row.status,
-          providerCategory: row.provider_category,
-          categoryOverride: row.category_override,
-          exclusion: readExclusion(row.exclusion),
-        })),
+        items: data.items.map(readRow),
         nextCursor: data.next_cursor,
         coverageGaps: (data.unsaved ?? []).map((gap) => ({
           accountId: gap.account_id,

@@ -19,10 +19,11 @@ import {
   type AccountNames,
 } from "../overview/coverage";
 import { money } from "../overview/format";
-import { coveredDates, transactionsLink } from "../overview/period";
+import { coveredDates, linkTo } from "../overview/period";
 import { Categories, SpendingNotes } from "../overview/spending";
 import { FailedTile, LoadingTile, SceneAmount, Tile } from "../overview/tile";
-import { Section } from "../report";
+import type { TransferAnswers } from "../overview/transfers";
+import { orBefore, Section } from "../report";
 import {
   loadLatestMonth,
   loadSpending,
@@ -60,11 +61,13 @@ export function SpendingScene({
   report,
   accounts = null,
   announce = true,
+  answers,
 }: {
   /** Left out while loading. */
   report?: CashFlow;
   accounts?: AccountNames;
   announce?: boolean;
+  answers?: TransferAnswers;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const view = useMemo(
@@ -144,14 +147,18 @@ export function SpendingScene({
         {report && (
           <>
             <p className="basis-full">
-              {coveredDates(report.months)}, all accounts. The search and
-              filters below do not change it.
+              {coveredDates(report)}, all accounts. The search and filters below
+              do not change it.
               {!drawn &&
                 " No spending is known for these months yet. The hills appear once an account has posted transactions in USD."}
             </p>
             <div className="basis-full space-y-3 text-ink empty:hidden">
               <PossibleCopies warnings={report.warnings} />
-              <SpendingNotes report={report} accounts={accounts} />
+              <SpendingNotes
+                report={report}
+                accounts={accounts}
+                answers={answers}
+              />
             </div>
             <Coverage report={report} accounts={accounts} />
             {drawn && view && (
@@ -198,10 +205,10 @@ export function MonthCategories({
         <Categories
           wide
           items={report.categories}
-          href={
+          linkOf={
             signedIn
               ? undefined
-              : (category) => transactionsLink(report.months, category)
+              : (category) => linkTo(report.months, undefined, category)
           }
         />
       ) : (
@@ -230,6 +237,7 @@ export function PendingSpending({ announce = false }: { announce?: boolean }) {
 /** Both requests, and how to ask again. */
 export function useSpending(source: SpendingSource, initial: SpendingRequests) {
   const [requests, setRequests] = useState(initial);
+  const [refreshed, setRefreshed] = useState(false);
   const [, startTransition] = useTransition();
   // Can be ahead of what is on screen while a refresh waits for its answers.
   const newest = useRef(initial);
@@ -239,6 +247,7 @@ export function useSpending(source: SpendingSource, initial: SpendingRequests) {
   }
   return {
     ...requests,
+    refreshed,
     retryFlow: () => ask(loadSpending(source)),
     retryMonth: () => {
       const { flow } = newest.current;
@@ -247,25 +256,46 @@ export function useSpending(source: SpendingSource, initial: SpendingRequests) {
       if (flow === requests.flow) again();
       else startTransition(again);
     },
-    /** After a change to a transaction. The old figures stay until the new ones arrive. */
-    refresh: () => startTransition(() => ask(loadSpending(source))),
+    /**
+     * After a change to a transaction. The old figures stay until the new ones arrive, and
+     * also if they don't and nothing is known to have changed.
+     */
+    refresh: (changed = true) =>
+      startTransition(() => {
+        const next = loadSpending(source);
+        const { flow, month } = newest.current;
+        setRefreshed(true);
+        ask(
+          changed
+            ? next
+            : {
+                flow: orBefore(next.flow, flow),
+                month: orBefore(next.month, month),
+              },
+        );
+      }),
   };
 }
 
 export function MonthlySpending({
   flow,
   month,
+  refreshed,
   retryFlow,
   retryMonth,
   accounts,
   signedIn,
-}: Omit<ReturnType<typeof useSpending>, "refresh"> & {
+  answers,
+}: Omit<ReturnType<typeof useSpending>, "refresh" | "refreshed"> & {
+  refreshed?: boolean;
   accounts: AccountNames;
   signedIn?: boolean;
+  answers?: TransferAnswers;
 }) {
   return (
     <Section
       request={flow}
+      refreshed={refreshed}
       retry={retryFlow}
       name="Spending"
       fallback={<PendingSpending announce />}
@@ -274,9 +304,14 @@ export function MonthlySpending({
       {(report) =>
         report.coverage.total === 0 ? null : (
           <div className="space-y-4 wrap-anywhere">
-            <SpendingScene report={report} accounts={accounts} />
+            <SpendingScene
+              report={report}
+              accounts={accounts}
+              answers={answers}
+            />
             <Section
               request={month}
+              refreshed={refreshed}
               retry={retryMonth}
               name="Categories"
               fallback={<LoadingTile name="Categories" />}

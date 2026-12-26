@@ -71,7 +71,7 @@ export function Balances({
     <section aria-label="Balances" className="grid grid-cols-1 gap-4">
       <NetWorth report={report}>
         <PossibleCopies warnings={report.warnings} />
-        <Coverage report={report} accounts={accounts} range="1Y" />
+        <Coverage report={report} accounts={accounts} />
       </NetWorth>
     </section>
   );

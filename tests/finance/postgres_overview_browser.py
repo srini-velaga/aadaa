@@ -123,6 +123,25 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         chart.press("Escape")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
+        # Every figure follows one choice, and the default is the last one again.
+        period = main.get_by_role("group", name="Period")
+        for name, first, since in (
+            ("1M", "Dec", "Nov 30, 2025"),
+            ("3M", "Oct", "Sep 30, 2025"),
+            ("YTD", "Jan", "Dec 31, 2024"),
+        ):
+            period.get_by_role("button", name=name).press("Enter")
+            for region in (flow, costs):
+                expect(region).to_contain_text(f"{first} 1, 2025 to Dec 31, 2025")
+            expect(headline).to_contain_text(f"since {since}")
+            expect(headline).to_contain_text("As of Jan 1, 2026")
+            month = {"Dec": 12, "Oct": 10, "Jan": 1}[first]
+            expect(
+                costs.get_by_role("link", name="See transactions")
+            ).to_have_attribute(
+                "href", f"/transactions?start=2025-{month:02}-01&end=2026-01-01"
+            )
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         link = "/transactions?start=2025-01-01&end=2026-01-01"
         income = flow.get_by_role("link", name="$31,200.00")
         spending = costs.get_by_role("link", name="See transactions")

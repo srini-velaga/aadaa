@@ -95,7 +95,9 @@ def test_browser_export_and_deletion(
         code.fill(MFA_CODE)
         with page.expect_download() as download:
             page.keyboard.press("Enter")
-        expect(main.get_by_role("status").first).to_contain_text("has started")
+        expect(
+            main.get_by_role("region", name="Download your data").get_by_role("status")
+        ).to_contain_text("has started")
         name = download.value.suggested_filename
         assert re.fullmatch(r"aadaa-export-\d{4}-\d\d-\d\d\.zip", name)
         with ZipFile(io.BytesIO(download.value.path().read_bytes())) as archive:

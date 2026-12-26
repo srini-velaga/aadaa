@@ -153,6 +153,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0018 | Which category the owner always wants for a merchant. Transactions and their own categories stay | Any rule is stored |
 | 0017 | Bank links that were given to people on top of the free ones. Linked banks stay | Never |
 | 0016 | Details that nothing shows yet, such as credit limits, what was paid for a holding, and merchant IDs. Balances, transactions and holdings stay | Never |
 | 0015 | Which questions about possible copies were answered. The answers stay as they are | Never |
@@ -185,8 +186,9 @@ and [ADR 0021](adr/0021-linking-a-bank.md) for 0011 and 0014 (private and
 worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0022](adr/0022-export-and-deletion.md).
 [ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013, and
-[ADR 0028](adr/0028-provider-details.md) those for 0016 (both private and worker logins), and
-[ADR 0029](adr/0029-free-bank-links.md) the one for 0017 (private login only). After
+[ADR 0028](adr/0028-provider-details.md) those for 0016 (both private and worker logins).
+[ADR 0029](adr/0029-free-bank-links.md) has the one for 0017 (private login only), and
+[ADR 0030](adr/0030-category-rules.md) those for 0018 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

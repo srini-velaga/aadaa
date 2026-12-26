@@ -45,6 +45,10 @@ amount in exactly one of them. A zero in the other counts as empty. A row with b
 neither, or a minus sign or brackets in either is rejected, because it is not clear what the
 bank meant. All other rules are the same.
 
+**An apostrophe before a formula sign** in a merchant's name, as in `'=1+1`, is removed. Our
+own downloads ([0022](0022-export-and-deletion.md)) and other programs add it so that a
+spreadsheet does not run the text. Every file that we write adds it again.
+
 A row that does not fit is returned with its line number and reasons, without its
 values. Two kinds of damage can look like a good row:
 

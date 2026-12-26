@@ -55,7 +55,7 @@ image="$registry/$project/aadaa/api:$(git rev-parse --short=12 HEAD)"
 gcloud auth configure-docker "$registry" --quiet
 docker build --platform linux/amd64 -f infrastructure/python.Dockerfile \
     --build-arg SERVICE=api --build-arg PORT=8080 -t "$image" .
-docker push "$image"
+sh infrastructure/push-image.sh "$image"
 
 # One instance with 10 requests at a time stays under Supabase's 15 connections
 # and caps the bill. The settings are separated by "|", because the key has commas.

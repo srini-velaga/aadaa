@@ -1,11 +1,11 @@
 """Store provider connections, and each sync together with its cursor. See ADR 0016."""
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from itertools import batched
+from itertools import accumulate, batched
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,6 +28,7 @@ from database.ledger import (
     load_ledger,
     lock_ledger,
     renumber_transaction,
+    set_known_since,
 )
 from database.models import (
     AccountRow,
@@ -391,6 +392,7 @@ def _replace_history(
     old_rows, old_gaps = _outdated(stored, gaps, accounts)
     apply_changes(conn, owner_id, _hide(old_rows))
     counted = {r.id for r in stored if r.removed_at is None} - {r.id for r in old_rows}
+    set_known_since(conn, owner_id, _known_before(earlier, stored, accounts))
     _keep_answers(conn, owner_id, earlier, stored, counted, accounts)
     _save_gaps(conn, owner_id, connection_id, closed=old_gaps, gaps=())
 
@@ -534,6 +536,74 @@ def _link_numbers(accounts: Mapping[str, Row[Any]]) -> dict[UUID, int]:
     return {a.id: a.link_number for a in accounts.values() if a.id and not a.retired}
 
 
+def _known_before(
+    earlier: Sequence[Row[Any]],
+    stored: Sequence[Row[Any]],
+    accounts: Mapping[str, Row[Any]],
+) -> list[tuple[UUID, datetime]]:
+    """Find the new rows of an account with another ID that are old, and since when.
+
+    Each takes the time of an equal row that it can stand for. The provider may also
+    list a charge differently, so one without an equal takes the first time at which we
+    had such a row of its day or a later one. See ADR 0030.
+    """
+    moved = {account_id: n for account_id, n in _link_numbers(accounts).items() if n}
+    before = {(row.account_id, row.id): row for row in earlier}
+    rows = {(r.account_id, r.source_id): r for r in stored if r.account_id in moved}
+    added = {key for key, row in rows.items() if (row.account_id, row.id) not in before}
+    if not added:
+        return []
+    replaced = {(r.account_id, r.predecessor_source_id) for r in rows.values()}
+
+    equal: dict[tuple[Any, ...], datetime] = {}
+    days: dict[UUID, list[tuple[date, datetime]]] = {}
+    for key, row in rows.items():
+        if key in added:
+            continue
+        was = before[row.account_id, row.id]
+        older = was.link_number < moved[row.account_id]
+        # Transactions can also get other IDs later than their account. One with a
+        # newer version has not gone.
+        gone = row.removed_at is not None and key not in replaced
+        if older or gone:
+            known = equal.get(_facts(row), row.known_since)
+            equal[_facts(row)] = min(known, row.known_since)
+        if older or (gone and was.removed_at is None):
+            days.setdefault(row.account_id, []).append((row.posted_on, row.known_since))
+    # For each day, the first time at which we had it or a later one.
+    for found in days.values():
+        found.sort(reverse=True)
+        times = accumulate((time for _, time in found), min)
+        found[:] = [(day, time) for (day, _), time in zip(found, times, strict=True)]
+        found.reverse()
+
+    def since(row: Row[Any]) -> datetime:
+        # A newer version is as old as the first.
+        key = (row.account_id, row.source_id)
+        versions = {key: row}
+        while (older := (row.account_id, row.predecessor_source_id)) in rows:
+            if older in versions:
+                break
+            key, row = older, rows[older]
+            versions[key] = row
+        times = [version.known_since for version in versions.values()]
+        if key in added:
+            covered = days.get(row.account_id, [])
+            place = bisect_left(covered, row.posted_on, key=lambda day: day[0])
+            if _facts(row) in equal:
+                times.append(equal[_facts(row)])
+            elif place < len(covered):
+                times.append(covered[place][1])
+        first: datetime = min(times)
+        return first
+
+    return [
+        (rows[key].id, time)
+        for key in added
+        if (time := since(rows[key])) < rows[key].known_since
+    ]
+
+
 def _keep_answers(
     conn: Connection,
     owner_id: UUID,
@@ -657,6 +727,8 @@ def _stored_rows(
             TransactionRow.merchant,
             TransactionRow.removed_at,
             TransactionRow.link_number,
+            TransactionRow.predecessor_source_id,
+            TransactionRow.known_since,
         )
         .join(
             ProviderAccountRow,

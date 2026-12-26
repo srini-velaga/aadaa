@@ -16,6 +16,7 @@ FILES = {
     "bank_balance_times": "balance_snapshots",
     "transactions": "transactions",
     "categories_you_chose": "category_overrides",
+    "categories_you_always_use": "category_rules",
     "transfers_you_answered": "transfer_links",
     "transactions_you_left_out": "left_out_transactions",
     "transactions_not_readable": "unreadable_transactions",
@@ -42,6 +43,8 @@ LEFT_OUT_TABLES = {
 LEFT_OUT_COLUMNS = {
     ("provider_connections", "source_id"): "The provider's key to the connection.",
     ("provider_connections", "cursor"): "The provider's position of the last sync.",
+    ("transactions", "merchant_key"): "The merchant again, in small letters.",
+    ("category_rules", "merchant_key"): "The merchant again, in small letters.",
     ("confirmations", "session_id"): "Identifies a sign-in.",
 }
 

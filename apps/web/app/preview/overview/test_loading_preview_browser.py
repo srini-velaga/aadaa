@@ -4,7 +4,8 @@ import json
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
@@ -29,7 +30,7 @@ COMMON = {
     ],
 }
 TOTAL = {"income": "100", "spending": "5", "net": "95"}
-RESPONSES = {
+RESPONSES: dict[str, Any] = {
     "accounts": [
         {
             "id": "a",
@@ -74,6 +75,7 @@ RESPONSES = {
         "categories": [{"category": "dining", "amount": "5"}],
         "excluded": [],
         "matched_transfers": [],
+        "separate_transfers": [],
         "transfers_to_review": [],
     },
     "transactions": {
@@ -114,6 +116,9 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             if not gates[name].wait(timeout=10):
                 self.send_error(504)
                 return
+            if gates.pop(f"fail_{name}", None) or f"down_{name}" in gates:
+                self.send_error(503)
+                return
             if "start=" in self.path and gates.pop("fail_month", None):
                 self.send_error(503)
                 return
@@ -124,7 +129,10 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(RESPONSES[name]).encode())
+            answer = RESPONSES[name]
+            if callable(answer):
+                answer = answer(dict(parse_qsl(urlsplit(self.path).query)))
+            self.wfile.write(json.dumps(answer).encode())
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as api:
         thread = Thread(target=api.serve_forever)
@@ -167,6 +175,23 @@ def test_menu_before_data(page: Page, gates: dict[str, Event], title: str) -> No
     for gate in gates.values():
         gate.set()
     expect(loading).to_have_count(0)
+
+
+def test_first_figures_outlive_a_better_range_that_failed(
+    page: Page, gates: dict[str, Event], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flow = RESPONSES["cash-flow"]
+    months = [flow["months"][0] | {"period": f"2025-{n:02}"} for n in range(1, 13)]
+    monkeypatch.setitem(RESPONSES, "cash-flow", flow | {"months": months})
+    for gate in gates.values():
+        gate.set()
+    # Cash flow is for a year and net worth for a month, so that is asked for again.
+    gates["fail_month"] = Event()
+    page.goto("/overview", wait_until="networkidle")
+    assert "fail_month" not in gates
+    main = page.get_by_role("main")
+    expect(main.locator(".scene")).to_contain_text("$1,300.00")
+    expect(main.get_by_role("alert")).to_have_count(0)
 
 
 def test_unknown_route_has_no_report_placeholder(page: Page) -> None:

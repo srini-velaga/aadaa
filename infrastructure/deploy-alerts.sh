@@ -20,7 +20,7 @@ fi
 . "$here/alert.sh"
 gc services enable monitoring.googleapis.com logging.googleapis.com
 channel=$(email_channel "$email")
-for alert in worker-silent worker-errors api-errors; do
+for alert in worker-silent worker-errors api-errors browser-errors; do
     set_alert "$channel" "$here/$alert-alert.json"
 done
 echo "Ready. Now test the emails, see docs/alerts.md."

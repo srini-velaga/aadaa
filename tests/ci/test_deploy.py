@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import tarfile
 from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
@@ -136,6 +137,66 @@ def test_an_environment_never_replaces_the_other(
     assert "docker" not in log and "run deploy" not in log
 
 
+def refused_uploads(tmp_path: Path, tries: int = 1) -> dict[str, str]:
+    """Docker cannot upload, and crane can from this try on."""
+    log = tmp_path / "log"
+    crane = tmp_path / "crane"
+    crane.write_text(
+        '#!/bin/sh\n[ "$(cat "$2")" = "$3" ] || exit 1\n'
+        f'echo "crane $1 $3" >> "{log}"\n'
+        f'[ "$(grep -c ^crane "{log}")" -ge {tries} ]\n'
+    )
+    crane.chmod(0o700)
+    archive = tmp_path / "crane.tgz"
+    with tarfile.open(archive, "w:gz") as packed:
+        packed.add(crane, "crane")
+    return {
+        "docker": 'case "$1" in push) exit 1 ;; save) echo "$4" > "$3" ;; esac',
+        "curl": f"""case "$*" in
+            *go-containerregistry*)
+                while [ "$1" != -o ]; do shift; done
+                cp "{archive}" "$2"
+                exit ;;
+            esac
+            {REPLIES["curl"]}""",
+        "uname": "echo Linux x86_64",
+        "sleep": "true",
+        # The stand-in is not the archive that the script expects.
+        "sha256sum": "true",
+    }
+
+
+@pytest.mark.parametrize("tries", [1, 3, 4])
+@pytest.mark.parametrize(
+    "script, deploy",
+    [
+        ("deploy-api.sh", "run deploy"),
+        ("deploy-worker.sh", "run deploy"),
+        ("deploy-backup.sh", "run jobs deploy"),
+    ],
+)
+def test_a_refused_upload_goes_through_crane(
+    tmp_path: Path, script: str, deploy: str, tries: int
+) -> None:
+    """Cloud Shell can refuse Docker's upload and let every other program through."""
+    args = BACKUP[1:] if script == "deploy-backup.sh" else ("aadaa", HOST, "ref")
+    gcloud = NEW_PROJECT if script == "deploy-backup.sh" else REPLIES["gcloud"]
+    if script == "deploy-worker.sh":
+        gcloud = "true"
+    replies = refused_uploads(tmp_path, tries)
+    _, log = run(tmp_path, script, *args, gcloud=gcloud, **replies)
+    pushed = [x for x in log.splitlines() if x.startswith("crane ")]
+    assert len(pushed) >= min(tries, 3)
+    assert all("docker.pkg.dev/aadaa" in x and "abc123" in x for x in pushed)
+    assert (deploy in log) == (tries <= 3)
+
+
+def test_a_changed_crane_is_not_run(tmp_path: Path) -> None:
+    replies = refused_uploads(tmp_path) | {"sha256sum": "cat >/dev/null; exit 1"}
+    code, log = run(tmp_path, "push-image.sh", "registry.example/api:1", **replies)
+    assert code == 1 and "sha256sum -c -" in log and "\ncrane " not in log
+
+
 def test_a_secret_key_is_refused(tmp_path: Path) -> None:
     args = ("deploy-api.sh", "aadaa-private", HOST, "ref", "sb_secret_synthetic")
     code, log = run(tmp_path, *args)
@@ -164,6 +225,20 @@ def test_private_website_is_published_from_one_commit(tmp_path: Path) -> None:
     (line,) = [x for x in log.splitlines() if " deploy " in x]
     assert "--prod" in line and "--project aadaa-private" in line
     assert "commit=abc123" in line
+
+
+@pytest.mark.parametrize("lost, status", [(2, 0), (3, 1)])
+def test_a_lost_connection_to_vercel_is_tried_again(
+    tmp_path: Path, lost: int, status: int
+) -> None:
+    npx = f"""case "$*" in
+        *" env ls "*) echo SUPABASE_ISSUER ;;
+        *) [ "$(grep -c " deploy " "{tmp_path}/log")" -gt {lost} ] ;;
+        esac"""
+    args = ("deploy-web.sh", "aadaa-private", "https://web.example")
+    code, log = run(tmp_path, *args, npx=npx, sleep="true")
+    assert code == status
+    assert len([x for x in log.splitlines() if " deploy " in x]) == 3
 
 
 def test_website_without_sign_in_is_not_published(tmp_path: Path) -> None:
@@ -275,7 +350,7 @@ def test_no_copy_outlives_the_promise_of_seven_days(tmp_path: Path) -> None:
     assert "--public-access-prevention" in bucket
 
 
-ALERTS = ("worker-silent", "worker-errors", "api-errors")
+ALERTS = ("worker-silent", "worker-errors", "api-errors", "browser-errors")
 
 
 def test_failures_send_an_email(tmp_path: Path) -> None:
@@ -324,7 +399,7 @@ def test_an_alert_carries_no_data_and_does_not_flood() -> None:
         json.loads((INFRASTRUCTURE / f"{name}-alert.json").read_text())
         for name in ALERTS
     ]
-    silent, *errors = policies
+    silent, *errors, browser = policies
     query = silent["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
     # A worker that was never called or never answered well raises it too.
     assert "or vector(0)" in query and 'response_code_class="2xx"' in query
@@ -341,6 +416,15 @@ def test_an_alert_carries_no_data_and_does_not_flood() -> None:
         assert ('"/ready"' in found) == ("!=" in found.split("service_name")[1])
     # Together they cover every service, also a new one.
     assert services == {'="aadaa-worker"', '!="aadaa-worker"'}
+    # Errors in a browser have their own email, so that they can't use up another one.
+    (condition,) = browser["conditions"]
+    assert set(condition["conditionMatchedLog"]) == {"filter"}
+    found = condition["conditionMatchedLog"]["filter"]
+    # Google may keep a line that holds only a message as plain text.
+    for field in ("jsonPayload.message", "textPayload"):
+        assert f'{field}:"Browser error on "' in found
+    assert "severity" not in found and "httpRequest" not in found
+    assert browser["alertStrategy"]["notificationRateLimit"] == {"period": "43200s"}
     guide = (INFRASTRUCTURE.parent / "docs/alerts.md").read_text()
     for policy in policies:
         heading = policy["documentation"]["content"].split('under "')[1].split('"')[0]

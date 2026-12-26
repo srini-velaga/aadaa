@@ -2,13 +2,16 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
+import { AlwaysUseControl } from "./always-use-control";
 import { LeaveOutControl } from "./leave-out-control";
 import { TransactionAmount } from "./transaction-results";
+import { TransferChoice, transferKey } from "./transfer-choice";
 import {
   accountName,
   categoryLabel,
   describeExclusion,
   exclusionLabel,
+  formatTransactionAmount,
   formatTransactionDate,
   isLeftOut,
 } from "./transactions.format";
@@ -22,9 +25,14 @@ import {
 import type {
   CategorySaveStatus,
   LeftOutSaveStatus,
+  RuleSaveStatus,
+  RuleSource,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionRecord,
+  TransactionTransfer,
+  AnswerTransferInput,
+  TransferSaveStatus,
 } from "./transactions.types";
 
 export interface TransactionDetailProps {
@@ -34,9 +42,17 @@ export interface TransactionDetailProps {
   /** Progress of this transaction's latest save, which can outlive the dialog. */
   save?: CategorySaveStatus;
   onSave?: (categoryOverride: string | null) => void;
+  ruleSave?: RuleSaveStatus;
+  /** Without it, a category can only be chosen for this one transaction. */
+  onPreviewRule?: RuleSource["preview"];
+  onSaveRule?: (category: string, agreedChanges: number | null) => void;
   leftOutSave?: LeftOutSaveStatus;
   /** Without it, the detail only says whether the transaction is counted. */
   onLeaveOut?: (leftOut: boolean) => void;
+  /** By pair, because one transaction can have several. */
+  transferSaves?: Readonly<Record<string, TransferSaveStatus>>;
+  /** Without it, the detail does not ask about transfers. */
+  onAnswerTransfer?: (input: AnswerTransferInput) => void;
   onClose: () => void;
 }
 
@@ -49,6 +65,20 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
+function withSettled(
+  before: readonly TransactionTransfer[],
+  now: readonly TransactionTransfer[],
+): TransactionTransfer[] {
+  const left = new Map(now.map((pair) => [transferKey(pair), pair]));
+  const kept = before.map((pair) => {
+    const key = transferKey(pair);
+    const current = left.get(key);
+    left.delete(key);
+    return current ?? { ...pair, state: "separate" as const, accepted: null };
+  });
+  return [...kept, ...left.values()];
+}
+
 /** Native modal dialog, so the browser handles focus containment, Escape and focus return. */
 export function TransactionDetail({
   transaction,
@@ -56,8 +86,13 @@ export function TransactionDetail({
   categories,
   save,
   onSave,
+  ruleSave,
+  onPreviewRule,
+  onSaveRule,
   leftOutSave,
   onLeaveOut,
+  transferSaves,
+  onAnswerTransfer,
   onClose,
 }: TransactionDetailProps) {
   const id = useId();
@@ -67,6 +102,10 @@ export function TransactionDetail({
       ? save.categoryOverride
       : transaction.categoryOverride) ?? "",
   );
+  // A pair that an answer has settled stays, so that its button keeps the focus.
+  const [seen, setSeen] = useState(transaction.transfers ?? []);
+  const transfers = withSettled(seen, transaction.transfers ?? []);
+  if (transfers.length > seen.length) setSeen(transfers);
   const pressedBackdropRef = useRef(false);
   const saving = save?.status === "saving";
   const exclusion = describeExclusion(transaction, accounts);
@@ -144,6 +183,11 @@ export function TransactionDetail({
           <Fact term="Original category">
             {categoryLabel(transaction.providerCategory, categories)}
           </Fact>
+          {transaction.ruleCategory ? (
+            <Fact term="Always used for this merchant">
+              {categoryLabel(transaction.ruleCategory, categories)}
+            </Fact>
+          ) : null}
           {!onSave && transaction.categoryOverride ? (
             <Fact term="Your category">
               {categoryLabel(transaction.categoryOverride, categories)}
@@ -171,8 +215,15 @@ export function TransactionDetail({
               className={INPUT_CLASS}
             >
               <option value="">
-                Use original (
-                {categoryLabel(transaction.providerCategory, categories)})
+                {transaction.ruleCategory
+                  ? "Use the one for this merchant"
+                  : "Use original"}{" "}
+                (
+                {categoryLabel(
+                  transaction.ruleCategory ?? transaction.providerCategory,
+                  categories,
+                )}
+                )
               </option>
               {choiceIsListed ? null : (
                 <option value={choice}>Unknown category</option>
@@ -184,8 +235,8 @@ export function TransactionDetail({
               ))}
             </select>
             <p id={`${id}-help`} className="mt-2 text-sm text-muted">
-              Your choice is kept separately. The original category does not
-              change.
+              Your choice is for this transaction only and is kept separately.
+              The original category does not change.
             </p>
             {save?.status === "failed" ? (
               <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
@@ -216,6 +267,57 @@ export function TransactionDetail({
             Category edits are not available yet.
           </p>
         )}
+
+        {onPreviewRule && onSaveRule ? (
+          <AlwaysUseControl
+            // A new choice starts over.
+            key={transaction.categoryOverride}
+            transaction={transaction}
+            categories={categories}
+            save={ruleSave}
+            onPreview={onPreviewRule}
+            onSave={onSaveRule}
+          />
+        ) : null}
+
+        {onAnswerTransfer && transfers.length > 0 ? (
+          <section
+            aria-labelledby={`${id}-transfers`}
+            className="mt-6 space-y-4 border-t border-ink/10 pt-5"
+          >
+            <h3 id={`${id}-transfers`} className="text-sm font-medium text-ink">
+              Transfer between your accounts
+            </h3>
+            {transfers.map(({ other, ...transfer }) => {
+              const key = transferKey(transfer);
+              const facts = [
+                accountName(other.accountId, accounts),
+                formatTransactionDate(other.date),
+                other.merchant ?? "Unknown merchant",
+                formatTransactionAmount(other.amount, other.currency) ??
+                  "Amount unavailable",
+              ].join(" · ");
+              return (
+                <TransferChoice
+                  key={key}
+                  label={`With ${facts}`}
+                  state={transfer.state}
+                  accepted={transfer.accepted}
+                  save={transferSaves?.[key]}
+                  onAnswer={(accepted) =>
+                    onAnswerTransfer({
+                      outflowId: transfer.outflowId,
+                      inflowId: transfer.inflowId,
+                      accepted,
+                    })
+                  }
+                >
+                  <p className="text-sm leading-6 font-medium">With {facts}</p>
+                </TransferChoice>
+              );
+            })}
+          </section>
+        ) : null}
 
         {onLeaveOut ? (
           <LeaveOutControl

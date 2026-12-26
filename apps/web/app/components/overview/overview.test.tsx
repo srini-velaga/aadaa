@@ -1,4 +1,5 @@
 import type { components } from "@finance/api-client";
+import type { TransferSaveStatus } from "../transactions/transactions.types";
 import {
   renderToStaticMarkup as render,
   renderToReadableStream,
@@ -10,6 +11,7 @@ import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import { Latest } from "./latest";
+import type { TransferAnswers } from "./transfers";
 import { Spending } from "./spending";
 
 afterEach(() => {
@@ -241,10 +243,12 @@ const flow: components["schemas"]["CashFlow"] = {
   ],
   excluded: [{ ...row, reason: "one_sided_transfer" }],
   matched_transfers: [],
+  separate_transfers: [],
   transfers_to_review: [
     {
       outflow: row,
       inflow: { ...row, id: "2", amount: "50", posted_on: "2025-12-02" },
+      accepted: null,
     },
   ],
 };
@@ -402,6 +406,92 @@ it("links the signed categories and shows transfer details", () => {
   expect(html).toContain("One-sided");
 });
 
+const unanswered = {
+  answered: {},
+  changed: undefined,
+  answer: async () => {},
+  answerElsewhere: async () => ({ ok: false, error: "" }) as const,
+  onShow: () => {},
+} satisfies TransferAnswers;
+
+it("asks about a pair only where the answer can be saved", () => {
+  const demo = render(<Spending report={flow} accounts={accounts} />);
+  expect(demo).toContain("Transfers to review");
+  expect(demo).not.toMatch(/Same money, moved|Not a transfer|Take back/);
+  const own = render(
+    <Spending report={flow} accounts={accounts} answers={unanswered} />,
+  );
+  expect(own).toMatch(
+    /role="group" aria-label="From Dec 1, 2025 · Synthetic savings · -\$50\.00\. To Dec 2, 2025/,
+  );
+  expect(own).toMatch(/aria-pressed="false"[^>]*>Same money, moved</);
+  expect(own).toMatch(/aria-pressed="false"[^>]*>Not a transfer</);
+  expect(own).not.toContain("Take back");
+});
+
+it("keeps an answered pair where it was, with its answer", () => {
+  const [pair] = flow.transfers_to_review;
+  const later = {
+    ...pair,
+    outflow: { ...pair.outflow, id: "8", posted_on: "2025-12-05" },
+  };
+  const input = { outflowId: "1", inflowId: "2", accepted: true };
+  const save = { status: "saved", ...input } as const;
+  const before = { ...flow, transfers_to_review: [pair, later] };
+  const after = {
+    ...flow,
+    transfers_to_review: [later],
+    matched_transfers: [{ ...pair, accepted: true }],
+  };
+  const now = { state: "matched", accepted: true, report: before } as const;
+  const show = (report: typeof before, entry: TransferAnswers["answered"]) =>
+    render(
+      <Spending
+        report={report}
+        accounts={accounts}
+        answers={{ ...unanswered, answered: entry }}
+      />,
+    );
+  // The old figures are on screen first, and then the ones without this pair.
+  for (const report of [before, after]) {
+    const html = show(report, { "1/2": { pair, save, now } });
+    expect(html.match(/role="group"/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /From Dec 1, 2025.*You said this is the same money, moved.*aria-pressed="true"[^>]*>Same money, moved.*Take back.*role="status"[^>]*>Answer saved\..*From Dec 5, 2025/,
+    );
+  }
+  // A newer report is right, also about an answer whose response was lost.
+  const lost = {
+    status: "failed",
+    ...input,
+    error: "Not confirmed.",
+    unconfirmed: true,
+  } as const;
+  expect(show(after, { "1/2": { pair, save: lost } })).toMatch(
+    /You said this is the same money, moved.*aria-pressed="true".*Answer saved\./,
+  );
+  expect(show(before, { "1/2": { pair, save: lost } })).toMatch(
+    /Until you answer.*role="alert".*Not confirmed\./,
+  );
+  // A pair that was replaced is gone. Its answer was not taken back.
+  const refused = {
+    status: "failed",
+    ...input,
+    accepted: null,
+    error: "Replaced.",
+  } as const;
+  const gone = show(
+    { ...flow, transfers_to_review: [later] },
+    { "1/2": { pair, save: refused } },
+  );
+  expect(gone).toMatch(/role="alert".*Replaced\./);
+  expect(gone).not.toContain("Answer taken back.");
+  const again = { ...before, as_of: "2026-01-02T00:00:00Z" };
+  expect(show(again, { "1/2": { pair, save, now } })).not.toMatch(
+    /You said|not treated as a transfer/,
+  );
+});
+
 it.each([
   ["100", "105.00", "$105", /kept from .*\$100\.00.* of income/],
   ["100", "0.00", "$0", /left from .*\$100\.00.* of income/],
@@ -427,13 +517,73 @@ it.each([
 it("keeps the signed-in owner's filters out of every address", () => {
   const html = render(
     <>
-      <Spending report={flow} accounts={accounts} signedIn />
-      <CashFlow report={flow} accounts={accounts} signedIn />
+      <Spending report={flow} accounts={accounts} onOpen={() => {}} />
+      <CashFlow report={flow} accounts={accounts} onOpen={() => {}} />
     </>,
   );
   const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
-  expect(links).toEqual(["/transactions"]);
+  // All of them, both categories and the income.
+  expect(links).toEqual(Array(4).fill("/transactions"));
   expect(html).toContain("$100.00");
+});
+
+it("says that a month is not over, and compares it with no full one", () => {
+  const november = { ...flow.months[0], period: "2025-11" };
+  const report = {
+    ...flow,
+    as_of: "2025-12-09T13:25:00Z",
+    months: [november, flow.months[0]],
+  };
+  const html = render(
+    <>
+      <Spending report={report} accounts={accounts} />
+      <CashFlow report={report} accounts={accounts} />
+    </>,
+  );
+  const dates = "Nov 1, 2025 to Dec 9, 2025. December is not over.";
+  expect(html.split(dates)).toHaveLength(3);
+  expect(html).toContain(
+    "Dec 2025 is not over, so it does not compare with a full month.",
+  );
+  expect(html).toContain(">Dec 2025 so far</th>");
+  // Links still take in the whole month, with what is dated later in it.
+  expect(html).toContain("start=2025-11-01&amp;end=2026-01-01");
+});
+
+it("shows an answered pair only in a period that it touches", () => {
+  const row = {
+    ...flow.excluded[0],
+    posted_on: "2025-12-31",
+  };
+  const pair = { outflow: row, inflow: row, accepted: null };
+  const show = (period: string, save?: TransferSaveStatus, during?: string) =>
+    render(
+      <Spending
+        report={{
+          ...flow,
+          months: [{ ...flow.months[0], period }],
+          transfers_to_review: [],
+        }}
+        accounts={accounts}
+        answers={{ ...unanswered, answered: { "1/2": { pair, save, during } } }}
+      />,
+    );
+  expect(show("2025-12")).toContain("Transfers to review");
+  expect(show("2025-10")).not.toContain("Transfers to review");
+  const answer = { outflowId: "1", inflowId: "2", accepted: true };
+  expect(show("2025-10", { status: "saved", ...answer })).not.toContain(
+    "Transfers to review",
+  );
+  // Saved again from there, it keeps its place and the focus.
+  const during = "2025-10-01,2025-10-31";
+  expect(show("2025-10", { status: "saved", ...answer }, during)).toContain(
+    "Answer saved.",
+  );
+  // An answer that was not saved must not go without a word.
+  const error = "Synthetic failure";
+  const failed = show("2025-10", { status: "failed", ...answer, error });
+  expect(failed).toContain(error);
+  expect(failed).toContain("Until you answer");
 });
 
 it("lists active accounts with what is owed or unknown", () => {
@@ -500,6 +650,7 @@ it("lists the newest transactions and why some are not counted", () => {
     merchant: "Cafe",
     providerCategory: "dining",
     categoryOverride: null,
+    ruleCategory: null,
     amount: "-31.75",
     currency: "USD",
     status: "posted" as const,
@@ -563,7 +714,7 @@ it("says what is missing where nothing is known yet", () => {
         categories: [],
       }}
       accounts={accounts}
-      signedIn
+      onOpen={() => {}}
     />,
   );
   expect(cashFlow).toContain("once an account has posted transactions in USD");

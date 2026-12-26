@@ -41,6 +41,7 @@ const report: CashFlow = {
   ],
   excluded: [],
   matched_transfers: [],
+  separate_transfers: [],
   transfers_to_review: [],
 };
 const december = { ...report, months: report.months.slice(-1) };
