@@ -1252,6 +1252,48 @@ def test_failures(
     assert_no_provider_detail(error.value)
 
 
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (rejected("PRODUCT_NOT_READY"), "PRODUCT_NOT_READY"),
+        (rejected("INSTITUTION_DOWN", 500), "INSTITUTION_DOWN"),
+        (rejected("ITEM_LOGIN_REQUIRED"), "ITEM_LOGIN_REQUIRED"),
+        # One that the adapter has no rule for says most.
+        (reply({"error_code": "A_NEW_CODE"}, 400), "A_NEW_CODE"),
+        (Reply(502, b"<html>Bad gateway</html>"), None),
+        (ConnectionResetError(DETAIL), None),
+        # Only the shape of a code gets into the log.
+        (reply({"error_code": "access-sandbox-1"}, 400), None),
+        (reply({"error_code": "Synthetic Cafe"}, 400), None),
+        (reply({"error_code": "ITEM_LOGIN_REQUIRED\n"}, 400), None),
+        (reply({"error_code": "A" * 65}, 400), None),
+        (reply({"error_code": ["ITEM_LOCKED"]}, 400), None),
+    ],
+)
+def test_a_failure_keeps_only_plaids_code(
+    harness: PlaidHarness, credential: Secret, answer: Reply | OSError, code: str | None
+) -> None:
+    harness.plaid.queued["/transactions/sync"] = [answer]
+    with pytest.raises(ProviderError) as error:
+        harness.provider.sync_transactions(credential, "cursor")
+    assert error.value.provider_code == code
+
+
+@pytest.mark.parametrize("code", [None, "INSTITUTION_DOWN"])
+def test_a_bank_that_was_never_read_says_why(
+    holder: tuple[PlaidHarness, Secret], code: str | None
+) -> None:
+    harness, credential = holder
+    never: Any = {**harness.provider._item(credential), "status": {}}
+    never["item"] = never["item"] | {"error": code and failure(code)}
+    provider = harness.provider
+    for fetch in (provider.fetch_balances, provider.fetch_positions):
+        harness.plaid.queued["/item/get"] = [reply(never)] * 4
+        with pytest.raises(ProviderUnavailable) as error:
+            fetch(credential)
+        assert error.value.provider_code == code
+
+
 @pytest.mark.parametrize("has_more", [None, "false"])
 def test_a_page_must_say_whether_more_follow(
     harness: PlaidHarness, credential: Secret, has_more: object
