@@ -148,9 +148,9 @@ no links for other apps and no scheduled downloads.
 The request adds a row to `erasures` and withdraws consent for every bank. From then on,
 each request gets 401, even with a valid Supabase session. The next sweep of the worker:
 
-1. deletes all financial data, answers, imports, confirmations and the
-   [activity log](0031-activity-log.md), and the sign-in with its email address, in one
-   transaction
+1. deletes all financial data, answers, imports, confirmations, the
+   [activity log](0031-activity-log.md) and the [opened pages](0032-usage.md), and the
+   sign-in with its email address, in one transaction
 2. keeps only the bank connections and their tokens until each provider has confirmed, or
    the week of retries is over. Without them we could not ask the bank to end access.
    Days on which the key for the tokens failed do not count
@@ -167,6 +167,7 @@ refused and removed at Plaid.
 | --- | --- |
 | `erasures`: the owner's random ID and three times. No name, email, bank or amount | Kept. Nothing here leads from the ID to a person |
 | Log lines with the same ID, and Plaid's ID of a connection whose end was never confirmed, so that an administrator can still close it | Until the log expires, [30 days](https://docs.cloud.google.com/logging/quotas) by default |
+| [Totals](0032-usage.md#how-long) of how often each page was opened on a day, and by how many people | Kept. They have no ID |
 | Our nightly copies, which only the owner of the app can open | Up to 7 days ([0024](0024-backups.md)) |
 | Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
 | The emails we sent, at Resend, with the email address | Up to [30 days](https://resend.com/pricing) on its free plan |

@@ -11,6 +11,7 @@ import { AppShell } from "../components/shell/app-shell";
 import { dropHandOver } from "../(shell)/transactions/handover";
 import type { SignInConfig } from "./config";
 import { InactivityWarning } from "./inactivity-warning";
+import { recordPage } from "./record-page";
 import { SessionLink } from "./session-link";
 import { SessionStatus } from "./session-status";
 import { useSession } from "./use-session";
@@ -82,6 +83,9 @@ export function PrivateShell({
     moveFocus.current = signedOut;
     wasSignedIn.current = signedIn;
   }, [signedIn, signedOut]);
+  useEffect(() => {
+    if (signedIn && session) return recordPage(session, pathname);
+  }, [signedIn, session, pathname]);
   if (signedOut) return <SignedOut config={config} />;
   return (
     <AppShell session={<SessionLink />} hideMenu={!signedIn}>

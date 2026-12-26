@@ -183,6 +183,8 @@ def test_browser_private_reports(
             expect(main).to_contain_text(figure)
             page.wait_for_timeout(1000)
             page.remove_listener("request", note_request)
+            # The record of the opened page may come within that second, or later.
+            asked = [name for name in asked if name != "page-openings"]
             # The latest synthetic month is long ago, so its year is asked for after it.
             if asked.count("overview") == 2:
                 asked.remove("overview")

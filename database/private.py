@@ -71,6 +71,7 @@ def _verified(
                 AND row_security_active('public.confirmations')
                 AND row_security_active('public.erasures')
                 AND row_security_active('public.activity_events')
+                AND row_security_active('public.page_openings')
                 AND row_security_active('public.possible_copies')
                 AND row_security_active('public.connection_credentials')
                 AND row_security_active('public.bank_consents')

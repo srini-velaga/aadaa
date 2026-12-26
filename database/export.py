@@ -30,10 +30,12 @@ FILES = {
     "bank_consents": "bank_consents",
     "confirmed_actions": "confirmations",
     "activity": "activity_events",
+    "page_openings": "page_openings",
 }
 # Everything else must be named here with a reason, or a test fails.
 LEFT_OUT_TABLES = {
-    "owners": "Holds only a random ID and how many bank links we added.",
+    "owners": "Holds only a random ID and two settings of ours.",
+    "page_totals": "Counts of a day without any person.",
     "identities": "Links the sign-in to that ID.",
     "erasures": "An owner who asked to be deleted cannot export any more.",
     "connection_credentials": "Opens the bank connection.",
