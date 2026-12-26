@@ -160,9 +160,11 @@ def test_browser_demo_loads_only_its_own_code(demo: Engine) -> None:  # noqa: F8
         assert not page.evaluate(SCRIPT, LINK_SCRIPT)
         assert not page.evaluate(FRAME, LINK_WINDOW)
         assert_injected_code_is_stopped(page)
-        # Nothing in an answer of our own API is a page.
-        answer = page.request.get(f"{url}/api/private/v1/accounts")
-        assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
+        # Opened as pages of their own, these would be ours, but without any limits.
+        code = page.locator("script[src]").first.get_attribute("src")
+        for path in ("/api/private/v1/accounts", str(code)):
+            sent = page.request.get(url + path).headers["content-security-policy"]
+            assert sent == "default-src 'none'; frame-ancestors 'none'", path
 
 
 def test_browser_private_pages_load_only_known_code(

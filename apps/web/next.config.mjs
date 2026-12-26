@@ -5,8 +5,8 @@ const headers = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 ];
 
-// An answer of the API is never shown as a page.
-const apiHeaders = [
+// Never shown as a page. Opened as one, they would be ours but without any limits.
+const otherHeaders = [
   {
     key: "Content-Security-Policy",
     value: "default-src 'none'; frame-ancestors 'none'",
@@ -22,7 +22,8 @@ const config = {
   env: { HIDE_PREVIEWS: process.env.VERCEL ? "yes" : "" },
   headers: () => [
     { source: "/:path*", headers },
-    { source: "/api/:path*", headers: apiHeaders },
+    { source: "/api/:path*", headers: otherHeaders },
+    { source: "/_next/static/:path*", headers: otherHeaders },
   ],
 };
 export default config;

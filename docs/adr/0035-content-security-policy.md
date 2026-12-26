@@ -30,16 +30,19 @@ whether Plaid runs in Sandbox or production, so both are allowed.
   be fixed 404 pages, and a layout can be skipped by a request made for that.
 - **Styles inside a page are allowed.** Our charts and Plaid's window set them. They can't
   run code, and what they could load is limited too.
-- **The API's answers** get a policy that allows nothing, from `next.config.mjs`.
+- **The API's answers and our code's files** get a policy that allows nothing, from
+  `next.config.mjs`. Without one, code could open such a file as a window of ours that has
+  no limits.
 
 ## Limits
 
 - Plaid's own script can still read the page. Plaid does not give it a fixed version, so we
   can't pin it.
-- A bad package that is built into our code still runs. It can't send requests to other hosts,
-  but it can go to another page with the session in the address, send something to an allowed
-  host, or use our own API while the page is open. No policy closes these ways. The same goes
-  for injected code that gets past this one.
+- A bad package that is built into our code still runs. The policy stops its ordinary
+  requests to other hosts. It can still go to another page with the session in the address,
+  connect to any host with WebRTC, send something to an allowed host, or use our own API while
+  the page is open. Browsers offer no policy that closes all of these. The same goes for
+  injected code that gets past this one.
 - The browser reports to nobody what it refused. It shows it in its console.
 
 ## Adding a host
