@@ -2,7 +2,7 @@
 
 import type { components } from "@finance/api-client";
 import { use, useEffect, useRef, useState, useTransition } from "react";
-import { Section, useAnswer, useRequest } from "../report";
+import { Section, useAnswer, useLatestAnswer, useRequest } from "../report";
 import type {
   AnswerTransfer,
   TransactionPage,
@@ -138,8 +138,9 @@ function usePeriod(
   }
   const cashFlow = useRequest(flow, () => loadCashFlow(period));
 
-  const worth = useAnswer(overview.request);
-  const flows = useAnswer(cashFlow.request);
+  const { answer: worth, ...worthIs } = useLatestAnswer(overview.request);
+  const { answer: flows, ...flowsAre } = useLatestAnswer(cashFlow.request);
+  const settled = !changing && worthIs.current && flowsAre.current;
   // Each answers for its own latest data, which can be from different months. That shows
   // only once both are here, and again when newer data arrives while the page is open.
   const month = flows?.months.at(-1)?.period;
@@ -155,7 +156,7 @@ function usePeriod(
   const { change } = overview;
   const asked = useRef<string>(undefined);
   useEffect(() => {
-    if (!worth || !wanted || !apart || changing) return;
+    if (!worth || !wanted || !apart || !settled) return;
     const once = [wanted.start, wanted.interval, worth.day].join();
     if (asked.current === once) return;
     asked.current = once;
@@ -169,13 +170,12 @@ function usePeriod(
     );
   });
 
-  const loading = changing || worth === undefined || flows === undefined;
   return {
     period,
     changing: chosen && changing,
     message: !chosen
       ? ""
-      : loading
+      : !settled
         ? `Loading the ${period.words}…`
         : worth && flows && !apart
           ? `Net worth, spending and cash flow are for the ${period.words}.`

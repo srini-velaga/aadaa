@@ -185,7 +185,7 @@ def test_first_figures_outlive_a_better_range_that_failed(
     monkeypatch.setitem(RESPONSES, "cash-flow", flow | {"months": months})
     for gate in gates.values():
         gate.set()
-    # Cash flow is for a year and net worth for a month, so it is asked for again by itself.
+    # Cash flow is for a year and net worth for a month, so that is asked for again.
     gates["fail_month"] = Event()
     page.goto("/overview", wait_until="networkidle")
     assert "fail_month" not in gates

@@ -301,6 +301,33 @@ def test_a_period_keeps_its_length_when_data_arrives(
     expect(status).to_contain_text("are for the year to date.")
 
 
+def test_older_balances_are_asked_for_once(
+    ready: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The year and the year to date have the same cash flow, but not net worth."""
+    asked: list[str] = []
+
+    def worth(query: dict[str, str]) -> dict[str, Any]:
+        asked.append(query.get("start", "2024-11-01"))
+        point = month(0, "1000") | {"period": asked[-1][:7], "day": "2025-10-15"}
+        since = date.fromisoformat(asked[-1]) - timedelta(days=1)
+        change = {"amount": "1", "percent": "1.00", "baseline": "999"}
+        return REPORTS["overview"] | {
+            "day": point["day"],
+            "history": [point],
+            "change": change | {"since": since.isoformat()},
+        }
+
+    monkeypatch.setitem(RESPONSES, "overview", worth)
+    ready.goto("/overview", wait_until="networkidle")
+    expect(tile(ready)).to_contain_text("since Oct 31, 2024")
+    asked.clear()
+    period(ready, "YTD").click()
+    expect(tile(ready)).to_contain_text("since Dec 31, 2024")
+    ready.wait_for_timeout(500)
+    assert asked == ["2025-01-01"]
+
+
 def test_days_of_one_month(ready: Page) -> None:
     ready.set_viewport_size({"width": 360, "height": 800})
     ready.goto("/overview", wait_until="networkidle")

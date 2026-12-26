@@ -121,17 +121,22 @@ export function useRequest<T>(
 
 /** Undefined while loading, and null when it could not be loaded. */
 export function useAnswer<T>(request: Promise<T>) {
-  const [answer, setAnswer] = useState<T>();
+  return useLatestAnswer(request).answer;
+}
+
+/** With whether it is for this request. Until that one is known, the last one stays. */
+export function useLatestAnswer<T>(request: Promise<T>) {
+  const [known, setKnown] = useState<{ answer: T; request: Promise<T> }>();
   useEffect(() => {
     let current = true;
     request.then((value) => {
-      if (current) setAnswer(value);
+      if (current) setKnown({ answer: value, request });
     });
     return () => {
       current = false;
     };
   }, [request]);
-  return answer;
+  return { answer: known?.answer, current: known?.request === request };
 }
 
 export function Section<T>({
