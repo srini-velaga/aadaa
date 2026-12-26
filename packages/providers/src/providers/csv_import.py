@@ -94,7 +94,11 @@ SPLIT_AMOUNT = re.compile(
 )
 # An apostrophe that keeps a spreadsheet from running text as a formula, such as in our
 # own downloads. It is not part of the name. See safe_cell in finance_api.export.
-ESCAPED = re.compile(r"(^|[;\t\r\n][\s\"]*)'(?=\s*[=+\-@\t\r\n＝＋－＠])")
+# Every run of spaces is read once, so that a long one in a file takes no longer.
+ESCAPED = re.compile(
+    r"(^|;[\s\"]*+|(?<![\s\"])(?>[\s\"]*?[\t\r\n])[\s\"]*+)"
+    r"'(?=\s*[=+\-@\t\r\n＝＋－＠])"
+)
 
 
 def parse_csv(

@@ -131,8 +131,9 @@ export function YourData({
         <div className="mt-3 space-y-3 leading-7 text-muted">
           <p>
             You get one ZIP file with your accounts, balances, transactions,
-            your changes to them, holdings, bank connections and a list of your
-            uploads. Each opens in a spreadsheet.
+            your changes to them, holdings, bank connections, a list of your
+            uploads, and our records of what you did. Each opens in a
+            spreadsheet.
           </p>
           <p>
             It leaves out your sign-in details, the keys to your bank
@@ -210,6 +211,9 @@ export function YourData({
                   <li>
                     Your sign-in, with your email address and authenticator
                     apps.
+                  </li>
+                  <li>
+                    Our records of what you changed and when you signed in.
                   </li>
                 </ul>
               </div>

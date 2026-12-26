@@ -303,6 +303,7 @@ def monthly_cash_flow(
                     or flow.one_sided
                     or flow.unclassified
                     or flow.transfers.review
+                    or flow.transfers.unlisted
                 ),
             )
             for (month, finish), flow in zip(periods, flows, strict=True)

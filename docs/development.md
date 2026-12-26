@@ -14,8 +14,8 @@ them, plus the Docker engine and Compose plugin.
 | --- | --- | --- |
 | Node | 24.24.0 | `.node-version` |
 | pnpm | 11.25.0 | `package.json` |
-| uv | 0.9.28 | `pyproject.toml` |
-| Python | 3.14.2 | `.python-version` |
+| uv | 0.9.28 | `scripts/doctor.sh` |
+| Python | 3.14, any patch | `.python-version` |
 
 Any Node version manager works. On Linux, install
 [fnm](https://github.com/Schniz/fnm#installation) and
@@ -57,7 +57,8 @@ separate terminals, start with `make db-up` and run each app individually. Use
 
 `GET /healthz` returns 200 independently of PostgreSQL, and so does `GET /health`,
 which also works from outside Cloud Run. `GET /readyz`, or `/ready` on Cloud Run, runs
-`SELECT 1` with a two-second timeout and returns 503 on database failure. Both are
+`SELECT 1` with a two-second timeout and returns 503 on database failure. It asks the
+database at most every five seconds, and never without `POSTGRES_PASSWORD`. Both are
 operational checks outside the /v1 business API. **Check API** in the web app's
 Settings requests /health from the Next.js server, so it checks process health only.
 
@@ -119,6 +120,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
 | `make check-bank-updates` | Try the hosted [bank updates](bank-updates.md) with pretend banks |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
+| `make activity OWNER=ID` | Print what one person changed, in order. See [ADR 0031](adr/0031-activity-log.md) |
 | `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make backup-key`, `make db-backup`, `make db-restore`, `make db-reconnect` | Set up and restore the encrypted [backups](backups.md) of the private environment |
 | `make db-rollback` | Go back one revision. **This can delete data** |
@@ -153,6 +155,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0019 | The whole activity log. What the actions changed stays | Never |
 | 0018 | Which category the owner always wants for a merchant. Transactions and their own categories stay | Any rule is stored |
 | 0017 | Bank links that were given to people on top of the free ones. Linked banks stay | Never |
 | 0016 | Details that nothing shows yet, such as credit limits, what was paid for a holding, and merchant IDs. Balances, transactions and holdings stay | Never |
@@ -187,8 +190,9 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0022](adr/0022-export-and-deletion.md).
 [ADR 0025](adr/0025-brokerage-holdings.md) has those for 0013, and
 [ADR 0028](adr/0028-provider-details.md) those for 0016 (both private and worker logins).
-[ADR 0029](adr/0029-free-bank-links.md) has the one for 0017 (private login only), and
-[ADR 0030](adr/0030-category-rules.md) those for 0018 (private and worker logins). After
+[ADR 0029](adr/0029-free-bank-links.md) has the one for 0017 (private login only).
+[ADR 0030](adr/0030-category-rules.md) has those for 0018, and
+[ADR 0031](adr/0031-activity-log.md) those for 0019 (both private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
@@ -246,6 +250,17 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
   Linux add `--with-deps` if browser libraries are missing.
 
 [Contributing](../CONTRIBUTING.md#what-ci-selects) explains which checks CI runs.
+
+### Updating dependencies
+
+Dependabot opens one pull request a month for each group: base images, Python packages,
+web packages and GitHub's actions. Review and check it like any change, and don't merge
+it only because it is green. An image or Python package reaches the hosted services when
+they are deployed again. A new major version of a package is left for us to plan.
+
+The images pin Python by version and digest, so a rebuild gives the same system. Locally
+and in CI any Python 3.14 works. uv is pinned in several places that have to agree, so
+Dependabot leaves it alone.
 
 ## API client
 

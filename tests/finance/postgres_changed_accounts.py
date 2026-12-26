@@ -32,7 +32,7 @@ from postgres_linking import (  # noqa: F401
     state,
 )
 from postgres_overview import codes, owners  # noqa: F401
-from postgres_sync import CONFIG
+from postgres_sync import CONFIG, upgrade_with_log
 from sqlalchemy import Engine
 
 from database.models import (
@@ -780,7 +780,7 @@ def test_rollback_keeps_the_accounts_and_the_next_resume_asks_again(
     with admin.connect() as conn:
         found = [tuple(row) for row in conn.exec_driver_sql(held)]
     assert found == [("chk", False), ("chk-2", True), ("chk-3", False)]
-    command.upgrade(CONFIG, "head")
+    upgrade_with_log(admin)
     with admin.begin() as conn:
         # As ADR 0021 says for a login from before this revision.
         conn.exec_driver_sql(

@@ -77,6 +77,20 @@ def wait_for(path: str) -> None:
             time.sleep(0.5)
 
 
+def wait_until_not_ready(port: int) -> None:
+    # A service keeps its last answer for a few seconds.
+    deadline = time.monotonic() + 20
+    while True:
+        try:
+            urlopen(f"http://127.0.0.1:{port}/readyz", timeout=5).close()
+        except HTTPError as error:
+            assert error.code == 503
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{port} unexpectedly ready without PostgreSQL")
+        time.sleep(0.5)
+
+
 def assert_stopped() -> None:
     for port in [8000, 8001, 3000]:
         with socket.socket() as sock:
@@ -115,13 +129,10 @@ def test_stack() -> None:
     compose("stop", "db")
     for port in (8000, 8001):
         wait_for(f"{port}/healthz")
-        try:
-            urlopen(f"http://127.0.0.1:{port}/readyz", timeout=5).close()
-        except HTTPError as error:
-            assert error.code == 503
-        else:
-            raise AssertionError(f"{port} unexpectedly ready without PostgreSQL")
+        wait_until_not_ready(port)
     make("db-up")
+    for port in (8000, 8001):
+        wait_for(f"{port}/readyz")
     make("smoke")
     print("Database outage and recovery passed", flush=True)
     assert subprocess.run(["make", "dev-api"], timeout=10).returncode != 0

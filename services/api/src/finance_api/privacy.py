@@ -5,10 +5,12 @@ from typing import Annotated, Any, Self
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from financial_core.activity import Activity
 from financial_core.privacy import Action
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection
 
+from database.activity import record_activity
 from database.export import load_export
 from database.privacy import (
     ask_to_confirm,
@@ -118,6 +120,7 @@ def export(body: ConfirmedExport, access: Access, claims: Verified) -> Response:
     """Download everything stored about the owner. No copy is kept."""
     conn, owner = access
     require_new_code(conn, owner, claims, body.confirmation_id, Action.EXPORT)
+    record_activity(conn, owner, Activity.DATA_DOWNLOADED, body.confirmation_id)
     return Response(
         write_zip(load_export(conn, owner)),
         media_type="application/zip",

@@ -9,6 +9,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import Money
+from financial_core.activity import Activity
 from financial_core.connections import (
     CLOSING_ZONE,
     INVESTMENTS,
@@ -22,6 +23,7 @@ from financial_core.connections import (
 from sqlalchemy import Connection, Row, Select, func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from database.activity import record_activity
 from database.balances import record_balance, shown_balances
 from database.credentials import forget_credential
 from database.ledger import lock_ledger
@@ -42,6 +44,11 @@ REOPENS = (
     ConnectionState.PAUSED,
     ConnectionState.REAUTH_REQUIRED,
 )
+# The event for what the bank said about its access.
+ENDED = {
+    ConnectionState.REAUTH_REQUIRED: Activity.BANK_NEEDS_SIGN_IN,
+    ConnectionState.DISCONNECTED: Activity.BANK_ACCESS_ENDED,
+}
 
 
 @dataclass(frozen=True)
@@ -427,7 +434,12 @@ def record_failure(
     else:
         plan = {"next_attempt_at": func.clock_timestamp() + delay}
     recorded = _record(conn, owner_id, connection_id, seen, failures=failures, **plan)
-    if recorded and plan.get("state") == ConnectionState.DISCONNECTED:
+    if not recorded or delay is not None:
+        return
+    gave_up = ended == ConnectionState.DISCONNECTED
+    action = Activity.BANK_END_UNCONFIRMED if gave_up else Activity.BANK_PAUSED
+    record_activity(conn, owner_id, action, connection_id)
+    if gave_up:
         forget_credential(conn, owner_id, connection_id)
 
 
@@ -439,7 +451,7 @@ def record_ended(
     state: ConnectionState,
 ) -> None:
     """Stop trying, because access has ended."""
-    _record(
+    recorded = _record(
         conn,
         owner_id,
         connection_id,
@@ -447,6 +459,8 @@ def record_ended(
         state=state.value,
         next_attempt_at=None,
     )
+    if recorded:
+        record_activity(conn, owner_id, ENDED[state], connection_id)
 
 
 def record_expiry(
@@ -519,17 +533,18 @@ def record_holdings_state(
 
 def withdraw_consent(
     conn: Connection, owner_id: UUID, connection_id: UUID | None = None
-) -> None:
+) -> bool:
     """Stop using a connection, or all of them, and make its revocation due now.
 
-    Withdrawing again changes nothing. Any planned refresh becomes the revocation.
+    Withdrawing again changes nothing and returns False. Any planned refresh becomes
+    the revocation.
     """
     # Linking and syncing take their locks in this order too: ledger, connection,
     # consent. A link that is just being stored is therefore found below, and a later
     # one finds its consent withdrawn.
     lock_ledger(conn, owner_id)
     this = () if connection_id is None else (ProviderConnection.id == connection_id,)
-    conn.execute(
+    withdrawn = conn.execute(
         sa.update(ProviderConnection)
         .where(
             ProviderConnection.owner_id == owner_id,
@@ -551,6 +566,7 @@ def withdraw_consent(
         )
         .values(withdrawn_at=func.clock_timestamp())
     )
+    return bool(withdrawn.rowcount)
 
 
 def record_revoked(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
@@ -569,27 +585,36 @@ def record_revoked(conn: Connection, owner_id: UUID, connection_id: UUID) -> Non
         )
     )
     if revoked.rowcount:
+        record_activity(conn, owner_id, Activity.BANK_ACCESS_ENDED, connection_id)
         forget_credential(conn, owner_id, connection_id)
 
 
 def resume_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> bool:
     """Make a connection due now, after a repaired sign-in or when the owner asks.
 
-    False if there is no such connection or its access ended for good.
+    False if there is no such connection or its access ended for good. It is logged
+    only if updates had stopped, because the bank's page and the bank's own message
+    both report the same repair.
     """
-    resumed = conn.execute(
+    state = conn.scalar(
+        select(ProviderConnection.state)
+        .where(*_this(owner_id, connection_id))
+        .with_for_update(key_share=True)
+    )
+    if state not in REOPENS:
+        return False
+    conn.execute(
         sa.update(ProviderConnection)
-        .where(
-            *_this(owner_id, connection_id),
-            ProviderConnection.state.in_(REOPENS),
-        )
+        .where(*_this(owner_id, connection_id))
         .values(
             state=ConnectionState.ACTIVE.value,
             failures=0,
             next_attempt_at=func.clock_timestamp(),
         )
     )
-    return bool(resumed.rowcount)
+    if state != ConnectionState.ACTIVE:
+        record_activity(conn, owner_id, Activity.BANK_RESUMED, connection_id)
+    return True
 
 
 def ask_for_sign_in(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
@@ -598,7 +623,7 @@ def ask_for_sign_in(conn: Connection, owner_id: UUID, connection_id: UUID) -> No
     An active one is left to its next refresh, because the owner may just have repaired
     it in another tab.
     """
-    conn.execute(
+    noted = conn.execute(
         sa.update(ProviderConnection)
         .where(
             *_this(owner_id, connection_id),
@@ -606,6 +631,8 @@ def ask_for_sign_in(conn: Connection, owner_id: UUID, connection_id: UUID) -> No
         )
         .values(state=ConnectionState.REAUTH_REQUIRED.value)
     )
+    if noted.rowcount:
+        record_activity(conn, owner_id, Activity.BANK_NEEDS_SIGN_IN, connection_id)
 
 
 def end_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
@@ -613,13 +640,17 @@ def end_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> Non
 
     A connection whose owner withdrew consent keeps its own way to end.
     """
-    conn.execute(
+    ended = conn.execute(
         sa.update(ProviderConnection)
         .where(
-            *_this(owner_id, connection_id), ProviderConnection.withdrawn_at.is_(None)
+            *_this(owner_id, connection_id),
+            ProviderConnection.withdrawn_at.is_(None),
+            ProviderConnection.state != ConnectionState.DISCONNECTED,
         )
         .values(state=ConnectionState.DISCONNECTED.value, next_attempt_at=None)
     )
+    if ended.rowcount:
+        record_activity(conn, owner_id, Activity.BANK_ACCESS_ENDED, connection_id)
 
 
 def _record(

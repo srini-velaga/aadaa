@@ -1,7 +1,7 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028 and
-0030.
+The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028,
+0030 and 0031.
 """
 
 import os
@@ -17,8 +17,8 @@ RECEIVER = "finance_webhooks"
 OTHER_PASSWORDS = ("POSTGRES_PASSWORD", "DEMO_DB_PASSWORD", "PRIVATE_DB_PASSWORD")
 
 # The first two are the only reads that span owners. They return IDs and nothing else.
-# The last two delete: uploads past their deadline, and the sign-in of an owner who
-# asked for it.
+# The last three delete: uploads and events past their deadline, and the sign-in of an
+# owner who asked for it.
 FUNCTIONS = """
 CREATE SCHEMA finance_sync;
 CREATE FUNCTION finance_sync.route(provider text, source_id text)
@@ -49,6 +49,12 @@ CREATE FUNCTION finance_sync.expire_imports() RETURNS void
     LANGUAGE sql SECURITY DEFINER SET search_path = ''
     AS $$
         DELETE FROM public.import_previews WHERE expires_at <= clock_timestamp()
+    $$;
+CREATE FUNCTION finance_sync.expire_activity() RETURNS void
+    LANGUAGE sql SECURITY DEFINER SET search_path = ''
+    AS $$
+        DELETE FROM public.activity_events
+        WHERE happened_at <= now() - interval '1 year'
     $$;
 CREATE FUNCTION finance_sync.erase_login(owner uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -105,6 +111,10 @@ GRANT USAGE ON SCHEMA finance_sync TO finance_worker, finance_webhooks;
 GRANT EXECUTE ON FUNCTION finance_sync.owners_with_work() TO finance_worker;
 -- Uploads that nobody confirmed, ADR 0014.
 GRANT EXECUTE ON FUNCTION finance_sync.expire_imports() TO finance_worker;
+-- The activity log, ADR 0031.
+GRANT SELECT, INSERT (owner_id, id, action, record_id) ON public.activity_events
+    TO finance_worker;
+GRANT EXECUTE ON FUNCTION finance_sync.expire_activity() TO finance_worker;
 -- The receiver answers the public internet, so it can only add jobs.
 GRANT EXECUTE ON FUNCTION finance_sync.route(text, text) TO finance_webhooks;
 GRANT INSERT (owner_id, id, connection_id, cause)
@@ -152,6 +162,7 @@ GRANT EXECUTE ON FUNCTION finance_sync.erase_login(uuid) TO finance_worker;
 # The worker may delete from these tables, but only for an owner who asked for it.
 ERASABLE = (
     "accounts",
+    "activity_events",
     "balance_observations",
     "balance_snapshots",
     "bank_consents",

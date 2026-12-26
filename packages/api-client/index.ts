@@ -1491,7 +1491,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing_balances" | "stale_balances" | "possible_copies" | "missing_transactions" | "unsaved_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfer_answers_not_applied";
+            code: "missing_balances" | "stale_balances" | "possible_copies" | "missing_transactions" | "unsaved_transactions" | "unsupported_currency" | "unknown_periods" | "change_unavailable" | "percent_unavailable" | "transactions_left_out" | "left_out_by_owner" | "transfers_to_review" | "transfers_not_listed" | "transfer_answers_not_applied";
             /** Message */
             message: string;
             /**

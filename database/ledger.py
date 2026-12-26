@@ -11,12 +11,14 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from financial_core.accounts import Money
+from financial_core.activity import Activity
 from financial_core.cash_flow import TransferDecision, TransferPair
 from financial_core.ledger import SPENDING, Category, Transaction
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
+from database.activity import record_activity
 from database.models import (
     CategoryOverride,
     CategoryRule,
@@ -757,21 +759,29 @@ def set_category(
     if not _current(conn, owner_id, transaction_id):
         return False
     if category is None:
-        conn.execute(
-            sa.delete(CategoryOverride).where(
+        action = Activity.CATEGORY_REMOVED
+        changed = conn.scalar(
+            sa.delete(CategoryOverride)
+            .where(
                 CategoryOverride.owner_id == owner_id,
                 CategoryOverride.transaction_id == transaction_id,
             )
+            .returning(CategoryOverride.transaction_id)
         )
     else:
-        conn.execute(
+        action = Activity.CATEGORY_CHOSEN
+        changed = conn.scalar(
             insert(CategoryOverride)
             .values(owner_id=owner_id, transaction_id=transaction_id, category=category)
             .on_conflict_do_update(
                 index_elements=["owner_id", "transaction_id"],
                 set_={"category": category},
+                where=CategoryOverride.category != category,
             )
+            .returning(CategoryOverride.transaction_id)
         )
+    if changed is not None:
+        record_activity(conn, owner_id, action, transaction_id)
     return True
 
 
@@ -783,18 +793,25 @@ def set_left_out(
     if not _current(conn, owner_id, transaction_id):
         return False
     if left_out:
-        conn.execute(
+        action = Activity.TRANSACTION_LEFT_OUT
+        changed = conn.scalar(
             insert(LeftOutTransaction)
             .values(owner_id=owner_id, transaction_id=transaction_id)
             .on_conflict_do_nothing()
+            .returning(LeftOutTransaction.transaction_id)
         )
     else:
-        conn.execute(
-            sa.delete(LeftOutTransaction).where(
+        action = Activity.TRANSACTION_BROUGHT_BACK
+        changed = conn.scalar(
+            sa.delete(LeftOutTransaction)
+            .where(
                 LeftOutTransaction.owner_id == owner_id,
                 LeftOutTransaction.transaction_id == transaction_id,
             )
+            .returning(LeftOutTransaction.transaction_id)
         )
+    if changed is not None:
+        record_activity(conn, owner_id, action, transaction_id)
     return True
 
 
@@ -811,15 +828,19 @@ def answer_transfer(
     if not _current(conn, owner_id, pair.outflow_id, pair.inflow_id):
         return False
     if accepted is None:
-        conn.execute(
-            sa.delete(TransferLink).where(
+        action = Activity.TRANSFER_ANSWER_REMOVED
+        changed = conn.scalar(
+            sa.delete(TransferLink)
+            .where(
                 TransferLink.owner_id == owner_id,
                 TransferLink.outflow_id == pair.outflow_id,
                 TransferLink.inflow_id == pair.inflow_id,
             )
+            .returning(TransferLink.outflow_id)
         )
     else:
-        conn.execute(
+        action = Activity.TRANSFER_ANSWERED
+        changed = conn.scalar(
             insert(TransferLink)
             .values(
                 owner_id=owner_id,
@@ -830,8 +851,12 @@ def answer_transfer(
             .on_conflict_do_update(
                 index_elements=["owner_id", "outflow_id", "inflow_id"],
                 set_={"accepted": accepted},
+                where=TransferLink.accepted != accepted,
             )
+            .returning(TransferLink.outflow_id)
         )
+    if changed is not None:
+        record_activity(conn, owner_id, action, pair.outflow_id)
     return True
 
 

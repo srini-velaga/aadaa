@@ -115,7 +115,7 @@ was cut off is never saved.
 
 ## One list of transactions
 
-The ZIP is for keeping everything. It has 17 files that refer to each other by ID, and its
+The ZIP is for keeping everything. It has many files that refer to each other by ID, and its
 transactions include replaced ones. For a spreadsheet or another program, Transactions has a
 **Download** button ([RKI-112](https://linear.app/rkive15/issue/RKI-112)). It saves what the
 current filters show, on all pages of the list and in the same order.
@@ -148,8 +148,9 @@ no links for other apps and no scheduled downloads.
 The request adds a row to `erasures` and withdraws consent for every bank. From then on,
 each request gets 401, even with a valid Supabase session. The next sweep of the worker:
 
-1. deletes all financial data, answers, imports and confirmations, and the sign-in with
-   its email address, in one transaction
+1. deletes all financial data, answers, imports, confirmations and the
+   [activity log](0031-activity-log.md), and the sign-in with its email address, in one
+   transaction
 2. keeps only the bank connections and their tokens until each provider has confirmed, or
    the week of retries is over. Without them we could not ask the bank to end access.
    Days on which the key for the tokens failed do not count

@@ -1,4 +1,6 @@
-"""Refuse large requests before anything reads them."""
+"""Refuse large and slow requests before anything reads them."""
+
+import asyncio
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
@@ -12,6 +14,9 @@ from .auth import require_mfa, verify
 ANYONE = 64 * 1024
 # The largest CSV file is 1 MB, which Base64 makes a third longer.
 SIGNED_IN = 1_500_000
+# The website and Plaid send a body in one go. A slower one would hold one of the few
+# requests that the service answers at a time, and Google bills for the wait.
+BODY_SECONDS = 10
 # Signing in allows no more here, because a report is a few short values.
 SHORT = {"/v1/browser-errors"}
 
@@ -25,6 +30,14 @@ def _limit(headers: Headers) -> int:
     return SIGNED_IN
 
 
+async def _refuse(
+    error: HTTPException, scope: Scope, receive: Receive, send: Send
+) -> None:
+    refused = JSONResponse({"detail": error.detail}, error.status_code, error.headers)
+    refused.headers["Cache-Control"] = "private, no-store"
+    await refused(scope, receive, send)
+
+
 class BodyLimit:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -35,8 +48,15 @@ class BodyLimit:
             return
         headers = Headers(scope=scope)
         limit, body, more = ANYONE, bytearray(), True
+        started = asyncio.get_running_loop().time()
         while more:
-            message = await receive()
+            try:
+                async with asyncio.timeout_at(started + BODY_SECONDS):
+                    message = await receive()
+            except TimeoutError:
+                refusal = HTTPException(408, "The request took too long to arrive")
+                await _refuse(refusal, scope, receive, send)
+                return
             if message["type"] != "http.request":
                 # The caller has gone.
                 return
@@ -50,11 +70,7 @@ class BodyLimit:
                 if len(body) > limit:
                     raise HTTPException(413, "The request is too large")
             except HTTPException as error:
-                refused = JSONResponse(
-                    {"detail": error.detail}, error.status_code, error.headers
-                )
-                refused.headers["Cache-Control"] = "private, no-store"
-                await refused(scope, receive, send)
+                await _refuse(error, scope, receive, send)
                 return
         pending: list[Message] = [{"type": "http.request", "body": bytes(body)}]
 

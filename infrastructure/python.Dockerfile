@@ -1,5 +1,5 @@
-FROM ghcr.io/astral-sh/uv:0.9.28 AS uv
-FROM python:3.14.2-slim AS builder
+FROM ghcr.io/astral-sh/uv:0.9.28@sha256:59240a65d6b57e6c507429b45f01b8f2c7c0bbeee0fb697c41a39c6a8e3a4cfb AS uv
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS builder
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
 ARG SERVICE
@@ -10,7 +10,7 @@ COPY services/${SERVICE}/ services/${SERVICE}/
 ENV UV_COMPILE_BYTECODE=1
 RUN uv sync --frozen --no-dev --no-editable --package finance-${SERVICE}
 
-FROM python:3.14.2-slim
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 ARG SERVICE

@@ -4,6 +4,7 @@ This is an app of its own, so that the public API never has the endpoint and thi
 never has the API's access to private data.
 """
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -25,6 +26,8 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from database.jobs import receive_event
+
+from .limits import BODY_SECONDS
 
 PROVIDER = "plaid"
 # Plaid's documentation asks to reject a webhook that is older than this.
@@ -132,10 +135,14 @@ class Verifier:
 
 async def _body(request: Request) -> bytes:
     body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > LARGEST_BODY:
-            raise HTTPException(413, "Too large")
+    try:
+        async with asyncio.timeout(BODY_SECONDS):
+            async for chunk in request.stream():
+                body += chunk
+                if len(body) > LARGEST_BODY:
+                    raise HTTPException(413, "Too large")
+    except TimeoutError:
+        raise HTTPException(408, "Too slow") from None
     return bytes(body)
 
 

@@ -29,6 +29,7 @@ FILES = {
     "bank_account_questions": "possible_copies",
     "bank_consents": "bank_consents",
     "confirmed_actions": "confirmations",
+    "activity": "activity_events",
 }
 # Everything else must be named here with a reason, or a test fails.
 LEFT_OUT_TABLES = {

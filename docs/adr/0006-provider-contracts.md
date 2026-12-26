@@ -55,7 +55,8 @@ The caller stores the cursor and commits it together with the changes. Fetching
 from the same cursor again is always safe. On `SyncRestartRequired`, drop every
 page of the current sync and restart from the cursor held before its first page.
 While a new connection's history is being prepared, an adapter raises
-`ProviderUnavailable` and never returns an empty page.
+`ProviderUnavailable` and never returns an empty page. If the history is complete and holds
+no transaction, the page is empty and has no cursor, so the next sync starts from none again.
 
 On `CursorRejected`, sync the full history from no cursor. That result shows what
 exists now and does not list what was removed in between. In one commit, replace
