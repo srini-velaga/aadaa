@@ -19,7 +19,9 @@ covers about a year.
 ## Net worth on a day
 
 Each account counts with its latest shown balance on or before that day. An
-archived account counts on the days before the UTC day it was archived. Totals are
+archived account counts on the days before the UTC day it was archived. A typed-in account
+that turned out to be a bank's counts until the bank's first balance instead
+([0034](0034-typed-in-accounts-at-a-bank.md)). Totals are
 the known USD subtotal from 0002, returned with the accounts it leaves out.
 
 Assets and debts are split by account type, so an overdraft lowers assets and a

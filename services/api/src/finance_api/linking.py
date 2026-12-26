@@ -511,8 +511,10 @@ class CopyAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     same_as: UUID | None = Field(
         description=(
-            "The account from may_be that this is, which then goes on with its "
-            "history. Null if it is another account, which is then added."
+            "The account from may_be that this is. One of the bank goes on with its "
+            "history. One that the owner typed in is archived, and the bank's account "
+            "is added and counts from the day of its first balance. Null if it is "
+            "another account, which is then added."
         )
     )
 
@@ -558,8 +560,8 @@ def change_answer(
 ) -> BankConnection:
     """Change an answer from answered_copies. A background update carries it out.
 
-    Until then the totals follow the answer before. An answer that can no longer change
-    is not found.
+    Until then the totals follow the answer before. Between a typed-in account and
+    another account, it holds at once. An answer that can no longer change is not found.
     """
     with private_transaction(claims) as (conn, owner):
         lock_ledger(conn, owner)
@@ -570,8 +572,8 @@ def change_answer(
             raise HTTPException(404, "Answer not found")
         if body.same_as is not None and body.same_as not in copy.may_be:
             raise HTTPException(422, "Choose one of the accounts it may be")
-        ask_for_change(conn, owner, copy, body.same_as)
         add_job(conn, owner, connection_id, JobCause.OWNER)
+        ask_for_change(conn, owner, copy, body.same_as)
         return _connection(conn, owner, connection_id)
 
 

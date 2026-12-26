@@ -12,6 +12,7 @@ import { SCENE_NOTE_CLASS } from "../../components/fields/scene-note";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { coverageText } from "../../components/overview/coverage";
 import { Retry } from "../../components/report";
+import { waitingForBank } from "./with-bank-accounts";
 
 type Overview = components["schemas"]["Overview"];
 type Accounts = readonly ManualAccountRecord[];
@@ -107,10 +108,17 @@ export function SignedInTotals({
         <Retry name="Totals" retry={retry} />
       </FailedScene>
     );
+  // An archived account can still count, instead of the one that takes over from it.
+  const waiting = waitingForBank(shown.accounts);
+  const later = new Set(waiting.values());
   return (
     <>
       <AccountsScene
-        accounts={shown.accounts.map(toTotals)}
+        accounts={shown.accounts
+          .filter(({ id }) => !later.has(id))
+          .map((row) =>
+            toTotals(waiting.has(row.id) ? { ...row, archivedAt: null } : row),
+          )}
         report={shown.report}
       />
       <p className={SCENE_NOTE_CLASS.below}>{coverageText(shown.report)}</p>

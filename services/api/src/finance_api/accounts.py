@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert
 from database.activity import record_activity
 from database.balances import (
     RequestConflict,
+    continued_accounts,
     latest_balances,
     record_balance,
     shown_balances,
@@ -163,6 +164,13 @@ class Account(AccountDetails):
         description=(
             "How many of its bank transactions could not be saved. Above zero, its "
             "transactions and every total of them are partial."
+        )
+    )
+    continued_by: UUID | None = Field(
+        description=(
+            "For an account that was typed in, the bank's account that it turned out "
+            "to be. It is archived then, but net worth counts it until the day of the "
+            "first known balance there."
         )
     )
 
@@ -311,6 +319,7 @@ def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
         )
     )
     masks = {link.account_id: link.mask for link in links}
+    continued = {r.old_id: r.new_id for r in conn.execute(continued_accounts(owner))}
     balances = _balances(conn, owner)
     return [
         Account(
@@ -318,6 +327,7 @@ def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
             balance=balances.get(row.id),
             mask=masks.get(row.id),
             unsaved_transactions=unsaved[row.id],
+            continued_by=continued.get(row.id),
         )
         for row in rows
     ]

@@ -289,10 +289,14 @@ def bank(plaid: FakePlaid, keys: TokenKeys) -> Iterator[Bank]:
 
 @pytest.fixture
 def send(
+    admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811
     bank: Bank,
     token: Callable[..., str],
 ) -> Send:
+    with admin.begin() as conn:
+        # As if nobody had typed them in, or the owner would be asked about each one.
+        conn.execute(sa.update(AccountRow).values(source="synthetic"))
     client = TestClient(app, raise_server_exceptions=False)
 
     def request(
@@ -306,7 +310,7 @@ def send(
         assert "no-store" in result.headers["cache-control"]
         leaked = "access-sandbox" in result.text
         assert not leaked
-        return result.json()
+        return result.json() if result.content else None
 
     return request
 
@@ -320,8 +324,14 @@ def agree(send: Send, user: int = 1) -> str:
     return str(started["consent_id"])
 
 
-def link(send: Send, plaid: FakePlaid, *shapes: dict[str, Any], user: int = 1) -> Any:
-    body = plaid.sign_in(*shapes or (CHECKING, CARD)) | {
+def link(
+    send: Send,
+    plaid: FakePlaid,
+    *shapes: dict[str, Any],
+    user: int = 1,
+    institution: str = "ins_000001",
+) -> Any:
+    body = plaid.sign_in(*shapes or (CHECKING, CARD), institution=institution) | {
         "consent_id": agree(send, user)
     }
     return send(user, "POST", CONNECTIONS, 201, body)

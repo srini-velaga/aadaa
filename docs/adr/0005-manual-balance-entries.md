@@ -54,6 +54,9 @@ Entries stay and remain readable. Keeping the time, not a flag, lets a later
 history view decide which days the account still counted. Storage accepts new
 entries for an archived account. The API decides whether to allow them.
 
+If a bank's account turns out to be a typed-in one, that one is archived and counts until the
+bank's first balance ([0034](0034-typed-in-accounts-at-a-bank.md)).
+
 ## Rollout and rollback
 
 Revision 0003 dates existing entries by the UTC day of `observed_at`. Amounts

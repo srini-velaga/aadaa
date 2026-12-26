@@ -1,6 +1,6 @@
 """Owner-scoped account snapshots. Positive debt balances are amounts owed."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, Inexact, localcontext
@@ -82,6 +82,8 @@ class Account:
     currency: str
     balance: Decimal | None
     archived_at: datetime | None = None
+    # The bank's account that this typed-in one turned out to be. See ADR 0034.
+    continued_by: UUID | None = None
 
     def __post_init__(self) -> None:
         _validate(self.balance, self.currency)
@@ -95,6 +97,23 @@ class Account:
         if self.kind.is_debt:
             return Money(self.balance.copy_negate(), self.currency)
         return Money(self.balance, self.currency)
+
+
+def continued_accounts(accounts: Mapping[UUID, Account]) -> dict[UUID, UUID]:
+    """Map each typed-in account that goes on as a bank's account to that one."""
+    found = {a.id: a.continued_by for a in accounts.values() if a.continued_by}
+    if len(set(found.values())) < len(found):
+        raise ValueError("Expected one typed-in account for a bank's account")
+    for old_id, new_id in found.items():
+        old, new = accounts[old_id], accounts.get(new_id)
+        if (
+            new is None
+            or new.continued_by is not None
+            or new.currency != old.currency
+            or new.kind.is_debt != old.kind.is_debt
+        ):
+            raise ValueError("Expected a bank's account of the same currency and side")
+    return found
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { SignedInTotals } from "./signed-in-totals";
+import { waitingForBank } from "./with-bank-accounts";
 
 function row(
   id: string,
@@ -78,4 +79,39 @@ it("says when totals are partial, load or fail, and draws none for no accounts",
     "Totals could not be loaded",
   );
   expect(render({ accounts, report }, [accounts[3]])).toBe("");
+});
+
+it("counts a typed-in account until its bank's has a balance", () => {
+  const bank = row("bank", "savings", null, {
+    readOnly: true,
+    currentBalance: null,
+  });
+  const mine = accounts.map((one) =>
+    one.id === "old" ? { ...one, continuedBy: "bank" } : one,
+  );
+  const waits = (changes: Partial<ManualAccountRecord>) => [
+    ...waitingForBank([...mine, { ...bank, ...changes }]),
+  ];
+  expect(waits({})).toEqual([["old", "bank"]]);
+  const balance = { amount: "9.50", currency: "USD", asOfDate: "2026-01-02" };
+  expect(waits({ balanceHistory: [balance] })).toEqual([]);
+  // Archived too, both have ended.
+  expect(waits({ archivedAt: "2026-01-03" })).toEqual([]);
+
+  const counted = {
+    ...report,
+    assets: "1009.00",
+    coverage: { ...report.coverage, included: 4, total: 4 },
+  };
+  const unrelated = [...accounts, bank];
+  expect(render({ accounts: unrelated, report: counted })).toContain(
+    "do not match",
+  );
+  // What was read before stays right after the bank's balance has arrived.
+  const html = render({ accounts: [...mine, bank], report: counted }, [
+    ...mine,
+    { ...bank, currentBalance: balance, balanceHistory: [balance] },
+  ]);
+  expect(html).toContain("in 3 accounts");
+  expect(html).not.toContain("do not match");
 });

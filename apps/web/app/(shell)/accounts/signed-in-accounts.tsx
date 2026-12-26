@@ -15,7 +15,7 @@ import { isOver } from "./bank-state";
 import { bankSource } from "./banks";
 import { privateSource } from "./private";
 import { SignedInTotals, useTotals } from "./signed-in-totals";
-import { withBankAccounts } from "./with-bank-accounts";
+import { waitingForBank, withBankAccounts } from "./with-bank-accounts";
 
 export default function SignedInAccounts({ session }: { session: Session }) {
   const [accounts, setAccounts] = useState<ManualAccountRecord[] | null>();
@@ -66,8 +66,13 @@ export default function SignedInAccounts({ session }: { session: Session }) {
       ?.filter(isOver)
       .flatMap((row) => row.accounts.map(({ account_id }) => account_id)),
   );
+  const waiting = waitingForBank(accounts ?? []);
   const rows = accounts?.map((account) =>
-    over.has(account.id) ? { ...account, archivable: true } : account,
+    over.has(account.id)
+      ? { ...account, archivable: true }
+      : waiting.has(account.id)
+        ? { ...account, stillCounts: true }
+        : account,
   );
   const inTiles = new Set(
     shownBanks(banks.banks ?? [], rows).flatMap((bank) =>

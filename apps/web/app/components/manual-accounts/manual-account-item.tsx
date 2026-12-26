@@ -455,7 +455,10 @@ export function ManualAccountItem({
                   year: "numeric",
                 })}
           </time>
-          . Its history is kept, and it does not count in your totals.
+          . Its history is kept, and it{" "}
+          {account.stillCounts
+            ? "counts until your bank’s first balance arrives."
+            : "does not count in your totals."}
         </p>
       ) : null}
 

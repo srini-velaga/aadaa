@@ -1,7 +1,7 @@
-"""Recognize an account after its provider gave it a new ID. See ADR 0021."""
+"""Recognize an account that a provider lists as new. See ADRs 0021 and 0034."""
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from financial_core.accounts import AccountType
 
@@ -54,11 +54,35 @@ def match_accounts(
     return Matches(same, {new_id: old for new_id, old in unclear.items() if old})
 
 
+def may_be_typed_in(
+    typed: Description, new: Description, *, asked: bool = False
+) -> bool:
+    """Whether a provider's account can be one that its owner typed in.
+
+    Nobody types in the last digits, and the name is the owner's own. Once the owner is
+    asked, another name or type does not take the question back.
+    """
+    if asked:
+        return _on_one_side(typed, new)
+    return _may_be(
+        replace(typed, name=_simple(typed.name)), replace(new, name=_simple(new.name))
+    )
+
+
+def _simple(name: str | None) -> str | None:
+    return None if name is None else " ".join(name.casefold().split())
+
+
 def _may_be(old: Description, new: Description) -> bool:
     """A bank can change the name and the number at once, as with a replaced card."""
-    if old.currency != new.currency or old.kind.is_debt != new.kind.is_debt:
-        return False
-    return old.kind == new.kind or any(
-        one is not None and one == other
-        for one, other in ((old.name, new.name), (old.mask, new.mask))
+    return _on_one_side(old, new) and (
+        old.kind == new.kind
+        or any(
+            one is not None and one == other
+            for one, other in ((old.name, new.name), (old.mask, new.mask))
+        )
     )
+
+
+def _on_one_side(old: Description, new: Description) -> bool:
+    return old.currency == new.currency and old.kind.is_debt == new.kind.is_debt

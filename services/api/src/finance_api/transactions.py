@@ -305,11 +305,12 @@ def _ledger(
     owner: UUID,
     rows: list[Transaction],
     decisions: list[TransferDecision],
+    demo: bool = False,
 ) -> Ledger:
     # Why a row is excluded can depend on any other row, so pass the whole ledger
     # and not only a page. Accounts come second: one added in between is harmless,
     # but a row whose account is missing is not.
-    accounts = accounts_on(conn, owner, datetime.now(UTC).date())
+    accounts = accounts_on(conn, owner, datetime.now(UTC).date(), demo=demo)
     flow = cash_flow(owner, accounts, rows, decisions)
     return Ledger(
         {account.id for account in accounts},
@@ -397,8 +398,9 @@ def _page(
     filters: PageFilters,
     rows: list[Transaction],
     decisions: list[TransferDecision],
+    demo: bool = False,
 ) -> TransactionPage:
-    ledger = _ledger(conn, owner, rows, decisions)
+    ledger = _ledger(conn, owner, rows, decisions, demo)
     found = [
         row
         for row in _found(filters, rows, ledger.account_ids)
@@ -534,4 +536,4 @@ def demo_transactions(
 ) -> TransactionPage:
     """List the synthetic owner's transactions. No sign-in, and nothing to save."""
     rows, decisions = load_ledger(*access, demo=True)
-    return _page(*access, filters, rows, decisions)
+    return _page(*access, filters, rows, decisions, demo=True)

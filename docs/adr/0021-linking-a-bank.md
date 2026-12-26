@@ -158,6 +158,9 @@ An answer also asks for an update, which runs once the connection works. If only
 old accounts was left for another question, that one is settled too. A later resume drops a
 question that Plaid's list has settled.
 
+The same question is asked about an account that the owner may have typed in before. What
+such an answer does is in [0034](0034-typed-in-accounts-at-a-bank.md).
+
 **An account without a place that Plaid no longer lists**, because its question was dropped or
 the ledger cannot hold it, leaves no warning behind. The next sync fetches everything and
 closes its gaps.
