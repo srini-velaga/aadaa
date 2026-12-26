@@ -12,6 +12,8 @@ from .auth import require_mfa, verify
 ANYONE = 64 * 1024
 # The largest CSV file is 1 MB, which Base64 makes a third longer.
 SIGNED_IN = 1_500_000
+# Signing in allows no more here, because a report is a few short values.
+SHORT = {"/v1/browser-errors"}
 
 
 def _limit(headers: Headers) -> int:
@@ -43,7 +45,8 @@ class BodyLimit:
             if len(body) <= limit:
                 continue
             try:
-                limit = _limit(headers)
+                if scope["path"] not in SHORT:
+                    limit = _limit(headers)
                 if len(body) > limit:
                     raise HTTPException(413, "The request is too large")
             except HTTPException as error:

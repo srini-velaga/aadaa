@@ -11,13 +11,14 @@ quote a transaction. OpenTelemetry pays off when several systems have to be foll
 together. Here one worker writes one line for each update, and Cloud Run counts requests by
 itself. Both can still be added when there are more people than the owner.
 
-**Three alerts,** besides the one for [backups](0024-backups.md):
+**Four alerts,** besides the one for [backups](0024-backups.md):
 
 | Alert | Reads | Catches |
 | --- | --- | --- |
 | Bank updates have stopped | Cloud Run's count of successful requests to the worker | The timer, the worker, the queue or the database is down |
 | A bank update failed | Error lines and `5xx` answers of the worker | A long outage of a bank, a used-up retry budget, a request that Plaid refuses, our own bugs, killed runs |
 | An API error | The same for every other service | A failed request, a crash, an event that could not be stored |
+| A browser error | The API's lines about reports from browsers | A page that stops working for someone |
 
 The first one is needed because a worker that never runs writes no error. The sweep is the
 only dispatcher ([0018](0018-bank-events-and-jobs.md)), so nothing else succeeds when it
@@ -40,6 +41,23 @@ hold fixed sentences, and no label is copied from a log line. A log line can hol
 random IDs of a job, a connection or an owner, and Plaid's ID of a linked bank. Cloud Run's
 own line for a request holds its address, and so what someone searched for among their
 transactions ([0022](0022-export-and-deletion.md)).
+
+**Browsers report errors to our own API** ([RKI-142](https://linear.app/rkive15/issue/RKI-142)).
+An error on a page was reported nowhere. A report holds the page's name, the type of the
+error and up to ten places in the published code. The page's name and the type come from
+fixed lists, and a place is a file name of 13 characters with two numbers. The API refuses
+anything else, so neither the text of an error nor an address gets through. The line names
+no person, because it is there to find mistakes and not to watch someone, and because one
+person's lines could not be deleted from Google's log. Only someone who is signed in can
+send a report, 20 an hour, and nothing is written to the database.
+
+These lines are warnings with an alert of their own. As errors, they would use up the one
+email in 12 hours about failed requests. The website publishes its source maps, which name
+the place in our code. The code is public anyway.
+
+**Slow requests raise no alert.** Cloud Run measures every request, and one command lists
+the slowest of each endpoint. An alert on them would mostly report that the API had to
+start after a quiet time.
 
 **Replay is the retry button.** `resume` from [0021](0021-linking-a-bank.md) starts a paused
 connection again, and a test proves that it completes after every retry was used up. It is
@@ -90,10 +108,13 @@ reads one.
   the first. The guide lists all errors.
 - Someone who sends many forged webhooks can cause an error email, because the receiver
   answers `503` when it cannot look up a key.
+- Someone who is signed in can send made-up reports, and so cause one wrong email in 12
+  hours. The limit is counted in memory, so it starts over when the API restarts.
+- An error before the sign-in is finished, on the homepage or on the demo is not reported.
 - If a repeated task ends a revocation just before another run needs the token, one error
   email can be wrong. The job itself is recorded correctly.
 
 ## Rollback
 
-There is no migration. Delete the three alerts in Google's console. Reverting the change
+There is no migration. Delete the four alerts in Google's console. Reverting the change
 brings back the plain log lines.

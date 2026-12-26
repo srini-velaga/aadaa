@@ -275,7 +275,7 @@ def test_no_copy_outlives_the_promise_of_seven_days(tmp_path: Path) -> None:
     assert "--public-access-prevention" in bucket
 
 
-ALERTS = ("worker-silent", "worker-errors", "api-errors")
+ALERTS = ("worker-silent", "worker-errors", "api-errors", "browser-errors")
 
 
 def test_failures_send_an_email(tmp_path: Path) -> None:
@@ -324,7 +324,7 @@ def test_an_alert_carries_no_data_and_does_not_flood() -> None:
         json.loads((INFRASTRUCTURE / f"{name}-alert.json").read_text())
         for name in ALERTS
     ]
-    silent, *errors = policies
+    silent, *errors, browser = policies
     query = silent["conditions"][0]["conditionPrometheusQueryLanguage"]["query"]
     # A worker that was never called or never answered well raises it too.
     assert "or vector(0)" in query and 'response_code_class="2xx"' in query
@@ -341,6 +341,15 @@ def test_an_alert_carries_no_data_and_does_not_flood() -> None:
         assert ('"/ready"' in found) == ("!=" in found.split("service_name")[1])
     # Together they cover every service, also a new one.
     assert services == {'="aadaa-worker"', '!="aadaa-worker"'}
+    # Errors in a browser have their own email, so that they can't use up another one.
+    (condition,) = browser["conditions"]
+    assert set(condition["conditionMatchedLog"]) == {"filter"}
+    found = condition["conditionMatchedLog"]["filter"]
+    # Google may keep a line that holds only a message as plain text.
+    for field in ("jsonPayload.message", "textPayload"):
+        assert f'{field}:"Browser error on "' in found
+    assert "severity" not in found and "httpRequest" not in found
+    assert browser["alertStrategy"]["notificationRateLimit"] == {"period": "43200s"}
     guide = (INFRASTRUCTURE.parent / "docs/alerts.md").read_text()
     for policy in policies:
         heading = policy["documentation"]["content"].split('under "')[1].split('"')[0]

@@ -185,6 +185,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/browser-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Browser Error
+         * @description Write an error that someone's browser ran into to the log, without the person.
+         */
+        post: operations["report_browser_error_v1_browser_errors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cash-flow": {
         parameters: {
             query?: never;
@@ -1110,6 +1130,27 @@ export interface components {
             limit: number;
             /** Used */
             used: number;
+        };
+        /**
+         * BrowserError
+         * @description Every value is on a list or has a strict shape, so no text gets through.
+         */
+        BrowserError: {
+            /**
+             * Page
+             * @enum {string}
+             */
+            page: "home" | "overview" | "accounts" | "transactions" | "import" | "investments" | "settings" | "sign-in" | "other";
+            /**
+             * Places
+             * @description File, line and column in the published code, innermost first.
+             */
+            places: string[];
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "Error" | "TypeError" | "RangeError" | "ReferenceError" | "SyntaxError" | "AbortError" | "ChunkLoadError" | "InvalidStateError" | "NotFoundError" | "QuotaExceededError" | "SecurityError" | "TimeoutError" | "other";
         };
         /** CashFlow */
         CashFlow: {
@@ -2874,6 +2915,65 @@ export interface operations {
                 content?: never;
             };
             /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    report_browser_error_v1_browser_errors_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserError"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many reports in one hour */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
