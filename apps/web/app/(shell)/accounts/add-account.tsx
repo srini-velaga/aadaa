@@ -27,6 +27,12 @@ export type Way = "file" | "type" | "bank";
 
 const WAYS = [
   {
+    way: "bank",
+    icon: Landmark,
+    name: "Connect a bank",
+    text: "Sign in to your bank through Plaid. Balances and transactions then update by themselves.",
+  },
+  {
     way: "file",
     icon: Upload,
     name: "Upload a file",
@@ -37,12 +43,6 @@ const WAYS = [
     icon: PencilLine,
     name: "Type it in",
     text: "Enter a name and a balance, and update it yourself. Good for cash, a loan or a home.",
-  },
-  {
-    way: "bank",
-    icon: Landmark,
-    name: "Connect a bank",
-    text: "Sign in to your bank through Plaid. Balances and transactions then update by themselves.",
   },
 ] as const;
 

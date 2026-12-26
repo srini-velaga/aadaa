@@ -7,6 +7,7 @@ import { axisFormatter, toPlotNumber } from "../charts/charts-format";
 import { readNetWorth } from "../charts/charts-views";
 import { Ground } from "../hills/ground";
 import { HillsScene } from "../hills/hills-scene";
+import { BESIDE_SUN, Sun } from "../hills/sun";
 import { scaleOf } from "../hills/hills";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
 import { money, signed } from "./format";
@@ -155,7 +156,8 @@ export function NetWorth({
   return (
     <div className="scene">
       <div className={tile}>
-        <div className={head + " @container"}>
+        {drawn && <Sun />}
+        <div className={`${head} ${BESIDE_SUN} @container`}>
           <h2 className="font-semibold sm:text-lg">{title}</h2>
           <SceneAmount amount={report && amount} />
           {change ? (

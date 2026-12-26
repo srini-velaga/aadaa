@@ -120,7 +120,7 @@ describe("Investments", () => {
       cash: "0",
     });
     const whole = "$9,007,199,254,740,993";
-    expect(content(html)).toContain(`Brokerage ${whole}.123456789`);
+    expect(content(html)).toContain(`Brokerage ${whole}.12`);
     expect(row(html, "Birch Solar").slice(2)).toEqual([
       `${whole}.123457`,
       `${whole}.12`,
@@ -177,6 +177,22 @@ describe("Investments", () => {
     const text = content(render({ ...data, accountValue: "250.00" }));
     expect(text).toContain(
       "160.0% $400.00 has a price, more than the $250.00 that was reported.",
+    );
+  });
+
+  it("compares the prices with the reported value in cents", () => {
+    const [position] = data.positions;
+    const value = { amount: "133256.2095", currency: "USD" };
+    const text = content(
+      render({
+        ...data,
+        accountValue: value.amount,
+        positions: [{ ...position, value }],
+        cash: "0",
+      }),
+    );
+    expect(text).toContain(
+      "100.0% $133,256.21 of the $133,256.21 that was reported.",
     );
   });
 

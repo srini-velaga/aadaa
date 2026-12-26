@@ -59,7 +59,7 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - On hover, touch or arrow keys, show one vertical line and change the figure above to that month. Net worth adds its change from the month before, and spending what came in. Show **no circles**, on hover or at rest.
 - Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.
 - Take every change of net worth from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
-- The sun stays in one place. It never follows the pointer or the timeline.
+- The [sun](../apps/web/app/components/hills/sun.tsx) stays in one place, in the sky beside the headline, where neither the hills nor a label cover it. The words leave it room. It never follows the pointer or the timeline.
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
 
 Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.tsx).
@@ -83,7 +83,7 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 - Each bank is a tile with its status, its accounts and what can be done about it. A status is an icon and words, never a color alone. Where a panel asks for something, it opens in the tile, and the tiles beside it don’t grow with it.
 - An account shows its balance and the date of that balance, because a bank can be up to date while one of its accounts is not. Its history opens below it.
 - An account whose bank has no tile, such as when the banks could not be loaded, stays on the page under “Accounts from your banks”. Archived accounts have their own tile at the end, which starts closed.
-- “Add account” is beside the page's title, and below the scene on phones. It asks how: [upload a file, type it in, or connect a bank](<../apps/web/app/(shell)/accounts/add-account.tsx>), in that order. Then only the way that was picked is on the page, directly below the scene, with “All ways to add” to go back. Never offer one way inside another.
+- “Add account” is beside the page's title, and below the scene on phones. It asks how: [connect a bank, upload a file, or type it in](<../apps/web/app/(shell)/accounts/add-account.tsx>), in that order. Then only the way that was picked is on the page, directly below the scene, with “All ways to add” to go back. Never offer one way inside another.
 - The [bank links](adr/0029-free-bank-links.md) that are used are counted below “Your banks”, and the limit is the first thing in “Connect a bank”. Once none is left, that way stays in place, is off, and says why.
 - Without an open account or a bank, the page starts with that question. Leave out “Your banks” and “Accounts you keep by hand” while they are empty, instead of filling them with advice.
 - The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
@@ -98,7 +98,7 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
 ### Transfers to review
 
-- Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
+- Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Transfers with only one known side need no answer, so a single expandable count such as “3 one-sided transfers left out” holds them all. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
 - An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back.
 - The old figures stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
 
@@ -134,7 +134,7 @@ On net worth and cash flow, use one expandable count such as “Partial: 4 of 5 
 Follow Overview and Accounts for new displays.
 
 - Write **Dec 4, 2026** with [formatTransactionDate](../apps/web/app/components/transactions/transactions.format.ts). It preserves the calendar day across time zones.
-- Write **$1,234.50** with [formatExactAmount](../apps/web/app/components/charts/charts-format.ts), the source currency and `en-US`. Pass the decimal string through to preserve extra precision. The price and value of a position are the exception, because one can be worked out from the other. Use `roundAmount` for them: values to the currency's digits, prices to 6 decimals, counted after the leading zeros of a price under 1. An amount that would read as zero keeps its digits. Use tabular digits to align figures. Transactions adds a plus sign for money in, such as **+$1,234.50**. [Accounts](../apps/web/app/components/accounts/accounts.tsx) spells out debt direction with “owed” or “credit in your favor”.
+- Write **$1,234.50** with [formatExactAmount](../apps/web/app/components/charts/charts-format.ts), the source currency and `en-US`. For a single transaction, pass the decimal string through to preserve extra precision. Use `roundAmount` first for totals, balances and the value of a position, to the currency's digits, because one brokerage balance with four decimals would put them on net worth: [money](../apps/web/app/components/overview/format.ts) does both. Round the price of a position to 6 decimals, counted after the leading zeros of a price under 1. An amount that would read as zero keeps its digits. Use tabular digits to align figures. Transactions adds a plus sign for money in, such as **+$1,234.50**. [Accounts](../apps/web/app/components/accounts/accounts.tsx) spells out debt direction with “owed” or “credit in your favor”.
 
 Plan four states for every data view. For **loading**, show the title and reserve space for the figures immediately. Leave amounts blank. Share the placeholder between the route and [Report](../apps/web/app/components/report.tsx). Only the page announces each loading section. For **failed**, name the failed section and offer “Try again”. For **empty**, explain what would appear there after a successful request with no records. For **partial**, keep known values visible and explain gaps beside them.
 
@@ -154,7 +154,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
 | `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/hills-scene.tsx), the homepage and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and the auth preview also uses orange. It carries no data.
 
 ## Layout, type and controls
 

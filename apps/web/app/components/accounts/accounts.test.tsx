@@ -60,7 +60,7 @@ it("shows loading while the accounts request is pending", () => {
   expect(html).not.toMatch(/\$|Unavailable/);
 });
 
-it("groups accounts, and keeps archived ones and exact amounts", async () => {
+it("groups accounts, and keeps archived ones and rounds to cents without a float", async () => {
   const wallet: Account = {
     ...card,
     id: "2",
@@ -73,7 +73,7 @@ it("groups accounts, and keeps archived ones and exact amounts", async () => {
   expect(html).toMatch(
     /Wallet.*Cash · Archived · Not in the totals.*Cards and loans.*Rewards.*Credit card.*\$642.18 owed.*Jan 1, 2026/,
   );
-  expect(html).toContain("-$9,007,199,254,740,993.125");
+  expect(html).toContain("-$9,007,199,254,740,993.13");
   expect(html).not.toMatch(/<button|<a /);
 });
 

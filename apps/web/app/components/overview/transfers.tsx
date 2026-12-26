@@ -15,7 +15,7 @@ import type {
   TransferSaveStatus,
 } from "../transactions/transactions.types";
 import type { AccountNames } from "./coverage";
-import { money } from "./format";
+import { exactMoney } from "./format";
 import { range } from "./period";
 
 type Schema = components["schemas"];
@@ -152,7 +152,7 @@ export function Transfers({
       date(row.posted_on),
       accountName(row.account_id, accounts),
       row.merchant,
-      money(row.amount, row.currency),
+      exactMoney(row.amount, row.currency),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -186,6 +186,13 @@ export function Transfers({
   }
   const shown = [...pairs].sort(([, a], [, b]) =>
     position(a) < position(b) ? -1 : 1,
+  );
+  // A row can wait for an answer above and have no counted match all the same.
+  const asked = new Set(
+    shown.flatMap(([, { outflow, inflow }]) => [outflow.id, inflow.id]),
+  );
+  const oneSided = report.excluded.filter(
+    ({ id, reason }) => reason === "one_sided_transfer" && !asked.has(id),
   );
   return (
     <>
@@ -224,13 +231,22 @@ export function Transfers({
           })}
         </div>
       )}
-      {report.excluded
-        .filter((row) => row.reason === "one_sided_transfer")
-        .map((row) => (
-          <p key={row.id} className="text-sm text-warning">
-            One-sided transfer left out · {describe(row)}
+      {oneSided.length > 0 && (
+        <details className="text-sm leading-6 text-muted">
+          <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+            {`${oneSided.length} one-sided ${oneSided.length === 1 ? "transfer" : "transfers"} left out`}
+          </summary>
+          <p>
+            No other side was matched, so these count as neither income nor
+            spending.
           </p>
-        ))}
+          <ul className="mt-2 space-y-1">
+            {oneSided.map((row) => (
+              <li key={row.id}>{describe(row)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </>
   );
 }

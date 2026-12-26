@@ -1,4 +1,5 @@
 import { balanceLabel, isDebt } from "../accounts/balance-label";
+import { exactMoney } from "../overview/format";
 import { amountDirection } from "../transactions/transactions.format";
 import type { ManualAccountType } from "./manual-accounts.types";
 import { isValidCurrencyCode } from "./manual-accounts.validation";
@@ -31,8 +32,12 @@ export function BalanceGuidance({
               className="size-5 shrink-0"
             />
             I confirm this records a{" "}
-            {balanceLabel(kind, { amount: amount.trim(), currency })} on{" "}
-            {name.trim() || "this account"}. This increases my net worth.
+            {balanceLabel(
+              kind,
+              { amount: amount.trim(), currency },
+              exactMoney,
+            )}{" "}
+            on {name.trim() || "this account"}. This increases my net worth.
           </label>
         )}
     </>

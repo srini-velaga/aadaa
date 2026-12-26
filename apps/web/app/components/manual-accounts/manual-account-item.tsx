@@ -20,6 +20,7 @@ import {
 import { AccountIcon } from "../account-icon";
 import { ImportLink } from "../csv-import/import-link";
 import { balanceLabel } from "../accounts/balance-label";
+import { exactMoney } from "../overview/format";
 import {
   formatTransactionDate,
   unsavedTransactions,
@@ -684,10 +685,14 @@ export function ManualAccountItem({
                 />
                 {draftAmountValid ? (
                   <p className="mt-1 text-sm text-muted tabular-nums">
-                    {balanceLabel(account.accountType, {
-                      amount: trimmedDraftAmount,
-                      currency: account.currency,
-                    })}
+                    {balanceLabel(
+                      account.accountType,
+                      {
+                        amount: trimmedDraftAmount,
+                        currency: account.currency,
+                      },
+                      exactMoney,
+                    )}
                   </p>
                 ) : null}
                 {fieldErrors.amount ? (

@@ -70,7 +70,7 @@ export interface Month {
   /** What to write below the hill, if not the first word of the name. */
   short?: string;
   value: number | null;
-  /** The exact amount, or "Unavailable". */
+  /** The amount in words, such as "$1,234.50" or "Unavailable". */
   amount: string;
 }
 
@@ -165,13 +165,6 @@ export function HillsScene({
           style={{ top: down(yOf(value, scale)) }}
         />
       ))}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 100 100"
-        className="hills-sun absolute left-[90%] top-[22%] size-21 -translate-1/2 overflow-visible fill-sun sm:size-36"
-      >
-        <circle cx="50" cy="50" r="50" />
-      </svg>
       <Birds
         gap={picture.gaps[0]}
         highX={highest === null ? Infinity : highX}

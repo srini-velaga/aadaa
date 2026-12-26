@@ -10,6 +10,7 @@ import Overview from "../../(shell)/overview/page";
 import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
+import { exactMoney, money } from "./format";
 import { Latest } from "./latest";
 import type { TransferAnswers } from "./transfers";
 import { Spending } from "./spending";
@@ -241,7 +242,7 @@ const flow: components["schemas"]["CashFlow"] = {
     { category: null, amount: "5" },
     { category: "dining", amount: "-10" },
   ],
-  excluded: [{ ...row, reason: "one_sided_transfer" }],
+  excluded: [{ ...row, id: "3", reason: "one_sided_transfer" }],
   matched_transfers: [],
   separate_transfers: [],
   transfers_to_review: [
@@ -366,7 +367,10 @@ it("names five categories and folds the others into one exact amount", () => {
     />,
   );
   expect(html).toMatch(/\$19,805<span[^>]*>\.30<\/span>/);
-  const entries = [...html.matchAll(/<li>.*?<\/li>/g)].map(([entry]) => entry);
+  const [figures] = html.split("<details");
+  const entries = [...figures.matchAll(/<li>.*?<\/li>/g)].map(
+    ([entry]) => entry,
+  );
   expect(entries).toHaveLength(6);
   for (const [n, text] of [
     "Housing",
@@ -403,7 +407,59 @@ it("links the signed categories and shows transfer details", () => {
   expect(html).not.toContain('data-part="dining"');
   expect(html).toContain("Dec 2, 2025");
   expect(html).toContain("Synthetic savings");
-  expect(html).toContain("One-sided");
+  expect(html).toContain("1 one-sided transfer left out");
+});
+
+it("shows totals in cents and single rows with every digit", () => {
+  expect(money("-133256.2095")).toBe("-$133,256.21");
+  expect(money("1.005", "JPY")).toBe("¥1");
+  expect(money("0.0012")).toBe("$0.0012");
+  expect(money(null)).toBe("Unavailable");
+  expect(exactMoney("-133256.2095")).toBe("-$133,256.2095");
+});
+
+it("folds one-sided transfers into one line", () => {
+  const some = (ids: string[]) =>
+    render(
+      <Spending
+        report={{
+          ...flow,
+          excluded: [
+            ...ids.map((id) => ({
+              ...row,
+              id,
+              reason: "one_sided_transfer" as const,
+            })),
+            { ...row, id: "pending", reason: "pending" },
+          ],
+        }}
+        accounts={accounts}
+      />,
+    );
+  const several = some(["a", "b", "c"]);
+  expect(several).toMatch(/<summary[^>]*>3 one-sided transfers left out</);
+  const [, list] = several.split("one-sided transfers left out");
+  expect(list.split("</details>")[0].match(/<li/g)).toHaveLength(3);
+  expect(some(["a"])).toMatch(/<summary[^>]*>1 one-sided transfer left out</);
+  expect(some([])).not.toContain("one-sided");
+});
+
+it("asks about a transfer or counts it as one-sided, but not both", () => {
+  const [{ outflow, inflow }] = flow.transfers_to_review;
+  const html = render(
+    <Spending
+      report={{
+        ...flow,
+        excluded: [outflow, inflow, { ...outflow, id: "alone" }].map((row) => ({
+          ...row,
+          reason: "one_sided_transfer" as const,
+        })),
+      }}
+      accounts={accounts}
+    />,
+  );
+  expect(html).toContain("Transfers to review");
+  expect(html).toContain("1 one-sided transfer left out");
 });
 
 const unanswered = {
@@ -739,7 +795,7 @@ it("says what is missing where nothing is known yet", () => {
     />,
   );
   // One-sided transfers and choices of the owner are money that left all the same.
-  expect(uncounted).toMatch(/No spending is counted.*One-sided transfer/);
+  expect(uncounted).toMatch(/No spending is counted.*one-sided transfer/);
   const netWorth = render(
     <Balances
       report={{

@@ -79,8 +79,9 @@ one-sided. The same applies to a one-sided transfer.
 The missing row may simply not have synced yet, or the card may not be tracked.
 Counting the payment would count every purchase twice as soon as the card's own
 rows arrive. The cost is that spending on an untracked card is understated, so
-callers must show one-sided rows beside the total. An owner who does not track
-the card can give the payment a spending category, which then counts it.
+callers must show one-sided rows beside the total, if only as a count that opens.
+An owner who does not track the card can give the payment a spending category,
+which then counts it.
 
 ## Limits
 

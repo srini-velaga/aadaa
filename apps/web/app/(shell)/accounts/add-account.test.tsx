@@ -32,9 +32,9 @@ const byHand = (
     />,
   );
 
-it("offers three separate ways, with the upload first", () => {
+it("offers three separate ways, with the bank first", () => {
   const html = choice(null, vi.fn());
-  const places = ["Upload a file", "Type it in", "Connect a bank"].map((name) =>
+  const places = ["Connect a bank", "Upload a file", "Type it in"].map((name) =>
     html.indexOf(name),
   );
   expect(places.every((place) => place > 0)).toBe(true);

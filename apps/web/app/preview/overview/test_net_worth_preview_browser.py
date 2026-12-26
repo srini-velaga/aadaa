@@ -150,6 +150,51 @@ def test_pointing_at_a_month(ready: Page, width: int) -> None:
     expect(line).to_have_count(0)
 
 
+# What the sun touches: the lines of text in the tile, and the hills below it.
+TOUCHED = """() => {
+    const box = (el) => el.getBoundingClientRect();
+    const sun = box(document.querySelector('.hills-sun circle'));
+    const [x, y, r] = [sun.x + sun.width / 2, sun.y + sun.height / 2, sun.width / 2];
+    const touched = box(document.querySelector('.hills')).top < sun.bottom
+        ? ['the hills'] : [];
+    const texts = document.createTreeWalker(
+        document.querySelector('.scene > div'), NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(texts.currentNode);
+        for (const {left, right, top, bottom, width} of range.getClientRects()) {
+            const near = [Math.max(left, Math.min(x, right)) - x,
+                Math.max(top, Math.min(y, bottom)) - y];
+            if (width > 1 && Math.hypot(...near) < r) touched.push(range.toString());
+        }
+    }
+    return touched;
+}"""
+
+
+@pytest.mark.parametrize("width", [1280, 1024, 768, 640, 390, 320])
+def test_nothing_covers_the_sun(
+    ready: Page, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    ready.set_viewport_size({"width": width, "height": 900})
+    ready.emulate_media(reduced_motion="reduce")
+    rising = [str(100000 + 9000 * index) for index in range(13)]
+    for amounts in (rising, rising[::-1], ["-"] * 12 + ["-133256.2095"]):
+        worth = answers(amounts)["overview"]
+        report = {"net_worth": amounts[-1]}
+        monkeypatch.setitem(
+            RESPONSES,
+            "overview",
+            lambda query, worth=worth, report=report: worth(query) | report,
+        )
+        ready.goto("/overview", wait_until="networkidle")
+        assert ready.evaluate(TOUCHED) == []
+        point_at(ready, 9)
+        expect(tile(ready).get_by_role("heading")).to_contain_text("Oct 2025")
+        assert ready.evaluate(TOUCHED) == []
+        assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def period(tab: Page, name: str) -> Locator:
     return tab.get_by_role("group", name="Period").get_by_role("button", name=name)
 
