@@ -5,9 +5,8 @@ fails on our side, and when a page fails in somebody's browser. The emails name 
 reasons are in [ADR 0027](adr/0027-failure-alerts.md). The email for a missing backup is
 described in [Backups](backups.md#when-the-email-arrives).
 
-**Tested on Google Cloud on 2026-12-25:** every email below but the last arrived, and so did
-the one that says that updates run again. The errors were made up. The one about a browser
-error is newer and still has to be tested.
+**Tested on Google Cloud on 2026-12-25 and 26:** every email below arrived, and so did the
+one that says that updates run again. The errors were made up.
 
 | Email | When | How often |
 | --- | --- | --- |
@@ -47,8 +46,14 @@ for service in aadaa-worker aadaa-api; do
 done
 ```
 
-For the third one, sign in on the private website, open the browser's developer tools and
-run this under **Console**. It makes up an error in our code, so it tests the whole way:
+For the third one, first let the website publish the files that name a place in our code. In
+Vercel, open the private project's **Settings → Deployment Protection** and turn
+**Protected Source Maps** off. It is
+[on by default](https://vercel.com/docs/deployment-protection/protected-source-maps) in
+newer projects. The code is public anyway, and no new deployment is needed.
+
+Then sign in on the private website, open the browser's developer tools and run this under
+**Console**. It makes up an error in our code, so it tests the whole way:
 
 ```js
 const made = new TypeError("Synthetic");
@@ -58,8 +63,9 @@ dispatchEvent(new ErrorEvent("error", { error: made }));
 ```
 
 The [command below](#see-what-happened) must then show a `TypeError` with a file and a line
-under it, not a place such as `0hc5zsreujg2c.js:1:9999`. Run this test again after an update
-of Next.js, which decides how these files are named.
+under it, not a place such as `0hc5zsreujg2c.js:1:9999`. The file can be one of React's,
+because the place is made up. Run this test again after an update of Next.js, which decides
+how these files are named.
 
 An error sends at most one email in 12 hours. So if one does not come, first look under
 [Incidents](https://console.cloud.google.com/monitoring/alerting/incidents) for an earlier
@@ -289,6 +295,7 @@ page, the type of error, and the places in our code, with the innermost first:
 
 - **A place such as `0hc5zsreujg2c.js:1:23456`** means that the website has been published
   again since, so the place can no longer be looked up. Run the command before you publish.
+  If it happens to every place, Protected Source Maps is on, see [Set it up](#set-it-up).
 - **`ChunkLoadError`** means that part of the website did not load. That happens to a page
   that was open while a new version was published. Trying again loads the new one.
 - **No place at all** means that the browser gave none, or that a browser extension changed

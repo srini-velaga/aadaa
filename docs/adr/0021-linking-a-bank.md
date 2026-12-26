@@ -393,12 +393,13 @@ repair and could not resume without one.
 
 ## Not covered yet
 
-- **Our Accounts page with Plaid's real window.** Tests use a stand-in for it. On
-  2026-12-25 the owner repaired a pretend bank in the real window on a computer, but opened
-  by `make check-bank-updates`. The website's code only loaded it once, with a made-up
-  token, which it refused. Before real banks, link a Sandbox bank that has its own page on
-  a computer, an iPhone and an Android phone, and also from the app on the home screen,
-  where new tabs may behave differently.
+- **Plaid's real window on an iPhone.** Tests use a stand-in for the window. On 2026-12-26
+  the owner linked three Sandbox banks on our Accounts page with `make try-devices`, using
+  Safari on a Mac, Chrome and the app on an Android phone. One bank shared only accounts
+  without transactions. All three were updated, and their access was ended before the test
+  user was deleted. That was the version before the
+  [script policy](0035-content-security-policy.md). So before real banks, link a Sandbox bank
+  that has its own page again, in Safari on a Mac and on an iPhone.
 - **Linking again after access ended.** This makes new accounts, so the old history stays
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.
