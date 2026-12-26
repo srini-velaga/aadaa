@@ -122,6 +122,38 @@ def assert_injected_code_is_stopped(page: Page) -> None:
     assert not page.evaluate(FRAME, ELSEWHERE)
 
 
+def assert_opener_has_no_hold(context: BrowserContext, url: str) -> None:
+    """A page that opened ours can't send our tab to another address later."""
+    other = context.new_page()
+    other.goto(ELSEWHERE)
+    with other.expect_popup() as popup:
+        other.evaluate("(url) => { window.ours = window.open(url); }", url)
+    ours = popup.value
+    ours.wait_for_load_state()
+    assert ours.evaluate("window.opener") is None
+    assert other.evaluate("window.ours.closed")
+    ours.close()
+    other.close()
+
+
+def assert_bank_page_reaches_plaid(page: Page) -> None:
+    """Plaid's window opens the bank's own page, which must be able to answer it."""
+    [plaid] = [frame for frame in page.frames if frame.url == LINK_WINDOW]
+    plaid.evaluate(
+        "addEventListener('message', (event) => { window.heard = event.data })"
+    )
+    with page.expect_popup() as popup:
+        plaid.evaluate("(url) => { window.bank = window.open(url); }", ELSEWHERE)
+    popup.value.wait_for_load_state()
+    popup.value.evaluate("window.opener.postMessage('done', '*')")
+    for _ in range(50):
+        if plaid.evaluate("window.heard === 'done'"):
+            break
+        page.wait_for_timeout(100)
+    assert plaid.evaluate("window.heard === 'done' && !window.bank.closed")
+    popup.value.close()
+
+
 def test_browser_demo_loads_only_its_own_code(demo: Engine) -> None:  # noqa: F811
     seed(demo)
     seed_history(demo)
@@ -160,6 +192,7 @@ def test_browser_demo_loads_only_its_own_code(demo: Engine) -> None:  # noqa: F8
         assert not page.evaluate(SCRIPT, LINK_SCRIPT)
         assert not page.evaluate(FRAME, LINK_WINDOW)
         assert_injected_code_is_stopped(page)
+        assert_opener_has_no_hold(context, url + "/overview")
         # Opened as pages of their own, these would be ours, but without any limits.
         code = page.locator("script[src]").first.get_attribute("src")
         for path in ("/api/private/v1/accounts", str(code)):
@@ -188,6 +221,7 @@ def test_browser_private_pages_load_only_known_code(
         page.wait_for_url("**/overview")
         assert page.evaluate(SCRIPT, LINK_SCRIPT)
         assert page.evaluate(FRAME, LINK_WINDOW)
+        assert_bank_page_reaches_plaid(page)
         for host in ("sandbox", "production"):
             assert page.evaluate(CONTACT, f"https://{host}.plaid.com/link/heartbeat")
         assert page.evaluate(CONTACT, issuer + "/user")

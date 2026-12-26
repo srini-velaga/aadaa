@@ -34,6 +34,10 @@ whether Plaid runs in Sandbox or production, so both are allowed.
   `next.config.mjs`. Without one, code could open such a file as a window of ours that has
   no limits.
 
+A second header, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, stops a page that
+opened aadaa in a new tab from sending that tab to another address later. The stricter
+`same-origin` could cut off a bank's own page from Plaid's window.
+
 ## Limits
 
 - Plaid's own script can still read the page. Plaid does not give it a fixed version, so we

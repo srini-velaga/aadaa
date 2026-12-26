@@ -2,6 +2,12 @@
 const headers = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
+  // Cuts the hold of a page that opened this one. Without "allow-popups", it could also
+  // break the bank pages that Plaid's window opens.
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin-allow-popups",
+  },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 ];
 
