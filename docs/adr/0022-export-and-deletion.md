@@ -8,6 +8,7 @@ small record, and the background worker carries it out.
 | --- | --- | --- |
 | Stop sharing one bank | `DELETE /v1/connections/{id}` | No more syncs from this moment. Accounts and history stay |
 | Take their data with them | `POST /v1/me/export` | A ZIP file of CSV files. We keep no copy |
+| Use a list of transactions elsewhere | `POST /v1/transactions/download` | One CSV or JSON file of the filtered list. We keep no copy |
 | Leave | `DELETE /v1/me` | Access ends at once. Financial data and the sign-in are gone within minutes, the bank connection within about a week, or once [a key that failed](0021-linking-a-bank.md#protecting-the-tokens), at Google or for Plaid, works again |
 
 ## A new code for each action
@@ -85,7 +86,8 @@ protect and delete.
 
 ### Very long histories
 
-The web app waits 30 seconds for this answer and 10 for any other. The API's host also
+The web app waits 30 seconds for this answer and for the [one
+list](#one-list-of-transactions), and 10 for any other. The API's host also
 stops at 30. Rows are read in batches and compressed as they come, because holding them
 all would have stopped the hosted API, which has 512 MiB, for everyone. Measured on one
 core of a development machine, with a local database and made-up transactions:
@@ -110,6 +112,36 @@ That is an estimate from one measurement, so measure a larger export before rely
 An export over a limit ends with a message that no file could be made, and a new code does
 not help. The web app also refuses a file without the closing record of a ZIP, so one that
 was cut off is never saved.
+
+## One list of transactions
+
+The ZIP is for keeping everything. It has 17 files that refer to each other by ID, and its
+transactions include replaced ones. For a spreadsheet or another program, Transactions has a
+**Download** button ([RKI-112](https://linear.app/rkive15/issue/RKI-112)). It saves what the
+current filters show, on all pages of the list and in the same order.
+
+- **Each row stands alone:** `date`, `account` (its name), `merchant`, `amount`, `currency`,
+  `category` (the one in effect), `status` and `left_out_of_totals`, which is the reason or
+  empty. Money in is positive and money out is negative.
+- **CSV or JSON.** Amounts are exact, and text in JSON, because a program may round a number.
+  CSV cells are made safe for a spreadsheet like those in the ZIP. JSON has the original text.
+- **The filters are sent in the body.** Servers keep a record of addresses. The list itself
+  still has its filters there, see [what is left](#what-is-left).
+- **It needs a new code, as the export does.** It can hold the whole history, so a session
+  that someone else took over should not be enough. It uses the same confirmation, `export`,
+  so that no migration is needed. A code for one works for the other, but only once.
+- **The answer is JSON with the file as text.** One that was cut off cannot be read, so it is
+  never saved. The answer also says how many transactions the file has, and so does the page.
+- **A CSV can be uploaded again** into a manual account, with the same dates, amounts and
+  merchants. Reading a file removes the apostrophe that made a merchant's name safe
+  ([0014](0014-csv-imports.md)). A name that had its own apostrophe before a formula sign,
+  as in `'=x`, loses it, because both are written the same. An upload has its own limits, such as 5,000 rows, takes one
+  account and counts a pending transaction as posted.
+
+It loads the ledger once, like a page of the list. On a development machine 100,000 made-up
+transactions took 3 seconds. The hosted limits for [very long
+histories](#very-long-histories) apply here too. The demo does not have it, and there are
+no links for other apps and no scheduled downloads.
 
 ## Deleting an account
 

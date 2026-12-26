@@ -392,6 +392,7 @@ def test_transfers_to_review(
     report = get(1, "/v1/cash-flow")
     (pair,) = report["transfers_to_review"]
     assert (pair["outflow"]["id"], pair["inflow"]["id"]) == (str(out), str(into))
+    assert pair["accepted"] is None
     assert report["total"]["income"] == "40"
     assert codes(report)[-1] == "transfers_to_review"
 

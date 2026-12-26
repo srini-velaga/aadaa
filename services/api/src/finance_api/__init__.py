@@ -12,6 +12,7 @@ from database.demo import checking, reader_engine
 from .accounts import demo_router, router
 from .browser_errors import router as browser_errors
 from .connections import router as connections
+from .downloads import router as downloads
 from .errors import handle_errors
 from .holdings import router as holdings
 from .imports import router as imports
@@ -25,6 +26,7 @@ app = create_app("Finance api")
 app.include_router(router)
 app.include_router(demo_router)
 app.include_router(transactions)
+app.include_router(downloads)
 app.include_router(holdings)
 app.include_router(overview)
 app.include_router(imports)

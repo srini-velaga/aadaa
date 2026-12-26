@@ -123,8 +123,9 @@ it("waits longer for an export, which can hold a long history", async () => {
   const limit = vi.spyOn(AbortSignal, "timeout");
   fetch.mockImplementation(async () => new Response("zip"));
   await send(POST, ["v1", "me", "export"]);
+  await send(POST, ["v1", "transactions", "download"]);
   await send(GET, ["v1", "accounts"]);
-  expect(limit.mock.calls).toEqual([[30_000], [10_000]]);
+  expect(limit.mock.calls).toEqual([[30_000], [30_000], [10_000]]);
 });
 
 it("does not end a file that was cut off as if it were complete", async () => {

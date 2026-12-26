@@ -21,7 +21,10 @@ import {
   type TransactionDetailProps,
   type TransactionPage,
   type TransactionRecord,
+  type TransactionTransfer,
+  type TransferSaveStatus,
 } from ".";
+import type { DownloadTransactions } from "./transactions.types";
 
 const noop = () => {};
 
@@ -83,6 +86,28 @@ function renderDetail(
     />,
   );
 }
+
+it("offers a download only of a list with something in it", () => {
+  const show = (state: ExplorerState, onDownload?: DownloadTransactions) =>
+    renderToStaticMarkup(
+      <TransactionResults
+        state={state}
+        accounts={null}
+        categories={[]}
+        onOpen={noop}
+        onLoadMore={noop}
+        onRetry={noop}
+        onRemoveFilter={noop}
+        onClearFilters={noop}
+        onDownload={onDownload}
+      />,
+    );
+  const download: DownloadTransactions = async () => ({ problem: "" });
+  expect(show(ready([record({})]), download)).toContain("Download");
+  // Such as in the demo.
+  expect(show(ready([record({})]))).not.toContain("Download");
+  expect(show(ready([]), download)).not.toContain("Download");
+});
 
 describe("transaction amounts", () => {
   it("keeps every digit of a decimal string and shows direction", () => {
@@ -429,6 +454,98 @@ describe("leaving a transaction out", () => {
       error: "Not saved.",
     });
     expect(failed).toMatch(/role="alert".*Not saved\..*Leave out<\/button>/);
+  });
+});
+
+describe("answering a transfer", () => {
+  const pair = {
+    outflowId: "t1",
+    inflowId: "t2",
+    other: {
+      id: "t2",
+      accountId: syntheticTransactionAccounts[0].id,
+      merchant: null,
+      amount: "40.00",
+      currency: "USD",
+      date: "2026-03-02",
+    },
+  };
+  const detail = (
+    answered: Pick<TransactionTransfer, "state" | "accepted">,
+    props: Partial<TransactionDetailProps> = { onAnswerTransfer: noop },
+  ) =>
+    renderDetail(
+      record({ id: "t1", transfers: [{ ...pair, ...answered }] }),
+      props,
+    );
+
+  it("asks only where the answer can be saved", () => {
+    const review = { state: "review", accepted: null } as const;
+    expect(detail(review, {})).not.toContain("Not a transfer");
+    const html = detail(review);
+    expect(html).toContain("Until you answer");
+    expect(html).toContain("Mar 2, 2026");
+    expect(html).toContain("+$40.00");
+    expect(html).not.toContain("Take back");
+  });
+
+  it.each([
+    ["matched", null, "Matched automatically", ["Not a transfer"]],
+    ["matched", true, "You said this is the same money", "all"],
+    ["separate", false, "You said this is not a transfer", "all"],
+    ["review", true, "Two answers claim the same transaction", "all"],
+    ["separate", true, "One side changed after you answered", ["Take back"]],
+  ] as const)(
+    "offers what fits %s and %s",
+    (state, accepted, words, offers) => {
+      const html = detail({ state, accepted });
+      expect(html).toContain(words);
+      for (const name of ["Same money, moved", "Not a transfer", "Take back"])
+        expect(html.includes(`>${name}</button>`)).toBe(
+          offers === "all" || offers.some((offer) => offer === name),
+        );
+      expect(html.match(/aria-pressed="true"/g)?.length ?? 0).toBe(
+        accepted === null || (state === "separate" && accepted) ? 0 : 1,
+      );
+    },
+  );
+
+  it("announces saving, saved, taken back and failed", () => {
+    const matched = { state: "matched", accepted: true } as const;
+    const input = { outflowId: "t1", inflowId: "t2", accepted: true };
+    for (const [save, words] of [
+      [{ status: "saving", ...input }, 'role="status".*Saving your answer…'],
+      [{ status: "saved", ...input }, 'role="status".*Answer saved\\.'],
+      [
+        { status: "saved", ...input, accepted: null },
+        'role="status".*Answer taken back\\.',
+      ],
+      [
+        { status: "failed", ...input, accepted: null, error: "Not saved." },
+        'role="alert".*Not saved\\.',
+      ],
+      // The answer that stands is the one that could not be confirmed.
+      [
+        {
+          status: "failed",
+          ...input,
+          error: "Not confirmed.",
+          unconfirmed: true,
+        },
+        'role="status".*Answer saved\\.',
+      ],
+      // A refusal is one, even if the same answer stood before.
+      [
+        { status: "failed", ...input, error: "Replaced." },
+        'role="alert".*Replaced\\.',
+      ],
+    ] satisfies [TransferSaveStatus, string][])
+      expect(
+        detail(matched, {
+          onAnswerTransfer: noop,
+          transferSaves: { "t1/t2": save },
+        }),
+      ).toMatch(new RegExp(words));
   });
 });
 

@@ -4,11 +4,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { LeaveOutControl } from "./leave-out-control";
 import { TransactionAmount } from "./transaction-results";
+import { TransferChoice, transferKey } from "./transfer-choice";
 import {
   accountName,
   categoryLabel,
   describeExclusion,
   exclusionLabel,
+  formatTransactionAmount,
   formatTransactionDate,
   isLeftOut,
 } from "./transactions.format";
@@ -25,6 +27,9 @@ import type {
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionRecord,
+  TransactionTransfer,
+  AnswerTransferInput,
+  TransferSaveStatus,
 } from "./transactions.types";
 
 export interface TransactionDetailProps {
@@ -37,6 +42,10 @@ export interface TransactionDetailProps {
   leftOutSave?: LeftOutSaveStatus;
   /** Without it, the detail only says whether the transaction is counted. */
   onLeaveOut?: (leftOut: boolean) => void;
+  /** By pair, because one transaction can have several. */
+  transferSaves?: Readonly<Record<string, TransferSaveStatus>>;
+  /** Without it, the detail does not ask about transfers. */
+  onAnswerTransfer?: (input: AnswerTransferInput) => void;
   onClose: () => void;
 }
 
@@ -49,6 +58,20 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
+function withSettled(
+  before: readonly TransactionTransfer[],
+  now: readonly TransactionTransfer[],
+): TransactionTransfer[] {
+  const left = new Map(now.map((pair) => [transferKey(pair), pair]));
+  const kept = before.map((pair) => {
+    const key = transferKey(pair);
+    const current = left.get(key);
+    left.delete(key);
+    return current ?? { ...pair, state: "separate" as const, accepted: null };
+  });
+  return [...kept, ...left.values()];
+}
+
 /** Native modal dialog, so the browser handles focus containment, Escape and focus return. */
 export function TransactionDetail({
   transaction,
@@ -58,6 +81,8 @@ export function TransactionDetail({
   onSave,
   leftOutSave,
   onLeaveOut,
+  transferSaves,
+  onAnswerTransfer,
   onClose,
 }: TransactionDetailProps) {
   const id = useId();
@@ -67,6 +92,10 @@ export function TransactionDetail({
       ? save.categoryOverride
       : transaction.categoryOverride) ?? "",
   );
+  // A pair that an answer has settled stays, so that its button keeps the focus.
+  const [seen, setSeen] = useState(transaction.transfers ?? []);
+  const transfers = withSettled(seen, transaction.transfers ?? []);
+  if (transfers.length > seen.length) setSeen(transfers);
   const pressedBackdropRef = useRef(false);
   const saving = save?.status === "saving";
   const exclusion = describeExclusion(transaction, accounts);
@@ -216,6 +245,45 @@ export function TransactionDetail({
             Category edits are not available yet.
           </p>
         )}
+
+        {onAnswerTransfer && transfers.length > 0 ? (
+          <section
+            aria-labelledby={`${id}-transfers`}
+            className="mt-6 space-y-4 border-t border-ink/10 pt-5"
+          >
+            <h3 id={`${id}-transfers`} className="text-sm font-medium text-ink">
+              Transfer between your accounts
+            </h3>
+            {transfers.map(({ other, ...transfer }) => {
+              const key = transferKey(transfer);
+              const facts = [
+                accountName(other.accountId, accounts),
+                formatTransactionDate(other.date),
+                other.merchant ?? "Unknown merchant",
+                formatTransactionAmount(other.amount, other.currency) ??
+                  "Amount unavailable",
+              ].join(" · ");
+              return (
+                <TransferChoice
+                  key={key}
+                  label={`With ${facts}`}
+                  state={transfer.state}
+                  accepted={transfer.accepted}
+                  save={transferSaves?.[key]}
+                  onAnswer={(accepted) =>
+                    onAnswerTransfer({
+                      outflowId: transfer.outflowId,
+                      inflowId: transfer.inflowId,
+                      accepted,
+                    })
+                  }
+                >
+                  <p className="text-sm leading-6 font-medium">With {facts}</p>
+                </TransferChoice>
+              );
+            })}
+          </section>
+        ) : null}
 
         {onLeaveOut ? (
           <LeaveOutControl

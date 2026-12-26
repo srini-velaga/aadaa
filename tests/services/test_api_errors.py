@@ -82,6 +82,8 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("POST", RENAME + "/balances") in ENDPOINTS
     assert ("PUT", f"/v1/transactions/{ID}/category") in ENDPOINTS
     assert ("PUT", f"/v1/transactions/{ID}/left-out") in ENDPOINTS
+    assert ("POST", "/v1/transactions/download") in ENDPOINTS
+    assert ("PUT", f"/v1/transfers/{ID}/{ID}") in ENDPOINTS
     assert ("POST", "/v1/imports/preview") in ENDPOINTS
     assert ("POST", f"/v1/imports/{ID}/confirm") in ENDPOINTS
     assert ("POST", "/v1/me/confirmations") in ENDPOINTS
@@ -105,7 +107,8 @@ def test_numbers_that_json_does_not_allow(
     for field in [*fields, "unknown"]:
         body = f'{{"{field}": {number}, "other": "{SECRET}"}}'
         errors = rejected(caplog, method, path, body.encode())
-        assert ["body", field] in [error["loc"] for error in errors]
+        # A choice between types adds which of them it was.
+        assert ["body", field] in [error["loc"][:2] for error in errors]
     assert not database.mock_calls
 
 

@@ -803,9 +803,8 @@ export interface paths {
          * Choose Category
          * @description Save the owner's category, or remove it. The original is never changed.
          *
-         *     Repeating a save is safe. The other side of a transfer can change as well, so
-         *     reload the list when the exclusion differs. A 404 can mean that a newer version
-         *     replaced the transaction, so reload then too.
+         *     Repeating a save is safe. A 404 can mean that a newer version replaced the
+         *     transaction, so reload then.
          */
         put: operations["choose_category_v1_transactions__transaction_id__category_put"];
         post?: never;
@@ -832,6 +831,53 @@ export interface paths {
          *     that a newer version replaced the transaction, so reload then.
          */
         put: operations["choose_left_out_v1_transactions__transaction_id__left_out_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download
+         * @description Write every transaction that matches the filters into one CSV or JSON file.
+         *
+         *     They are the ones that GET /v1/transactions lists on all its pages, in the same
+         *     order. Money in is positive and money out is negative. No copy is kept.
+         */
+        post: operations["download_v1_transactions_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transfers/{outflow_id}/{inflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Transfer
+         * @description Say whether two transactions are one move between the owner's own accounts.
+         *
+         *     Works for a pair to review and for an automatic match. Income and spending can
+         *     change, so read them again. Repeating a save is safe. A 404 can mean that a newer
+         *     version replaced one of the two, so reload then.
+         */
+        put: operations["choose_transfer_v1_transfers__outflow_id___inflow_id__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -972,6 +1018,16 @@ export interface components {
              * @description The owner's last answer. Null if it is another account.
              */
             same_as: string | null;
+        };
+        /** AnsweredTransfer */
+        AnsweredTransfer: {
+            /** @description Matched counts as one move and not as income or spending. Review waits for the owner, also when two answers claim the same transaction. Separate is not a transfer. */
+            state: components["schemas"]["TransferState"];
+            /**
+             * Transactions
+             * @description Every transaction that the answer can change, both sides included.
+             */
+            transactions: components["schemas"]["TransactionItem"][];
         };
         /** Balance */
         Balance: {
@@ -1128,14 +1184,64 @@ export interface components {
             matched_transfers: components["schemas"]["Transfer"][];
             /** Months */
             months: components["schemas"]["MonthlyFlow"][];
+            /**
+             * Separate Transfers
+             * @description Pairs with an answer that are no transfer. The owner rejected them, or accepted them before one side changed.
+             */
+            separate_transfers: components["schemas"]["Transfer"][];
             total: components["schemas"]["Flow"];
             /**
              * Transfers To Review
-             * @description Possible transfers. A side with an income or spending category still counts until the owner accepts the match.
+             * @description Possible transfers. A side with an income or spending category still counts until the owner accepts the match. One that is accepted already is back because another answer claims the same transaction.
              */
             transfers_to_review: components["schemas"]["Transfer"][];
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** CategorizedTransaction */
+        CategorizedTransaction: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
+             */
+            amount: string;
+            /** @description The owner's own category, or null to use the original. */
+            category_override: components["schemas"]["Category"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Why income and spending leave this out. Null means it counts. */
+            exclusion: components["schemas"]["TransactionExclusion"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Others
+             * @description Every other transaction that the category can change, because it can match or part the two sides of a transfer.
+             */
+            others: components["schemas"]["TransactionItem"][];
+            /**
+             * Posted On
+             * Format: date
+             * @description Provisional while the status is pending.
+             */
+            posted_on: string;
+            /** @description What the source reported. Edits never change it. */
+            provider_category: components["schemas"]["Category"] | null;
+            status: components["schemas"]["Status"];
+            /**
+             * Transfers
+             * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
+             */
+            transfers: components["schemas"]["PossibleTransfer"][];
         };
         /**
          * Category
@@ -1350,6 +1456,11 @@ export interface components {
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
+        /**
+         * FileFormat
+         * @enum {string}
+         */
+        FileFormat: "csv" | "json";
         /** FinishedLink */
         FinishedLink: {
             /**
@@ -1724,6 +1835,40 @@ export interface components {
              */
             connection_id?: string | null;
         };
+        /** NewDownload */
+        NewDownload: {
+            /** Account Id */
+            account_id?: string | null;
+            /**
+             * Category
+             * @description The category in effect, so an override replaces the original.
+             */
+            category?: components["schemas"]["Category"] | "uncategorized" | null;
+            /**
+             * Confirmation Id
+             * Format: uuid
+             * @description From POST /v1/me/confirmations for an export. It works once.
+             */
+            confirmation_id: string;
+            /**
+             * End
+             * @description First date to leave out, after the range.
+             */
+            end?: string | null;
+            format: components["schemas"]["FileFormat"];
+            /**
+             * Search
+             * @description Part of the merchant name, in any letter case.
+             * @default
+             */
+            search: string;
+            /**
+             * Start
+             * @description First date to include.
+             */
+            start?: string | null;
+            status?: components["schemas"]["Status"] | null;
+        };
         /** NewImport */
         NewImport: {
             /**
@@ -1922,6 +2067,28 @@ export interface components {
              */
             transaction_id: string | null;
         };
+        /** PossibleTransfer */
+        PossibleTransfer: {
+            /**
+             * Accepted
+             * @description What the owner answered: true for a transfer, false for none. Null without an answer, so that a match is automatic.
+             */
+            accepted: boolean | null;
+            /**
+             * Inflow Id
+             * Format: uuid
+             */
+            inflow_id: string;
+            /** @description The transaction on the other side. */
+            other: components["schemas"]["LedgerRow"];
+            /**
+             * Outflow Id
+             * Format: uuid
+             */
+            outflow_id: string;
+            /** @description Matched counts as one move and not as income or spending. Review waits for the owner, also when two answers claim the same transaction. Separate is not a transfer. */
+            state: components["schemas"]["TransferState"];
+        };
         /** PreviewRow */
         PreviewRow: {
             /**
@@ -2037,6 +2204,22 @@ export interface components {
             counterpart_account_id: string | null;
             kind: components["schemas"]["ExclusionKind"];
         };
+        /**
+         * TransactionFile
+         * @description The file as text, so that an answer that was cut off cannot be read as one.
+         */
+        TransactionFile: {
+            /**
+             * Content
+             * @description Save it unchanged, encoded as UTF-8.
+             */
+            content: string;
+            /**
+             * Transactions
+             * @description How many the file holds.
+             */
+            transactions: number;
+        };
         /** TransactionItem */
         TransactionItem: {
             /**
@@ -2071,6 +2254,11 @@ export interface components {
             /** @description What the source reported. Edits never change it. */
             provider_category: components["schemas"]["Category"] | null;
             status: components["schemas"]["Status"];
+            /**
+             * Transfers
+             * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
+             */
+            transfers: components["schemas"]["PossibleTransfer"][];
         };
         /** TransactionPage */
         TransactionPage: {
@@ -2084,9 +2272,27 @@ export interface components {
         };
         /** Transfer */
         Transfer: {
+            /**
+             * Accepted
+             * @description What the owner answered: true for a transfer, false for none. Null without an answer, so that a match is automatic.
+             */
+            accepted: boolean | null;
             inflow: components["schemas"]["LedgerRow"];
             outflow: components["schemas"]["LedgerRow"];
         };
+        /** TransferChoice */
+        TransferChoice: {
+            /**
+             * Accepted
+             * @description True when it is the same money, moved. False when it is not a transfer. Null takes the answer back and returns to the automatic result.
+             */
+            accepted: boolean | null;
+        };
+        /**
+         * TransferState
+         * @enum {string}
+         */
+        TransferState: "matched" | "review" | "separate";
         /** UnsavedTransactions */
         UnsavedTransactions: {
             /**
@@ -4367,7 +4573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransactionItem"];
+                    "application/json": components["schemas"]["CategorizedTransaction"];
                 };
             };
             /** @description Invalid session */
@@ -4449,6 +4655,138 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_v1_transactions_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDownload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionFile"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_transfer_v1_transfers__outflow_id___inflow_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inflow_id: string;
+                outflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnsweredTransfer"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The two are not equal and opposite, or one is pending */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

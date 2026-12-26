@@ -235,10 +235,12 @@ def test_a_category_edit_changes_only_the_owners_answer(
         "category_override": None,
         # No card row is known, so nothing may claim that purchases are counted.
         "exclusion": {"kind": "card_payment", "counterpart_account_id": None},
+        "transfers": [],
     }
     # A spending category makes it count, and saving it again changes nothing.
     for _ in range(2):
         saved = call(1, "PUT", url(mine), json={"category": "housing"})
+        assert saved.pop("others") == []
         assert saved == original | {"category_override": "housing", "exclusion": None}
         assert saved in call(1, "GET", LIST)["items"]
         after = everything(admin)
@@ -258,7 +260,8 @@ def test_a_category_edit_changes_only_the_owners_answer(
     assert everything(admin) == saved_rows
 
     for _ in range(2):
-        assert call(1, "PUT", url(mine), json={"category": None}) == original
+        restored = call(1, "PUT", url(mine), json={"category": None})
+        assert restored == original | {"others": []}
     assert everything(admin) == before
 
     # An old screen cannot save an answer for a row that was replaced.
@@ -352,8 +355,225 @@ def test_matched_transfers_name_the_other_account(
     assert others(2) == {str(CARD): None}
     # A filter that hides the other side must not change the explanation.
     assert others(1, account_id=str(CARD)) == {str(CARD): str(CHECKING)}
-    call(1, "PUT", f"{LIST}/{out}/category", json={"category": "housing"})
-    assert others(1, account_id=str(CARD)) == {str(CARD): None}
+    # The answer to an edit has the other side too, as the list now shows it.
+    for category, counterpart in (("housing", None), (None, str(CHECKING))):
+        url = f"{LIST}/{out}/category"
+        [other] = call(1, "PUT", url, json={"category": category})["others"]
+        assert other in call(1, "GET", LIST)["items"]
+        assert others(1, account_id=str(CARD)) == {str(CARD): counterpart}
+
+
+def test_answering_a_transfer_and_taking_the_answer_back(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    call: Call,
+) -> None:
+    with admin.begin() as conn:
+        out, theirs = (
+            record(conn, owner, "out", "-40", provider_category=Category.TRANSFER)
+            for owner in owners.values()
+        )
+        into, their_into = (
+            record(
+                conn,
+                owner,
+                "in",
+                "40",
+                account_id=CARD,
+                provider_category=Category.INCOME,
+            )
+            for owner in owners.values()
+        )
+        shop = record(conn, owners[1], "shop", "-12.30")
+
+    def listed_as() -> list[tuple[str, bool | None]]:
+        report = call(1, "GET", "/v1/cash-flow")
+        return [
+            (state, pair["accepted"])
+            for state, name in (
+                ("matched", "matched_transfers"),
+                ("review", "transfers_to_review"),
+                ("separate", "separate_transfers"),
+            )
+            for pair in report[name]
+        ]
+
+    def income(user: int = 1) -> str:
+        total: str = call(user, "GET", "/v1/cash-flow")["total"]["income"]
+        return total
+
+    def answer(accepted: bool | None, status: int = 200, **pair: UUID) -> Any:
+        pair = {"out": out, "into": into} | pair
+        url = f"/v1/transfers/{pair['out']}/{pair['into']}"
+        return call(1, "PUT", url, status, json={"accepted": accepted})
+
+    before = everything(admin)
+    listed = call(1, "GET", LIST)["items"]
+    [original] = [r for r in listed if r["id"] == str(out)]
+    assert original["transfers"] == [
+        {
+            "outflow_id": str(out),
+            "inflow_id": str(into),
+            "other": {
+                "id": str(into),
+                "account_id": str(CARD),
+                "posted_on": DAY.isoformat(),
+                "merchant": "Synthetic shop",
+                "amount": "40",
+                "currency": "USD",
+            },
+            "state": "review",
+            "accepted": None,
+        }
+    ]
+    assert income() == "40" and listed_as() == [("review", None)]
+
+    # Each answer moves the money at once, and giving it again changes nothing.
+    for accepted, state, total in (
+        (True, "matched", "0"),
+        (False, "separate", "40"),
+        (True, "matched", "0"),
+    ):
+        for _ in range(2):
+            saved = answer(accepted)
+            assert saved["state"] == state and income() == total
+            assert listed_as() == [(state, accepted)]
+            # Everything that the answer can change, and nothing else.
+            assert {r["id"] for r in saved["transactions"]} == {str(out), str(into)}
+            listed = call(1, "GET", LIST)["items"]
+            for row in saved["transactions"]:
+                assert row in listed
+                assert [(t["state"], t["accepted"]) for t in row["transfers"]] == [
+                    (state, accepted)
+                ]
+            after = everything(admin)
+            assert after.pop("transfer_links") == [(owners[1], out, into, accepted)]
+            assert after == {k: v for k, v in before.items() if k in after}
+    assert income(2) == "40"
+
+    # Another owner's transaction looks the same as one that does not exist.
+    saved_rows = everything(admin)
+    for wrong in (
+        {"out": theirs, "into": their_into},
+        {"into": their_into},
+        {"out": uuid4()},
+        {"into": out},
+    ):
+        for choice in (True, False, None):
+            assert answer(choice, 404, **wrong) == {"detail": "Transaction not found"}
+    # These two were never a transfer, and neither are they the other way around.
+    for wrong in ({"out": shop}, {"out": into, "into": out}):
+        for choice in (True, False):
+            answer(choice, 409, **wrong)
+    url = f"/v1/transfers/{out}/{into}"
+    for body in ({}, {"accepted": "yes"}, {"accepted": 1}, {"accepted": True, "a": 1}):
+        call(1, "PUT", url, 422, json=body)
+    assert everything(admin) == saved_rows
+
+    for _ in range(2):
+        assert answer(None)["state"] == "review"
+    assert everything(admin) == before and income() == "40"
+
+    # An old screen cannot answer for a transaction that was replaced.
+    with admin.begin() as conn:
+        record(conn, owners[1], "new", predecessor_source_id="out")
+    answer(True, 404)
+
+
+def test_an_automatic_match_can_be_rejected(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    call: Call,
+) -> None:
+    payment = {"provider_category": Category.CARD_PAYMENT}
+    with admin.begin() as conn:
+        out = record(conn, owners[1], "out", **payment)
+        into = record(conn, owners[1], "in", "75", account_id=CARD, **payment)
+    url = f"/v1/transfers/{out}/{into}"
+
+    def shown() -> list[tuple[Any, ...]]:
+        return [
+            (t["state"], t["accepted"], r["exclusion"]["counterpart_account_id"])
+            for r in call(1, "GET", LIST)["items"]
+            for t in r["transfers"]
+        ]
+
+    assert sorted(shown()) == [
+        ("matched", None, str(CHECKING)),
+        ("matched", None, str(CARD)),
+    ]
+    assert call(1, "PUT", url, json={"accepted": False})["state"] == "separate"
+    # It stays in the list, so that the owner can find the answer and take it back.
+    assert shown() == [("separate", False, None)] * 2
+    assert call(1, "PUT", url, json={"accepted": None})["state"] == "matched"
+    assert len(shown()) == 2 and {t[0] for t in shown()} == {"matched"}
+
+
+def test_two_answers_for_one_transaction_go_back_to_review(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    call: Call,
+) -> None:
+    moved = {"provider_category": Category.TRANSFER}
+    third = UUID(int=703)
+    with admin.begin() as conn:
+        add_account(conn, owners[1], third.int, kind="savings")
+        out = record(conn, owners[1], "out", "-40", **moved)
+        first = record(conn, owners[1], "in", "40", account_id=CARD, **moved)
+        second = record(conn, owners[1], "in", "40", account_id=third, **moved)
+
+    def answer(into: UUID, accepted: bool | None) -> Any:
+        url = f"/v1/transfers/{out}/{into}"
+        return call(1, "PUT", url, json={"accepted": accepted})
+
+    def review() -> dict[str, bool | None]:
+        pairs = call(1, "GET", "/v1/cash-flow")["transfers_to_review"]
+        return {pair["inflow"]["id"]: pair["accepted"] for pair in pairs}
+
+    assert review() == {str(first): None, str(second): None}
+    saved = answer(first, True)
+    # The other pair is gone now, which its transaction must say as well.
+    assert saved["state"] == "matched" and review() == {}
+    changed = {r["id"]: len(r["transfers"]) for r in saved["transactions"]}
+    assert changed == {str(out): 1, str(first): 1, str(second): 0}
+    report = call(1, "GET", "/v1/cash-flow")
+    assert [pair["accepted"] for pair in report["matched_transfers"]] == [True]
+
+    assert answer(second, True)["state"] == "review"
+    assert review() == {str(first): True, str(second): True}
+    # Taking either one back settles it.
+    assert answer(first, None)["state"] == "separate" and review() == {}
+    [row] = [r for r in call(1, "GET", LIST)["items"] if r["id"] == str(out)]
+    assert [t["other"]["id"] for t in row["transfers"]] == [str(second)]
+
+
+def test_an_answer_that_no_longer_fits_can_be_taken_back(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    call: Call,
+) -> None:
+    moved = {"provider_category": Category.TRANSFER}
+    with admin.begin() as conn:
+        out = record(conn, owners[1], "out", "-40", **moved)
+        into = record(conn, owners[1], "in", "40", account_id=CARD, **moved)
+    url = f"/v1/transfers/{out}/{into}"
+    call(1, "PUT", url, json={"accepted": True})
+    with admin.begin() as conn:
+        # The bank corrected one side.
+        record(conn, owners[1], "in", "41", account_id=CARD, **moved)
+    for row in call(1, "GET", LIST)["items"]:
+        assert [(t["state"], t["accepted"]) for t in row["transfers"]] == [
+            ("separate", True)
+        ]
+    saved = everything(admin)
+    call(1, "PUT", url, 409, json={"accepted": False})
+    assert everything(admin) == saved
+    answer = call(1, "PUT", url, json={"accepted": None})
+    assert answer["state"] == "separate"
+    assert {r["id"]: r["transfers"] for r in answer["transactions"]} == {
+        str(out): [],
+        str(into): [],
+    }
 
 
 def test_private_routes_need_a_full_sign_in(
@@ -364,6 +584,7 @@ def test_private_routes_need_a_full_sign_in(
             ("GET", LIST, None),
             ("PUT", f"{LIST}/{uuid4()}/category", {"category": None}),
             ("PUT", f"{LIST}/{uuid4()}/left-out", {"left_out": True}),
+            ("PUT", f"/v1/transfers/{uuid4()}/{uuid4()}", {"accepted": True}),
         )
         for method, path, body in requests:
             assert client.request(method, path, json=body).status_code == 401
@@ -422,7 +643,14 @@ def test_demo_reads_only_the_synthetic_owner(
                 assert result.status_code in (404, 405)
         result = client.put(f"{LIST}/{found[0]['id']}/category", json=body)
         assert result.status_code == 401
+        # The demo shows its transfers, and has nothing to answer them with.
+        [transfer, *_] = [t for r in found for t in r["transfers"]]
+        ids = f"{transfer['outflow_id']}/{transfer['inflow_id']}"
+        for path in (f"/v1/demo/transfers/{ids}", f"/v1/transfers/{ids}"):
+            result = client.put(path, json={"accepted": False})
+            assert result.status_code in (401, 404)
     # A real session cannot reach the demo owner's rows through the private route.
+    call(1, "PUT", f"/v1/transfers/{ids}", 404, json={"accepted": False})
     call(1, "PUT", f"{LIST}/{found[0]['id']}/category", 404, json=body)
     call(1, "PUT", f"{LIST}/{found[0]['id']}/left-out", 404, json={"left_out": True})
     assert everything(admin) == before

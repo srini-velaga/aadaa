@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { validateAuthenticatorCode } from "../../components/auth/auth.validation";
 import { CodeForm } from "../../components/auth/code-form";
+import { saveFile } from "../../components/save-file";
 import {
   ERROR_BOX_CLASS,
   ICON_CLASS,
@@ -19,17 +20,6 @@ type Task = "download" | "delete";
 
 const CODE_LABEL = "New code from your authenticator app";
 const LIST_CLASS = "mt-2 list-disc space-y-1 pl-5";
-
-function save(file: Blob) {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  // The Swedish format is the ISO one, in local time.
-  link.download = `aadaa-export-${new Date().toLocaleDateString("sv-SE")}.zip`;
-  link.click();
-  // Some browsers read the file only after this function returns.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 /** Lets the person who is signed in take their data or delete it. */
 export function YourData({
@@ -80,7 +70,7 @@ export function YourData({
     const { value, problem } = await source.download(code);
     setDownloading(false);
     if (problem !== undefined) return setRefusal(problem);
-    save(value);
+    saveFile(value, "aadaa-export", "zip");
     begin(null);
     setSaved(true);
     downloadRef.current?.focus();

@@ -49,6 +49,10 @@ export function formatTransactionDate(isoDate: string): string {
   }).format(new Date(isoDate + "T00:00:00Z"));
 }
 
+export function countTransactions(count: number): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "transaction" : "transactions"}`;
+}
+
 export function unsavedTransactions(count: number): string {
   return `${count} bank ${count === 1 ? "transaction" : "transactions"} could not be saved`;
 }

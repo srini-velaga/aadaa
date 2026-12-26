@@ -4,7 +4,9 @@ import {
   Suspense,
   use,
   useEffect,
+  useRef,
   useState,
+  useTransition,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -27,11 +29,26 @@ export function Loading({
   );
 }
 
-export function Retry({ name, retry }: { name: string; retry: () => void }) {
+export function Retry({
+  name,
+  retry,
+  refreshed = false,
+}: {
+  name: string;
+  retry: () => void;
+  /** Whether it can replace something that was in use. */
+  refreshed?: boolean;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (refreshed && document.activeElement === document.body)
+      buttonRef.current?.focus({ preventScroll: true });
+  }, [refreshed]);
   return (
     <div className="rounded-2xl bg-danger p-4">
       <p role="alert">{name} could not be loaded.</p>
       <button
+        ref={buttonRef}
         type="button"
         onClick={retry}
         aria-label={`Try again: ${name}`}
@@ -60,13 +77,38 @@ function Unwrapped({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** The answer from before, if the next one could not be loaded. */
+export async function orBefore<T>(
+  next: Promise<T | null>,
+  before: Promise<T | null>,
+) {
+  return (await next) ?? before;
+}
+
 /** A read that can be tried again. Sections that share it load and fail together. */
 export function useRequest<T>(
   initial: Promise<T | null>,
   load: () => Promise<T | null>,
 ) {
   const [request, setRequest] = useState(initial);
-  return { request, retry: () => setRequest(load().catch(() => null)) };
+  const [refreshed, setRefreshed] = useState(false);
+  const [, startTransition] = useTransition();
+  const ask = () => setRequest(load().catch(() => null));
+  return {
+    request,
+    refreshed,
+    retry: ask,
+    /**
+     * The old answer stays on screen until the new one arrives. If none does, it stays
+     * where nothing is known to have changed, because it can still be right.
+     */
+    refresh: (changed: boolean) =>
+      startTransition(() => {
+        const next = load().catch(() => null);
+        setRefreshed(true);
+        setRequest((before) => (changed ? next : orBefore(next, before)));
+      }),
+  };
 }
 
 /** Undefined while loading, and null when it could not be loaded. */
@@ -86,12 +128,14 @@ export function useAnswer<T>(request: Promise<T>) {
 
 export function Section<T>({
   request,
+  refreshed,
   retry,
   name,
   fallback,
   failureWrapper: FailureWrapper = Unwrapped,
   children,
-}: ReturnType<typeof useRequest<T>> & {
+}: Pick<ReturnType<typeof useRequest<T>>, "request" | "retry"> & {
+  refreshed?: boolean;
   name: string;
   fallback?: ReactNode;
   failureWrapper?: ComponentType<{ name: string; children: ReactNode }>;
@@ -103,7 +147,7 @@ export function Section<T>({
         request={request}
         failure={
           <FailureWrapper name={name}>
-            <Retry name={name} retry={retry} />
+            <Retry name={name} retry={retry} refreshed={refreshed} />
           </FailureWrapper>
         }
       >
