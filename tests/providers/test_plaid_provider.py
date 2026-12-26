@@ -1279,6 +1279,21 @@ def test_a_failure_keeps_only_plaids_code(
     assert error.value.provider_code == code
 
 
+@pytest.mark.parametrize("code", [None, "INSTITUTION_DOWN"])
+def test_a_bank_that_was_never_read_says_why(
+    holder: tuple[PlaidHarness, Secret], code: str | None
+) -> None:
+    harness, credential = holder
+    never: Any = {**harness.provider._item(credential), "status": {}}
+    never["item"] = never["item"] | {"error": code and failure(code)}
+    provider = harness.provider
+    for fetch in (provider.fetch_balances, provider.fetch_positions):
+        harness.plaid.queued["/item/get"] = [reply(never)] * 4
+        with pytest.raises(ProviderUnavailable) as error:
+            fetch(credential)
+        assert error.value.provider_code == code
+
+
 @pytest.mark.parametrize("has_more", [None, "false"])
 def test_a_page_must_say_whether_more_follow(
     harness: PlaidHarness, credential: Secret, has_more: object

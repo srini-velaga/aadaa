@@ -90,7 +90,7 @@ waited to start, how often the bank has failed in a row and when it last worked:
 
 ```sh
 gcloud logging read 'resource.labels.service_name="aadaa-worker" AND
-    "for connection"' --freshness 2d --limit 50 \
+    "connection"' --freshness 2d --limit 50 \
     --format 'value(timestamp, jsonPayload.message, textPayload)' --project YOUR_PRIVATE_PROJECT
 ```
 
@@ -152,16 +152,20 @@ The line about the update says why:
 
 ### A bank does not answer
 
-The line with `ProviderUnavailable` says more. After it can come
-[Plaid's code](https://plaid.com/docs/errors/), and below it are the places in our code. The
-last ones name the request.
+The [second command above](#see-what-happened) also shows the line with
+`ProviderUnavailable`. After that name can come [Plaid's
+code](https://plaid.com/docs/errors/). The first places below it are in `plaid.py`. They name
+what we asked for, such as `in fetch_balances` or `in sync_transactions`.
 
 - **`INSTITUTION_DOWN` or a similar code:** the bank has an outage. Look at [Plaid's
   status](https://status.plaid.com). Wait.
-- **`PRODUCT_NOT_READY`, or no code and `in _page` or `in _last_update` at the end:** Plaid
-  has not read the bank yet. That is normal shortly after a bank is connected. If it lasts
-  for more than a day, ask Plaid's support.
-- **No code and `in _post` at the end:** Plaid could not be reached. Look at Plaid's status.
+- **`PRODUCT_NOT_READY`, or no code and `in _page`, `in _last_update` or `in
+  fetch_positions` at the end:** Plaid has not read the bank yet. That is normal shortly
+  after a bank is connected. If it lasts for more than a day, ask Plaid's support.
+- **No code and `in _post` at the end:** Plaid answered with an error page. Look at Plaid's
+  status. Wait.
+- **`OSError` further down:** Plaid could not be reached. The name after it, such as
+  `ConnectTimeout`, says how. Look at Plaid's status. Wait.
 
 ### The bank token key cannot be used
 

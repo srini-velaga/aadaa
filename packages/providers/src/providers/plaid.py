@@ -275,7 +275,7 @@ class PlaidProvider:
         )
 
     def fetch_positions(self, credential: Secret) -> PositionReport | Unsupported:
-        updated = _updated(self._item(credential), "investments")
+        item = self._item(credential)
         for _ in range(3):
             try:
                 body = {"access_token": credential.reveal()}
@@ -289,11 +289,12 @@ class PlaidProvider:
                 return Unsupported(Capability.POSITIONS)
             # The answer has no time of its own. If Plaid updated it meanwhile, neither
             # time is certain to be right.
-            before = updated
-            updated = _updated(self._item(credential), "investments")
+            before = _updated(item, "investments")
+            item = self._item(credential)
+            updated = _updated(item, "investments")
             if updated is not None and updated == before:
                 return _positions(found, updated)
-        raise ProviderUnavailable
+        raise _not_read(item)
 
     def sync_transactions(
         self, credential: Secret, cursor: str | None
@@ -519,7 +520,13 @@ def _last_update(payload: Payload) -> datetime:
         updated = _updated(payload, product)
         if updated is not None:
             return updated
-    raise ProviderUnavailable
+    raise _not_read(payload)
+
+
+def _not_read(payload: Payload) -> ProviderError:
+    """The institution was not read yet. Its /item/get response may say why."""
+    item = _optional_object(payload, "item")
+    return _error(_optional_object(item, "error"), ProviderUnavailable)
 
 
 def _balance(account: Payload, updated: datetime) -> ProviderBalance:
