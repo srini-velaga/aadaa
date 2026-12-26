@@ -19,7 +19,6 @@ it("says when it last changed and how to reach us", () => {
   expect(html).toMatch(
     /Last updated: <time dateTime="20\d\d-\d\d-\d\d">\w+ \d+, 20\d\d<\/time>/,
   );
-  // Fails until the owner has chosen the address. Never publish without one.
   expect(html).toMatch(/href="mailto:[^"@\s]+@(?!example\.)[^"@\s]+\.[a-z]+"/);
 });
 
