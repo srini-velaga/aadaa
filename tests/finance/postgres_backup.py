@@ -22,11 +22,10 @@ from postgres_private_environment import hosted, sign_in_server  # noqa: F401
 from postgres_sync import CONFIG, worker  # noqa: F401
 from sqlalchemy import Engine, text
 
-from database import backup, invite, restore
+from database import backup, erasure, invite, restore
 from database.backup import LOGIN
 from database.connection import maintenance_url, service_engine
-from database.erasure import erase_again, withdraw_again
-from database.models import Base, Identity, Owner
+from database.models import Base, Identity, Owner, ProviderConnection
 from database.private import private_engine
 from database.provision_backup import provision_backup
 from database.provision_private import provision_private
@@ -138,10 +137,20 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
     copy = take(monkeypatch, key)
     assert "synthetic-" not in capsys.readouterr().out
 
-    # After the copy, owner 2 disconnects their bank and owner 1 leaves.
+    # After the copy, owner 2 disconnects their bank and links another one, and owner 1
+    # leaves.
     linked = ready.connection(2)["id"]
     with ready.admin.begin() as conn:
         withdraw_consent(conn, other, UUID(linked))
+        conn.execute(
+            sa.insert(ProviderConnection).values(
+                owner_id=other,
+                id=uuid4(),
+                provider="plaid",
+                source_id="synthetic-later",
+                institution_name="Later Bank",
+            )
+        )
     ready.delete()
     ready.work()
     assert left(ready, one) == {"erasures"}
@@ -162,8 +171,16 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
     given = dict(line.split("=") for line in run_guide(ready.admin, "Repeat deletions"))
     assert given == {"OWNERS": f'"{one}"', "CONNECTIONS": given["CONNECTIONS"]}
     assert linked in given["CONNECTIONS"]
-    assert erase_again(ready.admin, [one]) == 1
-    withdraw_again(ready.admin, map(UUID, given["CONNECTIONS"].strip('"').split()))
+    ids = {name: value.strip('"').split() for name, value in given.items()}
+    after = ["--owners", *ids["OWNERS"], "--connections", *ids["CONNECTIONS"]]
+    monkeypatch.setattr("sys.argv", ["erasure", *after])
+    erasure.main()
+    assert "Asked again for 1 owners." in capsys.readouterr().out
+    # Someone may have removed a passkey after the copy, so none of them counts.
+    restored = contents(ready.admin)
+    assert not restored["passkeys"] and not restored["passkey_sessions"]
+    # Nothing here can end the access at a bank that the copy does not know.
+    assert run_guide(ready.admin, "Banks that the copy does not know") == ["Later Bank"]
     provision_again()
     ready.call(1, "GET", "/v1/accounts", 401)
     ready.work()
