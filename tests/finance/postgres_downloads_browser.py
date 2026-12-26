@@ -55,7 +55,9 @@ def test_browser_downloads(
         start = results.get_by_role("button", name="Download", exact=True)
         code = results.get_by_label("New code from your authenticator app")
         save = results.get_by_role("button", name="Download file")
-        page.get_by_label("Search").fill("CAFÉ")
+        # The list waits for a pause in typing, and also has 50 before it is filtered.
+        with page.expect_response(lambda response: "search=CAF" in response.url):
+            page.get_by_label("Search").fill("CAFÉ")
         expect(page.locator("[data-transaction-id]")).to_have_count(50)
         expect(results.get_by_text("Showing 50 transactions")).to_be_visible()
         shot("download-closed-phone")
