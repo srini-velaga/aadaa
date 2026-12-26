@@ -35,19 +35,25 @@ def record_balance(
         "note": note,
     }
     columns = Observation.__table__.columns
-    row = conn.execute(
+    add = (
         insert(Observation)
         .values(owner_id=owner_id, request_id=request_id, **values)
-        .on_conflict_do_nothing(index_elements=["owner_id", "request_id"])
+        # Name no index. Overlapping retries can hit either unique constraint.
+        .on_conflict_do_nothing()
         .returning(*columns)
-    ).one_or_none()
-    if row is not None:
-        return row
-    row = conn.execute(
-        select(*columns).where(
-            Observation.owner_id == owner_id, Observation.request_id == request_id
-        )
-    ).one()
+    )
+    stored = select(*columns).where(
+        Observation.owner_id == owner_id, Observation.request_id == request_id
+    )
+    while True:
+        row = conn.execute(add).one_or_none()
+        if row is not None:
+            return row
+        if request_id is not None:
+            row = conn.execute(stored).one_or_none()
+            if row is not None:
+                break
+        # A different entry has the same time. Read the clock again.
     if any(row._mapping[key] != value for key, value in values.items()):
         raise RequestConflict("Request ID was used for a different entry")
     return row
