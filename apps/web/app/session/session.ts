@@ -583,8 +583,14 @@ export function createSession(
       email,
       options: { shouldCreateUser: false },
     });
-    // An unknown address must look the same as a known one.
-    if (error && error.code !== "otp_disabled") throw error;
+    // An unknown address must look the same as a known one, and only a known one can
+    // be asked for too often.
+    if (
+      error &&
+      error.code !== "otp_disabled" &&
+      error.code !== "over_email_send_rate_limit"
+    )
+      throw error;
     return new Date().toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",

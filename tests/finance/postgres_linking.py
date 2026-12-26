@@ -31,7 +31,7 @@ from finance_api.linking import PROVIDER, Bank, configured_bank
 from finance_worker.bank import stored_access
 from finance_worker.cloud_tasks import CloudTasks
 from finance_worker.service import create_worker
-from financial_core.connections import RETRY_DELAYS
+from financial_core.connections import RETRY_DELAYS, UNUSED_SIGN_INS
 from postgres import admin  # noqa: F401
 from postgres_jobs import QUEUE, Google
 from postgres_overview import owners  # noqa: F401
@@ -467,7 +467,7 @@ def test_a_repeated_or_overlapping_request_links_once(
     assert len(rows(admin, ProviderConnection)) == len(rows(admin, SyncJob)) == 1
 
 
-def test_a_link_that_was_cut_off_can_be_finished_later(
+def test_a_link_that_was_cut_off_needs_a_new_sign_in(
     admin: Engine,  # noqa: F811
     send: Send,
     plaid: FakePlaid,
@@ -480,9 +480,12 @@ def test_a_link_that_was_cut_off_can_be_finished_later(
             conn.execute(sa.update(BankConsent).values(claimed_at=since))
 
     claimed(1)
-    send(1, "POST", CONNECTIONS, 409, body)
+    assert not send(1, "POST", CONNECTIONS, 409, body)["start_again"]
     claimed(10)
-    send(1, "POST", CONNECTIONS, 201, body)
+    # Plaid may have finished it, so it counts and can't be tried again.
+    assert send(1, "POST", CONNECTIONS, 409, body)["start_again"]
+    assert exchanges(plaid) == 0
+    send(1, "POST", CONNECTIONS, 201, body | {"consent_id": agree(send)})
 
 
 def test_two_sign_ins_at_one_bank_that_finish_together_still_warn(
@@ -594,6 +597,99 @@ def test_a_duplicate_that_the_page_did_not_report_is_removed(
     assert len(rows(admin, ConnectionCredential)) == 1
 
 
+# What a page can report in place of the account that Plaid knows.
+WRONG = {"accounts": [{"name": "Something else", "mask": "9999"}]}
+
+
+def exchanges(plaid: FakePlaid) -> int:
+    return plaid.paths().count("/item/public_token/exchange")
+
+
+def test_sign_ins_that_lead_to_no_link_are_limited(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    link(send, plaid)
+    # Agreed to before the limit is reached, to be used after it.
+    consents = [agree(send) for _ in range(UNUSED_SIGN_INS + 1)]
+    bodies = [plaid.sign_in(CHECKING) | WRONG | {"consent_id": c} for c in consents]
+    for body in bodies[:-1]:
+        assert send(1, "POST", CONNECTIONS, 409, body)["connection_id"]
+        # A second try does not reach Plaid.
+        again = plaid.sign_in(CHECKING) | WRONG | {"consent_id": body["consent_id"]}
+        assert send(1, "POST", CONNECTIONS, 409, again)["start_again"]
+    assert exchanges(plaid) == 1 + UNUSED_SIGN_INS
+
+    refused = send(1, "POST", CONNECTIONS, 409, bodies[-1])
+    assert not refused["limit_reached"] and "Too many" in refused["detail"]
+    terms = {"consent_version": linking.TERMS.version}
+    refused = send(1, "POST", f"{CONNECTIONS}/link-token", 409, terms)
+    assert not refused["limit_reached"] and "Too many" in refused["detail"]
+    assert exchanges(plaid) == 1 + UNUSED_SIGN_INS
+    # Someone else is not affected, and one more link allows one more sign-in.
+    agree(send, 2)
+    with admin.begin() as conn:
+        conn.execute(sa.update(Owner).values(extra_bank_links=1))
+    agree(send)
+
+
+def test_a_finished_sign_in_that_cannot_be_read_is_counted(
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    consents = [agree(send) for _ in range(UNUSED_SIGN_INS + 1)]
+    bodies = [plaid.sign_in(CHECKING) | {"consent_id": c} for c in consents]
+    plaid.down = {"/item/get"}
+    for body in bodies[:-1]:
+        assert "later" in send(1, "POST", CONNECTIONS, 409, body)["detail"]
+        again = plaid.sign_in(CHECKING) | {"consent_id": body["consent_id"]}
+        assert send(1, "POST", CONNECTIONS, 409, again)["start_again"]
+    assert "Too many" in send(1, "POST", CONNECTIONS, 409, bodies[-1])["detail"]
+    assert exchanges(plaid) == UNUSED_SIGN_INS and not plaid.items
+
+
+def test_a_sign_in_that_plaid_did_not_finish_is_not_counted(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    plaid.down = {"/item/public_token/exchange"}
+    for _ in range(UNUSED_SIGN_INS + 1):
+        send(1, "POST", CONNECTIONS, 503, body)
+    plaid.down = set()
+    send(1, "POST", CONNECTIONS, 201, body)
+
+
+def test_a_sign_in_counts_while_it_is_at_work_and_after_signing_out(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    link(send, plaid)
+    body = plaid.sign_in(CHECKING) | WRONG | {"consent_id": agree(send)}
+    others = [agree(send) for _ in range(UNUSED_SIGN_INS - 1)]
+    with admin.begin() as conn:
+        now = sa.func.clock_timestamp()
+        one = sa.update(BankConsent).values(claimed_at=now)
+        conn.execute(one.where(BankConsent.id.in_(others)))
+    late = plaid.sign_in(CHECKING) | WRONG | {"consent_id": agree(send)}
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda _: None
+            assert "Too many" in send(1, "POST", CONNECTIONS, 409, late)["detail"]
+            with admin.begin() as conn:
+                conn.execute(text("DELETE FROM auth.sessions"))
+
+    plaid.before = overlap
+    send(1, "POST", CONNECTIONS, 401, body)
+    with admin.connect() as conn:
+        ended = sa.select(BankConsent.id).where(BankConsent.withdrawn_at.is_not(None))
+        assert [str(x) for x in conn.scalars(ended)] == [body["consent_id"]]
+
+
 @pytest.mark.parametrize("removal_fails", [False, True])
 def test_a_sign_in_that_cannot_be_saved_is_removed(
     admin: Engine,  # noqa: F811
@@ -630,14 +726,35 @@ def test_a_token_that_google_cannot_seal_ends_its_access(
     failure: int,
 ) -> None:
     body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
-    kms.failures = [failure, failure]
+
+    def fail(path: str) -> None:
+        if path == "/item/public_token/exchange":
+            kms.failures = [failure, failure]
+
+    plaid.before = fail
     send(1, "POST", CONNECTIONS, 503, body)
     assert not rows(admin, ProviderConnection) and not plaid.items
+    assert exchanges(plaid) == 1
+    plaid.before = lambda _: None
     assert "access-sandbox" not in caplog.text
-    # The same agreement works for the next sign-in.
+    # Plaid finished that sign-in, so it counts. The next one needs a new agreement.
     kms.failures = []
     again = plaid.sign_in(CHECKING) | {"consent_id": body["consent_id"]}
-    send(1, "POST", CONNECTIONS, 201, again)
+    assert send(1, "POST", CONNECTIONS, 409, again)["start_again"]
+    send(1, "POST", CONNECTIONS, 201, again | {"consent_id": agree(send)})
+
+
+def test_a_key_that_is_down_costs_no_sign_in(
+    send: Send,
+    plaid: FakePlaid,
+    kms: FakeKms,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+    for _ in range(UNUSED_SIGN_INS + 1):
+        kms.failures = [503, 503]
+        send(1, "POST", CONNECTIONS, 503, body)
+    assert exchanges(plaid) == 0
+    send(1, "POST", CONNECTIONS, 201, body)
 
 
 def test_a_lost_database_connection_leaves_no_item_behind(
@@ -715,27 +832,22 @@ def test_an_item_that_may_be_stored_is_kept(
     assert plaid.items and "item-1" in caplog.text
 
 
-@pytest.mark.parametrize("same_consent", [False, True])
 @pytest.mark.parametrize("fails", [False, True])
 def test_requests_with_the_same_public_token_share_one_connection(
     admin: Engine,  # noqa: F811
     send: Send,
     plaid: FakePlaid,
-    same_consent: bool,
     fails: bool,
 ) -> None:
     """Plaid does not say whether it exchanges a token twice, so assume that it can."""
     plaid.reusable = True
     first = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
-    second = first if same_consent else first | {"consent_id": agree(send)}
+    second = first | {"consent_id": agree(send)}
     finished: list[Any] = []
 
     def overlap(path: str) -> None:
         if path == "/accounts/get":
             plaid.before = lambda path: None
-            late = sa.func.clock_timestamp() - timedelta(minutes=10)
-            with admin.begin() as conn:
-                conn.execute(sa.update(BankConsent).values(claimed_at=late))
             finished.append(send(1, "POST", CONNECTIONS, 201, second))
             if fails:
                 plaid.down = {"/accounts/get"}
@@ -745,6 +857,28 @@ def test_requests_with_the_same_public_token_share_one_connection(
     assert fails or answer == finished[0]
     [stored] = rows(admin, ProviderConnection)
     assert stored.source_id == plaid.item().id
+
+
+def test_a_very_slow_request_still_links(
+    admin: Engine,  # noqa: F811
+    send: Send,
+    plaid: FakePlaid,
+) -> None:
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(send)}
+
+    def overlap(path: str) -> None:
+        if path == "/accounts/get":
+            plaid.before = lambda path: None
+            late = sa.func.clock_timestamp() - timedelta(minutes=10)
+            with admin.begin() as conn:
+                conn.execute(sa.update(BankConsent).values(claimed_at=late))
+            # Nobody can tell a slow request from one that was cut off.
+            assert send(1, "POST", CONNECTIONS, 409, body)["start_again"]
+
+    plaid.before = overlap
+    linked = send(1, "POST", CONNECTIONS, 201, body)
+    assert send(1, "POST", CONNECTIONS, 201, body)["id"] == linked["id"]
+    assert exchanges(plaid) == len(plaid.items) == 1
 
 
 def test_signing_out_does_not_remove_what_another_request_stored(

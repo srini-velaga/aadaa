@@ -278,6 +278,10 @@ class LinkRejected(ProviderError):
     message = "The sign-in is invalid or has expired."
 
 
+class LinkUnusable(LinkRejected):
+    """The provider finished the sign-in, and may charge for it, but it is no use."""
+
+
 class ReauthRequired(ProviderError):
     message = "The owner must sign in to the institution again."
 

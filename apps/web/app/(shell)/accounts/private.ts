@@ -6,6 +6,7 @@ import type {
   ManualAccountCallbacks,
 } from "../../components/manual-accounts/manual-accounts.types";
 import { isValidCurrencyCode } from "../../components/manual-accounts/manual-accounts.validation";
+import { limitReached } from "../../session/limit";
 import type { Session } from "../../session/session";
 
 type Account = components["schemas"]["Account"];
@@ -51,6 +52,8 @@ function rejected({
   error?: components["schemas"]["HTTPValidationError"];
 }): ManualAccountActionResult {
   if (response.status === 422) {
+    const limit = limitReached(error);
+    if (limit) return { ok: false, error: `${limit} Nothing was saved.` };
     const fieldErrors: Record<string, string> = {};
     for (const { loc } of error?.detail ?? []) {
       const field = fields.get(loc.slice(1).join("."));

@@ -74,7 +74,9 @@ def hosted(
 
 
 @contextmanager
-def sign_in_server(monkeypatch: pytest.MonkeyPatch, sign_ups: bool) -> Iterator[str]:
+def sign_in_server(
+    monkeypatch: pytest.MonkeyPatch, sign_ups: bool, digits: int = 8
+) -> Iterator[str]:
     """Supabase Auth, behind a stand-in for the gateway that checks API keys."""
     key = ec.generate_private_key(ec.SECP256R1())
     to_jwk = jwt.algorithms.ECAlgorithm.to_jwk
@@ -108,6 +110,7 @@ def sign_in_server(monkeypatch: pytest.MonkeyPatch, sign_ups: bool) -> Iterator[
         "GOTRUE_DISABLE_SIGNUP": str(not sign_ups).lower(),
         "GOTRUE_EXTERNAL_EMAIL_ENABLED": "true",
         "GOTRUE_EXTERNAL_PHONE_ENABLED": "false",
+        "GOTRUE_MAILER_OTP_LENGTH": str(digits),
         "GOTRUE_MFA_TOTP_ENROLL_ENABLED": "true",
         "GOTRUE_MFA_TOTP_VERIFY_ENABLED": "true",
         # Its mail server does not exist, so a failed notice must not stop anyone.
@@ -268,6 +271,17 @@ def test_open_sign_ups_fail_the_check(
         env = check_private.Environment(auth, "http://127.0.0.1:1", PUBLISHABLE, SECRET)
         with pytest.raises(AssertionError, match="Nobody can sign up"):
             check_private.run(env, hosted, ISSUER)
+
+
+def test_short_emailed_codes_fail_the_check(
+    hosted: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with sign_in_server(monkeypatch, sign_ups=False, digits=6) as auth:
+        env = check_private.Environment(auth, "http://127.0.0.1:1", PUBLISHABLE, SECRET)
+        email = f"delivered+aadaa-{token_hex(6)}@resend.dev"
+        user = env.administer("POST", "users", {"email": email, "email_confirm": True})
+        with pytest.raises(AssertionError, match="at least 8 digits"):
+            env.email_step(check_private.Person(UUID(user["id"]), email))
 
 
 def test_access_needs_a_confirmed_authenticator(

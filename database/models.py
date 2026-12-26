@@ -438,9 +438,11 @@ class BankConsent(Base):
     granted_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
     )
-    # When a request began to finish the sign-in. Null when none is at work.
+    # When a request began to finish the sign-in. Null when none is at work. One from
+    # more than a few minutes ago was cut off.
     claimed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
-    # When the owner disconnected the bank. See ADR 0022.
+    # When the owner disconnected the bank, see ADR 0022. Without a connection, when a
+    # finished sign-in could not be linked, see ADR 0029.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.ForeignKeyConstraint(

@@ -37,6 +37,15 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
+  - package-ecosystem: npm
+    # The tool that publishes the private website. It has a new major version every few
+    # weeks, so none is left out.
+    directory: /infrastructure/vercel
+    schedule:
+      interval: monthly
+    groups:
+      vercel-tool:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/setup]
     schedule:

@@ -41,7 +41,7 @@ never the person's own, even if `app` wrote them while the person tried that ban
 | `bank_needs_sign_in` | The bank asks for a new sign-in |
 | `bank_access_ended` | The bank or Plaid said that the access has ended |
 | `bank_paused` | Updates failed for days, for whatever reason, and we stopped |
-| `bank_link_not_kept` | The person linked the bank, but we refused the link and ended the access at once, for example because the bank is linked already |
+| `bank_link_not_kept` | The person linked the bank, but we ended the access at once, for example because the bank is linked already or Plaid could not give its details |
 | `bank_end_unconfirmed` | The person disconnected, but nobody confirmed the end of the access. An administrator may have to [end it](../alerts.md) |
 
 **Signing in is logged once for each session,** at its first request with a full sign-in,

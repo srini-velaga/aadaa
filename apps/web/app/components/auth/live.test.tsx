@@ -67,8 +67,12 @@ it("asks for the emailed code without saying whether the account exists", () => 
   const html = render(steps.verify);
   expect(html).toContain("Check your email");
   expect(html).toContain("If this address has an account");
+  expect(html).toContain("If none comes, try again in a few minutes.");
+  expect(html).not.toMatch(/>\s*Sent /);
   expect(html).toContain("al••••@example.test");
   expect(html).toContain("Send a new code");
+  const again = render({ ...steps.verify, resendCount: 1 } as AuthFlowState);
+  expect(again).toMatch(/Requested again .*1.* time/);
   expect(html).toMatch(/<label[^>]*>Code from the email<\/label>/);
 });
 

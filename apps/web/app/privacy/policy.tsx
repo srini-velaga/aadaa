@@ -3,7 +3,7 @@ import { CONTACT, PLAID_PORTAL, POLICIES } from "../components/links";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 
 /** The day of the last change to the text below. */
-const UPDATED = "2026-12-25";
+const UPDATED = "2026-12-26";
 
 const LIST_CLASS = "list-disc space-y-2 pl-5";
 const LINK_CLASS =
@@ -350,6 +350,10 @@ export function Policy() {
           companies. We record ourselves which pages you open, as described
           above. A “Do Not Track” signal changes nothing. While you are signed
           in, your browser stores your sign-in. It is removed when you sign out.
+          If you close the browser without signing out, your sign-in and email
+          address stay on that computer until aadaa is opened there again. After
+          30 minutes without use, aadaa asks you to sign in again. On a shared
+          computer, always sign out.
         </p>
         <p>
           Plaid’s own window loads only after you agree to connect a bank. What

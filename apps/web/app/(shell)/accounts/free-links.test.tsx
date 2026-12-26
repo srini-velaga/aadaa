@@ -14,7 +14,7 @@ it("says what a free link is before a bank is linked", () => {
     "count as one if they share a sign-in",
     "Disconnecting a bank does not free up a link.",
     "Repairing a connection does not use one.",
-    "always free, with no limit",
+    "always free.",
     "1 of 3 free bank links used",
   ])
     expect(shown).toContain(part);

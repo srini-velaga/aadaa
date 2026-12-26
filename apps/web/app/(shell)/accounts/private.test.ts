@@ -232,6 +232,16 @@ it("maps validation locations without reflecting server messages and explains co
   );
 });
 
+it("says which limit a new account or balance would pass", async () => {
+  const s = source();
+  const full = { loc: ["body"], msg: "You can add 200", type: "limit_reached" };
+  s.POST.mockResolvedValueOnce(failed(422, { detail: [full] }));
+  expect(await s.onCreateAccount(create)).toEqual({
+    ok: false,
+    error: "You can add 200. Nothing was saved.",
+  });
+});
+
 it("drops a save when the session ends before the answer", async () => {
   const s = source();
   s.POST.mockImplementationOnce(async () => {

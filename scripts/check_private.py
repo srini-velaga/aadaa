@@ -101,6 +101,9 @@ class Environment:
         """Sign in with an email code. Asking as administrator sends no email."""
         link = {"type": "magiclink", "email": person.email}
         code = self.administer("POST", "generate_link", link)["email_otp"]
+        # Until someone has an authenticator, this code alone is enough to add one.
+        if len(code) < 8:
+            raise AssertionError("An emailed code needs at least 8 digits")
         body = {"type": "email", "email": person.email, "token": code}
         response = self.sign_in_server("POST", "/verify", body=body)
         response.raise_for_status()

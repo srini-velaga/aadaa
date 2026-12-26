@@ -33,6 +33,7 @@ from providers.contracts import (
     KeysRejected,
     Link,
     LinkRejected,
+    LinkUnusable,
     Position,
     PositionReport,
     PositionSnapshot,
@@ -243,7 +244,7 @@ class PlaidProvider:
                 # Nothing is stored, so only this ID leads back to the Item.
                 item_id = _optional_text(exchanged, "item_id")
                 logger.error("Plaid Item %s was linked but not removed", item_id)
-            raise LinkRejected from None
+            raise LinkUnusable from None
         return Link(connection, credential)
 
     def fetch_access(self, credential: Secret) -> Access:
@@ -412,8 +413,8 @@ def _error(payload: Payload, kind: type[ProviderError] | None = None) -> Provide
 
 
 def _text(payload: Payload, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
+    value = _optional_text(payload, key)
+    if value is None:
         raise ProviderError
     return value
 
@@ -437,7 +438,10 @@ def _objects(payload: Payload, key: str) -> list[Payload]:
 
 def _optional_text(payload: Payload, key: str) -> str | None:
     value = payload.get(key)
-    return value if isinstance(value, str) and value else None
+    if not isinstance(value, str) or not value:
+        return None
+    # PostgreSQL stores neither, and one of them would fail the whole update.
+    return re.sub("[\0\ud800-\udfff]", "\N{REPLACEMENT CHARACTER}", value)
 
 
 def _optional_object(payload: Payload, key: str) -> Payload:

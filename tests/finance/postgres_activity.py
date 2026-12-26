@@ -594,6 +594,13 @@ def test_a_link_that_is_ended_again_at_once_is_logged(
     person.does("POST", CONNECTIONS, 409, body, refused)
     assert len(plaid.items) == 1
 
+    # Plaid accepts this one, but can't say anything about it.
+    plaid.down = {"/item/get"}
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(person)}
+    body["accounts"] = [{"name": "Something else", "mask": "9999"}]
+    person.does("POST", CONNECTIONS, 409, body, refused)
+    assert len(plaid.items) == 1
+
 
 def test_the_last_question_settles_itself(
     person: Person,

@@ -4056,7 +4056,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No bank link is left */
+            /** @description No bank link or no sign-in is left */
             409: {
                 headers: {
                     [name: string]: unknown;

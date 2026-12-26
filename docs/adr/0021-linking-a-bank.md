@@ -22,7 +22,7 @@ All need a full sign-in ([0004](0004-verified-sessions.md)).
 | --- | --- |
 | `GET /v1/connections/links` | How many bank links are used, and how many there are ([0029](0029-free-bank-links.md)) |
 | `GET /v1/connections/consent` | The terms to show |
-| `POST /v1/connections/link-token` | Stores the consent and opens a new sign-in, if a bank link is left |
+| `POST /v1/connections/link-token` | Stores the consent and opens a new sign-in, if a bank link and a [sign-in](0029-free-bank-links.md) are left |
 | `POST /v1/connections` | Exchanges the public token, once for each consent |
 | `POST /v1/connections/{id}/link-token` | Opens the sign-in again, to repair a connection |
 | `POST /v1/connections/{id}/resume` | Updates a repaired or paused connection again |
@@ -40,7 +40,8 @@ nothing else leads back to it.
 
 **A repeated request links once.** A request claims the consent before it asks Plaid.
 Another one with the same consent gets a 409 until the first is done, and then the same
-connection. A claim ends after five minutes, in case the API was killed. No transaction is
+connection. A claim that is older than five minutes was cut off, for example because the API
+was killed. Its consent is used up, and the page starts a new sign-in. No transaction is
 open while Plaid answers, so slow banks do not block other owners.
 
 **Resuming asks Plaid first.** It works only if the bank lets us in again, whatever the
@@ -83,8 +84,9 @@ The first version, `2026-12-24`, was used with pretend banks only:
 > aadaa can only read. It cannot move money or change anything at your bank.
 
 A change to this text needs a new version, and the old text stays here. A consent without
-a connection means that the owner agreed but did not finish. It cannot be used once the
-version has changed.
+a connection means that the owner agreed but did not finish, or that the finished sign-in
+could not be linked ([0029](0029-free-bank-links.md)). It cannot be used once the version
+has changed.
 
 **Before real users,** the text needs a legal review.
 [0022](0022-export-and-deletion.md) covers how an owner disconnects.

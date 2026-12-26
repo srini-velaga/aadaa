@@ -1,0 +1,9 @@
+{
+  "name": "aadaa-vercel",
+  "private": true,
+  "description": "The Vercel tool that ../vercel.sh runs. These are its programs for Cloud Shell and a Mac, without the hundreds of packages for other systems.",
+  "optionalDependencies": {
+    "@vercel/vc-native-darwin-arm64": "69.10.0",
+    "@vercel/vc-native-linux-x64": "69.10.0"
+  }
+}

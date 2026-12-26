@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 from collections.abc import Callable
@@ -32,7 +33,7 @@ REPLIES = {
         *http_code*/sign-in) printf 200 ;;
         *http_code*) printf 401 ;;
         esac""",
-    "npx": 'case "$*" in *" env ls "*) echo SUPABASE_ISSUER ;; esac',
+    "vercel.sh": 'case "$*" in "env ls "*) echo SUPABASE_ISSUER ;; esac',
     "docker": "true",
 }
 
@@ -47,8 +48,12 @@ def run(
 ) -> tuple[int, str]:
     log = tmp_path / "log"
     log.write_text("")
+    scripts = tmp_path / "infrastructure"
+    skip = shutil.ignore_patterns("node_modules")
+    shutil.copytree(INFRASTRUCTURE, scripts, ignore=skip, dirs_exist_ok=True)
     for tool, reply in (REPLIES | replies).items():
-        stub = tmp_path / tool
+        # Our own scripts are called by their path.
+        stub = (scripts if tool.endswith(".sh") else tmp_path) / tool
         stub.write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n{reply}\n')
         stub.chmod(0o700)
     env = {
@@ -57,7 +62,7 @@ def run(
         "POSTGRES_PASSWORD": "synthetic-admin",
         "JWKS": jwks,
     }
-    command = ["sh", str(INFRASTRUCTURE / script), *args]
+    command = ["sh", str(scripts / script), *args]
     result = subprocess.run(
         command, env=env, input=stdin.encode(), capture_output=True, check=False
     )
@@ -231,20 +236,72 @@ def test_private_website_is_published_from_one_commit(tmp_path: Path) -> None:
 def test_a_lost_connection_to_vercel_is_tried_again(
     tmp_path: Path, lost: int, status: int
 ) -> None:
-    npx = f"""case "$*" in
-        *" env ls "*) echo SUPABASE_ISSUER ;;
+    vercel = f"""case "$*" in
+        "env ls "*) echo SUPABASE_ISSUER ;;
         *) [ "$(grep -c " deploy " "{tmp_path}/log")" -gt {lost} ] ;;
         esac"""
     args = ("deploy-web.sh", "aadaa-private", "https://web.example")
-    code, log = run(tmp_path, *args, npx=npx, sleep="true")
+    replies = {"vercel.sh": vercel, "sleep": "true"}
+    code, log = run(tmp_path, *args, **replies)
     assert code == status
     assert len([x for x in log.splitlines() if " deploy " in x]) == 3
 
 
 def test_website_without_sign_in_is_not_published(tmp_path: Path) -> None:
     args = ("deploy-web.sh", "aadaa", "https://web.example")
-    code, log = run(tmp_path, *args, npx="echo API_BASE_URL")
+    code, log = run(tmp_path, *args, **{"vercel.sh": "echo API_BASE_URL"})
     assert code == 1 and " deploy " not in log
+
+
+def test_the_vercel_tool_comes_from_its_lock_file(tmp_path: Path) -> None:
+    scripts = tmp_path / "infrastructure"
+    shutil.copytree(INFRASTRUCTURE, scripts, ignore=shutil.ignore_patterns("node_*"))
+    lock = scripts / "vercel/package-lock.json"
+    packages = json.loads(lock.read_text())["packages"]
+    del packages[""]
+    assert packages and all(p["integrity"] and p["resolved"] for p in packages.values())
+
+    log = tmp_path / "log"
+    log.write_text("")
+    npm = tmp_path / "npm"
+    npm.write_text(f"""#!/bin/sh
+        echo "$*" >> "{log}"
+        cd "{scripts}/vercel" && mkdir -p node_modules
+        touch node_modules/.package-lock.json
+        # Like npm, which succeeds without a package that it could not download.
+        [ ! -e "{tmp_path}/offline" ] || exit 0
+        mkdir -p node_modules/@vercel/vc-native-test/bin
+        printf '#!/bin/sh\\necho "$2"' > node_modules/@vercel/vc-native-test/bin/vercel
+        chmod +x node_modules/@vercel/vc-native-test/bin/vercel
+        """)
+    npm.chmod(0o700)
+    os.utime(lock, (0, 0))
+
+    def vercel() -> tuple[int, bytes, bytes]:
+        command = ["sh", str(scripts / "vercel.sh"), "env", "two words"]
+        env = {"PATH": f"{tmp_path}:{os.environ['PATH']}"}
+        done = subprocess.run(command, env=env, capture_output=True, check=False)
+        return done.returncode, done.stdout, done.stderr
+
+    (tmp_path / "offline").touch()
+    code, _, error = vercel()
+    assert code == 1 and b"Try again" in error
+    (tmp_path / "offline").unlink()
+    for _ in range(2):
+        assert vercel() == (0, b"two words\n", b"")
+    # Installed once after the failure, and again only when the lock file changes.
+    installs = log.read_text().splitlines()
+    assert len(installs) == 2
+    assert all(i.startswith("ci ") and "--ignore-scripts" in i for i in installs)
+    os.utime(lock)
+    assert vercel()[0] == 0
+    assert len(log.read_text().splitlines()) == 3
+
+
+def test_a_missing_vercel_tool_is_named(tmp_path: Path) -> None:
+    args = ("deploy-web.sh", "aadaa-private", "https://web.example")
+    code, log = run(tmp_path, *args, **{"vercel.sh": "exit 7"})
+    assert code == 7 and " deploy " not in log
 
 
 def test_website_that_cannot_reach_the_api_fails_the_check(tmp_path: Path) -> None:

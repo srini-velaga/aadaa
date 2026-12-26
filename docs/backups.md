@@ -247,7 +247,7 @@ data is wrong. Use a new one if the project is gone.
    cd ~/aadaa && git pull
    sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLISHABLE_KEY
    sh infrastructure/deploy-backup.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLIC_KEY YOUR_EMAIL
-   change() { npx --yes vercel@69.10.0 env update "$1" --value "$2" \
+   change() { sh infrastructure/vercel.sh env update "$1" --value "$2" \
        --environment production --yes --project aadaa-private; }
    change SUPABASE_ISSUER https://PROJECT_REF.supabase.co/auth/v1
    change SUPABASE_PUBLISHABLE_KEY PUBLISHABLE_KEY

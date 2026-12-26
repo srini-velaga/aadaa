@@ -38,9 +38,9 @@ split.
 
 Two things may differ from the bill. A bank that turns out to have no investments counts as
 sharing them, because Plaid doesn't say whether it charges for that. And a new link whose
-details Plaid could not deliver is ended at once and counted nowhere. If ending such a link or
-a refused one fails, only a line in the API's log shows that it may still cost money:
-`was linked but not removed` or `was linked but may not be stored`.
+details Plaid could not deliver is ended at once and counted like a refused one, though Plaid
+may not charge for it. If ending either of them fails, only a line in the API's log shows that
+it may still cost money: `was linked but not removed` or `was linked but may not be stored`.
 
 **Google.** The bill of the month is divided by the number of bank updates of each person,
 because those are what keeps the worker busy. This is a simple rule, not a measurement.
