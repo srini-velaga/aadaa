@@ -36,6 +36,7 @@ USERS = {"alex.mercer@example.test": 1, "sam.rivera@example.test": 2}
 EMAIL_CODE, MFA_CODE = "24681012", "135791"
 SETUP_KEY = "JBSWY3DPEHPK3PXP"
 HOME = "Your money, in one clear view"
+STORED = "localStorage.length + sessionStorage.length"
 # The API only trusts supabase.co, so send its sign-out request to the pretend server.
 API = """
 import os, httpx, uvicorn
@@ -54,10 +55,14 @@ class PretendAuth:
     def __init__(self, admin: Engine, token: Callable[..., str]) -> None:  # noqa: F811
         self.admin, self.token = admin, token
         self.refresh_tokens: list[str] = []
+        # Whose each one is, and when it was used.
+        self.refreshes: dict[str, tuple[int, str, str]] = {}
+        self.used: list[str] = []
         self.sent: list[dict[str, Any]] = []
         self.sessions: dict[str, tuple[int, str, str]] = {}
         self.logout_status = self.delete_status = 204
         self.user_status = self.user_status_after_delete = 200
+        self.first_method = "otp"
         self.codes = {f"factor-{i}": MFA_CODE for i in USERS.values()}
         self.factors = {
             i: [self.factor(f"factor-{i}", "Authenticator 1", "verified")]
@@ -77,12 +82,13 @@ class PretendAuth:
     def session(self, user: int, aal: str, session: str) -> dict[str, Any]:
         now = int(time.time())
         # How the person signed in, with the time of the latest code of each kind.
-        methods = [{"method": "otp", "timestamp": now}]
+        methods = [{"method": self.first_method, "timestamp": now}]
         if aal == "aal2":
             methods.append({"method": "totp", "timestamp": now})
         access = self.token(user, aal=aal, session_id=session, amr=methods)
         self.sessions[access] = (user, session, aal)
         self.refresh_tokens.append("refresh-" + token_hex(8))
+        self.refreshes[self.refresh_tokens[-1]] = (user, session, aal)
         return {
             "access_token": access,
             "refresh_token": self.refresh_tokens[-1],
@@ -176,6 +182,14 @@ class PretendAuth:
                     {"id": session, "user": UUID(int=user)},
                 )
             return 200, self.session(user, "aal1", session)
+        if path == "/token?grant_type=refresh_token":
+            refresh = body["refresh_token"]
+            self.used.append(refresh)
+            owner, session, aal = self.refreshes[refresh]
+            alive = session in [s for _, s, _ in self.sessions.values()]
+            if not alive or self.used.count(refresh) > 1:
+                return 400, {"error_code": "refresh_token_not_found", "msg": "Used"}
+            return 200, self.session(owner, aal, session)
         if access not in self.sessions:
             return 403, {"error_code": "session_not_found", "msg": "Session missing"}
         user, session, _ = self.sessions[access]
@@ -393,17 +407,9 @@ def test_browser_sign_in(
 
         assert listener.evaluate("window.heard") == []
 
-        # A new tab is not signed in. A duplicated one is, and ends with this one.
+        # A new tab is signed in too, and ends with this one.
         other = context.new_page()
         other.goto(url + "/transactions")
-        expect(other.get_by_label("Email address")).to_be_visible()
-        copy = page.evaluate("JSON.stringify(sessionStorage)")
-        other.evaluate(
-            "copy => Object.entries(JSON.parse(copy))"
-            ".forEach(([key, value]) => sessionStorage.setItem(key, value))",
-            copy,
-        )
-        other.reload()
         expect(other.locator("[data-transaction-id]")).to_have_count(1)
 
         page.get_by_role("link", name="Signed in").click()
@@ -411,7 +417,7 @@ def test_browser_sign_in(
         page.get_by_role("button", name="Sign out").click()
         page.get_by_role("button", name="Confirm sign out").click()
         expect(alert).to_contain_text("did not confirm that the session ended")
-        assert page.evaluate("sessionStorage.length") == 0
+        assert page.evaluate(STORED) == 0
         expect(other.get_by_label("Email address")).to_be_visible()
         expect(other.locator("[data-transaction-id]")).to_have_count(0)
         expect(menu(other)).to_have_count(0)
@@ -442,7 +448,7 @@ def test_browser_sign_in(
         page.get_by_role("searchbox").fill("shop")
         expect(email).to_be_visible()
         expect(page.get_by_role("main")).to_be_focused()
-        assert page.evaluate("sessionStorage.length") == 0
+        assert page.evaluate(STORED) == 0
 
         assert private
         for response in private:
@@ -455,6 +461,297 @@ def test_browser_sign_in(
     logs = "".join(capfd.readouterr()) + "".join(console)
     assert "/v1/transactions" in logs
     assert not re.search(rf"eyJ|refresh-|{EMAIL_CODE}|{MFA_CODE}", logs)
+
+
+def signed_out(page: Page, why: str) -> None:
+    expect(page.get_by_label("Email address")).to_be_visible()
+    expect(page.get_by_role("status").filter(has_text=why)).to_be_visible()
+    expect(page.locator("[data-transaction-id]")).to_have_count(0)
+    expect(menu(page)).to_have_count(0)
+    assert page.evaluate(STORED) == 0
+
+
+def open_sessions(admin: Engine) -> int:  # noqa: F811
+    """How many the server knows, without the two that the setup adds."""
+    with admin.connect() as conn:
+        count = conn.scalar(text("SELECT count(*) FROM auth.sessions"))
+    assert count is not None
+    return int(count) - 2
+
+
+def test_browser_tabs_share_one_sign_in(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend, issuer = auth
+    alex, sam = USERS
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": 390, "height": 844})
+        context.clock.install()
+        page = context.new_page()
+        page.goto(url + "/transactions")
+        email_code(page, alex)
+        code = page.get_by_label("6-digit authenticator code")
+        expect(code).to_be_focused()
+
+        # Half a sign-in opens nothing in another tab.
+        other = context.new_page()
+        other.goto(url + "/transactions")
+        expect(other.get_by_label("Email address")).to_be_visible()
+        other.goto(url)
+        expect(other.get_by_role("heading", level=1)).to_have_text(HOME)
+        other.goto(url + "/transactions")
+        landing = context.new_page()
+        landing.goto(url)
+        expect(landing.get_by_role("heading", level=1)).to_have_text(HOME)
+
+        # Finishing it opens the tabs that wait, and every new one.
+        code.fill(MFA_CODE)
+        page.keyboard.press("Enter")
+        for tab in (page, other):
+            expect(tab.locator("[data-transaction-id]")).to_contain_text("owner 1")
+        landing.wait_for_url(url + "/overview")
+        landing.close()
+        home = context.new_page()
+        home.goto(url)
+        home.wait_for_url(url + "/overview")
+        expect(home.get_by_role("heading", level=1)).to_have_text("Overview")
+        assert len(pretend.sent) == 1
+
+        # An export still asks for a new code there.
+        home.goto(url + "/settings")
+        home.get_by_role("button", name="Download my data").click()
+        expect(
+            home.get_by_label("New code from your authenticator app")
+        ).to_be_visible()
+
+        # Another browser or a private window shares nothing.
+        elsewhere = browser.new_page()
+        elsewhere.goto(url + "/transactions")
+        expect(elsewhere.get_by_label("Email address")).to_be_visible()
+        assert elsewhere.evaluate(STORED) == 0
+
+        # Well past one token's life, using one tab keeps them all.
+        stored = "JSON.parse(localStorage.getItem('aadaa-session'))"
+        refresh_token = stored + ".refresh_token"
+        for _ in range(9):
+            issued = len(pretend.refresh_tokens)
+            context.clock.fast_forward("04:00")
+            # The clock would cut off a renewal that is still under way, after the
+            # server has used its token. Supabase forgives that, this server doesn't.
+            deadline = time.monotonic() + 10
+            while len(pretend.refresh_tokens) == issued or (
+                page.evaluate(refresh_token) != pretend.refresh_tokens[-1]
+            ):
+                assert time.monotonic() < deadline, "The tokens were not renewed"
+                page.wait_for_timeout(50)
+            page.keyboard.press("Shift")
+            page.get_by_role("searchbox").fill("")
+            for tab in (page, other):
+                expect(tab.locator("[data-transaction-id]")).to_have_count(1)
+        other.reload()
+        expect(other.locator("[data-transaction-id]")).to_contain_text("owner 1")
+        assert len(pretend.used) >= 9
+        assert len(set(pretend.used)) == len(pretend.used)
+        assert open_sessions(admin) == 1
+
+        # Signing out in one tab ends all of them.
+        home.get_by_role("link", name="Signed in").click()
+        home.get_by_role("button", name="Sign out").click()
+        home.get_by_role("button", name="Confirm sign out").click()
+        for tab in (page, other):
+            signed_out(tab, "You have signed out")
+        expect(home).to_have_url(url + "/")
+        assert open_sessions(admin) == 0
+
+        # The next person's sign-in opens in every tab, with nothing of the first.
+        sign_in(other, sam)
+        for tab in (page, other):
+            expect(tab.locator("[data-transaction-id]")).to_contain_text("owner 2")
+            expect(tab.get_by_role("main")).not_to_contain_text("owner 1")
+
+        # Also when it replaces a session that is still open.
+        second = browser.new_context()
+        third = second.new_page()
+        third.goto(url + "/transactions")
+        sign_in(third, alex)
+        fourth = second.new_page()
+        fourth.goto(url + "/preview/none")
+        fourth.evaluate(
+            "value => localStorage.setItem('aadaa-session', value)",
+            page.evaluate("localStorage.getItem('aadaa-session')"),
+        )
+        expect(third.locator("[data-transaction-id]")).to_contain_text("owner 2")
+        expect(third.get_by_role("main")).not_to_contain_text("owner 1")
+        browser.close()
+
+
+def test_browser_signs_out_without_activity(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    alex = next(iter(USERS))
+    shots = os.environ.get("SCREENSHOTS")
+    why = "You were signed out"
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": 390, "height": 844})
+        context.clock.install()
+        page = context.new_page()
+        page.goto(url + "/accounts")
+        sign_in(page, alex)
+        other = context.new_page()
+        other.goto(url + "/sign-in")
+
+        # Someone stops half-way through a form.
+        page.get_by_role("button", name="Add account").first.click()
+        page.get_by_role("button", name="Type it in", exact=True).click()
+        name = page.get_by_label("Account name")
+        name.fill("Synthetic half-typed name")
+        context.clock.fast_forward("27:00")
+        page.wait_for_timeout(1200)
+        warning = page.get_by_role("alertdialog", name="Are you still there?")
+        expect(warning).to_have_count(0)
+        context.clock.fast_forward("01:05")
+        stay = warning.get_by_role("button", name="Stay signed in")
+        expect(stay).to_be_focused()
+        expect(warning).to_have_accessible_description(
+            re.compile(r"signed out at \d+:\d\d [AP]M.*did not save will be lost")
+        )
+        elsewhere = other.get_by_role("alertdialog", name="Are you still there?")
+        expect(elsewhere).to_be_visible()
+        assert_fits(page, "warning")
+        box = stay.bounding_box()
+        assert box and box["height"] >= 44
+        if shots:
+            page.screenshot(path=f"{shots}/inactivity-warning.png")
+        page.keyboard.press("Enter")
+        expect(warning).to_have_count(0)
+        expect(elsewhere).to_have_count(0)
+        expect(name).to_have_value("Synthetic half-typed name")
+        expect(name).to_be_focused()
+        context.clock.fast_forward("28:05")
+        page.keyboard.press("Escape")
+        expect(warning).to_have_count(0)
+        expect(menu(page)).to_be_visible()
+
+        # Nobody answers. Renewing tokens in the background has not kept it open.
+        context.clock.fast_forward("28:05")
+        expect(warning).to_be_visible()
+        context.clock.fast_forward("02:00")
+        for tab in (page, other):
+            signed_out(tab, why)
+        if shots:
+            page.screenshot(path=f"{shots}/signed-out-inactive.png", full_page=True)
+        page.wait_for_timeout(500)
+        assert open_sessions(admin) == 0
+
+        # A computer sleeps through the limit. Being used again does not extend it.
+        sign_in(page, alex)
+        context.clock.pause_at(time.time() + 3 * 60 * 60)
+        page.keyboard.press("Shift")
+        signed_out(page, why)
+
+        # The browser is closed meanwhile, with everything it stored kept.
+        context.close()
+        for later, path in ((5, ""), (31, ""), (31, "/transactions")):
+            before = browser.new_context()
+            page = before.new_page()
+            page.goto(url + "/transactions")
+            sign_in(page, alex)
+            state = before.storage_state()
+            before.close()
+            after = browser.new_context(storage_state=state)
+            after.clock.install(time=time.time() + later * 60)
+            page = after.new_page()
+            asked: list[str] = []
+
+            def note_request(request: Request, asked: list[str] = asked) -> None:
+                asked.append(request.url)
+
+            page.on("request", note_request)
+            page.goto(url + path)
+            if later < 30:
+                page.wait_for_url(url + "/overview")
+                expect(menu(page)).to_be_visible()
+                continue
+            if path:
+                signed_out(page, why)
+            else:
+                expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
+                page.wait_for_function(f"{STORED} === 0")
+            page.wait_for_timeout(500)
+            # Only the one that was opened again after five minutes stays.
+            assert open_sessions(admin) == 1
+            private = [r for r in asked if "/api/private" in r]
+            assert all(r.endswith("/v1/auth/sign-out") for r in private), private
+        browser.close()
+
+
+@pytest.mark.parametrize("refused", ["too old", "without an emailed code"])
+def test_browser_says_when_the_api_refuses_a_session(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+    refused: str,
+) -> None:
+    pretend, issuer = auth
+    alex = next(iter(USERS))
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context()
+        page = context.new_page()
+        asked: list[str] = []
+        context.on("request", lambda request: asked.append(request.url))
+        page.goto(url + "/transactions")
+        if refused == "too old":
+            sign_in(page, alex)
+            other = context.new_page()
+            other.goto(url + "/transactions")
+            expect(other.locator("[data-transaction-id]")).to_have_count(1)
+            with admin.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE auth.sessions SET created_at = now() - interval"
+                        " '7 days' WHERE id <> ALL(:setup)"
+                    ),
+                    {"setup": [UUID(int=101), UUID(int=102)]},
+                )
+            asked.clear()
+            page.get_by_role("searchbox").fill("synthetic")
+        else:
+            other = context.new_page()
+            other.goto(url + "/transactions")
+            pretend.first_method = "password"
+            email_code(page, alex)
+            page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
+            asked.clear()
+            page.keyboard.press("Enter")
+
+        # Every tab says so, and none of them tries the session again.
+        for tab in (page, other):
+            signed_out(tab, "Your session ended")
+        page.wait_for_timeout(3000)
+        for tab in (page, other):
+            signed_out(tab, "Your session ended")
+        assert open_sessions(admin) == 0
+        # A tab that is refused before it hears from the other ends the session too.
+        private = [a for a in asked if "/api/private" in a]
+        ends = [a for a in private if a.endswith("/v1/auth/sign-out")]
+        assert len(ends) in (1, 2), asked
+        # Each tab's first question at most, and nothing after the answer.
+        assert len(private) - len(ends) <= 4, asked
+
+        # Signing in again opens both.
+        pretend.first_method = "otp"
+        sign_in(page, alex)
+        for tab in (page, other):
+            expect(tab.locator("[data-transaction-id]")).to_contain_text("owner 1")
+        browser.close()
 
 
 def test_browser_private_homepage(
@@ -536,7 +833,7 @@ def test_browser_private_homepage(
         page.get_by_role("button", name="Confirm sign out").click()
         expect(title).to_have_text(HOME)
         expect(page).to_have_url(url + "/")
-        assert page.evaluate("sessionStorage.length") == 0
+        assert page.evaluate(STORED) == 0
 
         # Without a session no page draws the menu, not even for a moment.
         drawn.clear()

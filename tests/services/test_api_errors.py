@@ -46,7 +46,7 @@ def database() -> Iterator[Mock]:
     """Pass the sign-in checks, and record any use of the database or the bank."""
     conn = Mock()
     app.dependency_overrides[auth.verify] = lambda: auth.Claims(
-        "synthetic", UUID(int=1), UUID(int=101), "aal2", None
+        "synthetic", UUID(int=1), UUID(int=101), "aal2", True, None
     )
     app.dependency_overrides[auth.authorized] = lambda: (conn, UUID(int=11))
     # Endpoints that call the bank open their own transactions instead.
@@ -83,6 +83,7 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("PUT", f"/v1/transactions/{ID}/category") in ENDPOINTS
     assert ("PUT", f"/v1/transactions/{ID}/left-out") in ENDPOINTS
     assert ("POST", "/v1/transactions/download") in ENDPOINTS
+    assert ("PUT", f"/v1/transfers/{ID}/{ID}") in ENDPOINTS
     assert ("POST", "/v1/imports/preview") in ENDPOINTS
     assert ("POST", f"/v1/imports/{ID}/confirm") in ENDPOINTS
     assert ("POST", "/v1/me/confirmations") in ENDPOINTS
@@ -119,7 +120,7 @@ def test_numbers_that_json_does_not_allow(
         f'{{"name": "{SECRET}\xff"}}'.encode("latin-1"),
         f'{{"name": "{SECRET}"}}'.encode("utf-16")[:-1],
         f'{{"name": "{SECRET}", "size": {"9" * 5000}}}'.encode(),
-        f'{{"name": "{SECRET}", "deep": {"[" * 200_000}'.encode(),
+        f'{{"name": "{SECRET}", "deep": {"[" * 60_000}'.encode(),
     ],
     ids=["cut text", "cut object", "latin-1", "cut utf-16", "long number", "deep"],
 )

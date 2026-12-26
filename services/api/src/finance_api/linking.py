@@ -51,6 +51,7 @@ from database.linking import (
     answered_copies,
     ask_for_change,
     claim_consent,
+    count_bank_links,
     find_duplicate,
     link_new_accounts,
     load_consent,
@@ -120,15 +121,19 @@ class ConsentTerms(BaseModel):
 
 
 # A stored consent names its version. Never change the terms without a new one, and
-# keep the old text in ADR 0021.
+# keep the old text in ADR 0021, or 0025 for investments.
 TERMS = ConsentTerms(
-    version="2026-12-24",
+    version="2026-12-25",
     scopes=["accounts", "balances", "transactions"],
     summary=[
         "aadaa uses Plaid to connect to your bank. You sign in with Plaid or your "
         "bank, and aadaa never sees your password.",
         "aadaa reads the names, types and last digits of the accounts you choose, "
-        "their balances, and up to two years of transactions.",
+        "their balances and credit limits, and up to two years of transactions, with "
+        "the dates, merchant and category of each. It also reads when your bank's "
+        "permission runs out, if it does.",
+        "It stores all of this, including details that it does not show yet, such as "
+        "your credit limits.",
         "It keeps reading new balances and transactions until you disconnect.",
         "aadaa can only read. It cannot move money or change anything at your bank.",
     ],
@@ -136,11 +141,14 @@ TERMS = ConsentTerms(
 
 # Agreed to apart from the terms above, for a bank that is already linked.
 INVESTMENT_TERMS = ConsentTerms(
-    version="2026-12-24-investments",
+    version="2026-12-25-investments",
     scopes=[INVESTMENTS],
     summary=[
         "aadaa reads what your investment accounts at this institution hold: the name, "
-        "quantity, price and value of each investment, and your cash there.",
+        "type, sector, quantity, price and value of each investment, what you paid for "
+        "it, your cash there, and what you have borrowed there to invest.",
+        "It stores all of this, including details that it does not show yet, such as "
+        "what you paid.",
         "Plaid or the institution may ask you to approve this. Your accounts stay "
         "linked as they are.",
         "It keeps reading new holdings until you disconnect.",
@@ -212,6 +220,10 @@ class LinkRefused(BaseModel):
         False,
         description="True if this sign-in is used up, so going on needs a new one.",
     )
+    limit_reached: bool = Field(
+        False,
+        description="True if the owner has used every bank link that they have.",
+    )
 
 
 NO_ACCESS = (ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED)
@@ -256,10 +268,21 @@ def investment_terms(claims: MfaClaims) -> ConsentTerms:
 @router.post(
     "/link-token",
     status_code=201,
-    responses={422: {"description": "Not the current terms"}},
+    responses={
+        409: {"model": LinkRefused, "description": "No bank link is left"},
+        422: {"description": "Not the current terms"},
+    },
+    response_model=StartedLink,
 )
-def start_link(body: NewLink, claims: MfaClaims, bank: Configured) -> StartedLink:
+def start_link(
+    body: NewLink, claims: MfaClaims, bank: Configured
+) -> StartedLink | Response:
     """Store the owner's consent and start a bank sign-in."""
+    try:
+        with private_transaction(claims) as (conn, owner):
+            _refuse_over_limit(conn, owner)
+    except _Refused as refusal:
+        return _answer(refusal)
     owner, consent_id = _agree(claims, body, TERMS)
     with _explained():
         token = bank.provider.start_link(owner)
@@ -288,7 +311,11 @@ def finish_link(
     try:
         return _finish(body, claims, bank)
     except _Refused as refusal:
-        return JSONResponse(refusal.answer.model_dump(mode="json"), 409)
+        return _answer(refusal)
+
+
+def _answer(refusal: _Refused) -> Response:
+    return JSONResponse(refusal.answer.model_dump(mode="json"), 409)
 
 
 def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
@@ -335,6 +362,9 @@ def _store(
             lock_ledger(conn, owner)
             connection_id = find_connection(conn, owner, PROVIDER, source_id)
             if connection_id is None:
+                # Only here, because a sign-in that is not exchanged cannot be removed
+                # at Plaid. The start refused already, unless another one was faster.
+                _refuse_over_limit(conn, owner, used_up=True)
                 if not body.link_duplicate:
                     # The page may have reported other accounts than Plaid does.
                     actual = [(a.name, a.mask) for a in accounts]
@@ -569,6 +599,14 @@ def _noting_the_end(claims: Claims, connection_id: UUID) -> Iterator[None]:
         with private_transaction(claims) as (conn, owner):
             ask_for_sign_in(conn, owner, connection_id)
         raise
+
+
+def _refuse_over_limit(conn: Connection, owner: UUID, used_up: bool = False) -> None:
+    used, limit = count_bank_links(conn, owner)
+    if used >= limit:
+        raise _Refused(
+            "Every free bank link is used", limit_reached=True, start_again=used_up
+        )
 
 
 def _refuse_duplicate(

@@ -17,7 +17,7 @@ from .accounts import NOT_FOUND, Access, _accounts
 from .auth import Verified
 from .export import write_csv
 from .privacy import CONFIRMED, require_new_code
-from .transactions import Filters, Status, _found, _reasons
+from .transactions import Filters, Status, _found, _ledger
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
 COLUMNS = (
@@ -61,9 +61,10 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
     """
     conn, owner = access
     require_new_code(conn, owner, claims, body.confirmation_id, Action.EXPORT)
-    ledger, decisions = load_ledger(conn, owner)
-    accounts, reasons = _reasons(conn, owner, ledger, decisions)
-    found = _found(body, ledger, accounts)
+    every, decisions = load_ledger(conn, owner)
+    ledger = _ledger(conn, owner, every, decisions)
+    found = _found(body, every, ledger.account_ids)
+    reasons = ledger.reasons
     names = {row.id: row.name for row in _accounts(conn, owner)}
     # One at a time, because the ledger of a long history already takes much memory.
     rows = (

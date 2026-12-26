@@ -16,9 +16,21 @@ import type {
   SignedOutReason,
 } from "../components/auth/auth.types";
 import type { SignInConfig } from "./config";
-import { LOADING, SESSION_KEY as KEY, type SessionSnapshot } from "./snapshot";
+import {
+  ACTIVITY_KEY,
+  IDLE_LIMIT_MS,
+  LOADING,
+  SESSION_KEY as KEY,
+  type SessionSnapshot,
+} from "./snapshot";
 
 const TIMEOUT_MS = 10_000;
+/** How long before the limit the warning shows. */
+const WARNING_MS = 2 * 60_000;
+/** How often use of the page is noted, at most. */
+const NOTE_EVERY_MS = 5_000;
+/** When to try again to end a session, as after waking without a network. */
+const END_AGAIN_MS = [10_000, 60_000, 5 * 60_000, 15 * 60_000];
 
 type Api = ReturnType<typeof createApiClient>;
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
@@ -56,13 +68,62 @@ function isGone(error: unknown) {
   );
 }
 
+/** What Supabase answers when a session no longer exists. */
+const noSession = () =>
+  Response.json({ error_code: "refresh_token_not_found" }, { status: 400 });
+
 /** Reads a token without trusting it. Only the API decides what it is worth. */
-function claims(token: string): { aal?: string; session_id?: string } {
+function claims(token: string): {
+  aal?: string;
+  session_id?: string;
+  iat?: number;
+} {
   try {
     const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     return JSON.parse(atob(payload));
   } catch {
     return {};
+  }
+}
+
+function parse(text: string | null): StoredSession | null {
+  try {
+    return JSON.parse(text ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function idOf(session: StoredSession | null) {
+  return claims(session?.access_token ?? "").session_id ?? null;
+}
+
+const issuedAt = (session: StoredSession | null) =>
+  claims(session?.access_token ?? "").iat ?? 0;
+
+const isFull = (session: StoredSession | null) =>
+  claims(session?.access_token ?? "").aal === "aal2";
+
+/**
+ * Lets one tab at a time change the tokens. Supabase ends a session whose refresh
+ * token is used again later than ten seconds after the first time.
+ */
+async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const waiting = AbortSignal.timeout(TIMEOUT_MS);
+  let started = false;
+  try {
+    return await navigator.locks.request(
+      `${KEY}-tokens`,
+      { signal: waiting },
+      () => {
+        started = true;
+        return work();
+      },
+    );
+  } catch (error) {
+    if (started || !waiting.aborted) throw error;
+    // A working tab is done by now. The browser may have paused the one that is not.
+    return work();
   }
 }
 
@@ -95,86 +156,241 @@ function signedOut(reason?: SignedOutReason): AuthFlowState {
 }
 
 /**
- * One browser tab's Supabase session. Tokens stay in this tab's storage and end
- * with it. The API receives only the access token. See ADR 0015.
+ * The Supabase session as one browser tab sees it. A finished sign-in is in `shared`,
+ * which every tab of the browser reads, and an unfinished one in this tab's `own`.
+ * The API receives only the access token. See ADR 0015.
  */
 export function createSession(
   { issuer, publishableKey }: SignInConfig,
-  { storage, origin }: { storage: Storage; origin: string },
+  { own, shared, origin }: { own: Storage; shared: Storage; origin: string },
 ) {
   const listeners = new Set<() => void>();
   let snapshot = LOADING;
   // Rises whenever the session changes, so that late answers are dropped.
   let generation = 0;
   let retryAction: (() => Promise<void>) | null = null;
-  // Stops requests for a session that is over, which would store it again.
-  let ended = new AbortController();
   // Whether the stored session came from this sign-in's email code.
   let emailVerified = false;
   // The session behind what is on screen, at either level.
   let shownId: string | null = null;
   let lastChange: Promise<unknown> = Promise.resolve();
+  // Sessions that have ended, in any tab. A late answer must not store them again.
+  const over = new Set<string>();
+  // Why another tab ended the session, if it said so.
+  let endedBecause: SignedOutReason | null = null;
+  // A sign-out that the server has not confirmed.
+  let unconfirmed: (() => Promise<unknown>) | null = null;
+  // What start() opens or could not open. Trying that again is up to the person.
+  let tried: string | null = null;
+  // Lets the other tabs go on once new tokens are stored.
+  let tokensStored = () => {};
 
-  const wasStored = storage.getItem(KEY) !== null;
-  // auth-js sends whole sessions to every tab that uses the same key, so each
-  // tab gives it a different one. Storage keeps one name, to survive a reload.
-  const tabKey = `${KEY}-${crypto.randomUUID()}`;
-  const auth = new GoTrueClient({
-    url: issuer,
-    headers: { apikey: publishableKey },
-    storageKey: tabKey,
-    storage: {
-      getItem: (key) => storage.getItem(key.replace(tabKey, KEY)),
-      setItem: (key, value) => storage.setItem(key.replace(tabKey, KEY), value),
-      removeItem: (key) => storage.removeItem(key.replace(tabKey, KEY)),
-    },
-    detectSessionInUrl: false,
-    fetch: (input, init) => {
-      const stop = new AbortController();
-      ended.signal.addEventListener("abort", () => stop.abort());
-      return timedFetch(input, init, stop);
-    },
-  });
   const api = createApiClient(`${origin}/api/private`);
-  const channel =
-    typeof window === "undefined" ? null : new BroadcastChannel(`${KEY}-ended`);
 
   function emit(patch: Partial<SessionSnapshot>) {
     snapshot = { ...snapshot, ...patch };
     for (const listener of listeners) listener();
   }
 
+  /** Sends a request of the library, or finds its answer in what another tab did. */
+  function answer(
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    stop: AbortController,
+  ) {
+    const send = () => timedFetch(input, init, stop);
+    const { pathname } = new URL(String(input));
+    const renews = pathname.endsWith("/token");
+    if (!renews && !/\/factors\/[^/]+\/verify$/.test(pathname)) return send();
+    return new Promise<Response>((resolve, reject) => {
+      oneTabAtATime(async () => {
+        const known = renews && alreadyRenewed(String(init?.body));
+        stop.signal.throwIfAborted();
+        if (known) return resolve(known);
+        const response = await send();
+        const copy = new Response(await response.arrayBuffer(), response);
+        if (!response.ok) return resolve(copy);
+        await new Promise<void>((done) => {
+          tokensStored = done;
+          // In case the library drops them, as after signing out.
+          setTimeout(done, 1_000);
+          resolve(copy);
+        });
+      }).catch(reject);
+    });
+  }
+
+  /**
+   * The library, for one session only. When the session changes, what is still running
+   * for the old one can neither read nor store anything, nor send another request.
+   */
+  function connect() {
+    const ended = new AbortController();
+    // auth-js sends whole sessions to every tab that uses the same key, so each
+    // client gets a different one. Storage keeps one name, for every tab.
+    const clientKey = `${KEY}-${crypto.randomUUID()}`;
+    const named = (key: string) => key.replace(clientKey, KEY);
+    const client = new GoTrueClient({
+      url: issuer,
+      headers: { apikey: publishableKey },
+      storageKey: clientKey,
+      storage: {
+        getItem: (key) => {
+          if (ended.signal.aborted) return null;
+          if (key !== clientKey) return own.getItem(named(key));
+          const session = stored();
+          return session && JSON.stringify(session);
+        },
+        setItem: (key, value) => {
+          if (ended.signal.aborted) return;
+          if (key === clientKey) store(JSON.parse(value));
+          else own.setItem(named(key), value);
+        },
+        removeItem: (key) => {
+          if (ended.signal.aborted) return;
+          if (key !== clientKey) return own.removeItem(named(key));
+          const session = stored();
+          if (own.getItem(KEY) !== null) removeFrom(own);
+          else if (session) removeFrom(shared, "session_expired");
+          // The library also gives up when Supabase was only too busy to renew it.
+          endUnused(session);
+        },
+      },
+      detectSessionInUrl: false,
+      fetch: async (input, init) => {
+        const stop = new AbortController();
+        const giveUp = () => stop.abort();
+        ended.signal.addEventListener("abort", giveUp);
+        try {
+          ended.signal.throwIfAborted();
+          return await answer(input, init, stop);
+        } catch (error) {
+          // The library would try a failed renewal again for half a minute.
+          if (ended.signal.aborted) return noSession();
+          throw error;
+        } finally {
+          ended.signal.removeEventListener("abort", giveUp);
+        }
+      },
+    });
+    client.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && !ended.signal.aborted && shownId)
+        forget("session_expired");
+    });
+    return {
+      client,
+      end() {
+        ended.abort();
+        void client.dispose();
+      },
+    };
+  }
+
+  function inShared() {
+    const session = parse(shared.getItem(KEY));
+    return idOf(session) ? session : null;
+  }
+
+  /** When a session was last used: a shared one in any tab, this tab's own in it. */
+  const lastUsed = (where: Storage) => Number(where.getItem(ACTIVITY_KEY));
+
+  /** How long until it ends for not being used. Zero or less once it is too late. */
+  function timeLeft(where: Storage) {
+    const ago = Date.now() - lastUsed(where);
+    // A time in the future says nothing, as when the clock was turned back.
+    return ago > -60_000 ? IDLE_LIMIT_MS - ago : 0;
+  }
+
+  function noteUse(where: Storage) {
+    where.setItem(ACTIVITY_KEY, String(Date.now()));
+  }
+
+  /** Other tabs hear the reason, which is not kept. */
+  function removeFrom(where: Storage, reason?: SignedOutReason) {
+    if (reason && where === shared)
+      shared.setItem(KEY, JSON.stringify({ reason }));
+    where.removeItem(KEY);
+    where.removeItem(ACTIVITY_KEY);
+  }
+
+  /** The session this tab may use. Never one that another tab has replaced or ended. */
   function stored(): StoredSession | null {
-    try {
-      return JSON.parse(storage.getItem(KEY) ?? "null");
-    } catch {
-      return null;
+    const unfinished = parse(own.getItem(KEY));
+    const session = unfinished ?? inShared();
+    const id = idOf(session);
+    if (!id || over.has(id) || (shownId && shownId !== id)) return null;
+    return timeLeft(unfinished ? own : shared) > 0 ? session : null;
+  }
+
+  function store(session: StoredSession) {
+    // Runs once this function is done.
+    queueMicrotask(tokensStored);
+    const id = idOf(session);
+    if (!id || over.has(id)) return;
+    const before = inShared();
+    const known = idOf(before) === id;
+    // This tab was paused, and others have changed the tokens since.
+    if (known && issuedAt(before) > issuedAt(session)) return;
+    const unfinished = idOf(parse(own.getItem(KEY))) === id;
+    if (unfinished && !known && timeLeft(own) <= 0) {
+      // The computer slept before the answer came.
+      forget("inactive");
+      endUnused(session);
+    } else if (isFull(session)) {
+      // Another tab has ended or replaced it.
+      if (!known && !unfinished) return;
+      if (!known) noteUse(shared);
+      shared.setItem(KEY, JSON.stringify(session));
+      removeFrom(own);
+      endUnused(before);
+    } else if (known) {
+      // Supabase took a finished session back to the first level.
+      shownId = id;
+      forget("session_expired");
+      endUnused(session);
+    } else {
+      if (!unfinished) noteUse(own);
+      own.setItem(KEY, JSON.stringify(session));
     }
   }
 
-  function storedId() {
-    return claims(stored()?.access_token ?? "").session_id ?? null;
+  /** The answer to a renewal that another tab has done, or that came too late. */
+  function alreadyRenewed(body: string) {
+    checkActivity();
+    const session = stored();
+    if (!session) return noSession();
+    const { refresh_token } = JSON.parse(body);
+    return refresh_token === session.refresh_token
+      ? null
+      : Response.json(session);
   }
 
-  function clear() {
-    ended.abort();
-    ended = new AbortController();
+  function clear(reason?: SignedOutReason) {
+    connection.end();
     emailVerified = false;
+    endedBecause = null;
+    removeFrom(own);
+    if (shownId) {
+      over.add(shownId);
+      if (idOf(inShared()) === shownId) removeFrom(shared, reason);
+    }
     shownId = null;
-    storage.removeItem(KEY);
+    if (unconfirmed) keepTrying(unconfirmed);
+    unconfirmed = null;
+    connection = connect();
   }
 
   /** Forgets the session at once, without waiting for any server. */
   function forget(reason?: SignedOutReason) {
     generation += 1;
     retryAction = null;
-    clear();
+    clear(reason);
     emit({ ...LOADING, flow: signedOut(reason) });
   }
 
   async function run(
     pendingAction: Exclude<AuthPendingAction, null>,
-    work: () => Promise<Partial<SessionSnapshot>>,
+    work: (auth: GoTrueClient) => Promise<Partial<SessionSnapshot>>,
   ) {
     const mine = ++generation;
     retryAction = null;
@@ -182,7 +398,7 @@ export function createSession(
     let result: Partial<SessionSnapshot>;
     let failed = false;
     try {
-      result = await work();
+      result = await work(connection.client);
     } catch (error) {
       failed = true;
       result = { error: describe(error) };
@@ -200,18 +416,24 @@ export function createSession(
     } as const;
   }
 
+  function opened(session: StoredSession): Partial<SessionSnapshot> {
+    shownId = idOf(session);
+    return {
+      flow: {
+        step: "authenticated",
+        user: { email: session.user.email ?? "" },
+      },
+      sessionId: shownId,
+    };
+  }
+
   /** Works out the step from the stored session. */
-  async function resume(): Promise<Partial<SessionSnapshot>> {
+  async function resume(auth: GoTrueClient): Promise<Partial<SessionSnapshot>> {
     const session = stored();
     if (!session) return { flow: signedOut(), sessionId: null };
-    const { aal, session_id } = claims(session.access_token);
+    if (isFull(session)) return opened(session);
     const email = session.user.email ?? "";
-    shownId = session_id ?? null;
-    if (aal === "aal2" && session_id)
-      return {
-        flow: { step: "authenticated", user: { email } },
-        sessionId: session_id,
-      };
+    shownId = idOf(session);
     const { totp } = unwrap(await auth.mfa.listFactors());
     if (totp.length)
       return {
@@ -236,7 +458,7 @@ export function createSession(
   }
 
   /** Asks Supabase for a new authenticator. It counts only once confirmed. */
-  async function enroll(): Promise<AuthenticatorSetup> {
+  async function enroll(auth: GoTrueClient): Promise<AuthenticatorSetup> {
     const { all } = unwrap(await auth.mfa.listFactors());
     const names = new Set<string | undefined>();
     for (const { id: factorId, status, friendly_name } of all)
@@ -262,7 +484,11 @@ export function createSession(
   }
 
   /** Whether the code belongs to one of these authenticators. */
-  async function matches(code: string, factors: { id: string }[]) {
+  async function matches(
+    auth: GoTrueClient,
+    code: string,
+    factors: { id: string }[],
+  ) {
     for (const { id: factorId } of factors) {
       const { error } = await auth.mfa.challengeAndVerify({ factorId, code });
       if (!error) return true;
@@ -275,16 +501,19 @@ export function createSession(
    * Runs a change to the authenticators for the session on screen. One at a time,
    * so that cancelling can't delete a backup that is just being accepted.
    */
-  function manage<T>(work: () => Promise<T>): Promise<Outcome<T>> {
+  function manage<T>(
+    work: (auth: GoTrueClient) => Promise<T>,
+  ): Promise<Outcome<T>> {
     const { sessionId } = snapshot;
     const check = () => {
+      checkActivity();
       if (!sessionId || sessionId !== snapshot.sessionId)
         throw new SessionProblem("Your session ended. Sign in again.");
     };
     const change = lastChange.then(async (): Promise<Outcome<T>> => {
       try {
         check();
-        const value = await work();
+        const value = await work(connection.client);
         check();
         return { value };
       } catch (error) {
@@ -330,7 +559,26 @@ export function createSession(
     };
   }
 
-  async function sendCode(email: string) {
+  /** Nobody waits for the answer, or hears that it failed. */
+  function keepTrying(end: () => Promise<unknown>) {
+    const waits = [...END_AGAIN_MS];
+    const attempt = () =>
+      void end().catch(() => {
+        const wait = waits.shift();
+        if (wait) setTimeout(attempt, wait);
+      });
+    attempt();
+  }
+
+  /** Ends a session that no tab will use again. */
+  function endUnused(session: StoredSession | null) {
+    if (!session) return;
+    const end = ending(session);
+    // A duplicated tab can finish an unfinished one before the next attempt.
+    keepTrying(async () => idOf(session) !== idOf(inShared()) && end());
+  }
+
+  async function sendCode(auth: GoTrueClient, email: string) {
     const { error } = await auth.signInWithOtp({
       email,
       options: { shouldCreateUser: false },
@@ -343,23 +591,107 @@ export function createSession(
     });
   }
 
-  auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_OUT" && shownId) forget("session_expired");
-  });
+  let connection = connect();
 
-  function endWithOtherTab(id: unknown) {
-    if (id && id === storedId()) forget("user_signed_out");
+  /** Opens a sign-in that was finished in another tab, in place of what is here. */
+  function follow(session: StoredSession) {
+    const unfinished = parse(own.getItem(KEY));
+    generation += 1;
+    retryAction = null;
+    // A duplicated tab can hold the first half of the same one.
+    if (shownId === idOf(session)) shownId = null;
+    clear();
+    endUnused(unfinished);
+    emit({ ...LOADING, ...opened(session) });
   }
-  channel?.addEventListener("message", ({ data }) => endWithOtherTab(data));
-  if (typeof window !== "undefined")
-    window.addEventListener("pageshow", () => {
-      // The browser can bring back an old page with private data or a setup
-      // key still on it.
-      if (shownId && shownId !== storedId()) forget("session_expired");
+
+  /**
+   * Compares this tab with the session that all tabs share. Runs every second and
+   * before each use, because a timer alone would be late after a computer has slept.
+   */
+  function checkActivity() {
+    let session = inShared();
+    if (over.has(idOf(session) ?? "")) {
+      // An answer that was late in another tab stored it again.
+      removeFrom(shared);
+      session = null;
+    }
+    const { sessionId } = snapshot;
+    if (session && timeLeft(shared) <= 0) {
+      if (idOf(session) === sessionId) forget("inactive");
+      else removeFrom(shared, "inactive");
+      endUnused(session);
+    } else if (session && idOf(session) !== sessionId) {
+      if (idOf(session) !== tried) follow(session);
+    } else if (session) {
+      const signOutAt =
+        timeLeft(shared) <= WARNING_MS
+          ? lastUsed(shared) + IDLE_LIMIT_MS
+          : null;
+      if (signOutAt !== snapshot.signOutAt) emit({ signOutAt });
+    } else if (sessionId) {
+      // Another tab says why, but a page the browser had put away does not hear it.
+      forget(endedBecause ?? "session_expired");
+    } else if (shownId && timeLeft(own) <= 0) {
+      // Half a sign-in opens nothing, but a setup key can be on the screen.
+      const unfinished = parse(own.getItem(KEY));
+      forget("inactive");
+      endUnused(unfinished);
+    }
+  }
+
+  /** Notes that someone is using the page, unless they came back too late. */
+  function noteInput() {
+    checkActivity();
+    // Once the warning shows, only its button counts.
+    if (!shownId || snapshot.signOutAt) return;
+    const where = snapshot.sessionId ? shared : own;
+    if (Date.now() - lastUsed(where) >= NOTE_EVERY_MS) noteUse(where);
+  }
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", ({ key, oldValue, newValue }) => {
+      if (key === KEY) {
+        const before = idOf(parse(oldValue));
+        const next = parse(newValue) as { reason?: SignedOutReason } | null;
+        if (before && before !== idOf(parse(newValue))) over.add(before);
+        if (next?.reason) endedBecause = next.reason;
+      }
+      checkActivity();
     });
+    window.addEventListener("pageshow", () => {
+      checkActivity();
+      // The browser can bring back an old page with a setup key still on it.
+      if (shownId && !stored()) forget("session_expired");
+    });
+    window.addEventListener("visibilitychange", checkActivity);
+    for (const input of ["pointerdown", "keydown", "wheel", "click", "input"])
+      window.addEventListener(input, noteInput, {
+        capture: true,
+        passive: true,
+      });
+    setInterval(checkActivity, 1_000);
+  }
 
   async function start() {
     const mine = generation;
+    const auth = connection.client;
+    const full = inShared();
+    const left = parse(own.getItem(KEY));
+    const idle =
+      (full && timeLeft(shared) <= 0) || (left && !full && timeLeft(own) <= 0);
+    if (full && idle) {
+      removeFrom(shared, "inactive");
+      endUnused(full);
+    }
+    // A finished sign-in goes first. Before RKI-128 it was kept here.
+    if (left && (inShared() || isFull(left) || timeLeft(own) <= 0)) {
+      removeFrom(own);
+      endUnused(left);
+    }
+    if (idle && !stored()) return emit({ flow: signedOut("inactive") });
+    tried = idOf(inShared());
+    const wasStored = stored() !== null;
     let next: Partial<SessionSnapshot>;
     try {
       // Refreshes a session that is about to expire.
@@ -367,7 +699,7 @@ export function createSession(
       next =
         wasStored && !stored()
           ? { flow: signedOut("session_expired") }
-          : await resume();
+          : await resume(auth);
     } catch (error) {
       next =
         wasStored && !stored()
@@ -381,14 +713,20 @@ export function createSession(
   void start();
 
   async function signOut() {
-    const session = stored();
-    channel?.postMessage(storedId());
+    // Whatever this browser is signed in with, also if another tab replaced it.
+    const unfinished = parse(own.getItem(KEY));
+    const session = inShared() ?? unfinished;
+    shownId = idOf(session) ?? shownId;
     forget("user_signed_out");
+    if (idOf(session) !== idOf(unfinished)) endUnused(unfinished);
     if (!session) return;
     const end = ending(session);
+    unconfirmed = end;
     await run("signing_out", async () => {
       try {
-        return (await end())
+        const confirmed = await end();
+        if (unconfirmed === end) unconfirmed = null;
+        return confirmed
           ? {}
           : {
               statusMessage:
@@ -396,7 +734,7 @@ export function createSession(
             };
       } catch {
         throw new SessionProblem(
-          "You are signed out in this tab, but the server did not confirm that the session ended. Retry before you leave this page.",
+          "You are signed out in this browser, but the server did not confirm that the session ended. Retry before you leave this page.",
         );
       }
     });
@@ -404,6 +742,15 @@ export function createSession(
 
   return {
     signOut,
+
+    /** The button of the warning. It can't bring back a session that has ended. */
+    stay() {
+      checkActivity();
+      if (!snapshot.sessionId) return;
+      noteUse(shared);
+      checkActivity();
+    },
+
     getSnapshot: () => snapshot,
 
     subscribe(listener: () => void) {
@@ -413,12 +760,15 @@ export function createSession(
 
     async signIn({ email }: AuthSignInInput) {
       // One that could not be restored must not mix with the new sign-in.
+      const left = [inShared(), parse(own.getItem(KEY))];
+      shownId ??= idOf(left[0]);
       clear();
-      await run("signing_in", async () => ({
+      left.forEach(endUnused);
+      await run("signing_in", async (auth) => ({
         flow: {
           step: "verification_required",
           email,
-          sentAtLabel: await sendCode(email),
+          sentAtLabel: await sendCode(auth, email),
           resendCount: 0,
         },
       }));
@@ -427,10 +777,10 @@ export function createSession(
     async resendCode() {
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
-      await run("resending_verification", async () => ({
+      await run("resending_verification", async (auth) => ({
         flow: {
           ...flow,
-          sentAtLabel: await sendCode(flow.email),
+          sentAtLabel: await sendCode(auth, flow.email),
           resendCount: flow.resendCount + 1,
         },
       }));
@@ -440,12 +790,13 @@ export function createSession(
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
       const { email } = flow;
-      await run("confirming_verification", async () => {
+      await run("confirming_verification", async (auth) => {
         // The code works once. Trying again continues from the session it opened.
         if (!emailVerified)
           unwrap(await auth.verifyOtp({ email, token, type: "email" }));
-        emailVerified = true;
-        return resume();
+        // The person may have gone back meanwhile, and asked for another code.
+        if (auth === connection.client) emailVerified = true;
+        return resume(auth);
       });
     },
 
@@ -453,9 +804,9 @@ export function createSession(
       const { flow } = snapshot;
       if (flow?.step !== "mfa_challenge") return;
       emit({ flow: { ...flow, challengeStatus: "active" } });
-      await run("verifying_mfa", async () => {
+      await run("verifying_mfa", async (auth) => {
         const { totp } = unwrap(await auth.mfa.listFactors());
-        if (await matches(code, totp)) return resume();
+        if (await matches(auth, code, totp)) return resume(auth);
         return { flow: { ...flow, challengeStatus: "invalid" } };
       });
     },
@@ -464,11 +815,11 @@ export function createSession(
     async startSetup() {
       const { flow } = snapshot;
       if (flow?.step !== "authenticator_setup") return;
-      await run("starting_setup", async () => {
+      await run("starting_setup", async (auth) => {
         const { totp } = unwrap(await auth.mfa.listFactors());
-        if (totp.length) return resume();
+        if (totp.length) return resume(auth);
         return {
-          flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+          flow: { ...flow, setup: await enroll(auth), codeStatus: "active" },
         };
       });
     },
@@ -491,13 +842,13 @@ export function createSession(
       if (flow?.step !== "authenticator_setup" || !flow.setup) return;
       const { id } = flow.setup;
       emit({ flow: { ...flow, codeStatus: "active" } });
-      await run("verifying_mfa", async () => {
+      await run("verifying_mfa", async (auth) => {
         const { all, totp } = unwrap(await auth.mfa.listFactors());
         // Another tab may have finished first. Then this is a normal sign-in.
-        if (totp.length) return resume();
+        if (totp.length) return resume(auth);
         if (!all.some((factor) => factor.id === id))
           return {
-            flow: { ...flow, setup: await enroll(), codeStatus: "active" },
+            flow: { ...flow, setup: await enroll(auth), codeStatus: "active" },
             error: {
               kind: "expired_challenge",
               message:
@@ -505,7 +856,7 @@ export function createSession(
               canRetry: false,
             },
           };
-        if (await matches(code, [{ id }])) return resume();
+        if (await matches(auth, code, [{ id }])) return resume(auth);
         return { flow: { ...flow, codeStatus: "invalid" } };
       });
     },
@@ -516,7 +867,7 @@ export function createSession(
      */
     authenticators: {
       list: () =>
-        manage(async (): Promise<Authenticator[]> => {
+        manage(async (auth): Promise<Authenticator[]> => {
           const { totp } = unwrap(await auth.mfa.listFactors());
           return totp.map(({ id, friendly_name, created_at }) => ({
             id,
@@ -527,34 +878,36 @@ export function createSession(
 
       /** Enters a new code, for an API action that accepts only a fresh one. */
       check: (code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { totp } = unwrap(await auth.mfa.listFactors());
-          if (!(await matches(code, totp))) throw new SessionProblem(NO_MATCH);
+          if (!(await matches(auth, code, totp)))
+            throw new SessionProblem(NO_MATCH);
           return true;
         }),
 
       add: (code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { totp } = unwrap(await auth.mfa.listFactors());
-          if (!(await matches(code, totp))) throw new SessionProblem(NO_MATCH);
-          return enroll();
+          if (!(await matches(auth, code, totp)))
+            throw new SessionProblem(NO_MATCH);
+          return enroll(auth);
         }),
 
       confirm: (id: string, code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { all } = unwrap(await auth.mfa.listFactors());
           if (!all.some((factor) => factor.id === id))
             throw new SessionProblem(
               "That setup is no longer valid. Remove it from your app and start again.",
             );
-          if (!(await matches(code, [{ id }])))
+          if (!(await matches(auth, code, [{ id }])))
             throw new SessionProblem(NO_MATCH);
           return true;
         }),
 
       /** An unfinished one still works for whoever saw its key, so drop it. */
       cancel: (id: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { data, error } = await auth.mfa.listFactors();
           const pending = data?.all.some(
             (factor) => factor.id === id && factor.status === "unverified",
@@ -570,14 +923,14 @@ export function createSession(
         }),
 
       remove: (id: string, code: string) =>
-        manage(async () => {
+        manage(async (auth) => {
           const { totp } = unwrap(await auth.mfa.listFactors());
           const kept = totp.filter((factor) => factor.id !== id);
           if (!kept.length)
             throw new SessionProblem(
               "Add another authenticator before you remove this one.",
             );
-          if (!(await matches(code, kept)))
+          if (!(await matches(auth, code, kept)))
             throw new SessionProblem(
               "That code did not match. Use the authenticator you are keeping.",
             );
@@ -609,7 +962,10 @@ export function createSession(
     async call<T extends { response: Response }>(
       send: (api: Api, options: ReturnType<typeof request>) => Promise<T>,
     ): Promise<T> {
+      // Read first, because the check can open the next person's session.
       const { sessionId } = snapshot;
+      checkActivity();
+      const auth = connection.client;
       const { session } = unwrap(await auth.getSession());
       if (
         !session ||
@@ -623,7 +979,7 @@ export function createSession(
       if (result.response.status === 401) {
         forget("session_expired");
         // It can still be open at Supabase, for someone the API does not know.
-        void ending(session)().catch(() => {});
+        endUnused(session);
         throw new Error("Session ended");
       }
       return result;

@@ -631,3 +631,34 @@ it("knows when an update is on its way", () => {
   const failed = { ...bank, last_success_at: null, last_update_failed: true };
   expect(isUpdating(failed, now)).toBe(false);
 });
+
+const over = {
+  detail: "Every free bank link is used",
+  connection_id: null,
+  start_again: false,
+  limit_reached: true,
+};
+
+it("does not open Plaid once every bank link is used", async () => {
+  const s = source();
+  s.POST.mockResolvedValueOnce(no(409, over));
+  expect(await s.connect("v1", null, s.plaid)).toEqual({ state: "limit" });
+  expect(s.plaid).not.toHaveBeenCalled();
+});
+
+it("says so if another sign-in took the last bank link meanwhile", async () => {
+  const s = source();
+  s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(
+    no(409, { ...over, start_again: true }),
+  );
+  expect(await s.connect("v1", null, s.plaid)).toEqual({ state: "limit" });
+  expect(s.posts()).toHaveLength(2);
+});
+
+it("reads how many bank links are used", async () => {
+  const s = source();
+  s.GET.mockResolvedValueOnce(ok({ used: 1, limit: 3 }));
+  expect(await s.links()).toEqual({ used: 1, limit: 3 });
+  s.GET.mockResolvedValueOnce(no(503));
+  expect(await s.links()).toBeNull();
+});

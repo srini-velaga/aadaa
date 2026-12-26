@@ -106,6 +106,7 @@ The line about the update says why:
 | The same after `UnknownAccount` | The person has a new account at that bank | They choose **Try again**, which adds it |
 | `ProviderError`, `_InvalidField` or `_NotOffered`, with files and lines | Plaid refused our request, or we could not read its answer | Check the Plaid keys. Otherwise our code has to change |
 | `Job … failed:` with files and lines | Our own code failed | Fix it and [deploy the worker](bank-updates.md#3-deploy-then-turn-on). The update is tried again by itself |
+| `KeysRejected` | Plaid does not accept our keys, or not for this bank. No token is lost, and it is tried again once a day | See [below](#plaid-does-not-accept-our-keys) |
 | `could not use the bank token key` | Google did not open the token. No token is lost, and it is tried again at least once a day | See [below](#the-bank-token-key-cannot-be-used) |
 | `exhausted` | It failed for about a week, so nothing tries again | Run it again, as below. If the person had disconnected that bank, ask Plaid's support to end the access |
 | `No run of job … ever reported back` | The worker was killed or never called three times | Look for a crash, a timeout or a paused queue. If it ends in `now paused`, run it again, as below |
@@ -149,10 +150,15 @@ not do this.
    SELECT source_id FROM provider_connections WHERE state <> 'disconnected';
    ```
 
-2. Let the worker finish without them, in Supabase's SQL editor:
+2. Let the worker finish without them, in Supabase's SQL editor. The first statement gives
+   back the [free bank links](adr/0029-free-bank-links.md) that this ends. It runs only once,
+   because it leaves out banks that are disconnected:
 
    ```sql
    BEGIN;
+   UPDATE owners o SET extra_bank_links = extra_bank_links + (
+       SELECT count(*) FROM provider_connections c WHERE c.owner_id = o.id
+       AND c.state NOT IN ('disconnecting', 'disconnected'));
    UPDATE bank_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL;
    UPDATE provider_connections SET state = 'disconnected', next_attempt_at = NULL,
        withdrawn_at = coalesce(withdrawn_at, now()) WHERE state <> 'disconnected';
@@ -162,6 +168,27 @@ not do this.
 
 3. Make a new version with `gcloud kms keys versions create --primary $key`. Then every
    person can link their banks again.
+
+### Plaid does not accept our keys
+
+Check that `plaid-client-id` and `plaid-secret` are the ones in Plaid's dashboard, and of
+the same environment as `PLAID_ENV`. [Change them](bank-updates.md#going-back) if not.
+Waiting updates then run by themselves.
+
+If the keys are right and only one bank is refused, Plaid no longer knows that token. Ask
+its support whether the access has ended, naming the bank's `source_id` from
+`provider_connections`. If it has and the person had disconnected the bank, let the worker
+finish without it, in Supabase's SQL editor. `ID` is the connection in the log line:
+
+```sql
+BEGIN;
+UPDATE provider_connections SET state = 'disconnected', next_attempt_at = NULL
+    WHERE id = 'ID' AND state = 'disconnecting';
+DELETE FROM connection_credentials t USING provider_connections c
+    WHERE c.owner_id = t.owner_id AND c.id = t.connection_id
+      AND c.id = 'ID' AND c.state = 'disconnected';
+COMMIT;
+```
 
 ### Run a failed update again
 

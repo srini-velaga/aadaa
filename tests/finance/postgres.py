@@ -284,6 +284,7 @@ def test_private_sessions(
     # Refuse to serve if any private table loses its row security.
     for table in (
         "accounts",
+        "owners",
         "identities",
         "balance_observations",
         "transactions",
@@ -392,6 +393,24 @@ def test_private_sessions(
                 text("INSERT INTO auth.sessions VALUES (:sid, :id)"),
                 {"sid": UUID(int=104), "id": UUID(int=1)},
             )
+            conn.execute(
+                text(
+                    "INSERT INTO auth.sessions VALUES"
+                    " (:sid, :id, NULL, now() - interval '7 days')"
+                ),
+                {"sid": UUID(int=105), "id": UUID(int=1)},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO auth.sessions VALUES"
+                    " (:sid, :id, NULL, now() - interval '167 hours')"
+                ),
+                {"sid": UUID(int=106), "id": UUID(int=1)},
+            )
+        last = {"Authorization": "Bearer " + token(1, session_id=str(UUID(int=106)))}
+        assert client.get("/v1/accounts", headers=last).status_code == 200
+        old = {"Authorization": "Bearer " + token(1, session_id=str(UUID(int=105)))}
+        assert client.get("/v1/accounts", headers=old).status_code == 401
         expired = token(1, session_id=str(UUID(int=103)))
         assert (
             client.get(
@@ -1036,6 +1055,81 @@ def test_concurrent_retry(admin: Engine, runtime: Engine) -> None:
         assert conn.scalar(query) == 1
 
 
+def test_equal_entry_times(admin: Engine, runtime: Engine) -> None:
+    """Two saves can read the same microsecond from the clock."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    account, day = UUID(int=101), date(2026, 3, 1)
+    engine = sa.create_engine(runtime.url, pool_size=4)
+
+    def save(amount: int, request: int | None = None) -> Any:
+        request_id = UUID(int=request) if request else None
+        with owner_transaction(engine, DEMO) as conn:
+            return record_balance(
+                conn, DEMO, account, "USD", Decimal(amount), day, None, request_id
+            )
+
+    def set_clock(default: str) -> None:
+        with admin.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE balance_observations "
+                f"ALTER observed_at SET DEFAULT {default}"
+            )
+
+    with admin.begin() as conn:
+        # Each second lasts for four reads.
+        conn.exec_driver_sql("CREATE SEQUENCE ticks MINVALUE 0")
+        conn.exec_driver_sql("GRANT USAGE ON ticks TO app")
+    start = datetime(2100, 1, 1, tzinfo=UTC)
+    forget = sa.delete(Observation).where(Observation.observed_at >= start)
+    set_clock("to_timestamp(4102444800 + nextval('ticks') / 4)")
+    try:
+        # Different entries are all stored, in order, with or without a request ID.
+        saved = [save(1), save(2), save(3, 7101), save(4, 7102), save(4)]
+        assert [row.amount for row in saved] == [1, 2, 3, 4, 4]
+        assert [row.request_id and row.request_id.int for row in saved] == [
+            None,
+            None,
+            7101,
+            7102,
+            None,
+        ]
+        times = [row.observed_at for row in saved]
+        assert times == sorted(set(times))
+        with pytest.raises(RequestConflict):
+            save(5, 7101)
+
+        # Copies of one request that start together all return its one entry.
+        with ThreadPoolExecutor(4) as pool:
+            for request in range(7201, 7226):
+                with admin.begin() as conn:
+                    conn.exec_driver_sql(
+                        "LOCK TABLE balance_observations IN EXCLUSIVE MODE"
+                    )
+                    conn.execute(forget)
+                    conn.exec_driver_sql("SELECT setval('ticks', 0, false)")
+                    copies = [pool.submit(save, 5, request) for _ in range(4)]
+                    wait_for_saves(admin, 4)
+                assert len({copy.result().observed_at for copy in copies}) == 1
+    finally:
+        engine.dispose()
+        set_clock("clock_timestamp()")
+        with admin.begin() as conn:
+            conn.exec_driver_sql("DROP SEQUENCE ticks")
+            conn.execute(forget)
+
+
+def wait_for_saves(admin: Engine, count: int) -> None:
+    """Wait until this many saves stand in line for a lock."""
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    for _ in range(500):
+        with admin.connect() as conn:
+            if conn.scalar(waiting) == count:
+                return
+        time.sleep(0.01)
+    pytest.fail("The saves did not wait for the lock")
+
+
 def test_archive_keeps_history(runtime: Engine) -> None:
     day = OBSERVED.date()
     card = UUID(int=103)
@@ -1354,7 +1448,10 @@ def test_browser_manual_preview() -> None:
             ),
         )
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
-        page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
+        opened = page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
+        assert opened
+        assert opened.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert opened.headers["x-content-type-options"] == "nosniff"
 
         card = page.get_by_role("article", name="Pinecrest Household Checking")
         active = page.get_by_text("6 accounts", exact=True)

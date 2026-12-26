@@ -15,6 +15,7 @@ from .downloads import router as downloads
 from .errors import handle_errors
 from .holdings import router as holdings
 from .imports import router as imports
+from .limits import BodyLimit
 from .linking import router as linking
 from .overview import router as overview
 from .privacy import router as privacy
@@ -42,6 +43,10 @@ async def private_responses(
     if request.url.path.startswith("/v1/"):
         response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+# Added last, so it comes before everything else.
+app.add_middleware(BodyLimit)
 
 
 class DemoChecking(BaseModel):

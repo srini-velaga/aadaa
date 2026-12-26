@@ -8,6 +8,7 @@ import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { AppShell } from "../components/shell/app-shell";
 import type { SignInConfig } from "./config";
+import { InactivityWarning } from "./inactivity-warning";
 import { SessionLink } from "./session-link";
 import { SessionStatus } from "./session-status";
 import { useSession } from "./use-session";
@@ -60,7 +61,7 @@ export function PrivateShell({
   config: SignInConfig;
   children: ReactNode;
 }) {
-  const { snapshot } = useSession(config);
+  const { snapshot, session } = useSession(config);
   const signedIn = snapshot.sessionId !== null;
   const signedOut = !signedIn && (snapshot.flow ?? snapshot.error) !== null;
   // Also for someone who comes from the sign-in page, whose form is gone too.
@@ -79,6 +80,10 @@ export function PrivateShell({
   return (
     <AppShell session={<SessionLink />} hideMenu={!signedIn}>
       {children}
+      <InactivityWarning
+        signOutAt={snapshot.signOutAt}
+        onStay={() => session?.stay()}
+      />
     </AppShell>
   );
 }

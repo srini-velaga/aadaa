@@ -10,18 +10,24 @@ let unavailable = false;
 let opening: Promise<Session> | null = null;
 
 /**
- * One session for the whole tab. Pages must not create their own. Loaded on
+ * One session object for the whole tab. Pages must not create their own. Loaded on
  * demand, so the demo never downloads the sign-in code.
  */
 function open(config: SignInConfig) {
   opening ??= import("./session").then(({ createSession }) => {
     shared = createSession(config, {
-      storage: window.sessionStorage,
+      own: window.sessionStorage,
+      shared: window.localStorage,
       origin: window.location.origin,
     });
     return shared;
   });
   return opening;
+}
+
+/** Ends a stored session that was not used for too long, on a page without one. */
+export function endStoredSession(config: SignInConfig) {
+  open(config).catch(() => {});
 }
 
 const getSnapshot = () =>

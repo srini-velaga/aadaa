@@ -29,10 +29,12 @@ from capability_suite_test import (
 from financial_core.accounts import Money
 from financial_core.ledger import Category
 from providers.contracts import (
+    Access,
     Capability,
     ConnectionClosed,
     ConnectionStatus,
     CursorRejected,
+    KeysRejected,
     LinkRejected,
     Position,
     ProviderAccount,
@@ -262,6 +264,8 @@ PAYROLL = ProviderTransaction(
     "PAYROLL",
     posted_on=date(2026, 11, 2),
     category="income",
+    category_detail="INCOME_SALARY",
+    category_confidence="HIGH",
 )
 GROCERY = ProviderTransaction(
     "",
@@ -271,6 +275,8 @@ GROCERY = ProviderTransaction(
     posted_on=date(2026, 11, 3),
     merchant="Corner Grocery",
     category="groceries",
+    category_detail="FOOD_AND_DRINK_GROCERIES",
+    category_confidence="HIGH",
 )
 REFUND = replace(
     GROCERY,
@@ -287,7 +293,12 @@ COFFEE = ProviderTransaction(
     merchant="Harbor Coffee",
 )
 COFFEE_POSTED = replace(
-    COFFEE, amount=usd("-5.25"), posted_on=date(2026, 11, 6), category="dining"
+    COFFEE,
+    amount=usd("-5.25"),
+    posted_on=date(2026, 11, 6),
+    category="dining",
+    category_detail="FOOD_AND_DRINK_COFFEE",
+    category_confidence="HIGH",
 )
 FUEL = ProviderTransaction(
     "", CHECKING, usd("-100"), "FUEL HOLD", authorized_on=date(2026, 11, 5)
@@ -360,7 +371,7 @@ def brokerage() -> PlaidHarness:
                 positions=[
                     # Two rows at the institution, for two ways of paying in.
                     Position(
-                        Security("", "Broad Index", SecurityType.FUND, "SYNX"),
+                        Security("", "Broad Index", SecurityType.FUND, "SYNX", "etf"),
                         Decimal("50.5"),
                         usd("250.1"),
                         priced,
@@ -368,14 +379,21 @@ def brokerage() -> PlaidHarness:
                     ),
                     # Quoted for 100 of face value, and returned for 1.
                     Position(
-                        Security("", "Synthetic Treasury 4.5%", SecurityType.BOND),
+                        Security(
+                            "",
+                            "Synthetic Treasury 4.5%",
+                            SecurityType.BOND,
+                            type="fixed income",
+                        ),
                         Decimal(5000),
                         usd("0.985"),
                         priced,
                         usd("4925"),
                     ),
                     Position(
-                        Security("", "Private Fund", SecurityType.FUND),
+                        Security(
+                            "", "Private Fund", SecurityType.FUND, type="mutual fund"
+                        ),
                         Decimal("12.5"),
                         None,
                         None,
@@ -383,7 +401,11 @@ def brokerage() -> PlaidHarness:
                     ),
                     Position(
                         Security(
-                            "", "Synthetic Euro Works", SecurityType.EQUITY, "SYNE"
+                            "",
+                            "Synthetic Euro Works",
+                            SecurityType.EQUITY,
+                            "SYNE",
+                            "equity",
                         ),
                         Decimal(3),
                         euros,
@@ -392,7 +414,11 @@ def brokerage() -> PlaidHarness:
                     ),
                     Position(
                         Security(
-                            "", "Synthetic Money Market", SecurityType.FUND, "SYNMM"
+                            "",
+                            "Synthetic Money Market",
+                            SecurityType.FUND,
+                            "SYNMM",
+                            "cash",
                         ),
                         Decimal(100),
                         usd("1"),
@@ -400,7 +426,9 @@ def brokerage() -> PlaidHarness:
                         usd("100"),
                     ),
                     Position(
-                        Security("", "U S Dollar", SecurityType.CASH, "CUR:USD"),
+                        Security(
+                            "", "U S Dollar", SecurityType.CASH, "CUR:USD", "cash"
+                        ),
                         Decimal("500.74"),
                         usd("1"),
                         priced,
@@ -568,6 +596,23 @@ def test_balances_are_dated_by_the_last_update(
     assert balances[1].observed_at == updated
 
 
+def test_only_credit_has_a_credit_limit(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    [checking, _, card] = harness.plaid.accounts["accounts"]
+
+    def limits() -> list[Money | None]:
+        found = supported(harness.provider.fetch_balances(credential))
+        return [balance.credit_limit for balance in found]
+
+    # Plaid calls an agreed overdraft on a checking account a limit too.
+    checking["balances"]["limit"] = 500
+    assert limits() == [None, None, usd("2000")]
+    for unknown in ({"limit": None}, {"limit": "2000"}, {"iso_currency_code": None}):
+        card["balances"] = card["balances"] | {"limit": 2000} | unknown
+        assert limits() == [None, None, None]
+
+
 def test_balances_wait_for_the_first_update(
     harness: PlaidHarness, credential: Secret
 ) -> None:
@@ -594,6 +639,36 @@ def test_sync_requests(harness: PlaidHarness, credential: Secret) -> None:
         "options": {"personal_finance_category_version": "v2"},
     }
     assert second == {**first, "cursor": "item1-1"}
+
+
+def test_the_details_of_a_row_are_kept(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    details = {
+        "merchant_entity_id": "synthetic-merchant",
+        "authorized_date": "2026-11-01",
+        "personal_finance_category": {
+            "primary": "TRAVEL",
+            "detailed": "TRAVEL_FLIGHTS",
+            "confidence_level": "VERY_HIGH",
+        },
+    }
+    unknown = dict.fromkeys(details)
+    codes = {"personal_finance_category": {"primary": "TRAVEL", "detailed": 7}}
+
+    def found(changes: dict[str, Any]) -> tuple[Any, ...]:
+        [kept] = page(harness, credential, added=[row(**changes)]).added
+        assert kept.posted_on == date(2026, 11, 3)
+        return (
+            kept.merchant_id,
+            kept.authorized_on,
+            kept.category_detail,
+            kept.category_confidence,
+        )
+
+    day = date(2026, 11, 1)
+    assert found(details) == ("synthetic-merchant", day, "TRAVEL_FLIGHTS", "VERY_HIGH")
+    assert found(unknown) == found(unknown | codes) == (None,) * 4
 
 
 def test_a_pending_row_is_dated_when_it_happened(
@@ -925,6 +1000,47 @@ def test_rows_of_one_security_are_added_up(
     assert (found.price, found.value) == (None, None)
 
 
+def test_what_was_paid_is_added_up_or_unknown(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    one, two = {"cost_basis": 100.1}, {"cost_basis": 0.2}
+    assert held(holder, one, two).cost_basis == usd("100.3")
+    assert held(holder, {"cost_basis": 0}).cost_basis == usd("0")
+    # Part of a price would look like a gain that never was.
+    assert held(holder, one, {"cost_basis": None}).cost_basis is None
+    assert held(holder, one, two | {"iso_currency_code": "EUR"}).cost_basis is None
+
+
+def test_the_kind_of_a_security_is_kept_in_plaids_words(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    holdings = holder[0].plaid.holdings
+    assert holdings
+    for kind, sector in (("cryptocurrency", "Finance"), (None, None)):
+        holdings["securities"][0] |= {"type": kind, "sector": sector}
+        security = held(holder, {}).security
+        assert (security.type, security.sector) == (kind, sector)
+        assert security.kind == SecurityType.OTHER
+
+
+def test_a_margin_loan_belongs_to_its_account(
+    holder: tuple[PlaidHarness, Secret],
+) -> None:
+    harness, credential = holder
+    assert harness.plaid.holdings
+
+    def loans() -> list[Money | None]:
+        report = supported(harness.provider.fetch_positions(credential))
+        return [snapshot.margin_loan for snapshot in report.snapshots]
+
+    assert loans() == [None, None]
+    owing = deepcopy(harness.plaid.accounts["accounts"])
+    owing[0]["balances"]["margin_loan_amount"] = 1500.25
+    answer = harness.plaid.holdings | {"accounts": owing}
+    harness.plaid.queued[HOLDINGS] = [reply(answer)]
+    assert loans() == [usd("1500.25"), None]
+
+
 @pytest.mark.parametrize("security", ["secIndex", "secCash"])
 def test_a_value_of_zero_beside_a_real_price_is_not_believed(
     holder: tuple[PlaidHarness, Secret], security: str
@@ -1035,7 +1151,7 @@ def test_holdings_that_are_not_shared_are_unsupported(
     ("answer", "expected"),
     [
         (rejected("PRODUCT_NOT_READY"), ProviderUnavailable),
-        (rejected("INVALID_API_KEYS"), ProviderError),
+        (rejected("INVALID_API_KEYS"), KeysRejected),
         (Reply(200, b"not JSON"), ProviderError),
         (reply({"accounts": [], "holdings": []}), ProviderError),
         # An account that is not in the answer.
@@ -1110,9 +1226,9 @@ def test_a_sign_in_that_expires_during_the_request_is_not_unsupported(
         (Reply(502, DEEP_NESTING), ProviderUnavailable),
         (ConnectionResetError(DETAIL), ProviderUnavailable),
         # Trying these again would not help, and they do not end the connection.
-        (rejected("INVALID_API_KEYS"), ProviderError),
+        (rejected("INVALID_API_KEYS"), KeysRejected),
         # Plaid also answers this when the token belongs to another environment.
-        (rejected("INVALID_ACCESS_TOKEN"), ProviderError),
+        (rejected("INVALID_ACCESS_TOKEN"), KeysRejected),
         (rejected("INSTITUTION_NO_LONGER_SUPPORTED"), ProviderError),
         (rejected("TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED"), ProviderError),
         (Reply(200, b"not JSON"), ProviderError),
@@ -1149,13 +1265,13 @@ def test_a_configuration_mistake_does_not_look_like_a_removal(
 ) -> None:
     wrong_environment = rejected("INVALID_ACCESS_TOKEN")
     for path, call in (
-        ("/item/get", harness.provider.connection_status),
+        ("/item/get", harness.provider.fetch_access),
         ("/item/remove", harness.provider.disconnect),
     ):
         harness.plaid.queued[path] = [wrong_environment]
         with pytest.raises(ProviderError) as error:
             call(credential)
-        assert type(error.value) is ProviderError
+        assert type(error.value) is KeysRejected
 
 
 def test_an_expired_sign_in_is_noticed_behind_cached_data(
@@ -1169,15 +1285,30 @@ def test_an_expired_sign_in_is_noticed_behind_cached_data(
             fetch(credential)
 
 
+def test_the_end_of_the_owners_permission_is_read(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    item = harness.plaid.item["item"]
+    # A time without an offset does not say when it ends.
+    for value, expected in (
+        ("2027-11-06T14:30:00Z", datetime(2027, 11, 6, 14, 30, tzinfo=UTC)),
+        ("2027-11-06T14:30:00", None),
+        (None, None),
+    ):
+        item["consent_expiration_time"] = value
+        access = harness.provider.fetch_access(credential)
+        assert access == Access(ConnectionStatus.ACTIVE, expected)
+
+
 def test_an_institution_outage_does_not_end_the_connection(
     harness: PlaidHarness, credential: Secret
 ) -> None:
     harness.plaid.items[credential.reveal()].error = "INSTITUTION_DOWN"
-    status = harness.provider.connection_status(credential)
+    status = harness.provider.fetch_access(credential).status
     assert status == ConnectionStatus.ACTIVE
     harness.plaid.queued["/item/get"] = [rejected("INTERNAL_SERVER_ERROR", 500)]
     with pytest.raises(ProviderUnavailable):
-        harness.provider.connection_status(credential)
+        harness.provider.fetch_access(credential)
 
 
 # Linking

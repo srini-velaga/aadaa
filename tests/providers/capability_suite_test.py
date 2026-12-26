@@ -268,7 +268,7 @@ class CapabilitySuite:
             first.connection.institution_name,
         )
         assert institution == harness.institution
-        status = harness.provider.connection_status(first.credential)
+        status = harness.provider.fetch_access(first.credential).status
         assert status == ConnectionStatus.ACTIVE
 
     def test_rejected_link(self, harness: Harness) -> None:
@@ -383,12 +383,12 @@ class CapabilitySuite:
         provider = harness.provider
         before = provider.fetch_accounts(credential)
         harness.expire_login(credential)
-        status = provider.connection_status(credential)
+        status = provider.fetch_access(credential).status
         assert status == ConnectionStatus.REAUTH_REQUIRED
         assert_fetches_raise(ReauthRequired, harness, credential)
         link_token = provider.start_link(UUID(int=1), credential)
         harness.finish_relink(credential, link_token)
-        assert provider.connection_status(credential) == ConnectionStatus.ACTIVE
+        assert provider.fetch_access(credential).status == ConnectionStatus.ACTIVE
         assert provider.fetch_accounts(credential) == before
 
     def test_disconnect(self, harness: Harness, credential: Secret) -> None:
@@ -396,7 +396,7 @@ class CapabilitySuite:
         other = connect(harness).credential
         provider.disconnect(credential)
         provider.disconnect(credential)
-        status = provider.connection_status(credential)
+        status = provider.fetch_access(credential).status
         assert status == ConnectionStatus.DISCONNECTED
         assert_fetches_raise(ConnectionClosed, harness, credential)
         with pytest.raises(ConnectionClosed) as error:

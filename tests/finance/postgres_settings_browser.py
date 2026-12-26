@@ -3,6 +3,7 @@
 import io
 import re
 from collections.abc import Callable
+from urllib.parse import urljoin
 from zipfile import ZipFile
 
 import pytest
@@ -34,13 +35,11 @@ def open_settings(page: Page, url: str, email: str) -> None:
 
 def end_session(page: Page) -> None:
     """Do what another tab with the same session does when it signs out."""
-    page.evaluate("""() => {
-        const { access_token } = JSON.parse(sessionStorage["aadaa-session"]);
-        const payload = access_token.split(".")[1];
-        const { session_id } = JSON.parse(
-            atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-        new BroadcastChannel("aadaa-session-ended").postMessage(session_id);
-    }""")
+    other = page.context.new_page()
+    # A page that does not look at the session itself.
+    other.goto(urljoin(page.url, "/preview/none"))
+    other.evaluate("localStorage.clear()")
+    other.close()
 
 
 def press_until(page: Page, done: Callable[[], bool]) -> None:
@@ -73,7 +72,7 @@ def test_browser_export_and_deletion(
             add_long_history(conn, conn.scalars(query).one())
         browser = playwright.chromium.launch()
         first, second = USERS
-        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page = browser.new_context(viewport={"width": 360, "height": 800}).new_page()
         main = page.get_by_role("main")
         controls = main.get_by_role("button", name=re.compile("Download|Delete|Cancel"))
         code = main.get_by_label(CODE)
@@ -145,12 +144,12 @@ def test_browser_export_and_deletion(
         expect(controls).to_have_count(0)
         expect(page.get_by_role("link", name="Sign in", exact=True)).to_be_visible()
         assert_fits(page, "after deletion")
-        assert page.evaluate("sessionStorage.length") == 0
+        assert page.evaluate("localStorage.length + sessionStorage.length") == 0
         assert asked_to_be_deleted() == [1]
 
         # Someone who comes back before the answer sees that the request is on its way.
         # Trouble with the next try must not hide that it may have started.
-        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page = browser.new_context(viewport={"width": 360, "height": 800}).new_page()
         main = page.get_by_role("main")
         open_settings(page, url, second)
 
