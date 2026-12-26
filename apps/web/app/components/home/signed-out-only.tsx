@@ -24,7 +24,9 @@ function isSignedIn(key: string, activityKey: string, limit: number) {
     const { access_token } = JSON.parse(localStorage.getItem(key) ?? "{}");
     const payload = access_token.split(".")[1];
     const text = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
-    return JSON.parse(text).aal === "aal2";
+    const { aal, amr } = JSON.parse(text);
+    const byPasskey = (step: { method: string }) => step.method === "passkey";
+    return aal === "aal2" || amr.some(byPasskey);
   } catch {
     return false;
   }

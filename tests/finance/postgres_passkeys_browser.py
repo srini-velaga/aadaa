@@ -203,9 +203,10 @@ def test_passkeys(
         page.wait_for_url(f"{SITE}/overview")
         expect(page.get_by_role("listitem").filter(has_text=ACCOUNT)).to_be_visible()
         expect(offer).to_have_count(0)
-        # Another tab and a reload have the same session.
+        # Another tab and a reload have the same session, and / opens the app.
         other = context.new_page()
-        other.goto(f"{SITE}/overview")
+        other.goto(SITE)
+        other.wait_for_url(f"{SITE}/overview")
         expect(other.get_by_role("listitem").filter(has_text=ACCOUNT)).to_be_visible()
         other.close()
         page.reload()

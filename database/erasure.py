@@ -12,7 +12,7 @@ from sqlalchemy import Connection, Engine, create_engine, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import maintenance_url
-from database.models import Base, Erasure, Owner, ProviderConnection, SyncJob
+from database.models import Base, Erasure, Owner, Passkey, ProviderConnection, SyncJob
 from database.refresh import withdraw_consent
 
 logger = logging.getLogger(__name__)
@@ -145,6 +145,17 @@ def withdraw_again(engine: Engine, connection_ids: Iterable[UUID]) -> int:
         return len(found)
 
 
+def forget_passkeys(engine: Engine) -> int:
+    """Allow no passkey after a restore, and end the sessions that they opened.
+
+    The backup can hold one that its owner removed since. Everyone can sign in with
+    codes and set up a new one. Returns how many there were.
+    """
+    with engine.begin() as conn:
+        _require_administrator(conn)
+        return conn.execute(sa.delete(Passkey)).rowcount
+
+
 def _require_administrator(conn: Connection) -> None:
     able = "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
     if not conn.scalar(text(able)):
@@ -160,6 +171,7 @@ def main() -> None:
     print(f"Asked again for {erase_again(engine, given.owners)} owners.")
     count = withdraw_again(engine, given.connections)
     print(f"Withdrew consent again for {count} connections.")
+    print(f"Removed {forget_passkeys(engine)} passkeys. Their owners can add new ones.")
 
 
 if __name__ == "__main__":

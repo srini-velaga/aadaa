@@ -42,6 +42,8 @@ authenticator yet, as an invitation does.
 **A restore opens to nobody until deletions are repeated.** It loads into an empty
 database that none of our logins can use yet. `make db-after-restore` from 0022 comes
 before creating the logins, so someone who deleted their account is never let back in.
+It also removes every [passkey](0036-passkeys.md), because an older copy can allow one that
+its owner has removed since.
 
 **One alert covers a failure and a job that never ran:** no success within 25 hours. It
 emails the owner every day until it is solved, and names the job and the time, never data. Setting it up before the
