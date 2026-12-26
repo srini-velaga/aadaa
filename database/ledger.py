@@ -23,6 +23,7 @@ from database.models import (
     CategoryOverride,
     CategoryRule,
     LeftOutTransaction,
+    PossibleCopy,
     TransactionRow,
     TransferLink,
 )
@@ -875,12 +876,53 @@ def lock_ledger(conn: Connection, owner_id: UUID) -> None:
     )
 
 
+def _taken_over(owner_id: UUID) -> sa.Subquery:
+    """Each typed-in account that a bank's continues, with the bank's first posted day.
+
+    What the owner uploaded for that day and later ones is in the bank's history too.
+    The account with the ID of the question is the bank's. See ADR 0034.
+    """
+    row = aliased(TransactionRow)
+    return (
+        select(
+            PossibleCopy.same_as.label("account_id"),
+            sa.func.min(row.posted_on).label("since"),
+        )
+        .join(
+            row,
+            sa.and_(
+                row.owner_id == PossibleCopy.owner_id, row.account_id == PossibleCopy.id
+            ),
+        )
+        .where(
+            PossibleCopy.owner_id == owner_id,
+            PossibleCopy.same_as.is_not(None),
+            row.current,
+            ~row.pending,
+        )
+        .group_by(PossibleCopy.same_as)
+        .subquery("taken_over")
+    )
+
+
+def counts(owner_id: UUID) -> sa.ColumnElement[bool]:
+    """Whether a transaction is current, and not one that a bank has taken over."""
+    taken = _taken_over(owner_id)
+    return sa.and_(
+        TransactionRow.current,
+        ~sa.exists().where(
+            taken.c.account_id == TransactionRow.account_id,
+            taken.c.since <= TransactionRow.posted_on,
+        ),
+    )
+
+
 def _current(conn: Connection, owner_id: UUID, *transaction_ids: UUID) -> bool:
     found = conn.scalars(
         select(TransactionRow.id).where(
             TransactionRow.owner_id == owner_id,
             TransactionRow.id.in_(transaction_ids),
-            TransactionRow.current,
+            counts(owner_id),
         )
     )
     return set(found) == set(transaction_ids)
@@ -980,10 +1022,10 @@ def rule_may_change() -> sa.ColumnElement[bool]:
 def load_ledger(
     conn: Connection, owner_id: UUID, *, demo: bool = False
 ) -> tuple[list[Transaction], list[TransferDecision]]:
-    """Load every current row and transfer answer, as cash_flow expects them.
+    """Load every row that counts and transfer answer, as cash_flow expects them.
 
-    The demo has no left-out rows and no category rules. Its database can be older than
-    their tables, and its login has no access to them.
+    The demo has no left-out rows, category rules or banks. Its database can be older
+    than their tables, and its login has no access to them.
     """
     # One statement sees one moment. With two, a sync could commit in between and
     # leave an answer pointing at a row that the first read did not return.
@@ -1025,11 +1067,14 @@ def load_ledger(
         .order_by(TransactionRow.posted_on, TransactionRow.id, TransferLink.inflow_id)
     )
     if not demo:
+        taken = _taken_over(owner_id)
         query = (
             query.add_columns(
                 LeftOutTransaction.transaction_id.is_not(None).label("left_out"),
                 CategoryRule.category.label("rule_category"),
+                taken.c.since,
             )
+            .outerjoin(taken, taken.c.account_id == TransactionRow.account_id)
             .outerjoin(
                 LeftOutTransaction,
                 sa.and_(
@@ -1043,8 +1088,12 @@ def load_ledger(
     # A row repeats once for each answer about it as the outflow.
     transactions: dict[UUID, Transaction] = {}
     decisions: list[TransferDecision] = []
+    replaced: set[UUID] = set()
     for row in found:
-        if row.current and row.id not in transactions:
+        # What the owner uploaded gives way to the bank's history.
+        if not demo and row.since is not None and row.posted_on >= row.since:
+            replaced.add(row.id)
+        elif row.current and row.id not in transactions:
             transactions[row.id] = Transaction(
                 owner_id=row.owner_id,
                 id=row.id,
@@ -1061,7 +1110,12 @@ def load_ledger(
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)
             decisions.append(TransferDecision(pair, row.accepted))
-    return list(transactions.values()), decisions
+    # An answer about a replaced row waits with it, and is no gap.
+    return list(transactions.values()), [
+        decision
+        for decision in decisions
+        if replaced.isdisjoint((decision.pair.outflow_id, decision.pair.inflow_id))
+    ]
 
 
 def _category(value: str | None) -> Category | None:

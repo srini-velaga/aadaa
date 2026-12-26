@@ -14,7 +14,7 @@ from financial_core.ledger import SPENDING, Category
 from sqlalchemy import Connection, select
 
 from database.activity import record_activity
-from database.ledger import lock_ledger, rule_applies, rule_may_change
+from database.ledger import counts, lock_ledger, rule_applies, rule_may_change
 from database.models import CategoryOverride, CategoryRule, TransactionRow
 
 
@@ -60,9 +60,7 @@ def load_rules(
             CategoryRule.category,
             sa.func.count(TransactionRow.id).label("transactions"),
         )
-        .outerjoin(
-            TransactionRow, sa.and_(rule_applies(), TransactionRow.current, _OPEN)
-        )
+        .outerjoin(TransactionRow, sa.and_(rule_applies(), counts(owner_id), _OPEN))
         .where(CategoryRule.owner_id == owner_id)
         .group_by(CategoryRule.owner_id, CategoryRule.id)
         .order_by(CategoryRule.merchant_key)
@@ -96,7 +94,7 @@ def preview_rule(
         .where(
             TransactionRow.owner_id == owner_id,
             TransactionRow.id == transaction_id,
-            TransactionRow.current,
+            counts(owner_id),
             TransactionRow.merchant_key.is_not(None),
         )
     ).one_or_none()
@@ -110,7 +108,7 @@ def preview_rule(
         .where(
             TransactionRow.owner_id == owner_id,
             TransactionRow.merchant_key == chosen.merchant_key,
-            TransactionRow.current,
+            counts(owner_id),
             rule_may_change(),
             _OPEN,
             now.is_distinct_from(category.value),

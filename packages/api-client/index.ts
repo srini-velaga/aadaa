@@ -405,8 +405,8 @@ export interface paths {
          * Change Answer
          * @description Change an answer from answered_copies. A background update carries it out.
          *
-         *     Until then the totals follow the answer before. An answer that can no longer change
-         *     is not found.
+         *     Until then the totals follow the answer before. Between a typed-in account and
+         *     another account, it holds at once. An answer that can no longer change is not found.
          */
         put: operations["change_answer_v1_connections__connection_id__possible_copies__copy_id__put"];
         /**
@@ -976,6 +976,11 @@ export interface components {
             archived_at: string | null;
             /** @description The entry that counts today, as in the overview. Null when the account has none. A null amount inside it is unknown too. */
             balance: components["schemas"]["Balance"] | null;
+            /**
+             * Continued By
+             * @description For an account that was typed in, the bank's account that it turned out to be. It is archived then, but net worth counts it until the day of the first known balance there.
+             */
+            continued_by: string | null;
             /** Currency */
             currency: string;
             /**
@@ -1071,7 +1076,7 @@ export interface components {
             change_is_late: boolean;
             /**
              * Changing
-             * @description True until a background update has carried out that answer. Every total still follows the one before.
+             * @description True until a background update has carried out that answer. Every total still follows the one before. Never for a typed-in account, where an answer holds at once.
              */
             changing: boolean;
             /** Currency */
@@ -1183,7 +1188,7 @@ export interface components {
             next_attempt_at: string | null;
             /**
              * Possible Copies
-             * @description Accounts that count in no total, because the bank may have given an account that is already here a new ID. Ask the owner about each one.
+             * @description Accounts that count in no total, because the bank may have given an account that is already here a new ID, or the owner may have typed it in. Ask the owner about each one.
              */
             possible_copies: components["schemas"]["PossibleCopy"][];
             /**
@@ -1453,7 +1458,7 @@ export interface components {
         CopyAnswer: {
             /**
              * Same As
-             * @description The account from may_be that this is, which then goes on with its history. Null if it is another account, which is then added.
+             * @description The account from may_be that this is. One of the bank goes on with its history. One that the owner typed in is archived, and the bank's account is added and counts from the day of its first balance. Null if it is another account, which is then added.
              */
             same_as: string | null;
         };
@@ -2174,7 +2179,7 @@ export interface components {
             mask: string | null;
             /**
              * May Be
-             * @description The accounts it may be. The bank no longer lists these.
+             * @description The accounts it may be. The bank no longer lists these, or the owner typed them in, which their source tells.
              */
             may_be: string[];
             /** Name */

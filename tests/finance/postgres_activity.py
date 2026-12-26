@@ -265,6 +265,9 @@ def person(
     owners: dict[int, UUID],  # noqa: F811
     token: Callable[..., str],
 ) -> Person:
+    with admin.begin() as conn:
+        # As if nobody had typed them in, or the owner would be asked about each one.
+        conn.execute(sa.update(AccountRow).values(source="synthetic"))
     return Person(admin, token, owners[1])
 
 
@@ -287,7 +290,8 @@ def own_accounts(person: Person) -> str:
     new = {
         "request_id": account_id,
         "name": "Orchid Reserve",
-        "kind": "checking",
+        # Another type and name than the bank's, or the owner would be asked about it.
+        "kind": "savings",
         "currency": "USD",
         "institution_name": "Orchid Reserve Bank",
         "opening_balance": {"amount": "731.55", "as_of": "2026-12-01"},
@@ -408,9 +412,9 @@ def banks(
     """Link a bank, then everything that can happen to it. Return the connection."""
     plaid.history = [food(name=SHOP)]
     before = len(person.log())
-    connection = link(person, plaid, CHECKING | {"name": "Orchid Reserve"}, BROKERAGE)[
-        "id"
-    ]
+    connection = link(
+        person, plaid, CHECKING | {"name": "Orchid Reserve four"}, BROKERAGE
+    )["id"]
     started, linked = person.log()[before:]
     assert (started.action, linked.action) == ("bank_link_started", "bank_linked")
     assert str(linked.record_id) == connection

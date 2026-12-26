@@ -59,7 +59,10 @@ class PossibleCopy(BaseModel):
     kind: AccountType
     currency: str
     may_be: list[UUID] = Field(
-        description="The accounts it may be. The bank no longer lists these."
+        description=(
+            "The accounts it may be. The bank no longer lists these, or the owner "
+            "typed them in, which their source tells."
+        )
     )
 
 
@@ -73,7 +76,8 @@ class AnsweredCopy(PossibleCopy):
     changing: bool = Field(
         description=(
             "True until a background update has carried out that answer. Every total "
-            "still follows the one before."
+            "still follows the one before. Never for a typed-in account, where an "
+            "answer holds at once."
         )
     )
     change_is_late: bool = Field(
@@ -141,7 +145,8 @@ class BankConnection(BaseModel):
     possible_copies: list[PossibleCopy] = Field(
         description=(
             "Accounts that count in no total, because the bank may have given an "
-            "account that is already here a new ID. Ask the owner about each one."
+            "account that is already here a new ID, or the owner may have typed it in. "
+            "Ask the owner about each one."
         )
     )
     answered_copies: list[AnsweredCopy] = Field(

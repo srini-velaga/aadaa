@@ -14,7 +14,13 @@ from itertools import pairwise
 from operator import attrgetter
 from uuid import UUID
 
-from financial_core.accounts import Account, Money, NetWorth, usd_net_worth
+from financial_core.accounts import (
+    Account,
+    Money,
+    NetWorth,
+    continued_accounts,
+    usd_net_worth,
+)
 from financial_core.cash_flow import (
     MATCH_WINDOW,
     CashFlow,
@@ -84,7 +90,8 @@ def net_worth_by_day(
 
     Pass every shown balance up to the last day. The balances replace the one
     each account carries. An archived account counts on the days before the UTC
-    day it was archived.
+    day it was archived. A typed-in account that a bank's account continues counts
+    until the day of the first known balance there, and the other one from then on.
     """
     if any(a >= b for a, b in pairwise(days)):
         raise ValueError("Expected distinct days in order")
@@ -98,7 +105,28 @@ def net_worth_by_day(
         if entries and entries[-1].as_of == entry.as_of:
             raise ValueError("Expected one balance per account and date")
         entries.append(entry)
-    return [_on(owner_id, owned, history, day) for day in days]
+    # Per account, the first day that it counts and the first that it no longer does.
+    starts: dict[UUID, date] = {}
+    ends = {a.id: archived_on(a) for a in owned}
+    for old_id, new_id in continued_accounts({a.id: a for a in owned}).items():
+        known = (e.as_of for e in history[new_id] if e.amount is not None)
+        starts[new_id] = next(known, date.max)
+        ends[old_id] = min(starts[new_id], ends[new_id])
+    return [
+        _on(
+            owner_id,
+            [a for a in owned if starts.get(a.id, date.min) <= day < ends[a.id]],
+            history,
+            day,
+        )
+        for day in days
+    ]
+
+
+def archived_on(account: Account) -> date:
+    """The first day that leaves an account out, or the end of time."""
+    archived = account.archived_at
+    return date.max if archived is None else archived.astimezone(UTC).date()
 
 
 def _on(
@@ -111,9 +139,6 @@ def _on(
     gaps: list[UUID] = []
     dates: dict[UUID, date] = {}
     for account in accounts:
-        archived = account.archived_at
-        if archived is not None and archived.astimezone(UTC).date() <= day:
-            continue
         entries = history[account.id]
         position = bisect_right(entries, day, key=attrgetter("as_of"))
         latest = entries[position - 1] if position else None
@@ -205,7 +230,8 @@ def monthly_cash_flow(
     of its transfer can be, however far away the owner accepted one. It can also
     decide a match further away, through other transfers of the same amount, and that
     is not marked. Without a date, it could belong to any month before its account
-    was archived.
+    was archived. A bank's account also covers what the typed-in account that it
+    continues had, which is not reported by itself.
     """
     if not months or any(next_month(a) != b for a, b in pairwise(months)):
         raise ValueError("Expected consecutive months")
@@ -219,10 +245,11 @@ def monthly_cash_flow(
 
     posted: dict[UUID, set[date]] = defaultdict(set)
     active: set[date] = set()
+    continued = continued_accounts({a.id: a for a in accounts})
     for row in transactions:
         if not row.pending:
             month = row.posted_on.replace(day=1)
-            posted[row.account_id].add(month)
+            posted[continued.get(row.account_id, row.account_id)].add(month)
             if row.amount.currency == "USD":
                 active.add(month)
 
@@ -232,6 +259,8 @@ def monthly_cash_flow(
     uncovered: set[date] = set()
     last_open: dict[UUID | None, date] = {}
     for account in accounts:
+        if account.id in continued:
+            continue
         seen = posted.get(account.id)
         covered = [m for m in months if seen and min(seen) <= m <= max(seen)]
         archived = account.archived_at

@@ -6,13 +6,18 @@ The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md and
 
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import islice
 from uuid import UUID
 
-from financial_core.accounts import Account, AccountType, Money
+from financial_core.accounts import (
+    Account,
+    AccountType,
+    Money,
+    continued_accounts,
+)
 from financial_core.ledger import Category, Transaction
 
 MATCH_WINDOW = timedelta(days=6)
@@ -79,11 +84,14 @@ def _ledger(
         if account.owner_id != owner_id or account.id in owned:
             raise ValueError("Expected distinct accounts for a single owner")
         owned[account.id] = account
+    continued = continued_accounts(owned)
     rows: dict[UUID, Transaction] = {}
     for row in sorted(transactions, key=lambda row: (row.posted_on, row.id)):
         if row.owner_id != owner_id or row.account_id not in owned or row.id in rows:
             raise ValueError("Expected distinct transactions in the owner's accounts")
-        rows[row.id] = row
+        # Money cannot move between the two, because they are one account.
+        account_id = continued.get(row.account_id)
+        rows[row.id] = replace(row, account_id=account_id) if account_id else row
     return owned, rows
 
 

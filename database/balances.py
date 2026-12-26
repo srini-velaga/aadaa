@@ -5,11 +5,13 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+import sqlalchemy as sa
 from financial_core.accounts import Account, AccountType
 from sqlalchemy import Connection, Row, Select, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 
-from database.models import AccountRow, Observation
+from database.models import AccountRow, Observation, PossibleCopy
 
 
 class RequestConflict(ValueError):
@@ -87,10 +89,35 @@ def latest_balances(owner_id: UUID, day: date) -> Select[Any]:
     )
 
 
-def accounts_on(conn: Connection, owner_id: UUID, day: date) -> list[Account]:
-    """Load every account with its balance as of a day, archived ones included."""
+def continued_accounts(owner_id: UUID) -> Select[Any]:
+    """Select each typed-in account that the owner said is a bank's, and that one.
+
+    An answer about two accounts of a bank leaves only one of them, so there is no
+    account with the ID of the question then. See ADR 0034.
+    """
+    other = aliased(AccountRow)
+    return (
+        select(PossibleCopy.same_as.label("old_id"), PossibleCopy.id.label("new_id"))
+        .join(
+            other,
+            sa.and_(
+                other.owner_id == PossibleCopy.owner_id, other.id == PossibleCopy.id
+            ),
+        )
+        .where(PossibleCopy.owner_id == owner_id, PossibleCopy.same_as.is_not(None))
+    )
+
+
+def accounts_on(
+    conn: Connection, owner_id: UUID, day: date, *, demo: bool = False
+) -> list[Account]:
+    """Load every account with its balance as of a day, archived ones included.
+
+    The demo has no banks. Its database can be older than their tables, and its login
+    has no access to them.
+    """
     shown = latest_balances(owner_id, day).subquery()
-    rows = conn.execute(
+    query = (
         select(
             AccountRow.id,
             AccountRow.kind,
@@ -102,6 +129,12 @@ def accounts_on(conn: Connection, owner_id: UUID, day: date) -> list[Account]:
         .where(AccountRow.owner_id == owner_id)
         .order_by(AccountRow.id)
     )
+    if not demo:
+        continued = continued_accounts(owner_id).subquery()
+        query = query.add_columns(continued.c.new_id).outerjoin(
+            continued, continued.c.old_id == AccountRow.id
+        )
+    rows = conn.execute(query)
     return [
         Account(
             owner_id,
@@ -110,6 +143,7 @@ def accounts_on(conn: Connection, owner_id: UUID, day: date) -> list[Account]:
             row.currency,
             row.amount,
             row.archived_at,
+            None if demo else row.new_id,
         )
         for row in rows
     ]

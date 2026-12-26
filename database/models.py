@@ -484,11 +484,12 @@ class ProviderAccountRow(Base):
 
 
 class PossibleCopy(Base):
-    """A provider account that may be one of the owner's accounts under a new ID.
+    """A provider account that may be one of the owner's accounts under a new ID, or
+    one that the owner typed in.
 
     It counts nowhere until the owner decides. If it is another account, that account
-    gets this row's ID. The owner can change the answer, and the worker carries that
-    out. See ADR 0021."""
+    gets this row's ID, also if it goes on from a typed-in one. The owner can change
+    the answer, and the worker carries that out. See ADRs 0021 and 0034."""
 
     __tablename__ = "possible_copies"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -497,7 +498,7 @@ class PossibleCopy(Base):
     source_id: Mapped[str]
     kind: Mapped[str]
     currency: Mapped[str]
-    # The accounts that the provider no longer reported under their old IDs.
+    # Accounts that the provider no longer reported under their old IDs, or typed in.
     may_be: Mapped[list[UUID]] = mapped_column(ARRAY(sa.Uuid()))
     answered_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # One of may_be, or null for another account.

@@ -8,6 +8,7 @@ import base64
 import os
 import re
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from typing import Any
@@ -50,7 +51,6 @@ from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
     auth,
-    running,
     sign_in,
 )
 from sqlalchemy import Engine
@@ -136,6 +136,22 @@ def banks(
     monkeypatch.setattr(postgres_sign_in_browser, "API", api)
     yield
     http.shutdown()
+
+
+@contextmanager
+def running(
+    admin: Engine,  # noqa: F811
+    issuer: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[str]:
+    with postgres_sign_in_browser.running(admin, issuer, monkeypatch) as url:
+        with admin.begin() as conn:
+            # Unlike what a bank brings, or the page would ask about each one.
+            conn.exec_driver_sql(
+                "UPDATE accounts SET kind = CASE kind "
+                "WHEN 'credit_card' THEN 'other_debt' ELSE 'other_asset' END"
+            )
+        yield url
 
 
 def open_accounts(
@@ -1075,6 +1091,103 @@ def test_browser_possible_copies(
         expect(added).to_have_count(0, timeout=15_000)
         shot(page, f"answers-changed-{width}")
         worth("$31.50", False)
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_browser_typed_in_account(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    deliver: Callable[[], None],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+) -> None:
+    """Two banks bring an account that may be the one that the owner typed in."""
+    _, issuer = auth
+    plaid.history = []
+    shapes = [CHECKING]
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_accounts(browser, url, plaid, width, shapes)
+        main = page.get_by_role("main")
+        section = main.get_by_role("region", name="Your banks", exact=True)
+        done = section.get_by_role("status").first
+        confirm = main.get_by_role("group", name="Confirm your answer")
+        mine = main.get_by_role("article", name="My checking")
+        question = main.get_by_role("article", name="Is Everyday Checking an account")
+        other = main.get_by_role("article", name="Is Joint Checking an account")
+        cards = section.get_by_role("article", name=BANK)
+
+        def worth(amount: str, warned: bool) -> None:
+            page.goto(url + "/overview")
+            headline = main.locator(".scene")
+            expect(headline).to_contain_text(amount)
+            ask = "Answer the question on Accounts"
+            expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
+
+        pick(page, "Type it in")
+        main.get_by_label("Account name").fill("My checking")
+        main.get_by_label("Amount").fill("100")
+        main.get_by_role("button", name="Save account").click()
+        expect(mine).to_contain_text("$100.00")
+        for number in (1, 2):
+            pick(page, "Connect a bank")
+            main.get_by_role("button", name="I agree").click()
+            page.get_by_role("dialog").get_by_role("button", name="Finish").click()
+            expect(cards).to_have_count(number)
+            shapes[:] = [
+                CHECKING
+                | {"account_id": "joint", "name": "Joint Checking", "mask": "0009"}
+            ]
+        deliver()
+        worth("$100.00", True)
+
+        page.goto(url + "/accounts")
+        expect(other).to_be_visible()
+        expect(question).to_contain_text("it looks like one you typed in")
+        expect(question).to_contain_text("Already here, typed in")
+        shot(page, f"typed-in-{width}")
+        question.get_by_role("button", name="Same as My checking").click()
+        expect(confirm).to_contain_text("My checking is archived and keeps its history")
+        expect(confirm).to_contain_text("a different account is left for Joint")
+        shot(page, f"typed-in-confirm-{width}")
+        confirm.get_by_role("button", name="Confirm: same account").click()
+        expect(done).to_contain_text("which takes over from My checking")
+        expect(done).to_contain_text("Also added as a different account: Joint")
+        expect(done).to_be_focused()
+        expect(question).to_have_count(0)
+        # The answer settled the question of the other bank too.
+        expect(other).to_have_count(0)
+        expect(mine.get_by_role("button", name="Archive")).to_have_count(0)
+        # The bank's balance is still on its way, and the page's parts still add up.
+        main.get_by_role("button", name="Archived accounts").click()
+        expect(mine).to_contain_text("counts until your bank’s first balance arrives")
+        expect(main.locator(".scene")).to_contain_text("$100.00")
+        expect(main).not_to_contain_text("do not match")
+        deliver()
+        everyday = main.get_by_role("article", name="Everyday Checking")
+        expect(everyday).to_contain_text("$10.50", timeout=15_000)
+        expect(mine).to_contain_text("does not count in your totals")
+        shot(page, f"typed-in-answered-{width}")
+        worth("$21.00", False)
+
+        # It was another account after all, so all of them count, without a wait.
+        page.goto(url + "/accounts")
+        section.get_by_role(
+            "button", name=re.compile("about Everyday Checking")
+        ).click()
+        again = main.get_by_role("article", name=re.compile("answer about"))
+        expect(again).to_contain_text("is the same account as My checking")
+        again.get_by_role("button", name="A different account").click()
+        expect(confirm).to_contain_text("My checking counts again")
+        shot(page, f"typed-in-change-{width}")
+        confirm.get_by_role("button", name="Confirm: different account").click()
+        expect(done).to_contain_text("totals follow it now")
+        expect(mine).to_contain_text("$100.00")
+        expect(mine.get_by_role("button", name="Archive")).to_be_visible()
+        worth("$121.00", False)
         browser.close()
 
 

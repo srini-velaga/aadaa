@@ -1,21 +1,29 @@
 """Store consents, and the connection that each one leads to. See ADR 0021."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
-from financial_core.account_matching import UNNAMED, Description, match_accounts
+from financial_core.account_matching import (
+    UNNAMED,
+    Description,
+    match_accounts,
+    may_be_typed_in,
+)
 from financial_core.accounts import AccountType
 from financial_core.activity import Activity
 from financial_core.connections import FREE_BANK_LINKS, ConnectionState
+from financial_core.jobs import JobCause
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.activity import record_activity
+from database.balances import continued_accounts
 from database.holdings import move_holdings
+from database.jobs import add_job
 from database.ledger import lock_ledger, split_transactions
 from database.models import (
     AccountRow,
@@ -34,6 +42,8 @@ from database.sync import (
     start_over,
 )
 
+# The source of an account that its owner typed in.
+TYPED_IN = "manual"
 # accounts.institution_name holds no more.
 LONGEST_INSTITUTION = 80
 # Longer than a request takes, even when the provider answers slowly. If one is slower
@@ -52,7 +62,10 @@ class SourceAccount:
 
 @dataclass(frozen=True)
 class Copy:
-    """An account that the provider lists as new and that the owner may have already."""
+    """An account that the provider lists as new and that the owner may have already.
+
+    It may be one of the provider's under an old ID, or one that the owner typed in.
+    """
 
     id: UUID
     connection_id: UUID
@@ -224,8 +237,9 @@ def link_new_accounts(
     """Give each account that the provider reports a place, if it has none yet.
 
     It is a new account, one that the owner has under an old ID, or, if that is not
-    certain, a question for the owner. Pass every account that the provider reports,
-    because the ones that are missing may have a new ID. True if one is a new account.
+    certain or the owner may have typed it in, a question for the owner. Pass every
+    account that the provider reports, because the ones that are missing may have a new
+    ID. True if one is a new account.
     """
     lock_ledger(conn, owner_id)
     stored = {
@@ -312,15 +326,37 @@ def link_new_accounts(
         {linked[old_id].account_id for old_id in matches.same.values()},
     )
 
-    asked = {
-        row.source_id: row.id
+    questions = {
+        row.source_id: row
         for row in conn.execute(
-            select(PossibleCopy.source_id, PossibleCopy.id).where(
+            select(PossibleCopy.source_id, PossibleCopy.id, PossibleCopy.may_be).where(
                 *_asked(owner_id, connection_id)
             )
         )
     }
-    for source_id in asked.keys() - matches.unclear.keys():
+    asked = {source_id: row.id for source_id, row in questions.items()}
+    typed_in = _typed_in_accounts(conn, owner_id)
+    unclear: dict[str, list[UUID]] = {}
+    for source_id in new:
+        if source_id in matches.same:
+            continue
+        may_be = [linked[i].account_id for i in matches.unclear.get(source_id, ())]
+        known = questions[source_id].may_be if source_id in questions else ()
+        may_be += [
+            row.id
+            for row in typed_in
+            # One that was archived or renamed after we asked can still be the answer,
+            # and only the question keeps its money from counting twice.
+            if (row.archived_at is None or row.id in known)
+            and may_be_typed_in(
+                _description(row.name, None, AccountType(row.kind), row.currency),
+                reported[source_id],
+                asked=row.id in known,
+            )
+        ]
+        if may_be:
+            unclear[source_id] = may_be
+    for source_id in asked.keys() - unclear.keys():
         conn.execute(
             sa.delete(PossibleCopy).where(
                 PossibleCopy.owner_id == owner_id, PossibleCopy.id == asked[source_id]
@@ -342,16 +378,17 @@ def link_new_accounts(
         # A question keeps its ID, because the owner may be answering it right now.
         question = asked.get(source_id) or uuid4()
         described = (names[source_id], this.mask)
-        if source_id not in stored and source_id in matches.same | matches.unclear:
+        waits = source_id in matches.same or source_id in unclear
+        if source_id not in stored and waits:
             link_account(conn, owner_id, connection_id, source_id, None, *described)
         if source_id in matches.same:
             old_id = matches.same[source_id]
             continue_account(conn, owner_id, connection_id, old_id, source_id)
-        elif source_id in matches.unclear:
+        elif source_id in unclear:
             facts = {
                 "kind": this.kind.value,
                 "currency": this.currency,
-                "may_be": [linked[i].account_id for i in matches.unclear[source_id]],
+                "may_be": unclear[source_id],
             }
             conn.execute(
                 insert(PossibleCopy)
@@ -375,7 +412,27 @@ def link_new_accounts(
                 this.kind.value,
                 this.currency,
             )
-    return bool(set(new) - matches.same.keys() - matches.unclear.keys())
+    return bool(set(new) - matches.same.keys() - unclear.keys())
+
+
+def _typed_in_accounts(conn: Connection, owner_id: UUID) -> Sequence[Row[Any]]:
+    """Those that no bank's account continues yet."""
+    continued = continued_accounts(owner_id).subquery()
+    return conn.execute(
+        select(
+            AccountRow.id,
+            AccountRow.name,
+            AccountRow.kind,
+            AccountRow.currency,
+            AccountRow.archived_at,
+        )
+        .where(
+            AccountRow.owner_id == owner_id,
+            AccountRow.source == TYPED_IN,
+            AccountRow.id.not_in(select(continued.c.old_id)),
+        )
+        .order_by(AccountRow.id)
+    ).all()
 
 
 def _drop_candidates(
@@ -489,8 +546,9 @@ def possible_copies(conn: Connection, owner_id: UUID) -> list[Copy]:
     Nothing is asked about a connection that has ended.
     """
     copies = _copies(conn, owner_id)
+    continued = _continued(conn, owner_id)
     return [
-        replace(copy, may_be=_free(copy, copies))
+        replace(copy, may_be=_free(copy, copies, continued))
         for copy in copies
         if copy.answered_at is None
     ]
@@ -503,8 +561,19 @@ def answered_copies(
 
     An answer is history once the provider has given that account yet another ID, or
     once the connection has ended. Ask for those too to finish what is still open.
+
+    An account that goes on from a typed-in one is still an account of its own, so its
+    answer can name those of the provider as well. The other way takes two changes.
     """
     copies = _copies(conn, owner_id, ended)
+    continued = _continued(conn, owner_id)
+    typed_in = set(
+        conn.scalars(
+            select(AccountRow.id).where(
+                AccountRow.owner_id == owner_id, AccountRow.source == TYPED_IN
+            )
+        )
+    )
     links = conn.execute(
         select(
             ProviderAccountRow.connection_id,
@@ -529,11 +598,13 @@ def answered_copies(
     }
     found = []
     for copy in copies:
-        link = current.get(copy.same_as or copy.id)
+        # The provider's old account that this one goes on as.
+        merged = None if copy.same_as in typed_in else copy.same_as
+        link = current.get(merged or copy.id)
         if copy.answered_at is None or link is None or link.source_id != copy.source_id:
             continue
-        old = replaced.get((copy.same_as, link.link_number)) if copy.same_as else None
-        if copy.same_as and old is None:
+        old = replaced.get((merged, link.link_number)) if merged else None
+        if merged and old is None:
             continue
 
         def is_listed(account_id: UUID, since: datetime = copy.answered_at) -> bool:
@@ -543,8 +614,9 @@ def answered_copies(
 
         may_be = [
             account_id
-            for account_id in _free(copy, copies)
+            for account_id in _free(copy, copies, continued)
             if account_id == copy.same_as
+            or (account_id in typed_in and merged is None)
             or (account_id in current and not is_listed(account_id))
         ]
         if may_be:
@@ -601,9 +673,23 @@ def _copies(conn: Connection, owner_id: UUID, ended: bool = False) -> list[Copy]
     return [Copy(**row._mapping) for row in rows]
 
 
-def _free(copy: Copy, copies: Collection[Copy]) -> list[UUID]:
-    """The accounts that no other copy goes on as, because only one can."""
-    taken = {
+def _continued(conn: Connection, owner_id: UUID) -> dict[UUID, UUID]:
+    """The typed-in accounts, with the one that each goes on as at a provider."""
+    rows = conn.execute(continued_accounts(owner_id))
+    return {row.old_id: row.new_id for row in rows}
+
+
+def _free(
+    copy: Copy, copies: Collection[Copy], continued: Mapping[UUID, UUID]
+) -> list[UUID]:
+    """The accounts that no other copy goes on as, because only one can.
+
+    A typed-in one stays taken after the connection that took it has ended.
+    """
+    taken: set[UUID | None] = {
+        old_id for old_id, new_id in continued.items() if new_id != copy.id
+    }
+    taken |= {
         account_id
         for other in copies
         if other.id != copy.id
@@ -622,7 +708,8 @@ def settle_possible_copy(
     # An update that was saving something is done now, so that came before the answer.
     _lock_connection(conn, owner_id, copy.connection_id)
     answered_at = conn.execute(select(sa.func.clock_timestamp())).scalar_one()
-    if same_as is None:
+    typed_in = _is_typed_in(conn, owner_id, same_as)
+    if same_as is None or typed_in:
         described = (copy.name, copy.mask)
         source = (copy.connection_id, copy.source_id)
         _add_account(
@@ -635,8 +722,37 @@ def settle_possible_copy(
         )
     holdings_until = _newest_holdings(conn, owner_id, same_as)
     _record_answer(conn, owner_id, copy.id, same_as, answered_at, holdings_until)
+    if same_as is not None and typed_in:
+        _archive(conn, owner_id, same_as, answered_at)
     if same_as is not None:
-        _settle_others(conn, owner_id, copy.connection_id)
+        # Any connection can ask about a typed-in account.
+        _settle_others(conn, owner_id, None if typed_in else copy.connection_id)
+
+
+def _is_typed_in(conn: Connection, owner_id: UUID, account_id: UUID | None) -> bool:
+    source = select(AccountRow.source).where(
+        AccountRow.owner_id == owner_id, AccountRow.id == account_id
+    )
+    return account_id is not None and conn.scalar(source) == TYPED_IN
+
+
+def _archive(
+    conn: Connection, owner_id: UUID, account_id: UUID, answered_at: datetime
+) -> None:
+    """Close a typed-in account that goes on at a provider.
+
+    The time is that of the answer, so that a change can tell this from archiving by
+    hand, which stays.
+    """
+    conn.execute(
+        sa.update(AccountRow)
+        .where(
+            AccountRow.owner_id == owner_id,
+            AccountRow.id == account_id,
+            AccountRow.archived_at.is_(None),
+        )
+        .values(archived_at=answered_at)
+    )
 
 
 def _lock_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
@@ -650,10 +766,17 @@ def _lock_connection(conn: Connection, owner_id: UUID, connection_id: UUID) -> N
     )
 
 
-def _settle_others(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
-    """An account that can be no other one any more is a new one."""
+def _settle_others(
+    conn: Connection, owner_id: UUID, connection_id: UUID | None
+) -> None:
+    """An account that can be no other one any more is a new one.
+
+    Without a connection, look at all of them, and let each that gets one be updated.
+    """
     for copy in possible_copies(conn, owner_id):
-        if copy.connection_id == connection_id and not copy.may_be:
+        if connection_id in (None, copy.connection_id) and not copy.may_be:
+            if connection_id is None:
+                add_job(conn, owner_id, copy.connection_id, JobCause.OWNER)
             settle_possible_copy(conn, owner_id, copy, None)
             record_activity(conn, owner_id, Activity.COPY_SETTLED, copy.id)
 
@@ -712,20 +835,41 @@ def ask_for_change(
 ) -> None:
     """Store another answer for the worker to carry out, or go back to the one it has.
 
-    Lock the ledger before loading the copy.
+    A typed-in account needs no worker, because nothing moves: the totals only stop or
+    start to count it. Lock the ledger before loading the copy.
     """
-    changes = same_as != copy.same_as
     answer = copy.same_as if copy.change_asked_at is None else copy.change_to
     if same_as != answer:
         record_activity(conn, owner_id, Activity.COPY_ANSWER_CHANGED, copy.id)
+    stands = copy.same_as
+    if _is_typed_in(conn, owner_id, stands) and same_as != stands:
+        conn.execute(
+            sa.update(AccountRow)
+            .where(
+                AccountRow.owner_id == owner_id,
+                AccountRow.id == stands,
+                # Unless the owner had archived it by hand.
+                AccountRow.archived_at == copy.answered_at,
+            )
+            .values(archived_at=None)
+        )
+        stands = None
+    if _is_typed_in(conn, owner_id, same_as):
+        assert same_as is not None and copy.answered_at is not None
+        stands = same_as
+        _archive(conn, owner_id, same_as, copy.answered_at)
+    changes = same_as != stands
     conn.execute(
         sa.update(PossibleCopy)
         .where(PossibleCopy.owner_id == owner_id, PossibleCopy.id == copy.id)
         .values(
+            same_as=stands,
             change_asked_at=sa.func.clock_timestamp() if changes else None,
             change_to=same_as if changes else None,
         )
     )
+    if stands is not None and stands != copy.same_as:
+        _settle_others(conn, owner_id, None)
 
 
 def carry_out_changes(conn: Connection, owner_id: UUID, connection_id: UUID) -> None:
