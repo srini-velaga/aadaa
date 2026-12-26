@@ -109,7 +109,7 @@ def test_a_place_is_found_in_our_own_code() -> None:
     assert find(MAP, 0, 14) == "apps/web/app/b.ts:41"
     assert find(MAP, 0, 15) == "apps/web/app/b.ts:41"
     assert find(MAP, 0, 16) == "apps/web/app/a.ts:40"
-    assert find(MAP, 3, 0) == "apps/web/app/a.ts:40"
+    assert find(MAP, 3, 0) is None
     assert find({"sources": [], "mappings": ""}, 0, 0) is None
 
 
@@ -118,6 +118,12 @@ def test_code_that_the_build_added_has_no_place() -> None:
     assert find(added, 0, 4) == "apps/web/app/a.ts:1"
     assert find(added, 0, 5) is None
     assert find(added, 0, 7) == "apps/web/app/a.ts:2"
+    # Nor does a line before its first entry, or without any.
+    lines = {"sources": ["apps/web/app/a.ts"], "mappings": "AAAA;;KACA"}
+    assert find(lines, 0, 9) == "apps/web/app/a.ts:1"
+    assert find(lines, 1, 0) is None
+    assert find(lines, 2, 4) is None
+    assert find(lines, 2, 5) == "apps/web/app/a.ts:2"
 
 
 @pytest.mark.parametrize("where", ["immutable/chunks", "chunks"])

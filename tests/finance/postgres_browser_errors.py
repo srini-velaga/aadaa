@@ -70,7 +70,9 @@ def test_browser_error_is_reported_without_what_the_page_held(
         page.unroute(overview)
         transactions = "**/api/private/v1/transactions?*"
         page.route(transactions, break_text)
-        page.goto(url + "/overview")
+        with page.expect_response("**/v1/browser-errors") as answer:
+            page.goto(url + "/overview")
+        assert answer.value.status == 204
         expect(failed).to_be_visible()
         page.unroute(transactions)
         main.get_by_role("button", name="Try again").click()
@@ -104,7 +106,7 @@ def test_browser_error_is_reported_without_what_the_page_held(
 
         for request in reports:
             assert request.post_data
-            assert not re.search("coffee|4.50|search|http", request.post_data)
+            assert not re.search(r"coffee|4\.50|search|http", request.post_data)
         logs = "".join(capfd.readouterr())
         (first, second, third, last) = found = list(BROWSER_ERROR.finditer(logs))
         assert len(reports) == 4 and first[0] != second[0]

@@ -71,14 +71,13 @@ def find(source_map: dict[str, Any], line: int, column: int) -> str | None:
             if line == start[0]:
                 column -= start[1]
             return find(section["map"], line - start[0], column)
-    found = None
     source = source_line = 0
     for number, text in enumerate(source_map.get("mappings", "").split(";")):
-        at = 0
+        at, found = 0, None
         for segment in filter(None, text.split(",")):
             step = _numbers(segment)
             at += step[0]
-            if (number, at) > (line, column):
+            if number == line and at > column:
                 return found
             # Code that the build added comes from no source.
             found = None
@@ -87,7 +86,9 @@ def find(source_map: dict[str, Any], line: int, column: int) -> str | None:
                 source_line += step[2]
                 name = source_map["sources"][source].split("[project]/")[-1]
                 found = f"{name}:{source_line + 1}"
-    return found
+        if number == line:
+            return found
+    return None
 
 
 class Maps:
