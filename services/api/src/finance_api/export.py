@@ -15,7 +15,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 # https://owasp.org/www-community/attacks/CSV_Injection
 FORMULA_STARTS = tuple("=+-@\t\r\n＝＋－＠")
 # Opened with another separator than ours, a value can also break into cells here.
-INNER_CELL = re.compile(r"([;\t\r\n][\s\"]*)(?=[=+\-@＝＋－＠])")
+# Every run of spaces is read once, so that a long one in a value takes no longer.
+INNER_CELL = re.compile(
+    r"(;[\s\"]*+|(?<![\s\"])(?>[\s\"]*?[\t\r\n])[\s\"]*+)(?=[=+\-@＝＋－＠])"
+)
 README = """Your aadaa data
 
 Each CSV file holds one kind of record. An ID in one file refers to the same ID in

@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from finance_api import app
-from financial_core.cash_flow import TransferPair
+from financial_core.cash_flow import MAX_PARTNERS, TransferPair
 from financial_core.ledger import Category
 from postgres import add_account, admin, invite_two_owners  # noqa: F401
 from postgres_ledger import CARD, CHECKING, record
@@ -22,7 +22,12 @@ from sqlalchemy import Engine
 
 from database.balances import record_balance
 from database.history import seed_history, transactions
-from database.ledger import answer_transfer, remove_transaction, set_left_out
+from database.ledger import (
+    answer_transfer,
+    remove_transaction,
+    set_category,
+    set_left_out,
+)
 from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
 from database.portfolio import seed_portfolio, values
 from database.private import private_engine
@@ -395,6 +400,43 @@ def test_transfers_to_review(
     assert pair["accepted"] is None
     assert report["total"]["income"] == "40"
     assert codes(report)[-1] == "transfers_to_review"
+
+
+def test_too_many_possible_transfers_are_counted_and_not_listed(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+    token: Callable[..., str],
+) -> None:
+    with admin.begin() as conn:
+        day = date(2026, 1, 5)
+        plain = {"posted_on": day, "provider_category": None}
+        record(conn, owners[1], "in", "40", account_id=CARD, **plain)
+        for i in range(MAX_PARTNERS + 1):
+            record(conn, owners[1], f"out-{i}", "-40", **plain)
+    report = get(1, "/v1/cash-flow")
+    assert not report["transfers_to_review"] and not report["matched_transfers"]
+    assert report["total"] == {"income": "0", "spending": "0", "net": "0"}
+    assert report["months"][0]["partial"]
+    [warning] = (w for w in report["warnings"] if w["code"] == "transfers_not_listed")
+    assert warning["message"].startswith(f"{MAX_PARTNERS + 2} transactions have")
+    page = get(1, "/v1/transactions")
+    assert not any(item["transfers"] for item in page["items"])
+    # An answer matches a pair. Without it, the two wait again.
+    [into] = (item["id"] for item in page["items"] if item["amount"] == "40")
+    out = next(item["id"] for item in page["items"] if item["amount"] == "-40")
+    for accepted, state in ((True, "matched"), (None, "review"), (False, "separate")):
+        answered = TestClient(app).put(
+            f"/v1/transfers/{out}/{into}",
+            json={"accepted": accepted},
+            headers={"Authorization": "Bearer " + token(1)},
+        )
+        assert answered.json()["state"] == state
+    # A category settles one, and then the others can be listed.
+    chosen = next(item for item in page["items"] if item["amount"] == "-40")
+    with admin.begin() as conn:
+        assert set_category(conn, owners[1], UUID(chosen["id"]), Category.DINING)
+    assert len(get(1, "/v1/cash-flow")["transfers_to_review"]) == MAX_PARTNERS
 
 
 def test_demo_reads_only_the_synthetic_year(

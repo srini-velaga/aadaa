@@ -294,7 +294,10 @@ class Ledger:
     account_ids: set[UUID]
     flow: CashFlow
     reasons: dict[UUID, Exclusion]
-    transfers: dict[UUID, list[PossibleTransfer]]
+    # Each pair a row is in, with the other row and the owner's answer, if any.
+    transfers: dict[
+        UUID, list[tuple[TransferPair, Transaction, TransferState, bool | None]]
+    ]
 
 
 def _ledger(
@@ -326,39 +329,22 @@ def _state(flow: CashFlow, pair: TransferPair) -> TransferState:
 
 def _transfers(
     flow: CashFlow, rows: list[Transaction], decisions: list[TransferDecision]
-) -> dict[UUID, list[PossibleTransfer]]:
+) -> dict[UUID, list[tuple[TransferPair, Transaction, TransferState, bool | None]]]:
     """Every pair that a row is in, with the ones that count or wait first."""
     known = {row.id: row for row in rows}
     answers = {decision.pair: decision.accepted for decision in decisions}
     states = dict.fromkeys(flow.transfers.matched, TransferState.MATCHED)
     states |= dict.fromkeys(flow.transfers.review, TransferState.REVIEW)
     states |= dict.fromkeys(answers.keys() - states.keys(), TransferState.SEPARATE)
-    found: dict[UUID, list[PossibleTransfer]] = defaultdict(list)
+    found = defaultdict(list)
     for pair, state in states.items():
         # An answer can wait for a row that its source does not list at the moment.
         if pair.outflow_id not in known or pair.inflow_id not in known:
             continue
-        for row_id, other_id in (
-            (pair.outflow_id, pair.inflow_id),
-            (pair.inflow_id, pair.outflow_id),
-        ):
-            other = known[other_id]
-            found[row_id].append(
-                PossibleTransfer(
-                    outflow_id=pair.outflow_id,
-                    inflow_id=pair.inflow_id,
-                    other=LedgerRow(
-                        id=other.id,
-                        account_id=other.account_id,
-                        posted_on=other.posted_on,
-                        merchant=other.merchant,
-                        amount=format(other.amount.amount, "f"),
-                        currency=other.amount.currency,
-                    ),
-                    state=state,
-                    accepted=answers.get(pair),
-                )
-            )
+        outflow, inflow = known[pair.outflow_id], known[pair.inflow_id]
+        answer = answers.get(pair)
+        found[outflow.id].append((pair, inflow, state, answer))
+        found[inflow.id].append((pair, outflow, state, answer))
     return found
 
 
@@ -376,7 +362,23 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
         category_override=row.user_category,
         rule_category=row.rule_category,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
-        transfers=ledger.transfers.get(row.id, []),
+        transfers=[
+            PossibleTransfer(
+                outflow_id=pair.outflow_id,
+                inflow_id=pair.inflow_id,
+                other=LedgerRow(
+                    id=other.id,
+                    account_id=other.account_id,
+                    posted_on=other.posted_on,
+                    merchant=other.merchant,
+                    amount=format(other.amount.amount, "f"),
+                    currency=other.amount.currency,
+                ),
+                state=state,
+                accepted=accepted,
+            )
+            for pair, other, state, accepted in ledger.transfers.get(row.id, ())
+        ],
     )
 
 
@@ -516,6 +518,11 @@ def choose_transfer(
     if body.accepted is not None and pair in unapplied and state != "review":
         # Raising takes back what was just saved.
         raise HTTPException(409, "These two transactions cannot be a transfer")
+    if body.accepted is None and {outflow_id, inflow_id} <= {
+        *ledger.flow.transfers.unlisted
+    }:
+        # Both wait again, in a group too large to list.
+        state = TransferState.REVIEW
     return AnsweredTransfer(
         state=state, transactions=_same_size(rows, ledger, outflow_id, inflow_id)
     )

@@ -117,6 +117,7 @@ class DataWarning(BaseModel):
         "transactions_left_out",
         "left_out_by_owner",
         "transfers_to_review",
+        "transfers_not_listed",
         "transfer_answers_not_applied",
     ]
     message: str
@@ -650,6 +651,17 @@ def _cash_flow(
                 transaction_ids=dict.fromkeys(
                     row.id for pair in review for row in (pair.outflow, pair.inflow)
                 ),
+            ),
+            *_warn(
+                "transfers_not_listed",
+                period.transfers.unlisted,
+                "{} transaction has too many possible transfers to list them all. "
+                "Choosing a category for it, other than transfer or card payment, "
+                "settles it.",
+                "{} transactions have too many possible transfers to list them all. "
+                "Choosing a category for each, other than transfer or card payment, "
+                "settles them.",
+                transaction_ids=period.transfers.unlisted,
             ),
             *_warn(
                 "transfer_answers_not_applied",

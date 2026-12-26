@@ -1,4 +1,6 @@
+import time
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import permutations
@@ -8,6 +10,8 @@ import pytest
 from financial_core.accounts import Account, AccountType, Money
 from financial_core.cash_flow import (
     MATCH_WINDOW,
+    MAX_PARTNERS,
+    MAX_REVIEW,
     CashFlow,
     TransferDecision,
     TransferPair,
@@ -511,3 +515,94 @@ def test_leaving_out_one_side_keeps_the_other_uncounted(left_out: int) -> None:
     assert result.transfers.matched == (pair(1, 2),)
     assert not result.transfers.unapplied
     assert result.left_out == ids(left_out)
+
+
+@pytest.mark.parametrize("category", [None, TRANSFER])
+def test_a_row_with_too_many_partners_waits_without_a_list(
+    category: Category | None,
+) -> None:
+    inflow = row(1, SAVINGS, "5", category)
+    outflows = [row(i, CHECKING, "-5", category) for i in range(2, 3 + MAX_PARTNERS)]
+
+    few = cash_flow(OWNER, ACCOUNTS, [inflow, *outflows[1:]])
+    assert len(few.transfers.review) == MAX_PARTNERS
+    assert not few.transfers.unlisted
+
+    many = cash_flow(OWNER, ACCOUNTS, [inflow, *outflows])
+    assert not many.transfers.matched and not many.transfers.review
+    # The other side of each pair waits as well, although it has a single partner.
+    assert set(many.transfers.unlisted) == {inflow.id, *(o.id for o in outflows)}
+    # None of them is taken for spending or income, just as with a list.
+    assert many.spending == many.income == Money(Decimal(0), "USD")
+    waiting = many.unclassified if category is None else many.one_sided
+    assert set(waiting) == set(many.transfers.unlisted)
+
+
+def test_an_unlisted_row_can_still_be_settled() -> None:
+    rows = [row(1, SAVINGS, "5")]
+    rows += [row(i, CHECKING, "-5") for i in range(2, 3 + MAX_PARTNERS)]
+    accepted = TransferDecision(pair(2, 1), True)
+    flow = cash_flow(OWNER, ACCOUNTS, rows, [accepted])
+    assert flow.transfers.matched == (pair(2, 1),)
+    assert not flow.transfers.unlisted
+    assert flow.spending == Money(Decimal(5 * MAX_PARTNERS), "USD")
+
+
+def test_a_clear_match_does_not_depend_on_weaker_partners() -> None:
+    rows = [row(1, CHECKING, "-5", TRANSFER), row(2, SAVINGS, "5", TRANSFER)]
+    rows += [row(i, CARD, "5", SHOPPING) for i in range(3, 4 + MAX_PARTNERS)]
+    flow = cash_flow(OWNER, ACCOUNTS, rows)
+    assert flow.transfers.matched == (pair(1, 2),)
+    assert not flow.transfers.review and not flow.transfers.unlisted
+
+
+def test_unlisted_rows_belong_to_their_period() -> None:
+    rows = [row(1, SAVINGS, "5", day=1)]
+    rows += [row(i, CHECKING, "-5") for i in range(2, 3 + MAX_PARTNERS)]
+    flow = cash_flow(OWNER, ACCOUNTS, rows, start=DAY + timedelta(days=1))
+    assert flow.transfers.unlisted == (UUID(int=1),)
+
+
+def test_conflicting_answers_are_not_also_unlisted() -> None:
+    rows = [row(1, SAVINGS, "5")]
+    rows += [row(i, CHECKING, "-5") for i in range(2, 4 + MAX_PARTNERS)]
+    both = [TransferDecision(pair(i, 1), True) for i in (2, 3)]
+    transfers = flow(rows, both).transfers
+    assert transfers.review == (pair(2, 1), pair(3, 1))
+    assert transfers.unapplied == tuple(both)
+    assert not {*ids(1, 2, 3)} & {*transfers.unlisted}
+    assert len(transfers.unlisted) == MAX_PARTNERS
+
+
+@pytest.mark.parametrize("day", [date.min, date.max])
+def test_the_first_and_last_possible_days_can_match(day: date) -> None:
+    rows = [
+        replace(row(i, account, amount, TRANSFER), posted_on=day)
+        for i, account, amount in ((1, CHECKING, "-5"), (2, SAVINGS, "5"))
+    ]
+    assert flow(rows).transfers.matched == (pair(1, 2),)
+
+
+def test_the_newest_pairs_are_listed() -> None:
+    # Each week has pairs of its own.
+    rows = []
+    for week in range(MAX_REVIEW // 4 + 1):
+        i, day = 4 * week, 10 * week
+        rows += [row(i + n, CHECKING, "-5", day=day) for n in (1, 2)]
+        rows += [row(i + n, SAVINGS, "5", day=day) for n in (3, 4)]
+    found = match_transfers(OWNER, ACCOUNTS, rows)
+    assert len(found.review) == MAX_REVIEW
+    assert set(found.unlisted) == {UUID(int=n) for n in (1, 2, 3, 4)}
+
+
+@pytest.mark.parametrize("category", [None, TRANSFER, INCOME])
+def test_many_equal_rows_take_little_time(category: Category | None) -> None:
+    rows = [
+        row(i, SAVINGS if i % 2 else CHECKING, "5" if i % 2 else "-5", category)
+        for i in range(1, 10_001)
+    ]
+    started = time.process_time()
+    flow = cash_flow(OWNER, ACCOUNTS, rows)
+    # Every combination would be 25 million pairs, which takes minutes.
+    assert time.process_time() - started < 10
+    assert not flow.transfers.matched and not flow.transfers.review

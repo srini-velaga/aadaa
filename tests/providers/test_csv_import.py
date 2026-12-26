@@ -1,5 +1,6 @@
 """Reading a CSV file. Every value is made up."""
 
+import time
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -8,6 +9,7 @@ import pytest
 from financial_core.accounts import Money
 from financial_core.imports import ImportRow
 from providers.csv_import import (
+    MAX_BYTES,
     MAX_ROWS,
     DateFormat,
     InvalidFile,
@@ -379,3 +381,13 @@ def test_amounts_are_in_one_column_or_in_two() -> None:
         (replace(TWO, merchant_column="Debit"), "merchant_column"),
     ):
         assert rejects(content, mapping)[0] == field
+
+
+@pytest.mark.parametrize("filler", ["\t", " ", "\n", "\r\n", '""', "; ", "' ", "'\t"])
+def test_a_long_merchant_is_rejected_in_little_time(filler: str) -> None:
+    # As much of it as one file can hold.
+    text = "x" + filler * ((MAX_BYTES - 200) // len(filler.encode())) + "x"
+    started = time.process_time()
+    parsed = parse(f'03/01/2026,"{text}",-4.50', "03/02/2026,Synthetic cafe,-4.50")
+    assert time.process_time() - started < 5
+    assert [row.merchant for row in parsed.rows][-1] == "Synthetic cafe"

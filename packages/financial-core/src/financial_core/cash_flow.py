@@ -4,11 +4,12 @@ The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md and
 0019-leaving-transactions-out.md.
 """
 
-from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import islice
 from uuid import UUID
 
 from financial_core.accounts import Account, AccountType, Money
@@ -18,9 +19,13 @@ MATCH_WINDOW = timedelta(days=6)
 # Money can also arrive before the sending bank posts it, but not by as much.
 EARLY_INFLOW = timedelta(days=3)
 INTERNAL = frozenset({Category.TRANSFER, Category.CARD_PAYMENT})
+# Many equal rows close together have a pair for every combination, which nobody could
+# review and which would fill the memory. The newest pairs are listed.
+MAX_PARTNERS = 20
+MAX_REVIEW = 2000
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TransferPair:
     outflow_id: UUID
     inflow_id: UUID
@@ -41,6 +46,8 @@ class TransferMatches:
     # Decisions whose rows are missing, pending or no longer opposite, and
     # acceptances that compete for the same row.
     unapplied: tuple[TransferDecision, ...]
+    # Rows that also wait for a review, but with more pairs than review lists.
+    unlisted: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,6 +138,79 @@ def _apply(
     return accepted, contested, rejected, unapplied
 
 
+class _OpenRows:
+    """Rows without a match, found by what a partner of theirs must have."""
+
+    def __init__(
+        self, accounts: Mapping[UUID, Account], rows: Iterable[Transaction]
+    ) -> None:
+        self._accounts = accounts
+        # By amount, then day, then category, then account. Days are numbers, since a
+        # date near the first or last possible one has no neighbors to ask for.
+        self._found: dict[
+            Money, dict[int, dict[Category | None, dict[UUID, list[Transaction]]]]
+        ] = {}
+        for row in rows:
+            if not row.pending:
+                days = self._found.setdefault(row.amount, {})
+                categories = days.setdefault(row.posted_on.toordinal(), {})
+                by_account = categories.setdefault(_category(row), {})
+                by_account.setdefault(row.account_id, []).append(row)
+
+    def partners(self, row: Transaction, *, strong: bool) -> Iterator[Transaction]:
+        """Yield them one by one, so that a caller can stop at enough of them.
+
+        Strong partners can match without the owner. The others wait for an answer.
+        """
+        negated = Money(row.amount.amount.copy_negate(), row.amount.currency)
+        days = self._found.get(negated)
+        if days is None or row.pending:
+            return
+        leaves = row.amount.amount < 0
+        first, last = (
+            (-EARLY_INFLOW, MATCH_WINDOW) if leaves else (-MATCH_WINDOW, EARLY_INFLOW)
+        )
+        for offset in range(first.days, last.days + 1):
+            day = row.posted_on.toordinal() + offset
+            for category, by_account in days.get(day, {}).items():
+                mine = _category(row)
+                sides = (mine, category) if leaves else (category, mine)
+                if not (_strong if strong else _possible)(*sides):
+                    continue
+                for account_id, found in by_account.items():
+                    target = account_id if leaves else row.account_id
+                    if account_id == row.account_id or (
+                        strong
+                        and Category.CARD_PAYMENT in sides
+                        and self._accounts[target].kind != AccountType.CREDIT_CARD
+                    ):
+                        continue
+                    yield from found
+
+
+def _category(row: Transaction) -> Category | None:
+    # A rule for a merchant says nothing about a pair. See ADR 0030.
+    return row.user_category or row.provider_category
+
+
+def _strong(leaving: Category | None, arriving: Category | None) -> bool:
+    return leaving in INTERNAL and arriving in INTERNAL
+
+
+def _possible(leaving: Category | None, arriving: Category | None) -> bool:
+    return (
+        leaving in INTERNAL
+        or arriving in INTERNAL
+        or (leaving is None and arriving in (None, Category.INCOME))
+    )
+
+
+def _pair(row: Transaction, partner: Transaction) -> TransferPair:
+    if row.amount.amount < 0:
+        return TransferPair(row.id, partner.id)
+    return TransferPair(partner.id, row.id)
+
+
 def _match(
     accounts: Mapping[UUID, Account],
     rows: Mapping[UUID, Transaction],
@@ -141,72 +221,73 @@ def _match(
     disputed = _count(contested)
 
     # An owner's own non-transfer category rules a row out.
-    open_rows = [
-        row
+    open_rows = {
+        row.id: row
         for row in rows.values()
         if row.id not in used
+        and row.amount.amount
         and (row.user_category is None or row.user_category in INTERNAL)
-    ]
-    inflows: dict[Money, list[Transaction]] = defaultdict(list)
-    for row in open_rows:
-        if row.amount.amount > 0:
-            inflows[row.amount].append(row)
+    }
 
-    strong: list[TransferPair] = []
-    weak: list[TransferPair] = []
-    for outflow in open_rows:
-        if outflow.amount.amount >= 0:
-            continue
-        negated = Money(outflow.amount.amount.copy_negate(), outflow.amount.currency)
-        for inflow in inflows.get(negated, ()):
-            pair = TransferPair(outflow.id, inflow.id)
-            if (
-                pair in rejected
-                or inflow.posted_on - outflow.posted_on > MATCH_WINDOW
-                or outflow.posted_on - inflow.posted_on > EARLY_INFLOW
-                or not _opposite(outflow, inflow)
-            ):
-                continue
-            # A rule for a merchant says nothing about this pair. See ADR 0030.
-            leaving, arriving = (
-                row.user_category or row.provider_category for row in (outflow, inflow)
-            )
-            categories = {leaving, arriving}
-            to_card = accounts[inflow.account_id].kind == AccountType.CREDIT_CARD
-            if categories <= INTERNAL and (
-                to_card or Category.CARD_PAYMENT not in categories
-            ):
-                strong.append(pair)
-            elif categories & INTERNAL or (
-                leaving is None and arriving in (None, Category.INCOME)
-            ):
-                weak.append(pair)
+    def some_pairs(
+        among: _OpenRows, row: Transaction, most: int, *, strong: bool
+    ) -> list[TransferPair]:
+        pairs = (_pair(row, other) for other in among.partners(row, strong=strong))
+        return list(islice((pair for pair in pairs if pair not in rejected), most))
 
     # Match only when neither row has another equally good partner or carries
     # conflicting answers from the owner.
-    partners = _count(strong)
-    review = set(contested)
-    for pair in strong:
-        row_ids = (pair.outflow_id, pair.inflow_id)
-        if all(partners[i] == 1 and i not in disputed for i in row_ids):
-            matched.append(pair)
-        else:
-            review.add(pair)
-    used = _count(matched)
-    review.update(
+    among = _OpenRows(accounts, open_rows.values())
+    only = Counter(
         pair
-        for pair in weak
-        if pair.outflow_id not in used and pair.inflow_id not in used
+        for row in open_rows.values()
+        if row.id not in disputed
+        and len(pairs := some_pairs(among, row, 2, strong=True)) == 1
+        for pair in pairs
     )
+    for pair, sides in only.items():
+        if sides == 2:
+            matched.append(pair)
+            del open_rows[pair.outflow_id], open_rows[pair.inflow_id]
+
+    # Whatever else could be a transfer waits for the owner.
+    among = _OpenRows(accounts, open_rows.values())
+    waiting: dict[UUID, list[TransferPair]] = {}
+    crowded: set[UUID] = set()
+    for row in open_rows.values():
+        pairs = some_pairs(among, row, MAX_PARTNERS + 1, strong=False)
+        if len(pairs) > MAX_PARTNERS:
+            crowded.add(row.id)
+        elif pairs:
+            waiting[row.id] = pairs
+    listed = {
+        pair
+        for pairs in waiting.values()
+        for pair in pairs
+        if pair.outflow_id not in crowded and pair.inflow_id not in crowded
+    }
 
     order = {row_id: position for position, row_id in enumerate(rows)}
 
-    def ordered(pairs: Iterable[TransferPair]) -> tuple[TransferPair, ...]:
-        return tuple(
-            sorted(pairs, key=lambda p: (order[p.outflow_id], order[p.inflow_id]))
-        )
+    def ordered(pairs: Iterable[TransferPair]) -> list[TransferPair]:
+        return sorted(pairs, key=lambda p: (order[p.outflow_id], order[p.inflow_id]))
 
-    return TransferMatches(ordered(matched), ordered(review), tuple(unapplied))
+    review = {*contested, *ordered(listed)[-MAX_REVIEW:]}
+    return TransferMatches(
+        tuple(ordered(matched)),
+        tuple(ordered(review)),
+        tuple(unapplied),
+        tuple(
+            row_id
+            for row_id in open_rows
+            # A row with conflicting answers is reported with those already.
+            if row_id not in disputed
+            and (
+                row_id in crowded
+                or any(p not in review for p in waiting.get(row_id, ()))
+            )
+        ),
+    )
 
 
 def match_transfers(
@@ -266,7 +347,7 @@ def _total(
     if start is not None and end is not None and start >= end:
         raise ValueError("Expected start before end")
     matched = _count(transfers.matched)
-    in_review = _count(transfers.review)
+    in_review = {*_count(transfers.review), *transfers.unlisted}
 
     def in_period(row: Transaction) -> bool:
         return (start is None or row.posted_on >= start) and (
@@ -316,6 +397,7 @@ def _total(
             touching(transfers.matched),
             touching(transfers.review),
             transfers.unapplied,
+            tuple(row_id for row_id in transfers.unlisted if in_period(rows[row_id])),
         ),
         pending=tuple(pending),
         unsupported=tuple(unsupported),
