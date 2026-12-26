@@ -50,9 +50,11 @@ function subscribe(listener: () => void) {
 /** Sends someone who is signed in to the app instead. */
 export function SignedOutOnly({
   config: { issuer, publishableKey },
+  nonce,
   children,
 }: {
   config: SignInConfig;
+  nonce?: string;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -83,6 +85,7 @@ export function SignedOutOnly({
   return (
     <>
       <script
+        nonce={nonce}
         // The server and the browser can print the function differently.
         suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: leaveBeforeDrawing }}

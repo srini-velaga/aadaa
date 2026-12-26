@@ -11,7 +11,11 @@ import pytest
 from playwright.sync_api import FloatRect, Locator, Page, expect
 from test_loading_preview_browser import RESPONSES, gates, page  # noqa: F401
 
-from tests.finance.postgres import assert_stable_layout, observe_layout_shifts
+from tests.finance.postgres import (
+    assert_stable_layout,
+    observe_layout_shifts,
+    wait_until,
+)
 
 UNKNOWN = {"amount": None, "percent": None}
 AMOUNTS = (
@@ -501,7 +505,7 @@ def test_the_scene_settles_once(ready: Page, width: int) -> None:
     # They are there on a phone too, unseen when the highest month's label is near.
     names = "started.map(([name]) => name).filter(n => n.startsWith('settle')).sort()"
     expected = ["settle-birds", "settle-hills", "settle-sun"]
-    ready.wait_for_function(f"{names}.length >= {len(expected)}")
+    wait_until(ready, f"{names}.length >= {len(expected)}")
     for name, duration, delay, iterations in ready.evaluate("started"):
         assert duration + delay <= 3500 and iterations == 1, name
     ready.wait_for_timeout(3500)
@@ -550,7 +554,7 @@ def test_loading_and_failure_keep_the_tile(
     gates["overview"].set()
     expect(slider(page)).to_be_visible()
     assert box(tile(page)) == size
-    page.wait_for_function("started.some(([name]) => name === 'settle-hills')")
+    wait_until(page, "started.some(([name]) => name === 'settle-hills')")
     page.wait_for_timeout(300)
     assert sorted(
         name for name, *_ in page.evaluate("started") if name.startswith("settle")
