@@ -1,14 +1,13 @@
 # Bank updates
 
 How to run the bank worker and the receiver for Plaid's updates in the
-[private environment](private-environment.md), with Plaid's Sandbox and its pretend
-banks. The reasons are in [ADR 0018](adr/0018-bank-events-and-jobs.md) and
-[ADR 0021](adr/0021-linking-a-bank.md). The demo has none of this.
+[private environment](private-environment.md), with real banks. The scripts no longer turn
+on Plaid's Sandbox, so pretend banks work on your own computer only. The reasons are in
+[ADR 0018](adr/0018-bank-events-and-jobs.md) and [ADR 0021](adr/0021-linking-a-bank.md). The demo has none of this.
 
 **Steps 1 to 5 ran on the real services on 2026-12-25,** with pretend banks. While
 updates were off, new links were refused. Not tried yet: going back to an older worker or
-receiver, and removing it all for good. Real banks are refused by the code until a separate
-decision.
+receiver, and removing it all for good.
 
 ```text
 Plaid → aadaa-webhooks (public) → a job in the database
@@ -37,7 +36,8 @@ computer once a day while it is off.
 
 ## Cost
 
-Expected: about USD 0.24 a month, checked on 2026-12-25. The owner accepted about USD 0.20
+Plaid's Trial is free. Other plans charge for each linked bank and month, see
+[ADR 0033](adr/0033-costs.md). Google's part is expected to be about USD 0.24 a month, checked on 2026-12-25. The owner accepted about USD 0.20
 on 2026-12-24. Google counts these free limits across all projects of a billing account.
 
 | Service | Free | Used |
@@ -75,7 +75,7 @@ logins that exist already.
 ## 2. Accounts, secrets, the key and the queue
 
 In Cloud Shell. It asks for four values, which it does not show: the two passwords above,
-and the client ID and the **Sandbox** secret from
+and the client ID and the **Production** secret from
 [Plaid](https://dashboard.plaid.com/developers/keys).
 
 ```sh
@@ -85,8 +85,13 @@ sh infrastructure/setup-worker.sh YOUR_PRIVATE_PROJECT
 
 If it stops because an account or API does not exist yet, wait a minute and run it again.
 It continues where it stopped. These values belong only in Secret Manager and your
-password manager. The two passwords also stay in `.env.private`. The Sandbox keys are in
-`.env.plaid` only until step 4 is done.
+password manager. The two passwords also stay in `.env.private`.
+
+Plaid's window works with real banks only once it can say what the data is for. In
+[Plaid's Dashboard](https://dashboard.plaid.com/link), open **Customize**, then **Link**, and
+the default customization. Under **Data Transparency Messaging**, choose at least one use
+case, such as tracking and managing one's finances, and publish it. See
+[Plaid's guide](https://plaid.com/docs/link/data-transparency-messaging-migration-guide/).
 
 It also creates the key `bank-tokens` in Cloud KMS, which locks the bank tokens. **Never
 destroy that key or this Google project** while a bank is linked. There is no copy, so
@@ -122,6 +127,8 @@ try it once more then.
 
 **For a newer version,** apply new migrations first. Then run `cd ~/aadaa && git pull`,
 `deploy-worker.sh` and `deploy-api.sh` in Cloud Shell. Neither turns anything on or off.
+If the environment still runs with pretend banks, follow
+[Moving to real ones](#moving-from-pretend-banks-to-real-ones) instead.
 If a version renames a setting of the API, remove the old one by hand:
 
 ```sh
@@ -170,6 +177,40 @@ deleted, so neither the API nor the worker can simply be sent back to one. If it
 disconnect every bank, make a new secret of that name first with
 `echo "k1:$(openssl rand -base64 32)"`, and give both accounts the role to read it.
 
+### Moving from pretend banks to real ones
+
+An environment that has run with the Sandbox changes over like this, while bank updates are
+on and **before the new version is online**, because only the Sandbox can end the access of
+a pretend bank:
+
+1. On the site, disconnect every pretend bank and archive its accounts, or their last
+   balances go on counting. Everyone who uses this environment has to do so for their own.
+   After a few minutes, the count in step 1
+   [above](#moving-from-the-older-key) must say 0.
+2. In Cloud Shell, run `bank-updates.sh off`. Then count again, because somebody may have
+   linked a bank meanwhile. If it is not 0, turn updates on and go back to step 1.
+3. Make a [backup](backups.md) and wait until it has succeeded.
+4. Store the **Production** secret from [Plaid](https://dashboard.plaid.com/developers/keys) as a
+   new version of `plaid-secret`, as described at the [end of this page](#going-back). The
+   client ID stays the same. Choose the use case in Plaid's Dashboard, as in
+   [step 2](#2-accounts-secrets-the-key-and-the-queue).
+5. In Supabase's SQL editor, delete the [costs of test users](adr/0033-costs.md) and set the
+   [number of banks](adr/0029-free-bank-links.md#changing-the-number) that can be linked.
+   Both must happen before the first real bank.
+6. Apply new migrations, if there are any. In Cloud Shell, run `git pull`,
+   `deploy-worker.sh`, `deploy-api.sh` and `bank-updates.sh on`. The first script has Plaid
+   look up a key, so a forged update that gets a 503 instead of a refusal means a wrong
+   secret.
+7. Destroy the older version of `plaid-secret`.
+8. Link one real bank. Its accounts must appear with an update within about ten minutes, and
+   nothing may arrive from the [alerts](alerts.md). Compare it with the bank's own app for a
+   week before you link the next one.
+
+If a pretend bank is left over after all, for example from an older backup, the worker counts
+its access as ended and does not ask Plaid. Archive its accounts then. **Going back** to a
+version from before this change needs the Sandbox secret again, and real banks must be
+disconnected first.
+
 ## 4. Check it
 
 **Who can reach what.** In Cloud Shell:
@@ -187,6 +228,9 @@ role:
 gcloud projects remove-iam-policy-binding YOUR_PRIVATE_PROJECT --role roles/editor \
     --member serviceAccount:NUMBER-compute@developer.gserviceaccount.com
 ```
+
+The next two checks need pretend banks, so they only work with a version from before
+[the move to real ones](#moving-from-pretend-banks-to-real-ones).
 
 **With pretend banks.** Bank updates must be on, or linking answers 503. On your computer,
 with `.env.plaid` from the [development guide](development.md#plaids-sandbox) and the three
@@ -264,6 +308,8 @@ Set up the [alerts](alerts.md), so that a failed update does not go unnoticed.
   version again.
 - **Before 2026-12-25:** versions from then need [the older
   key](#moving-from-the-older-key).
+- **Before the move to real banks:** such versions use Plaid's Sandbox, so with the
+  production secret nothing works. See [the move](#moving-from-pretend-banks-to-real-ones).
 - **API:** the switch refuses to report success while the API is held at an older version,
   because that version keeps the settings it was made with. It prints the command to run.
 - **Restoring a backup:** follow [Backups](backups.md#restore-for-real). In its step 1, turn

@@ -1,8 +1,8 @@
 # 0021 · Linking a bank
 
 Proposed for [RKI-9](https://linear.app/rkive15/issue/RKI-9). An owner links a bank
-through Plaid, and can repair the connection later without losing anything. This works
-with Plaid's free Sandbox only, and has run in the private environment since 2026-12-25.
+through Plaid, and can repair the connection later without losing anything. This has
+run in the private environment since 2026-12-25, first with Plaid's free Sandbox.
 The screens are on Accounts ([RKI-88](https://linear.app/rkive15/issue/RKI-88)).
 
 ```text
@@ -382,8 +382,10 @@ the cursor, and does so only to clear it, so that the next sync fetches everythi
 | Worker | `finance_worker:app` | `PLAID_*`, `BANK_TOKEN_KMS_KEY`, `TASKS_QUEUE`, `TASKS_WORKER_URL`, `TASKS_INVOKER`. Without `TASKS_QUEUE` it only answers health checks |
 
 `PLAID_*` means `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET` and, once there is a
-public receiver, `PLAID_WEBHOOK_URL`. **`PLAID_ENV` accepts only `sandbox`.** Real banks
-need Plaid's approval and the owner's decision, so allowing them takes a code change.
+public receiver, `PLAID_WEBHOOK_URL`. `PLAID_ENV` is `sandbox` or `production`. Real
+banks need Plaid's approval, and in the private environment the owner decided on them in
+[RKI-92](https://linear.app/rkive15/issue/RKI-92). With production, a token from the Sandbox
+counts as ended, because Plaid would refuse it for good and its owner could never be deleted.
 
 Tests use a stand-in for Plaid. `make check-plaid-sandbox` runs the same steps against the
 real Sandbox. See the [development guide](../development.md#plaids-sandbox). On 2026-12-24
@@ -433,7 +435,8 @@ repair and could not resume without one.
   for both.
 - **An Item that nobody knows.** If the API is killed between the exchange and the save, or
   Plaid's answer to the exchange is lost, the Item stays at Plaid and nothing here can end its
-  access. The owner sees that the sign-in expired and starts again.
+  access. The owner sees that the sign-in expired and starts again. They can end the old
+  access at [my.plaid.com](https://my.plaid.com).
 - **Plaid's trial limits.** `TRIAL_CONNECTION_LIMIT` and similar errors answer 503 like an
   outage.
 - **A pending charge that posts** can lose its link to the pending one, if Plaid sends two

@@ -13,6 +13,8 @@ import httpx
 from providers.plaid import PlaidProvider, Reply
 
 SANDBOX = "https://sandbox.plaid.com"
+PRODUCTION = "https://production.plaid.com"
+HOSTS = {"sandbox": SANDBOX, "production": PRODUCTION}
 # The first request makes Plaid prepare the holdings, which can take a minute or longer:
 # https://plaid.com/docs/link/initializing-products/
 SLOW: Mapping[str, float] = {"/investments/holdings/get": 90}
@@ -33,6 +35,15 @@ class HttpTransport:
 
     def post(self, path: str, body: Mapping[str, object]) -> Reply:
         """No request that the adapter makes does harm when it is repeated."""
+        token = body.get("access_token")
+        # Production never knows a pretend bank that is left over from the Sandbox. It
+        # would refuse the token each day, and the owner could never be deleted.
+        if (
+            self.host == PRODUCTION
+            and isinstance(token, str)
+            and token.startswith("access-sandbox-")
+        ):
+            return Reply(400, b'{"error_code": "ITEM_NOT_FOUND"}')
         # A worker's run has a time limit. Its next refresh repeats a slow request.
         for pause in () if path in SLOW else self.pauses:
             try:
@@ -59,17 +70,18 @@ class HttpTransport:
 
 
 def plaid_from_env() -> PlaidProvider:
-    """Raise ValueError unless the Sandbox settings are complete.
-
-    Real banks need Plaid's approval and the owner's decision, so production is
-    refused here on purpose. See docs/adr/0021-linking-a-bank.md.
-    """
-    if os.getenv("PLAID_ENV") != "sandbox":
-        raise ValueError("Set PLAID_ENV=sandbox. No other environment is supported")
+    """Raise ValueError unless the settings are complete."""
+    environment = os.getenv("PLAID_ENV", "")
+    host = HOSTS.get(environment)
+    if host is None:
+        raise ValueError(f"Set PLAID_ENV to one of: {', '.join(HOSTS)}")
+    # A real bank that is linked elsewhere has no worker to end its access.
+    if environment != "sandbox" and not os.getenv("K_SERVICE"):
+        raise ValueError("Real banks work only in the hosted services")
     client_id, secret = os.getenv("PLAID_CLIENT_ID"), os.getenv("PLAID_SECRET")
     if not client_id or not secret:
         raise ValueError("Set PLAID_CLIENT_ID and PLAID_SECRET")
     return PlaidProvider(
-        HttpTransport(SANDBOX, client_id, secret),
+        HttpTransport(host, client_id, secret),
         os.getenv("PLAID_WEBHOOK_URL") or None,
     )

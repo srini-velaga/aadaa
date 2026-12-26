@@ -162,7 +162,7 @@ def test_the_worker_is_private(tmp_path: Path) -> None:
 
     settings = pairs(line, "--set-env-vars")
     assert settings["POSTGRES_USER"] == "finance_worker.syntheticref"
-    assert settings["PLAID_ENV"] == "sandbox"
+    assert settings["PLAID_ENV"] == "production"
     assert settings["PGSSLMODE"] == "verify-full"
     assert settings["TASKS_WORKER_URL"] == (
         f"https://aadaa-worker-{NUMBER}.us-east5.run.app"
@@ -330,7 +330,7 @@ def test_on_starts_the_worker_before_it_offers_links(tmp_path: Path) -> None:
     assert lines(log, "scheduler jobs resume") and lines(log, "tasks queues resume")
     assert log.index(ran) < log.index(api)
     assert pairs(api, "--update-env-vars") == {
-        "PLAID_ENV": "sandbox",
+        "PLAID_ENV": "production",
         "PLAID_WEBHOOK_URL": (
             f"https://aadaa-webhooks-{NUMBER}.us-east5.run.app/webhooks/plaid"
         ),

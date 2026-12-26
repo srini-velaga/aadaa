@@ -61,7 +61,7 @@ The fix was to stop reacting to each event. After every write, the app looks at 
 
 The tests replay each of these cases against a real PostgreSQL database. To see that the lock matters, make `lock_ledger` return immediately and run `.venv/bin/python -m pytest tests/finance/postgres_ledger.py -k concurrent`. It fails, because the owner's answer is left attached to a row that has been replaced.
 
-This has been proven with synthetic data only. No real bank is connected yet.
+This has been proven with synthetic data only.
 
 ## Measured results
 
@@ -94,7 +94,7 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 
 ## What it does not do yet
 
-- **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, but its server side has only run in Plaid's free test environment, and its screens only against a stand-in.
+- **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, and has run on a private copy with the pretend banks of Plaid's free test environment.
 - **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy.
 - **No custom alerts.** They are one of the reasons for building the app, and they are still to come.
 - **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.

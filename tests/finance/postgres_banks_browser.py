@@ -64,7 +64,7 @@ LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
 # Before the API starts, send Plaid's requests to the pretend server.
 TO_PRETEND_PLAID = """
 import os, providers.plaid_http
-providers.plaid_http.SANDBOX = os.environ["PRETEND_PLAID"]
+providers.plaid_http.HOSTS["sandbox"] = os.environ["PRETEND_PLAID"]
 """
 # The interface at https://plaid.com/docs/link/web/, with a button for each outcome.
 PRETEND_LINK = """

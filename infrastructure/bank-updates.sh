@@ -99,7 +99,7 @@ if [ "$answer" != 204 ]; then
     echo "The worker answered ${answer:-nothing} instead of 204." >&2
     exit 1
 fi
-api --update-env-vars "PLAID_ENV=sandbox,PLAID_WEBHOOK_URL=https://aadaa-webhooks-$number.$region.run.app/webhooks/plaid,BANK_TOKEN_KMS_KEY=projects/$2/locations/$region/keyRings/aadaa/cryptoKeys/bank-tokens" \
+api --update-env-vars "PLAID_ENV=production,PLAID_WEBHOOK_URL=https://aadaa-webhooks-$number.$region.run.app/webhooks/plaid,BANK_TOKEN_KMS_KEY=projects/$2/locations/$region/keyRings/aadaa/cryptoKeys/bank-tokens" \
     --update-secrets "PLAID_CLIENT_ID=plaid-client-id:latest,PLAID_SECRET=plaid-secret:latest"
 uses_latest
 finished=yes

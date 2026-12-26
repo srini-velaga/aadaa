@@ -37,7 +37,7 @@ done
 number=$(gcloud projects describe "$project" --format 'value(projectNumber)')
 worker="https://aadaa-worker-$number.$region.run.app"
 receiver="https://aadaa-webhooks-$number.$region.run.app"
-settings="POSTGRES_HOST=$host,POSTGRES_PORT=5432,POSTGRES_DB=postgres,PGSSLMODE=verify-full,PGSSLROOTCERT=/certs/supabase.crt,PLAID_ENV=sandbox"
+settings="POSTGRES_HOST=$host,POSTGRES_PORT=5432,POSTGRES_DB=postgres,PGSSLMODE=verify-full,PGSSLROOTCERT=/certs/supabase.crt,PLAID_ENV=production"
 secrets="/certs/supabase.crt=supabase-ca:latest,PLAID_CLIENT_ID=plaid-client-id:latest,PLAID_SECRET=plaid-secret:latest"
 
 key="projects/$project/locations/$region/keyRings/aadaa/cryptoKeys/bank-tokens"
