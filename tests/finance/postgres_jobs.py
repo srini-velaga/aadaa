@@ -525,6 +525,28 @@ def test_an_alarm_says_what_failed_and_nothing_from_the_bank(
         assert private not in caplog.text, private
 
 
+def test_the_log_says_why_a_bank_did_not_answer(
+    system: System,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caplog.set_level(logging.INFO, "finance_worker")
+    system.plan(timedelta(0))
+
+    def not_ready(*args: object) -> None:
+        error = ProviderUnavailable()
+        error.provider_code = "PRODUCT_NOT_READY"
+        raise error
+
+    monkeypatch.setattr(system.bank, "sync_transactions", not_ready)
+    system.sweep()
+    system.deliver()
+    assert not alarms(caplog)
+    assert "ProviderUnavailable, PRODUCT_NOT_READY\n" in caplog.text
+    # The place tells which request it was.
+    assert "in not_ready" in caplog.text
+
+
 @pytest.mark.parametrize("disconnecting", [False, True])
 def test_a_refused_request_raises_the_alarm_at_once(
     system: System,

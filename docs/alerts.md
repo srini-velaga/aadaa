@@ -135,7 +135,7 @@ The line about the update says why:
 
 | It says | Meaning | What to do |
 | --- | --- | --- |
-| `failed, provider`, after a line with `ProviderUnavailable` | The bank or Plaid does not answer. It is tried again once a day | Look at [Plaid's status](https://status.plaid.com). Wait |
+| `failed, provider`, after a line with `ProviderUnavailable` | The bank or Plaid does not answer. It is tried again once a day | See [below](#a-bank-does-not-answer) |
 | The same after `UnknownAccount` | The person has a new account at that bank | They choose **Try again**, which adds it |
 | `ProviderError`, `_InvalidField` or `_NotOffered`, with files and lines | Plaid refused our request, or we could not read its answer | Check the Plaid keys. Otherwise our code has to change |
 | `Job … failed:` with files and lines | Our own code failed | Fix it and [deploy the worker](bank-updates.md#3-deploy-then-turn-on). The update is tried again by itself |
@@ -149,6 +149,19 @@ The line about the update says why:
 | `A run took too long` | It was stopped after almost 10 minutes and is tried again | If it repeats, our code has to change |
 | `Exception in ASGI application` with files and lines | A whole run failed, often because the database did not answer | Nothing if the next lines are fine. Otherwise as for a [paused database](#bank-updates-have-stopped) |
 | `may still be open after a deletion` | Plaid did not confirm that access ended | Ask Plaid's support to remove that Item |
+
+### A bank does not answer
+
+The line with `ProviderUnavailable` says more. After it can come
+[Plaid's code](https://plaid.com/docs/errors/), and below it are the places in our code. The
+last ones name the request.
+
+- **`INSTITUTION_DOWN` or a similar code:** the bank has an outage. Look at [Plaid's
+  status](https://status.plaid.com). Wait.
+- **`PRODUCT_NOT_READY`, or no code and `in _page` or `in _last_update` at the end:** Plaid
+  has not read the bank yet. That is normal shortly after a bank is connected. If it lasts
+  for more than a day, ask Plaid's support.
+- **No code and `in _post` at the end:** Plaid could not be reached. Look at Plaid's status.
 
 ### The bank token key cannot be used
 
