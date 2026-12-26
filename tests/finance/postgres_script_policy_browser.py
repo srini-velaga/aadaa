@@ -148,7 +148,7 @@ def test_browser_demo_loads_only_its_own_code(demo: Engine) -> None:  # noqa: F8
         assert refused == []
 
         # The pages that Next.js could build ahead of time get their nonce too.
-        for path in ("/", "/does-not-exist"):
+        for path in ("/", "/privacy", "/does-not-exist"):
             nonces = {
                 re.findall(r"'nonce-([^']+)'", policy(page, url + path))[0]
                 for _ in range(2)

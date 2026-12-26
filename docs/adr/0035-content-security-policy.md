@@ -24,8 +24,8 @@ whether Plaid runs in Sandbox or production, so both are allowed.
   Next.js adds it to its own. A script of ours needs `nonce` from the `x-nonce` header, as on
   the homepage. Without `'strict-dynamic'`, a script that is allowed can't bring in others.
 - **No page is built ahead of time,** because it could not have a nonce. The root layout says
-  so for all of them. Every page people use was already built for each request. Only
-  Next.js's own page for a failed server stays as it is, and it works without its scripts.
+  so for all of them. Of the pages people use, only the privacy policy was built ahead.
+  Next.js's own page for a failed server still is, and it works without its scripts.
 - **The `/preview` pages check for themselves** that they are hidden on Vercel. They used to
   be fixed 404 pages, and a layout can be skipped by a request made for that.
 - **Styles inside a page are allowed.** Our charts and Plaid's window set them. They can't
