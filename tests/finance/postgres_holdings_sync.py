@@ -36,6 +36,7 @@ from providers.contracts import (
     Secret,
     Security,
     SecurityType,
+    TransactionPage,
     Unsupported,
 )
 from providers.fixtures import BROKERAGE, Delta
@@ -189,6 +190,17 @@ def test_holdings_are_never_asked_for_before_the_owner_agrees(
     assert refresh.broker.asked == 1 and found.holdings_state == "updated"
     assert found.holdings_success_at is not None
     assert refresh.held() == {"Broad Index": ("20", "250.10")}
+
+
+def test_holdings_arrive_without_any_transaction(
+    refresh: Refresher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nothing = TransactionPage((), (), (), next_cursor=None, has_more=False)
+    monkeypatch.setattr(refresh.broker, "sync_transactions", lambda *_: nothing)
+    found = refresh()
+    assert found.last_success_at is not None and found.cursor is None
+    assert found.holdings_state == "updated"
+    assert refresh.held()["Broad Index"] == ("20", "250.10")
 
 
 def test_a_repeated_answer_stores_nothing_more(refresh: Refresher) -> None:

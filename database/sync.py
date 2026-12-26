@@ -83,7 +83,8 @@ class SourcePage:
 class SyncChanges:
     """Every page of one sync, in order."""
 
-    cursor: str
+    # None if the provider has no transactions yet.
+    cursor: str | None
     # True when the sync started from no cursor, so it holds everything there is.
     full: bool
     pages: Sequence[SourcePage]

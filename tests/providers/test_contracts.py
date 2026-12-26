@@ -43,6 +43,8 @@ HELD = Position(FUND, Decimal(1), USD, DAY, USD)
         lambda: ProviderTransaction("t", "a", USD, "x", DAY, pending_id="p"),
         lambda: TransactionPage((ROW,), (ROW,), (), "c", False),
         lambda: TransactionPage((ROW,), (), (), "c", False, (UNREADABLE,)),
+        lambda: TransactionPage((), (), ("t",), None, False),
+        lambda: TransactionPage((), (), (), None, True),
         lambda: ProviderBalance("a", NOW.replace(tzinfo=None), USD, None),
         lambda: ProviderBalance("a", NOW, 0.0, None),  # type: ignore[arg-type]
         lambda: ProviderBalance("a", NOW, USD, EUR),

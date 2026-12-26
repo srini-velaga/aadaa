@@ -322,6 +322,8 @@ class PlaidProvider:
             if cursor is None:
                 raise
             raise CursorRejected from None
+        if cursor is None and _is_empty(page):
+            return TransactionPage((), (), (), next_cursor=None, has_more=False)
         return _page(page)
 
     def webhook_key(self, key_id: str) -> WebhookKey | None:
@@ -698,6 +700,20 @@ def _transaction(row: Payload) -> ProviderTransaction | UnreadableTransaction:
         category=_category(codes),
         category_detail=_optional_text(codes, "detailed"),
         category_confidence=_optional_text(codes, "confidence_level"),
+    )
+
+
+def _is_empty(page: Payload) -> bool:
+    """Whether Plaid has read the whole history, and no account has a transaction.
+
+    It then never sends a cursor, for example if the owner shares only a brokerage
+    account.
+    """
+    return (
+        page.get("transactions_update_status") == "HISTORICAL_UPDATE_COMPLETE"
+        and page.get("next_cursor") == ""
+        and page.get("has_more") is False
+        and not any(page.get(key) for key in ("added", "modified", "removed"))
     )
 
 

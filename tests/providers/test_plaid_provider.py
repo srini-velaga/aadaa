@@ -47,6 +47,7 @@ from providers.contracts import (
     Security,
     SecurityType,
     SyncRestartRequired,
+    TransactionPage,
     UnreadableTransaction,
     Unsupported,
 )
@@ -468,6 +469,13 @@ def row(**changes: object) -> dict[str, Any]:
     return grocery | {"amount": 12.34} | changes
 
 
+# What Plaid's Sandbox answers for good if no account has a transaction.
+NOTHING: dict[str, object] = {
+    "next_cursor": "",
+    "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+}
+
+
 def page(harness: PlaidHarness, credential: Secret, **changes: object) -> Any:
     """Fetch one page that holds only the given rows."""
     empty = {**load("bank_syncs")[0][0], "added": [], "next_cursor": "next"}
@@ -815,6 +823,11 @@ def test_a_change_during_paging_restarts_the_sync(
         {"next_cursor": "", "transactions_update_status": "NOT_READY"},
         {"next_cursor": "", "transactions_update_status": "unknown"},
         {"next_cursor": "next", "transactions_update_status": "NOT_READY"},
+        # Older transactions can still arrive.
+        {"next_cursor": "", "transactions_update_status": "INITIAL_UPDATE_COMPLETE"},
+        # Contradictions, which would lose rows or pages.
+        NOTHING | {"removed": [{"transaction_id": "a"}]},
+        NOTHING | {"has_more": True},
     ],
 )
 def test_a_history_still_being_prepared_is_not_an_empty_page(
@@ -822,6 +835,19 @@ def test_a_history_still_being_prepared_is_not_an_empty_page(
 ) -> None:
     with pytest.raises(ProviderUnavailable):
         page(harness, credential, **changes)
+
+
+def test_a_bank_without_any_transaction_is_up_to_date(
+    harness: PlaidHarness, credential: Secret
+) -> None:
+    empty = page(harness, credential, **NOTHING)
+    assert empty == TransactionPage((), (), (), next_cursor=None, has_more=False)
+    # A saved cursor comes from a bank that had some.
+    harness.plaid.queued["/transactions/sync"] = [
+        reply({"added": [], "modified": [], "removed": [], "has_more": False} | NOTHING)
+    ]
+    with pytest.raises(ProviderUnavailable):
+        harness.provider.sync_transactions(credential, "cursor")
 
 
 def test_only_a_sent_cursor_can_be_rejected(

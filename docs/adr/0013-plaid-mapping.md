@@ -76,6 +76,10 @@ The documentation leaves these open. `make check-plaid-sandbox` confirmed them o
 
 - a bad cursor answers `INVALID_FIELD`
 - a removed Item answers `ITEM_NOT_FOUND`, as documented
+- an Item whose accounts have no transaction, such as only a brokerage account or a mortgage,
+  answers `HISTORICAL_UPDATE_COMPLETE` with an empty `next_cursor`, and keeps doing so. The
+  documentation gives an empty cursor only for transactions that are not ready yet. Seen by
+  hand on 2026-12-26 ([RKI-154](https://linear.app/rkive15/issue/RKI-154))
 - a sync from a saved cursor fails once the sign-in has expired. Other
   fetches ask `/item/get` first. This one does not, because that endpoint allows
   [15 requests a minute per

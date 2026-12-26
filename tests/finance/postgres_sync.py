@@ -682,6 +682,39 @@ def test_only_the_newest_version_shows_how_far_back_a_history_goes(
     assert ledger(runtime).keys() == kept
 
 
+def test_a_bank_without_any_transaction(
+    admin: Engine,  # noqa: F811
+    runtime: Engine,  # noqa: F811
+    worker: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bank = Bank((Delta(added=(row("first"), row("hold", day=None))),))
+    connection, credential = connect(runtime, bank.scenario, bank)
+
+    def cursor() -> str | None:
+        with owner_transaction(runtime, DEMO) as conn:
+            return load_cursor(conn, DEMO, connection)
+
+    def nothing(*args: object) -> TransactionPage:
+        return TransactionPage((), (), (), next_cursor=None, has_more=False)
+
+    with monkeypatch.context() as empty:
+        empty.setattr(bank, "sync_transactions", nothing)
+        for _ in range(2):
+            sync_connection(worker, bank, DEMO, connection, credential)
+            assert ledger(runtime) == {} and cursor() is None
+    # The first transactions come later.
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert ledger(runtime).keys() == {"first", "hold"} and cursor() is not None
+
+    # The whole history is fetched again, and nothing comes back. As with any account
+    # that has no posted row in it, only the pending ones go.
+    rewind(admin, connection, None)
+    monkeypatch.setattr(bank, "sync_transactions", nothing)
+    sync_connection(worker, bank, DEMO, connection, credential)
+    assert ledger(runtime).keys() == {"first"}
+
+
 def test_a_first_sync_that_is_rejected_does_not_loop(
     runtime: Engine,  # noqa: F811
     worker: Engine,
