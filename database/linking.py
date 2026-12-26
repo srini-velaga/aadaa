@@ -9,10 +9,12 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from financial_core.account_matching import UNNAMED, Description, match_accounts
 from financial_core.accounts import AccountType
+from financial_core.activity import Activity
 from financial_core.connections import FREE_BANK_LINKS, ConnectionState
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
+from database.activity import record_activity
 from database.holdings import move_holdings
 from database.ledger import lock_ledger, split_transactions
 from database.models import (
@@ -218,12 +220,12 @@ def link_new_accounts(
     owner_id: UUID,
     connection_id: UUID,
     found: Collection[SourceAccount],
-) -> None:
+) -> bool:
     """Give each account that the provider reports a place, if it has none yet.
 
     It is a new account, one that the owner has under an old ID, or, if that is not
     certain, a question for the owner. Pass every account that the provider reports,
-    because the ones that are missing may have a new ID.
+    because the ones that are missing may have a new ID. True if one is a new account.
     """
     lock_ledger(conn, owner_id)
     stored = {
@@ -287,14 +289,20 @@ def link_new_accounts(
     matches = match_accounts(gone, reported, new)
     moved_on = {i for ids in matches.unclear.values() for i in ids}
     moved_on |= set(matches.same.values())
+    closing = (
+        PossibleCopy.owner_id == owner_id,
+        PossibleCopy.connection_id == connection_id,
+        PossibleCopy.source_id.in_(moved_on),
+        PossibleCopy.answered_at.is_not(None),
+    )
+    waiting = select(PossibleCopy.id).where(
+        *closing, PossibleCopy.change_asked_at.is_not(None)
+    )
+    for copy_id in conn.scalars(waiting).all():
+        record_activity(conn, owner_id, Activity.COPY_CHANGE_DROPPED, copy_id)
     conn.execute(
         sa.update(PossibleCopy)
-        .where(
-            PossibleCopy.owner_id == owner_id,
-            PossibleCopy.connection_id == connection_id,
-            PossibleCopy.source_id.in_(moved_on),
-            PossibleCopy.answered_at.is_not(None),
-        )
+        .where(*closing)
         .values(closed=True, change_asked_at=None, change_to=None)
     )
     _drop_candidates(
@@ -367,6 +375,7 @@ def link_new_accounts(
                 this.kind.value,
                 this.currency,
             )
+    return bool(set(new) - matches.same.keys() - matches.unclear.keys())
 
 
 def _drop_candidates(
@@ -374,7 +383,12 @@ def _drop_candidates(
 ) -> None:
     """No answer can name an account that has just gone on under a new ID by itself."""
     copies = conn.execute(
-        select(PossibleCopy.id, PossibleCopy.may_be, PossibleCopy.change_to).where(
+        select(
+            PossibleCopy.id,
+            PossibleCopy.may_be,
+            PossibleCopy.change_to,
+            PossibleCopy.change_asked_at,
+        ).where(
             PossibleCopy.owner_id == owner_id,
             PossibleCopy.connection_id == connection_id,
             PossibleCopy.answered_at.is_not(None),
@@ -388,6 +402,8 @@ def _drop_candidates(
         values: dict[str, Any] = {"may_be": left} if left else {"closed": True}
         if not left or copy.change_to in account_ids:
             values |= {"change_asked_at": None, "change_to": None}
+            if copy.change_asked_at is not None:
+                record_activity(conn, owner_id, Activity.COPY_CHANGE_DROPPED, copy.id)
         conn.execute(
             sa.update(PossibleCopy)
             .where(PossibleCopy.owner_id == owner_id, PossibleCopy.id == copy.id)
@@ -639,6 +655,7 @@ def _settle_others(conn: Connection, owner_id: UUID, connection_id: UUID) -> Non
     for copy in possible_copies(conn, owner_id):
         if copy.connection_id == connection_id and not copy.may_be:
             settle_possible_copy(conn, owner_id, copy, None)
+            record_activity(conn, owner_id, Activity.COPY_SETTLED, copy.id)
 
 
 def _source_of(
@@ -698,6 +715,9 @@ def ask_for_change(
     Lock the ledger before loading the copy.
     """
     changes = same_as != copy.same_as
+    answer = copy.same_as if copy.change_asked_at is None else copy.change_to
+    if same_as != answer:
+        record_activity(conn, owner_id, Activity.COPY_ANSWER_CHANGED, copy.id)
     conn.execute(
         sa.update(PossibleCopy)
         .where(PossibleCopy.owner_id == owner_id, PossibleCopy.id == copy.id)
@@ -730,6 +750,7 @@ def carry_out_changes(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
         for copy in answered_copies(conn, owner_id, ended=True):
             if copy.id == copy_id and copy.change_to in (None, *copy.may_be):
                 _change(conn, owner_id, copy)
+                record_activity(conn, owner_id, Activity.COPY_CHANGE_DONE, copy_id)
                 break
         else:
             conn.execute(
@@ -737,6 +758,7 @@ def carry_out_changes(conn: Connection, owner_id: UUID, connection_id: UUID) -> 
                 .where(PossibleCopy.owner_id == owner_id, PossibleCopy.id == copy_id)
                 .values(change_asked_at=None, change_to=None)
             )
+            record_activity(conn, owner_id, Activity.COPY_CHANGE_DROPPED, copy_id)
     _settle_others(conn, owner_id, connection_id)
 
 

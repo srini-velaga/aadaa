@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from financial_core.accounts import CURRENCIES, AccountType
+from financial_core.activity import Activity
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -22,6 +23,7 @@ from pydantic import (
 from sqlalchemy import Connection, Row, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from database.activity import record_activity
 from database.balances import (
     RequestConflict,
     latest_balances,
@@ -229,11 +231,12 @@ def _manual(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
     return row
 
 
-def _archivable(conn: Connection, owner: UUID, account_id: UUID) -> None:
+def _archivable(conn: Connection, owner: UUID, account_id: UUID) -> Row[Any]:
     """Lock an account that no bank keeps up to date, so that it can be archived."""
     row = _account(conn, owner, account_id, lock=True)
     if row.source != "manual" and not is_disconnected(conn, owner, account_id):
         raise HTTPException(409, "Disconnect the bank before archiving its account")
+    return row
 
 
 def _saved(conn: Connection, owner: UUID, account_id: UUID, request_id: UUID) -> bool:
@@ -365,6 +368,8 @@ def create(body: NewAccount, access: Access) -> Account:
             row._mapping[key] != value for key, value in values.items()
         ):
             raise HTTPException(409, "Request ID was used for a different account")
+    else:
+        record_activity(conn, owner, Activity.ACCOUNT_ADDED, row.id)
     if body.opening_balance is not None:
         _save(conn, owner, row, body.request_id, body.opening_balance)
     return _shown(conn, owner, row)[0]
@@ -379,8 +384,11 @@ def detail(account_id: UUID, access: Access) -> Account:
 @router.patch("/accounts/{account_id}", responses=NOT_FOUND | CONFLICT)
 def rename(account_id: UUID, body: Rename, access: Access) -> Account:
     conn, owner = access
-    if _manual(conn, owner, account_id).archived_at is not None:
+    account = _manual(conn, owner, account_id)
+    if account.archived_at is not None:
         raise HTTPException(409, "Archived accounts cannot be renamed")
+    if account.name != body.name:
+        record_activity(conn, owner, Activity.ACCOUNT_RENAMED, account_id)
     query = (
         update(AccountRow)
         .where(AccountRow.owner_id == owner, AccountRow.id == account_id)
@@ -398,7 +406,8 @@ def archive(account_id: UUID, access: Access) -> Account:
     again keeps the original time.
     """
     conn, owner = access
-    _archivable(conn, owner, account_id)
+    if _archivable(conn, owner, account_id).archived_at is None:
+        record_activity(conn, owner, Activity.ACCOUNT_ARCHIVED, account_id)
     # now() is when the request began, which can precede a balance it waited for.
     archived_at = func.coalesce(AccountRow.archived_at, func.clock_timestamp())
     query = (
@@ -422,11 +431,13 @@ def add_balance(account_id: UUID, body: NewBalance, access: Access) -> Balance:
     if body.currency != account.currency:
         raise _invalid("body", "currency", f"This account uses {account.currency}")
     # A retry of an entry saved before archiving still returns that entry.
-    if account.archived_at is not None and not _saved(
-        conn, owner, account_id, body.request_id
-    ):
+    repeated = _saved(conn, owner, account_id, body.request_id)
+    if account.archived_at is not None and not repeated:
         raise HTTPException(409, "Archived accounts cannot take new balances")
-    return _balance(_save(conn, owner, account, body.request_id, body))
+    entry = _save(conn, owner, account, body.request_id, body)
+    if not repeated:
+        record_activity(conn, owner, Activity.BALANCE_ADDED, body.request_id)
+    return _balance(entry)
 
 
 @router.get("/accounts/{account_id}/balances", responses=NOT_FOUND)

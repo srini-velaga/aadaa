@@ -117,6 +117,11 @@ def provision_private() -> None:
             GRANT INSERT (owner_id, id, session_id, action, connection_id),
                 UPDATE (proven_at, used_at) ON public.confirmations TO finance_private
         """)
+        # The log, ADR 0031. Events are only added, and the database fills in the rest.
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, id, action, record_id)
+                ON public.activity_events TO finance_private
+        """)
         # It can ask for the deletion. Only the worker can carry it out.
         conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""

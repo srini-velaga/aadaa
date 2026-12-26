@@ -8,11 +8,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from financial_core.accounts import AccountType
+from financial_core.activity import Activity
 from financial_core.connections import ConnectionState, is_stale
 from financial_core.privacy import Action
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row
 
+from database.activity import record_activity
 from database.linking import answered_copies, count_bank_links, possible_copies
 from database.refresh import connections, linked_balances, withdraw_consent
 
@@ -271,5 +273,6 @@ def disconnect(
         require_new_code(
             conn, owner, claims, confirmation_id, Action.DISCONNECT, connection_id
         )
-        withdraw_consent(conn, owner, connection_id)
+        if withdraw_consent(conn, owner, connection_id):
+            record_activity(conn, owner, Activity.BANK_DISCONNECTED, connection_id)
     return current()

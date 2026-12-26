@@ -34,7 +34,7 @@ from postgres_linking import (  # noqa: F401
     wait_for_locks,
 )
 from postgres_overview import owners  # noqa: F401
-from postgres_sync import CONFIG
+from postgres_sync import CONFIG, upgrade_with_log
 from sqlalchemy import Engine
 
 from database import linking
@@ -258,7 +258,7 @@ def test_an_update_keeps_everyone_and_needs_one_statement(
 ) -> None:
     fill(send, plaid, 1)
     command.downgrade(CONFIG, "0016")
-    command.upgrade(CONFIG, "head")
+    upgrade_with_log(admin)
     send(1, "GET", f"{CONNECTIONS}/links", 503)
     # The rest of the site works before the statement has run.
     send(1, "GET", CONNECTIONS, 200)

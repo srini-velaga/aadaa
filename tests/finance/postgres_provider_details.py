@@ -36,7 +36,7 @@ from postgres_linking import (  # noqa: F401
     set_state,
 )
 from postgres_overview import owners  # noqa: F401
-from postgres_sync import CONFIG, worker  # noqa: F401
+from postgres_sync import CONFIG, upgrade_with_log, worker  # noqa: F401
 from sqlalchemy import Engine
 
 from database.models import (
@@ -326,6 +326,7 @@ def test_an_update_keeps_every_row_and_gives_the_same_rights(
         with admin.begin() as conn:
             for block in statements:
                 conn.exec_driver_sql(block)
+    upgrade_with_log(admin)
     assert rights(admin) == fresh
     # And everything still works.
     linked.sync_again()

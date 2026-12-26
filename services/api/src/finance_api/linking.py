@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import JSONResponse
 from financial_core.accounts import AccountType
+from financial_core.activity import Activity
 from financial_core.connections import INVESTMENTS, ConnectionState
 from financial_core.jobs import JobCause
 from providers.contracts import (
@@ -35,6 +36,7 @@ from service_runtime.logs import describe
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
+from database.activity import record_activity
 from database.connection import owner_transaction
 from database.credentials import (
     KeyUnavailable,
@@ -283,7 +285,7 @@ def start_link(
             _refuse_over_limit(conn, owner)
     except _Refused as refusal:
         return _answer(refusal)
-    owner, consent_id = _agree(claims, body, TERMS)
+    owner, consent_id = _agree(claims, body, TERMS, Activity.BANK_LINK_STARTED)
     with _explained():
         token = bank.provider.start_link(owner)
     return StartedLink(consent_id=consent_id, link_token=token.reveal())
@@ -383,6 +385,7 @@ def _store(
                     conn, owner, connection_id, [_source(a) for a in accounts]
                 )
                 add_job(conn, owner, connection_id, JobCause.OWNER)
+                record_activity(conn, owner, Activity.BANK_LINKED, connection_id)
             if not use_consent(conn, owner, body.consent_id, connection_id):
                 raise _Refused("This sign-in was finished already", start_again=True)
             result = _connection(conn, owner, connection_id)
@@ -434,7 +437,8 @@ def start_sharing_investments(
     the consent to the investments endpoint of this connection.
     """
     _, credential = _credential(claims, bank, connection_id)
-    owner, consent_id = _agree(claims, body, INVESTMENT_TERMS)
+    started = Activity.INVESTMENTS_STARTED
+    owner, consent_id = _agree(claims, body, INVESTMENT_TERMS, started)
     with _explained(), _noting_the_end(claims, connection_id):
         token = bank.provider.start_link(owner, credential, Capability.POSITIONS)
     return StartedLink(consent_id=consent_id, link_token=token.reveal())
@@ -464,12 +468,16 @@ def share_investments(
     return _resume(claims, bank, connection_id, body.consent_id)
 
 
-def _agree(claims: Claims, body: NewLink, terms: ConsentTerms) -> tuple[UUID, UUID]:
+def _agree(
+    claims: Claims, body: NewLink, terms: ConsentTerms, started: Activity
+) -> tuple[UUID, UUID]:
     """Store a consent. Return the owner and its ID."""
     if body.consent_version != terms.version:
         raise HTTPException(422, "Agree to the current terms first")
     with private_transaction(claims) as (conn, owner):
-        return owner, record_consent(conn, owner, PROVIDER, terms.version, terms.scopes)
+        consent_id = record_consent(conn, owner, PROVIDER, terms.version, terms.scopes)
+        record_activity(conn, owner, started, consent_id)
+        return owner, consent_id
 
 
 def _resume(
@@ -491,7 +499,11 @@ def _resume(
             if not use_consent(conn, owner, consent_id, connection_id):
                 raise HTTPException(409, "This consent was used for another bank")
             await_holdings(conn, owner, connection_id)
-        link_new_accounts(conn, owner, connection_id, [_source(a) for a in accounts])
+            shared = Activity.INVESTMENTS_SHARED
+            record_activity(conn, owner, shared, connection_id, once_for=consent_id)
+        sources = [_source(account) for account in accounts]
+        if link_new_accounts(conn, owner, connection_id, sources):
+            record_activity(conn, owner, Activity.BANK_ACCOUNTS_ADDED, connection_id)
         return _connection(conn, owner, connection_id)
 
 
@@ -529,6 +541,7 @@ def answer_possible_copy(
         if body.same_as is not None and body.same_as not in copy.may_be:
             raise HTTPException(422, "Choose one of the accounts it may be")
         add_job(conn, owner, connection_id, JobCause.OWNER)
+        record_activity(conn, owner, Activity.COPY_ANSWERED, copy_id)
         settle_possible_copy(conn, owner, copy, body.same_as)
         return _connection(conn, owner, connection_id)
 
