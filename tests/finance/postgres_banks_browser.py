@@ -322,6 +322,8 @@ def test_browser_bank_connections(
         account = card.get_by_role("article", name="Everyday Checking")
         expect(account).to_contain_text("Unavailable")
         expect(account.get_by_role("button", name="Archive")).to_have_count(0)
+        # No account here holds investments, so nothing asks about them.
+        expect(main.get_by_role("button", name="Share investments")).to_have_count(0)
         shot(page, f"connected-{width}")
 
         # An update that fails halfway still shows the balances that it saved.
@@ -777,6 +779,7 @@ def test_browser_share_investments(
         share = card.get_by_role("button", name=f"Share investments from {BANK}")
         agree = card.get_by_role("button", name="I agree")
         holdings = main.get_by_role("region", name="Synthetic IRA")
+        offer = main.get_by_role("article", name="see what your investments hold")
 
         def at_plaid(choice: str) -> None:
             window.get_by_role("button", name=choice).click()
@@ -789,6 +792,22 @@ def test_browser_share_investments(
         main.get_by_role("button", name="I agree").click()
         at_plaid("Finish")
         expect(card).to_be_visible()
+        # The page asks right away, and shares nothing before the person agrees.
+        expect(done).to_be_focused()
+        expect(offer).to_contain_text("only the value of Synthetic IRA.")
+        shot(page, f"offer-{width}")
+        if width == 360:
+            offer.get_by_role("button", name="Not now").click()
+            expect(card.get_by_role("heading", name=BANK)).to_be_focused()
+        else:
+            offer.get_by_role("button", name="Share investments").click()
+            expect(
+                card.get_by_role("heading", name="Share investments")
+            ).to_be_focused()
+            card.get_by_role("button", name="Not now").click()
+        expect(offer).to_have_count(0)
+        expect(share).to_be_visible()
+        assert len(rows(admin, BankConsent)) == 1
         deliver()
         # What the account is worth does not wait for the banks to be read.
         held: list[Route] = []

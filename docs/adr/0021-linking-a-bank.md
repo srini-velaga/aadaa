@@ -393,13 +393,12 @@ repair and could not resume without one.
 
 ## Not covered yet
 
-- **Plaid's real window on an iPhone.** Tests use a stand-in for the window. On 2026-12-26
-  the owner linked three Sandbox banks on our Accounts page with `make try-devices`, using
-  Safari on a Mac, Chrome and the app on an Android phone. One bank shared only accounts
-  without transactions. All three were updated, and their access was ended before the test
-  user was deleted. That was the version before the
-  [script policy](0035-content-security-policy.md). So before real banks, link a Sandbox bank
-  that has its own page again, in Safari on a Mac and on an iPhone.
+- **Plaid's window in our tests.** They use a stand-in for it. The owner tried the real one
+  by hand on 2026-12-26 with `make try-devices` and Sandbox banks. Before the
+  [script policy](0035-content-security-policy.md): Safari on a Mac, Chrome, and the app on an
+  Android phone, with one bank that shared only accounts without transactions. With the
+  policy: Safari on a Mac, at a bank with a page of its own, and Safari on an iPhone. Every
+  bank was updated, and its access was ended before the test user was deleted.
 - **Linking again after access ended.** This makes new accounts, so the old history stays
   on the old ones. The warning about duplicates appears here as well, until the owner
   archives the old account.

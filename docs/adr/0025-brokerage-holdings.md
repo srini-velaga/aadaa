@@ -59,7 +59,8 @@ Link reports success, because Plaid may answer even if the owner closed Link.
 
 **The screens** ([RKI-94](https://linear.app/rkive15/issue/RKI-94)) reuse those of 0021.
 A bank's card on Accounts offers to share investments when it holds an active investment
-account and `holdings` is `not_shared` or `unsupported`. Investments says for each account
+account and `holdings` is `not_shared` or `unsupported`. Right after such a bank is linked,
+the page also asks about it once above the banks (RKI-184). Investments says for each account
 what to expect of its holdings. If the page gets no clear answer after Link, it sends the
 same consent again, which changes nothing.
 
@@ -162,9 +163,9 @@ GRANT UPDATE (name, symbol) ON public.securities TO finance_worker;
 
 ## Not covered yet
 
-- **Approving investments in Link** has not been tried, because nobody can do it without a
-  browser. It needs a check by hand, and so does Robinhood itself, because the Sandbox does
-  not ask for the approval that the real one requires. The rest passed against Plaid's
+- **Robinhood's own approval.** The Sandbox does not ask for what the real one requires. The
+  owner approved the investments of a Sandbox bank in Plaid's window in the private
+  environment on 2026-12-26, and its holdings appeared on Investments. The rest passed against Plaid's
   Sandbox on 2026-12-24: `make check-plaid-sandbox` linked a pretend brokerage, and its
   positions and cash added up to the account's value.
 - **Investment activity, tax lots and returns** are not fetched.

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ERROR_BOX_CLASS,
   NOTICE_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
+  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 import { HEADING_CLASS } from "./bank-card";
 import { bankName } from "./bank-status";
@@ -17,6 +18,58 @@ import {
   PlaidStatus,
   usePlaidSteps,
 } from "./plaid-steps";
+
+const list = new Intl.ListFormat("en-US");
+
+/** Points out, once a bank is connected, that its investments can be shared too. */
+export function OfferInvestments({
+  bank,
+  accounts,
+  locked,
+  onShare,
+  onClose,
+}: {
+  bank: Bank;
+  /** The names of its investment accounts. */
+  accounts: readonly string[];
+  locked: boolean;
+  onShare: () => void;
+  onClose: () => void;
+}) {
+  const id = useId();
+  return (
+    <article
+      aria-labelledby={id}
+      className={`${TILE_CLASS} mt-5 min-w-0 border border-action wrap-anywhere`}
+    >
+      <h3 id={id} className={`${HEADING_CLASS} text-xl`}>
+        Do you also want to see what your investments hold?
+      </h3>
+      <p className="mt-3 max-w-prose leading-7">
+        So far, {bankName(bank)} shares only the value of{" "}
+        {list.format(accounts)}. It can also share the funds, shares and cash
+        inside. That stays the same bank link and doesn’t use another one.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-disabled={locked || undefined}
+          onClick={() => !locked && onShare()}
+          className={PRIMARY_BUTTON_CLASS}
+        >
+          Share investments
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className={SECONDARY_BUTTON_CLASS}
+        >
+          Not now
+        </button>
+      </div>
+    </article>
+  );
+}
 
 /** Asks for the investments of a bank that is already connected, on its card. */
 export function ShareInvestments({
