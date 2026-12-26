@@ -28,6 +28,7 @@ LINKS: list[tuple[str, str | re.Pattern[str]]] = [
     ("Investments", "/investments"),
     ("Sign in", SIGN_IN),
     ("Try the demo", "/overview"),
+    ("Privacy policy", "/privacy"),
     ("How it was built", re.compile("docs/case-study.md$")),
     ("Code on GitHub", re.compile("^https://github.com/")),
 ]

@@ -38,6 +38,7 @@ it("leads to the demo and says that its data is made up", () => {
     ["Accounts", "/accounts"],
     ["Investments", "/investments"],
     ["Try the demo", "/overview"],
+    ["Privacy policy", "/privacy"],
     ["How it was built", expect.stringContaining("docs/case-study.md")],
     ["Code on GitHub", expect.stringContaining("https://github.com/")],
   ]);
@@ -114,6 +115,7 @@ describe("the private site", () => {
     expect(new Set(app.map(([, href]) => href))).toEqual(
       new Set([
         "/sign-in",
+        "/privacy",
         "https://demo.example/overview",
         "https://demo.example/transactions",
         "https://demo.example/accounts",
@@ -131,6 +133,7 @@ describe("the private site", () => {
         "Sign in",
         "Sign in",
         "Sign in",
+        "Privacy policy",
         "How it was built",
         "Code on GitHub",
       ]);

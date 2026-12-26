@@ -112,7 +112,9 @@ def test_browser_export_and_deletion(
         for_good = main.get_by_role("button", name="Delete everything for good")
         delete.click()
         expect(main.get_by_role("heading", name="What is erased")).to_be_focused()
+        # The privacy policy promises the same limits.
         expect(main).to_contain_text("keep a copy for up to 7 days")
+        expect(main).to_contain_text("our email service keeps for up to 30 days")
         expect(code).to_be_disabled()
         expect(for_good).to_be_disabled()
         box = main.get_by_role("checkbox")
