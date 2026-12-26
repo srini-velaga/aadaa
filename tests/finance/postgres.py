@@ -1419,6 +1419,15 @@ def assert_stable_layout(page: Page) -> None:
     assert sum(shifts) < 0.02, shifts
 
 
+def wait_until(page: Page, expression: str) -> None:
+    """Unlike wait_for_function, does not use eval, which our policy refuses."""
+    for _ in range(300):
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(100)
+    pytest.fail(f"Never became true: {expression}")
+
+
 def web_server(api_url: str) -> AbstractContextManager[str]:
     web = [
         "node",
@@ -1451,7 +1460,7 @@ def test_browser_manual_preview() -> None:
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
         opened = page.goto(f"{url}/preview/manual-accounts", wait_until="networkidle")
         assert opened
-        assert opened.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert "frame-ancestors 'none'" in opened.headers["content-security-policy"]
         assert opened.headers["x-content-type-options"] == "nosniff"
 
         card = page.get_by_role("article", name="Pinecrest Household Checking")

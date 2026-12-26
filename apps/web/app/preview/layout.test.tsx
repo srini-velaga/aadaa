@@ -5,8 +5,8 @@ import PreviewLayout from "./layout";
 describe("preview layout", () => {
   afterEach(vi.unstubAllEnvs);
 
-  it("throws a 404 not-found error when VERCEL is set", () => {
-    vi.stubEnv("VERCEL", "1");
+  it("throws a 404 not-found error in a build for Vercel", () => {
+    vi.stubEnv("SHOW_PREVIEWS", "");
     let caught: unknown;
     try {
       PreviewLayout({ children: <p>Preview</p> });
@@ -17,8 +17,8 @@ describe("preview layout", () => {
     expect(caught).toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
   });
 
-  it("renders children when VERCEL is not set", () => {
-    vi.stubEnv("VERCEL", undefined);
+  it("renders children in any other build", () => {
+    vi.stubEnv("SHOW_PREVIEWS", "yes");
     const html = renderToStaticMarkup(
       <PreviewLayout>
         <p>Preview</p>

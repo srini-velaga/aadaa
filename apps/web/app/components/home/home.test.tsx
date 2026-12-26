@@ -19,17 +19,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const html = () => renderToStaticMarkup(<HomePage />);
-const links = () =>
-  [...html().matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
+const html = async () => renderToStaticMarkup(await HomePage());
+const links = async () =>
+  [...(await html()).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(
     ([, href, label]) => [label, href],
   );
-const text = () => html().replace(/<[^>]*>/g, " ");
+const text = async () => (await html()).replace(/<[^>]*>/g, " ");
 
-it("leads to the demo and says that its data is made up", () => {
-  expect(html()).toMatch(/<h1[^>]*>Your money, in one clear view<\/h1>/);
-  expect(text()).toContain("Made-up data. No sign-in needed.");
-  expect(links()).toEqual([
+it("leads to the demo and says that its data is made up", async () => {
+  expect(await html()).toMatch(/<h1[^>]*>Your money, in one clear view<\/h1>/);
+  expect(await text()).toContain("Made-up data. No sign-in needed.");
+  expect(await links()).toEqual([
     ["Try the demo", "/overview"],
     ["Try the demo", "/overview"],
     ["Open the demo", "/overview"],
@@ -43,10 +45,10 @@ it("leads to the demo and says that its data is made up", () => {
   ]);
 });
 
-it("links to the private site's sign-in only when it is set", () => {
-  expect(text()).not.toMatch(/sign in\b/i);
+it("links to the private site's sign-in only when it is set", async () => {
+  expect(await text()).not.toMatch(/sign in\b/i);
   vi.stubEnv("SIGN_IN_URL", SIGN_IN);
-  expect(links().filter(([, href]) => href === SIGN_IN)).toEqual([
+  expect((await links()).filter(([, href]) => href === SIGN_IN)).toEqual([
     ["Sign in", SIGN_IN],
     ["Sign in", SIGN_IN],
   ]);
@@ -60,33 +62,33 @@ it.each([
   "https://private.example/sign-in?next=x",
   "javascript:alert(1)//https://private.example/sign-in",
   `x\n${SIGN_IN}`,
-])("leaves out a sign-in address that is not one: %j", (address) => {
+])("leaves out a sign-in address that is not one: %j", async (address) => {
   vi.stubEnv("SIGN_IN_URL", address);
-  expect(text()).not.toMatch(/sign in\b/i);
+  expect(await text()).not.toMatch(/sign in\b/i);
 });
 
-it("offers accounts by invitation only", () => {
+it("offers accounts by invitation only", async () => {
   vi.stubEnv("SIGN_IN_URL", SIGN_IN);
-  expect(text()).toContain("Accounts are by invitation");
-  expect(text()).not.toMatch(/sign up|create an account|waitlist/i);
+  expect(await text()).toContain("Accounts are by invitation");
+  expect(await text()).not.toMatch(/sign up|create an account|waitlist/i);
 });
 
-it("shows what is unknown and what is partial", () => {
-  expect(text()).toContain("As of Jan 1, 2026");
-  expect(text()).toContain("Partial: 4 of 5 accounts included");
-  expect(html()).toContain(
+it("shows what is unknown and what is partial", async () => {
+  expect(await text()).toContain("As of Jan 1, 2026");
+  expect(await text()).toContain("Partial: 4 of 5 accounts included");
+  expect(await html()).toContain(
     'aria-label="Net worth from Jan 2025 to Jan 2026, with no data for Aug 2025"',
   );
-  expect(text()).toContain("The hills start at $16K, not zero.");
+  expect(await text()).toContain("The hills start at $16K, not zero.");
   // So the picture has to end where the scale starts.
-  expect(html()).toContain(`viewBox="0 0 ${WIDTH} ${GROUND}"`);
-  expect(text()).toMatch(/Vacation savings\s+Unknown on Jan 1, 2026/);
-  expect(text().match(/Unavailable/g)).toHaveLength(1);
-  expect(text()).toContain("Positions and cash as of Dec 31, 2025.");
-  expect(text()).toContain(
+  expect(await html()).toContain(`viewBox="0 0 ${WIDTH} ${GROUND}"`);
+  expect(await text()).toMatch(/Vacation savings\s+Unknown on Jan 1, 2026/);
+  expect((await text()).match(/Unavailable/g)).toHaveLength(1);
+  expect(await text()).toContain("Positions and cash as of Dec 31, 2025.");
+  expect(await text()).toContain(
     "91.5% of it has a price. Private note has none, so it is not in the shares.",
   );
-  expect(html()).toContain(
+  expect(await html()).toContain(
     'aria-label="Total market fund 66.7%, Bond fund 18.4%, and Cash 14.9%"',
   );
 });
@@ -108,9 +110,11 @@ describe("the private site", () => {
     vi.stubEnv("SIGN_IN_URL", SIGN_IN);
   });
 
-  it("links to its own sign-in and to the demo site", () => {
+  it("links to its own sign-in and to the demo site", async () => {
     vi.stubEnv("DEMO_URL", "https://demo.example");
-    const app = links().filter(([, href]) => !href.includes("github.com"));
+    const app = (await links()).filter(
+      ([, href]) => !href.includes("github.com"),
+    );
     expect(new Set(app.map(([, href]) => href))).toEqual(
       new Set([
         "/sign-in",
@@ -120,21 +124,21 @@ describe("the private site", () => {
         "https://demo.example/investments",
       ]),
     );
-    expect(text()).toContain("Made-up data.");
+    expect(await text()).toContain("Made-up data.");
   });
 
   it.each([undefined, "http://demo.example", "https://demo.example/x", "/"])(
     "shows no demo without a usable address: %j",
-    (address) => {
+    async (address) => {
       vi.stubEnv("DEMO_URL", address);
-      expect(links().map(([label]) => label)).toEqual([
+      expect((await links()).map(([label]) => label)).toEqual([
         "Sign in",
         "Sign in",
         "Sign in",
         "How it was built",
         "Code on GitHub",
       ]);
-      expect(text()).not.toMatch(/demo|made-up|\$/i);
+      expect(await text()).not.toMatch(/demo|made-up|\$/i);
     },
   );
 

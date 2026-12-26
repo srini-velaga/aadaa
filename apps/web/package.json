@@ -8,7 +8,7 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --check app *.mjs package.json tsconfig.json"
+    "format": "prettier --check app proxy.ts *.mjs package.json tsconfig.json"
   },
   "dependencies": {
     "@finance/api-client": "workspace:*",

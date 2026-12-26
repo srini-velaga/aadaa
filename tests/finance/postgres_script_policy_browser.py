@@ -1,0 +1,195 @@
+"""What the browser refuses to load or contact, on the demo and signed in.
+
+Plaid's script is a stand-in. The real one was tried by hand, see ADR 0035.
+"""
+
+import os
+import re
+import sys
+from typing import Any
+
+import pytest
+from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
+from postgres import admin, demo, server, web_server  # noqa: F401
+from postgres_sign_in_browser import (  # noqa: F401
+    USERS,
+    PretendAuth,
+    auth,
+    running,
+    sign_in,
+)
+from sqlalchemy import Engine
+
+from database.history import seed_history
+from database.portfolio import seed_portfolio
+from database.seed import seed
+
+PAGES = {
+    "/overview": "Overview",
+    "/transactions": "Transactions",
+    "/transactions/import": None,
+    "/accounts": "Accounts",
+    "/investments": "Investments",
+    "/settings": "Settings",
+}
+LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
+LINK_WINDOW = "https://cdn.plaid.com/link/v2/stable/link.html"
+ELSEWHERE = "https://elsewhere.example.test"
+
+# Each tries one thing as an injected script would, and says whether it worked.
+INLINE = """() => {
+    const script = document.createElement("script");
+    script.textContent = "window.injected = true";
+    document.head.append(script);
+    return window.injected === true;
+}"""
+HANDLER = """() => {
+    const button = document.createElement("button");
+    button.setAttribute("onclick", "window.handled = true");
+    button.click();
+    return window.handled === true;
+}"""
+SCRIPT = """(src) => new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.head.append(script);
+})"""
+CONTACT = "(url) => fetch(url, { mode: 'no-cors' }).then(() => true, () => false)"
+IMAGE = """(src) => new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(true);
+    image.onerror = () => resolve(false);
+    image.src = src;
+})"""
+FRAME = """(src) => new Promise((resolve) => {
+    let refused = false;
+    document.addEventListener("securitypolicyviolation", (event) => {
+        refused ||= event.effectiveDirective === "frame-src";
+    });
+    const frame = document.createElement("iframe");
+    frame.onload = () => setTimeout(() => resolve(!refused), 100);
+    frame.src = src;
+    document.body.append(frame);
+})"""
+
+
+def answer_for_others(context: BrowserContext) -> None:
+    """Every other site would answer, so only the browser can be what refuses."""
+    picture = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+
+    def kind(url: str) -> tuple[str, str]:
+        if url.endswith(".js"):
+            return "text/javascript", ""
+        return ("image/svg+xml", picture) if url.endswith(".svg") else ("text/html", "")
+
+    def answer(route: Any) -> None:
+        content_type, body = kind(route.request.url)
+        route.fulfill(content_type=content_type, body=body)
+
+    context.route(re.compile(r"^https://"), answer)
+
+
+def watch(page: Page) -> list[str]:
+    """What the browser refused, as it says in the console."""
+    refused: list[str] = []
+    page.on(
+        "console",
+        lambda message: (
+            refused.append(message.text)
+            if "Content Security Policy" in message.text
+            else None
+        ),
+    )
+    return refused
+
+
+def policy(page: Page, address: str) -> str:
+    opened = page.goto(address, wait_until="networkidle")
+    assert opened
+    return opened.headers["content-security-policy"]
+
+
+def assert_injected_code_is_stopped(page: Page) -> None:
+    assert not page.evaluate(INLINE)
+    assert not page.evaluate(HANDLER)
+    for address in (f"{ELSEWHERE}/a.js", "https://cdn.plaid.com/other.js"):
+        assert not page.evaluate(SCRIPT, address), address
+    for address in (ELSEWHERE, "https://other.supabase.co/auth/v1/user"):
+        assert not page.evaluate(CONTACT, address), address
+    assert not page.evaluate(IMAGE, f"{ELSEWHERE}/a.svg?stolen")
+    assert not page.evaluate(FRAME, ELSEWHERE)
+
+
+def test_browser_demo_loads_only_its_own_code(demo: Engine) -> None:  # noqa: F811
+    seed(demo)
+    seed_history(demo)
+    seed_portfolio(demo)
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    with (
+        server(api, dict(os.environ)) as api_url,
+        web_server(api_url) as url,
+        sync_playwright() as playwright,
+    ):
+        context = playwright.chromium.launch().new_context()
+        answer_for_others(context)
+        page = context.new_page()
+        refused = watch(page)
+        for path, title in PAGES.items():
+            sent = policy(page, url + path)
+            assert "plaid.com" not in sent and "supabase" not in sent
+            if title:
+                expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        # The menu only works once the page's scripts have run.
+        page.get_by_role("link", name="Overview").first.click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Overview")
+        expect(page.get_by_role("main")).to_contain_text("$21,429.52")
+        assert refused == []
+
+        # The pages that Next.js could build ahead of time get their nonce too.
+        for path in ("/", "/does-not-exist"):
+            nonces = {
+                re.findall(r"'nonce-([^']+)'", policy(page, url + path))[0]
+                for _ in range(2)
+            }
+            assert len(nonces) == 2
+            assert refused == []
+        for address in (LINK_SCRIPT, LINK_WINDOW):
+            assert not page.evaluate(CONTACT, address)
+        assert not page.evaluate(SCRIPT, LINK_SCRIPT)
+        assert not page.evaluate(FRAME, LINK_WINDOW)
+        assert_injected_code_is_stopped(page)
+        # Nothing in an answer of our own API is a page.
+        answer = page.request.get(f"{url}/api/private/v1/accounts")
+        assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
+
+
+def test_browser_private_pages_load_only_known_code(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        context = playwright.chromium.launch().new_context()
+        answer_for_others(context)
+        page = context.new_page()
+        refused = watch(page)
+        page.goto(url + "/sign-in")
+        sign_in(page, next(iter(USERS)))
+        for path in PAGES:
+            policy(page, url + path)
+            expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        # Someone who is signed in leaves the homepage before it is drawn.
+        page.goto(url)
+        page.wait_for_url("**/overview")
+        assert page.evaluate(SCRIPT, LINK_SCRIPT)
+        assert page.evaluate(FRAME, LINK_WINDOW)
+        for host in ("sandbox", "production"):
+            assert page.evaluate(CONTACT, f"https://{host}.plaid.com/link/heartbeat")
+        assert page.evaluate(CONTACT, issuer + "/user")
+        assert refused == []
+        assert_injected_code_is_stopped(page)
+        # So the lists above were empty for the right reason.
+        assert len(refused) >= 6

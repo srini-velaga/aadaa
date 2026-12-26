@@ -25,7 +25,13 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
-from postgres import admin, invite_two_owners, server, web_server  # noqa: F401
+from postgres import (  # noqa: F401
+    admin,
+    invite_two_owners,
+    server,
+    wait_until,
+    web_server,
+)
 from postgres_ledger import add_accounts, record
 from sqlalchemy import Engine, text
 
@@ -683,7 +689,7 @@ def test_browser_signs_out_without_activity(
                 signed_out(page, why)
             else:
                 expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
-                page.wait_for_function(f"{STORED} === 0")
+                wait_until(page, f"{STORED} === 0")
             page.wait_for_timeout(500)
             # Only the one that was opened again after five minutes stays.
             assert open_sessions(admin) == 1

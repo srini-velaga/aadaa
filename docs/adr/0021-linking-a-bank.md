@@ -272,8 +272,8 @@ sent in another.
 **Plaid's script runs on our page.** Plaid allows it only from its own address and has no
 fixed version, so we cannot pin it. It could read whatever the page can, including the
 session. It is therefore loaded only once an owner agrees to the terms, and never in the
-demo. A content security policy, if we add one, must allow what
-[Plaid lists](https://plaid.com/docs/link/web/#csp-directives).
+demo. The [content security policy](0035-content-security-policy.md) allows only what
+Plaid lists.
 
 **Accounts of a disconnected bank can be archived** on the same page, because linking it
 again would otherwise count them twice.

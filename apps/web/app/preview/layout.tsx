@@ -1,13 +1,12 @@
 import { notFound } from "next/navigation";
 
-// Vercel sets VERCEL during its builds, and these pages are prerendered,
-// so the check runs at build time.
+// next.config.mjs decides it at build time, so no setting of a server can show them.
 export default function PreviewLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  if (process.env.VERCEL) {
+  if (!process.env.SHOW_PREVIEWS) {
     notFound();
   }
   return children;
