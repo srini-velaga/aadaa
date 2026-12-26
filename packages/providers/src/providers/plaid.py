@@ -7,6 +7,7 @@ for the choices made below.
 
 import json
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
@@ -274,7 +275,7 @@ class PlaidProvider:
         )
 
     def fetch_positions(self, credential: Secret) -> PositionReport | Unsupported:
-        updated = _updated(self._item(credential), "investments")
+        item = self._item(credential)
         for _ in range(3):
             try:
                 body = {"access_token": credential.reveal()}
@@ -288,11 +289,12 @@ class PlaidProvider:
                 return Unsupported(Capability.POSITIONS)
             # The answer has no time of its own. If Plaid updated it meanwhile, neither
             # time is certain to be right.
-            before = updated
-            updated = _updated(self._item(credential), "investments")
+            before = _updated(item, "investments")
+            item = self._item(credential)
+            updated = _updated(item, "investments")
             if updated is not None and updated == before:
                 return _positions(found, updated)
-        raise ProviderUnavailable
+        raise _not_read(item)
 
     def sync_transactions(
         self, credential: Secret, cursor: str | None
@@ -359,9 +361,8 @@ class PlaidProvider:
         payload = _parse(reply.body)
         if reply.status == 200 and payload is not None:
             return payload
-        if reply.status == 429 or reply.status >= 500:
-            raise ProviderUnavailable
-        raise _error(payload or {})
+        busy = reply.status == 429 or reply.status >= 500
+        raise _error(payload or {}, ProviderUnavailable if busy else None)
 
 
 def webhook_event(body: bytes) -> ProviderEvent | None:
@@ -391,13 +392,18 @@ def _parse(body: bytes) -> Payload | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _error(payload: Payload) -> ProviderError:
-    known = _ERRORS.get(str(payload.get("error_code")))
-    if known is not None:
-        return known()
-    if payload.get("error_type") in ("API_ERROR", "RATE_LIMIT_EXCEEDED"):
-        return ProviderUnavailable()
-    return ProviderError()
+def _error(payload: Payload, kind: type[ProviderError] | None = None) -> ProviderError:
+    code = str(payload.get("error_code"))
+    if kind is None:
+        kind = _ERRORS.get(code)
+    if kind is None:
+        busy = payload.get("error_type") in ("API_ERROR", "RATE_LIMIT_EXCEEDED")
+        kind = ProviderUnavailable if busy else ProviderError
+    error = kind()
+    # The log gets it, so nothing that looks like a name or a token may pass.
+    if re.fullmatch(r"[A-Z_]{1,64}", code):
+        error.provider_code = code
+    return error
 
 
 # A response without these fields is not one that Plaid documents.
@@ -514,7 +520,13 @@ def _last_update(payload: Payload) -> datetime:
         updated = _updated(payload, product)
         if updated is not None:
             return updated
-    raise ProviderUnavailable
+    raise _not_read(payload)
+
+
+def _not_read(payload: Payload) -> ProviderError:
+    """The institution was not read yet. Its /item/get response may say why."""
+    item = _optional_object(payload, "item")
+    return _error(_optional_object(item, "error"), ProviderUnavailable)
 
 
 def _balance(account: Payload, updated: datetime) -> ProviderBalance:
