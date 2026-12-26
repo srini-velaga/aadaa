@@ -261,6 +261,8 @@ class ProviderError(Exception):
     """A failure with fixed wording. Raise it `from None` to drop SDK details."""
 
     message: ClassVar[str] = "The provider request failed."
+    # What the provider calls it, for the log. Never any other text of its answer.
+    provider_code: str | None = None
 
     def __init__(self) -> None:
         super().__init__()

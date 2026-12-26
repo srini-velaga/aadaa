@@ -36,7 +36,9 @@ longer lists raises nothing, because only its owner can say why, and the page sh
 **No error text is logged.** A database error can quote a whole row. Hosted services
 therefore write only the type of an error and the places in the code, also for errors
 outside a request. Of a message from another library, only its place is written. Before the
-app is loaded, Python's own output still applies, and no bank data exists yet. The emails
+app is loaded, Python's own output still applies, and no bank data exists yet. An error
+from Plaid also keeps Plaid's code for it, such as `INSTITUTION_DOWN`, and only if it has the
+shape of a code ([RKI-153](https://linear.app/rkive15/issue/RKI-153)). The emails
 hold fixed sentences, and no label is copied from a log line. A log line can hold the
 random IDs of a job, a connection or an owner, and Plaid's ID of a linked bank. Cloud Run's
 own line for a request holds its address, and so what someone searched for among their

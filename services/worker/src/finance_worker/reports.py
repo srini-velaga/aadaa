@@ -27,8 +27,6 @@ EXPECTED = (
 
 
 def report(connection_id: UUID, error: Exception, part: str = "") -> None:
-    """Log an error only if somebody has to act, because it sends an email."""
-    if isinstance(error, EXPECTED):
-        logger.info("Connection %s%s: %s", connection_id, part, type(error).__name__)
-    else:
-        logger.error("Connection %s%s: %s", connection_id, part, describe(error))
+    """Log an error. Only one that somebody has to act on sends an email."""
+    level = logging.INFO if isinstance(error, EXPECTED) else logging.ERROR
+    logger.log(level, "Connection %s%s: %s", connection_id, part, describe(error))

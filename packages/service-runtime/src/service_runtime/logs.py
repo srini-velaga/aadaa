@@ -25,7 +25,9 @@ def describe(error: BaseException) -> str:
         if found is None or id(found) in seen:
             continue
         seen.add(id(found))
-        lines.append(type(found).__name__)
+        # Our own errors about a bank also carry the provider's code for it.
+        code = getattr(found, "provider_code", None)
+        lines.append(type(found).__name__ + (f", {code}" if code else ""))
         for place in traceback.extract_tb(found.__traceback__):
             lines.append(f"  {place.filename}:{place.lineno} in {place.name}")
         waiting.append(found.__cause__ or found.__context__)

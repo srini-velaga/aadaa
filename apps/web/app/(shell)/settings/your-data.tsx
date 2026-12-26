@@ -135,7 +135,7 @@ export function YourData({
             uploads. Each opens in a spreadsheet.
           </p>
           <p>
-            It leaves out your sign-in email address, the keys to your bank
+            It leaves out your sign-in details, the keys to your bank
             connections, uploads you have not confirmed, and technical records
             of our background work.
           </p>
@@ -205,7 +205,7 @@ export function YourData({
                   </li>
                   <li>
                     Your bank connections. We keep the key to each one only
-                    until our access has ended, for up to about a week.
+                    until our access has ended, usually for up to about a week.
                   </li>
                   <li>
                     Your sign-in, with your email address and authenticator
@@ -227,8 +227,14 @@ export function YourData({
                     for, and IDs of you and your bank connections.
                   </li>
                   <li>
+                    Emails we sent you, which our email service keeps for up to
+                    30 days.
+                  </li>
+                  <li>
                     What Plaid keeps under its own rules, if you connected a
-                    bank.
+                    bank. A bank that never confirms the end of our access may
+                    still list aadaa. You can remove it there or at
+                    my.plaid.com.
                   </li>
                 </ul>
               </div>

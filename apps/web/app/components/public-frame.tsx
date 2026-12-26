@@ -4,16 +4,19 @@ import { HomeLandscape } from "./home/landscape";
 import { Wordmark } from "./wordmark";
 
 /**
- * A page of the private site for someone who is not signed in. It has no app menu, and
- * its tiles stand in the sky of the homepage, above the hills.
+ * A page for someone who is not signed in, or that needs no sign-in. It has no app
+ * menu, and its tiles stand in the sky of the homepage, above the hills.
  */
 export function PublicFrame({
   title,
   link,
+  wide = false,
   children,
 }: {
   title: string;
   link?: ReactNode;
+  /** For a page to read, instead of a form. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -33,7 +36,11 @@ export function PublicFrame({
         className="wrap pt-2 pb-8 outline-none sm:pt-6"
       >
         <h1 className="sr-only">{title}</h1>
-        <div className="mx-auto max-w-xl wrap-anywhere">{children}</div>
+        <div
+          className={`mx-auto wrap-anywhere ${wide ? "max-w-3xl" : "max-w-xl"}`}
+        >
+          {children}
+        </div>
       </main>
       <HomeLandscape />
     </div>
