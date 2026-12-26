@@ -525,6 +525,7 @@ def test_manual_account_api(
                     "note": None,
                 },
                 "unsaved_transactions": 0,
+                "continued_by": None,
             }
             read = call(user, "GET", url(savings), 200)
             assert read["balance"].pop("observed_at")
