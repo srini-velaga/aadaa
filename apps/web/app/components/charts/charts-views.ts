@@ -284,6 +284,7 @@ export function buildCashFlowView(
     values.map((value) => value ?? "-"),
   );
   const base = timeOption(labels, plotted, data.currency, locale);
+  const open = periods.indexOf(data.unfinished ?? "");
   const bar = {
     type: "bar",
     barMaxWidth: 24,
@@ -294,10 +295,18 @@ export function buildCashFlowView(
   return {
     rowHeading: "Month",
     columns: ["Income", "Spending", "Net", "Coverage"],
-    rows,
+    rows: rows.map((row, index) =>
+      index === open ? { ...row, label: `${row.label} so far` } : row,
+    ),
     plotted,
     gaps,
-    statements,
+    statements:
+      open < 0 || periods.length === 1
+        ? statements
+        : [
+            `${labels[open]} is not over, so it does not compare with a full month.`,
+            ...statements,
+          ],
     height: CASH_FLOW_HEIGHT,
     option: {
       ...base,

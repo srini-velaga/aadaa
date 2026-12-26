@@ -1,0 +1,21 @@
+{
+  "displayName": "aadaa browser error",
+  "combiner": "OR",
+  "notificationChannels": ["CHANNEL"],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "43200s" },
+    "autoClose": "1800s"
+  },
+  "conditions": [
+    {
+      "displayName": "The API received a report from a browser",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"aadaa-api\" AND (jsonPayload.message:\"Browser error on \" OR textPayload:\"Browser error on \")"
+      }
+    }
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "A page of aadaa ran into an error in somebody's browser. There is at most one such email every 12 hours, so look for other errors too. The steps are under \"A browser error\" in docs/alerts.md."
+  }
+}

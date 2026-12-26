@@ -65,6 +65,13 @@ function readNumber(text: string, currency: string): string | null {
   return `${isMinus ? "-" : ""}${whole || "0"}${minor && `.${minor}`}`;
 }
 
+// An apostrophe that keeps a spreadsheet from running text as a formula.
+const ESCAPED = /(^|[;\t\r\n][\s"]*)'(?=\s*[=+\-@\t\r\n＝＋－＠])/g;
+
+/** The merchant as it is saved. */
+export const readMerchant = (text: string) =>
+  text.replace(ESCAPED, "$1").trim().replace(/\s+/g, " ");
+
 const isZero = (amount: string) => !/[1-9]/.test(amount);
 
 /** The exact amount with money in as positive, or null if it can't be used. */

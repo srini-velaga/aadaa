@@ -88,6 +88,20 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 - Without an open account or a bank, the page starts with that question. Leave out “Your banks” and “Accounts you keep by hand” while they are empty, instead of filling them with advice.
 - The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
 
+### Period
+
+- Overview has one choice of period, 1M, 3M, YTD or 1Y, beside the page's title and above the scene on phones. Net worth, spending and cash flow follow it together. Build it from [PeriodChoice](../apps/web/app/components/overview/period-choice.tsx).
+- A period ends with the latest month that has transactions, not with today, and each tile shows its dates. Net worth ends with the latest balance. It starts with the others, unless its balances are older or more than a month newer. Then it counts back from its own month. One month of net worth is drawn day by day.
+- A month that is not over says so beside the dates: “Dec 1, 2025 to Dec 9, 2025. December is not over.” Its row in the table is “so far”, and a sentence above the chart says that it does not compare with a full month.
+- The old figures and their dates stay until the new ones arrive, and nothing moves. Screen readers hear both steps.
+- A figure links to its transactions. In the demo the address has the filters. Where people sign in, the address is only `/transactions` and the filters go along [in the memory of the tab](<../apps/web/app/(shell)/transactions/handover.ts>), once and for the same session. A new tab shows every transaction.
+
+### Transfers to review
+
+- Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
+- An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back.
+- The old figures stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
+
 ### Importing a file
 
 - [The import](../apps/web/app/components/csv-import/csv-import.tsx) is one white tile that goes through its steps, with “Earlier imports” below it on the first step and at the end. Each step says its number and takes the focus.
@@ -101,9 +115,13 @@ On desktop the menu is a white pill across the top with the current page in ink.
 
 A row that does not count says “Not counted” and the reason in a few words, or “Left out by you”. The full sentence goes in the details window.
 
+A choice that also changes past months first says how many transactions would change, in the place where it was made, and its button repeats the number, such as “Change all 12 too”. The answer that leaves the past alone is beside it.
+
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.
 
 Filters are pills in one row above the list, without a tile of their own. They wrap where there is no room, and on phones all but search and account fold behind “More filters” with a count. A pill that narrows the list turns mint. A link to part of a list goes to the filters and the results, past the scene.
+
+The button to download a list stands beside its heading. It opens a panel between the heading and the rows, which says that the file has every match and not only the rows on screen.
 
 ## Words, numbers and states
 
@@ -151,7 +169,7 @@ Except for the hills and the fields, pair [ChartPanel](../apps/web/app/component
 
 Charts stay still, apart from the hills and the fields. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a range is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a period is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
 
 ## Homepage
 

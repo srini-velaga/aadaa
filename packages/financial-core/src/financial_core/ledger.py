@@ -28,6 +28,15 @@ class Category(StrEnum):
     OTHER = "other"
 
 
+# What a rule for a merchant may set and replace. Income and transfers stay as they are,
+# so a rule never moves money into or out of spending against its source. See ADR 0030.
+SPENDING = frozenset(Category) - {
+    Category.INCOME,
+    Category.TRANSFER,
+    Category.CARD_PAYMENT,
+}
+
+
 @dataclass(frozen=True, kw_only=True)
 class Transaction:
     owner_id: UUID
@@ -39,6 +48,8 @@ class Transaction:
     merchant: str | None
     provider_category: Category | None
     user_category: Category | None = None
+    # From the owner's rule for this merchant, or None when no rule applies.
+    rule_category: Category | None = None
     # The owner keeps this row out of income and spending. See ADR 0019.
     left_out: bool = False
 
@@ -52,15 +63,26 @@ class Transaction:
             raise TypeError("Expected a known pending state")
         if not isinstance(self.left_out, bool):
             raise TypeError("Expected whether the owner left it out")
-        for category in (self.provider_category, self.user_category):
+        for category in (
+            self.provider_category,
+            self.user_category,
+            self.rule_category,
+        ):
             if category is not None and not isinstance(category, Category):
                 raise TypeError("Expected Category")
+        if self.rule_category is not None and not (
+            self.rule_category in SPENDING
+            and self.provider_category in SPENDING | {None}
+        ):
+            raise ValueError("Expected a rule to stay within spending")
 
     @property
     def category(self) -> Category | None:
-        """The owner's choice wins, whatever the provider later reports."""
+        """The owner's choice for this row wins, then their rule, then the provider."""
         if self.user_category is not None:
             return self.user_category
+        if self.rule_category is not None:
+            return self.rule_category
         return self.provider_category
 
 

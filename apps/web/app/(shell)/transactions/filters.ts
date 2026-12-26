@@ -21,8 +21,17 @@ const labels = {
 } satisfies Record<components["schemas"]["Category"], string>;
 
 export const categories = (Object.keys(labels) as (keyof typeof labels)[]).map(
-  (id) => ({ id, label: labels[id] }),
+  (id) => ({
+    id,
+    label: labels[id],
+    spending: id !== "income" && id !== "transfer" && id !== "card_payment",
+  }),
 );
+
+/** The category with this ID, or null for anything that is not one. */
+export function readCategory(id: string | null) {
+  return categories.find((category) => category.id === id)?.id ?? null;
+}
 
 function categoryId(
   value: string,

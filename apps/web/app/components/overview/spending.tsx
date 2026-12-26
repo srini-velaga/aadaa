@@ -3,7 +3,7 @@
 import type { components } from "@finance/api-client";
 import { ListFilter } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { categories } from "../../(shell)/transactions/filters";
 import {
   addAmounts,
@@ -12,11 +12,7 @@ import {
 } from "../charts/charts-format";
 import { categoryColor, CategoryIcon, type CategoryColor } from "../category";
 import { UNCATEGORIZED_FILTER } from "../transactions/transactions.filters";
-import {
-  accountName,
-  categoryLabel,
-  formatTransactionDate as date,
-} from "../transactions/transactions.format";
+import { categoryLabel } from "../transactions/transactions.format";
 import {
   Coverage,
   isProblem,
@@ -24,8 +20,9 @@ import {
   type AccountNames,
 } from "./coverage";
 import { money } from "./format";
-import { coveredDates, transactionsLink } from "./period";
+import { coveredPeriod, linkTo, type OpenTransactions } from "./period";
 import { BigAmount, Tile } from "./tile";
+import { Transfers, type TransferAnswers } from "./transfers";
 
 type Schema = components["schemas"];
 type Category = Schema["CategorySpending"];
@@ -89,14 +86,16 @@ const pressable =
 /** The bar and its list, the largest first. */
 export function Categories({
   items: unsorted,
-  href,
+  linkOf,
   wide = false,
 }: {
   items: Category[];
   /** Six beside each other on desktop. */
   wide?: boolean;
-  /** Left out where people sign in, because an address would keep the filter. */
-  href?: (category: string) => string;
+  /** Left out where the list does not lead to the transactions. */
+  linkOf?: (
+    category: string,
+  ) => Pick<ComponentProps<typeof Link>, "href" | "onNavigate">;
 }) {
   const [open, setOpen] = useState(false);
   const items = rankByAmount(unsorted);
@@ -114,8 +113,8 @@ export function Categories({
     );
     return (
       <li key={id}>
-        {href ? (
-          <Link href={href(id)} className={entryClass + pressable}>
+        {linkOf ? (
+          <Link {...linkOf(id)} className={entryClass + pressable}>
             {content}
           </Link>
         ) : (
@@ -169,61 +168,22 @@ export function Categories({
   );
 }
 
-function Transfers({
-  report,
-  accounts,
-}: {
-  report: Schema["CashFlow"];
-  accounts: AccountNames;
-}) {
-  function describe(row: Schema["LedgerRow"]) {
-    return [
-      date(row.posted_on),
-      accountName(row.account_id, accounts),
-      row.merchant,
-      money(row.amount, row.currency),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  }
-  return (
-    <>
-      {report.transfers_to_review.length > 0 && (
-        <div className="space-y-2 rounded-xl bg-caution p-4 text-sm">
-          <h3 className="font-semibold">Transfers to review</h3>
-          {report.transfers_to_review.map(({ outflow, inflow }) => (
-            <p key={outflow.id + inflow.id}>
-              From {describe(outflow)}
-              <br />
-              To {describe(inflow)}
-            </p>
-          ))}
-        </div>
-      )}
-      {report.excluded
-        .filter((row) => row.reason === "one_sided_transfer")
-        .map((row) => (
-          <p key={row.id} className="text-sm text-warning">
-            One-sided transfer left out · {describe(row)}
-          </p>
-        ))}
-    </>
-  );
-}
-
 /** What the owner left out, and transfers that may still change the totals. */
 export function SpendingNotes({
   report,
   accounts,
+  answers,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
+  /** Left out where nothing can be saved. */
+  answers?: TransferAnswers;
 }) {
   const leftOut = report.warnings.find((warning) => !isProblem(warning));
   return (
     <>
       {leftOut && <p className="text-sm">{leftOut.message}</p>}
-      <Transfers report={report} accounts={accounts} />
+      <Transfers report={report} accounts={accounts} answers={answers} />
     </>
   );
 }
@@ -231,21 +191,20 @@ export function SpendingNotes({
 export function Spending({
   report,
   accounts,
-  signedIn = false,
+  onOpen,
+  answers,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
-  signedIn?: boolean;
+  onOpen?: OpenTransactions;
+  answers?: TransferAnswers;
 }) {
   if (report.coverage.total === 0) return null;
   return (
     <Tile
       name="Spending"
-      note={coveredDates(report.months)}
-      link={{
-        href: signedIn ? "/transactions" : transactionsLink(report.months),
-        label: "See transactions",
-      }}
+      note={coveredPeriod(report)}
+      link={{ ...linkTo(report.months, onOpen), label: "See transactions" }}
     >
       <p className="mt-4">
         <BigAmount
@@ -256,11 +215,7 @@ export function Spending({
       {report.categories.length > 0 ? (
         <Categories
           items={report.categories}
-          href={
-            signedIn
-              ? undefined
-              : (category) => transactionsLink(report.months, category)
-          }
+          linkOf={(category) => linkTo(report.months, onOpen, category)}
         />
       ) : (
         <p className="mt-3 max-w-prose text-sm leading-6 text-muted">
@@ -271,7 +226,7 @@ export function Spending({
       )}
       <div className="mt-auto space-y-3 pt-4">
         <PossibleCopies warnings={report.warnings} />
-        <SpendingNotes report={report} accounts={accounts} />
+        <SpendingNotes report={report} accounts={accounts} answers={answers} />
         <Coverage report={report} accounts={accounts} />
       </div>
     </Tile>

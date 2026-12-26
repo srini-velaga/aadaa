@@ -8,6 +8,8 @@ const headers = [
 
 const config = {
   devIndicators: false,
+  // The code is public. These name the place of an error in it, see docs/alerts.md.
+  productionBrowserSourceMaps: true,
   transpilePackages: ["@finance/api-client"],
   headers: () => [{ source: "/:path*", headers }],
 };

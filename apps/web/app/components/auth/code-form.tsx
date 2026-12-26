@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { wentOnFrom } from "../focus";
 import type { AuthFieldValidationResult } from "./auth.types";
 
 /** Takes one code. The parent handles progress and passes back a refusal. */
@@ -27,6 +28,7 @@ export function CodeForm({
   onSubmit: (code: string) => void;
 }) {
   const id = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -37,11 +39,13 @@ export function CodeForm({
   }, [focusFirst]);
 
   useEffect(() => {
-    if (refusal && !disabled) inputRef.current?.focus();
+    if (refusal && !disabled && !wentOnFrom(formRef.current))
+      inputRef.current?.focus();
   }, [refusal, disabled]);
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="mt-6"
       onSubmit={(event) => {

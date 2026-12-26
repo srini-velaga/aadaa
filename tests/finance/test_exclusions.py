@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from financial_core.accounts import Account, AccountType, Money
 from financial_core.cash_flow import TransferDecision, TransferPair, cash_flow
-from financial_core.exclusions import Exclusion, ExclusionKind, exclusions
+from financial_core.exclusions import Exclusion, ExclusionKind, explain
 from financial_core.ledger import Category, Transaction
 
 OWNER = UUID(int=1)
@@ -75,8 +75,16 @@ ROWS = [
 DECISIONS = [TransferDecision(TransferPair(UUID(int=10), UUID(int=11)), True)]
 
 
+def exclusions(
+    accounts: list[Account],
+    rows: list[Transaction],
+    decisions: list[TransferDecision] | None = None,
+) -> dict[UUID, Exclusion]:
+    return explain(cash_flow(OWNER, accounts, rows, decisions or []), accounts, rows)
+
+
 def test_every_reason() -> None:
-    found = exclusions(OWNER, iter(ACCOUNTS), iter(ROWS), iter(DECISIONS))
+    found = exclusions(ACCOUNTS, ROWS, DECISIONS)
     transfer, card = ExclusionKind.INTERNAL_TRANSFER, ExclusionKind.CARD_PAYMENT
     assert {i.int: (e.kind, e.counterpart_account_id) for i, e in found.items()} == {
         1: (transfer, SAVINGS),
@@ -98,7 +106,7 @@ def test_every_reason() -> None:
 
 
 def test_rows_without_a_reason_add_up_to_the_totals() -> None:
-    found = exclusions(OWNER, ACCOUNTS, ROWS, DECISIONS)
+    found = exclusions(ACCOUNTS, ROWS, DECISIONS)
     flow = cash_flow(OWNER, ACCOUNTS, ROWS, DECISIONS)
     counted = sum(
         (r.amount.amount for r in ROWS if r.id not in found), start=Decimal(0)
@@ -110,7 +118,7 @@ def test_a_matched_transfer_in_another_currency_names_its_other_side() -> None:
     other = Account(OWNER, UUID(int=106), AccountType.SAVINGS, "EUR", None)
     pair = [row(1, EURO, "-10", T), row(2, EURO, "10", T)]
     pair[1] = Transaction(**{**vars(pair[1]), "account_id": other.id})
-    assert exclusions(OWNER, [*ACCOUNTS, other], pair) == {
+    assert exclusions([*ACCOUNTS, other], pair) == {
         UUID(int=1): Exclusion(ExclusionKind.INTERNAL_TRANSFER, other.id),
         UUID(int=2): Exclusion(ExclusionKind.INTERNAL_TRANSFER, EURO),
     }
@@ -118,9 +126,9 @@ def test_a_matched_transfer_in_another_currency_names_its_other_side() -> None:
 
 @pytest.mark.parametrize("left_out", ROWS, ids=lambda r: str(r.id.int))
 def test_leaving_a_row_out_changes_nothing_else(left_out: Transaction) -> None:
-    before = exclusions(OWNER, ACCOUNTS, ROWS, DECISIONS)
+    before = exclusions(ACCOUNTS, ROWS, DECISIONS)
     rows = [replace(r, left_out=True) if r == left_out else r for r in ROWS]
-    after = exclusions(OWNER, ACCOUNTS, rows, DECISIONS)
+    after = exclusions(ACCOUNTS, rows, DECISIONS)
     assert after == before | {left_out.id: Exclusion(ExclusionKind.LEFT_OUT_BY_OWNER)}
     # Only the row's own amount goes, and nothing if it did not count before.
     counted = Decimal(0) if left_out.id in before else left_out.amount.amount

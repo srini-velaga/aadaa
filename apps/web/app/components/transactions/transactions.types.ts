@@ -8,6 +8,8 @@ export interface TransactionAccountOption {
 export interface TransactionCategoryOption {
   id: string;
   label: string;
+  /** Whether it can be used for every transaction of a merchant. */
+  spending: boolean;
 }
 
 /** Why a transaction is not in income and spending: a finance rule or the owner. */
@@ -23,6 +25,20 @@ export interface TransactionExclusion {
   counterpartAccountId: string | null;
 }
 
+/** Another transaction that may be the other side of the same move. */
+export interface TransactionTransfer {
+  outflowId: string;
+  inflowId: string;
+  other: Pick<
+    TransactionRecord,
+    "id" | "accountId" | "merchant" | "amount" | "currency" | "date"
+  >;
+  /** Only a matched pair counts as one move. Review waits for the owner. */
+  state: "matched" | "review" | "separate";
+  /** The owner's answer, or null without one. */
+  accepted: boolean | null;
+}
+
 export interface TransactionRecord {
   id: string;
   accountId: string;
@@ -36,9 +52,13 @@ export interface TransactionRecord {
   status: TransactionStatus;
   /** Original category. Edits never change it. */
   providerCategory: string | null;
-  /** The person's own category, or null to follow the original. */
+  /** The person's own category for this one, or null to follow the others. */
   categoryOverride: string | null;
+  /** What the person always uses for this merchant. Null when that does not apply here. */
+  ruleCategory: string | null;
   exclusion: TransactionExclusion | null;
+  /** Left out by an API from before RKI-109. */
+  transfers?: readonly TransactionTransfer[];
 }
 
 /** Empty strings mean "no filter". */
@@ -76,6 +96,18 @@ export interface TransactionPage {
   coverageGaps: readonly TransactionCoverageGap[];
 }
 
+export type DownloadFormat = "csv" | "json";
+
+export type DownloadTransactions = (input: {
+  format: DownloadFormat;
+  filters: TransactionFilters;
+  /** From the authenticator app, entered for this download. */
+  code: string;
+}) => Promise<
+  | { value: { transactions: number; content: string }; problem?: undefined }
+  | { value?: undefined; problem: string }
+>;
+
 /** Errors are shown to the person, so they must be safe to display. */
 export type LoadTransactionsResult =
   { ok: true; page: TransactionPage } | { ok: false; error: string };
@@ -85,7 +117,48 @@ export interface UpdateCategoryInput {
   categoryOverride: string | null;
 }
 
-export type UpdateCategoryResult = { ok: true } | { ok: false; error: string };
+/** Another category can also change whether it counts, and as which transfer. */
+export type UpdateCategoryResult =
+  | {
+      ok: true;
+      change?: Pick<TransactionRecord, "exclusion" | "transfers">;
+      /** Other transactions that changed with it, such as the other side of a pair. */
+      others?: readonly TransactionRecord[];
+    }
+  | { ok: false; error: string };
+
+/** Always using a category for the merchant of a transaction. */
+export interface RuleInput {
+  transactionId: string;
+  category: string;
+}
+
+export interface RulePreview {
+  /** What is always used for this merchant now, if anything. */
+  ruleCategory: string | null;
+  /** How many existing transactions would get another category. */
+  changes: number;
+}
+
+export type PreviewRuleResult =
+  { ok: true; preview: RulePreview } | { ok: false; error: string };
+
+export interface SaveRuleInput extends RuleInput {
+  /** How many existing transactions may change. Null keeps them all as they are. */
+  agreedChanges: number | null;
+}
+
+export type SaveRuleResult = { ok: true } | { ok: false; error: string };
+
+export interface RuleSource {
+  preview: (input: RuleInput) => Promise<PreviewRuleResult>;
+  save: (input: SaveRuleInput) => Promise<SaveRuleResult>;
+}
+
+export type RuleSaveStatus =
+  | { status: "saving"; category: string }
+  | { status: "failed"; category: string; error: string }
+  | { status: "saved"; category: string; message: string };
 
 export interface UpdateLeftOutInput {
   transactionId: string;
@@ -96,6 +169,41 @@ export interface UpdateLeftOutInput {
 export type UpdateLeftOutResult =
   | { ok: true; exclusion: TransactionExclusion | null }
   | { ok: false; error: string };
+
+export interface AnswerTransferInput {
+  outflowId: string;
+  inflowId: string;
+  /** Null takes an answer back. */
+  accepted: boolean | null;
+}
+
+export type AnswerTransferResult =
+  | {
+      ok: true;
+      state: TransactionTransfer["state"];
+      /** Every transaction that the answer can change. */
+      transactions: readonly TransactionRecord[];
+    }
+  /** An unconfirmed answer may have been saved. Any other failure was a refusal. */
+  | { ok: false; error: string; unconfirmed?: boolean };
+
+/** An answer that was saved beside the list, with the transactions it changed. */
+export type AnsweredElsewhere = Pick<
+  AnswerTransferInput,
+  "outflowId" | "inflowId"
+> & { transactions: readonly TransactionRecord[] };
+
+/** Never rejects. */
+export type AnswerTransfer = (
+  input: AnswerTransferInput,
+) => Promise<AnswerTransferResult>;
+
+export type TransferSaveStatus = AnswerTransferInput &
+  (
+    | { status: "saving" }
+    | { status: "saved" }
+    | { status: "failed"; error: string; unconfirmed?: boolean }
+  );
 
 export type LeftOutSaveStatus =
   | { status: "saving"; leftOut: boolean }

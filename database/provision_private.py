@@ -55,7 +55,8 @@ def provision_private() -> None:
                 public.holding_snapshots, public.holdings, public.import_previews,
                 public.imports, public.provider_accounts, public.balance_snapshots,
                 public.left_out_transactions, public.unreadable_transactions,
-                public.confirmations, public.erasures, public.possible_copies
+                public.category_rules, public.confirmations, public.erasures,
+                public.possible_copies
                 TO finance_private
         """)
         # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. It cannot
@@ -139,6 +140,11 @@ def provision_private() -> None:
         """)
         conn.execute("""
             GRANT INSERT, DELETE ON public.left_out_transactions TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, id, merchant, category, only_after), DELETE,
+                UPDATE (category, only_after) ON public.category_rules
+                TO finance_private
         """)
         # Leaving out expires_at keeps the deadline of a raw file under the database.
         conn.execute("""

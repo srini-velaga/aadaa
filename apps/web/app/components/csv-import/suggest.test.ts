@@ -8,6 +8,7 @@ import {
   isCutOff,
   readAmount,
   readDate,
+  readMerchant,
   readOneOfTwo,
 } from "./read-values";
 import * as suggestions from "./suggest";
@@ -55,6 +56,24 @@ describe("suggesting the columns of a bank's file", () => {
     expect(suggest(file)).toMatchObject(
       name in two ? two[name as keyof typeof two] : ONE,
     );
+  });
+
+  it("reads the CSV that Transactions saves", () => {
+    const header =
+      '"date","account","merchant","amount","currency","category","status","left_out_of_totals"';
+    const row = (day: number, merchant: string, amount: string) =>
+      `"2026-03-0${day}","Synthetic checking","${merchant}","${amount}","USD","dining","posted",""`;
+    const file = read(
+      `\ufeff${[header, row(3, "'=Birch", "-4.50"), row(2, "Oak", "12.00"), row(1, "Fern", "-3.25")].join("\r\n")}\r\n`,
+    );
+    expect(suggest(file)).toMatchObject({
+      date: "date",
+      amount: "amount",
+      merchant: "merchant",
+      format: "YYYY-MM-DD",
+    });
+    expect(readMerchant("'=Birch;'+1")).toBe("=Birch;+1");
+    expect(readMerchant(" 'Oak'  and Fern's ")).toBe("'Oak' and Fern's");
   });
 
   it("says when most rows don't line up with the names", () => {

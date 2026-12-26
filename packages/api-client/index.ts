@@ -185,6 +185,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/browser-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Browser Error
+         * @description Write an error that someone's browser ran into to the log, without the person.
+         */
+        post: operations["report_browser_error_v1_browser_errors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cash-flow": {
         parameters: {
             query?: never;
@@ -200,6 +220,56 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/category-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rules
+         * @description List every rule by merchant name.
+         */
+        get: operations["rules_v1_category_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/category-rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change
+         * @description Use another category, also for the transactions that have theirs from the rule.
+         *
+         *     Repeating it is safe. After a 409, list the rules again.
+         */
+        put: operations["change_v1_category_rules__rule_id__put"];
+        post?: never;
+        /**
+         * Remove
+         * @description Forget a rule. Its transactions return to the category that they had before.
+         *
+         *     `agreed_changes` is the number of transactions of the rule that the owner has seen.
+         *     A rule that does not exist gives the same answer, so repeating it is safe. After a
+         *     409, list the rules again.
+         */
+        delete: operations["remove_v1_category_rules__rule_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -783,11 +853,41 @@ export interface paths {
          * Choose Category
          * @description Save the owner's category, or remove it. The original is never changed.
          *
-         *     Repeating a save is safe. The other side of a transfer can change as well, so
-         *     reload the list when the exclusion differs. A 404 can mean that a newer version
-         *     replaced the transaction, so reload then too.
+         *     Repeating a save is safe. A 404 can mean that a newer version replaced the
+         *     transaction, so reload then.
          */
         put: operations["choose_category_v1_transactions__transaction_id__category_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/{transaction_id}/category-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview
+         * @description Say what would change if this category were always used for the merchant.
+         *
+         *     404 also for a transaction without a merchant.
+         */
+        get: operations["preview_v1_transactions__transaction_id__category_rule_get"];
+        /**
+         * Always Use
+         * @description Always use a category for the merchant of this transaction.
+         *
+         *     It then also applies to every new transaction with the same merchant name. Letter
+         *     case and extra spaces make no difference. It never changes one that its source calls
+         *     income, a transfer or a card payment. Repeating a save is safe. After a 409, ask for
+         *     the preview again.
+         */
+        put: operations["always_use_v1_transactions__transaction_id__category_rule_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -812,6 +912,53 @@ export interface paths {
          *     that a newer version replaced the transaction, so reload then.
          */
         put: operations["choose_left_out_v1_transactions__transaction_id__left_out_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download
+         * @description Write every transaction that matches the filters into one CSV or JSON file.
+         *
+         *     They are the ones that GET /v1/transactions lists on all its pages, in the same
+         *     order. Money in is positive and money out is negative. No copy is kept.
+         */
+        post: operations["download_v1_transactions_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transfers/{outflow_id}/{inflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Transfer
+         * @description Say whether two transactions are one move between the owner's own accounts.
+         *
+         *     Works for a pair to review and for an automatic match. Income and spending can
+         *     change, so read them again. Repeating a save is safe. A 404 can mean that a newer
+         *     version replaced one of the two, so reload then.
+         */
+        put: operations["choose_transfer_v1_transfers__outflow_id___inflow_id__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -953,6 +1100,16 @@ export interface components {
              */
             same_as: string | null;
         };
+        /** AnsweredTransfer */
+        AnsweredTransfer: {
+            /** @description Matched counts as one move and not as income or spending. Review waits for the owner, also when two answers claim the same transaction. Separate is not a transfer. */
+            state: components["schemas"]["TransferState"];
+            /**
+             * Transactions
+             * @description Every transaction that the answer can change, both sides included.
+             */
+            transactions: components["schemas"]["TransactionItem"][];
+        };
         /** Balance */
         Balance: {
             /**
@@ -1055,6 +1212,27 @@ export interface components {
             /** Used */
             used: number;
         };
+        /**
+         * BrowserError
+         * @description Every value is on a list or has a strict shape, so no text gets through.
+         */
+        BrowserError: {
+            /**
+             * Page
+             * @enum {string}
+             */
+            page: "home" | "overview" | "accounts" | "transactions" | "import" | "investments" | "settings" | "sign-in" | "other";
+            /**
+             * Places
+             * @description File, line and column in the published code, innermost first.
+             */
+            places: string[];
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "Error" | "TypeError" | "RangeError" | "ReferenceError" | "SyntaxError" | "AbortError" | "ChunkLoadError" | "InvalidStateError" | "NotFoundError" | "QuotaExceededError" | "SecurityError" | "TimeoutError" | "other";
+        };
         /** CashFlow */
         CashFlow: {
             /**
@@ -1087,14 +1265,66 @@ export interface components {
             matched_transfers: components["schemas"]["Transfer"][];
             /** Months */
             months: components["schemas"]["MonthlyFlow"][];
+            /**
+             * Separate Transfers
+             * @description Pairs with an answer that are no transfer. The owner rejected them, or accepted them before one side changed.
+             */
+            separate_transfers: components["schemas"]["Transfer"][];
             total: components["schemas"]["Flow"];
             /**
              * Transfers To Review
-             * @description Possible transfers. A side with an income or spending category still counts until the owner accepts the match.
+             * @description Possible transfers. A side with an income or spending category still counts until the owner accepts the match. One that is accepted already is back because another answer claims the same transaction.
              */
             transfers_to_review: components["schemas"]["Transfer"][];
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** CategorizedTransaction */
+        CategorizedTransaction: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
+             */
+            amount: string;
+            /** @description The owner's own category for this one, which wins over the others. */
+            category_override: components["schemas"]["Category"] | null;
+            /** Currency */
+            currency: string;
+            /** @description Why income and spending leave this out. Null means it counts. */
+            exclusion: components["schemas"]["TransactionExclusion"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Others
+             * @description Every other transaction that the category can change, because it can match or part the two sides of a transfer.
+             */
+            others: components["schemas"]["TransactionItem"][];
+            /**
+             * Posted On
+             * Format: date
+             * @description Provisional while the status is pending.
+             */
+            posted_on: string;
+            /** @description What the source reported. Edits never change it. */
+            provider_category: components["schemas"]["Category"] | null;
+            /** @description What the owner always uses for this merchant, which wins over the original. Null when no rule applies here. */
+            rule_category: components["schemas"]["Category"] | null;
+            status: components["schemas"]["Status"];
+            /**
+             * Transfers
+             * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
+             */
+            transfers: components["schemas"]["PossibleTransfer"][];
         };
         /**
          * Category
@@ -1104,8 +1334,36 @@ export interface components {
         Category: "income" | "transfer" | "card_payment" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "other";
         /** CategoryChoice */
         CategoryChoice: {
-            /** @description Null removes the override and returns to the original category. */
+            /** @description Null removes the override. Then the owner's rule for the merchant or the original category is in effect. */
             category: components["schemas"]["Category"] | null;
+        };
+        /** CategoryRuleItem */
+        CategoryRuleItem: {
+            category: components["schemas"]["Category"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string;
+            /**
+             * Transactions
+             * @description How many transactions have their category from this rule.
+             */
+            transactions: number;
+        };
+        /** CategoryRulePreview */
+        CategoryRulePreview: {
+            /**
+             * Changes
+             * @description How many existing transactions would get another category. Those that the owner gave a category of their own never change.
+             */
+            changes: number;
+            /** Merchant */
+            merchant: string;
+            /** @description What the owner always uses for this merchant now, if anything. */
+            rule_category: components["schemas"]["Category"] | null;
         };
         /** CategorySpending */
         CategorySpending: {
@@ -1140,6 +1398,16 @@ export interface components {
              * @description The day before the range starts.
              */
             since: string;
+        };
+        /** ChangedCategoryRule */
+        ChangedCategoryRule: {
+            /**
+             * Agreed Changes
+             * @description The number of transactions of the rule that the owner has seen.
+             */
+            agreed_changes: number;
+            /** @description Any category but income, transfer and card_payment. */
+            category: components["schemas"]["Category"];
         };
         /** Choices */
         Choices: {
@@ -1309,6 +1577,11 @@ export interface components {
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
+        /**
+         * FileFormat
+         * @enum {string}
+         */
+        FileFormat: "csv" | "json";
         /** FinishedLink */
         FinishedLink: {
             /**
@@ -1674,6 +1947,16 @@ export interface components {
              */
             request_id: string;
         };
+        /** NewCategoryRule */
+        NewCategoryRule: {
+            /**
+             * Agreed Changes
+             * @description How many existing transactions the owner agreed to change, from the preview. Null keeps them all as they are, which is only possible while the merchant has no other rule.
+             */
+            agreed_changes: number | null;
+            /** @description Any category but income, transfer and card_payment. */
+            category: components["schemas"]["Category"];
+        };
         /** NewConfirmation */
         NewConfirmation: {
             action: components["schemas"]["Action"];
@@ -1682,6 +1965,40 @@ export interface components {
              * @description Required to disconnect a bank, and only then.
              */
             connection_id?: string | null;
+        };
+        /** NewDownload */
+        NewDownload: {
+            /** Account Id */
+            account_id?: string | null;
+            /**
+             * Category
+             * @description The category in effect, after overrides and rules.
+             */
+            category?: components["schemas"]["Category"] | "uncategorized" | null;
+            /**
+             * Confirmation Id
+             * Format: uuid
+             * @description From POST /v1/me/confirmations for an export. It works once.
+             */
+            confirmation_id: string;
+            /**
+             * End
+             * @description First date to leave out, after the range.
+             */
+            end?: string | null;
+            format: components["schemas"]["FileFormat"];
+            /**
+             * Search
+             * @description Part of the merchant name, in any letter case.
+             * @default
+             */
+            search: string;
+            /**
+             * Start
+             * @description First date to include.
+             */
+            start?: string | null;
+            status?: components["schemas"]["Status"] | null;
         };
         /** NewImport */
         NewImport: {
@@ -1881,6 +2198,28 @@ export interface components {
              */
             transaction_id: string | null;
         };
+        /** PossibleTransfer */
+        PossibleTransfer: {
+            /**
+             * Accepted
+             * @description What the owner answered: true for a transfer, false for none. Null without an answer, so that a match is automatic.
+             */
+            accepted: boolean | null;
+            /**
+             * Inflow Id
+             * Format: uuid
+             */
+            inflow_id: string;
+            /** @description The transaction on the other side. */
+            other: components["schemas"]["LedgerRow"];
+            /**
+             * Outflow Id
+             * Format: uuid
+             */
+            outflow_id: string;
+            /** @description Matched counts as one move and not as income or spending. Review waits for the owner, also when two answers claim the same transaction. Separate is not a transfer. */
+            state: components["schemas"]["TransferState"];
+        };
         /** PreviewRow */
         PreviewRow: {
             /**
@@ -1996,6 +2335,22 @@ export interface components {
             counterpart_account_id: string | null;
             kind: components["schemas"]["ExclusionKind"];
         };
+        /**
+         * TransactionFile
+         * @description The file as text, so that an answer that was cut off cannot be read as one.
+         */
+        TransactionFile: {
+            /**
+             * Content
+             * @description Save it unchanged, encoded as UTF-8.
+             */
+            content: string;
+            /**
+             * Transactions
+             * @description How many the file holds.
+             */
+            transactions: number;
+        };
         /** TransactionItem */
         TransactionItem: {
             /**
@@ -2008,7 +2363,7 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
-            /** @description The owner's own category, or null to use the original. */
+            /** @description The owner's own category for this one, which wins over the others. */
             category_override: components["schemas"]["Category"] | null;
             /** Currency */
             currency: string;
@@ -2029,7 +2384,14 @@ export interface components {
             posted_on: string;
             /** @description What the source reported. Edits never change it. */
             provider_category: components["schemas"]["Category"] | null;
+            /** @description What the owner always uses for this merchant, which wins over the original. Null when no rule applies here. */
+            rule_category: components["schemas"]["Category"] | null;
             status: components["schemas"]["Status"];
+            /**
+             * Transfers
+             * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
+             */
+            transfers: components["schemas"]["PossibleTransfer"][];
         };
         /** TransactionPage */
         TransactionPage: {
@@ -2043,9 +2405,27 @@ export interface components {
         };
         /** Transfer */
         Transfer: {
+            /**
+             * Accepted
+             * @description What the owner answered: true for a transfer, false for none. Null without an answer, so that a match is automatic.
+             */
+            accepted: boolean | null;
             inflow: components["schemas"]["LedgerRow"];
             outflow: components["schemas"]["LedgerRow"];
         };
+        /** TransferChoice */
+        TransferChoice: {
+            /**
+             * Accepted
+             * @description True when it is the same money, moved. False when it is not a transfer. Null takes the answer back and returns to the automatic result.
+             */
+            accepted: boolean | null;
+        };
+        /**
+         * TransferState
+         * @enum {string}
+         */
+        TransferState: "matched" | "review" | "separate";
         /** UnsavedTransactions */
         UnsavedTransactions: {
             /**
@@ -2676,6 +3056,65 @@ export interface operations {
             };
         };
     };
+    report_browser_error_v1_browser_errors_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserError"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many reports in one hour */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     cash_flow_v1_cash_flow_get: {
         parameters: {
             query?: {
@@ -2708,6 +3147,176 @@ export interface operations {
             };
             /** @description MFA required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rules_v1_category_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryRuleItem"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_v1_category_rules__rule_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangedCategoryRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryRuleItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of transactions would change now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_v1_category_rules__rule_id__delete: {
+        parameters: {
+            query: {
+                agreed_changes: number;
+            };
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of transactions would change now */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3664,7 +4273,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_id?: string | null;
-                /** @description The category in effect, so an override replaces the original. */
+                /** @description The category in effect, after overrides and rules. */
                 category?: components["schemas"]["Category"] | "uncategorized" | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;
@@ -4179,7 +4788,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_id?: string | null;
-                /** @description The category in effect, so an override replaces the original. */
+                /** @description The category in effect, after overrides and rules. */
                 category?: components["schemas"]["Category"] | "uncategorized" | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;
@@ -4267,7 +4876,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransactionItem"];
+                    "application/json": components["schemas"]["CategorizedTransaction"];
                 };
             };
             /** @description Invalid session */
@@ -4286,6 +4895,138 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_v1_transactions__transaction_id__category_rule_get: {
+        parameters: {
+            query: {
+                /** @description Any category but income, transfer and card_payment. */
+                category: components["schemas"]["Category"];
+            };
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryRulePreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    always_use_v1_transactions__transaction_id__category_rule_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCategoryRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryRuleItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of transactions would change now */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4349,6 +5090,138 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_v1_transactions_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDownload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionFile"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_transfer_v1_transfers__outflow_id___inflow_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inflow_id: string;
+                outflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnsweredTransfer"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The two are not equal and opposite, or one is pending */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

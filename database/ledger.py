@@ -1,4 +1,4 @@
-"""Record source transactions and load the ledger. See ADRs 0007, 0009 and 0019."""
+"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0030."""
 
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -12,13 +12,14 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.cash_flow import TransferDecision, TransferPair
-from financial_core.ledger import Category, Transaction
+from financial_core.ledger import SPENDING, Category, Transaction
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
 from database.models import (
     CategoryOverride,
+    CategoryRule,
     LeftOutTransaction,
     TransactionRow,
     TransferLink,
@@ -131,6 +132,7 @@ def apply_changes(conn: Connection, owner_id: UUID, changes: Sequence[Change]) -
         owner_id,
         {key: row for key, row in stored.items() if charges.find(key) in touched},
         together,
+        charges,
     )
 
 
@@ -194,6 +196,7 @@ def _stored_versions(
             TransactionRow.predecessor_source_id,
             TransactionRow.removed_at,
             TransactionRow.current,
+            TransactionRow.known_since,
         ).where(
             TransactionRow.owner_id == owner_id,
             TransactionRow.account_id.in_(accounts),
@@ -207,6 +210,7 @@ def _apply_together(
     owner_id: UUID,
     stored: Mapping[Key, Row[Any]],
     changes: Iterable[Change],
+    charges: _Charges,
 ) -> None:
     """Write the final state of whole charges, none of whose answers can move."""
     records: dict[Key, Record] = {}
@@ -234,6 +238,12 @@ def _apply_together(
 
     current = listed - _replaced(predecessors, listed)
     ids = {key: stored[key].id if key in stored else uuid4() for key in predecessors}
+    # Every version of a charge has the time of the first one.
+    now = conn.scalars(select(sa.func.clock_timestamp())).one()
+    known: dict[Key, datetime] = {}
+    for key, row in stored.items():
+        charge = charges.find(key)
+        known[charge] = min(row.known_since, known.get(charge, now))
     for batch in batched(records.items(), BATCH, strict=False):
         new = insert(TransactionRow).values(
             [
@@ -242,6 +252,7 @@ def _apply_together(
                     "id": ids[key],
                     "removed_at": None,
                     "current": key in current,
+                    "known_since": known.get(charges.find(key), now),
                     **vars(record),
                 }
                 for key, record in batch
@@ -273,6 +284,12 @@ def _apply_together(
                 },
             )
         )
+    later = [
+        (row.id, since)
+        for key, row in stored.items()
+        if row.known_since != (since := known[charges.find(key)])
+    ]
+    set_known_since(conn, owner_id, later)
     _update(
         conn,
         owner_id,
@@ -289,6 +306,23 @@ def _apply_together(
     for is_current in (False, True):
         changed = [row_id for row_id, value in settled if value is is_current]
         _update(conn, owner_id, changed, {"current": is_current})
+
+
+def set_known_since(
+    conn: Connection, owner_id: UUID, changed: Iterable[tuple[UUID, datetime]]
+) -> None:
+    """Say since when we have these rows. Hold the ledger lock."""
+    for pairs in batched(changed, BATCH, strict=False):
+        first = sa.values(
+            sa.column("id", sa.Uuid),
+            sa.column("since", sa.DateTime(timezone=True)),
+            name="first",
+        ).data(pairs)
+        conn.execute(
+            sa.update(TransactionRow)
+            .where(TransactionRow.owner_id == owner_id, TransactionRow.id == first.c.id)
+            .values(known_since=first.c.since)
+        )
 
 
 def _update(
@@ -460,6 +494,7 @@ def _replace(
         ).scalar_one()
         for account_id, source_id in (old, new)
     )
+    _share_known_since(conn, owner_id, [old_id, new_id])
     _move_answers(conn, owner_id, old_id, new_id)
     remove_transaction(conn, owner_id, *old)
     _settle(conn, owner_id, *new)
@@ -693,10 +728,25 @@ def _settle(conn: Connection, owner_id: UUID, account_id: UUID, source_id: str) 
                 .where(TransactionRow.owner_id == owner_id, TransactionRow.id == row.id)
                 .values(current=is_current)
             )
+    if len(found) > 1:
+        _share_known_since(conn, owner_id, [row.id for row in found])
     # With no current version the answers stay put until one appears.
     if current:
         for old_id in hidden:
             _move_answers(conn, owner_id, old_id, current[0])
+
+
+def _share_known_since(
+    conn: Connection, owner_id: UUID, row_ids: Collection[UUID]
+) -> None:
+    """Give every version of a charge the time of the first one."""
+    versions = (TransactionRow.owner_id == owner_id, TransactionRow.id.in_(row_ids))
+    first = select(sa.func.min(TransactionRow.known_since)).where(*versions)
+    conn.execute(
+        sa.update(TransactionRow)
+        .where(*versions, TransactionRow.known_since > first.scalar_subquery())
+        .values(known_since=first.scalar_subquery())
+    )
 
 
 def set_category(
@@ -882,13 +932,33 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
             )
 
 
+def rule_applies() -> sa.ColumnElement[bool]:
+    """Whether a rule sets the category of a transaction that has none of its own."""
+    return sa.and_(
+        CategoryRule.owner_id == TransactionRow.owner_id,
+        CategoryRule.merchant_key == TransactionRow.merchant_key,
+        rule_may_change(),
+        sa.or_(
+            CategoryRule.only_after.is_(None),
+            CategoryRule.only_after < TransactionRow.known_since,
+        ),
+    )
+
+
+def rule_may_change() -> sa.ColumnElement[bool]:
+    return sa.or_(
+        TransactionRow.provider_category.is_(None),
+        TransactionRow.provider_category.in_([c.value for c in SPENDING]),
+    )
+
+
 def load_ledger(
-    conn: Connection, owner_id: UUID, *, left_out: bool = True
+    conn: Connection, owner_id: UUID, *, demo: bool = False
 ) -> tuple[list[Transaction], list[TransferDecision]]:
     """Load every current row and transfer answer, as cash_flow expects them.
 
-    Only the demo passes left_out=False. Its database can be older than 0010, and
-    its login has no access to that table.
+    The demo has no left-out rows and no category rules. Its database can be older than
+    their tables, and its login has no access to them.
     """
     # One statement sees one moment. With two, a sync could commit in between and
     # leave an answer pointing at a row that the first read did not return.
@@ -929,15 +999,20 @@ def load_ledger(
         )
         .order_by(TransactionRow.posted_on, TransactionRow.id, TransferLink.inflow_id)
     )
-    if left_out:
-        query = query.add_columns(
-            LeftOutTransaction.transaction_id.is_not(None).label("left_out")
-        ).outerjoin(
-            LeftOutTransaction,
-            sa.and_(
-                LeftOutTransaction.owner_id == TransactionRow.owner_id,
-                LeftOutTransaction.transaction_id == TransactionRow.id,
-            ),
+    if not demo:
+        query = (
+            query.add_columns(
+                LeftOutTransaction.transaction_id.is_not(None).label("left_out"),
+                CategoryRule.category.label("rule_category"),
+            )
+            .outerjoin(
+                LeftOutTransaction,
+                sa.and_(
+                    LeftOutTransaction.owner_id == TransactionRow.owner_id,
+                    LeftOutTransaction.transaction_id == TransactionRow.id,
+                ),
+            )
+            .outerjoin(CategoryRule, rule_applies())
         )
     found = conn.execute(query)
     # A row repeats once for each answer about it as the outflow.
@@ -955,7 +1030,8 @@ def load_ledger(
                 merchant=row.merchant,
                 provider_category=_category(row.provider_category),
                 user_category=_category(row.user_category),
-                left_out=left_out and row.left_out,
+                left_out=not demo and row.left_out,
+                rule_category=None if demo else _category(row.rule_category),
             )
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)

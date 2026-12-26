@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
-from financial_core.ledger import Category
+from financial_core.ledger import SPENDING, Category
 from financial_core.privacy import Action
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -115,6 +115,10 @@ class BalanceSnapshot(Base):
     )
 
 
+# Two names are the same merchant if they differ only in letter case and spaces.
+MERCHANT_KEY = r"NULLIF(btrim(lower(regexp_replace(merchant, '\s+', ' ', 'g'))), '')"
+
+
 class TransactionRow(Base):
     """What the source reported. Inflows are positive in every account.
 
@@ -132,6 +136,9 @@ class TransactionRow(Base):
     posted_on: Mapped[date]
     pending: Mapped[bool]
     merchant: Mapped[str | None]
+    merchant_key: Mapped[str | None] = mapped_column(
+        sa.Computed(MERCHANT_KEY, persisted=True)
+    )
     provider_category: Mapped[str | None]
     # Nothing reads these four yet, and an import has none. See ADR 0028. The day of
     # the purchase, the provider's ID of the merchant, and its own finer category.
@@ -143,6 +150,10 @@ class TransactionRow(Base):
     current: Mapped[bool] = mapped_column(server_default=sa.true())
     # That of the provider account when it last listed the row. See ADR 0021.
     link_number: Mapped[int] = mapped_column(server_default="0")
+    # When aadaa first had any version of the charge. See ADR 0030.
+    known_since: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
     # The file import that added the row. Null for a row from a provider.
     import_id: Mapped[UUID | None]
     __table_args__ = (
@@ -296,6 +307,29 @@ class LeftOutTransaction(Base):
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "transaction_id"], ["transactions.owner_id", "transactions.id"]
+        ),
+    )
+
+
+class CategoryRule(Base):
+    """The category that the owner always wants for a merchant. See ADR 0030."""
+
+    __tablename__ = "category_rules"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # As it was written where the owner chose it.
+    merchant: Mapped[str]
+    merchant_key: Mapped[str] = mapped_column(sa.Computed(MERCHANT_KEY, persisted=True))
+    category: Mapped[str]
+    # Null if it also counts for the transactions that aadaa already had.
+    only_after: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.UniqueConstraint("owner_id", "merchant_key", name="one_rule_per_merchant"),
+        sa.CheckConstraint(
+            sa.column("category").in_([c.value for c in Category if c in SPENDING]),
+            name="rule_sets_spending",
         ),
     )
 

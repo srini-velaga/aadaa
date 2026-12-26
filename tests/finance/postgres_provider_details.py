@@ -48,7 +48,13 @@ from database.models import (
     TransactionRow,
 )
 
-ADR = Path(__file__).parents[2] / "docs/adr/0028-provider-details.md"
+ADRS = Path(__file__).parents[2] / "docs/adr"
+# Newer updates of a hosted environment, in order.
+UPDATES = {
+    "0028-provider-details.md": 2,
+    "0029-free-bank-links.md": 1,
+    "0030-category-rules.md": 2,
+}
 DETAILS = {
     "merchant_entity_id": "synthetic-merchant",
     "authorized_date": "2026-12-17",
@@ -282,10 +288,10 @@ def test_an_update_keeps_every_row_and_gives_the_same_rights(
 ) -> None:
     linked.plaid.history = [food(transaction_id="one") | DETAILS]
     linked.link(CHECKING, card(2000))
-    # Without what later revisions add.
-    command.downgrade(CONFIG, "0016")
     fresh = rights(admin)
-    tables = [t.name for t in ProviderConnection.metadata.sorted_tables]
+
+    command.downgrade(CONFIG, "0015")
+    tables = sorted(set(sa.inspect(admin).get_table_names()) - {"alembic_version"})
 
     def content() -> dict[str, list[dict[str, Any]]]:
         with admin.connect() as conn:
@@ -297,7 +303,6 @@ def test_an_update_keeps_every_row_and_gives_the_same_rights(
                 for table in tables
             }
 
-    command.downgrade(CONFIG, "0015")
     before, older = content(), rights(admin)
     command.upgrade(CONFIG, "0016")
     after = content()
@@ -309,14 +314,18 @@ def test_an_update_keeps_every_row_and_gives_the_same_rights(
         assert kept == before[table]
         for old, row in zip(before[table], after[table], strict=True):
             assert not any(row[name] is not None for name in row.keys() - old.keys())
+    command.upgrade(CONFIG, "head")
     assert older < fresh
 
-    # An update of a hosted environment runs exactly what the ADR says.
-    statements = re.findall(r"```sql\n(.*?)```", ADR.read_text(), re.S)
-    assert len(statements) == 2
-    with admin.begin() as conn:
-        for block in statements:
-            conn.exec_driver_sql(block)
+    # An update of a hosted environment runs exactly what the ADRs say.
+    for name, blocks in UPDATES.items():
+        text = (ADRS / name).read_text()
+        # Those that change what a login may do, and not one person's numbers.
+        statements = re.findall(r"```sql\n((?!UPDATE).*?)```", text, re.S)
+        assert len(statements) == blocks
+        with admin.begin() as conn:
+            for block in statements:
+                conn.exec_driver_sql(block)
     assert rights(admin) == fresh
     # And everything still works.
     linked.sync_again()

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, TextIO
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 # A spreadsheet can run a cell that starts with one of these as a formula. The last
@@ -50,6 +50,24 @@ def safe_cell(value: Any) -> str:
     return "'" + text if risky else text
 
 
+def write_csv(columns: Sequence[str], rows: Iterable[Mapping[Any, Any]]) -> str:
+    text = io.StringIO(newline="")
+    # The mark tells Excel that the file is UTF-8.
+    text.write("\ufeff")
+    _write_rows(text, columns, rows)
+    return text.getvalue()
+
+
+def _write_rows(
+    text: TextIO, columns: Sequence[str], rows: Iterable[Mapping[Any, Any]]
+) -> None:
+    # Quoting everything keeps a separator in a value from starting a new cell.
+    writer = csv.writer(text, quoting=csv.QUOTE_ALL)
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([safe_cell(row[column]) for column in columns])
+
+
 def write_zip(
     files: Iterable[tuple[str, Sequence[str], Iterable[Mapping[Any, Any]]]],
 ) -> bytes:
@@ -66,10 +84,5 @@ def write_zip(
                 archive.open(info, "w") as file,
                 io.TextIOWrapper(file, "utf-8-sig", newline="") as text,
             ):
-                # Quoting everything keeps a separator in a value from starting a new
-                # cell.
-                writer = csv.writer(text, quoting=csv.QUOTE_ALL)
-                writer.writerow(columns)
-                for row in rows:
-                    writer.writerow([safe_cell(row[column]) for column in columns])
+                _write_rows(text, columns, rows)
     return output.getvalue()

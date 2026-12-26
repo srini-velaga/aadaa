@@ -643,16 +643,15 @@ it("changes no authenticator once the session has ended", async () => {
 });
 
 it("sends the API only the access token, never the refresh token", async () => {
-  const { session } = await signedIn();
+  const { session, storage } = await signedIn();
+  const { access_token } = JSON.parse(storage.shared.getItem(SESSION_KEY)!);
   const { response } = await session.call((api, options) =>
     api.GET("/v1/accounts", options),
   );
   expect(response.status).toBe(200);
   const [{ request, body }] = calls;
   expect(request.url).toBe(ORIGIN + "/api/private/v1/accounts");
-  expect(request.headers.get("authorization")).toBe(
-    "Bearer " + tokens("aal2").access_token,
-  );
+  expect(request.headers.get("authorization")).toBe("Bearer " + access_token);
   expect(request.cache).toBe("no-store");
   expect([...request.headers].join() + request.url + body).not.toContain(
     "refresh-",
@@ -755,6 +754,7 @@ it("clears private state before the server confirms the sign-out", async () => {
 
 it("says so when the server did not confirm the sign-out, and can retry", async () => {
   const { session, storage } = await signedIn();
+  const { access_token } = JSON.parse(storage.shared.getItem(SESSION_KEY)!);
   answers["/api/private/v1/auth/sign-out"] = () =>
     Response.json({}, { status: 503 });
   await session.signOut();
@@ -770,7 +770,7 @@ it("says so when the server did not confirm the sign-out, and can retry", async 
   await session.retry();
   expect(session.getSnapshot().error).toBeNull();
   const sent = calls.map(({ request }) => request.headers.get("authorization"));
-  expect(sent).toEqual(Array(2).fill("Bearer " + tokens("aal2").access_token));
+  expect(sent).toEqual(Array(2).fill("Bearer " + access_token));
 });
 
 it("renews an expired token to finish a sign-out that failed at first", async () => {

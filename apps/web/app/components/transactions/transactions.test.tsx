@@ -21,7 +21,10 @@ import {
   type TransactionDetailProps,
   type TransactionPage,
   type TransactionRecord,
+  type TransactionTransfer,
+  type TransferSaveStatus,
 } from ".";
+import type { DownloadTransactions } from "./transactions.types";
 
 const noop = () => {};
 
@@ -83,6 +86,28 @@ function renderDetail(
     />,
   );
 }
+
+it("offers a download only of a list with something in it", () => {
+  const show = (state: ExplorerState, onDownload?: DownloadTransactions) =>
+    renderToStaticMarkup(
+      <TransactionResults
+        state={state}
+        accounts={null}
+        categories={[]}
+        onOpen={noop}
+        onLoadMore={noop}
+        onRetry={noop}
+        onRemoveFilter={noop}
+        onClearFilters={noop}
+        onDownload={onDownload}
+      />,
+    );
+  const download: DownloadTransactions = async () => ({ problem: "" });
+  expect(show(ready([record({})]), download)).toContain("Download");
+  // Such as in the demo.
+  expect(show(ready([record({})]))).not.toContain("Download");
+  expect(show(ready([]), download)).not.toContain("Download");
+});
 
 describe("transaction amounts", () => {
   it("keeps every digit of a decimal string and shows direction", () => {
@@ -381,6 +406,74 @@ describe("transaction detail", () => {
   });
 });
 
+describe("always using a category for a merchant", () => {
+  const rules = {
+    onPreviewRule: async () => ({ ok: false, error: "" }) as const,
+    onSaveRule: noop,
+  };
+  const dining = record({
+    merchant: "Synthetic cafe",
+    providerCategory: null,
+    categoryOverride: "dining",
+  });
+  const offer = ">Always use Dining</button>";
+
+  it("offers a saved spending category, and nothing else", () => {
+    expect(renderDetail(dining, rules)).toContain(offer);
+    expect(renderDetail(dining)).not.toContain("Always use");
+    for (const change of [
+      { categoryOverride: null },
+      { categoryOverride: "transfer" },
+      { providerCategory: "income" },
+      { merchant: null },
+      { merchant: " " },
+    ])
+      expect(renderDetail({ ...dining, ...change }, rules)).not.toContain(
+        "Always use",
+      );
+  });
+
+  it("says when the category comes from the merchant's rule", () => {
+    const ruled = record({
+      providerCategory: "travel",
+      ruleCategory: "dining",
+    });
+    const html = renderDetail(ruled, rules);
+    expect(html).toContain("Always used for this merchant");
+    expect(html).toContain("Original category");
+    expect(html).toContain("Use the one for this merchant (Dining)");
+    expect(html).toContain("You always use Dining for this merchant.");
+    expect(html).toContain('href="/settings#categories"');
+    expect(renderResults(ready([ruled]))).toContain("Dining");
+    expect(renderResults(ready([ruled]))).not.toContain("Travel");
+    // The choice for this one still wins.
+    const own = renderResults(
+      ready([{ ...ruled, categoryOverride: "health" }]),
+    );
+    expect(own).toContain("Health");
+    expect(own).not.toContain("Dining");
+  });
+
+  it("shows only what happened to this category", () => {
+    const failed = {
+      status: "failed",
+      category: "dining",
+      error: "It was not saved.",
+    } as const;
+    const html = renderDetail(dining, { ...rules, ruleSave: failed });
+    expect(html).toContain("It was not saved.");
+    expect(html).toContain(offer);
+    const saved = {
+      status: "saved",
+      category: "travel",
+      message: "Saved.",
+    } as const;
+    const other = renderDetail(dining, { ...rules, ruleSave: saved });
+    expect(other).not.toContain("Saved.");
+    expect(other).toContain(offer);
+  });
+});
+
 describe("leaving a transaction out", () => {
   const leftOut = record({
     exclusion: { kind: "left_out_by_owner", counterpartAccountId: null },
@@ -429,6 +522,98 @@ describe("leaving a transaction out", () => {
       error: "Not saved.",
     });
     expect(failed).toMatch(/role="alert".*Not saved\..*Leave out<\/button>/);
+  });
+});
+
+describe("answering a transfer", () => {
+  const pair = {
+    outflowId: "t1",
+    inflowId: "t2",
+    other: {
+      id: "t2",
+      accountId: syntheticTransactionAccounts[0].id,
+      merchant: null,
+      amount: "40.00",
+      currency: "USD",
+      date: "2026-03-02",
+    },
+  };
+  const detail = (
+    answered: Pick<TransactionTransfer, "state" | "accepted">,
+    props: Partial<TransactionDetailProps> = { onAnswerTransfer: noop },
+  ) =>
+    renderDetail(
+      record({ id: "t1", transfers: [{ ...pair, ...answered }] }),
+      props,
+    );
+
+  it("asks only where the answer can be saved", () => {
+    const review = { state: "review", accepted: null } as const;
+    expect(detail(review, {})).not.toContain("Not a transfer");
+    const html = detail(review);
+    expect(html).toContain("Until you answer");
+    expect(html).toContain("Mar 2, 2026");
+    expect(html).toContain("+$40.00");
+    expect(html).not.toContain("Take back");
+  });
+
+  it.each([
+    ["matched", null, "Matched automatically", ["Not a transfer"]],
+    ["matched", true, "You said this is the same money", "all"],
+    ["separate", false, "You said this is not a transfer", "all"],
+    ["review", true, "Two answers claim the same transaction", "all"],
+    ["separate", true, "One side changed after you answered", ["Take back"]],
+  ] as const)(
+    "offers what fits %s and %s",
+    (state, accepted, words, offers) => {
+      const html = detail({ state, accepted });
+      expect(html).toContain(words);
+      for (const name of ["Same money, moved", "Not a transfer", "Take back"])
+        expect(html.includes(`>${name}</button>`)).toBe(
+          offers === "all" || offers.some((offer) => offer === name),
+        );
+      expect(html.match(/aria-pressed="true"/g)?.length ?? 0).toBe(
+        accepted === null || (state === "separate" && accepted) ? 0 : 1,
+      );
+    },
+  );
+
+  it("announces saving, saved, taken back and failed", () => {
+    const matched = { state: "matched", accepted: true } as const;
+    const input = { outflowId: "t1", inflowId: "t2", accepted: true };
+    for (const [save, words] of [
+      [{ status: "saving", ...input }, 'role="status".*Saving your answer…'],
+      [{ status: "saved", ...input }, 'role="status".*Answer saved\\.'],
+      [
+        { status: "saved", ...input, accepted: null },
+        'role="status".*Answer taken back\\.',
+      ],
+      [
+        { status: "failed", ...input, accepted: null, error: "Not saved." },
+        'role="alert".*Not saved\\.',
+      ],
+      // The answer that stands is the one that could not be confirmed.
+      [
+        {
+          status: "failed",
+          ...input,
+          error: "Not confirmed.",
+          unconfirmed: true,
+        },
+        'role="status".*Answer saved\\.',
+      ],
+      // A refusal is one, even if the same answer stood before.
+      [
+        { status: "failed", ...input, error: "Replaced." },
+        'role="alert".*Replaced\\.',
+      ],
+    ] satisfies [TransferSaveStatus, string][])
+      expect(
+        detail(matched, {
+          onAnswerTransfer: noop,
+          transferSaves: { "t1/t2": save },
+        }),
+      ).toMatch(new RegExp(words));
   });
 });
 
