@@ -17,6 +17,7 @@ export const PREVIEW_COPY: AuthCopy = {
   lastStep: "Preview active",
   pending: {
     signing_in: "Continuing to verification…",
+    using_passkey: "Checking your passkey…",
     resending_verification: "Resending synthetic verification…",
     confirming_verification: "Checking verification status…",
     starting_setup: "Starting setup…",
@@ -67,6 +68,7 @@ export const LIVE_COPY: AuthCopy = {
   lastStep: "Signed in",
   pending: {
     signing_in: "Sending a code…",
+    using_passkey: "Waiting for your passkey…",
     resending_verification: "Sending a new code…",
     confirming_verification: "Checking the code…",
     starting_setup: "Making your setup code…",

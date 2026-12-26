@@ -62,6 +62,9 @@ class ConfirmedExport(BaseModel):
     confirmation_id: UUID
 
 
+ADDED_SINCE = "This authenticator was added after signing in. Sign in again first"
+
+
 def require_new_code(
     conn: Connection,
     owner: UUID,
@@ -71,9 +74,7 @@ def require_new_code(
     connection_id: UUID | None = None,
 ) -> None:
     if claims.code_at is not None and not has_older_authenticator(conn):
-        raise HTTPException(
-            403, "This authenticator was added after signing in. Sign in again first"
-        )
+        raise HTTPException(403, ADDED_SINCE)
     if claims.code_at is None or not use_confirmation(
         conn,
         owner,
@@ -86,7 +87,7 @@ def require_new_code(
         raise HTTPException(403, "Enter a new authenticator code for this action")
 
 
-@router.post("/confirmations", status_code=201, responses=SIGN_IN | NOT_FOUND)
+@router.post("/confirmations", status_code=201, responses=CONFIRMED | NOT_FOUND)
 def confirmation(
     body: NewConfirmation, access: Access, claims: Verified
 ) -> ActionConfirmation:
@@ -95,9 +96,13 @@ def confirmation(
     Then ask for a new authenticator code, verify it with Supabase, and call the action
     with the new access token. A code that was entered before this request does not
     count, and each code allows one action. An authenticator that was added in this
-    session counts only after signing in again.
+    session counts only after signing in again. For a passkey this is refused here,
+    because the device would make one before the action fails.
     """
     conn, owner = access
+    is_new = claims.code_at is not None and not has_older_authenticator(conn)
+    if body.action == Action.ADD_PASSKEY and is_new:
+        raise HTTPException(403, ADDED_SINCE)
     if body.connection_id and not owns_connection(conn, owner, body.connection_id):
         raise HTTPException(404, "Connection not found")
     row = ask_to_confirm(conn, owner, claims.session, body.action, body.connection_id)

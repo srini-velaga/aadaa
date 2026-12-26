@@ -13,6 +13,8 @@ class Action(StrEnum):
     DISCONNECT = "disconnect"
     # Delete the owner and everything that belongs to them.
     DELETE = "delete"
+    # Sign in with a passkey from now on, ADR 0036.
+    ADD_PASSKEY = "add_passkey"
 
 
 # How long the owner has to enter the code and finish the action.

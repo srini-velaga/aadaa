@@ -73,6 +73,9 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/auth/sign-out": "Supabase ends the session. Nothing is stored here.",
     "POST /v1/page-openings": "Opening a page changes nothing. It has its own record.",
     "POST /v1/me/confirmations": "Only asks for a code. The action writes the event.",
+    "POST /v1/auth/passkey": "Part of signing in, which has its own event.",
+    "POST /v1/me/passkeys": {Activity.PASSKEY_ADDED},
+    "DELETE /v1/me/passkeys/{passkey_id}": {Activity.PASSKEY_REMOVED},
     # They only open the bank's page, but may notice that access has ended.
     "POST /v1/connections/{connection_id}/link-token": {Activity.BANK_ACCESS_ENDED},
     "POST /v1/accounts": {Activity.ACCOUNT_ADDED},
@@ -136,6 +139,7 @@ OF_WORKER = {
     Activity.COPY_CHANGE_DONE,
 }
 
+PASSKEYS = "/v1/me/passkeys"
 SHOP = "Zanzibar Lantern Shop"
 NAMES = (SHOP, "Orchid Reserve", "Kestrel Fund", "quartz-export", "Juniper note")
 
@@ -406,6 +410,24 @@ def own_accounts(person: Person) -> str:
     return account_id
 
 
+def a_passkey(person: Person) -> None:
+    passkey = str(uuid4())
+    with person.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO auth.webauthn_credentials VALUES (:id, :user, '\\x01', '')"
+            ),
+            {"id": passkey, "user": UUID(int=1)},
+        )
+    for expected in ([(Activity.PASSKEY_ADDED, passkey)], []):
+        proof = person.confirm("add_passkey")
+        body = {"passkey_id": passkey, "confirmation_id": proof}
+        person.does("POST", PASSKEYS, 204, body, *expected, with_code=True)
+    removed = (Activity.PASSKEY_REMOVED, passkey)
+    person.does("DELETE", f"{PASSKEYS}/{passkey}", 204, None, removed)
+    person.does("DELETE", f"{PASSKEYS}/{passkey}", 404)
+
+
 def banks(
     person: Person,
     plaid: FakePlaid,  # noqa: F811
@@ -498,6 +520,7 @@ def test_everything_a_person_does_is_logged_once(
     """The whole story, from the first request to the deletion."""
     person.does("GET", "/v1/accounts", 200, None, (Activity.SIGNED_IN, None))
     own_accounts(person)
+    a_passkey(person)
     connection = banks(person, plaid, deliver)
 
     list_ = person.confirm("export")
@@ -784,7 +807,7 @@ def test_requests_that_arrive_together_are_one_sign_in(person: Person) -> None:
     def first(_: int) -> None:
         together.wait()
         with verified_transaction(
-            private_engine(), ISSUER, UUID(int=1), person.session
+            private_engine(), ISSUER, UUID(int=1), person.session, by_passkey=False
         ):
             # All of them are inside at the same time.
             together.wait(timeout=20)

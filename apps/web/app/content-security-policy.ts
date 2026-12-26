@@ -1,4 +1,4 @@
-import type { SignInConfig } from "./session/config";
+import type { SignInServer } from "./session/config";
 
 // Exactly what Plaid lists at https://plaid.com/docs/link/web/#csp-directives. The web
 // app does not know which of its two environments the API uses, so it allows both.
@@ -13,7 +13,7 @@ const PLAID_API = "https://production.plaid.com/ https://sandbox.plaid.com/";
  */
 export function contentSecurityPolicy(
   nonce: string,
-  signIn: SignInConfig | null,
+  signIn: SignInServer | null,
   development = false,
 ) {
   const plaid = signIn ? ` ${PLAID}` : "";

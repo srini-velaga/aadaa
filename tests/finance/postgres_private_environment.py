@@ -31,7 +31,12 @@ from sqlalchemy import Engine, text
 from database import invite
 from database.connection import maintenance_url
 from database.models import AccountRow, Base, Identity, Owner
-from database.provision_private import ACTIVE_SESSION, provision_private
+from database.provision_private import (
+    ACTIVE_SESSION,
+    PASSKEY_RIGHTS,
+    PASSKEYS,
+    provision_private,
+)
 from scripts import check_private
 
 AUTH_IMAGE = "supabase/gotrue:v2.189.0"
@@ -75,9 +80,15 @@ def hosted(
 
 @contextmanager
 def sign_in_server(
-    monkeypatch: pytest.MonkeyPatch, sign_ups: bool, digits: int = 8
+    monkeypatch: pytest.MonkeyPatch,
+    sign_ups: bool,
+    digits: int = 8,
+    passkeys_at: str = "",
 ) -> Iterator[str]:
-    """Supabase Auth, behind a stand-in for the gateway that checks API keys."""
+    """Supabase Auth, behind a stand-in for the gateway that checks API keys.
+
+    With passkeys_at, a web address on this computer, it takes passkeys made there.
+    """
     key = ec.generate_private_key(ec.SECP256R1())
     to_jwk = jwt.algorithms.ECAlgorithm.to_jwk
     named = {"kid": "current", "alg": "ES256"}
@@ -119,6 +130,13 @@ def sign_in_server(
         "GOTRUE_SMTP_ADMIN_EMAIL": "sender@example.test",
         "GOTRUE_MAILER_NOTIFICATIONS_MFA_FACTOR_ENROLLED_ENABLED": "true",
     }
+    if passkeys_at:
+        settings |= {
+            "GOTRUE_PASSKEY_ENABLED": "true",
+            "GOTRUE_WEBAUTHN_RP_ID": "localhost",
+            "GOTRUE_WEBAUTHN_RP_DISPLAY_NAME": "aadaa",
+            "GOTRUE_WEBAUTHN_RP_ORIGINS": passkeys_at,
+        }
     env = [
         part for name, value in settings.items() for part in ("-e", f"{name}={value}")
     ]
@@ -160,9 +178,20 @@ def sign_in_server(
                     content=self.rfile.read(length),
                 )
                 self.send_response(answer.status_code)
+                self.allow_browsers()
                 self.send_header("Content-Length", str(len(answer.content)))
                 self.end_headers()
                 self.wfile.write(answer.content)
+
+            def allow_browsers(self) -> None:
+                for name in ("Origin", "Methods", "Headers"):
+                    also = ", Authorization" if name == "Headers" else ""
+                    self.send_header(f"Access-Control-Allow-{name}", f"*{also}")
+
+            def do_OPTIONS(self) -> None:
+                self.send_response(204)
+                self.allow_browsers()
+                self.end_headers()
 
             do_POST = do_PUT = do_DELETE = do_GET
 
@@ -228,6 +257,7 @@ def test_private_environment(
             assert "A password opens no data" in shown
             assert "A reset removes a password" in shown
             assert "A new code allows one export" in shown
+            assert "Passkeys are off in Supabase" in shown
             assert counts(hosted) == before
 
             # A failed check still removes everything it added, or names what is left.
@@ -259,9 +289,34 @@ def test_private_environment(
             assert after["accounts"] == before["accounts"]
 
 
-def test_the_guide_has_the_view_of_today() -> None:
-    guide = Path(__file__).parents[2] / "docs/adr/0004-verified-sessions.md"
-    assert ACTIVE_SESSION.strip() in guide.read_text()
+def test_the_check_tries_passkeys_where_they_are_on(
+    hosted: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = "https://localhost"
+    with sign_in_server(monkeypatch, sign_ups=False, passkeys_at=site) as auth:
+        command.upgrade(Config("database/alembic.ini"), "head")
+        provision_private()
+        before = counts(hosted)
+        monkeypatch.setenv("PRETEND_AUTH", auth)
+        api = [sys.executable, "-c", API, "finance_api:app", "--host", "127.0.0.1"]
+        api_env = {k: v for k, v in os.environ.items() if k != "POSTGRES_PASSWORD"}
+        with server(api, api_env) as url:
+            env = check_private.Environment(auth, url, PUBLISHABLE, SECRET)
+            check_private.run(env, hosted, ISSUER)
+        shown = capsys.readouterr().out
+        assert "A passkey that no code allowed opens no data" in shown
+        assert "Removing it ends what it opened at once" in shown
+        assert "A reset removes passkeys" in shown
+        assert counts(hosted) == before
+
+
+def test_the_guides_have_the_views_of_today() -> None:
+    guides = Path(__file__).parents[2] / "docs/adr"
+    sessions = (guides / "0004-verified-sessions.md").read_text()
+    assert ACTIVE_SESSION.strip() in sessions
+    passkeys = (guides / "0036-passkeys.md").read_text()
+    assert PASSKEYS.strip() in passkeys
+    assert PASSKEY_RIGHTS.strip() in passkeys
 
 
 def test_open_sign_ups_fail_the_check(

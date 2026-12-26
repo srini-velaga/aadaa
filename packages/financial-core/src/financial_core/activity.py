@@ -11,6 +11,9 @@ class Activity(StrEnum):
     """Only lowercase letters and underscores, at most 40. The database checks that."""
 
     SIGNED_IN = "signed_in"
+    # The record is the passkey.
+    PASSKEY_ADDED = "passkey_added"
+    PASSKEY_REMOVED = "passkey_removed"
 
     # The record is the account. For a balance it is the entry's request ID.
     ACCOUNT_ADDED = "account_added"

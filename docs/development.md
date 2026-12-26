@@ -157,6 +157,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0022 | Which passkeys people allowed, so they have to add them again. The codes still work | Never |
 | 0021 | The saved costs of past months, and what deleted accounts cost | Never |
 | 0020 | Which pages people opened, their totals, and which accounts are our own | Never |
 | 0019 | The whole activity log. What the actions changed stays | Never |
@@ -198,7 +199,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0030](adr/0030-category-rules.md) has those for 0018,
 [ADR 0031](adr/0031-activity-log.md) those for 0019, and
 [ADR 0032](adr/0032-usage.md) those for 0020 (all for the private and worker logins).
-[ADR 0033](adr/0033-costs.md) has those for 0021 (worker login, and the one for the numbers). After
+[ADR 0033](adr/0033-costs.md) has those for 0021 (worker login, and the one for the numbers), and
+[ADR 0036](adr/0036-passkeys.md#rollout) those for 0022 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

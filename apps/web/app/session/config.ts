@@ -1,8 +1,13 @@
-export interface SignInConfig {
+export interface SignInServer {
   /** The Supabase Auth address, the same value the API trusts. */
   issuer: string;
   /** Public by design. It identifies the project and grants nothing by itself. */
   publishableKey: string;
+}
+
+export interface SignInConfig extends SignInServer {
+  /** Whether people can sign in with a passkey. Supabase has to have them on too. */
+  passkeys: boolean;
 }
 
 const ISSUER =
@@ -23,5 +28,5 @@ export function signInConfig(): SignInConfig | null {
       "Set SUPABASE_ISSUER to https://PROJECT.supabase.co/auth/v1 and " +
         "SUPABASE_PUBLISHABLE_KEY to its publishable key, or leave both unset.",
     );
-  return { issuer, publishableKey };
+  return { issuer, publishableKey, passkeys: process.env.PASSKEYS === "on" };
 }

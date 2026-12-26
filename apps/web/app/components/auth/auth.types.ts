@@ -29,6 +29,16 @@ export interface Authenticator {
   addedAt: string;
 }
 
+export interface Passkey {
+  id: string;
+  /** Such as iCloud Keychain. */
+  name: string;
+  /** ISO time. */
+  addedAt: string;
+  /** Whether it can open the data. One that was not finished can't. */
+  allowed: boolean;
+}
+
 export type AuthFlowState =
   | {
       step: "signed_out";
@@ -65,6 +75,7 @@ export type AuthFlowState =
 
 export type AuthPendingAction =
   | "signing_in"
+  | "using_passkey"
   | "resending_verification"
   | "confirming_verification"
   | "starting_setup"
@@ -93,6 +104,8 @@ export interface AuthMfaInput {
 
 export interface AuthPanelCallbacks {
   onSignIn?: (input: AuthSignInInput) => void | Promise<void>;
+  /** Only where passkeys are on and the browser knows them. */
+  onUsePasskey?: () => void | Promise<void>;
   onEmailChange?: (email: string) => void;
   onResendVerification?: () => void | Promise<void>;
   /** Preview only. The live panel asks for the emailed code instead. */

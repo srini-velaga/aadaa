@@ -178,3 +178,15 @@ def test_api_balance_date_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     # March 2 starts in UTC+14 at 10:00 UTC on March 1.
     assert not accepts(9, 59)
     assert accepts(10, 0)
+
+
+def test_a_passkey_proof_stays_short(token: Callable[..., str]) -> None:
+    # Its session has proven nothing yet.
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token(aal="aal1", amr=[{"method": "passkey"}]),
+    }
+    for size, status in ((limits.ANYONE, 422), (limits.ANYONE + 1, 413)):
+        body = b" " * (size - 2) + b"{}"
+        answer = TestClient(app).post("/v1/auth/passkey", headers=headers, content=body)
+        assert answer.status_code == status

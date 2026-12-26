@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { lastDeletion, shownDeletion } from "../(shell)/settings/deletion";
 import { Authenticators } from "../components/auth/authenticators";
+import { Passkeys } from "../components/auth/passkeys";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 import type { SignInConfig } from "../session/config";
+import { supportsPasskeys } from "../session/device";
 import { InactivityWarning } from "../session/inactivity-warning";
 import { useSession } from "../session/use-session";
 import SignInSteps from "./sign-in-steps";
@@ -21,7 +23,11 @@ export function SignInClient({ config }: { config: SignInConfig }) {
   if (step !== lastStep) {
     setLastStep(step);
     // A first setup ends here instead, where a backup can be added at once.
-    setEntering(lastStep === "mfa_challenge" && step === "authenticated");
+    setEntering(
+      step === "authenticated" &&
+        (lastStep === "mfa_challenge" ||
+          (lastStep === "signed_out" && session?.usedCodes() === false)),
+    );
   }
   useEffect(() => {
     if (entering) router.replace("/overview");
@@ -43,6 +49,13 @@ export function SignInClient({ config }: { config: SignInConfig }) {
       <SignInSteps config={config} onSignedOut={leave} />
       {session && snapshot.sessionId ? (
         <>
+          {config.passkeys ? (
+            <Passkeys
+              key={`passkeys-${snapshot.sessionId}`}
+              session={session}
+              supported={supportsPasskeys()}
+            />
+          ) : null}
           <Authenticators
             key={snapshot.sessionId}
             actions={session.authenticators}
