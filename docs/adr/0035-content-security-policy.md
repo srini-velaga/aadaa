@@ -59,8 +59,8 @@ on anything that was refused, so a new page belongs in its list. Playwright's
 ## Checked
 
 Plaid's real script opened its window under this policy on 2026-12-26, with a made-up token.
-Not tried: a whole bank sign-in, a bank's own page, and Safari. Do these on the private site
-after its first update with this policy.
+Whole sign-ins on the private site, also in Safari, are in
+[ADR 0021](0021-linking-a-bank.md#not-covered-yet).
 
 ## Rollback
 

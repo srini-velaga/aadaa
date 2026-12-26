@@ -322,6 +322,8 @@ def test_browser_bank_connections(
         account = card.get_by_role("article", name="Everyday Checking")
         expect(account).to_contain_text("Unavailable")
         expect(account.get_by_role("button", name="Archive")).to_have_count(0)
+        # No account here holds investments, so nothing asks about them.
+        expect(main.get_by_role("button", name="Share investments")).to_have_count(0)
         shot(page, f"connected-{width}")
 
         # An update that fails halfway still shows the balances that it saved.
@@ -754,7 +756,66 @@ def test_browser_late_answers(
         browser.close()
 
 
-@pytest.mark.parametrize("width", [360, 1280])
+@pytest.mark.parametrize("closed_first", [False, True])
+def test_browser_late_bank_with_investments(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    banks: None,
+    plaid: FakePlaid,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    closed_first: bool,
+) -> None:
+    """The page asks about investments also when the bank's answer was lost."""
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        shapes = [BROKERAGE]
+        page = open_accounts(browser, url, plaid, 390, shapes)
+        main = page.get_by_role("main")
+        offer = main.get_by_role("article", name="see what your investments hold")
+        silent = True
+
+        def lose(route: Route) -> None:
+            if not silent:
+                route.fallback()
+            elif route.request.method == "GET":
+                route.fulfill(json=[])
+            else:
+                route.fetch()
+                route.fulfill(status=503, json={"detail": "Try again later."})
+
+        page.route("**/api/private/v1/connections", lose)
+        pick(page, "Connect a bank")
+        main.get_by_role("button", name="I agree").click()
+        window = page.get_by_role("dialog", name="Pretend Plaid")
+        window.get_by_role("button", name="Finish").click()
+        until(page, main.get_by_role("alert").count)
+        if closed_first:
+            main.get_by_role("button", name="Close").click()
+        silent = False
+        if not closed_first:
+            until(page, main.get_by_text(f"{BANK} is connected now.").count)
+            expect(offer).to_have_count(0)
+            main.get_by_role("button", name="Close").click()
+        until(page, offer.count)
+        expect(offer).to_contain_text("only the value of Synthetic IRA.")
+        offer.get_by_role("button", name="Not now").click()
+        expect(offer).to_have_count(0)
+
+        # Another bank brings no question about one that was there before.
+        page.reload()
+        shapes[:] = [CHECKING]
+        pick(page, "Connect a bank")
+        main.get_by_role("button", name="I agree").click()
+        window.get_by_role("button", name="Finish").click()
+        section = main.get_by_role("region", name="Your banks", exact=True)
+        expect(section.get_by_role("status").first).to_contain_text("is connected.")
+        expect(main.get_by_role("article", name=BANK)).to_have_count(2)
+        expect(offer).to_have_count(0)
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [360, 768, 1280])
 def test_browser_share_investments(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],  # noqa: F811
@@ -777,6 +838,7 @@ def test_browser_share_investments(
         share = card.get_by_role("button", name=f"Share investments from {BANK}")
         agree = card.get_by_role("button", name="I agree")
         holdings = main.get_by_role("region", name="Synthetic IRA")
+        offer = main.get_by_role("article", name="see what your investments hold")
 
         def at_plaid(choice: str) -> None:
             window.get_by_role("button", name=choice).click()
@@ -789,15 +851,37 @@ def test_browser_share_investments(
         main.get_by_role("button", name="I agree").click()
         at_plaid("Finish")
         expect(card).to_be_visible()
+        # The page asks right away, and shares nothing before the person agrees.
+        expect(done).to_be_focused()
+        expect(offer).to_contain_text("only the value of Synthetic IRA.")
+        shot(page, f"offer-{width}")
+        # The question stays gone, whichever button answers it.
+        if width == 360:
+            share.click()
+            expect(offer).to_have_count(0)
+            card.get_by_role("button", name="Not now").click()
+            expect(card.get_by_role("heading", name=BANK)).to_be_focused()
+        elif width == 768:
+            offer.get_by_role("button", name="Not now").click()
+            expect(card.get_by_role("heading", name=BANK)).to_be_focused()
+        else:
+            offer.get_by_role("button", name="Share investments").click()
+            expect(
+                card.get_by_role("heading", name="Share investments")
+            ).to_be_focused()
+            card.get_by_role("button", name="Not now").click()
+        expect(offer).to_have_count(0)
+        expect(share).to_be_visible()
+        assert len(rows(admin, BankConsent)) == 1
         deliver()
         # What the account is worth does not wait for the banks to be read.
         held: list[Route] = []
         page.route(LIST, held.append, times=1)
         page.goto(url + "/investments")
         expect(holdings).to_contain_text("Holdings are unknown")
-        expect(holdings).not_to_contain_text("does not share")
+        expect(holdings).not_to_contain_text("shares only")
         held[0].continue_()
-        expect(holdings).to_contain_text("does not share its investments")
+        expect(holdings).to_contain_text("shares only the account’s value")
         holdings.get_by_role("link", name="See your banks").click()
         card.get_by_role("button", name=f"Disconnect {BANK}").click()
         expect(card).to_contain_text("new balances and transactions at once")
@@ -1385,7 +1469,7 @@ def test_browser_demo_loads_no_plaid_code() -> None:
         for ours in (
             "cdn.plaid.com",
             "connections/link-token",
-            "does not share its investments",
+            "To see what is in it",
         ):
             assert scripts and not any(ours in script for script in scripts)
         assert not any("plaid" in address for address in addresses)

@@ -21,7 +21,7 @@ import {
 } from "../../components/transactions/transactions.styles";
 import { AddByHand, AddChoice, BackToWays, type Way } from "./add-account";
 import { BankCard } from "./bank-card";
-import { bankName, bankView, type BankView } from "./bank-status";
+import { bankName, bankView, canShare, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver, settledBy } from "./bank-state";
 import { type BankSource, type Links, type Settled, whatBecame } from "./banks";
 import { ConnectBank } from "./connect-bank";
@@ -29,7 +29,7 @@ import { connectAsNew, linksUsed, NONE_LEFT, noneLeft } from "./free-links";
 import { answerText, copyName, CopyQuestion, nameAmong } from "./copy-question";
 import { openPlaid } from "./plaid-link";
 import { ignoreEnded } from "./plaid-steps";
-import { ShareInvestments } from "./share-investments";
+import { OfferInvestments, ShareInvestments } from "./share-investments";
 
 const SOONEST_MS = 4_000;
 const LATEST_MS = 60_000;
@@ -215,6 +215,9 @@ function accountsOf(
     .toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
+const isInvestment = ({ accountType }: ManualAccountRecord) =>
+  accountType === "investment";
+
 /** The banks that have a tile. One that is over and holds nothing has nothing to say. */
 export function shownBanks(
   banks: readonly BankView[],
@@ -255,6 +258,15 @@ export function BankConnections({
 
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  /**
+   * The banks without a question about their investments. Null until a sign-in may have
+   * connected one. A bank that turns up after that is new, however late it is.
+   * Leaving the page forgets this. The bank's card goes on offering to share them.
+   */
+  const [known, setKnown] = useState<readonly string[] | null>(null);
+  const expectBank = () =>
+    setKnown((ids) => ids ?? (banks ?? []).map(({ id }) => id));
+  const settleNew = (id: string) => setKnown((ids) => ids && [...ids, id]);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
   const addRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLHeadingElement>(null);
@@ -402,6 +414,11 @@ export function BankConnections({
   }
 
   const ended = `This access has ended for good. ${connectAsNew(links)}`;
+
+  function share(bank: Bank) {
+    begin({ kind: "share", id: bank.id, was: bank.holdings });
+    settleNew(bank.id);
+  }
 
   function sharePanel(bank: Bank) {
     return (
@@ -636,6 +653,18 @@ export function BankConnections({
     : // Without a sign of a bank, the first load doesn't announce any.
       banks === undefined && !failed && !none && !fromBanks.length;
 
+  // An account can wait for the answer to a question, which comes first.
+  const [offer] =
+    task || way === "bank" || questions.length
+      ? []
+      : (visible ?? [])
+          .filter(({ id }) => known && !known.includes(id))
+          .map((bank) => ({
+            bank,
+            holding: accountsOf(bank, accounts).filter(isInvestment),
+          }))
+          .filter(({ bank, holding }) => canShare(bank, holding.length > 0));
+
   const count = links ? (
     <p className="mt-1 px-2 text-sm leading-6 text-muted sm:px-0">
       {linksUsed(links)}
@@ -705,8 +734,12 @@ export function BankConnections({
           back={<BackToWays locked={busy} onBack={() => leaveConnect("ask")} />}
           onBusy={setBusy}
           onDuplicate={read}
-          onUnsure={watch}
+          onUnsure={() => {
+            expectBank();
+            watch();
+          }}
           onConnected={(bank) => {
+            expectBank();
             put(bank);
             finishWith(`${bankName(bank)} is connected.`);
             // One more link is used.
@@ -748,6 +781,20 @@ export function BankConnections({
         >
           {done}
         </p>
+
+        {offer ? (
+          <OfferInvestments
+            key={offer.bank.id}
+            bank={offer.bank}
+            accounts={offer.holding.map(({ name }) => name)}
+            locked={busy}
+            onShare={() => share(offer.bank)}
+            onClose={() => {
+              settleNew(offer.bank.id);
+              headings.current.get(offer.bank.id)?.focus();
+            }}
+          />
+        ) : null}
 
         {questions.length ? (
           <div className="mt-5 space-y-4">
@@ -827,9 +874,7 @@ export function BankConnections({
                     links={links}
                     accounts={mine}
                     renderAccount={renderAccount}
-                    holdsInvestments={mine.some(
-                      ({ accountType }) => accountType === "investment",
-                    )}
+                    holdsInvestments={mine.some(isInvestment)}
                     headingRef={(heading) => {
                       if (heading) headings.current.set(bank.id, heading);
                       else headings.current.delete(bank.id);
@@ -859,9 +904,7 @@ export function BankConnections({
                     onRepair={() => {
                       repair(bank.id).catch(ignoreEnded);
                     }}
-                    onShare={() =>
-                      begin({ kind: "share", id: bank.id, was: bank.holdings })
-                    }
+                    onShare={() => share(bank)}
                     onChangeAnswer={(copy) =>
                       begin({ kind: "answer", id: bank.id, copy })
                     }

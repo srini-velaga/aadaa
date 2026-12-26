@@ -32,7 +32,11 @@ const bank = {
 
 it.each([
   [{ holdings: "waiting" }, /on the way.*next update/, false],
-  [{ holdings: "not_shared" }, /does not share/, true],
+  [
+    { holdings: "not_shared" },
+    /only the account’s value.*Share investments/,
+    true,
+  ],
   [{ holdings: "unsupported" }, /found no investments/, true],
   [{ holdings: "waiting", last_update_failed: true }, /last one failed/, false],
   [{ holdings: "failed" }, /tries again by itself/, false],
