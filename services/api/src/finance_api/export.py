@@ -29,6 +29,10 @@ another, so account_id in transactions.csv is the id in accounts.csv.
 - An empty cell means unknown or none, never zero.
 - transactions.csv also lists transactions that the bank replaced or withdrew. They
   count nowhere, and "current" is False for them.
+- If a bank's account took over from one that you typed in, a row in
+  bank_account_questions.csv has the bank's as "id" and yours as "same_as". What you
+  uploaded to yours counts only before the bank's first posted transaction, although
+  "current" stays True.
 - Text that a spreadsheet could run as a formula has an extra apostrophe (') before it.
 - Your sign-in email address and the keys to your bank connections are not included.
 """

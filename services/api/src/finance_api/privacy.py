@@ -23,6 +23,7 @@ from database.refresh import owns_connection
 from .accounts import NOT_FOUND, Access
 from .auth import Claims, Verified
 from .export import write_zip
+from .storage import check_confirmations
 from .transactions import SIGN_IN
 
 router = APIRouter(prefix="/v1/me", responses={503: {"description": "Unavailable"}})
@@ -100,6 +101,7 @@ def confirmation(
     if body.connection_id and not owns_connection(conn, owner, body.connection_id):
         raise HTTPException(404, "Connection not found")
     row = ask_to_confirm(conn, owner, claims.session, body.action, body.connection_id)
+    check_confirmations(conn, owner)
     return ActionConfirmation(id=row.id, expires_at=row.expires_at)
 
 

@@ -230,7 +230,10 @@ def test_browser_export_and_deletion(
         mfa.fill(MFA_CODE)
         page.get_by_role("button", name="Verify code").click()
         expect(page.get_by_role("link", name="Signed in")).to_be_visible()
-        page.goto(url + "/settings")
+        # The record of this page comes a second later. After the deletion it would be
+        # refused, which ends the session.
+        with page.expect_response("**/api/private/v1/page-openings"):
+            page.goto(url + "/settings")
 
         page.route("**/api/private/v1/me?*", fail, times=1)
         open_deletion()

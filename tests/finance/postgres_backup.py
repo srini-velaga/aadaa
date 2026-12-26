@@ -30,6 +30,7 @@ from database.models import Base, Identity, Owner
 from database.private import private_engine
 from database.provision_backup import provision_backup
 from database.provision_private import provision_private
+from database.provision_usage import provision_usage
 from database.provision_worker import provision_worker
 from database.refresh import withdraw_consent
 
@@ -53,6 +54,8 @@ def ready(two: Owners, monkeypatch: pytest.MonkeyPatch) -> Owners:  # noqa: F811
             )
     monkeypatch.setenv("BACKUP_DB_PASSWORD", token_hex(16))
     provision_backup()
+    monkeypatch.setenv("USAGE_DB_PASSWORD", token_hex(16))
+    provision_usage()
     return two
 
 
@@ -111,6 +114,7 @@ def provision_again() -> None:
     provision_private()
     provision_worker()
     provision_backup()
+    provision_usage()
     private_engine.cache_clear()
 
 
@@ -122,6 +126,13 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     one, other = ready.ids[1], ready.ids[2]
+    with ready.admin.begin() as conn:
+        conn.exec_driver_sql("""
+            INSERT INTO page_totals VALUES (now(), 'overview', 3, 2);
+            INSERT INTO deleted_account_costs VALUES (now(), 1, 0, 9);
+            INSERT INTO cost_months VALUES
+                (now(), 3, 1, 90, 0.30, 0.30, 0.42, 0, 0, 0, 0.9)
+        """)
     before = contents(ready.admin)
     assert all(rows for table, rows in before.items() if table != "erasures")
     copy = take(monkeypatch, key)
@@ -332,8 +343,8 @@ def test_people_return_in_a_new_project(
 
     with sign_in_server(monkeypatch, sign_ups=False):
         command.upgrade(CONFIG, "head")
-    for name in ("WORKER_DB_PASSWORD", "WEBHOOK_DB_PASSWORD", "BACKUP_DB_PASSWORD"):
-        monkeypatch.setenv(name, token_hex(16))
+    for login in ("WORKER", "WEBHOOK", "BACKUP", "USAGE"):
+        monkeypatch.setenv(f"{login}_DB_PASSWORD", token_hex(16))
     with hosted.begin() as conn:
         people = {
             i: invite.give_access(conn, ISSUER, add_user(i, email))

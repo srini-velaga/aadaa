@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert
 from database.activity import record_activity
 from database.balances import (
     RequestConflict,
+    continued_accounts,
     latest_balances,
     record_balance,
     shown_balances,
@@ -36,6 +37,7 @@ from database.sync import unsaved_transactions
 
 from .auth import authorized, sign_out
 from .demo import DemoAccess
+from .storage import check_accounts, check_balances
 
 router = APIRouter(
     prefix="/v1",
@@ -163,6 +165,13 @@ class Account(AccountDetails):
         description=(
             "How many of its bank transactions could not be saved. Above zero, its "
             "transactions and every total of them are partial."
+        )
+    )
+    continued_by: UUID | None = Field(
+        description=(
+            "For an account that was typed in, the bank's account that it turned out "
+            "to be. It is archived then, but net worth counts it until the day of the "
+            "first known balance there."
         )
     )
 
@@ -311,6 +320,7 @@ def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
         )
     )
     masks = {link.account_id: link.mask for link in links}
+    continued = {r.old_id: r.new_id for r in conn.execute(continued_accounts(owner))}
     balances = _balances(conn, owner)
     return [
         Account(
@@ -318,6 +328,7 @@ def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
             balance=balances.get(row.id),
             mask=masks.get(row.id),
             unsaved_transactions=unsaved[row.id],
+            continued_by=continued.get(row.id),
         )
         for row in rows
     ]
@@ -361,6 +372,7 @@ def create(body: NewAccount, access: Access) -> Account:
         .on_conflict_do_nothing()
         .returning(*fields)
     ).one_or_none()
+    added = row is not None
     if row is None:
         row = _account(conn, owner, body.request_id)
         opened = _saved(conn, owner, row.id, body.request_id)
@@ -369,9 +381,12 @@ def create(body: NewAccount, access: Access) -> Account:
         ):
             raise HTTPException(409, "Request ID was used for a different account")
     else:
+        check_accounts(conn, owner)
         record_activity(conn, owner, Activity.ACCOUNT_ADDED, row.id)
     if body.opening_balance is not None:
         _save(conn, owner, row, body.request_id, body.opening_balance)
+        if added:
+            check_balances(conn, owner)
     return _shown(conn, owner, row)[0]
 
 
@@ -436,6 +451,7 @@ def add_balance(account_id: UUID, body: NewBalance, access: Access) -> Balance:
         raise HTTPException(409, "Archived accounts cannot take new balances")
     entry = _save(conn, owner, account, body.request_id, body)
     if not repeated:
+        check_balances(conn, owner)
         record_activity(conn, owner, Activity.BALANCE_ADDED, body.request_id)
     return _balance(entry)
 

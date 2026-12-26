@@ -232,6 +232,16 @@ it("maps validation locations without reflecting server messages and explains co
   );
 });
 
+it("says which limit a new account or balance would pass", async () => {
+  const s = source();
+  const full = { loc: ["body"], msg: "You can add 200", type: "limit_reached" };
+  s.POST.mockResolvedValueOnce(failed(422, { detail: [full] }));
+  expect(await s.onCreateAccount(create)).toEqual({
+    ok: false,
+    error: "You can add 200. Nothing was saved.",
+  });
+});
+
 it("drops a save when the session ends before the answer", async () => {
   const s = source();
   s.POST.mockImplementationOnce(async () => {
@@ -391,4 +401,25 @@ it("keeps what is on screen when a history retry fails too", async () => {
   s.GET.mockResolvedValueOnce(failed(503));
   await s.onRetryHistory(account.id);
   expect(s.rows()[0]).toBe(before);
+});
+
+it("does not let an older read open an account that was archived since", async () => {
+  const s = source();
+  const archived = { ...account, archived_at: "2025-01-03T00:00:00Z" };
+  s.GET.mockResolvedValue(ok([]));
+  s.POST.mockResolvedValueOnce(ok(archived));
+  let finish!: () => void;
+  s.GET.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(ok([account]));
+      }),
+  );
+  const older = s.loadAccounts();
+  await s.onArchiveAccount({ accountId: "a" });
+  finish();
+  expect(await older).toMatchObject([{ archivedAt: archived.archived_at }]);
+  // One that began later knows better, because an answer may have opened it again.
+  s.GET.mockResolvedValueOnce(ok([account]));
+  expect(await s.loadAccounts()).toMatchObject([{ archivedAt: null }]);
 });

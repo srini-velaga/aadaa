@@ -210,6 +210,9 @@ data is wrong. Use a new one if the project is gone.
    make db-private db-worker db-backup ENV_FILE=.env.private
    ```
 
+   Run `make db-usage ENV_FILE=.env.private` too if you print the
+   [usage numbers](adr/0032-usage.md) or the [costs](adr/0033-costs.md).
+
    In Cloud Shell, store the new password and then delete its line from the file:
 
    ```sh
@@ -244,7 +247,7 @@ data is wrong. Use a new one if the project is gone.
    cd ~/aadaa && git pull
    sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLISHABLE_KEY
    sh infrastructure/deploy-backup.sh PROJECT_ID POOLER_HOST PROJECT_REF PUBLIC_KEY YOUR_EMAIL
-   change() { npx --yes vercel@69.10.0 env update "$1" --value "$2" \
+   change() { sh infrastructure/vercel.sh env update "$1" --value "$2" \
        --environment production --yes --project aadaa-private; }
    change SUPABASE_ISSUER https://PROJECT_REF.supabase.co/auth/v1
    change SUPABASE_PUBLISHABLE_KEY PUBLISHABLE_KEY
@@ -295,18 +298,22 @@ Someone who was invited after the copy has to be invited again, and their entrie
 A bank that was linked after the copy is not in it. Linking it again uses another of
 Plaid's ten free connections, and the old access stays open until Plaid ends it.
 
+A month of [costs](adr/0033-costs.md#a-month-that-is-over) that was saved after the copy has to
+be saved again. A deletion that is repeated can count its banks for one month too many.
+
 ### Set the damaged tables aside
 
 Run this in Supabase's SQL editor. It deletes no financial data. It removes our logins,
 so the API and the worker stop working until step 6.
 
 ```sql
-DROP SCHEMA IF EXISTS finance_auth, finance_sync, finance_backup CASCADE;
+DROP SCHEMA IF EXISTS finance_auth, finance_sync, finance_backup, finance_costs CASCADE;
 DO $$
 DECLARE login text;
 BEGIN
     FOR login IN SELECT rolname FROM pg_roles WHERE rolname IN
-        ('finance_private', 'finance_worker', 'finance_webhooks', 'finance_backup')
+        ('finance_private', 'finance_worker', 'finance_webhooks', 'finance_backup',
+         'finance_usage')
     LOOP
         -- Supabase's administrator may only do the rest as a member.
         EXECUTE format('GRANT %I TO %I', login, current_user);

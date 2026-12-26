@@ -5,6 +5,7 @@ import type {
   Mapping,
   Problems,
 } from "../../../components/csv-import/csv-import.types";
+import { limitReached } from "../../../session/limit";
 import { readPrivate } from "../../../session/read";
 import type { Session } from "../../../session/session";
 
@@ -40,7 +41,7 @@ function explain({
   for (const { loc, msg, type } of detail ?? []) {
     const field = FIELDS[loc[1]];
     // Any other type comes from the shape of the request and speaks to developers.
-    if (type !== "value_error") {
+    if (type !== "value_error" && type !== "limit_reached") {
       if (field) fields[field] = "This column can’t be used.";
       else rest.push("This file can’t be used.");
     } else if (field) fields[field] = `${msg}.`;
@@ -100,8 +101,9 @@ export function importSource(session: Session): ImportSource {
 
     async confirm(id, choices) {
       let status: number;
+      let limit: string | null;
       try {
-        const { data, response } = await session.call((api, options) =>
+        const { data, error, response } = await session.call((api, options) =>
           api.POST("/v1/imports/{import_id}/confirm", {
             ...options,
             params: { path: { import_id: id } },
@@ -110,11 +112,13 @@ export function importSource(session: Session): ImportSource {
         );
         if (data) return { state: "added", added: data.added, earlier: false };
         status = response.status;
+        limit = limitReached(error);
       } catch {
         return { state: "unsure" };
       }
       if (status !== 404 && status !== 409 && status !== 422)
         return { state: "unsure" };
+      if (limit) return { state: "changed", why: limit };
       const imports = await loadImports();
       if (!imports) return { state: "unsure" };
       const earlier = imports.find((row) => row.id === id);

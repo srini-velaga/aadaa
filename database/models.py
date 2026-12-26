@@ -23,6 +23,8 @@ class Owner(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     # Bank links on top of the free ones. Only an administrator changes it, ADR 0029.
     extra_bank_links: Mapped[int] = mapped_column(server_default="0")
+    # False for our own accounts, so that the usage numbers leave them out, ADR 0032.
+    counted: Mapped[bool] = mapped_column(server_default=sa.true())
     __table_args__ = (
         sa.CheckConstraint("extra_bank_links >= 0", name="only_adds_bank_links"),
     )
@@ -360,6 +362,8 @@ class ProviderConnection(Base):
     # When the owner withdrew consent, and when the provider confirmed it.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # When we noticed that access had ended without us. Set by a trigger, ADR 0033.
+    access_ended_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # When the owner's permission at the institution runs out, if it says so.
     access_expires_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True)
@@ -434,9 +438,11 @@ class BankConsent(Base):
     granted_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
     )
-    # When a request began to finish the sign-in. Null when none is at work.
+    # When a request began to finish the sign-in. Null when none is at work. One from
+    # more than a few minutes ago was cut off.
     claimed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
-    # When the owner disconnected the bank. See ADR 0022.
+    # When the owner disconnected the bank, see ADR 0022. Without a connection, when a
+    # finished sign-in could not be linked, see ADR 0029.
     withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.ForeignKeyConstraint(
@@ -484,11 +490,12 @@ class ProviderAccountRow(Base):
 
 
 class PossibleCopy(Base):
-    """A provider account that may be one of the owner's accounts under a new ID.
+    """A provider account that may be one of the owner's accounts under a new ID, or
+    one that the owner typed in.
 
     It counts nowhere until the owner decides. If it is another account, that account
-    gets this row's ID. The owner can change the answer, and the worker carries that
-    out. See ADR 0021."""
+    gets this row's ID, also if it goes on from a typed-in one. The owner can change
+    the answer, and the worker carries that out. See ADRs 0021 and 0034."""
 
     __tablename__ = "possible_copies"
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -497,7 +504,7 @@ class PossibleCopy(Base):
     source_id: Mapped[str]
     kind: Mapped[str]
     currency: Mapped[str]
-    # The accounts that the provider no longer reported under their old IDs.
+    # Accounts that the provider no longer reported under their old IDs, or typed in.
     may_be: Mapped[list[UUID]] = mapped_column(ARRAY(sa.Uuid()))
     answered_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # One of may_be, or null for another account.
@@ -733,6 +740,69 @@ class ActivityEvent(Base):
             "written_by IN ('app', 'worker', 'administrator')", name="activity_writer"
         ),
         sa.Index("activity_by_time", "happened_at"),
+    )
+
+
+class PageOpening(Base):
+    """A page that a signed-in person opened. Deleted after 90 days, ADR 0032."""
+
+    __tablename__ = "page_openings"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True, server_default=sa.func.gen_random_uuid()
+    )
+    opened_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # A name from financial_core.activity. No address and nothing that was searched for.
+    page: Mapped[str]
+    __table_args__ = (
+        sa.CheckConstraint("page ~ '^[a-z_]{1,40}$'", name="page_name"),
+        sa.Index("page_openings_by_time", "opened_at"),
+    )
+
+
+class PageTotal(Base):
+    """What stays of one day's openings after 90 days. It names nobody."""
+
+    __tablename__ = "page_totals"
+    day: Mapped[date] = mapped_column(primary_key=True)
+    page: Mapped[str] = mapped_column(primary_key=True)
+    openings: Mapped[int]
+    people: Mapped[int]
+
+
+class DeletedAccountCost(Base):
+    """What deleted accounts used in a month, for all of them together, ADR 0033."""
+
+    __tablename__ = "deleted_account_costs"
+    month: Mapped[date] = mapped_column(primary_key=True)
+    banks: Mapped[int]
+    investments: Mapped[int]
+    updates: Mapped[int]
+
+
+class CostMonth(Base):
+    """The totals and prices of a month that is over. It names nobody, ADR 0033."""
+
+    __tablename__ = "cost_months"
+    month: Mapped[date] = mapped_column(primary_key=True)
+    banks: Mapped[int]
+    investments: Mapped[int]
+    updates: Mapped[int]
+    # In USD. For each bank, and for each bank that shares investments.
+    bank_price: Mapped[Decimal]
+    investments_price: Mapped[Decimal]
+    # In USD for the whole month.
+    google: Mapped[Decimal]
+    supabase: Mapped[Decimal]
+    vercel: Mapped[Decimal]
+    resend: Mapped[Decimal]
+    plaid_bill: Mapped[Decimal]
+    saved_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
     )
 
 

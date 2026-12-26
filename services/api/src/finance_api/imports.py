@@ -49,6 +49,7 @@ from .accounts import (
     _text,
     today,
 )
+from .storage import check_files, check_uploaded
 
 router = APIRouter(
     prefix="/v1/imports",
@@ -267,10 +268,13 @@ def preview(body: NewImport, access: Access) -> ImportPreview:
         merchant_column=body.merchant_column,
     )
     found = _check(conn, owner, body.account_id, body.content, mapping)
+    # The owner may still skip the possible duplicates.
+    check_uploaded(conn, owner, len(found.file.rows) - len(found.duplicates))
     stored = {name: value for name, value in asdict(mapping).items() if value}
     saved = save_preview(
         conn, owner, body.account_id, body.file_name, body.content, stored
     )
+    check_files(conn, owner)
     amounts = [row.amount.amount for row in found.file.rows]
     need_choice = found.need_choice
     rows = []
@@ -347,6 +351,7 @@ def confirm(import_id: UUID, body: Choices, access: Access) -> Import:
     rows = [row for row in found.file.rows if row.line not in skipped]
     if not rows:
         raise _invalid("body", "skip_lines", "At least one row must be added")
+    check_uploaded(conn, owner, len(rows))
     record_import(conn, owner, waiting, rows, sorted(skipped))
     (saved,) = load_imports(conn, owner, import_id)
     return _import(saved)

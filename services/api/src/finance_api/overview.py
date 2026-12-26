@@ -332,9 +332,12 @@ def _overview_range(
         raise _invalid("query", "start", "The range cannot reach into the future")
     end = query.end
     if end is None:
-        # The day an account was archived is the first that leaves it out.
+        # The day an account was archived is the first that leaves it out. One that a
+        # bank's account continues ends with a balance there.
         archived = [
-            a.archived_at.astimezone(UTC).date() for a in accounts if a.archived_at
+            a.archived_at.astimezone(UTC).date()
+            for a in accounts
+            if a.archived_at and not a.continued_by
         ]
         dates = [b.as_of for b in balances] + archived
         latest = min(max(dates, default=datetime.now(UTC).date()), today())
@@ -389,6 +392,7 @@ def _overview(
     stale: Mapping[UUID, date] | None = None,
     unsaved: Collection[Unsaved] = (),
     copies: Collection[Copy] = (),
+    demo: bool = False,
 ) -> Overview:
     """Pass the day of the last reading for each account whose balance is stale."""
     as_of = datetime.now(UTC)
@@ -398,7 +402,7 @@ def _overview(
         DatedBalance(row.account_id, row.as_of, row.amount)
         for row in conn.execute(shown_balances(owner))
     ]
-    accounts = accounts_on(conn, owner, today())
+    accounts = accounts_on(conn, owner, today(), demo=demo)
     start, end = _overview_range(query, accounts, balances)
     since = start - timedelta(days=1)
     periods = _periods(start, end, query.interval)
@@ -513,9 +517,10 @@ def _cash_flow(
     decisions: list[TransferDecision],
     unsaved: Collection[Unsaved] = (),
     copies: Collection[Copy] = (),
+    demo: bool = False,
 ) -> CashFlow:
     as_of = datetime.now(UTC)
-    accounts = accounts_on(conn, owner, today())
+    accounts = accounts_on(conn, owner, today(), demo=demo)
     months = _months(query, ledger, unsaved)
     report = monthly_cash_flow(
         owner, accounts, ledger, decisions, months, as_of.date(), unsaved
@@ -712,7 +717,7 @@ def demo_overview(
     access: DemoAccess, query: Annotated[OverviewRange, Query()]
 ) -> Overview:
     """The overview of the synthetic owner. No sign-in is needed."""
-    return _overview(*access, query)
+    return _overview(*access, query, demo=True)
 
 
 @router.get("/demo/cash-flow")
@@ -721,4 +726,4 @@ def demo_cash_flow(
 ) -> CashFlow:
     """The cash flow of the synthetic owner. No sign-in is needed."""
     ledger, decisions = load_ledger(*access, demo=True)
-    return _cash_flow(*access, query, ledger, decisions)
+    return _cash_flow(*access, query, ledger, decisions, demo=True)

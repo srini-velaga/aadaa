@@ -141,7 +141,7 @@ The line about the update says why:
 | `Job … failed:` with files and lines | Our own code failed | Fix it and [deploy the worker](bank-updates.md#3-deploy-then-turn-on). The update is tried again by itself |
 | `KeysRejected` | Plaid does not accept our keys, or not for this bank. No token is lost, and it is tried again once a day | See [below](#plaid-does-not-accept-our-keys) |
 | `could not use the bank token key` | Google did not open the token. No token is lost, and it is tried again at least once a day | See [below](#the-bank-token-key-cannot-be-used) |
-| `exhausted` | It failed for about a week, so nothing tries again | Run it again, as below. If the person had disconnected that bank, ask Plaid's support to end the access |
+| `exhausted` | It failed for about a week, so nothing tries again | Run it again, as below. If the person had disconnected that bank, ask Plaid's support to end the access, and then [note it](#plaid-has-confirmed-the-end) |
 | `No run of job … ever reported back` | The worker was killed or never called three times | Look for a crash, a timeout or a paused queue. If it ends in `now paused`, run it again, as below |
 | `The holdings of connection … failed` | Balances arrive, but Plaid has sent no investments for about 17 hours | Look at Plaid's status. Wait |
 | `Job … changed no answer` | Our own code could not carry out a [changed answer](adr/0021-linking-a-bank.md) about a possible copy. Totals follow the old answer | Fix it and deploy the worker. The bank's next update tries again. If the bank is not updated by itself, the person gives the answer again. If the bank is paused, run it again, as below |
@@ -209,14 +209,16 @@ not do this.
    UPDATE owners o SET extra_bank_links = extra_bank_links + (
        SELECT count(*) FROM provider_connections c WHERE c.owner_id = o.id
        AND c.state NOT IN ('disconnecting', 'disconnected'));
-   UPDATE bank_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL;
+   UPDATE bank_consents SET withdrawn_at = now()
+       WHERE withdrawn_at IS NULL AND connection_id IS NOT NULL;
    UPDATE provider_connections SET state = 'disconnected', next_attempt_at = NULL,
        withdrawn_at = coalesce(withdrawn_at, now()) WHERE state <> 'disconnected';
    DELETE FROM connection_credentials;
    COMMIT;
    ```
 
-3. Make a new version with `gcloud kms keys versions create --primary $key`. Then every
+3. Once Plaid's support has ended them all, [note it](#plaid-has-confirmed-the-end).
+4. Make a new version with `gcloud kms keys versions create --primary $key`. Then every
    person can link their banks again.
 
 ### Plaid does not accept our keys
@@ -238,6 +240,20 @@ DELETE FROM connection_credentials t USING provider_connections c
     WHERE c.owner_id = t.owner_id AND c.id = t.connection_id
       AND c.id = 'ID' AND c.state = 'disconnected';
 COMMIT;
+```
+
+Then [note the end](#plaid-has-confirmed-the-end).
+
+### Plaid has confirmed the end
+
+A disconnected bank [counts as a cost](adr/0033-costs.md#what-counts) until its end is
+confirmed. If Plaid's support has told you that the access ended, store that in Supabase's SQL
+editor, with the `source_id` of each bank. If they named the day, write it instead of `now()`,
+such as `'2026-12-31Z'`:
+
+```sql
+UPDATE provider_connections SET revoked_at = now()
+    WHERE source_id IN ('ITEM') AND state = 'disconnected' AND revoked_at IS NULL;
 ```
 
 ### Run a failed update again

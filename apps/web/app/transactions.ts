@@ -2,6 +2,7 @@
 
 import { createApiClient } from "@finance/api-client";
 import { readLatest, readPage } from "./(shell)/transactions/read-page";
+import { signInConfig } from "./session/config";
 import type {
   LoadTransactionsResult,
   TransactionPage,
@@ -10,6 +11,8 @@ import type {
 } from "./components/transactions/transactions.types";
 
 function demoClient() {
+  // Anyone can call these actions, on the private website too. See read.ts.
+  if (signInConfig()) throw new Error("The private website has no demo data");
   return createApiClient(process.env.API_BASE_URL ?? "http://127.0.0.1:8000");
 }
 

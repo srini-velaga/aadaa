@@ -405,8 +405,8 @@ export interface paths {
          * Change Answer
          * @description Change an answer from answered_copies. A background update carries it out.
          *
-         *     Until then the totals follow the answer before. An answer that can no longer change
-         *     is not found.
+         *     Until then the totals follow the answer before. Between a typed-in account and
+         *     another account, it holds at once. An answer that can no longer change is not found.
          */
         put: operations["change_answer_v1_connections__connection_id__possible_copies__copy_id__put"];
         /**
@@ -821,6 +821,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/page-openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Page
+         * @description Record that the signed-in person opened a page, by its name only.
+         */
+        post: operations["open_page_v1_page_openings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions": {
         parameters: {
             query?: never;
@@ -976,6 +996,11 @@ export interface components {
             archived_at: string | null;
             /** @description The entry that counts today, as in the overview. Null when the account has none. A null amount inside it is unknown too. */
             balance: components["schemas"]["Balance"] | null;
+            /**
+             * Continued By
+             * @description For an account that was typed in, the bank's account that it turned out to be. It is archived then, but net worth counts it until the day of the first known balance there.
+             */
+            continued_by: string | null;
             /** Currency */
             currency: string;
             /**
@@ -1071,7 +1096,7 @@ export interface components {
             change_is_late: boolean;
             /**
              * Changing
-             * @description True until a background update has carried out that answer. Every total still follows the one before.
+             * @description True until a background update has carried out that answer. Every total still follows the one before. Never for a typed-in account, where an answer holds at once.
              */
             changing: boolean;
             /** Currency */
@@ -1183,7 +1208,7 @@ export interface components {
             next_attempt_at: string | null;
             /**
              * Possible Copies
-             * @description Accounts that count in no total, because the bank may have given an account that is already here a new ID. Ask the owner about each one.
+             * @description Accounts that count in no total, because the bank may have given an account that is already here a new ID, or the owner may have typed it in. Ask the owner about each one.
              */
             possible_copies: components["schemas"]["PossibleCopy"][];
             /**
@@ -1453,7 +1478,7 @@ export interface components {
         CopyAnswer: {
             /**
              * Same As
-             * @description The account from may_be that this is, which then goes on with its history. Null if it is another account, which is then added.
+             * @description The account from may_be that this is. One of the bank goes on with its history. One that the owner typed in is archived, and the bank's account is added and counts from the day of its first balance. Null if it is another account, which is then added.
              */
             same_as: string | null;
         };
@@ -2052,6 +2077,10 @@ export interface components {
              */
             consent_version: string;
         };
+        /** Opening */
+        Opening: {
+            page: components["schemas"]["Page"];
+        };
         /** OpeningBalance */
         OpeningBalance: {
             /**
@@ -2135,6 +2164,12 @@ export interface components {
              */
             unsaved: components["schemas"]["UnsavedTransactions"][];
         };
+        /**
+         * Page
+         * @description The pages behind the sign-in. The same rule for names as above.
+         * @enum {string}
+         */
+        Page: "overview" | "accounts" | "transactions" | "import" | "investments" | "settings";
         /** PointChange */
         PointChange: {
             /**
@@ -2174,7 +2209,7 @@ export interface components {
             mask: string | null;
             /**
              * May Be
-             * @description The accounts it may be. The bank no longer lists these.
+             * @description The accounts it may be. The bank no longer lists these, or the owner typed them in, which their source tells.
              */
             may_be: string[];
             /** Name */
@@ -4021,7 +4056,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No bank link is left */
+            /** @description No bank link or no sign-in is left */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4774,6 +4809,65 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    open_page_v1_page_openings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Opening"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many pages in one hour */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {

@@ -20,6 +20,7 @@ from .imports import router as imports
 from .limits import BodyLimit
 from .linking import router as linking
 from .overview import router as overview
+from .pages import router as pages
 from .privacy import router as privacy
 from .transactions import router as transactions
 
@@ -36,6 +37,7 @@ app.include_router(connections)
 app.include_router(privacy)
 app.include_router(linking)
 app.include_router(browser_errors)
+app.include_router(pages)
 handle_errors(app)
 
 

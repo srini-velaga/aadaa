@@ -8,6 +8,21 @@ export type AnsweredCopy = Bank["answered_copies"][number];
 // So that a clock which is a little off does not hide an update that is due.
 const CLOCK_MS = 60_000;
 
+/** The other questions that an answer settles, because each had only this account. */
+export function settledBy(
+  copies: readonly Copy[],
+  answered: Copy,
+  sameAs: string | undefined,
+) {
+  return copies.filter(
+    ({ id, may_be }) =>
+      sameAs !== undefined &&
+      id !== answered.id &&
+      may_be.length > 0 &&
+      may_be.every((one) => one === sameAs),
+  );
+}
+
 /** Whether it is never read again, so that the bank must be connected as new. */
 export function isOver({ state }: Pick<Bank, "state">) {
   return state === "disconnecting" || state === "disconnected";

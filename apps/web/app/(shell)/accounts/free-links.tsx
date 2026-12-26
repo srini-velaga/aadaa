@@ -32,7 +32,7 @@ export function FreeLinks({ links }: { links: Links }) {
         Disconnecting a bank does not free up a link. Repairing a connection
         does not use one.
       </p>
-      <p>Uploads and accounts you type in are always free, with no limit.</p>
+      <p>Uploads and accounts you type in are always free.</p>
       <p className="text-muted">{linksUsed(links)}.</p>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { components } from "@finance/api-client";
+import { limitReached } from "./limit";
 import type { Outcome, Session } from "./session";
 
 type Confirmation = components["schemas"]["NewConfirmation"];
@@ -14,9 +15,11 @@ export async function confirmWithCode(
 ): Promise<Outcome<string>> {
   let id: string;
   try {
-    const { data } = await session.call((api, options) =>
+    const { data, error } = await session.call((api, options) =>
       api.POST("/v1/me/confirmations", { ...options, body }),
     );
+    const limit = limitReached(error);
+    if (limit) return { problem: limit };
     if (!data) throw new Error("Not available");
     id = data.id;
   } catch {

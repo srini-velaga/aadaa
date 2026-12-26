@@ -97,19 +97,32 @@ it("updates the bank's accounts and leaves newer changes to others alone", () =>
     row("linked", "Old", { readOnly: true }),
     row("copy", "The same as another one after all", { readOnly: true }),
     row("archived", "Archived since", { readOnly: true, archivedAt: "now" }),
+    row("same", "Is the bank's"),
+    row("other", "Is not after all", { archivedAt: "before" }),
   ];
   const found = [
     row("manual", "Before"),
     row("linked", "New", { readOnly: true }),
     row("archived", "Before", { readOnly: true }),
     row("added", "Added", { readOnly: true }),
+    row("same", "Is the bank's", { archivedAt: "now", continuedBy: "linked" }),
+    row("other", "Is not after all"),
+    row("elsewhere", "Typed in in another tab"),
   ];
-  expect(withBankAccounts(shown, found).map((r) => [r.id, r.name])).toEqual([
-    ["added", "Added"],
-    ["manual", "Renamed since"],
-    ["linked", "New"],
-    ["archived", "Archived since"],
+  expect(
+    withBankAccounts(shown, found).map((r) => [r.id, r.name, r.archivedAt]),
+  ).toEqual([
+    ["added", "Added", null],
+    ["elsewhere", "Typed in in another tab", null],
+    ["manual", "Renamed since", null],
+    ["linked", "New", null],
+    ["archived", "Archived since", "now"],
+    // An answer about the bank's account archives a typed-in one, or opens it again.
+    ["same", "Is the bank's", "now"],
+    ["other", "Is not after all", null],
   ]);
+  const same = withBankAccounts(shown, found).find((r) => r.id === "same");
+  expect(same?.continuedBy).toBe("linked");
 });
 
 it("keeps the last known balance when only its history could not be read", () => {

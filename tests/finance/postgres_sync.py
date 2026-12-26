@@ -75,18 +75,25 @@ from database.sync import (
 CHECKING, SAVINGS, CARD = UUID(int=801), UUID(int=802), UUID(int=803)
 ACCOUNTS = {"checking": CHECKING, "savings": SAVINGS, "card": CARD}
 CONFIG = Config("database/alembic.ini")
-ACTIVITY_ADR = Path(__file__).parents[2] / "docs/adr/0031-activity-log.md"
+ADRS = Path(__file__).parents[2] / "docs/adr"
+# The logins that each of these has statements for, in the same order.
+UPDATES = {
+    "0031-activity-log.md": ("finance_private", WORKER),
+    "0032-usage.md": ("finance_private", WORKER),
+    "0033-costs.md": (WORKER, "finance_usage"),
+}
 
 
 def upgrade_with_log(admin: Engine) -> None:  # noqa: F811
-    """After a downgrade, as an update of a hosted environment: the revision and then
-    exactly what the ADR says. The API answers no request without it."""
+    """After a downgrade, as an update of a hosted environment: the revisions and
+    then exactly what the ADRs say. The API answers no request without it."""
     command.upgrade(CONFIG, "head")
-    private, worker = re.findall(r"```sql\n(.*?)```", ACTIVITY_ADR.read_text(), re.S)
-    with admin.begin() as conn:
-        conn.exec_driver_sql(private)
-        if conn.scalar(sa.text("SELECT to_regrole(:name)"), {"name": WORKER}):
-            conn.exec_driver_sql(worker)
+    for name, logins in UPDATES.items():
+        blocks = re.findall(r"```sql\n(.*?)```", (ADRS / name).read_text(), re.S)
+        for login, block in zip(logins, blocks, strict=False):
+            with admin.begin() as conn:
+                if conn.scalar(sa.text("SELECT to_regrole(:name)"), {"name": login}):
+                    conn.exec_driver_sql(block)
 
 
 @pytest.fixture

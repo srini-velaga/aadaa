@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from alembic import command
 from fastapi.testclient import TestClient
 from finance_api import app
+from financial_core.connections import UNUSED_SIGN_INS
 from postgres import admin  # noqa: F401
 from postgres_linking import (  # noqa: F401
     BROKERAGE,
@@ -224,6 +225,9 @@ def test_links_come_back_if_the_key_is_lost(
     send: Send,  # noqa: F811
     plaid: FakePlaid,  # noqa: F811
 ) -> None:
+    # Agreed to, but the bank's window was closed.
+    for _ in range(UNUSED_SIGN_INS):
+        agree(send)
     left, *_ = fill(send, plaid, 3)
     disconnect(admin, left)
     fill(send, plaid, 1, user=2)

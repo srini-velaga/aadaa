@@ -291,8 +291,9 @@ def run(
 
 
 def without_records(engine: Engine) -> dict[str, int]:
-    """The number of rows, without the record that a deletion happened."""
-    return {k: v for k, v in counts(engine).items() if k != "erasures"}
+    """The number of rows, without what a deletion leaves on purpose."""
+    left = {"erasures", "deleted_account_costs"}
+    return {k: v for k, v in counts(engine).items() if k not in left}
 
 
 def test_the_whole_check_passes_and_leaves_nothing(

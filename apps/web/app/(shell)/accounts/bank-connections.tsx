@@ -22,7 +22,7 @@ import {
 import { AddByHand, AddChoice, BackToWays, type Way } from "./add-account";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, type BankView } from "./bank-status";
-import { type Bank, type Copy, isOver } from "./bank-state";
+import { type Bank, type Copy, isOver, settledBy } from "./bank-state";
 import { type BankSource, type Links, type Settled, whatBecame } from "./banks";
 import { ConnectBank } from "./connect-bank";
 import { connectAsNew, linksUsed, NONE_LEFT, noneLeft } from "./free-links";
@@ -63,6 +63,8 @@ interface Asked {
   bank: Bank;
   copy: Copy;
   sameAs: ManualAccountRecord | null;
+  /** Questions at other banks that this settles too, about one that was typed in. */
+  elsewhere: readonly Copy[];
 }
 
 /** Everything that shows up in the bank's accounts when it changes. */
@@ -431,26 +433,31 @@ export function BankConnections({
     );
   }
 
+  const alsoAdded = (others: readonly Copy[]) =>
+    others.length
+      ? ` Also added as a different account: ${others.map(copyName).join(", ")}.`
+      : "";
+
   /** Says what became of an answer, wherever that was learned. */
-  function answered({ bank, copy, sameAs }: Asked, result: Settled) {
+  function answered({ bank, copy, sameAs, elsewhere }: Asked, result: Settled) {
     const from = bankName(bank);
     const name = copyName(copy);
     if (result.state === "ended")
       return `aadaa’s access to ${from} has ended, and the question about ${name} with it. If your answer was not saved before, its money is not in your totals.`;
     const ids = result.bank?.accounts.map(({ account_id }) => account_id);
     // Those that had only this account left, not those that had an answer of their own.
-    const others = bank.possible_copies.filter(
-      ({ id, may_be }) =>
-        id !== copy.id &&
-        ids?.includes(id) &&
-        may_be.every((one) => one === sameAs?.id),
+    const others = settledBy(bank.possible_copies, copy, sameAs?.id).filter(
+      ({ id }) => ids?.includes(id),
     );
-    const also = others.length
-      ? ` Also added as a different account: ${others.map(copyName).join(", ")}.`
-      : "";
+    if (result.state === "answered") others.push(...elsewhere);
+    const also = alsoAdded(others);
     if (result.state === "settled")
       return `The question about ${name} is no longer open. Check your accounts below to see how it was settled.${also}`;
     const active = result.bank.state === "active";
+    if (sameAs && !sameAs.readOnly)
+      return `Added ${name}, which takes over from ${nameAmong(sameAs, accounts ?? [])}. The one you typed in is archived now, and its history stays. Your bank’s balance arrives ${
+        active ? "with the next update" : "once the bank below works again"
+      }.${also}`;
     return sameAs
       ? `${nameAmong(sameAs, accounts ?? [])} goes on with the new updates from ${from}. ${
           active
@@ -461,6 +468,8 @@ export function BankConnections({
           active ? "with the next update" : "once the bank below works again"
         }.`;
   }
+
+  const open = (banks ?? []).flatMap((bank) => bank.possible_copies);
 
   const forget = (copy: Copy) =>
     setAsked((rows) => rows.filter((row) => row.copy.id !== copy.id));
@@ -482,13 +491,14 @@ export function BankConnections({
       if (result.state === "answered") put(result.bank);
       forget(copy);
       finishWith(answered(mine, result));
-      if (result.state === "answered") return;
+      // Questions of other banks may be settled too.
+      if (result.state === "answered" && !mine.elsewhere.length) return;
     }
     read().catch(ignoreEnded);
   }
 
-  const changedAnswer = (copy: Copy) =>
-    `Your answer about ${copyName(copy)} is changed. Your accounts and totals follow it in a few minutes.`;
+  const changedAnswer = (copy: Copy, changing: boolean) =>
+    `Your answer about ${copyName(copy)} is changed. Your accounts and totals follow it ${changing ? "in a few minutes" : "now"}.`;
 
   /** The question stays on screen until the new answer is saved. */
   async function changeAnswer(
@@ -503,9 +513,14 @@ export function BankConnections({
     if (source.mayTurnUp()) watch();
     if (result.state === "answered") {
       put(result.bank);
-      return finishWith(changedAnswer(copy));
-    }
-    if (result.state === "stopped") {
+      const now = result.bank.answered_copies.find(({ id }) => id === copy.id);
+      // Those are settled with it, unless the worker still has to carry it out.
+      const others = now?.changing ? [] : settledBy(open, copy, sameAs?.id);
+      finishWith(
+        changedAnswer(copy, now?.changing ?? false) + alsoAdded(others),
+      );
+      if (!others.length) return;
+    } else if (result.state === "stopped") {
       if (result.late)
         setTask({
           kind: "answer",
@@ -532,7 +547,12 @@ export function BankConnections({
           .get(reopened.copy.id)
           ?.contains(document.activeElement)
       : document.activeElement === document.body;
-    finishWith(reopened ? changedAnswer(reopened.copy) : NO_CHANGE, focus);
+    finishWith(
+      reopened
+        ? changedAnswer(reopened.copy, reopened.copy.changing)
+        : NO_CHANGE,
+      focus,
+    );
   });
   useEffect(() => {
     if (!settled) return;
@@ -736,6 +756,7 @@ export function BankConnections({
                 key={copy.id}
                 bank={bank}
                 copy={copy}
+                open={open}
                 accounts={accounts}
                 locked={busy}
                 problem={message?.id === copy.id ? message.text : null}
@@ -744,7 +765,14 @@ export function BankConnections({
                   else questionRefs.current.delete(copy.id);
                 }}
                 onAnswer={(sameAs) =>
-                  answerCopy({ bank, copy, sameAs }).catch(ignoreEnded)
+                  answerCopy({
+                    bank,
+                    copy,
+                    sameAs,
+                    elsewhere: settledBy(open, copy, sameAs?.id).filter(
+                      (other) => !bank.possible_copies.includes(other),
+                    ),
+                  }).catch(ignoreEnded)
                 }
               />
             ))}
@@ -757,6 +785,7 @@ export function BankConnections({
               key={reopened.copy.id}
               bank={reopened.bank}
               copy={reopened.copy}
+              open={open}
               before={reopened.copy}
               articleRef={(article) => {
                 const { id } = reopened.copy;

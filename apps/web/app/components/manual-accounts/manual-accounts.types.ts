@@ -28,6 +28,10 @@ export interface ManualAccountRecord {
   readOnly?: boolean;
   /** A read-only account that can be archived, because its bank is disconnected. */
   archivable?: boolean;
+  /** The bank's account that this typed-in one turned out to be. */
+  continuedBy?: string;
+  /** An archived account that counts until that bank's account has a balance. */
+  stillCounts?: boolean;
   historyFailed?: boolean;
   /** Bank transactions that could not be saved, so its history is partial. */
   unsavedTransactions?: number;

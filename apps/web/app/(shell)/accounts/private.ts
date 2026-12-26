@@ -6,6 +6,7 @@ import type {
   ManualAccountCallbacks,
 } from "../../components/manual-accounts/manual-accounts.types";
 import { isValidCurrencyCode } from "../../components/manual-accounts/manual-accounts.validation";
+import { limitReached } from "../../session/limit";
 import type { Session } from "../../session/session";
 
 type Account = components["schemas"]["Account"];
@@ -51,6 +52,8 @@ function rejected({
   error?: components["schemas"]["HTTPValidationError"];
 }): ManualAccountActionResult {
   if (response.status === 422) {
+    const limit = limitReached(error);
+    if (limit) return { ok: false, error: `${limit} Nothing was saved.` };
     const fieldErrors: Record<string, string> = {};
     for (const { loc } of error?.detail ?? []) {
       const field = fields.get(loc.slice(1).join("."));
@@ -92,6 +95,8 @@ function details(account: Account) {
     mask: account.mask ?? undefined,
     readOnly: account.source !== "manual",
     unsavedTransactions: account.unsaved_transactions,
+    // An API from before RKI-130 does not send it.
+    continuedBy: account.continued_by ?? undefined,
   };
 }
 
@@ -109,6 +114,8 @@ export function privateSource(session: Session, update: Update) {
   // overlapped one is not shown as current.
   const saves = new Map<string, number>();
   const countSave = (id: string) => saves.set(id, (saves.get(id) ?? 0) + 1);
+  // What was archived on this page, so that an older read does not open it again.
+  const archived = new Map<string, string | null>();
   function checkSession() {
     if (!ownerSession || ownerSession !== session.getSnapshot().sessionId)
       throw new DOMException("Session changed", "AbortError");
@@ -307,6 +314,7 @@ export function privateSource(session: Session, update: Update) {
         );
         if (!result.data) return rejected(result);
         const saved = details(result.data);
+        archived.set(accountId, saved.archivedAt);
         updateAccount(accountId, saved);
         return {
           ok: true,
@@ -317,9 +325,10 @@ export function privateSource(session: Session, update: Update) {
   return {
     ...actions,
     async loadAccounts() {
+      const known = new Set(archived.keys());
       const accounts = await list();
       if (!accounts) return null;
-      return Promise.all(
+      const rows = await Promise.all(
         accounts
           .toSorted((a, b) => a.name.localeCompare(b.name))
           .map(async (account) => {
@@ -336,6 +345,11 @@ export function privateSource(session: Session, update: Update) {
             }
             return { ...details(account), ...balances };
           }),
+      );
+      return rows.map((row) =>
+        archived.has(row.id) && !known.has(row.id)
+          ? { ...row, archivedAt: archived.get(row.id) ?? row.archivedAt }
+          : row,
       );
     },
     async onRetryHistory(id: string) {

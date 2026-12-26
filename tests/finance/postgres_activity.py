@@ -33,6 +33,7 @@ from postgres_linking import (  # noqa: F401
     CONNECTIONS,
     FakePlaid,
     account,
+    agree,
     ask_to_share,
     bank,
     deliver,
@@ -70,6 +71,7 @@ from database.refresh import load_health, record_ended, resume_connection
 EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/browser-errors": "Records an error, not a change.",
     "POST /v1/auth/sign-out": "Supabase ends the session. Nothing is stored here.",
+    "POST /v1/page-openings": "Opening a page changes nothing. It has its own record.",
     "POST /v1/me/confirmations": "Only asks for a code. The action writes the event.",
     # They only open the bank's page, but may notice that access has ended.
     "POST /v1/connections/{connection_id}/link-token": {Activity.BANK_ACCESS_ENDED},
@@ -99,7 +101,7 @@ EXPECTED: dict[str, set[Activity] | str] = {
         Activity.TRANSFER_ANSWER_REMOVED,
     },
     "POST /v1/connections/link-token": {Activity.BANK_LINK_STARTED},
-    "POST /v1/connections": {Activity.BANK_LINKED},
+    "POST /v1/connections": {Activity.BANK_LINKED, Activity.BANK_LINK_NOT_KEPT},
     "POST /v1/connections/{connection_id}/resume": {
         Activity.BANK_RESUMED,
         Activity.BANK_ACCOUNTS_ADDED,
@@ -265,6 +267,9 @@ def person(
     owners: dict[int, UUID],  # noqa: F811
     token: Callable[..., str],
 ) -> Person:
+    with admin.begin() as conn:
+        # As if nobody had typed them in, or the owner would be asked about each one.
+        conn.execute(sa.update(AccountRow).values(source="synthetic"))
     return Person(admin, token, owners[1])
 
 
@@ -287,7 +292,8 @@ def own_accounts(person: Person) -> str:
     new = {
         "request_id": account_id,
         "name": "Orchid Reserve",
-        "kind": "checking",
+        # Another type and name than the bank's, or the owner would be asked about it.
+        "kind": "savings",
         "currency": "USD",
         "institution_name": "Orchid Reserve Bank",
         "opening_balance": {"amount": "731.55", "as_of": "2026-12-01"},
@@ -408,9 +414,9 @@ def banks(
     """Link a bank, then everything that can happen to it. Return the connection."""
     plaid.history = [food(name=SHOP)]
     before = len(person.log())
-    connection = link(person, plaid, CHECKING | {"name": "Orchid Reserve"}, BROKERAGE)[
-        "id"
-    ]
+    connection = link(
+        person, plaid, CHECKING | {"name": "Orchid Reserve four"}, BROKERAGE
+    )["id"]
     started, linked = person.log()[before:]
     assert (started.action, linked.action) == ("bank_link_started", "bank_linked")
     assert str(linked.record_id) == connection
@@ -545,6 +551,7 @@ def test_everything_a_person_does_is_logged_once(
     }
     for name, action in tested_below.items():
         done[f"POST /v1/connections/{{connection_id}}{name}"].add(action)
+    done["POST /v1/connections"].add(Activity.BANK_LINK_NOT_KEPT)
     assert done == {n: e for n, e in EXPECTED.items() if not isinstance(e, str)}
 
 
@@ -573,6 +580,26 @@ def test_the_end_of_access_is_logged_wherever_it_is_noticed(
     person.request("POST", f"{url}/{path}", 409, bodies.get(path))
     actions = [event.action for event in person.log()]
     assert actions.count("bank_access_ended") == 1
+
+
+def test_a_link_that_is_ended_again_at_once_is_logged(
+    person: Person,
+    plaid: FakePlaid,  # noqa: F811
+    bank: object,  # noqa: F811
+) -> None:
+    link(person, plaid, CHECKING)
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(person)}
+    body["accounts"] = [{"name": "Something else", "mask": "9999"}]
+    refused = (Activity.BANK_LINK_NOT_KEPT, None)
+    person.does("POST", CONNECTIONS, 409, body, refused)
+    assert len(plaid.items) == 1
+
+    # Plaid accepts this one, but can't say anything about it.
+    plaid.down = {"/item/get"}
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(person)}
+    body["accounts"] = [{"name": "Something else", "mask": "9999"}]
+    person.does("POST", CONNECTIONS, 409, body, refused)
+    assert len(plaid.items) == 1
 
 
 def test_the_last_question_settles_itself(
@@ -996,23 +1023,28 @@ def test_the_command_shows_one_person(
 
 
 def access(engine: Engine) -> list[str]:
-    """What the logins may do with the log, its policies and the function's text."""
+    """What the logins may do with the log and the openings, the policies there, and the
+    functions that delete what is too old."""
+    names = "activity_events page_openings page_totals cost_months "
+    names += "deleted_account_costs banks bank_months update_months"
+    tables = str(tuple(names.split()))
     with engine.connect() as conn:
         return sorted(
             conn.scalars(
-                text("""
-                SELECT concat_ws(' ', grantee, privilege_type, column_name)
-                FROM information_schema.column_privileges
-                WHERE table_name = 'activity_events'
-                UNION ALL SELECT concat_ws(' ', grantee, privilege_type)
-                FROM information_schema.table_privileges
-                WHERE table_name = 'activity_events'
-                UNION ALL SELECT concat_ws(' ', policyname, permissive, roles::text,
-                    cmd, qual, with_check)
-                FROM pg_policies WHERE tablename = 'activity_events'
+                text(f"""
+                SELECT concat_ws(' ', table_name, grantee, privilege_type, column_name)
+                FROM information_schema.column_privileges WHERE table_name IN {tables}
+                UNION ALL SELECT concat_ws(' ', table_name, grantee, privilege_type)
+                FROM information_schema.table_privileges WHERE table_name IN {tables}
+                UNION ALL SELECT concat_ws(' ', tablename, policyname, permissive,
+                    roles::text, cmd, qual, with_check)
+                FROM pg_policies WHERE tablename IN {tables}
+                UNION ALL SELECT concat_ws(' ', nspname, nspacl::text)
+                FROM pg_namespace WHERE nspname = 'finance_costs'
                 UNION ALL SELECT concat_ws(' ', regexp_replace(
                     pg_get_functiondef(p.oid), '\\s+', ' ', 'g'), p.proacl::text)
-                FROM pg_proc p WHERE p.proname = 'expire_activity'
+                FROM pg_proc p WHERE p.proname IN
+                    ('expire_activity', 'expire_pages', 'keep_costs')
                 """)
             )
         )
@@ -1025,7 +1057,7 @@ def test_an_update_gives_the_same_access_as_a_new_login(
 ) -> None:
     person.request("GET", "/v1/accounts", 200)
     fresh = access(admin)
-    assert any("expire_activity" in line for line in fresh)
+    assert all(any(f"expire_{n}" in x for x in fresh) for n in ("activity", "pages"))
     command.downgrade(CONFIG, "0018")
     assert access(admin) == []
     upgrade_with_log(admin)

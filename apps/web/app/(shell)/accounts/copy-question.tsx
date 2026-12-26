@@ -13,7 +13,12 @@ import {
 } from "../../components/transactions/transactions.styles";
 import { formatTransactionDate } from "../../components/transactions/transactions.format";
 import { HEADING_CLASS } from "./bank-card";
-import type { AnsweredCopy, Bank, Copy } from "./bank-state";
+import {
+  settledBy,
+  type AnsweredCopy,
+  type Bank,
+  type Copy,
+} from "./bank-state";
 import { bankName } from "./bank-status";
 
 const labels: Partial<Record<Copy["kind"], string>> = ACCOUNT_TYPE_LABELS;
@@ -28,7 +33,13 @@ export function copyTitle(copy: Pick<Copy, "name" | "mask">) {
   return copy.name ?? name[0].toUpperCase() + name.slice(1);
 }
 
-/** Accounts at one bank can share a name, and then what differs tells them apart. */
+/** An account that the owner can choose, as the page calls it. */
+export interface Named {
+  name: string;
+  typedIn: boolean;
+}
+
+/** Accounts can share a name, and then what differs tells them apart. */
 export function nameAmong(
   row: ManualAccountRecord,
   others: readonly ManualAccountRecord[],
@@ -39,6 +50,8 @@ export function nameAmong(
     ({ id, name }) => id !== row.id && name === row.name,
   );
   if (!twins.length) return row.name;
+  if (twins.every((one) => !one.readOnly !== !row.readOnly))
+    return `${row.name} (${row.readOnly ? "from your bank" : "typed in"})`;
   // Some banks give all accounts of a member the same digits.
   if (row.mask && twins.every(({ mask }) => mask !== row.mask))
     return `${row.name} (ends in ${row.mask})`;
@@ -56,26 +69,60 @@ export function answerText(answer: AnsweredCopy, name: string | undefined) {
     : `You said that ${title} is the same account as ${name ?? "one you had"}`;
 }
 
+const list = (rows: readonly Named[]) =>
+  rows.map(({ name }) => name).join(" and ");
+
+/** What it means that the bank's account takes over from a typed-in one. */
+function takesOver(title: string, old: string) {
+  return `${old} is archived and keeps its history. It counts until the day of your bank’s first balance, and ${title} from then on. Transactions you uploaded stop counting where your bank’s begin, along with categories you chose for them. Net worth shows no change for a period that includes the switch.`;
+}
+
+/** What the owner's first answer does. */
+export function confirmText(
+  title: string,
+  choice: Named | null,
+  known: readonly Named[],
+) {
+  if (choice?.typedIn)
+    return `${takesOver(title, choice.name)} If they are two accounts after all, one of them is missing from your totals.`;
+  if (choice)
+    return `${choice.name} keeps its name and history, and goes on with the bank’s new updates. If they are two accounts after all, their histories get mixed.`;
+  const gone = known.filter(({ typedIn }) => !typedIn);
+  const unlisted = gone.length
+    ? `, although your bank no longer lists ${gone.length < known.length ? list(gone) : known.length === 1 ? "it" : "them"}`
+    : "";
+  return `It is added, and counts in your totals once an update brings its balance. ${list(known)} ${known.length === 1 ? "stays and counts" : "stay and count"} as before${unlisted}. If it is the same account after all, its money counts twice.`;
+}
+
 /**
  * What another answer does, now that the account has been counted for a while. While an
  * earlier change waits, the page does not know what holds until it is done.
  */
-function changeText(
+export function changeText(
   title: string,
-  choice: string | null,
-  old: string | undefined,
+  choice: Named | null,
+  old: Named | undefined,
   waiting: boolean,
 ) {
+  const now = "This holds at once.";
+  const soon = "This usually takes a few minutes. Until then";
+  const follow = `${soon} your totals follow the answer before.`;
   const sent = `everything your bank sent for ${title} under its new ID`;
+  if (choice?.typedIn) return `${takesOver(title, choice.name)} ${now}`;
   if (waiting)
     return choice
-      ? `${choice} gets ${sent}, so its money counts once.`
-      : `${title} is an account of its own, with ${sent}. Both count in your totals.`;
+      ? `${choice.name} gets ${sent}, so its money counts once. ${follow}`
+      : `${title} is an account of its own, with ${sent}. Both count in your totals. ${follow}`;
+  const again = old?.typedIn
+    ? `${old.name} counts again as it did before your answer. `
+    : "";
   if (!choice)
-    return `${title} becomes an account of its own and takes ${sent} with it. ${old ?? "The other account"} keeps what it had before. Both count in your totals.`;
-  if (old)
-    return `${choice} takes over ${sent}. ${old} keeps what it had before.`;
-  return `${choice} keeps its name and history and takes over ${sent}. The separate account for ${title} is removed, so its money counts once.`;
+    return again
+      ? `${again}${title} stays an account of its own. ${now}`
+      : `${title} becomes an account of its own and takes ${sent} with it. ${old?.name ?? "The other account"} keeps what it had before. Both count in your totals. ${follow}`;
+  if (old && !old.typedIn)
+    return `${choice.name} takes over ${sent}. ${old.name} keeps what it had before. ${follow}`;
+  return `${again}${choice.name} keeps its name and history and takes over ${sent}. The separate account for ${title} is removed, so its money counts once. ${soon} ${title} counts as a different account.`;
 }
 
 function Details({
@@ -105,6 +152,7 @@ function Details({
 export function CopyQuestion({
   bank,
   copy,
+  open,
   before,
   accounts,
   locked,
@@ -115,6 +163,8 @@ export function CopyQuestion({
 }: {
   bank: Bank;
   copy: Copy;
+  /** The open questions of every bank, because an answer can settle others too. */
+  open: readonly Copy[];
   /** The same copy once it is answered, to change that answer. */
   before?: AnsweredCopy;
   /** Undefined until they have loaded, because nobody can compare without them. */
@@ -144,6 +194,12 @@ export function CopyQuestion({
   const confirming = choice !== undefined;
   const old = known.find((row) => row.id === before?.same_as);
   const label = (row: ManualAccountRecord) => nameAmong(row, known);
+  const named = (row: ManualAccountRecord) => ({
+    name: label(row),
+    typedIn: !row.readOnly,
+  });
+  const typedIn = known.filter((row) => !row.readOnly).length;
+  const looksLike = copy.may_be.length === 1 ? "one" : "some";
   /** Those that look the same can't be told apart, and a wrong guess mixes them up. */
   const choices = known.filter((row) => row !== old || before?.changing);
   const answers = choices.filter(
@@ -153,13 +209,7 @@ export function CopyQuestion({
       ),
   );
   // With their only account taken, the API adds these as different ones.
-  const settledToo = bank.possible_copies.filter(
-    ({ id, may_be }) =>
-      choice &&
-      id !== copy.id &&
-      may_be.length > 0 &&
-      may_be.every((one) => one === choice.id),
-  );
+  const settledToo = settledBy(open, copy, choice?.id);
 
   const changing = before !== undefined;
   useEffect(() => {
@@ -199,15 +249,15 @@ export function CopyQuestion({
         {before ? (
           <>
             {answerText(before, old && label(old))}. If that is wrong, choose
-            what it is. aadaa then moves its balances, transactions and holdings
-            to the right account.
+            what it is. Your accounts and totals then follow your new answer.
           </>
         ) : copy.may_be.length ? (
           <>
-            {bankName(bank)} lists it as new, but it looks like{" "}
-            {copy.may_be.length === 1 ? "one" : "some"} you have here. Banks
-            sometimes give an account a new ID. Its money is left out of your
-            totals until you answer.
+            {bankName(bank)} lists it as new, but it looks like {looksLike} you{" "}
+            {typedIn && typedIn === known.length
+              ? "typed in."
+              : `have here. Banks sometimes give an account a new ID${typedIn ? ", or you may have typed it in" : ""}.`}{" "}
+            Its money is left out of your totals until you answer.
           </>
         ) : (
           <>
@@ -229,7 +279,7 @@ export function CopyQuestion({
         {known.map((row) => (
           <Details
             key={row.id}
-            title={row.archivedAt ? "Already here, archived" : "Already here"}
+            title={`Already here${row.readOnly ? "" : ", typed in"}${row.archivedAt ? ", archived" : ""}`}
             name={row.name}
             lines={[
               `${labels[row.accountType] ?? "Account"} · ${row.currency}`,
@@ -275,18 +325,20 @@ export function CopyQuestion({
               {before
                 ? changeText(
                     title,
-                    choice && label(choice),
-                    old && label(old),
+                    choice && named(choice),
+                    old && named(old),
                     before.changing,
                   )
-                : choice
-                  ? `${label(choice)} keeps its name and history, and goes on with the bank’s new updates. If they are two accounts after all, their histories get mixed.`
-                  : `It is added, and counts in your totals once an update brings its balance. ${known.map(label).join(" and ")} ${known.length === 1 ? "stays and counts" : "stay and count"} as before, although your bank no longer lists ${known.length === 1 ? "it" : "them"}. If it is the same account after all, its money counts twice.`}{" "}
+                : confirmText(
+                    title,
+                    choice && named(choice),
+                    known.map(named),
+                  )}{" "}
               {settledToo.length
                 ? `Then only a different account is left for ${settledToo.map(copyName).join(" and ")}, so aadaa adds that as well. `
                 : null}
               {before
-                ? "This usually takes a few minutes. Until then your totals follow the answer before."
+                ? null
                 : "If the answer turns out wrong, you can usually change it under the bank below, until you disconnect it."}
             </p>
             <p role="status" className={sending ? "mt-2" : "sr-only"}>

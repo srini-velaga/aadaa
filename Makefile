@@ -136,6 +136,21 @@ db-worker:
 activity:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.activity $(OWNER)
 
+# Creates the login that may only read what the usage numbers count. See ADR 0032.
+.PHONY: db-usage
+db-usage:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.provision_usage
+
+# Prints how many people used what. PERIOD can be "2026-12-01 2026-12-31".
+.PHONY: usage
+usage:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.usage $(PERIOD)
+
+# Prints what each person costs, such as ARGS="2026-12 --google-bill 1.20". ADR 0033.
+.PHONY: costs
+costs:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.costs $(ARGS)
+
 # After restoring a backup, repeats the deletions and disconnects that it undid. See ADR 0022.
 .PHONY: db-after-restore
 db-after-restore:
