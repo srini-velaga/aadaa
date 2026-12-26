@@ -20,7 +20,8 @@ module-name = "database"
 module-root = ""
 
 [tool.uv]
-required-version = "==0.9.28"
+# Dependabot has a newer one. make doctor, CI and the images use exactly 0.9.28.
+required-version = ">=0.9.28"
 
 [tool.uv.workspace]
 members = ["services/*", "packages/financial-*", "packages/providers*", "packages/service-runtime"]
