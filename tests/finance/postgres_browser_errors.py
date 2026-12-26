@@ -48,7 +48,7 @@ def test_browser_error_is_reported_without_what_the_page_held(
                 item["merchant"] = {"coffee 4.50": 1}
             route.fulfill(json=found)
 
-        overview = "**/api/private/v1/overview"
+        overview = "**/api/private/v1/overview*"
         page.route(overview, lambda route: route.fulfill(json={}))
         main = page.get_by_role("main")
         failed = main.get_by_role("heading", name="Something went wrong")
