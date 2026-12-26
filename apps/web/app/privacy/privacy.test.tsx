@@ -10,6 +10,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => {} }),
 }));
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 const LINK = /<a\b[^>]*href="\/privacy"[^>]*>[^<]*privacy policy<\/a>/gi;
 
 const html = renderToStaticMarkup(<PrivacyPage />);
@@ -41,9 +43,9 @@ it("says how long backups, emails and bank keys stay", () => {
   expect(text).toContain("up to about a week");
 });
 
-it("is linked from the homepage, sign-in and Settings", () => {
+it("is linked from the homepage, sign-in and Settings", async () => {
   for (const page of [
-    <HomePage key="home" />,
+    await HomePage(),
     <AuthPanel key="sign-in" live state={{ step: "signed_out" }} />,
     <Settings key="settings" />,
   ])

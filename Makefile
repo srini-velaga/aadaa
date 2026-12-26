@@ -55,7 +55,7 @@ check-dev:
 
 PY_SOURCES = database services packages scripts tests
 PRETTIER = pnpm --filter @finance/web exec prettier
-WEB_SOURCES = app *.mjs package.json tsconfig.json ../../packages/api-client/generate.mjs ../../packages/api-client/package.json
+WEB_SOURCES = app proxy.ts *.mjs package.json tsconfig.json ../../packages/api-client/generate.mjs ../../packages/api-client/package.json
 
 .PHONY: lint format typecheck test check build smoke smoke-web
 lint:

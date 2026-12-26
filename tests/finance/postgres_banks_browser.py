@@ -29,7 +29,7 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
-from postgres import admin, web_server  # noqa: F401
+from postgres import admin, wait_until, web_server  # noqa: F401
 from postgres_linking import (  # noqa: F401
     BROKERAGE,
     CARD,
@@ -641,7 +641,7 @@ def test_browser_late_answers(
         main.get_by_role("button", name="Stop connecting").click()
         expect(alert).to_contain_text("Nothing was connected")
         held[0].fulfill(body=PRETEND_LINK, content_type="text/javascript")
-        page.wait_for_function("window.Plaid")
+        wait_until(page, "Boolean(window.Plaid)")
         expect(window).to_have_count(0)
 
         # The bank is stored, but neither an answer nor the list says so for a while.

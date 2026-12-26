@@ -1,5 +1,6 @@
 import { Monitor } from "lucide-react";
 import { Wordmark } from "../../components/wordmark";
+import { hideOnVercel } from "../hide-on-vercel";
 import { ManualAccountsPreviewClient } from "./preview-client";
 
 export const metadata = {
@@ -9,6 +10,7 @@ export const metadata = {
 };
 
 export default function ManualAccountsPreviewPage() {
+  hideOnVercel();
   return (
     <>
       <header className="border-b border-ink/10">
