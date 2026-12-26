@@ -22,10 +22,9 @@ from postgres_private_environment import hosted, sign_in_server  # noqa: F401
 from postgres_sync import CONFIG, worker  # noqa: F401
 from sqlalchemy import Engine, text
 
-from database import backup, invite, restore
+from database import backup, erasure, invite, restore
 from database.backup import LOGIN
 from database.connection import maintenance_url, service_engine
-from database.erasure import erase_again, forget_passkeys, withdraw_again
 from database.models import Base, Identity, Owner, ProviderConnection
 from database.private import private_engine
 from database.provision_backup import provision_backup
@@ -172,11 +171,14 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
     given = dict(line.split("=") for line in run_guide(ready.admin, "Repeat deletions"))
     assert given == {"OWNERS": f'"{one}"', "CONNECTIONS": given["CONNECTIONS"]}
     assert linked in given["CONNECTIONS"]
-    assert erase_again(ready.admin, [one]) == 1
-    withdraw_again(ready.admin, map(UUID, given["CONNECTIONS"].strip('"').split()))
+    ids = {name: value.strip('"').split() for name, value in given.items()}
+    after = ["--owners", *ids["OWNERS"], "--connections", *ids["CONNECTIONS"]]
+    monkeypatch.setattr("sys.argv", ["erasure", *after])
+    erasure.main()
+    assert "Asked again for 1 owners." in capsys.readouterr().out
     # Someone may have removed a passkey after the copy, so none of them counts.
-    assert forget_passkeys(ready.admin) == len(before["passkeys"])
-    assert not contents(ready.admin)["passkey_sessions"]
+    restored = contents(ready.admin)
+    assert not restored["passkeys"] and not restored["passkey_sessions"]
     # Nothing here can end the access at a bank that the copy does not know.
     assert run_guide(ready.admin, "Banks that the copy does not know") == ["Later Bank"]
     provision_again()

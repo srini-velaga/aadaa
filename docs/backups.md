@@ -180,8 +180,9 @@ data is wrong. Use a new one if the project is gone.
 3. **Make room.** In the same project, run the SQL under
    [Set the damaged tables aside](#set-the-damaged-tables-aside).
 
-   For a new project, first save what [Repeat deletions](#repeat-deletions) prints in the
-   old one, with `public` in place of `damaged`. Then pause the old project, because the
+   For a new project, first save what [Repeat deletions](#repeat-deletions) and
+   [Banks that the copy does not know](#banks-that-the-copy-does-not-know) print in the old
+   one, with `public` in place of `damaged`. Then pause the old project, because the
    free plan allows only two active ones. Follow step 1 of
    [Private environment](private-environment.md) and put the new address and password into
    `.env.private`.
@@ -196,10 +197,10 @@ data is wrong. Use a new one if the project is gone.
    ```
 
    It also removes every passkey, because the copy can hold one that was removed since, for
-   example on a lost phone. People sign in with their codes, remove the passkey that is
-   shown as not finished, and set up a new one.
+   example on a lost phone. People sign in with their codes and set up a new one. In the
+   same project, they first remove the old one, which is shown as not finished.
 
-   Then run the SQL under
+   Then follow
    [Banks that the copy does not know](#banks-that-the-copy-does-not-know).
 
    Keep these IDs until the clean-up. If the old database cannot be reached any more, take
@@ -349,16 +350,21 @@ FROM damaged.provider_connections WHERE withdrawn_at IS NOT NULL;
 The app cannot end the access to a bank that was linked after the copy. This lists them:
 
 ```sql
-SELECT later.institution_name, later.owner_id
+SELECT later.institution_name, users.email, later.id, later.source_id
 FROM damaged.provider_connections later
+LEFT JOIN damaged.identities person ON person.owner_id = later.owner_id
+LEFT JOIN auth.users users ON users.id = person.subject
 WHERE later.revoked_at IS NULL AND later.access_ended_at IS NULL
     AND NOT EXISTS (SELECT FROM public.provider_connections c WHERE c.id = later.id);
 ```
 
-Ask each owner to end the access of aadaa to that bank at [my.plaid.com](https://my.plaid.com),
-before they link it again. If you restore into a new project, run the query without its last
-line in the old one before you pause it, with `public` in place of `damaged`, and compare the
-list with the banks in the copy.
+For a new project, leave out the last line, because the old one cannot see the copy. After
+loading the copy, cross out each `id` that `SELECT id FROM provider_connections;` finds in
+the new project. The same bank can be there twice, so do not compare names.
+
+Ask each person to end aadaa's access to that bank at [my.plaid.com](https://my.plaid.com)
+before they link it again. Someone without an email address has deleted their account. Plaid's
+support can find that access by its `source_id`.
 
 ### Try another copy
 
