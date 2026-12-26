@@ -55,8 +55,7 @@ export function ConnectBank({
   onRepair: (id: string) => void;
   /** Every free link is used, so the page has to know that too. */
   onNoneLeft: () => void;
-  /** Gives the bank that turned up although its sign-in had no clear answer. */
-  onClose: (arrived?: string) => void;
+  onClose: () => void;
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -189,7 +188,7 @@ export function ConnectBank({
           </button>
           <button
             type="button"
-            onClick={() => onClose(arrived ? arrived.id : undefined)}
+            onClick={onClose}
             className={SECONDARY_BUTTON_CLASS}
           >
             Close
@@ -210,7 +209,7 @@ export function ConnectBank({
           ) : null}
           <button
             type="button"
-            onClick={() => onClose()}
+            onClick={onClose}
             className={
               existing?.action ? SECONDARY_BUTTON_CLASS : PRIMARY_BUTTON_CLASS
             }
@@ -236,7 +235,7 @@ export function ConnectBank({
           agreed.current = terms.version;
           start(null);
         }}
-        onCancel={() => onClose()}
+        onCancel={onClose}
       />
     </section>
   );

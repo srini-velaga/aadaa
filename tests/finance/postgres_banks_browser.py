@@ -756,12 +756,14 @@ def test_browser_late_answers(
         browser.close()
 
 
+@pytest.mark.parametrize("closed_first", [False, True])
 def test_browser_late_bank_with_investments(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],  # noqa: F811
     banks: None,
     plaid: FakePlaid,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    closed_first: bool,
 ) -> None:
     """The page asks about investments also when the bank's answer was lost."""
     _, issuer = auth
@@ -787,11 +789,17 @@ def test_browser_late_bank_with_investments(
         window = page.get_by_role("dialog", name="Pretend Plaid")
         window.get_by_role("button", name="Finish").click()
         until(page, main.get_by_role("alert").count)
+        if closed_first:
+            main.get_by_role("button", name="Close").click()
         silent = False
-        until(page, main.get_by_text(f"{BANK} is connected now.").count)
-        expect(offer).to_have_count(0)
-        main.get_by_role("button", name="Close").click()
+        if not closed_first:
+            until(page, main.get_by_text(f"{BANK} is connected now.").count)
+            expect(offer).to_have_count(0)
+            main.get_by_role("button", name="Close").click()
+        until(page, offer.count)
         expect(offer).to_contain_text("only the value of Synthetic IRA.")
+        offer.get_by_role("button", name="Not now").click()
+        expect(offer).to_have_count(0)
         browser.close()
 
 

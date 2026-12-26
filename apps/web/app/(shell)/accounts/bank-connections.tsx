@@ -258,10 +258,14 @@ export function BankConnections({
 
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  /** Banks that were just connected, until the person said what to do about each. */
-  const [fresh, setFresh] = useState<readonly string[]>([]);
-  const settleFresh = (id: string) =>
-    setFresh((ids) => ids.filter((one) => one !== id));
+  /**
+   * The banks without a question about their investments. Null until a sign-in may have
+   * connected one. A bank that turns up after that is new, however late it is.
+   */
+  const [known, setKnown] = useState<readonly string[] | null>(null);
+  const expectBank = () =>
+    setKnown((ids) => ids ?? (banks ?? []).map(({ id }) => id));
+  const settleNew = (id: string) => setKnown((ids) => ids && [...ids, id]);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
   const addRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLHeadingElement>(null);
@@ -412,7 +416,7 @@ export function BankConnections({
 
   function share(bank: Bank) {
     begin({ kind: "share", id: bank.id, was: bank.holdings });
-    settleFresh(bank.id);
+    settleNew(bank.id);
   }
 
   function sharePanel(bank: Bank) {
@@ -653,7 +657,7 @@ export function BankConnections({
     task || way === "bank" || questions.length
       ? []
       : (visible ?? [])
-          .filter(({ id }) => fresh.includes(id))
+          .filter(({ id }) => known && !known.includes(id))
           .map((bank) => ({
             bank,
             holding: accountsOf(bank, accounts).filter(isInvestment),
@@ -729,11 +733,14 @@ export function BankConnections({
           back={<BackToWays locked={busy} onBack={() => leaveConnect("ask")} />}
           onBusy={setBusy}
           onDuplicate={read}
-          onUnsure={watch}
+          onUnsure={() => {
+            expectBank();
+            watch();
+          }}
           onConnected={(bank) => {
+            expectBank();
             put(bank);
             finishWith(`${bankName(bank)} is connected.`);
-            setFresh((ids) => [...ids, bank.id]);
             // One more link is used.
             read().catch(ignoreEnded);
           }}
@@ -743,10 +750,7 @@ export function BankConnections({
           onRepair={(id) => {
             repair(id).catch(ignoreEnded);
           }}
-          onClose={(arrived) => {
-            leaveConnect(null);
-            if (arrived) setFresh((ids) => [...ids, arrived]);
-          }}
+          onClose={() => leaveConnect(null)}
         />
       ) : null}
       {/* Banks that are over have no tile, but their links stay used. */}
@@ -785,7 +789,7 @@ export function BankConnections({
             locked={busy}
             onShare={() => share(offer.bank)}
             onClose={() => {
-              settleFresh(offer.bank.id);
+              settleNew(offer.bank.id);
               headings.current.get(offer.bank.id)?.focus();
             }}
           />
