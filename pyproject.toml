@@ -2,7 +2,7 @@
 name = "personal-finance-platform"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["sqlalchemy>=2.0,<2.1", "psycopg[binary]>=3.2,<4", "cryptography>=51,<52", "httpx>=0.28,<1", "financial-core"]
+dependencies = ["sqlalchemy>=2.1.10,<2.2", "psycopg[binary]>=3.3.10,<4", "cryptography>=51,<52", "httpx>=0.28,<1", "financial-core"]
 
 # Only the nightly backup job and a restore need these. See docs/adr/0024-backups.md.
 [project.optional-dependencies]
