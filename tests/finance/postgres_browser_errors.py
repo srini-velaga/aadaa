@@ -83,6 +83,8 @@ def test_browser_error_is_reported_without_what_the_page_held(
         made_up = guide.split("```js\n")[1].split("```")[0]
         page.goto(url + "/settings")
         expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        # The code that listens for errors may arrive after the session.
+        page.wait_for_load_state("networkidle")
         with page.expect_response("**/v1/browser-errors") as answer:
             page.evaluate(f"() => {{ {made_up} }}")
         assert answer.value.status == 204
