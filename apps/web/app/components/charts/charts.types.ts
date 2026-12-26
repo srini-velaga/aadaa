@@ -57,6 +57,8 @@ export interface CashFlowMonth {
 export interface CashFlowData extends ChartDataShared {
   /** Send unknown months at either end of the range as null. */
   months: readonly CashFlowMonth[];
+  /** The period of a month that is not over, so that nobody compares it with a full one. */
+  unfinished?: string | null;
 }
 
 export type ChartState<Data> =

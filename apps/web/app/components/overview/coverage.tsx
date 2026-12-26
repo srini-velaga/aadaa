@@ -35,7 +35,7 @@ export function PossibleCopies({ warnings }: Pick<Report, "warnings">) {
   );
 }
 
-/** These are about everything that the API sent, whatever range is on screen. */
+/** These are about the change over the period, so a figure of one day leaves them out. */
 export const ABOUT_THE_RANGE = new Set([
   "change_unavailable",
   "percent_unavailable",
@@ -60,12 +60,9 @@ export function coverageText({
 export function Coverage({
   report,
   accounts,
-  range,
 }: {
   report: Report;
   accounts: AccountNames;
-  /** Its longest range, where the reader can pick a shorter one. */
-  range?: string;
 }) {
   const read = formatTimestamp(report.as_of);
   const oldest = "oldest_balance" in report && report.oldest_balance;
@@ -84,7 +81,6 @@ export function Coverage({
         .filter(({ code }) => isProblem({ code }) && code !== "possible_copies")
         .map((warning) => (
           <p key={warning.code} className="text-warning">
-            {range && ABOUT_THE_RANGE.has(warning.code) && `${range}: `}
             {warning.message}
             {warning.account_ids.length > 0 && (
               <span className="block min-h-lh">

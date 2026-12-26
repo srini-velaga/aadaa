@@ -1,6 +1,8 @@
+import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
+import { handOver } from "../transactions/handover";
 import { answerTransfer, inTurn } from "../transactions/private";
 import { readLatest } from "../transactions/read-page";
 
@@ -8,10 +10,15 @@ import { readLatest } from "../transactions/read-page";
 export function privateSource(session: Session): OverviewSource {
   return {
     answerTransfer: inTurn()(answerTransfer(session)),
-    loadOverview: () =>
-      readPrivate(session, (api, options) => api.GET("/v1/overview", options)),
-    loadCashFlow: () =>
-      readPrivate(session, (api, options) => api.GET("/v1/cash-flow", options)),
+    openTransactions: (filters) => handOver(session, filters),
+    loadOverview: (range) =>
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/overview", { ...options, params: { query: range } }),
+      ),
+    loadCashFlow: (range) =>
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/cash-flow", { ...options, params: { query: range } }),
+      ),
     loadAccounts: () =>
       readPrivate(session, (api, options) => api.GET("/v1/accounts", options)),
     loadLatest: () =>
@@ -21,4 +28,18 @@ export function privateSource(session: Session): OverviewSource {
         ),
       ),
   };
+}
+
+/**
+ * The same months as cash flow, which ends with the latest transaction. That is nearly
+ * always this month, and otherwise the reports ask again.
+ */
+export async function loadYear({
+  loadOverview,
+}: Pick<ReturnType<typeof privateSource>, "loadOverview">) {
+  const start = firstMonth(YEAR, thisMonth()) + "-01";
+  const report = await loadOverview({ start });
+  // Where every balance is older, the API answers for the first day of the range. Only
+  // without a range does it end with the latest balance.
+  return report?.day === start ? loadOverview() : report;
 }

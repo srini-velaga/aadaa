@@ -93,18 +93,26 @@ export function useRequest<T>(
   const [request, setRequest] = useState(initial);
   const [refreshed, setRefreshed] = useState(false);
   const [, startTransition] = useTransition();
+  // A save can end after another period was chosen, and then reads that one.
+  const newest = useRef(load);
+  useEffect(() => {
+    newest.current = load;
+  });
   const ask = () => setRequest(load().catch(() => null));
   return {
     request,
     refreshed,
     retry: ask,
+    /** Reads something else. In a transition, the old answer stays until it arrives. */
+    change: (next: () => Promise<T | null>) =>
+      setRequest(next().catch(() => null)),
     /**
      * The old answer stays on screen until the new one arrives. If none does, it stays
      * where nothing is known to have changed, because it can still be right.
      */
     refresh: (changed: boolean) =>
       startTransition(() => {
-        const next = load().catch(() => null);
+        const next = newest.current().catch(() => null);
         setRefreshed(true);
         setRequest((before) => (changed ? next : orBefore(next, before)));
       }),
@@ -113,17 +121,22 @@ export function useRequest<T>(
 
 /** Undefined while loading, and null when it could not be loaded. */
 export function useAnswer<T>(request: Promise<T>) {
-  const [answer, setAnswer] = useState<T>();
+  return useLatestAnswer(request).answer;
+}
+
+/** With whether it is for this request. Until that one is known, the last one stays. */
+export function useLatestAnswer<T>(request: Promise<T>) {
+  const [known, setKnown] = useState<{ answer: T; request: Promise<T> }>();
   useEffect(() => {
     let current = true;
     request.then((value) => {
-      if (current) setAnswer(value);
+      if (current) setKnown({ answer: value, request });
     });
     return () => {
       current = false;
     };
   }, [request]);
-  return answer;
+  return { answer: known?.answer, current: known?.request === request };
 }
 
 export function Section<T>({

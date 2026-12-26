@@ -125,7 +125,29 @@ it.each<[string, Partial<Report>, string | null]>([
   );
 });
 
-it("draws nothing when no month is known, and offers no ranges", () => {
+it("draws one month day by day", () => {
+  const history = report.history.map((point, index) => ({
+    ...point,
+    period: `2025-12-0${index + 1}`,
+    day: `2025-12-0${index + 1}`,
+  }));
+  const html = render({ interval: "day", day: "2025-12-04", history });
+  expect(html).toContain('aria-label="Net worth by day"');
+  expect(html).toContain("Use the arrow keys to read each day.");
+  expect(html).toMatch(/>1<\/span>.*>2<\/span>.*>3<\/span>.*>4<\/span>/);
+  expect(slider(html)).toContain("Dec 4, 2025: $21,429.52. ");
+});
+
+it("says that the last month is not over", () => {
+  const day = "2025-12-09";
+  const html = render({ day, as_of: "2025-12-31T23:00:00Z" });
+  expect(slider(html)).toContain("Dec 2025: $21,429.52 so far. No figure");
+  expect(html).toContain(">Dec 2025 so far</th>");
+  // Read later, the balance is old and the month is over.
+  expect(render({ day })).not.toContain("so far");
+});
+
+it("draws nothing when no month is known", () => {
   const history = report.history.map((point) => ({ ...point, amount: null }));
   const html = render({ history, net_worth: null });
   expect(html).not.toContain('role="slider"');
