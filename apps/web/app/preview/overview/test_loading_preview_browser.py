@@ -178,11 +178,14 @@ def test_menu_before_data(page: Page, gates: dict[str, Event], title: str) -> No
 
 
 def test_first_figures_outlive_a_better_range_that_failed(
-    page: Page, gates: dict[str, Event]
+    page: Page, gates: dict[str, Event], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    flow = RESPONSES["cash-flow"]
+    months = [flow["months"][0] | {"period": f"2025-{n:02}"} for n in range(1, 13)]
+    monkeypatch.setitem(RESPONSES, "cash-flow", flow | {"months": months})
     for gate in gates.values():
         gate.set()
-    # Cash flow is for other months, so net worth is asked for again by itself.
+    # Cash flow is for a year and net worth for a month, so it is asked for again by itself.
     gates["fail_month"] = Event()
     page.goto("/overview", wait_until="networkidle")
     assert "fail_month" not in gates

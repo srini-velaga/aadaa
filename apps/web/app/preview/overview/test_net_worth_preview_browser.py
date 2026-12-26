@@ -287,10 +287,18 @@ def test_a_period_keeps_its_length_when_data_arrives(
         months = report["months"]
         return report | {"months": [*months, months[0] | {"period": "2026-01"}]}
 
+    worth = answers()["overview"]
     monkeypatch.setitem(RESPONSES, "cash-flow", january)
-    period(ready, "1M").click()
+    monkeypatch.setitem(
+        RESPONSES, "overview", lambda query: worth(query) | {"day": "2026-01-01"}
+    )
+    period(ready, "YTD").click()
     flow = ready.get_by_role("region", name="Cash flow", exact=True)
     expect(flow).to_contain_text("Jan 1, 2026 to Jan 1, 2026. January is not over.")
+    # Net worth had asked for the year before, because it knew of nothing newer.
+    expect(tile(ready)).to_contain_text("since Dec 31, 2025")
+    status = ready.get_by_role("status").filter(has_text="year to date")
+    expect(status).to_contain_text("are for the year to date.")
 
 
 def test_days_of_one_month(ready: Page) -> None:

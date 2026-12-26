@@ -556,7 +556,7 @@ it("shows an answered pair only in a period that it touches", () => {
     posted_on: "2025-12-31",
   };
   const pair = { outflow: row, inflow: row, accepted: null };
-  const show = (period: string, save?: TransferSaveStatus) =>
+  const show = (period: string, save?: TransferSaveStatus, during?: string) =>
     render(
       <Spending
         report={{
@@ -565,7 +565,7 @@ it("shows an answered pair only in a period that it touches", () => {
           transfers_to_review: [],
         }}
         accounts={accounts}
-        answers={{ ...unanswered, answered: { "1/2": { pair, save } } }}
+        answers={{ ...unanswered, answered: { "1/2": { pair, save, during } } }}
       />,
     );
   expect(show("2025-12")).toContain("Transfers to review");
@@ -573,6 +573,11 @@ it("shows an answered pair only in a period that it touches", () => {
   const answer = { outflowId: "1", inflowId: "2", accepted: true };
   expect(show("2025-10", { status: "saved", ...answer })).not.toContain(
     "Transfers to review",
+  );
+  // Saved again from there, it keeps its place and the focus.
+  const during = "2025-10-01,2025-10-31";
+  expect(show("2025-10", { status: "saved", ...answer }, during)).toContain(
+    "Answer saved.",
   );
   // An answer that was not saved must not go without a word.
   const error = "Synthetic failure";

@@ -30,11 +30,17 @@ function position({ outflow, inflow }: Pair) {
   return [outflow.posted_on, outflow.id, inflow.posted_on, inflow.id].join(" ");
 }
 
+function monthsOf({ months }: Schema["CashFlow"]) {
+  return Object.values(range(months)).join();
+}
+
 type Standing = Pick<TransactionTransfer, "state" | "accepted">;
 
 interface Answered {
   pair: Pair;
   save?: TransferSaveStatus;
+  /** The months on screen when it was answered last. */
+  during?: string;
   /** What the API said, until a newer report than the one on screen then arrives. */
   now?: Standing & { report?: Schema["CashFlow"] };
 }
@@ -69,7 +75,10 @@ export function useTransferAnswers(
         ...before,
         [transferKey(input)]: { ...before[transferKey(input)], pair, ...entry },
       }));
-    record({ save: { status: "saving", ...input } });
+    record({
+      save: { status: "saving", ...input },
+      during: shown.current && monthsOf(shown.current),
+    });
     const result = await save(input);
     if (!result.ok) {
       const { error, unconfirmed } = result;
@@ -152,15 +161,19 @@ export function Transfers({
     report.transfers_to_review.map((pair) => [transferKey(idsOf(pair)), pair]),
   );
   // An answered pair stays until the page is left, so that its answer can be taken back.
-  // A period that it is not in leaves it out, but not before its answer is saved.
+  // A period that it is not in leaves it out, but not before its answer is saved, and
+  // not from below the button that saved it.
   const { dateFrom, dateTo } = range(report.months);
   const outside = new Set<string>();
-  for (const [key, { pair, save }] of Object.entries(answers?.answered ?? {})) {
+  for (const [key, { pair, save, during }] of Object.entries(
+    answers?.answered ?? {},
+  )) {
     if (pairs.has(key)) continue;
     const within = [pair.outflow, pair.inflow].some(
       ({ posted_on }) => dateFrom <= posted_on && posted_on <= dateTo,
     );
-    if (!within && (!save || save.status === "saved")) continue;
+    const settled = !save || save.status === "saved";
+    if (!within && settled && during !== monthsOf(report)) continue;
     if (!within) outside.add(key);
     pairs.set(key, pair);
   }

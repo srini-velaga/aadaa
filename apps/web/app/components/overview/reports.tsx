@@ -114,6 +114,15 @@ function usePeriod(
       ?.day;
     return latest.current.day;
   }
+  async function loadOverview(of: Period) {
+    const [day, month] = await Promise.all([
+      latestDay(),
+      // Net worth can do without cash flow.
+      latestMonth().catch(() => undefined),
+    ]);
+    return day ? source.loadOverview(overviewRange(of, day, month)) : null;
+  }
+  const overview = useRequest(balances, () => loadOverview(period));
   // Newer data can arrive while the page is open. An answer that ends later than expected
   // is longer than its period, so the right one is asked for.
   async function loadCashFlow(of: Period) {
@@ -123,44 +132,42 @@ function usePeriod(
     const newer = report?.months.at(-1)?.period;
     if (!newer || newer === month) return report;
     latest.current.month = newer;
+    // Its balances can have moved on too.
+    overview.refresh(false);
     return source.loadCashFlow({ start: firstMonth(of, newer) });
   }
-  async function loadOverview(of: Period) {
-    const [day, month] = await Promise.all([
-      latestDay(),
-      // Net worth can do without cash flow.
-      latestMonth().catch(() => undefined),
-    ]);
-    if (!day) return null;
-    const range = overviewRange(of, day, month);
-    const report = await source.loadOverview(range);
-    if (!report) return null;
-    latest.current.day = report.day;
-    const newer = overviewRange(of, report.day, latest.current.month);
-    return newer.start === range.start ? report : source.loadOverview(newer);
-  }
-  const overview = useRequest(balances, () => loadOverview(period));
   const cashFlow = useRequest(flow, () => loadCashFlow(period));
 
   const worth = useAnswer(overview.request);
   const flows = useAnswer(cashFlow.request);
+  // Each answers for its own latest data, which can be from different months. That shows
+  // only once both are here, and again when newer data arrives while the page is open.
+  const month = flows?.months.at(-1)?.period;
+  const wanted =
+    worth &&
+    month &&
+    worth.coverage.total > 0 &&
+    flows.coverage.total > 0 &&
+    flows.months[0].period === firstMonth(period, month)
+      ? overviewRange(period, worth.day, month)
+      : null;
+  const apart = !!wanted && !wanted.start.startsWith(worth!.history[0].period);
   const { change } = overview;
-  const aligned = useRef(false);
+  const asked = useRef<string>(undefined);
   useEffect(() => {
-    if (aligned.current || chosen || !worth || !flows) return;
-    aligned.current = true;
-    // The first answers can go back a year from different months.
-    const range = overviewRange(YEAR, worth.day, flows.months.at(-1)?.period);
-    if (
-      worth.coverage.total > 0 &&
-      flows.coverage.total > 0 &&
-      !range.start.startsWith(worth.history[0].period)
-    )
-      startChange(() =>
-        // Nobody asked for this one, so a failure leaves what is there.
-        change(async () => (await source.loadOverview(range)) ?? worth),
-      );
-  }, [chosen, worth, flows, change, source]);
+    if (!worth || !wanted || !apart || changing) return;
+    const once = [wanted.start, wanted.interval, worth.day].join();
+    if (asked.current === once) return;
+    asked.current = once;
+    latest.current = { month, day: worth.day };
+    startChange(() =>
+      change(async () => {
+        const next = await source.loadOverview(wanted).catch(() => null);
+        // Nobody asked for this at first, so a failure leaves what is there.
+        return next ?? (chosen ? null : worth);
+      }),
+    );
+  });
 
   const loading = changing || worth === undefined || flows === undefined;
   return {
@@ -170,19 +177,11 @@ function usePeriod(
       ? ""
       : loading
         ? `Loading the ${period.words}…`
-        : worth && flows
+        : worth && flows && !apart
           ? `Net worth, spending and cash flow are for the ${period.words}.`
           : "",
     overview,
-    cashFlow: {
-      ...cashFlow,
-      retry() {
-        // Net worth had to choose its months without cash flow.
-        const alone = latest.current.month === undefined;
-        cashFlow.retry();
-        if (alone) overview.refresh(false);
-      },
-    },
+    cashFlow,
     choose(next: Period) {
       setPeriod(next);
       setChosen(true);
