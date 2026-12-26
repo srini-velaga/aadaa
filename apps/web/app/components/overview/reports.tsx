@@ -98,6 +98,7 @@ function usePeriod(
 ) {
   const [period, setPeriod] = useState(YEAR);
   const [chosen, setChosen] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [changing, startChange] = useTransition();
   const latest = useRef<{ month?: string; day?: string }>({});
 
@@ -170,8 +171,9 @@ function usePeriod(
     );
   });
 
-  // A refresh of the same period stays quiet, because the old figures still hold.
-  const loading = changing || worth === undefined || flows === undefined;
+  // Once a choice is answered, a refresh of it stays quiet: the old figures still hold.
+  if (settled && !answered) setAnswered(true);
+  const loading = changing || !answered;
   return {
     period,
     changing: chosen && changing,
@@ -187,6 +189,7 @@ function usePeriod(
     choose(next: Period) {
       setPeriod(next);
       setChosen(true);
+      setAnswered(false);
       startChange(() => {
         overview.change(() => loadOverview(next));
         cashFlow.change(() => loadCashFlow(next));
