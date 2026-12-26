@@ -45,6 +45,9 @@ class Activity(StrEnum):
     # Accounts that the person shared later, all at once.
     BANK_ACCOUNTS_ADDED = "bank_accounts_added"
     BANK_DISCONNECTED = "bank_disconnected"
+    # The bank let us in, but the link was refused here and ended again at once. It has
+    # no record.
+    BANK_LINK_NOT_KEPT = "bank_link_not_kept"
     # What happened to the connection. Never the person's own action. First what the
     # bank or Plaid said, then what we did after trying for days.
     BANK_NEEDS_SIGN_IN = "bank_needs_sign_in"
@@ -72,6 +75,7 @@ class Activity(StrEnum):
 # What aadaa or the bank did, also when a request of the person led to it.
 NOT_BY_THE_PERSON = frozenset(
     {
+        Activity.BANK_LINK_NOT_KEPT,
         Activity.BANK_NEEDS_SIGN_IN,
         Activity.BANK_ACCESS_ENDED,
         Activity.BANK_PAUSED,

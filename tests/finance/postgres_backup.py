@@ -127,7 +127,12 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
 ) -> None:
     one, other = ready.ids[1], ready.ids[2]
     with ready.admin.begin() as conn:
-        conn.exec_driver_sql("INSERT INTO page_totals VALUES (now(), 'overview', 3, 2)")
+        conn.exec_driver_sql("""
+            INSERT INTO page_totals VALUES (now(), 'overview', 3, 2);
+            INSERT INTO deleted_account_costs VALUES (now(), 1, 0, 9);
+            INSERT INTO cost_months VALUES
+                (now(), 3, 1, 90, 0.30, 0.30, 0.42, 0, 0, 0, 0.9)
+        """)
     before = contents(ready.admin)
     assert all(rows for table, rows in before.items() if table != "erasures")
     copy = take(monkeypatch, key)

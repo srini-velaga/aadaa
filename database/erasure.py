@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from financial_core.connections import ConnectionState
 from financial_core.jobs import JobState
 from sqlalchemy import Connection, Engine, create_engine, func, select, text
+from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import maintenance_url
 from database.models import Base, Erasure, Owner, ProviderConnection, SyncJob
@@ -42,6 +43,10 @@ def erase_requested(conn: Connection, owner_id: UUID) -> bool:
         return False
     # The request did this already. Nothing may be deleted while a bank is still open.
     withdraw_consent(conn, owner_id)
+    if asked.erased_at is None:
+        conn.execute(
+            text("SELECT finance_sync.keep_costs(:owner)"), {"owner": owner_id}
+        )
     _delete(conn, owner_id, _owned() - UNTIL_REVOKED)
     conn.execute(text("SELECT finance_sync.erase_login(:owner)"), {"owner": owner_id})
     conn.execute(
@@ -112,8 +117,13 @@ def erase_again(engine: Engine, owner_ids: Iterable[UUID]) -> int:
             )
         ).all()
         for owner_id in found:
-            conn.execute(sa.delete(Erasure).where(Erasure.owner_id == owner_id))
-            conn.execute(sa.insert(Erasure).values(owner_id=owner_id))
+            # If the backup says that the data went already, its costs are kept too.
+            asked = insert(Erasure).values(owner_id=owner_id)
+            conn.execute(
+                asked.on_conflict_do_update(
+                    index_elements=[Erasure.owner_id], set_={"completed_at": None}
+                )
+            )
             withdraw_consent(conn, owner_id)
         return len(found)
 

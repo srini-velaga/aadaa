@@ -103,7 +103,10 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         conn.exec_driver_sql(
             f"CREATE ROLE app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}'"
         )
-        conn.exec_driver_sql("GRANT SELECT ON owners, identities, page_totals TO app")
+        conn.exec_driver_sql(
+            "GRANT SELECT ON owners, identities, page_totals, "
+            "cost_months, deleted_account_costs TO app"
+        )
         conn.exec_driver_sql(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, balance_observations, "
             "transactions, category_overrides, transfer_links, securities, "

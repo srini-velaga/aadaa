@@ -122,6 +122,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make activity OWNER=ID` | Print what one person changed, in order. See [ADR 0031](adr/0031-activity-log.md) |
 | `make db-usage`, `make usage` | Set up and print how many people use what. See [ADR 0032](adr/0032-usage.md) |
+| `make costs` | Print what each person costs a month. See [ADR 0033](adr/0033-costs.md) |
 | `make db-after-restore` | After restoring a backup, repeat the deletions and disconnects that it undid. See [ADR 0022](adr/0022-export-and-deletion.md) |
 | `make backup-key`, `make db-backup`, `make db-restore`, `make db-reconnect` | Set up and restore the encrypted [backups](backups.md) of the private environment |
 | `make db-rollback` | Go back one revision. **This can delete data** |
@@ -156,6 +157,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0021 | The saved costs of past months, and what deleted accounts cost | Never |
 | 0020 | Which pages people opened, their totals, and which accounts are our own | Never |
 | 0019 | The whole activity log. What the actions changed stays | Never |
 | 0018 | Which category the owner always wants for a merchant. Transactions and their own categories stay | Any rule is stored |
@@ -195,7 +197,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0029](adr/0029-free-bank-links.md) has the one for 0017 (private login only).
 [ADR 0030](adr/0030-category-rules.md) has those for 0018,
 [ADR 0031](adr/0031-activity-log.md) those for 0019, and
-[ADR 0032](adr/0032-usage.md) those for 0020 (all for the private and worker logins). After
+[ADR 0032](adr/0032-usage.md) those for 0020 (all for the private and worker logins).
+[ADR 0033](adr/0033-costs.md) has those for 0021 (worker login, and the one for the numbers). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

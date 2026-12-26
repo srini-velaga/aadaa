@@ -146,6 +146,11 @@ db-usage:
 usage:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.usage $(PERIOD)
 
+# Prints what each person costs, such as ARGS="2026-12 --google-bill 1.20". ADR 0033.
+.PHONY: costs
+costs:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.costs $(ARGS)
+
 # After restoring a backup, repeats the deletions and disconnects that it undid. See ADR 0022.
 .PHONY: db-after-restore
 db-after-restore:

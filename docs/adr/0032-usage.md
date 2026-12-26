@@ -80,8 +80,8 @@ Totals that exist by then don't change.
 
 The login `finance_usage` reads across people, which no login of the apps may do. It can read
 only who did which action when, who opened which page when, the totals, and whether an
-account is counted. It cannot read the ID of what was changed, or any other table, and it
-cannot write.
+account is counted, and what the [costs](0033-costs.md#access) need. It cannot read the ID of
+what was changed, or any other table, and it cannot write any of these.
 
 To create it, add `USAGE_DB_PASSWORD=` to `.env.private` with a password of its own, and run
 `make db-usage ENV_FILE=.env.private` once.

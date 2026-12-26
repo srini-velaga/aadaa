@@ -931,6 +931,7 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
     with admin.begin() as conn:
         conn.exec_driver_sql("CREATE ROLE migrator NOSUPERUSER NOBYPASSRLS")
         conn.exec_driver_sql("GRANT ALL ON SCHEMA public TO migrator")
+        conn.exec_driver_sql("GRANT CREATE ON DATABASE postgres TO migrator")
         for table in tables:
             conn.exec_driver_sql(f"ALTER TABLE {table} OWNER TO migrator")
         conn.exec_driver_sql("ALTER ROLE postgres SET role = migrator")

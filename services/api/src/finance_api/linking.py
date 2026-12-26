@@ -666,6 +666,13 @@ def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
             lock_ledger(conn, owner)
             if find_connection(conn, owner, PROVIDER, source_id) is not None:
                 return
+        with (
+            # The access has to end, also if this can't be stored.
+            suppress(SQLAlchemyError),
+            owner_transaction(private_engine(), owner) as conn,
+        ):
+            # Plaid may count it for this month, ADR 0033.
+            record_activity(conn, owner, Activity.BANK_LINK_NOT_KEPT)
         bank.provider.disconnect(link.credential)
     except SQLAlchemyError, ProviderError:
         logger.error("Plaid Item %s was linked but may not be stored", source_id)

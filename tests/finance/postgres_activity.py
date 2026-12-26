@@ -33,6 +33,7 @@ from postgres_linking import (  # noqa: F401
     CONNECTIONS,
     FakePlaid,
     account,
+    agree,
     ask_to_share,
     bank,
     deliver,
@@ -100,7 +101,7 @@ EXPECTED: dict[str, set[Activity] | str] = {
         Activity.TRANSFER_ANSWER_REMOVED,
     },
     "POST /v1/connections/link-token": {Activity.BANK_LINK_STARTED},
-    "POST /v1/connections": {Activity.BANK_LINKED},
+    "POST /v1/connections": {Activity.BANK_LINKED, Activity.BANK_LINK_NOT_KEPT},
     "POST /v1/connections/{connection_id}/resume": {
         Activity.BANK_RESUMED,
         Activity.BANK_ACCOUNTS_ADDED,
@@ -550,6 +551,7 @@ def test_everything_a_person_does_is_logged_once(
     }
     for name, action in tested_below.items():
         done[f"POST /v1/connections/{{connection_id}}{name}"].add(action)
+    done["POST /v1/connections"].add(Activity.BANK_LINK_NOT_KEPT)
     assert done == {n: e for n, e in EXPECTED.items() if not isinstance(e, str)}
 
 
@@ -578,6 +580,19 @@ def test_the_end_of_access_is_logged_wherever_it_is_noticed(
     person.request("POST", f"{url}/{path}", 409, bodies.get(path))
     actions = [event.action for event in person.log()]
     assert actions.count("bank_access_ended") == 1
+
+
+def test_a_link_that_is_ended_again_at_once_is_logged(
+    person: Person,
+    plaid: FakePlaid,  # noqa: F811
+    bank: object,  # noqa: F811
+) -> None:
+    link(person, plaid, CHECKING)
+    body = plaid.sign_in(CHECKING) | {"consent_id": agree(person)}
+    body["accounts"] = [{"name": "Something else", "mask": "9999"}]
+    refused = (Activity.BANK_LINK_NOT_KEPT, None)
+    person.does("POST", CONNECTIONS, 409, body, refused)
+    assert len(plaid.items) == 1
 
 
 def test_the_last_question_settles_itself(
@@ -1003,7 +1018,9 @@ def test_the_command_shows_one_person(
 def access(engine: Engine) -> list[str]:
     """What the logins may do with the log and the openings, the policies there, and the
     functions that delete what is too old."""
-    tables = "('activity_events', 'page_openings', 'page_totals')"
+    names = "activity_events page_openings page_totals cost_months "
+    names += "deleted_account_costs banks bank_months update_months"
+    tables = str(tuple(names.split()))
     with engine.connect() as conn:
         return sorted(
             conn.scalars(
@@ -1015,9 +1032,12 @@ def access(engine: Engine) -> list[str]:
                 UNION ALL SELECT concat_ws(' ', tablename, policyname, permissive,
                     roles::text, cmd, qual, with_check)
                 FROM pg_policies WHERE tablename IN {tables}
+                UNION ALL SELECT concat_ws(' ', nspname, nspacl::text)
+                FROM pg_namespace WHERE nspname = 'finance_costs'
                 UNION ALL SELECT concat_ws(' ', regexp_replace(
                     pg_get_functiondef(p.oid), '\\s+', ' ', 'g'), p.proacl::text)
-                FROM pg_proc p WHERE p.proname IN ('expire_activity', 'expire_pages')
+                FROM pg_proc p WHERE p.proname IN
+                    ('expire_activity', 'expire_pages', 'keep_costs')
                 """)
             )
         )
