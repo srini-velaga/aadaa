@@ -260,9 +260,10 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
 ### Updating dependencies
 
 Dependabot opens one pull request a month for each group: base images, Python packages,
-web packages and GitHub's actions. Review and check it like any change, and don't merge
-it only because it is green. An image or Python package reaches the hosted services when
-they are deployed again. A new major version of a package is left for us to plan.
+web packages, the Vercel tool that publishes the private website and GitHub's actions.
+Review and check it like any change, and don't merge it only because it is green. An
+image or Python package reaches the hosted services when they are deployed again. A new
+major version of a package is left for us to plan, except one of the Vercel tool.
 
 The images pin Python by version and digest, so a rebuild gives the same system. Locally
 and in CI any Python 3.14 works. uv is pinned in several places that have to agree, so

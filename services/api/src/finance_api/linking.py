@@ -10,7 +10,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import cache
 from typing import Annotated, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import JSONResponse
@@ -23,6 +23,7 @@ from providers.contracts import (
     ConnectionClosed,
     Link,
     LinkRejected,
+    LinkUnusable,
     Provider,
     ProviderAccount,
     ProviderAccountType,
@@ -54,6 +55,7 @@ from database.linking import (
     ask_for_change,
     claim_consent,
     count_bank_links,
+    end_consent,
     find_duplicate,
     link_new_accounts,
     load_consent,
@@ -61,6 +63,7 @@ from database.linking import (
     record_consent,
     release_consent,
     settle_possible_copy,
+    sign_ins_left,
     use_consent,
 )
 from database.private import private_engine
@@ -271,7 +274,10 @@ def investment_terms(claims: MfaClaims) -> ConsentTerms:
     "/link-token",
     status_code=201,
     responses={
-        409: {"model": LinkRefused, "description": "No bank link is left"},
+        409: {
+            "model": LinkRefused,
+            "description": "No bank link or no sign-in is left",
+        },
         422: {"description": "Not the current terms"},
     },
     response_model=StartedLink,
@@ -283,6 +289,7 @@ def start_link(
     try:
         with private_transaction(claims) as (conn, owner):
             _refuse_over_limit(conn, owner)
+            _refuse_without_sign_ins(conn, owner)
     except _Refused as refusal:
         return _answer(refusal)
     owner, consent_id = _agree(claims, body, TERMS, Activity.BANK_LINK_STARTED)
@@ -323,6 +330,8 @@ def _answer(refusal: _Refused) -> Response:
 def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
     # No transaction is open while Plaid answers, which can take a minute.
     with private_transaction(claims) as (conn, owner):
+        # Sign-ins that begin together take turns, so that each one sees the others.
+        lock_ledger(conn, owner)
         consent = load_consent(conn, owner, body.consent_id)
         if consent is None:
             raise HTTPException(404, "Consent not found")
@@ -330,24 +339,42 @@ def _finish(body: FinishedLink, claims: Claims, bank: Bank) -> BankConnection:
             return _connection(conn, owner, consent.connection_id)
         if consent.version != TERMS.version:
             raise HTTPException(422, "Agree to the current terms first")
-        claim = claim_consent(conn, owner, body.consent_id)
-        if claim is None:
+        if consent.used_up:
+            raise _Refused("This sign-in is used up. Start again", start_again=True)
+        if consent.claimed_at is not None:
             raise _Refused("This bank is still being linked. Try again in a minute")
+        _refuse_without_sign_ins(conn, owner)
+        claim = claim_consent(conn, owner, body.consent_id)
         if not body.link_duplicate:
             reported = [(a.name, a.mask and a.mask[-4:]) for a in body.accounts]
             _refuse_duplicate(conn, owner, body.institution_id, reported)
+    settle = release_consent
     try:
         with _explained():
             try:
+                # A key that can't be used now must not cost them a sign-in.
+                bank.keys.seal("check", owner, uuid4())
                 link = bank.provider.complete_link(Secret(body.public_token))
+                settle = end_consent
                 return _store(body, claims, owner, bank, link)
+            except LinkUnusable:
+                settle = end_consent
+                _log_not_kept(owner)
+                raise _Refused(
+                    "The bank could not finish this sign-in. Start again later",
+                    start_again=True,
+                ) from None
             except ReauthRequired, ConnectionClosed:
                 raise _Refused(
                     "The bank asked for another sign-in. Start again", start_again=True
                 ) from None
     except BaseException:
-        with suppress(HTTPException), private_transaction(claims) as (conn, owner):
-            release_consent(conn, owner, body.consent_id, claim)
+        # Also after they signed out, or the sign-in would not count.
+        with (
+            suppress(SQLAlchemyError),
+            owner_transaction(private_engine(), owner) as conn,
+        ):
+            settle(conn, owner, body.consent_id, claim)
         raise
 
 
@@ -624,6 +651,11 @@ def _refuse_over_limit(conn: Connection, owner: UUID, used_up: bool = False) -> 
         )
 
 
+def _refuse_without_sign_ins(conn: Connection, owner: UUID) -> None:
+    if not sign_ins_left(conn, owner):
+        raise _Refused("Too many bank sign-ins ended without a link", start_again=True)
+
+
 def _refuse_duplicate(
     conn: Connection,
     owner: UUID,
@@ -652,6 +684,16 @@ def _source(account: ProviderAccount) -> SourceAccount:
     )
 
 
+def _log_not_kept(owner: UUID) -> None:
+    """Plaid may count such a link for this month, ADR 0033."""
+    with (
+        # The access has to end, also if this can't be stored.
+        suppress(SQLAlchemyError),
+        owner_transaction(private_engine(), owner) as conn,
+    ):
+        record_activity(conn, owner, Activity.BANK_LINK_NOT_KEPT)
+
+
 def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
     """End the access of a sign-in that failed, so that none is left unknown.
 
@@ -666,13 +708,7 @@ def _remove_unless_stored(owner: UUID, bank: Bank, link: Link) -> None:
             lock_ledger(conn, owner)
             if find_connection(conn, owner, PROVIDER, source_id) is not None:
                 return
-        with (
-            # The access has to end, also if this can't be stored.
-            suppress(SQLAlchemyError),
-            owner_transaction(private_engine(), owner) as conn,
-        ):
-            # Plaid may count it for this month, ADR 0033.
-            record_activity(conn, owner, Activity.BANK_LINK_NOT_KEPT)
+        _log_not_kept(owner)
         bank.provider.disconnect(link.credential)
     except SQLAlchemyError, ProviderError:
         logger.error("Plaid Item %s was linked but may not be stored", source_id)

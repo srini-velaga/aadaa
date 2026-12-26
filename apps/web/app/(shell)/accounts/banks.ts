@@ -75,7 +75,10 @@ const CUT_OFF_MS = 9_000;
 const UNREACHABLE = "The bank service could not be reached. Try again.";
 const NOT_SHARED =
   "Nothing new was shared. Your balances and transactions are not affected.";
-const USED_UP = "That sign-in can’t be used any more. Start again.";
+const USED_UP =
+  "That sign-in can’t be used any more. Reload the page to see if your bank was connected. If not, wait a few minutes before you start again, because the number of tries is limited.";
+const TOO_MANY =
+  "Too many of your bank sign-ins ended without a connection, so no new one can start. Nothing was connected. Whoever invited you to aadaa can allow more.";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -234,7 +237,14 @@ export function bankSource(session: Session) {
       }),
     );
     if (started?.response.status === 422) return { state: "terms" };
-    if (started?.response.status === 409) return { state: "limit" };
+    if (started?.response.status === 409) {
+      const refusal = started.error as Partial<
+        components["schemas"]["LinkRefused"]
+      >;
+      return refusal?.limit_reached === false
+        ? { state: "stopped", message: TOO_MANY }
+        : { state: "limit" };
+    }
     if (!started?.data)
       return {
         state: "stopped",

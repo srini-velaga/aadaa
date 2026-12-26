@@ -61,6 +61,25 @@ values. Two kinds of damage can look like a good row:
   or write 2.00 if it was 2. A spare comma at the end of a row is accepted only when every
   complete row has it.
 
+## How much one person can store
+
+Every page reads the whole ledger, and everyone shares one database and one small server
+([RKI-159](https://linear.app/rkive15/issue/RKI-159)). So `finance_api/storage.py` limits
+what a person can add by hand. The numbers are far above what a household has.
+
+| What | Limit |
+| --- | --- |
+| Transactions from all uploads, undone ones included, because their rows are kept | 50,000 |
+| Files that wait to be confirmed | 10 |
+| Accounts added by hand, archived ones included | 200 |
+| Balances entered by hand, corrections included | 20,000 |
+| Requests to export, download, disconnect or delete, before the code | 30 an hour |
+
+What goes over is refused with 422 and the type `limit_reached`, and nothing is saved. An
+upload is already refused at its preview, counting only the rows that are not possible
+duplicates. **Bank updates have no limit** and count toward none, so a bank is never cut off
+halfway. The number of banks is limited instead ([0029](0029-free-bank-links.md)).
+
 ## Suggestions
 
 Nothing is guessed when saving: the API refuses a request without a format, or

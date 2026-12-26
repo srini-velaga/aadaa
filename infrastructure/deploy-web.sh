@@ -9,13 +9,14 @@ if [ "$#" -ne 2 ]; then
     exit 2
 fi
 project=$1 site=${2%/}
-vercel() { npx --yes vercel@69.10.0 "$@"; }
+vercel() { sh "$(dirname "$0")/vercel.sh" "$@"; }
 
 if [ -n "$(git status --porcelain)" ]; then
     echo "Commit or discard local changes first, so the website matches its commit." >&2
     exit 1
 fi
-if ! vercel env ls --environment production --project "$project" | grep -q SUPABASE_ISSUER; then
+settings=$(vercel env ls --environment production --project "$project")
+if ! echo "$settings" | grep -q SUPABASE_ISSUER; then
     echo "$project has no SUPABASE_ISSUER, so it is not set up as the private website." >&2
     exit 1
 fi

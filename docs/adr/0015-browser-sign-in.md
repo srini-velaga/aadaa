@@ -19,8 +19,10 @@ data on every page and never falls back to demo data.
 people enter a code sent by email and then one from their authenticator app. A code
 was chosen over a link because a link puts tokens in an address and opens in another
 tab. The owner chose codes over a password on 2026-12-24. `shouldCreateUser` is
-false, and an unknown address looks the same as a known one. An account without an
-authenticator has to set one up first ([0020](0020-authenticator-setup.md)).
+false, and an unknown address looks the same as a known one on our pages, also when a
+code is asked for too often or the project has sent its hourly number of emails. The page
+therefore says what to do if no code comes. An account without an authenticator has to set
+one up first ([0020](0020-authenticator-setup.md)).
 
 **Tabs of one browser share a finished sign-in.** Its tokens live in localStorage, where
 every tab of our own address can read them, and no other site can. A half-finished

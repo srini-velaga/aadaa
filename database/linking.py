@@ -15,7 +15,11 @@ from financial_core.account_matching import (
 )
 from financial_core.accounts import AccountType
 from financial_core.activity import Activity
-from financial_core.connections import FREE_BANK_LINKS, ConnectionState
+from financial_core.connections import (
+    FREE_BANK_LINKS,
+    UNUSED_SIGN_INS,
+    ConnectionState,
+)
 from financial_core.jobs import JobCause
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
@@ -100,6 +104,23 @@ def count_bank_links(conn: Connection, owner_id: UUID) -> tuple[int, int]:
     return row.used, FREE_BANK_LINKS + row.extra_bank_links
 
 
+def sign_ins_left(conn: Connection, owner_id: UUID) -> bool:
+    """Whether another sign-in may be handed to the provider, which can charge for it.
+
+    One that led to no connection counts, and so does one that is still at work or was
+    cut off. Lock the ledger before claiming one.
+    """
+    unused = sa.select(sa.func.count()).where(
+        BankConsent.owner_id == owner_id,
+        BankConsent.connection_id.is_(None),
+        sa.or_(
+            BankConsent.claimed_at.is_not(None), BankConsent.withdrawn_at.is_not(None)
+        ),
+    )
+    extra = select(Owner.extra_bank_links).where(Owner.id == owner_id)
+    return conn.scalars(unused).one() < UNUSED_SIGN_INS + conn.scalars(extra).one()
+
+
 def record_consent(
     conn: Connection, owner_id: UUID, provider: str, version: str, scopes: Sequence[str]
 ) -> UUID:
@@ -118,36 +139,53 @@ def record_consent(
 
 def load_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> Row[Any] | None:
     return conn.execute(
-        select(BankConsent.connection_id, BankConsent.version).where(
-            BankConsent.owner_id == owner_id, BankConsent.id == consent_id
-        )
+        select(
+            BankConsent.connection_id,
+            BankConsent.version,
+            BankConsent.claimed_at,
+            # Nobody can say whether the provider finished one that was cut off.
+            sa.or_(
+                BankConsent.withdrawn_at.is_not(None),
+                BankConsent.claimed_at < sa.func.clock_timestamp() - CLAIM_ENDS,
+            ).label("used_up"),
+        ).where(BankConsent.owner_id == owner_id, BankConsent.id == consent_id)
     ).one_or_none()
 
 
-def claim_consent(
-    conn: Connection, owner_id: UUID, consent_id: UUID
-) -> datetime | None:
+def claim_consent(conn: Connection, owner_id: UUID, consent_id: UUID) -> datetime:
     """Let one request at a time finish a sign-in, without a lock while it waits.
 
-    Return the claim, or None while another request holds one.
+    Lock the ledger first, and look whether another request made a claim.
     """
-    now = sa.func.clock_timestamp()
     claimed_at = BankConsent.claimed_at
-    return conn.scalar(
+    return conn.scalars(
         _update_unused(owner_id, consent_id)
-        .where(sa.or_(claimed_at.is_(None), claimed_at < now - CLAIM_ENDS))
-        .values(claimed_at=now)
-        .returning(claimed_at)
-    )
+        .where(claimed_at.is_(None))
+        .values(claimed_at=sa.func.clock_timestamp())
+        .returning(sa.type_coerce(claimed_at, sa.DateTime(timezone=True)))
+    ).one()
 
 
 def release_consent(
     conn: Connection, owner_id: UUID, consent_id: UUID, claim: datetime
 ) -> None:
+    """Let the sign-in be finished again, because the provider did not say it did."""
     conn.execute(
         _update_unused(owner_id, consent_id)
         .where(BankConsent.claimed_at == claim)
         .values(claimed_at=None)
+    )
+
+
+def end_consent(
+    conn: Connection, owner_id: UUID, consent_id: UUID, claim: datetime
+) -> None:
+    """End a consent whose sign-in the provider finished and that has no connection."""
+    now = sa.func.clock_timestamp()
+    conn.execute(
+        _update_unused(owner_id, consent_id)
+        .where(BankConsent.claimed_at == claim, BankConsent.withdrawn_at.is_(None))
+        .values(claimed_at=None, withdrawn_at=now)
     )
 
 

@@ -36,6 +36,7 @@ from providers.contracts import (
     CursorRejected,
     KeysRejected,
     LinkRejected,
+    LinkUnusable,
     Position,
     ProviderAccount,
     ProviderAccountType,
@@ -677,6 +678,15 @@ def test_the_details_of_a_row_are_kept(
     day = date(2026, 11, 1)
     assert found(details) == ("synthetic-merchant", day, "TRAVEL_FLIGHTS", "VERY_HIGH")
     assert found(unknown) == found(unknown | codes) == (None,) * 4
+
+
+@pytest.mark.parametrize("bad", ["\0", "\ud83d", "\udc00"])
+def test_text_that_postgresql_cannot_store_is_replaced(
+    harness: PlaidHarness, credential: Secret, bad: str
+) -> None:
+    changes = {"merchant_name": f"Synthetic{bad} shop \N{HOT BEVERAGE}"}
+    [kept] = page(harness, credential, added=[row(**changes)]).added
+    assert kept.merchant == "Synthetic\N{REPLACEMENT CHARACTER} shop \N{HOT BEVERAGE}"
 
 
 def test_a_pending_row_is_dated_when_it_happened(
@@ -1414,7 +1424,7 @@ def test_a_link_that_cannot_finish_leaves_nothing_behind(answer: Reply) -> None:
     """Only a new sign-in can help, so the failure must not look temporary."""
     harness = bank()
     harness.plaid.queued["/item/get"] = [answer]
-    with pytest.raises(LinkRejected) as error:
+    with pytest.raises(LinkUnusable) as error:
         harness.provider.complete_link(harness.public_token())
     assert harness.plaid.items == {}
     assert_no_provider_detail(error.value)
@@ -1422,7 +1432,7 @@ def test_a_link_that_cannot_finish_leaves_nothing_behind(answer: Reply) -> None:
     # A failed cleanup does not change the answer.
     harness.plaid.queued["/item/get"] = [answer]
     harness.plaid.queued["/item/remove"] = [rejected("INTERNAL_SERVER_ERROR", 500)]
-    with pytest.raises(LinkRejected):
+    with pytest.raises(LinkUnusable):
         harness.provider.complete_link(harness.public_token())
 
 
@@ -1431,8 +1441,10 @@ def test_an_outage_while_linking_is_not_a_bad_sign_in(harness: PlaidHarness) -> 
     harness.plaid.queued[path] = [rejected("INTERNAL_SERVER_ERROR", 500)]
     with pytest.raises(ProviderUnavailable):
         harness.provider.complete_link(harness.public_token())
-    with pytest.raises(LinkRejected):
+    with pytest.raises(LinkRejected) as error:
         harness.provider.complete_link(Secret("public-development-1"))
+    # Plaid never finished this one.
+    assert not isinstance(error.value, LinkUnusable)
 
 
 def test_replies_stay_out_of_reprs() -> None:

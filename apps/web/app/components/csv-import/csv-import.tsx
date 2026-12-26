@@ -331,7 +331,7 @@ export function CsvImport({
       });
       if (why)
         setNotice(
-          `${why} The file was checked again, and nothing was added this time. Look at the rows that still need a decision.`,
+          `${why} The file was checked again, and nothing was added this time. Look through its rows before you add them.`,
         );
     });
     if (why) heading.current?.focus();

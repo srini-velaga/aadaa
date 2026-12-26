@@ -169,8 +169,8 @@ it("says that it does not know, and can ask again with the same sign-in", async 
 
 it.each([
   [no(422), /expired.*start again/i],
-  [no(409, { start_again: true, connection_id: null }), /start again/i],
-  [no(404), /start again/i],
+  [no(409, { start_again: true, connection_id: null }), /wait a few minutes/i],
+  [no(404), /wait a few minutes/i],
 ])("asks for a new sign-in when this one is used up", async (reply, words) => {
   const s = source();
   s.POST.mockResolvedValueOnce(started).mockResolvedValueOnce(reply);
@@ -643,6 +643,16 @@ it("does not open Plaid once every bank link is used", async () => {
   const s = source();
   s.POST.mockResolvedValueOnce(no(409, over));
   expect(await s.connect("v1", null, s.plaid)).toEqual({ state: "limit" });
+  expect(s.plaid).not.toHaveBeenCalled();
+});
+
+it("does not open Plaid after too many sign-ins without a link", async () => {
+  const s = source();
+  s.POST.mockResolvedValueOnce(no(409, { ...over, limit_reached: false }));
+  expect(await s.connect("v1", null, s.plaid)).toEqual({
+    state: "stopped",
+    message: expect.stringContaining("Too many of your bank sign-ins"),
+  });
   expect(s.plaid).not.toHaveBeenCalled();
 });
 

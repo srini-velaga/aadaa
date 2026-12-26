@@ -7,8 +7,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const MAPLE = "c0000000-0000-4000-8000-000000000000";
 const checking = { id: "a", name: "Checking", kind: "checking" };
-const fund = { id: "b", name: "Birch", kind: "investment" };
+const fund = {
+  id: "b0000000-0000-4000-8000-000000000000",
+  name: "Birch",
+  kind: "investment",
+};
 const report = {
   account_id: fund.id,
   currency: "USD",
@@ -90,9 +95,9 @@ it("reads only demo investments and isolates a failed account", async () => {
       return Response.json([
         checking,
         fund,
-        { ...fund, id: "c", name: "Maple" },
+        { ...fund, id: MAPLE, name: "Maple" },
       ]);
-    if (request.url.endsWith("/c/holdings"))
+    if (request.url.endsWith(`/${MAPLE}/holdings`))
       return new Response(null, { status: 503 });
     return Response.json({
       ...report,
@@ -135,8 +140,8 @@ it("reads only demo investments and isolates a failed account", async () => {
     }),
   ).toEqual([
     "/v1/demo/accounts",
-    "/v1/demo/accounts/b/holdings",
-    "/v1/demo/accounts/c/holdings",
+    `/v1/demo/accounts/${fund.id}/holdings`,
+    `/v1/demo/accounts/${MAPLE}/holdings`,
   ]);
 });
 

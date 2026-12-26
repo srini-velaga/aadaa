@@ -174,8 +174,11 @@ it("signs in with an email code and then an authenticator code", async () => {
   expect([...storage.shared.items.keys()]).toEqual([ACTIVITY_KEY, SESSION_KEY]);
 });
 
-it("answers the same way when an address has no account", async () => {
-  answers["/auth/v1/otp"] = () => fail(422, "otp_disabled");
+it.each([
+  ["has no account", 422, "otp_disabled"],
+  ["was just sent a code", 429, "over_email_send_rate_limit"],
+])("answers the same way when an address %s", async (_, status, code) => {
+  answers["/auth/v1/otp"] = () => fail(status, code);
   const { session } = await open();
   await session.signIn({ email: "nobody@example.test" });
   expect(session.getSnapshot()).toMatchObject({

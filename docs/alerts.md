@@ -209,7 +209,8 @@ not do this.
    UPDATE owners o SET extra_bank_links = extra_bank_links + (
        SELECT count(*) FROM provider_connections c WHERE c.owner_id = o.id
        AND c.state NOT IN ('disconnecting', 'disconnected'));
-   UPDATE bank_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL;
+   UPDATE bank_consents SET withdrawn_at = now()
+       WHERE withdrawn_at IS NULL AND connection_id IS NOT NULL;
    UPDATE provider_connections SET state = 'disconnected', next_attempt_at = NULL,
        withdrawn_at = coalesce(withdrawn_at, now()) WHERE state <> 'disconnected';
    DELETE FROM connection_credentials;

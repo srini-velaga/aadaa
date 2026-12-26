@@ -619,17 +619,17 @@ export function AuthPanel({
             <strong className="font-semibold text-ink [overflow-wrap:anywhere]">
               {maskEmailForDisplay(state.email)}
             </strong>
-            .
+            .{live ? " If none comes, try again in a few minutes." : null}
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-page px-4 py-3 text-xs text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Clock size={14} aria-hidden="true" className="shrink-0" />
-              Sent {state.sentAtLabel}
+              {live ? "Requested" : "Sent"} {state.sentAtLabel}
             </span>
             {state.resendCount > 0 ? (
               <span className="rounded-full bg-mint px-2.5 py-0.5 font-medium text-ink tabular-nums">
-                Resent {state.resendCount}{" "}
+                {live ? "Requested again" : "Resent"} {state.resendCount}{" "}
                 {state.resendCount === 1 ? "time" : "times"}
               </span>
             ) : null}

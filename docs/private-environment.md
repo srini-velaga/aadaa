@@ -60,7 +60,8 @@ create a key that can only send.
 
 1. **Sign In / Providers:** turn off **Allow new users to sign up**. Email is the only
    provider that stays on, with **Confirm email** and **Secure email change**. Phone stays
-   off.
+   off. In the settings of Email, set **Email OTP expiration** to 600 seconds and **Email
+   OTP length** to 8. `make check-private` checks only the length.
 2. **Emails → SMTP Settings:** turn on custom SMTP. Sender `onboarding@resend.dev`, name
    `aadaa`, host `smtp.resend.com`, port `465`, user `resend`. The password is the Resend
    key.
@@ -179,11 +180,12 @@ of the current one.
 
 ## 4. The website
 
-Still in Cloud Shell. The Vercel project has no Git connection, so a push cannot change
-it.
+Still in Cloud Shell. The Vercel project has no Git connection, so a push
+cannot change it. `infrastructure/vercel.sh` installs Vercel's tool in the one version that
+its lock file names, because it runs next to your Google and Vercel logins.
 
 ```sh
-vc() { npx --yes vercel@69.10.0 "$@"; }
+vc() { sh ~/aadaa/infrastructure/vercel.sh "$@"; }
 vc login
 vc project create aadaa-private
 vc project update aadaa-private --framework nextjs --root-directory apps/web \
@@ -234,11 +236,13 @@ SUPABASE_PUBLISHABLE_KEY=
 SUPABASE_SECRET_KEY=
 ```
 
-Run `make check-private ENV_FILE=.env.private`. It makes two test users and proves on the
-real services that sign-ups are off, an email code alone opens nothing, neither user can
-see or change the other's account, a reset or sign-out ends a session at once, and an
-export needs a new authenticator code. Then it deletes them. It never reads or changes other accounts. If it is interrupted, fails or
-names a test user that is left, delete the `delivered+aadaa-…` users in Supabase.
+Run `make check-private ENV_FILE=.env.private`. It makes two test users and proves on
+the real services that sign-ups are off, an email code has at least 8 digits and
+alone opens nothing, a session ends after 7 days, neither user can see or change the other's
+account, a reset or sign-out ends a session at once, and an export needs a new
+authenticator code. Then it deletes them. It never reads or changes other accounts. If
+it is interrupted, fails or names a test user that is left, delete the
+`delivered+aadaa-…` users in Supabase.
 Afterwards, delete the secret key in Supabase and its line in the file.
 
 **That nothing is shared.** In Cloud Shell:
@@ -274,14 +278,14 @@ session.
 - **API:** as in the deployment guide's [Rollback](deployment.md#rollback), with
   `--project YOUR_PRIVATE_PROJECT` added to each command.
 - **Website:** use **Instant Rollback** on the Vercel project, or run
-  `npx --yes vercel@69.10.0 rollback OLD_VERSION`, with its ID or address. The free
+  `sh ~/aadaa/infrastructure/vercel.sh rollback OLD_VERSION`, with its ID or address. The free
   plan goes back one version. After that, a newly published version
   [does not go live by itself](https://vercel.com/docs/instant-rollback#undo-a-rollback).
-  Run `npx --yes vercel@69.10.0 promote ADDRESS_OF_THE_NEW_VERSION` once.
+  Run `sh ~/aadaa/infrastructure/vercel.sh promote ADDRESS_OF_THE_NEW_VERSION` once.
 - **Database:** never roll it back, because that can delete data. Fix it with a new
   migration. After restoring a backup, follow
   [ADR 0022](adr/0022-export-and-deletion.md), or deleted people come back.
-- **Take everything offline:** `npx --yes vercel@69.10.0 project pause aadaa-private` stops
+- **Take everything offline:** `sh ~/aadaa/infrastructure/vercel.sh project pause aadaa-private` stops
   the website, and
   `gcloud run services delete aadaa-api --region us-east5 --project YOUR_PRIVATE_PROJECT`
   stops the API. The data stays in Supabase.

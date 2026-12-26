@@ -36,6 +36,9 @@ class HoldingsState(StrEnum):
 # How many banks a person can link for free, ever. See docs/adr/0029-free-bank-links.md.
 # A lower number disconnects nobody.
 FREE_BANK_LINKS = 3
+# How many bank sign-ins that Plaid finished can end without a link, ever. Plaid may
+# count each, although it is removed there again.
+UNUSED_SIGN_INS = 5
 
 # What a stored consent calls the holdings. Without it they are never fetched.
 INVESTMENTS = "investments"

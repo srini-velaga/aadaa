@@ -37,6 +37,7 @@ from database.sync import unsaved_transactions
 
 from .auth import authorized, sign_out
 from .demo import DemoAccess
+from .storage import check_accounts, check_balances
 
 router = APIRouter(
     prefix="/v1",
@@ -371,6 +372,7 @@ def create(body: NewAccount, access: Access) -> Account:
         .on_conflict_do_nothing()
         .returning(*fields)
     ).one_or_none()
+    added = row is not None
     if row is None:
         row = _account(conn, owner, body.request_id)
         opened = _saved(conn, owner, row.id, body.request_id)
@@ -379,9 +381,12 @@ def create(body: NewAccount, access: Access) -> Account:
         ):
             raise HTTPException(409, "Request ID was used for a different account")
     else:
+        check_accounts(conn, owner)
         record_activity(conn, owner, Activity.ACCOUNT_ADDED, row.id)
     if body.opening_balance is not None:
         _save(conn, owner, row, body.request_id, body.opening_balance)
+        if added:
+            check_balances(conn, owner)
     return _shown(conn, owner, row)[0]
 
 
@@ -446,6 +451,7 @@ def add_balance(account_id: UUID, body: NewBalance, access: Access) -> Balance:
         raise HTTPException(409, "Archived accounts cannot take new balances")
     entry = _save(conn, owner, account, body.request_id, body)
     if not repeated:
+        check_balances(conn, owner)
         record_activity(conn, owner, Activity.BALANCE_ADDED, body.request_id)
     return _balance(entry)
 
