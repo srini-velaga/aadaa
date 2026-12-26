@@ -43,7 +43,11 @@ Two rows can pair automatically only when all of these hold:
   payment then the money arrived on a card
 - neither row has another partner that meets the same conditions
 
-Rival partners are returned for review, with no closest-date tie-break. Pairs
+Rival partners are returned for review, with no closest-date tie-break. A row with more
+than 20 possible partners is not listed with them, because nobody could go through every
+combination, and at most the newest 2,000 pairs are listed. Every row of a pair that is
+not listed is returned as `unlisted`, unless it is already in review for conflicting
+answers. Unlisted rows count like any row in review and never match by themselves. Pairs
 also go to review when only one row has a transfer category, when a card payment
 appears to arrive somewhere other than a card, or when an uncategorized outflow
 meets an inflow that is uncategorized or marked as income. Once a row is matched, its other possible pairs are dropped. An

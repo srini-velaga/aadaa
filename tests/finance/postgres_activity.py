@@ -798,7 +798,8 @@ def test_nothing_private_can_be_stored(
     banks(person, plaid, deliver)
     log = person.log()
     assert len(log) > 20
-    everything = repr([tuple(event) for event in log])
+    # Times and random IDs are left out, because "0001" can occur in them by chance.
+    everything = repr([(event.action, event.written_by) for event in log])
     stored = repr([rows(admin, model) for model in Base.__subclasses__()])
     for secret in (*NAMES, "731.55", "845.21", "61.27", "Harbor", "0001"):
         assert secret not in everything
