@@ -289,17 +289,7 @@ def _apply_together(
         for key, row in stored.items()
         if row.known_since != (since := known[charges.find(key)])
     ]
-    for pairs in batched(later, BATCH, strict=False):
-        first = sa.values(
-            sa.column("id", sa.Uuid),
-            sa.column("since", sa.DateTime(timezone=True)),
-            name="first",
-        ).data(pairs)
-        conn.execute(
-            sa.update(TransactionRow)
-            .where(TransactionRow.owner_id == owner_id, TransactionRow.id == first.c.id)
-            .values(known_since=first.c.since)
-        )
+    set_known_since(conn, owner_id, later)
     _update(
         conn,
         owner_id,
@@ -316,6 +306,23 @@ def _apply_together(
     for is_current in (False, True):
         changed = [row_id for row_id, value in settled if value is is_current]
         _update(conn, owner_id, changed, {"current": is_current})
+
+
+def set_known_since(
+    conn: Connection, owner_id: UUID, changed: Iterable[tuple[UUID, datetime]]
+) -> None:
+    """Say since when we have these rows. Hold the ledger lock."""
+    for pairs in batched(changed, BATCH, strict=False):
+        first = sa.values(
+            sa.column("id", sa.Uuid),
+            sa.column("since", sa.DateTime(timezone=True)),
+            name="first",
+        ).data(pairs)
+        conn.execute(
+            sa.update(TransactionRow)
+            .where(TransactionRow.owner_id == owner_id, TransactionRow.id == first.c.id)
+            .values(known_since=first.c.since)
+        )
 
 
 def _update(

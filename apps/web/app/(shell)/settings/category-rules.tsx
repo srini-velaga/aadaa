@@ -134,7 +134,7 @@ function RuleRow({
               ? "No transaction uses this now, so no past month changes."
               : task === "change"
                 ? `This also changes ${count} from before, and your spending by category in those months.`
-                : `${count} will go back to the category from before, and your spending by category in those months changes with them.`}
+                : `${count} will go back to the category from before. Your spending by category in those months can change with them.`}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button

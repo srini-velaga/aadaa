@@ -317,6 +317,227 @@ def test_transactions_that_a_rule_left_alone_stay_so(
     assert [i["rule_category"] for i in items if i["rule_category"]] == ["health"]
 
 
+def new_ones_only(linked: Linked, admin: Engine) -> None:  # noqa: F811
+    """Always use health for the merchant, but not for what is there."""
+    [row, *_] = [r.id for r in rows(admin, TransactionRow) if r.current]
+    body = {"category": "health", "agreed_changes": None}
+    linked.send(1, "PUT", f"/v1/transactions/{row}/category-rule", 200, body)
+
+
+def ruled(linked: Linked, admin: Engine) -> set[str]:  # noqa: F811
+    items = linked.send(1, "GET", "/v1/transactions", 200)["items"]
+    names = {str(r.id): r.source_id for r in rows(admin, TransactionRow)}
+    return {names[item["id"]] for item in items if item["rule_category"]}
+
+
+def renamed(one: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """The same transaction under the account's other ID and one of its own."""
+    new = {"transaction_id": f"{one['transaction_id']}-2", "account_id": "chk-2"}
+    return one | new | changes
+
+
+@pytest.mark.parametrize("shape", [SAME_ACCOUNT, RENAMED])
+def test_a_rule_for_new_ones_leaves_history_under_another_id_alone(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+    shape: dict[str, Any],
+) -> None:
+    """See ADR 0030. The bank lists everything again, some of it differently."""
+    linked.plaid.history = OLD
+    [first] = linked.link(worth(CHECKING, 100))
+    new_ones_only(linked, admin)
+    # Two that are new under the old ID. The bank reports one of them late.
+    since = [
+        food(transaction_id="next", date="2026-12-20", amount=1),
+        food(transaction_id="late", date="2026-11-20", amount=2),
+    ]
+    linked.plaid.history = [*OLD, *since]
+    linked.sync_again()
+    assert ruled(linked, admin) == {"next", "late"}
+    again = [renamed(one) for one in (*OLD, *since)]
+    # Another amount, and one that the bank did not list before.
+    again[1] |= {"amount": 21}
+    again += [
+        food(transaction_id="unseen", account_id="chk-2", date="2026-11-09"),
+        food(transaction_id="new", account_id="chk-2", date="2026-12-21"),
+    ]
+    linked.report(worth(shape, 7))
+    linked.plaid.history = again
+    copies = linked.resume()["possible_copies"]
+    assert len(copies) == (shape is RENAMED)
+    for copy in copies:
+        linked.answer(copy["id"], first)
+    linked.deliver()
+    assert set(current(admin)) == {one["transaction_id"] for one in again}
+    assert ruled(linked, admin) == {"next-2", "late-2", "new"}
+    # A correction by the bank and a later sync leave both as they are.
+    again[3] |= {"amount": 3}
+    linked.sync_again()
+    linked.plaid.history = [*again, renamed(OLD[0], transaction_id="newest")]
+    linked.sync_again()
+    assert ruled(linked, admin) == {"next-2", "late-2", "new"}
+
+
+@pytest.mark.parametrize("gap", [False, True])
+def test_a_rule_for_new_ones_when_the_ids_change_one_after_the_other(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+    gap: bool,
+) -> None:
+    linked.plaid.history = OLD
+    linked.link(CHECKING)
+    new_ones_only(linked, admin)
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [one | {"account_id": "chk-2"} for one in OLD]
+    linked.resume()
+    linked.deliver()
+    assert ruled(linked, admin) == set()
+    if gap:
+        linked.plaid.removed = ["old", "older"]
+        linked.update()
+        assert not current(admin)
+    # One of them is listed differently as well, if we can still tell.
+    amount = 20 if gap else 21
+    linked.plaid.history = [renamed(OLD[0]), renamed(OLD[1], amount=amount)]
+    linked.sync_again()
+    assert set(current(admin)) == {"old-2", "older-2"}
+    assert ruled(linked, admin) == set()
+
+
+def test_a_rule_for_new_ones_when_only_some_transactions_get_another_id(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+) -> None:
+    linked.plaid.history = OLD
+    linked.link(CHECKING)
+    new_ones_only(linked, admin)
+    linked.report(SAME_ACCOUNT)
+    kept = OLD[0] | {"account_id": "chk-2"}
+    changed = renamed(OLD[1], amount=21, date="2026-11-11")
+    linked.plaid.history = [kept, changed]
+    linked.resume()
+    linked.deliver()
+    # The new history starts a day later, so the first one stays.
+    assert set(current(admin)) == {"old", "older", "older-2"}
+    assert ruled(linked, admin) == set()
+
+
+def test_a_rule_for_new_ones_and_two_equal_charges(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+) -> None:
+    """The second is new, although it looks like the pending version of the first."""
+    linked.plaid.history = OLD
+    linked.link(CHECKING)
+    linked.report(SAME_ACCOUNT)
+    again = [renamed(one) for one in OLD]
+    linked.plaid.history = again
+    linked.resume()
+    linked.deliver()
+    # A day that nothing under the first ID had.
+    hold = food(transaction_id="hold", account_id="chk-2", date="2026-12-21")
+    linked.plaid.history = [*again, hold | {"pending": True}]
+    linked.sync_again()
+    new_ones_only(linked, admin)
+    done = hold | {"transaction_id": "done", "pending_transaction_id": "hold"}
+    twin = hold | {"transaction_id": "twin", "pending": True}
+    linked.plaid.history = [*again, done, twin]
+    linked.sync_again()
+    assert set(current(admin)) == {"old-2", "older-2", "done", "twin"}
+    assert ruled(linked, admin) == {"twin"}
+
+
+def test_a_rule_for_new_ones_and_a_version_that_never_counted(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+) -> None:
+    """The bank adds and withdraws it in one update, and its amount was another."""
+    hold = food(transaction_id="hold", pending=True, amount=5, date="2026-12-10")
+    linked.plaid.history = [*OLD, hold]
+    linked.link(CHECKING)
+    new_ones_only(linked, admin)
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [renamed(OLD[0])]
+    linked.resume()
+    linked.deliver()
+    late = renamed(hold, amount=6)
+    done = late | {
+        "transaction_id": "done",
+        "pending": False,
+        "pending_transaction_id": "hold-2",
+    }
+    linked.plaid.added = [late, done]
+    linked.plaid.removed = ["hold-2"]
+    linked.update()
+    assert "done" in current(admin) and "hold-2" not in current(admin)
+    assert ruled(linked, admin) == set()
+
+
+def test_a_rule_for_new_ones_and_a_charge_that_posted_in_the_other_account(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+) -> None:
+    hold = food(transaction_id="hold", pending=True, date="2026-12-20")
+    linked.plaid.history = [*OLD, hold]
+    [first] = linked.link(worth(CHECKING, 100))
+    new_ones_only(linked, admin)
+    linked.report(worth(RENAMED, 7))
+    linked.plaid.history = [one | {"account_id": "chk-2"} for one in (*OLD, hold)]
+    [copy] = [c["id"] for c in linked.resume()["possible_copies"]]
+    linked.answer(copy, None)
+    linked.deliver()
+    done = renamed(
+        hold,
+        transaction_id="done",
+        pending=False,
+        pending_transaction_id="hold",
+        date="2026-12-21",
+    )
+    linked.plaid.history = [*linked.plaid.history[:2], done]
+    linked.sync_again()
+    change(linked, copy, first)
+    linked.deliver()
+    assert "done" in current(admin)
+    assert ruled(linked, admin) == set()
+
+
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("together", [False, True])
+def test_a_rule_for_new_ones_and_a_charge_that_posts_under_another_id(
+    admin: Engine,  # noqa: F811
+    linked: Linked,  # noqa: F811
+    known: bool,
+    together: bool,
+) -> None:
+    """All versions of it follow the rule, or none does."""
+    hold = food(transaction_id="hold", pending=True, amount=5)
+    linked.plaid.history = [*OLD, hold] if known else OLD
+    linked.link(CHECKING)
+    new_ones_only(linked, admin)
+    linked.plaid.history = [*OLD, hold]
+    linked.sync_again()
+    assert ruled(linked, admin) == (set() if known else {"hold"})
+    posted = renamed(
+        hold,
+        transaction_id="done",
+        pending=False,
+        pending_transaction_id="hold-2",
+        # Later than everything from the first ID, or on a day that it had.
+        date="2026-12-21" if known else hold["date"],
+    )
+    again = [renamed(one) for one in (*OLD, hold)]
+    linked.report(SAME_ACCOUNT)
+    linked.plaid.history = [*again, posted] if together else again
+    linked.resume()
+    linked.deliver()
+    if together:
+        assert ruled(linked, admin) == (set() if known else {"done"})
+    linked.plaid.history = [*again[:2], posted]
+    linked.sync_again()
+    assert set(current(admin)) == {"old-2", "older-2", "done"}
+    assert ruled(linked, admin) == (set() if known else {"done"})
+
+
 def test_a_transaction_that_kept_its_id_counts_once(
     admin: Engine,  # noqa: F811
     linked: Linked,  # noqa: F811

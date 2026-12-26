@@ -40,6 +40,29 @@ transaction in a file that is uploaded later is new. A pending charge that was t
 posts later is not. Neither is one that the bank renames, withdraws and returns, or lists
 in another account.
 
+A bank can give an account [another ID](0021-linking-a-bank.md) and list its whole history
+again. It can also give the transactions other IDs later. An equal transaction from the
+older history says since when we have it. One without an equal is as old as the first one
+there from that day or a later one, because the bank may list the same charge under another
+name or amount. We prefer that over changing a past month without asking, and accept these
+limits:
+
+- A transaction that really is new, but is dated on or before the last day we had under the
+  old ID, does not follow a rule for new ones. That includes older months that the bank
+  sends for the first time then.
+- Of several equal ones, the first decides for all of them.
+- A charge that the new ID lists on a later day than any we had, such as a pending one that
+  posted meanwhile, is new. Nothing links the two.
+- If transactions get other IDs later than their account, only an equal one is recognized
+  once the old ones are gone, and none if the new ones come first.
+- An owner who says that two accounts are the same, and later that they are not, can have
+  transactions in the second one that no longer follow a rule for new ones.
+
+Without another ID for the account, transactions that come back under other IDs are new, as
+they are for the owner's other answers. Older months that a bank sends for the first time
+are new too. So is everything from a bank that was disconnected and linked again as a new
+account.
+
 A merchant has at most one rule. Saving another category for it changes the transactions of
 the older rule too, so there "new ones only" is not offered. Removing a rule also names the
 number of transactions that go back, and changes nothing if it is another one by then.
