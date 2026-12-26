@@ -6,8 +6,12 @@ import { Ground } from "./ground";
 import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
 import { useSceneSlider } from "./use-scene-slider";
 
-/** At most this many month names fit on a phone. */
-const NAMES_ON_PHONE = 5;
+/** How many names of months or days fit, and what hides the others at that size. */
+const NAMES = [
+  ["max-sm:hidden", 5],
+  ["sm:max-lg:hidden", 16],
+  ["lg:hidden", 32],
+] as const;
 const across = (x: number) => `${(x / WIDTH) * 100}%`;
 const down = (y: number) => `${(y / HEIGHT) * 100}%`;
 
@@ -63,6 +67,8 @@ const tones = {
 export interface Month {
   /** Such as "Nov 2025". */
   name: string;
+  /** What to write below the hill, if not the first word of the name. */
+  short?: string;
   value: number | null;
   /** The exact amount, or "Unavailable". */
   amount: string;
@@ -76,6 +82,7 @@ export function HillsScene({
   label,
   months,
   currency,
+  unit = "month",
   tone = "mint",
   fromZero = false,
   selected,
@@ -85,6 +92,8 @@ export function HillsScene({
   label: string;
   months: readonly Month[];
   currency: string;
+  /** What each hill stands for. */
+  unit?: "day" | "month";
   tone?: keyof typeof tones;
   /** Amounts that add up, such as spending, start at zero. */
   fromZero?: boolean;
@@ -102,7 +111,11 @@ export function HillsScene({
   }, [months, fromZero]);
   const last = months.length - 1;
   const current = selected ?? last;
-  const every = Math.ceil(months.length / NAMES_ON_PHONE);
+  /** Where a name would run into the next one, as many as fit are left. */
+  const hiddenAt = (fromLast: number) =>
+    NAMES.filter(([, fit]) => fromLast % Math.ceil(months.length / fit) !== 0)
+      .map(([hidden]) => hidden)
+      .join(" ");
   const tick = axisFormatter(
     scale ? [scale.low, scale.high] : [],
     currency,
@@ -142,7 +155,7 @@ export function HillsScene({
       className="absolute inset-0 touch-pan-y rounded-b-[1.75rem] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink"
     >
       <span id={id} className="sr-only">
-        Use the arrow keys to read each month.
+        Use the arrow keys to read each {unit}.
       </span>
       {scale?.ticks.map((value) => (
         <div
@@ -246,13 +259,13 @@ export function HillsScene({
         aria-hidden="true"
         className="absolute inset-x-0 bottom-3 h-5 text-xs leading-5 text-white sm:text-sm sm:leading-5 forced-colors:bg-[Canvas]"
       >
-        {months.map(({ name }, index) => (
+        {months.map(({ name, short }, index) => (
           <span
             key={name}
-            className={`absolute -translate-x-1/2 whitespace-nowrap ${(last - index) % every === 0 ? "" : "max-sm:hidden"} ${index === current ? "font-bold" : ""}`}
+            className={`absolute -translate-x-1/2 whitespace-nowrap ${hiddenAt(last - index)} ${index === current ? "font-bold" : ""}`}
             style={{ left: across(picture.x[index]) }}
           >
-            {name.split(" ")[0]}
+            {short ?? name.split(" ")[0]}
           </span>
         ))}
       </div>

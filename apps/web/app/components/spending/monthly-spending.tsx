@@ -19,7 +19,7 @@ import {
   type AccountNames,
 } from "../overview/coverage";
 import { money } from "../overview/format";
-import { coveredDates, transactionsLink } from "../overview/period";
+import { coveredDates, linkTo } from "../overview/period";
 import { Categories, SpendingNotes } from "../overview/spending";
 import { FailedTile, LoadingTile, SceneAmount, Tile } from "../overview/tile";
 import type { TransferAnswers } from "../overview/transfers";
@@ -147,8 +147,8 @@ export function SpendingScene({
         {report && (
           <>
             <p className="basis-full">
-              {coveredDates(report.months)}, all accounts. The search and
-              filters below do not change it.
+              {coveredDates(report)}, all accounts. The search and filters below
+              do not change it.
               {!drawn &&
                 " No spending is known for these months yet. The hills appear once an account has posted transactions in USD."}
             </p>
@@ -205,10 +205,10 @@ export function MonthCategories({
         <Categories
           wide
           items={report.categories}
-          href={
+          linkOf={
             signedIn
               ? undefined
-              : (category) => transactionsLink(report.months, category)
+              : (category) => linkTo(report.months, undefined, category)
           }
         />
       ) : (

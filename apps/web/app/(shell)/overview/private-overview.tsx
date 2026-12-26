@@ -5,13 +5,13 @@ import type { SignInConfig } from "../../session/config";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
-import { privateSource } from "./private";
+import { loadYear, privateSource } from "./private";
 
 function load(session: Session) {
   const source = privateSource(session);
   return {
     source,
-    balances: source.loadOverview(),
+    balances: loadYear(source),
     flow: source.loadCashFlow(),
     accounts: source.loadAccounts(),
     latest: source.loadLatest(),

@@ -16,6 +16,7 @@ import type {
 } from "../transactions/transactions.types";
 import type { AccountNames } from "./coverage";
 import { money } from "./format";
+import { range } from "./period";
 
 type Schema = components["schemas"];
 type Pair = Schema["Transfer"];
@@ -29,11 +30,17 @@ function position({ outflow, inflow }: Pair) {
   return [outflow.posted_on, outflow.id, inflow.posted_on, inflow.id].join(" ");
 }
 
+function monthsOf({ months }: Schema["CashFlow"]) {
+  return Object.values(range(months)).join();
+}
+
 type Standing = Pick<TransactionTransfer, "state" | "accepted">;
 
 interface Answered {
   pair: Pair;
   save?: TransferSaveStatus;
+  /** The months on screen when it was answered last. */
+  during?: string;
   /** What the API said, until a newer report than the one on screen then arrives. */
   now?: Standing & { report?: Schema["CashFlow"] };
 }
@@ -68,7 +75,10 @@ export function useTransferAnswers(
         ...before,
         [transferKey(input)]: { ...before[transferKey(input)], pair, ...entry },
       }));
-    record({ save: { status: "saving", ...input } });
+    record({
+      save: { status: "saving", ...input },
+      during: shown.current && monthsOf(shown.current),
+    });
     const result = await save(input);
     if (!result.ok) {
       const { error, unconfirmed } = result;
@@ -151,8 +161,29 @@ export function Transfers({
     report.transfers_to_review.map((pair) => [transferKey(idsOf(pair)), pair]),
   );
   // An answered pair stays until the page is left, so that its answer can be taken back.
-  for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
-    if (!pairs.has(key)) pairs.set(key, pair);
+  // A period that it is not in leaves it out, but not before its answer is saved, and
+  // not from below the button that saved it.
+  const { dateFrom, dateTo } = range(report.months);
+  const outside = new Set<string>();
+  for (const [key, { pair, save, during }] of Object.entries(
+    answers?.answered ?? {},
+  )) {
+    if (pairs.has(key)) continue;
+    const within = [pair.outflow, pair.inflow].some(
+      ({ posted_on }) => dateFrom <= posted_on && posted_on <= dateTo,
+    );
+    const settled = !save || save.status === "saved";
+    if (!within && settled && during !== monthsOf(report)) continue;
+    if (!within) outside.add(key);
+    pairs.set(key, pair);
+  }
+  function standingOf(key: string, pair: Pair): Standing {
+    const now = answers?.answered[key]?.now;
+    // This report does not know the pair, so what was known before still holds.
+    if (outside.has(key))
+      return now ?? { state: "review", accepted: pair.accepted };
+    return standing(key, report, now);
+  }
   const shown = [...pairs].sort(([, a], [, b]) =>
     position(a) < position(b) ? -1 : 1,
   );
@@ -179,7 +210,7 @@ export function Transfers({
             return answers ? (
               <div key={key} className="border-t border-ink/10 pt-3">
                 <TransferChoice
-                  {...standing(key, report, answers.answered[key]?.now)}
+                  {...standingOf(key, pair)}
                   label={`${from}. ${to}`}
                   save={answers.answered[key]?.save}
                   onAnswer={(accepted) => void answers.answer(pair, accepted)}

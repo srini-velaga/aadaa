@@ -107,7 +107,7 @@ def test_browser_private_reports(
 
         # Nothing but the owner's own figures shows, before and after they arrive.
         held: list[Route] = []
-        page.route("**/api/private/v1/overview", held.append)
+        page.route("**/api/private/v1/overview*", held.append)
         page.goto(url + "/overview")
         expect(flow).to_contain_text("$80.50")
         expect(main.get_by_text("Loading net worth…")).to_be_visible()
@@ -115,7 +115,7 @@ def test_browser_private_reports(
         held[0].abort()
         retry = main.get_by_role("button", name="Try again: Net worth")
         expect(retry).to_be_visible()
-        page.unroute("**/api/private/v1/overview")
+        page.unroute("**/api/private/v1/overview*")
         retry.press("Enter")
         expect(headline).to_contain_text("$1,500.00")
         summary = headline.locator("summary").first
@@ -131,8 +131,8 @@ def test_browser_private_reports(
             "You left 1 transaction out of income and spending."
         )
         # An address that names a filter would show what the owner looked at.
-        expect(costs.get_by_role("link")).to_have_count(1)
-        expect(flow.get_by_role("link")).to_have_count(0)
+        for opener in costs.get_by_role("link").all():
+            expect(opener).to_have_attribute("href", "/transactions")
         assert fits(page)
         assert page.url == url + "/overview"
         stored = "JSON.stringify([sessionStorage, localStorage])"
@@ -183,6 +183,9 @@ def test_browser_private_reports(
             expect(main).to_contain_text(figure)
             page.wait_for_timeout(1000)
             page.remove_listener("request", note_request)
+            # The latest synthetic month is long ago, so its year is asked for after it.
+            if asked.count("overview") == 2:
+                asked.remove("overview")
             assert sorted(asked) == expected
         page.get_by_role("link", name="Investments").click()
         expect(maple).to_contain_text("$500.00")
@@ -192,7 +195,7 @@ def test_browser_private_reports(
         for path in ("/overview", "/overview", "/settings"):
             tab = context.new_page()
             if len(tabs) == 1:
-                tab.route("**/api/private/v1/overview", held.append)
+                tab.route("**/api/private/v1/overview*", held.append)
             observe_layout_shifts(tab)
             tab.goto(url + path)
             tabs.append(tab)
@@ -217,6 +220,7 @@ def test_browser_private_reports(
         page.goto(url + "/overview")
         step = main.get_by_role("link", name="Add an account")
         expect(step).to_be_visible()
+        expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)
         expect(main).not_to_contain_text(re.compile(r"\$|Unavailable"))
         assert fits(page)
@@ -305,6 +309,140 @@ def test_browser_marks_what_could_not_be_saved(
         browser.close()
 
 
+def test_browser_follows_a_period(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        with admin.begin() as conn:
+            for source, amount, day, category in (
+                ("dinner", "-30", date(2026, 2, 10), Category.DINING),
+                ("lunch", "-12", date(2026, 3, 1), Category.DINING),
+                ("old", "-400", date(2025, 6, 5), Category.DINING),
+                ("pay", "900", date(2026, 1, 9), Category.INCOME),
+            ):
+                record(
+                    conn,
+                    FIRST,
+                    source,
+                    amount,
+                    posted_on=day,
+                    merchant=f"Synthetic {source}",
+                    provider_category=category,
+                )
+            for day, balance in (
+                (date(2025, 11, 30), 700),
+                (date(2026, 2, 28), 800),
+                (DAY, 1000),
+            ):
+                record_balance(conn, FIRST, CHECKING, "USD", Decimal(balance), day)
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": 360, "height": 800})
+        page = context.new_page()
+        main = page.get_by_role("main")
+        flow = main.get_by_role("region", name="Cash flow", exact=True)
+        costs = main.get_by_role("region", name="Spending", exact=True)
+        headline = main.locator(".scene")
+        rows = main.locator("[data-transaction-id]")
+        period = main.get_by_role("group", name="Period")
+        page.goto(url + "/sign-in")
+        sign_in(page, next(iter(USERS)))
+        page.goto(url + "/overview")
+        year = "Apr 1, 2025 to Mar 31, 2026"
+        expect(costs).to_contain_text(year)
+        expect(flow).to_contain_text(year)
+        expect(headline).to_contain_text("since Mar 31, 2025")
+        expect(costs).to_contain_text("$517.00")
+        page.wait_for_load_state("networkidle")
+
+        # By keyboard, and with the old figures until the new ones arrive.
+        held: list[Route] = []
+        page.route(re.compile("/v1/(overview|cash-flow)"), held.append)
+        page.evaluate("scrollTo(0, 60)")
+        period.get_by_role("button", name="1Y").focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Enter")
+        quarter = period.get_by_role("button", name="3M")
+        expect(quarter).to_be_focused()
+        expect(quarter).to_have_attribute("aria-pressed", "true")
+        asked = {urlsplit(route.request.url).query: route for route in hold(page, held)}
+        assert sorted(asked) == ["start=2026-01", "start=2026-01-01"]
+        expect(costs).to_contain_text(year)
+        expect(headline).to_contain_text("since Mar 31, 2025")
+        expect(main.get_by_text(re.compile("^Loading net"))).to_have_count(0)
+        for route in asked.values():
+            route.continue_()
+        page.unroute(re.compile("/v1/(overview|cash-flow)"))
+        for tile in (costs, flow):
+            expect(tile).to_contain_text("Jan 1, 2026 to Mar 31, 2026")
+        expect(headline).to_contain_text("+$300.00 (+42.86%) since Dec 31, 2025")
+        expect(costs).to_contain_text("$117.00")
+        assert page.evaluate("scrollY") == 60
+        assert fits(page)
+
+        # The transactions behind a figure, without a word in the address.
+        page.evaluate("window.sameDocument = true")
+        addresses: list[str] = []
+        page.on("request", lambda request: addresses.append(request.url))
+        costs.get_by_role("link", name=re.compile("^Dining")).press("Enter")
+        expect(rows).to_have_count(2)
+        expect(main).to_contain_text("Synthetic dinner")
+        assert page.url == url + "/transactions"
+        assert (
+            page.evaluate("history.state && JSON.stringify(history.state)").count(
+                "dining"
+            )
+            == 0
+        )
+        stored = "JSON.stringify([sessionStorage, localStorage])"
+        assert "dining" not in page.evaluate(stored)
+        pages = [a for a in addresses if "/api/private/" not in a]
+        assert pages and not [a for a in pages if "dining" in a or "2026" in a]
+        # Only once: the menu opens every transaction again, also for an owner who went
+        # to another page before the filtered one opened.
+        for leave in (False, True):
+            page.get_by_role("link", name="Overview").click()
+            expect(costs).to_contain_text(year)
+            if leave:
+                dining = costs.get_by_role("link", name=re.compile("^Dining"))
+                dining.evaluate(
+                    "link => { link.click();"
+                    " document.querySelector('nav a[href=\"/accounts\"]').click() }"
+                )
+                expect(page).to_have_url(url + "/accounts")
+            page.get_by_role("link", name="Transactions", exact=True).click()
+            expect(rows).to_have_count(5)
+        page.get_by_role("link", name="Overview").click()
+        flow.get_by_role("link", name="$900.00").click()
+        expect(rows).to_have_count(1)
+        expect(main).to_contain_text("Synthetic pay")
+        assert page.url == url + "/transactions"
+        assert page.evaluate("window.sameDocument")
+
+        # One month is drawn day by day, and a failure is for the chosen period.
+        page.get_by_role("link", name="Overview").click()
+        expect(costs).to_contain_text(year)
+        page.route("**/v1/overview*", lambda route: route.abort())
+        period.get_by_role("button", name="1M").press("Enter")
+        again = main.get_by_role("button", name="Try again: Net worth", exact=True)
+        expect(again).to_be_visible()
+        page.unroute("**/v1/overview*")
+        again.click()
+        expect(headline).to_contain_text("+$200.00 (+25.00%) since Feb 28, 2026")
+        expect(headline.get_by_role("slider", name="Net worth by day")).to_be_visible()
+        expect(costs).to_contain_text("Mar 1, 2026 to Mar 31, 2026")
+        assert fits(page)
+        browser.close()
+
+
+def hold(page: Page, held: list[Route], count: int = 2) -> list[Route]:
+    """The next requests that a route holds back, once the page has sent them."""
+    return [take(page, held) for _ in range(count)]
+
+
 def take(page: Page, held: list[Route]) -> Route:
     """The next request that a route holds back, once the page has sent it."""
     for _ in range(100):
@@ -359,7 +497,7 @@ def test_browser_answers_transfers(
         # While an answer is saved and the figures are read, the old ones stay.
         held: list[Route] = []
         page.route("**/api/private/v1/transfers/**", held.append)
-        page.route("**/api/private/v1/cash-flow", held.append)
+        page.route("**/api/private/v1/cash-flow*", held.append)
         button = first.get_by_role("button", name=yes)
         button.focus()
         page.keyboard.press("Enter")
@@ -378,7 +516,7 @@ def test_browser_answers_transfers(
         read.continue_()
         expect(flow).to_contain_text("$40.00 of income")
         page.unroute("**/api/private/v1/transfers/**")
-        page.unroute("**/api/private/v1/cash-flow")
+        page.unroute("**/api/private/v1/cash-flow*")
         # Its other possible partner is gone, and the answer can still be changed.
         expect(second).to_have_count(0)
         expect(first).to_contain_text("You said this is the same money, moved.")
@@ -408,7 +546,7 @@ def test_browser_answers_transfers(
 
         # The figures for one answer can arrive while the next one is saved.
         page.route("**/api/private/v1/transfers/**", held.append)
-        page.route("**/api/private/v1/cash-flow", held.append)
+        page.route("**/api/private/v1/cash-flow*", held.append)
         button.click()
         take(page, held).continue_()
         early = take(page, held)
@@ -425,14 +563,14 @@ def test_browser_answers_transfers(
         take(page, held).continue_()
         expect(flow).to_contain_text("$80.00 of income")
         page.unroute("**/api/private/v1/transfers/**")
-        page.unroute("**/api/private/v1/cash-flow")
+        page.unroute("**/api/private/v1/cash-flow*")
 
         # Figures that are known to be old go. The focus is not lost with them.
-        page.route("**/api/private/v1/cash-flow", lambda route: route.abort())
+        page.route("**/api/private/v1/cash-flow*", lambda route: route.abort())
         button.click()
         again = main.get_by_role("button", name="Try again: Spending")
         expect(again).to_be_focused()
-        page.unroute("**/api/private/v1/cash-flow")
+        page.unroute("**/api/private/v1/cash-flow*")
         again.click()
         expect(first).to_contain_text("You said this is the same money, moved.")
         first.get_by_role("button", name="Take back").click()
