@@ -12,6 +12,12 @@ let report: ((error: unknown, pathname: string) => void) | null = null;
 /** Errors from before they could be reported, each with the page it happened on. */
 const early: [error: unknown, pathname: string][] = [];
 
+/** Whoever signs in later was not there when they happened. */
+function forgetIfSignedOut() {
+  const now = shared?.getSnapshot();
+  if (now?.flow && !now.sessionId) early.length = 0;
+}
+
 /**
  * One session object for the whole tab. Pages must not create their own. Loaded on
  * demand, so the demo never downloads the sign-in code.
@@ -24,6 +30,8 @@ function open(config: SignInConfig) {
       shared: window.localStorage,
       origin: window.location.origin,
     });
+    forgetIfSignedOut();
+    shared.subscribe(forgetIfSignedOut);
     return shared;
   });
   // Signing in neither needs this nor waits for it.
@@ -45,10 +53,8 @@ export function endStoredSession(config: SignInConfig) {
 export function reportError(error: unknown) {
   const { pathname } = window.location;
   if (report) return report(error, pathname);
-  const now = shared?.getSnapshot();
-  // Whoever signs in later was not there when it happened.
-  if (now?.flow && !now.sessionId) return;
   early.push([error, pathname]);
+  forgetIfSignedOut();
 }
 
 const getSnapshot = () =>
