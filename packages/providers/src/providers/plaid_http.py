@@ -71,11 +71,12 @@ class HttpTransport:
 
 def plaid_from_env() -> PlaidProvider:
     """Raise ValueError unless the settings are complete."""
-    host = HOSTS.get(os.getenv("PLAID_ENV", ""))
+    environment = os.getenv("PLAID_ENV", "")
+    host = HOSTS.get(environment)
     if host is None:
         raise ValueError(f"Set PLAID_ENV to one of: {', '.join(HOSTS)}")
     # A real bank that is linked elsewhere has no worker to end its access.
-    if host != SANDBOX and not os.getenv("K_SERVICE"):
+    if environment != "sandbox" and not os.getenv("K_SERVICE"):
         raise ValueError("Real banks work only in the hosted services")
     client_id, secret = os.getenv("PLAID_CLIENT_ID"), os.getenv("PLAID_SECRET")
     if not client_id or not secret:
