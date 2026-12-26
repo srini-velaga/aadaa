@@ -269,6 +269,6 @@ the API takes 20 an hour from one person.
 Not reported:
 
 - Errors before someone is signed in, and errors on the demo.
-- Until the code for signing in has loaded: a part of the website that does not load, and an
-  error that leaves the page standing.
+- Until the code for signing in and for these reports has loaded: a part of the website that
+  does not load, and an error that leaves the page standing.
 - Trouble that the page expects and explains, such as "could not be loaded".

@@ -9,7 +9,7 @@ let shared: Session | null = null;
 let unavailable = false;
 let opening: Promise<Session> | null = null;
 let report: ((error: unknown) => void) | null = null;
-/** Errors from before the session was loaded. */
+/** Errors from before they could be reported. */
 const early: unknown[] = [];
 
 /**
@@ -17,20 +17,22 @@ const early: unknown[] = [];
  * demand, so the demo never downloads the sign-in code.
  */
 function open(config: SignInConfig) {
-  opening ??= Promise.all([
-    import("./session"),
-    // Signing in works without it.
-    import("./watch-errors").catch(() => null),
-  ]).then(([{ createSession }, watching]) => {
+  if (opening) return opening;
+  opening = import("./session").then(({ createSession }) => {
     shared = createSession(config, {
       own: window.sessionStorage,
       shared: window.localStorage,
       origin: window.location.origin,
     });
-    report = watching?.watchErrors(shared) ?? (() => {});
-    early.splice(0).forEach(report);
     return shared;
   });
+  // Signing in neither needs this nor waits for it.
+  Promise.all([opening, import("./watch-errors")])
+    .then(([session, { watchErrors }]) => {
+      report = watchErrors(session);
+      early.splice(0).forEach(report);
+    })
+    .catch(() => {});
   return opening;
 }
 
