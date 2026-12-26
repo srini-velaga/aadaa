@@ -332,8 +332,8 @@ export function Policy() {
           <li>The server, the database and the backups are in the US.</li>
         </ul>
         <p>
-          No system is perfectly safe. If we learn that your data was exposed,
-          we email you as soon as we can.
+          In case of a breach, we will let you know by email as soon as
+          possible.
         </p>
       </Section>
 
