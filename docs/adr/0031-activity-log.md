@@ -60,6 +60,7 @@ The worker's login can delete them only for a person who asked to be deleted.
 - **Asking for a code, and opening the bank's page.** The action that follows is logged.
 - **Reading.** Opening a page changes nothing.
 - **Adding or removing an authenticator, and signing out.** Only Supabase stores these.
+  Passkeys are logged ([0036](0036-passkeys.md)).
 - **Changes by hand in Supabase's SQL editor,** and anything before this version.
 
 `confirmations`, `bank_consents`, `erasures` and `imports` stay as they are.

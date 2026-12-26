@@ -1,12 +1,13 @@
 """Try the hosted sign-in and API with two test users, then delete them.
 
-It covers what ADRs 0015, 0020 and 0022 want proven on a real project and a person
+It covers what ADRs 0015, 0020, 0022 and 0036 want proven on a real project and a person
 cannot see on the screen. Real accounts are never read or changed.
 """
 
 import base64
 import hashlib
 import hmac
+import json
 import os
 import struct
 import sys
@@ -14,18 +15,29 @@ import time
 from dataclasses import dataclass, field, replace
 from datetime import date
 from io import BytesIO
-from secrets import token_hex
+from secrets import token_bytes, token_hex
 from typing import Any
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 import httpx
 import sqlalchemy as sa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from fido2 import cbor
 from sqlalchemy import Engine, text
 
 from database.connection import maintenance_url
 from database.invite import authenticators, give_access, hosted_issuer
-from database.models import AccountRow, Confirmation, Identity, Observation, Owner
+from database.models import (
+    AccountRow,
+    Confirmation,
+    Identity,
+    Observation,
+    Owner,
+    Passkey,
+    PasskeySession,
+)
 
 READS = (
     "accounts",
@@ -38,6 +50,7 @@ READS = (
 # The same statements as in docs/deployment.md, Reset a lost authenticator.
 RESET = (
     "DELETE FROM auth.mfa_factors WHERE user_id = :id",
+    "DELETE FROM auth.webauthn_credentials WHERE user_id = :id",
     "DELETE FROM auth.sessions WHERE user_id = :id",
     # Nobody signs in with one. Only somebody who stole a session would set it.
     "UPDATE auth.users SET encrypted_password = NULL WHERE id = :id",
@@ -57,6 +70,60 @@ def one_time_code(secret: str) -> str:
     start = digest[-1] & 15
     number = int.from_bytes(digest[start : start + 4]) & 0x7FFFFFFF
     return f"{number % 1_000_000:06}"
+
+
+def base64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+class Device:
+    """Makes and uses one passkey like a phone, at the address that Supabase names."""
+
+    def __init__(self) -> None:
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.credential = token_bytes(20)
+
+    def _answer(
+        self, kind: str, options: dict[str, Any], address: str, more: bytes = b""
+    ) -> tuple[bytes, bytes]:
+        page = {
+            "type": f"webauthn.{kind}",
+            "challenge": options["challenge"],
+            "origin": f"https://{address}",
+            "crossOrigin": False,
+        }
+        # The person is there and was recognized, and a new passkey follows or not.
+        flags = 0x01 | 0x04 | (0x40 if more else 0)
+        data = hashlib.sha256(address.encode()).digest() + bytes([flags]) + bytes(4)
+        return json.dumps(page).encode(), data + more
+
+    def make(self, options: dict[str, Any]) -> dict[str, Any]:
+        public = self.key.public_key().public_numbers()
+        x, y = (number.to_bytes(32) for number in (public.x, public.y))
+        # An elliptic curve key for ES256 on P-256, as devices write it (COSE).
+        key = cbor.encode({1: 2, 3: -7, -1: 1, -2: x, -3: y})
+        size = len(self.credential).to_bytes(2)
+        new = bytes(16) + size + self.credential + key
+        page, data = self._answer("create", options, options["rp"]["id"], new)
+        made = cbor.encode({"fmt": "none", "attStmt": {}, "authData": data})
+        return self._credential(clientDataJSON=page, attestationObject=made)
+
+    def use(self, options: dict[str, Any], user: UUID) -> dict[str, Any]:
+        page, data = self._answer("get", options, options["rpId"])
+        signed = data + hashlib.sha256(page).digest()
+        signature = self.key.sign(signed, ec.ECDSA(hashes.SHA256()))
+        return self._credential(
+            clientDataJSON=page,
+            authenticatorData=data,
+            signature=signature,
+            # Supabase gave the device the ID as text.
+            userHandle=str(user).encode(),
+        )
+
+    def _credential(self, **response: bytes) -> dict[str, Any]:
+        name = base64url(self.credential)
+        answer = {key: base64url(value) for key, value in response.items()}
+        return {"id": name, "rawId": name, "type": "public-key", "response": answer}
 
 
 @dataclass
@@ -139,15 +206,16 @@ class Environment:
         self.enter_code(person, token)
 
 
-def check_settings(env: Environment) -> None:
+def check_settings(env: Environment) -> bool:
+    """Whether passkeys are on."""
     response = env.sign_in_server("GET", "/settings")
     response.raise_for_status()
     settings = response.json()
     check(settings["disable_signup"] is True, "Nobody can sign up")
     ways = [name for name, on in settings["external"].items() if on]
     check(ways == ["email"], "Email is the only way to sign in")
-    check(not settings.get("passkeys_enabled"), "Passkeys are off")
     check(not settings["mailer_autoconfirm"], "An email address must be confirmed")
+    return bool(settings.get("passkeys_enabled"))
 
 
 def check_sign_in(env: Environment, person: Person) -> None:
@@ -281,6 +349,75 @@ def check_export(env: Environment, person: Person, other: Person) -> None:
     )
 
 
+def check_passkeys(env: Environment, admin: Engine, person: Person) -> None:
+    """Supabase accepts any passkey of the account. Our API must insist on a code."""
+    device = Device()
+
+    def add() -> str:
+        begun = env.sign_in_server(
+            "POST", "/passkeys/registration/options", person.token, {}
+        )
+        begun.raise_for_status()
+        made = env.sign_in_server(
+            "POST",
+            "/passkeys/registration/verify",
+            person.token,
+            {
+                "challenge_id": begun.json()["challenge_id"],
+                "credential": device.make(begun.json()["options"]),
+            },
+        )
+        made.raise_for_status()
+        return str(made.json()["id"])
+
+    def sign_in() -> tuple[Person, httpx.Response]:
+        path = "/passkeys/authentication"
+        begun = env.sign_in_server("POST", f"{path}/options", body={})
+        begun.raise_for_status()
+        proof = device.use(begun.json()["options"], person.id)
+        body = {"challenge_id": begun.json()["challenge_id"], "credential": proof}
+        opened = env.sign_in_server("POST", f"{path}/verify", body=body)
+        if not opened.is_success:
+            return person, opened
+        visitor = replace(person, token=str(opened.json()["access_token"]))
+        answer = proof["response"]
+        body = {
+            "credential_id": proof["id"],
+            "authenticator_data": answer["authenticatorData"],
+            "client_data": answer["clientDataJSON"],
+            "signature": answer["signature"],
+        }
+        return visitor, env.private(visitor, "POST", "auth/passkey", body)
+
+    passkey = add()
+    visitor, proven = sign_in()
+    refused = env.private(visitor, "GET", "accounts").status_code
+    check(
+        (proven.status_code, refused) == (401, 401),
+        "A passkey that no code allowed opens no data",
+    )
+    # A code counts once, and Supabase reports whole seconds.
+    time.sleep(1.5)
+    asked = env.private(person, "POST", "me/confirmations", {"action": "add_passkey"})
+    asked.raise_for_status()
+    body = {"passkey_id": passkey, "confirmation_id": asked.json()["id"]}
+    refused = env.private(person, "POST", "me/passkeys", body).status_code
+    env.enter_code(person, person.token)
+    allowed = env.private(person, "POST", "me/passkeys", body).status_code
+    check((refused, allowed) == (403, 204), "A new code allows one passkey")
+    visitor, proven = sign_in()
+    opened = env.private(visitor, "GET", "accounts").status_code
+    check((proven.status_code, opened) == (204, 200), "It opens the person's data")
+    removed = env.private(person, "DELETE", f"me/passkeys/{passkey}").status_code
+    ended = env.private(visitor, "GET", "accounts").status_code
+    check((removed, ended) == (204, 401), "Removing it ends what it opened at once")
+    with admin.begin() as conn:
+        for statement in RESET:
+            conn.execute(text(statement), {"id": person.id})
+    _, begun = sign_in()
+    check(begun.is_client_error, "A reset removes passkeys")
+
+
 def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
     """Delete everything this run added. Name what is left instead of raising, so that
     the failure that came first stays visible."""
@@ -288,7 +425,14 @@ def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
     done = True
     try:
         with admin.begin() as conn:
-            for table in (Confirmation, Observation, AccountRow, Identity):
+            for table in (
+                PasskeySession,
+                Passkey,
+                Confirmation,
+                Observation,
+                AccountRow,
+                Identity,
+            ):
                 conn.execute(sa.delete(table).where(table.owner_id.in_(owners)))
             conn.execute(sa.delete(Owner).where(Owner.id.in_(owners)))
     except sa.exc.SQLAlchemyError:
@@ -304,7 +448,7 @@ def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
 
 
 def run(env: Environment, admin: Engine, issuer: str) -> None:
-    check_settings(env)
+    passkeys = check_settings(env)
     demo = env.api.get("/v1/demo/overview").status_code
     check(demo == 503, "The private API has no demo data")
     people: list[Person] = []
@@ -324,6 +468,10 @@ def run(env: Environment, admin: Engine, issuer: str) -> None:
         check_isolation(env, first, second)
         check_recovery(env, admin, first)
         check_export(env, first, second)
+        if passkeys:
+            check_passkeys(env, admin, first)
+        else:
+            print("Passkeys are off in Supabase, so they were not tried", flush=True)
         left = env.private(second, "POST", "auth/sign-out").status_code
         ended = env.private(second, "GET", "accounts").status_code
         check((left, ended) == (204, 401), "Signing out ends the session at once")

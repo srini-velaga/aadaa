@@ -5,7 +5,12 @@ import { ACTIVITY_KEY, IDLE_LIMIT_MS, SESSION_KEY } from "./snapshot";
 const ISSUER = "https://synthetic.supabase.co/auth/v1";
 const ORIGIN = "https://web.example.test";
 const EMAIL = "alex.mercer@example.test";
-const FACTOR = { id: "factor-1", factor_type: "totp", status: "verified" };
+const FACTOR = {
+  id: "factor-1",
+  factor_type: "totp",
+  status: "verified",
+  created_at: "2026-12-04T12:00:00Z",
+};
 
 function memory() {
   const items = new Map<string, string>();
@@ -1593,4 +1598,156 @@ it("stops trying to end a session that a duplicated tab has finished", async () 
   storage.shared.setItem(SESSION_KEY, JSON.stringify(tokens("aal2")));
   await vi.advanceTimersByTimeAsync(20_000);
   expect(paths().filter((path) => path === end)).toHaveLength(1);
+});
+
+const bytes = (text: string) => new TextEncoder().encode(text).buffer;
+const url = (text: string) => Buffer.from(text).toString("base64url");
+const SAVED = "/api/private/v1/auth/passkey";
+
+/** A device with one passkey, and what Supabase and our API answer about it. */
+function device(found: () => unknown = () => ANSWER) {
+  const get = vi.fn(async (options: CredentialRequestOptions) => {
+    void options;
+    return found();
+  });
+  vi.stubGlobal("navigator", { credentials: { get } });
+  answers["/auth/v1/passkeys/authentication/options"] = () =>
+    Response.json({
+      challenge_id: "challenge-1",
+      options: { challenge: url("a challenge"), rpId: "web.example" },
+      expires_at: 1,
+    });
+  answers["/auth/v1/passkeys/authentication/verify"] = () =>
+    Response.json(passkeyTokens());
+  answers[SAVED] = () => new Response(null, { status: 204 });
+  return get;
+}
+
+const ANSWER = {
+  id: url("credential"),
+  response: {
+    clientDataJSON: bytes("client data"),
+    authenticatorData: bytes("device data"),
+    signature: bytes("signature"),
+    userHandle: bytes("user-1"),
+  },
+};
+
+function passkeyTokens(session = "session-9") {
+  const plain = tokens("aal1", session);
+  const amr = [{ method: "passkey", timestamp: 1 }];
+  const claims = part({
+    aal: "aal1",
+    session_id: session,
+    exp: plain.expires_at,
+    amr,
+  });
+  return { ...plain, access_token: `${part({ alg: "ES256" })}.${claims}.c2ln` };
+}
+
+it("signs in with a passkey once our API has checked it too", async () => {
+  const get = device();
+  const { session, storage } = await open();
+  let storedBefore = 0;
+  answers[SAVED] = () => {
+    storedBefore = kept(storage).length;
+    return new Response(null, { status: 204 });
+  };
+  await session.usePasskey();
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "authenticated", user: { email: EMAIL } },
+    sessionId: "session-9",
+    pendingAction: null,
+    error: null,
+  });
+  // Nothing was stored before that, and nothing else afterwards.
+  expect(storedBefore).toBe(0);
+  expect([...storage.shared.items.keys()]).toEqual([ACTIVITY_KEY, SESSION_KEY]);
+  expect(session.usedCodes()).toBe(false);
+  expect(get.mock.calls[0][0].publicKey).toMatchObject({
+    userVerification: "required",
+    rpId: "web.example",
+  });
+  const sent = calls.find(({ path }) => path === SAVED);
+  expect(JSON.parse(sent!.body)).toEqual({
+    credential_id: url("credential"),
+    authenticator_data: url("device data"),
+    client_data: url("client data"),
+    signature: url("signature"),
+  });
+  await session.call((api, options) => api.GET("/v1/accounts", options));
+  // Another tab opens it as well.
+  const other = await open(storages(storage.shared));
+  expect(other.session.getSnapshot().sessionId).toBe("session-9");
+});
+
+it.each([
+  [401, "This passkey can't open aadaa."],
+  [503, "Sign-in is not available right now."],
+])(
+  "keeps and leaves nothing open when our API answers %i",
+  async (status, message) => {
+    device();
+    answers[SAVED] = () => new Response(null, { status });
+    const { session, storage } = await open();
+    await session.usePasskey();
+    expect(session.getSnapshot()).toMatchObject({
+      flow: { step: "signed_out" },
+      sessionId: null,
+      pendingAction: null,
+      error: { message: expect.stringContaining(message) },
+    });
+    expect(kept(storage)).toEqual([]);
+    await vi.waitFor(() =>
+      expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+    );
+  },
+);
+
+it("goes on as before when the person closes the device's window", async () => {
+  device(() => {
+    throw new DOMException("Closed", "NotAllowedError");
+  });
+  const { session, storage } = await open();
+  await session.usePasskey();
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    pendingAction: null,
+    error: expect.anything(),
+  });
+  expect(paths()).toEqual(["/auth/v1/passkeys/authentication/options"]);
+  expect(kept(storage)).toEqual([]);
+  await session.signIn({ email: EMAIL });
+  expect(session.getSnapshot().flow?.step).toBe("verification_required");
+});
+
+it("knows when the only authenticator is newer than the sign-in", async () => {
+  const began = Date.parse(FACTOR.created_at) / 1000;
+  for (const [timestamp, isNew] of [
+    [began - 60, true],
+    [began + 60, false],
+  ] as const) {
+    const full = tokens("aal2");
+    const amr = [
+      { method: "totp", timestamp: began + 90 },
+      { method: "otp", timestamp },
+    ];
+    const claims = { aal: "aal2", session_id: "s", exp: full.expires_at, amr };
+    const access_token = `${part({ alg: "ES256" })}.${part(claims)}.c2ln`;
+    const { session } = await open(finished({ ...full, access_token }));
+    expect(session.hasJustSetUp()).toBe(isNew);
+    expect(session.usedCodes()).toBe(true);
+  }
+});
+
+it("explains a passkey that Supabase does not know", async () => {
+  device();
+  answers["/auth/v1/passkeys/authentication/verify"] = () =>
+    fail(400, "webauthn_verification_failed");
+  const { session } = await open();
+  await session.usePasskey();
+  expect(session.getSnapshot().error?.message).toContain(
+    "This passkey can't open aadaa.",
+  );
+  expect(paths()).not.toContain(SAVED);
 });

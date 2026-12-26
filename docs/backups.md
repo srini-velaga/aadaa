@@ -11,7 +11,7 @@ also with Supabase's own database image.
 | Question | Answer |
 | --- | --- |
 | What is in a copy | Every table of the app, and the email address behind each sign-in |
-| What is left out | Uploaded files that wait for a decision, passwords, authenticators and sessions |
+| What is left out | Uploaded files that wait for a decision, passwords, authenticators, passkeys and sessions |
 | How long is it kept | Deleted at an age of five days. Google may take a little longer, so we promise seven |
 | What can be lost | Everything entered since the last copy, normally up to a day |
 | Who can open it | Only whoever has the private key. The job and Google do not |

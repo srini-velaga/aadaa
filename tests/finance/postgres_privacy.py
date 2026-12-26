@@ -74,6 +74,8 @@ from database.models import (
     Identity,
     ImportRecord,
     Owner,
+    Passkey,
+    PasskeySession,
     PossibleCopy,
     ProviderConnection,
     SyncJob,
@@ -265,6 +267,12 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
         record_page(conn, owner, Page.OVERVIEW)
+        conn.execute(sa.insert(Passkey).values(owner_id=owner, id=UUID(int=902)))
+        opened = {"session_id": uuid4(), "passkey_id": UUID(int=902)}
+        proof = token_bytes(32)
+        conn.execute(
+            sa.insert(PasskeySession).values(owner_id=owner, proof=proof, **opened)
+        )
         record_holdings(
             conn,
             HoldingsSnapshot(

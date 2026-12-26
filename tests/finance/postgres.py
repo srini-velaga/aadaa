@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from secrets import token_hex
 from typing import Any, Callable
 from uuid import UUID
@@ -114,7 +115,8 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "provider_connections, provider_accounts, unreadable_transactions, "
             "balance_snapshots, sync_jobs, job_outbox, left_out_transactions, "
             "connection_credentials, bank_consents, confirmations, erasures, "
-            "possible_copies, category_rules, activity_events, page_openings TO app"
+            "possible_copies, category_rules, activity_events, page_openings, "
+            "passkeys, passkey_sessions TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -172,6 +174,8 @@ def invite_two_owners(conn: sa.Connection) -> dict[int, UUID]:
         created_at timestamptz DEFAULT now(), factor_id uuid)""")
     conn.exec_driver_sql("""CREATE TABLE auth.mfa_factors(
         id uuid PRIMARY KEY, user_id uuid, created_at timestamptz)""")
+    conn.exec_driver_sql("""CREATE TABLE auth.webauthn_credentials(
+        id uuid PRIMARY KEY, user_id uuid, credential_id bytea, public_key bytea)""")
     owners = {i: UUID(int=10 + i) for i in (1, 2)}
     for i, owner in owners.items():
         conn.execute(sa.insert(Owner).values(id=owner))
@@ -203,10 +207,12 @@ def test_private_sessions(
     from fastapi.testclient import TestClient
     from finance_api import app
 
+    from database import private
     from database.models import Identity
-    from database.private import private_engine, verified_transaction
+    from database.private import private_engine
     from database.provision_private import provision_private
 
+    verified_transaction = partial(private.verified_transaction, by_passkey=False)
     config = Config("database/alembic.ini")
     command.upgrade(config, "head")
     seed(admin)
@@ -232,13 +238,17 @@ def test_private_sessions(
     provision_private()
     with (
         pytest.raises(PermissionError),
-        verified_transaction(admin, issuer, UUID(int=1), UUID(int=101)),
+        verified_transaction(
+            admin, issuer, UUID(int=1), UUID(int=101), by_passkey=False
+        ),
     ):
         pytest.fail("admin must never serve private requests")
     engine = private_engine()
     with pytest.raises(sa.exc.ProgrammingError), engine.begin() as conn:
         conn.execute(text("SELECT * FROM auth.users"))
-    with verified_transaction(engine, issuer, UUID(int=1), UUID(int=101)) as (conn, _):
+    with verified_transaction(
+        engine, issuer, UUID(int=1), UUID(int=101), by_passkey=False
+    ) as (conn, _):
         assert conn.scalars(select(Identity.subject)).all() == [UUID(int=1)]
         assert set(conn.scalars(select(AccountRow.owner_id))) == {UUID(int=11)}
         assert not conn.execute(
@@ -249,7 +259,9 @@ def test_private_sessions(
         ).all()
     # Private entries are append-only and stay with their owner.
     for i in (1, 2):
-        with verified_transaction(engine, issuer, UUID(int=i), UUID(int=100 + i)) as (
+        with verified_transaction(
+            engine, issuer, UUID(int=i), UUID(int=100 + i), by_passkey=False
+        ) as (
             conn,
             owner,
         ):
@@ -278,7 +290,9 @@ def test_private_sessions(
     ):
         with (
             pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
-            verified_transaction(engine, issuer, UUID(int=1), UUID(int=101)) as (
+            verified_transaction(
+                engine, issuer, UUID(int=1), UUID(int=101), by_passkey=False
+            ) as (
                 conn,
                 _,
             ),
@@ -313,12 +327,16 @@ def test_private_sessions(
         "job_outbox",
         "activity_events",
         "page_openings",
+        "passkeys",
+        "passkey_sessions",
     ):
         with admin.begin() as conn:
             conn.exec_driver_sql(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
         with (
             pytest.raises(PermissionError),
-            verified_transaction(engine, issuer, UUID(int=1), UUID(int=101)),
+            verified_transaction(
+                engine, issuer, UUID(int=1), UUID(int=101), by_passkey=False
+            ),
         ):
             pytest.fail(f"served without row security on {table}")
         with admin.begin() as conn:

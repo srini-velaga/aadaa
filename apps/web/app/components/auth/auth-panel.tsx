@@ -14,6 +14,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Fingerprint,
   KeyRound,
   Loader2,
   LogOut,
@@ -162,6 +163,7 @@ export function AuthPanel({
   initialCode = "",
   initialSignOutDialogOpen = false,
   onSignIn,
+  onUsePasskey,
   onEmailChange,
   onResendVerification,
   onConfirmVerification,
@@ -480,7 +482,26 @@ export function AuthPanel({
           >
             Sign in to aadaa
           </h2>
-          <p className="mt-2 text-sm leading-6 text-muted">
+          {onUsePasskey ? (
+            <div className="mt-6 border-b border-ink/10 pb-6">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void onUsePasskey()}
+                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              >
+                <Fingerprint size={16} aria-hidden="true" />
+                Sign in with a passkey
+              </button>
+              <p className="mt-3 text-sm leading-6 text-muted">
+                Your face, your fingerprint or your device’s PIN, and no codes.
+                You can set it up after signing in with your email once.
+              </p>
+            </div>
+          ) : null}
+          <p
+            className={`${onUsePasskey ? "mt-6" : "mt-2"} text-sm leading-6 text-muted`}
+          >
             {copy.signIn.intro}
           </p>
 

@@ -46,7 +46,7 @@ def database() -> Iterator[Mock]:
     """Pass the sign-in checks, and record any use of the database or the bank."""
     conn = Mock()
     app.dependency_overrides[auth.verify] = lambda: auth.Claims(
-        "synthetic", UUID(int=1), UUID(int=101), "aal2", True, None
+        "synthetic", UUID(int=1), UUID(int=101), "aal2", True, True, None
     )
     app.dependency_overrides[auth.authorized] = lambda: (conn, UUID(int=11))
     # Endpoints that call the bank open their own transactions instead.
@@ -90,6 +90,8 @@ def test_every_body_endpoint_is_found() -> None:
     assert ("POST", f"/v1/imports/{ID}/confirm") in ENDPOINTS
     assert ("POST", "/v1/me/confirmations") in ENDPOINTS
     assert ("POST", "/v1/me/export") in ENDPOINTS
+    assert ("POST", "/v1/auth/passkey") in ENDPOINTS
+    assert ("POST", "/v1/me/passkeys") in ENDPOINTS
     assert ("POST", "/v1/connections") in ENDPOINTS
     assert ("POST", "/v1/connections/link-token") in ENDPOINTS
     assert ("POST", f"/v1/connections/{ID}/investments") in ENDPOINTS
@@ -186,7 +188,9 @@ def test_sign_in_is_checked_first(
     body = b'{"name": NaN}'
     assert send(method, path, body).status_code == 401
     partial = "Bearer " + token(aal="aal1")
-    assert send(method, path, body, Authorization=partial).status_code == 403
+    # This one is only for sessions that began with a passkey.
+    expected = 401 if path == "/v1/auth/passkey" else 403
+    assert send(method, path, body, Authorization=partial).status_code == expected
 
 
 def test_other_errors_are_unchanged() -> None:

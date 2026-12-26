@@ -110,7 +110,7 @@ export function Policy() {
           rows={[
             [
               "Your sign-in",
-              "Your email address, your authenticator apps, and the time, internet address and browser of your sign-ins.",
+              "Your email address, your authenticator apps, your passkeys (their public part, name and dates), and the time, internet address and browser of your sign-ins.",
               "From you and your browser.",
             ],
             [
@@ -323,9 +323,10 @@ export function Policy() {
       <Section title="How we protect it">
         <ul className={LIST_CLASS}>
           <li>
-            Signing in takes a code from your email and one from your
-            authenticator app. Downloading, disconnecting and deleting need a
-            new code.
+            Signing in takes a passkey, or a code from your email and one from
+            your authenticator app. Your face and fingerprint never leave your
+            device. Adding a passkey, downloading, disconnecting and deleting
+            need a new code.
           </li>
           <li>
             Your data is encrypted on its way between your browser, our server
@@ -353,7 +354,8 @@ export function Policy() {
           If you close the browser without signing out, your sign-in and email
           address stay on that computer until aadaa is opened there again. After
           30 minutes without use, aadaa asks you to sign in again. On a shared
-          computer, always sign out.
+          computer, always sign out. Your browser also remembers that you have
+          answered our question about passkeys, so that we ask only once.
         </p>
         <p>
           Plaid’s own window loads only after you agree to connect a bank. What

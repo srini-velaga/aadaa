@@ -70,7 +70,7 @@ create a key that can only send.
    `<p>Your aadaa code is {{ .Token }}</p>`. The default subjects do not mention a code.
 4. **Emails:** turn on the notices for an MFA method that was added or removed.
 5. **Multi-Factor:** turn on enrolling and verifying **TOTP**. Keep every other method
-   and passkeys off.
+   off, and passkeys until you follow [Passkeys](#passkeys).
 6. **Audit Logs:** turn off **Write audit logs to the database**. That copy would keep the
    email address of a deleted person ([ADR 0022](adr/0022-export-and-deletion.md)).
 
@@ -225,6 +225,22 @@ sh infrastructure/deploy-web.sh aadaa-private https://WEBSITE_ADDRESS
 It uploads one commit, and then checks that sign-in is on and that a made-up session is
 refused. If a change touches the API too, deploy the API first.
 
+### Passkeys
+
+Optional, and only once migration 0022, its SQL and the API and website that belong to it are
+online ([ADR 0036](adr/0036-passkeys.md#rollout)). In Supabase, under **Authentication →
+Passkeys**, turn them on and save these values:
+
+| Field | Value |
+| --- | --- |
+| Relying Party Display Name | `aadaa` |
+| Relying Party ID | The website's address without `https://`, such as `aadaa-private.vercel.app` |
+| Relying Party Origins | The whole address without a slash at the end, such as `https://aadaa-private.vercel.app` |
+
+Then define `vc` and `add` as in step 4, run `add PASSKEYS on` and publish the website again.
+Changing the Relying Party ID later makes every passkey useless, so people have to add theirs
+again. Until then they sign in with the codes.
+
 ## 5. Check it
 
 **With test users.** In Supabase, create a secret key under **Project Settings → API
@@ -240,7 +256,8 @@ Run `make check-private ENV_FILE=.env.private`. It makes two test users and prov
 the real services that sign-ups are off, an email code has at least 8 digits and
 alone opens nothing, a session ends after 7 days, neither user can see or change the other's
 account, a reset or sign-out ends a session at once, and an export needs a new
-authenticator code. Then it deletes them. It never reads or changes other accounts. If
+authenticator code. Where passkeys are on, it also proves that one opens nothing until a new
+code has allowed it. Then it deletes them. It never reads or changes other accounts. If
 it is interrupted, fails or names a test user that is left, delete the
 `delivered+aadaa-…` users in Supabase.
 Afterwards, delete the secret key in Supabase and its line in the file.

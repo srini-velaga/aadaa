@@ -216,6 +216,8 @@ ERASABLE = (
     "job_outbox",
     "owners",
     "page_openings",
+    "passkey_sessions",
+    "passkeys",
     "possible_copies",
     "provider_accounts",
     "provider_connections",

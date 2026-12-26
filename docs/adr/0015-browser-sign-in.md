@@ -22,7 +22,8 @@ tab. The owner chose codes over a password on 2026-12-24. `shouldCreateUser` is
 false, and an unknown address looks the same as a known one on our pages, also when a
 code is asked for too often or the project has sent its hourly number of emails. The page
 therefore says what to do if no code comes. An account without an authenticator has to set
-one up first ([0020](0020-authenticator-setup.md)).
+one up first ([0020](0020-authenticator-setup.md)). A passkey can take the place of both codes
+([0036](0036-passkeys.md)).
 
 **Tabs of one browser share a finished sign-in.** Its tokens live in localStorage, where
 every tab of our own address can read them, and no other site can. A half-finished
@@ -115,7 +116,8 @@ anyone:
 1. Use a new Supabase project, never the demo's, and follow 0004 for the private
    login, signing key and invitations.
 2. Turn off new sign-ups and turn on enrolling and verifying TOTP. Keep every other MFA
-   type and passkeys off: the app shows only TOTP, so nobody would notice another one.
+   type off: the app shows only TOTP, so nobody would notice another one. Passkeys stay off
+   until [0036](0036-passkeys.md#rollout) says so.
    Turn on the emails that tell people when an MFA method is added or removed. Keep
    **Confirm email** and **Secure email change** on, and phone and every other sign-in
    method off. Otherwise a stolen session could move the account to another address or

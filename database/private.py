@@ -10,6 +10,7 @@ from sqlalchemy import Connection, Engine, select, text
 from database.activity import is_recorded, record_activity
 from database.connection import service_engine
 from database.models import Identity
+from database.passkeys import is_open
 from database.privacy import is_closing
 from database.provision_private import LOGIN
 
@@ -25,22 +26,36 @@ class InactiveSession(Exception):
 
 @contextmanager
 def verified_transaction(
-    engine: Engine, issuer: str, subject: UUID, session: UUID
+    engine: Engine, issuer: str, subject: UUID, session: UUID, *, by_passkey: bool
 ) -> Iterator[tuple[Connection, UUID]]:
-    with _verified(engine, issuer, subject, session) as (conn, owner, known):
+    """A session that says it began with a passkey must have proven it, ADR 0036."""
+    with _verified(engine, issuer, subject, session, by_passkey) as (
+        conn,
+        owner,
+        known,
+    ):
         if known:
             yield conn, owner
             return
         # Stored by itself. It is a sign-in even if this request is refused later, and
         # the session's other requests wait only this long for it.
         record_activity(conn, owner, Activity.SIGNED_IN, once_for=session)
-    with _verified(engine, issuer, subject, session) as (conn, owner, _):
+    with _verified(engine, issuer, subject, session, by_passkey) as (conn, owner, _):
+        yield conn, owner
+
+
+@contextmanager
+def unproven_transaction(
+    engine: Engine, issuer: str, subject: UUID, session: UUID
+) -> Iterator[tuple[Connection, UUID]]:
+    """Only for proving that a passkey opened this session. It may read nothing yet."""
+    with _verified(engine, issuer, subject, session, False) as (conn, owner, _):
         yield conn, owner
 
 
 @contextmanager
 def _verified(
-    engine: Engine, issuer: str, subject: UUID, session: UUID
+    engine: Engine, issuer: str, subject: UUID, session: UUID, by_passkey: bool
 ) -> Iterator[tuple[Connection, UUID, bool]]:
     """The last value says whether this session's sign-in is already in the log."""
     with engine.begin() as conn:
@@ -72,6 +87,8 @@ def _verified(
                 AND row_security_active('public.erasures')
                 AND row_security_active('public.activity_events')
                 AND row_security_active('public.page_openings')
+                AND row_security_active('public.passkeys')
+                AND row_security_active('public.passkey_sessions')
                 AND row_security_active('public.possible_copies')
                 AND row_security_active('public.connection_credentials')
                 AND row_security_active('public.bank_consents')
@@ -115,5 +132,7 @@ def _verified(
         closing, known = conn.execute(select(is_closing(owner), signed_in)).one()
         # Nobody can use an account that is being deleted, or change it any more.
         if closing:
+            raise InactiveSession
+        if by_passkey and not conn.scalar(select(is_open(owner, session))):
             raise InactiveSession
         yield conn, owner, bool(known)

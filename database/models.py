@@ -743,6 +743,50 @@ class ActivityEvent(Base):
     )
 
 
+class Passkey(Base):
+    """A passkey that its owner allowed with a new authenticator code, ADR 0036.
+
+    Supabase keeps the passkey itself. One that is only there opens nothing here. Write
+    with database.passkeys."""
+
+    __tablename__ = "passkeys"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Supabase's own ID for it.
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    added_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+
+
+class PasskeySession(Base):
+    """A session that one of these passkeys opened, checked by ourselves.
+
+    It stays after the session, so that nobody can use the same proof again."""
+
+    __tablename__ = "passkey_sessions"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    session_id: Mapped[UUID] = mapped_column(primary_key=True)
+    passkey_id: Mapped[UUID]
+    # The SHA-256 of what the device signed.
+    proof: Mapped[bytes] = mapped_column(sa.LargeBinary(), unique=True)
+    signed_in_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    __table_args__ = (
+        # Removing a passkey ends what it opened.
+        sa.ForeignKeyConstraint(
+            ["owner_id", "passkey_id"],
+            ["passkeys.owner_id", "passkeys.id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("length(proof) = 32", name="passkey_proof_is_a_hash"),
+    )
+
+
 class PageOpening(Base):
     """A page that a signed-in person opened. Deleted after 90 days, ADR 0032."""
 

@@ -81,6 +81,7 @@ UPDATES = {
     "0031-activity-log.md": ("finance_private", WORKER),
     "0032-usage.md": ("finance_private", WORKER),
     "0033-costs.md": (WORKER, "finance_usage"),
+    "0036-passkeys.md": ("finance_private", WORKER),
 }
 
 

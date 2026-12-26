@@ -24,7 +24,9 @@ An in-flight request can finish after logout.
 **Only an email code opens a session** (2026-12-25, RKI-147). Whoever steals a live session
 can set a password and add an authenticator with it. Both would open new sessions after
 every old one was ended. So the token's `amr` claim must name `otp` and not `password`, or
-the API answers 401. Resetting an authenticator removes a password too.
+the API answers 401. Resetting an authenticator removes a password too. The one other way is
+a passkey that its owner allowed with a new code, and it counts as MFA by itself
+([0036](0036-passkeys.md)).
 
 **A session ends after 7 days,** however often it is renewed. Supabase's own limit needs a
 paid plan, so the view checks when the session began.

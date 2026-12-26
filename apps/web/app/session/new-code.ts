@@ -15,9 +15,10 @@ export async function confirmWithCode(
 ): Promise<Outcome<string>> {
   let id: string;
   try {
-    const { data, error } = await session.call((api, options) =>
+    const { data, error, response } = await session.call((api, options) =>
       api.POST("/v1/me/confirmations", { ...options, body }),
     );
+    if (response.status === 403) return { problem: codeRefusal(error) };
     const limit = limitReached(error);
     if (limit) return { problem: limit };
     if (!data) throw new Error("Not available");

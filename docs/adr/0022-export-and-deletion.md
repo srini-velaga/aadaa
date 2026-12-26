@@ -37,6 +37,9 @@ the email code. The API refuses [sessions that did not begin with that
 code](0004-verified-sessions.md) for everything. [0015](0015-browser-sign-in.md) lists the Supabase
 settings this relies on.
 
+Adding a [passkey](0036-passkeys.md) needs such a code too, and a session that began with one
+can enter it.
+
 Two thieves are not stopped: one who also reads the email, and one who shares a live
 session during the minutes in which its owner enters a code there.
 

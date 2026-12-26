@@ -209,8 +209,8 @@ export function YourData({
                     until our access has ended, usually for up to about a week.
                   </li>
                   <li>
-                    Your sign-in, with your email address and authenticator
-                    apps.
+                    Your sign-in, with your email address, authenticator apps
+                    and passkeys.
                   </li>
                   <li>
                     Our records of what you changed, when you signed in and

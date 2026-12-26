@@ -21,7 +21,25 @@ it.each([
   expect(configure(issuer, "sb_publishable_synthetic")).toEqual({
     issuer,
     publishableKey: "sb_publishable_synthetic",
+    passkeys: false,
   });
+});
+
+it("has passkeys only where they are turned on", () => {
+  const key = "sb_publishable_synthetic";
+  for (const [value, on] of [
+    ["on", true],
+    ["off", false],
+    ["", false],
+  ] as const) {
+    vi.stubEnv("PASSKEYS", value);
+    expect(
+      configure("https://synthetic.supabase.co/auth/v1", key)?.passkeys,
+    ).toBe(on);
+  }
+  // Not a way to turn on sign-in itself.
+  vi.stubEnv("PASSKEYS", "on");
+  expect(configure()).toBeNull();
 });
 
 it.each([

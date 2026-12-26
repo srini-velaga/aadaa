@@ -168,6 +168,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prove
+         * @description Open the data for a session that began with a passkey.
+         *
+         *     Supabase doesn't insist on the look, the fingerprint or the PIN, and it accepts a
+         *     passkey that someone with a stolen session added. So we check both ourselves.
+         */
+        post: operations["prove_v1_auth_passkey_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sign-out": {
         parameters: {
             query?: never;
@@ -772,7 +795,8 @@ export interface paths {
          *     Then ask for a new authenticator code, verify it with Supabase, and call the action
          *     with the new access token. A code that was entered before this request does not
          *     count, and each code allows one action. An authenticator that was added in this
-         *     session counts only after signing in again.
+         *     session counts only after signing in again. For a passkey this is refused here,
+         *     because the device would make one before the action fails.
          */
         post: operations["confirmation_v1_me_confirmations_post"];
         delete?: never;
@@ -796,6 +820,50 @@ export interface paths {
          */
         post: operations["export_v1_me_export_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Passkeys
+         * @description The passkeys that can open the data. Supabase has their names.
+         */
+        get: operations["list_passkeys_v1_me_passkeys_get"];
+        put?: never;
+        /**
+         * Add Passkey
+         * @description Let a passkey open the data from now on. It needs a new authenticator code.
+         */
+        post: operations["add_passkey_v1_me_passkeys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Passkey
+         * @description End what this passkey opened, at once. It can't open anything again.
+         */
+        delete: operations["remove_passkey_v1_me_passkeys__passkey_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1072,7 +1140,7 @@ export interface components {
          * Action
          * @enum {string}
          */
-        Action: "export" | "disconnect" | "delete";
+        Action: "export" | "disconnect" | "delete" | "add_passkey";
         /** ActionConfirmation */
         ActionConfirmation: {
             /**
@@ -1081,6 +1149,19 @@ export interface components {
              * @description Enter the code and call the action before this time.
              */
             expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** AllowedPasskey */
+        AllowedPasskey: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
             /**
              * Id
              * Format: uuid
@@ -2077,6 +2158,21 @@ export interface components {
              */
             consent_version: string;
         };
+        /** NewPasskey */
+        NewPasskey: {
+            /**
+             * Confirmation Id
+             * Format: uuid
+             * @description From POST /v1/me/confirmations.
+             */
+            confirmation_id: string;
+            /**
+             * Passkey Id
+             * Format: uuid
+             * @description Supabase's ID of the new passkey.
+             */
+            passkey_id: string;
+        };
         /** Opening */
         Opening: {
             page: components["schemas"]["Page"];
@@ -2170,6 +2266,20 @@ export interface components {
          * @enum {string}
          */
         Page: "overview" | "accounts" | "transactions" | "import" | "investments" | "settings";
+        /**
+         * PasskeyProof
+         * @description What the device signed for this sign-in. Supabase has checked the same answer.
+         */
+        PasskeyProof: {
+            /** Authenticator Data */
+            authenticator_data: string;
+            /** Client Data */
+            client_data: string;
+            /** Credential Id */
+            credential_id: string;
+            /** Signature */
+            signature: string;
+        };
         /** PointChange */
         PointChange: {
             /**
@@ -3029,6 +3139,58 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    prove_v1_auth_passkey_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyProof"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4677,7 +4839,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description MFA required */
+            /** @description MFA required, or a new code is needed for this action */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4740,6 +4902,163 @@ export interface operations {
             };
             /** @description MFA required, or a new code is needed for this action */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_passkeys_v1_me_passkeys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedPasskey"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_passkey_v1_me_passkeys_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPasskey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_passkey_v1_me_passkeys__passkey_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

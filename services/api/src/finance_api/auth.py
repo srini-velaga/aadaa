@@ -31,6 +31,8 @@ class Claims:
     aal: str
     # Whether this session began with a code by email.
     by_email: bool
+    # Whether it says that it began with a passkey. Only the database knows the proof.
+    by_passkey: bool
     # When this session last entered an authenticator code. None if it is not known.
     code_at: datetime | None
 
@@ -108,6 +110,7 @@ def verify(token: Token) -> Claims:
             UUID(data["session_id"]),
             data["aal"],
             "otp" in names and "password" not in names,
+            "passkey" in names and "password" not in names,
             _code_at(methods),
         )
     except jwt.PyJWTError, ValueError, TypeError, OverflowError, OSError:
@@ -120,9 +123,11 @@ Verified = Annotated[Claims, Depends(verify)]
 def require_mfa(claims: Verified) -> Claims:
     # Whoever steals a session can set a password and add an authenticator with it. They
     # must not open new sessions, or signing out everywhere would not end the theft.
-    if not claims.by_email:
+    if not claims.by_email and not claims.by_passkey:
         raise unauthorized()
-    if claims.aal != "aal2":
+    # A passkey is both steps in one, ADR 0036. Whoever opens a transaction for this
+    # session passes by_passkey on, so that one without a proof opens nothing.
+    if claims.aal != "aal2" and not claims.by_passkey:
         raise HTTPException(403, "MFA required")
     return claims
 
@@ -139,7 +144,11 @@ def private_transaction(claims: Claims) -> Iterator[tuple[Connection, UUID]]:
     """
     try:
         with verified_transaction(
-            private_engine(), claims.issuer, claims.subject, claims.session
+            private_engine(),
+            claims.issuer,
+            claims.subject,
+            claims.session,
+            by_passkey=claims.by_passkey,
         ) as context:
             yield context
     except InactiveSession:

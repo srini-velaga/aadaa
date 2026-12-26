@@ -15,8 +15,10 @@ replace it.
 **A backup first, then the owner.** People can add one backup authenticator on another
 device. Either one signs them in. If both are lost, the owner confirms who the person is
 by phone or video and resets them, following the
-[deployment guide](../deployment.md#reset-a-lost-authenticator). Nothing in the app can
-reset an authenticator, and the MFA screen says who to contact.
+[deployment guide](../deployment.md#reset-a-lost-authenticator). A passkey that
+the person still has signs them in too ([0036](0036-passkeys.md)), but it can't replace an
+authenticator. Nothing in the app can
+reset one, and the MFA screen says who to contact.
 
 **Changes need a fresh code.** Adding a backup needs a code from a current
 authenticator. Removing one needs a code from the one that stays, which proves that the

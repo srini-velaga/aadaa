@@ -29,6 +29,20 @@ WHERE s.id = nullif(current_setting('finance.session', true), '')::uuid
 """
 
 
+# A login that exists already needs this and the rights below by hand, see ADR 0036.
+PASSKEYS = """
+CREATE OR REPLACE VIEW finance_auth.passkeys WITH (security_barrier=true) AS
+SELECT id, credential_id, public_key FROM auth.webauthn_credentials
+WHERE user_id = nullif(current_setting('finance.subject', true), '')::uuid
+"""
+PASSKEY_RIGHTS = """
+GRANT SELECT ON finance_auth.passkeys TO finance_private;
+GRANT SELECT, INSERT (owner_id, id), DELETE ON public.passkeys TO finance_private;
+GRANT SELECT, INSERT (owner_id, session_id, passkey_id, proof)
+    ON public.passkey_sessions TO finance_private;
+"""
+
+
 def provision_private() -> None:
     password = os.environ["PRIVATE_DB_PASSWORD"]
     if not password or password in (
@@ -48,6 +62,8 @@ def provision_private() -> None:
         conn.execute("CREATE SCHEMA finance_auth")
         conn.execute(ACTIVE_SESSION)
         conn.execute("GRANT USAGE ON SCHEMA finance_auth TO finance_private")
+        conn.execute(PASSKEYS)
+        conn.execute(PASSKEY_RIGHTS)
         conn.execute("""
             GRANT SELECT ON finance_auth.active_session, public.identities,
                 public.accounts, public.balance_observations, public.transactions,

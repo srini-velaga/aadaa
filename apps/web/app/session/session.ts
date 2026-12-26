@@ -3,6 +3,7 @@ import {
   isAuthError,
   isAuthSessionMissingError,
   type Session as StoredSession,
+  type VerifyPasskeyRegistrationParams,
 } from "@supabase/auth-js";
 import { createApiClient } from "@finance/api-client";
 import type {
@@ -13,9 +14,11 @@ import type {
   AuthMfaInput,
   AuthPendingAction,
   AuthSignInInput,
+  Passkey,
   SignedOutReason,
 } from "../components/auth/auth.types";
-import type { SignInConfig } from "./config";
+import type { SignInServer } from "./config";
+import { askForPasskey, makePasskey } from "./device";
 import {
   ACTIVITY_KEY,
   IDLE_LIMIT_MS,
@@ -44,6 +47,9 @@ export type Outcome<T> =
 
 const NO_MATCH =
   "That code did not match. Check your authenticator app and try again.";
+
+const UNKNOWN_PASSKEY =
+  "This passkey can't open aadaa. Sign in with your email, then set up a new one under “Signed in”.";
 
 function unwrap<R extends { data: unknown; error: unknown }>(result: R) {
   if (result.error) throw result.error;
@@ -77,6 +83,7 @@ function claims(token: string): {
   aal?: string;
   session_id?: string;
   iat?: number;
+  amr?: { method?: string; timestamp?: number }[];
 } {
   try {
     const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
@@ -101,8 +108,34 @@ function idOf(session: StoredSession | null) {
 const issuedAt = (session: StoredSession | null) =>
   claims(session?.access_token ?? "").iat ?? 0;
 
+/**
+ * Whether it began with a passkey, which is both steps in one. Such a session is stored
+ * only once the API has accepted the passkey, see ADR 0036.
+ */
+const byPasskey = (session: StoredSession | null) =>
+  claims(session?.access_token ?? "").amr?.some(
+    ({ method }) => method === "passkey",
+  ) ?? false;
+
+/**
+ * Whether the person set up their first authenticator during this sign-in. Its codes
+ * confirm nothing until they sign in again, see ADR 0022.
+ */
+function hasJustSetUp(session: StoredSession | null) {
+  const began = claims(session?.access_token ?? "").amr?.find(
+    ({ method }) => method === "otp",
+  )?.timestamp;
+  return (
+    began !== undefined &&
+    !session?.user.factors?.some(
+      ({ status, created_at }) =>
+        status === "verified" && Date.parse(created_at) < began * 1000,
+    )
+  );
+}
+
 const isFull = (session: StoredSession | null) =>
-  claims(session?.access_token ?? "").aal === "aal2";
+  claims(session?.access_token ?? "").aal === "aal2" || byPasskey(session);
 
 /**
  * Lets one tab at a time change the tokens. Supabase ends a session whose refresh
@@ -138,6 +171,19 @@ function describe(error: unknown): AuthErrorState {
         "That code is wrong or has expired. Check it, or ask for a new one.",
       canRetry: false,
     };
+  // Also when the person closed the window, or let it wait for too long.
+  if (error instanceof DOMException && error.name === "NotAllowedError")
+    return {
+      kind: "transient",
+      message: "No passkey was used. Try again, or use your email instead.",
+      canRetry: true,
+    };
+  if (isAuthError(error) && error.code === "webauthn_challenge_expired")
+    return {
+      kind: "transient",
+      message: "That took too long. Try again.",
+      canRetry: false,
+    };
   if (isAuthError(error) && error.status === 429)
     return {
       kind: "rate_limited",
@@ -161,7 +207,7 @@ function signedOut(reason?: SignedOutReason): AuthFlowState {
  * The API receives only the access token. See ADR 0015.
  */
 export function createSession(
-  { issuer, publishableKey }: SignInConfig,
+  { issuer, publishableKey }: SignInServer,
   { own, shared, origin }: { own: Storage; shared: Storage; origin: string },
 ) {
   const listeners = new Set<() => void>();
@@ -524,6 +570,19 @@ export function createSession(
     return change;
   }
 
+  /** The library without any storage, for a session that no tab may see. */
+  const apart = () =>
+    new GoTrueClient({
+      url: issuer,
+      headers: { apikey: publishableKey },
+      storageKey: `${KEY}-${crypto.randomUUID()}`,
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      skipAutoInitialize: true,
+      fetch: (input, init) => timedFetch(input, init),
+    });
+
   /**
    * Ends a session that this tab has already forgotten. Resolves to true when the
    * server confirms, or false when the session was already gone. Can be repeated.
@@ -538,17 +597,7 @@ export function createSession(
       let status = await send();
       if (status === 401) {
         // The token may only have expired, so ask Supabase for a new one.
-        const spare = new GoTrueClient({
-          url: issuer,
-          headers: { apikey: publishableKey },
-          storageKey: `${KEY}-${crypto.randomUUID()}`,
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false,
-          skipAutoInitialize: true,
-          fetch: (input, init) => timedFetch(input, init),
-        });
-        const { data, error } = await spare.refreshSession({ refresh_token });
+        const { data, error } = await apart().refreshSession({ refresh_token });
         if (isGone(error)) return false;
         if (!data.session) throw error;
         ({ access_token, refresh_token } = data.session);
@@ -746,8 +795,75 @@ export function createSession(
     });
   }
 
+  /**
+   * Signs in with a passkey. Supabase opens the session, and our API checks the same
+   * answer of the device again before any tab may use it.
+   */
+  async function usePasskey() {
+    await run("using_passkey", async () => {
+      const mine = generation;
+      const { passkey } = apart();
+      const { challenge_id: challengeId, options } = unwrap(
+        await passkey.startAuthentication(),
+      );
+      const credential = await askForPasskey(options);
+      // The person may have begun with an email instead.
+      if (mine !== generation) return {};
+      const unknown = {
+        error: {
+          kind: "transient" as const,
+          message: UNKNOWN_PASSKEY,
+          canRetry: false,
+        },
+      };
+      const verified = await passkey.verifyAuthentication({
+        challengeId,
+        credential,
+      });
+      // Its answer when the passkey was removed there, but not on the device.
+      if (verified.error?.code === "webauthn_verification_failed")
+        return unknown;
+      const { session } = unwrap(verified);
+      if (!session) throw new Error("No session");
+      let status = 0;
+      try {
+        const { response } = await api.POST("/v1/auth/passkey", {
+          ...request(session.access_token),
+          body: {
+            credential_id: credential.id,
+            authenticator_data: credential.response.authenticatorData,
+            client_data: credential.response.clientDataJSON,
+            signature: credential.response.signature,
+          },
+        });
+        status = response.status;
+      } finally {
+        if (status !== 204 || mine !== generation) endUnused(session);
+      }
+      if (status === 401) return unknown;
+      if (status !== 204) throw new Error("Not available");
+      if (mine !== generation) return {};
+      const before = inShared();
+      noteUse(shared);
+      shared.setItem(KEY, JSON.stringify(session));
+      endUnused(before);
+      follow(session);
+      return {};
+    });
+  }
+
   return {
     signOut,
+    usePasskey,
+
+    /** Whether a passkey can't be added before the person has signed in again. */
+    hasJustSetUp: () => hasJustSetUp(inShared()),
+
+    /** Whether the person entered both codes, although a passkey would do. */
+    usedCodes: () => {
+      const session = inShared();
+      return session !== null && !byPasskey(session);
+    },
 
     /** The button of the warning. It can't bring back a session that has ended. */
     stay() {
@@ -955,6 +1071,56 @@ export function createSession(
           // Already gone if the answer to an earlier try was lost.
           if (kept.length < totp.length)
             unwrap(await auth.mfa.unenroll({ factorId: id }));
+          return true;
+        }),
+    },
+
+    /**
+     * The passkeys as Supabase keeps them. The API has to allow each one too, see
+     * session/passkeys.ts.
+     */
+    passkeys: {
+      list: () =>
+        manage(async (auth): Promise<Omit<Passkey, "allowed">[]> =>
+          unwrap(await auth.passkey.list()).map(
+            ({ id, friendly_name, created_at }) => ({
+              id,
+              name: friendly_name || "Passkey",
+              addedAt: created_at,
+            }),
+          ),
+        ),
+
+      /** Needs a code first, because Supabase asks for a session with one. */
+      create: () =>
+        manage(async (auth) => {
+          const { challenge_id: challengeId, options } = unwrap(
+            await auth.passkey.startRegistration(),
+          );
+          let credential;
+          try {
+            credential = await makePasskey(options);
+          } catch (error) {
+            const { name } = error as DOMException;
+            throw new SessionProblem(
+              name === "InvalidStateError"
+                ? "This device already has a passkey for aadaa."
+                : "No passkey was made. Try again when you are ready.",
+            );
+          }
+          return unwrap(
+            await auth.passkey.verifyRegistration({
+              challengeId,
+              credential:
+                credential as VerifyPasskeyRegistrationParams["credential"],
+            }),
+          ).id;
+        }),
+
+      remove: (passkeyId: string) =>
+        manage(async (auth) => {
+          const { error } = await auth.passkey.delete({ passkeyId });
+          if (error && error.status !== 404) throw error;
           return true;
         }),
     },

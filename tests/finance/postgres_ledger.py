@@ -857,6 +857,8 @@ def test_runtime_logins(
                 id uuid, user_id uuid, not_after timestamptz, deleted_at timestamptz,
                 email_confirmed_at timestamptz, banned_until timestamptz,
                 created_at timestamptz, factor_id uuid)""")
+        conn.exec_driver_sql("""CREATE TABLE auth.webauthn_credentials(
+            id uuid, user_id uuid, credential_id bytea, public_key bytea)""")
         rows = load_ledger(conn, DEMO)[0]
     monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
     monkeypatch.setenv("PRIVATE_DB_PASSWORD", token_hex(16))

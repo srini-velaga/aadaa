@@ -29,6 +29,7 @@ FILES = {
     "bank_account_questions": "possible_copies",
     "bank_consents": "bank_consents",
     "confirmed_actions": "confirmations",
+    "passkeys": "passkeys",
     "activity": "activity_events",
     "page_openings": "page_openings",
 }
@@ -39,6 +40,7 @@ LEFT_OUT_TABLES = {
     "cost_months": "What a month cost, without any person.",
     "deleted_account_costs": "Counts of deleted accounts, without any person.",
     "identities": "Links the sign-in to that ID.",
+    "passkey_sessions": "Technical record of a sign-in. The log has its time.",
     "erasures": "An owner who asked to be deleted cannot export any more.",
     "connection_credentials": "Opens the bank connection.",
     "import_previews": "An unconfirmed upload, deleted after a day at the latest.",

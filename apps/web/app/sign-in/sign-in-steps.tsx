@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { AuthPanel } from "../components/auth/auth-panel";
 import type { SignInConfig } from "../session/config";
+import { supportsPasskeys } from "../session/device";
 import { SessionStatus } from "../session/session-status";
 import { useSession } from "../session/use-session";
 
@@ -46,6 +47,9 @@ export default function SignInSteps({
       error={snapshot.error}
       statusMessage={snapshot.statusMessage}
       onSignIn={session.signIn}
+      onUsePasskey={
+        config.passkeys && supportsPasskeys() ? session.usePasskey : undefined
+      }
       onResendVerification={session.resendCode}
       onVerifyEmailCode={session.verifyEmail}
       onStartSetup={session.startSetup}

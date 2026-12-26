@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import type { SignInConfig } from "./config";
+import type { SignInServer } from "./config";
 import type { Session } from "./session";
 import { LOADING, UNAVAILABLE } from "./snapshot";
 
@@ -22,7 +22,7 @@ function forgetIfSignedOut() {
  * One session object for the whole tab. Pages must not create their own. Loaded on
  * demand, so the demo never downloads the sign-in code.
  */
-function open(config: SignInConfig) {
+function open(config: SignInServer) {
   if (opening) return opening;
   opening = import("./session").then(({ createSession }) => {
     shared = createSession(config, {
@@ -45,7 +45,7 @@ function open(config: SignInConfig) {
 }
 
 /** Ends a stored session that was not used for too long, on a page without one. */
-export function endStoredSession(config: SignInConfig) {
+export function endStoredSession(config: SignInServer) {
   open(config).catch(() => {});
 }
 
@@ -60,7 +60,7 @@ export function reportError(error: unknown) {
 const getSnapshot = () =>
   shared?.getSnapshot() ?? (unavailable ? UNAVAILABLE : LOADING);
 
-export function useSession({ issuer, publishableKey }: SignInConfig) {
+export function useSession({ issuer, publishableKey }: SignInServer) {
   // Not left to the effect, which never runs if the app around the page can't be drawn.
   // That error would then be reported nowhere.
   if (typeof window !== "undefined")
