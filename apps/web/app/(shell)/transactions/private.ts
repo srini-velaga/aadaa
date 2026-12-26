@@ -3,6 +3,10 @@ import type {
   AnswerTransferInput,
   AnswerTransferResult,
   DownloadTransactions,
+  PreviewRuleResult,
+  RuleInput,
+  SaveRuleInput,
+  SaveRuleResult,
   TransactionAccountOption,
   TransactionQuery,
   UpdateCategoryInput,
@@ -14,7 +18,7 @@ import { monthRange } from "../../components/overview/period";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { codeRefusal, confirmWithCode } from "../../session/new-code";
-import { categories, filterQuery } from "./filters";
+import { filterQuery, readCategory } from "./filters";
 import { readExclusion, readPage, readRow } from "./read-page";
 
 const REPLACED =
@@ -120,8 +124,7 @@ export function privateSource(session: Session) {
       transactionId,
       categoryOverride,
     }: UpdateCategoryInput): Promise<UpdateCategoryResult> {
-      const category =
-        categories.find(({ id }) => id === categoryOverride)?.id ?? null;
+      const category = readCategory(categoryOverride);
       if (category !== categoryOverride)
         return { ok: false, error: "Choose a category from the list." };
       const { data, response } = await session.call((api, options) =>
@@ -185,6 +188,67 @@ export function privateSource(session: Session) {
           "Your file could not be made. Try again with the next code that your app shows.",
       };
     },
+
+    async previewRule({
+      transactionId,
+      category: id,
+    }: RuleInput): Promise<PreviewRuleResult> {
+      const category = readCategory(id);
+      if (!category)
+        return { ok: false, error: "Choose a category from the list." };
+      const { data, response } = await session.call((api, options) =>
+        api.GET("/v1/transactions/{transaction_id}/category-rule", {
+          ...options,
+          params: {
+            path: { transaction_id: transactionId },
+            query: { category },
+          },
+        }),
+      );
+      if (response.ok && data)
+        return {
+          ok: true,
+          preview: { ruleCategory: data.rule_category, changes: data.changes },
+        };
+      return {
+        ok: false,
+        error:
+          response.status === 404
+            ? REPLACED
+            : "We could not check what would change. Try again in a moment.",
+      };
+    },
+
+    saveRule: next(async function ({
+      transactionId,
+      category: id,
+      agreedChanges,
+    }: SaveRuleInput): Promise<SaveRuleResult> {
+      const category = readCategory(id);
+      if (!category)
+        return { ok: false, error: "Choose a category from the list." };
+      const { response } = await session.call((api, options) =>
+        api.PUT("/v1/transactions/{transaction_id}/category-rule", {
+          ...options,
+          params: { path: { transaction_id: transactionId } },
+          body: { category, agreed_changes: agreedChanges },
+        }),
+      );
+      if (response.ok) return { ok: true };
+      if (response.status === 409)
+        return {
+          ok: false,
+          error:
+            "Your transactions changed in the meantime, so nothing was saved. Try again to see the new number.",
+        };
+      return {
+        ok: false,
+        error:
+          response.status === 404
+            ? REPLACED
+            : "Your choice was not saved. Try again in a moment.",
+      };
+    }),
 
     updateLeftOut: next(async function ({
       transactionId,

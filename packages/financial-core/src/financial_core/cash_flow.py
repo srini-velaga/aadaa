@@ -167,14 +167,18 @@ def _match(
                 or not _opposite(outflow, inflow)
             ):
                 continue
-            categories = {outflow.category, inflow.category}
+            # A rule for a merchant says nothing about this pair. See ADR 0030.
+            leaving, arriving = (
+                row.user_category or row.provider_category for row in (outflow, inflow)
+            )
+            categories = {leaving, arriving}
             to_card = accounts[inflow.account_id].kind == AccountType.CREDIT_CARD
             if categories <= INTERNAL and (
                 to_card or Category.CARD_PAYMENT not in categories
             ):
                 strong.append(pair)
             elif categories & INTERNAL or (
-                outflow.category is None and inflow.category in (None, Category.INCOME)
+                leaving is None and arriving in (None, Category.INCOME)
             ):
                 weak.append(pair)
 

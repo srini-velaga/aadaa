@@ -40,6 +40,7 @@ def row(
     pending: bool = False,
     currency: str = "USD",
     left_out: bool = False,
+    rule: Category | None = None,
 ) -> Transaction:
     return Transaction(
         owner_id=OWNER,
@@ -51,6 +52,7 @@ def row(
         merchant="Synthetic merchant",
         provider_category=category,
         user_category=override,
+        rule_category=rule,
         left_out=left_out,
     )
 
@@ -236,6 +238,21 @@ def test_uncategorized_outflow_stays_in_review_beside_ambiguous_partners() -> No
     result = flow([rows[0], rows[1], rows[3]])
     assert_totals(result, "0", "500")
     assert result.transfers.review == ()
+
+
+def test_a_rule_for_a_merchant_leaves_every_pair_as_it_was() -> None:
+    for inflow in (None, INCOME, TRANSFER, SHOPPING):
+        rows = [row(1, CHECKING, "-50"), row(2, SAVINGS, "50", inflow)]
+        before = flow(rows)
+        rows[0] = row(1, CHECKING, "-50", rule=Category.HOUSING)
+        after = flow(rows)
+        assert after.transfers == before.transfers
+        # The money out has a category now, so it counts until the owner answers.
+        assert after.spending.amount - before.spending.amount == (
+            0 if inflow == SHOPPING else 50
+        )
+        accepted = [TransferDecision(pair(1, 2), accepted=True)]
+        assert_totals(flow(rows, accepted), "0", "0")
 
 
 def test_contradicting_provider_category_goes_to_review() -> None:

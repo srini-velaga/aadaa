@@ -41,6 +41,7 @@ from providers.contracts import KeysRejected, ProviderUnavailable, Secret
 from sqlalchemy import Engine, select, text
 
 from database.balances import record_balance
+from database.category_rules import save_rule
 from database.connection import owner_transaction, service_engine
 from database.credentials import KeyRing, store_credential
 from database.erasure import (
@@ -65,6 +66,7 @@ from database.models import (
     AccountRow,
     BankConsent,
     Base,
+    CategoryRule,
     Confirmation,
     ConnectionCredential,
     Erasure,
@@ -251,6 +253,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         back = record(conn, owner, "back", "75", account_id=CARD)
         assert set_category(conn, owner, out, Category.DINING)
         assert set_left_out(conn, owner, out, True)
+        assert save_rule(conn, owner, out, Category.HEALTH, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
         record_holdings(
@@ -963,6 +966,9 @@ def record_balance_for(conn: sa.Connection, owner: UUID) -> None:
 
 
 def test_rollback_and_upgrade(two: Owners) -> None:
+    # A rule stops the rollback as well, see postgres_category_rules.py.
+    with two.admin.begin() as conn:
+        conn.execute(sa.delete(CategoryRule))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])
     with pytest.raises(sa.exc.IntegrityError):

@@ -1,7 +1,8 @@
 """Ledger storage against a fresh PostgreSQL container. Run by make check-database."""
 
+from bisect import bisect
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from random import Random
 from secrets import token_hex
@@ -690,18 +691,22 @@ def random_changes(pick: Random, known: dict[str, set[UUID]]) -> list[Change]:
     return changes
 
 
-def shape(conn: Connection, owner: UUID) -> list[object]:
-    """Every row and answer of an owner, by the source's IDs and not by ours."""
+def shape(conn: Connection, owner: UUID, rounds: list[datetime]) -> list[object]:
+    """Every row and answer of an owner, by the source's IDs and not by ours.
+
+    Instead of the time since when a charge is known, it has the round.
+    """
     rows = conn.execute(
         select(TransactionRow.__table__).where(TransactionRow.owner_id == owner)
     ).all()
     names = {row.id: (str(row.account_id), row.source_id) for row in rows}
-    ours = {"owner_id", "id", "removed_at"}
+    ours = {"owner_id", "id", "removed_at", "known_since"}
     found: list[object] = [
         sorted(
             (
                 names[row.id],
                 row.removed_at is None,
+                bisect(rounds, row.known_since),
                 repr({k: v for k, v in row._mapping.items() if k not in ours}),
             )
             for row in rows
@@ -732,14 +737,16 @@ def test_changes_in_one_batch_end_like_one_at_a_time(
         for owner in (DEMO, SECOND):
             chosen = Random(seed_number)
             seen = []
+            began: list[datetime] = []
             with owner_transaction(runtime, owner) as conn:
                 for changes in rounds:
+                    began.append(conn.scalars(select(sa.func.clock_timestamp())).one())
                     if owner == DEMO:
                         for change in changes:
                             apply_one(conn, owner, change)
                     else:
                         apply_changes(conn, owner, changes)
-                    seen.append(shape(conn, owner))
+                    seen.append(shape(conn, owner, began))
                     # The owner then answers for some of the rows that they see.
                     rows, _ = load_ledger(conn, owner)
                     ids = {
@@ -894,7 +901,7 @@ def test_runtime_logins(
         assert set_category(conn, DEMO, rows[0].id, Category.OTHER)
         assert answer_transfer(conn, DEMO, TransferPair(rows[0].id, rows[1].id), True)
     with owner_transaction(reader, DEMO) as conn:
-        assert len(load_ledger(conn, DEMO, left_out=False)[0]) == len(rows)
+        assert len(load_ledger(conn, DEMO, demo=True)[0]) == len(rows)
     # The demo has no such choice, so its login cannot read one either.
     with (
         pytest.raises(sa.exc.ProgrammingError, match="permission denied"),

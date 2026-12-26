@@ -51,7 +51,7 @@ function Loaded({
   const names = useAnswer(accounts);
   const { refresh, ...monthly } = useSpending(source, spending);
   const answers = useTransferAnswers(source.answerTransfer, refresh);
-  // Both changes can move money in or out of a month, so its figures are read again.
+  // Each change can move money in or out of a month, so its figures are read again.
   const thenRefresh =
     <Input, Result>(update: (input: Input) => Promise<Result>) =>
     async (input: Input) => {
@@ -90,6 +90,10 @@ function Loaded({
             onDownload={source.download}
             onAnswerTransfer={answers?.answerElsewhere}
             changed={answers?.changed}
+            rules={{
+              preview: source.previewRule,
+              save: thenRefresh(source.saveRule),
+            }}
           />
         )}
       </div>

@@ -708,5 +708,5 @@ def demo_cash_flow(
     access: DemoAccess, query: Annotated[CashFlowRange, Query()]
 ) -> CashFlow:
     """The cash flow of the synthetic owner. No sign-in is needed."""
-    ledger, decisions = load_ledger(*access, left_out=False)
+    ledger, decisions = load_ledger(*access, demo=True)
     return _cash_flow(*access, query, ledger, decisions)
