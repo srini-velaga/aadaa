@@ -14,8 +14,8 @@ them, plus the Docker engine and Compose plugin.
 | --- | --- | --- |
 | Node | 24.24.0 | `.node-version` |
 | pnpm | 11.25.0 | `package.json` |
-| uv | 0.9.28 | `pyproject.toml` |
-| Python | 3.14.2 | `.python-version` |
+| uv | 0.9.28 | `scripts/doctor.sh` |
+| Python | 3.14, any patch | `.python-version` |
 
 Any Node version manager works. On Linux, install
 [fnm](https://github.com/Schniz/fnm#installation) and
@@ -250,6 +250,17 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
   Linux add `--with-deps` if browser libraries are missing.
 
 [Contributing](../CONTRIBUTING.md#what-ci-selects) explains which checks CI runs.
+
+### Updating dependencies
+
+Dependabot opens one pull request a month for each group: base images, Python packages,
+web packages and GitHub's actions. Review and check it like any change, and don't merge
+it only because it is green. An image or Python package reaches the hosted services when
+they are deployed again. A new major version of a package is left for us to plan.
+
+The images pin Python by version and digest, so a rebuild gives the same system. Locally
+and in CI any Python 3.14 works. uv is pinned in several places that have to agree, so
+Dependabot leaves it alone.
 
 ## API client
 

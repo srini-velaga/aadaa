@@ -1,0 +1,46 @@
+# One pull request a month for each kind of dependency. docs/development.md says how to
+# check them. Security updates don't wait for the month if the repository has them on.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /infrastructure
+    schedule:
+      interval: monthly
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # Python 3.15 needs a change of requires-python first.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # Pinned in several places that have to agree. See make doctor.
+      - dependency-name: astral-sh/uv
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python-packages:
+        patterns: ["*"]
+    ignore:
+      # Larger steps need a person to plan them.
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+      - dependency-name: uv-build
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      web-packages:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup]
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
