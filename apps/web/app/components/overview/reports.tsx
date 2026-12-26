@@ -170,12 +170,14 @@ function usePeriod(
     );
   });
 
+  // A refresh of the same period stays quiet, because the old figures still hold.
+  const loading = changing || worth === undefined || flows === undefined;
   return {
     period,
     changing: chosen && changing,
     message: !chosen
       ? ""
-      : !settled
+      : loading
         ? `Loading the ${period.words}…`
         : worth && flows && !apart
           ? `Net worth, spending and cash flow are for the ${period.words}.`
