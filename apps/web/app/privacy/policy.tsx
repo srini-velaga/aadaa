@@ -128,7 +128,7 @@ export function Policy() {
             ],
             [
               "Bank connections",
-              "The bank’s name, what you agreed to and when, when we last read your data, when the bank’s permission runs out, and a key that lets us read.",
+              "The bank’s name, what you agreed to and when, when we last read your data, when the bank’s permission runs out, when our access ended, and a key that lets us read.",
               "From your bank, through Plaid.",
             ],
             [
@@ -173,6 +173,7 @@ export function Policy() {
           <li>To sign you in and protect your account</li>
           <li>To find and fix problems</li>
           <li>To see which pages people use, so that we can improve aadaa</li>
+          <li>To work out what it costs to run aadaa</li>
           <li>To answer you when you write to us</li>
         </ul>
         <p>
@@ -275,6 +276,10 @@ export function Policy() {
             [
               "The record of a deletion",
               "We keep it. It holds a random ID and dates, and no name, email address, bank or amount.",
+            ],
+            [
+              "Totals for our costs",
+              "We keep them. When you delete everything, we add how many banks you had linked, how many shared investments and how often we updated them each month to one total for all deleted accounts. It has no ID, name, bank or amount.",
             ],
           ]}
         />
