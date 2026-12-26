@@ -6,6 +6,7 @@ import {
   UNAVAILABLE,
 } from "../charts/charts-format";
 import { FIELD_COLORS } from "../fields/fields";
+import { money } from "../overview/format";
 import { TILE_CLASS } from "../transactions/transactions.styles";
 import type { Holding } from "./parts";
 
@@ -107,7 +108,7 @@ function Row({ holding, currency }: { holding: Holding; currency: string }) {
       <Cell className={column}>{position?.quantity}</Cell>
       <Cell className={column}>{position && (price ?? <Missing />)}</Cell>
       <Cell className="ml-auto text-right font-bold">
-        {formatExactAmount(amount, currency, "en-US") ?? <Missing />}
+        {amount === null ? <Missing /> : money(amount, currency)}
         {share && (
           <span
             aria-hidden="true"

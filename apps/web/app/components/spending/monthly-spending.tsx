@@ -13,6 +13,7 @@ import { toPlotNumber } from "../charts/charts-format";
 import { buildCashFlowView } from "../charts/charts-views";
 import { Ground } from "../hills/ground";
 import { HillsScene } from "../hills/hills-scene";
+import { BESIDE_SUN, Sun } from "../hills/sun";
 import {
   Coverage,
   PossibleCopies,
@@ -106,7 +107,8 @@ export function SpendingScene({
   return (
     <div className="scene">
       <div className={tile}>
-        <div className={head + " @container"}>
+        {drawn && <Sun />}
+        <div className={`${head} ${BESIDE_SUN} @container`}>
           <h2 className="font-semibold sm:text-lg">
             {month
               ? `Spent in ${months[selected ?? months.length - 1].name}${month.state}`

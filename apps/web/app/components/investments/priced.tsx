@@ -1,6 +1,7 @@
 import {
   addAmounts,
   coverageOfAccount,
+  roundAmount,
   toPlotNumber,
   UNAVAILABLE,
 } from "../charts/charts-format";
@@ -56,7 +57,7 @@ function missing(holdings: readonly Holding[], below: readonly string[]) {
 export function PricedTile({
   holdings,
   below,
-  accountValue,
+  accountValue: exactValue,
   currency,
 }: {
   holdings: readonly Holding[];
@@ -65,6 +66,8 @@ export function PricedTile({
   currency: string;
 }) {
   const known = holdings.flatMap(({ amount }) => amount ?? []);
+  // The amounts are in cents, so this has to be too, or equal ones would differ.
+  const accountValue = exactValue && roundAmount(exactValue, currency);
   const covered = coverageOfAccount(known, accountValue, "en-US");
   const priced = covered && addAmounts(known);
   const part = covered

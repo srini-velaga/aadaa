@@ -11,6 +11,7 @@ import {
 } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { balanceLabel } from "../accounts/balance-label";
+import { exactMoney } from "../overview/format";
 import {
   ERROR_BOX_CLASS,
   INPUT_CLASS,
@@ -506,10 +507,14 @@ export function CreateManualAccountForm({
                   : previewIsZero
                     ? "Zero balance"
                     : hasValidPreviewAmount
-                      ? balanceLabel(draft.accountType, {
-                          amount: trimmedAmount,
-                          currency: draft.currency,
-                        })
+                      ? balanceLabel(
+                          draft.accountType,
+                          {
+                            amount: trimmedAmount,
+                            currency: draft.currency,
+                          },
+                          exactMoney,
+                        )
                       : "Check decimal format"}
               </span>
             </div>

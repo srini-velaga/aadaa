@@ -397,6 +397,17 @@ it("asks for confirmation in words for a credit", () => {
   expect(html).toContain('type="checkbox"');
   expect(html).toContain("$200.00 credit in your favor on Travel card");
 });
+it("repeats a typed amount with every digit", () => {
+  const html = renderToStaticMarkup(
+    <BalanceGuidance
+      kind="credit_card"
+      amount="-5.005"
+      currency="USD"
+      name="Travel card"
+    />,
+  );
+  expect(html).toContain("$5.005 credit in your favor on Travel card");
+});
 it("matches the API limits and excludes future dates", () => {
   expect(validateRenameAccount("Old", "x".repeat(100)).ok).toBe(true);
   for (const size of [40, 41]) {
