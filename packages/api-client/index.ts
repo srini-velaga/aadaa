@@ -818,6 +818,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transactions/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download
+         * @description Write every transaction that matches the filters into one CSV or JSON file.
+         *
+         *     They are the ones that GET /v1/transactions lists on all its pages, in the same
+         *     order. Money in is positive and money out is negative. No copy is kept.
+         */
+        post: operations["download_v1_transactions_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transfers/{outflow_id}/{inflow_id}": {
         parameters: {
             query?: never;
@@ -1392,6 +1415,11 @@ export interface components {
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
+        /**
+         * FileFormat
+         * @enum {string}
+         */
+        FileFormat: "csv" | "json";
         /** FinishedLink */
         FinishedLink: {
             /**
@@ -1766,6 +1794,40 @@ export interface components {
              */
             connection_id?: string | null;
         };
+        /** NewDownload */
+        NewDownload: {
+            /** Account Id */
+            account_id?: string | null;
+            /**
+             * Category
+             * @description The category in effect, so an override replaces the original.
+             */
+            category?: components["schemas"]["Category"] | "uncategorized" | null;
+            /**
+             * Confirmation Id
+             * Format: uuid
+             * @description From POST /v1/me/confirmations for an export. It works once.
+             */
+            confirmation_id: string;
+            /**
+             * End
+             * @description First date to leave out, after the range.
+             */
+            end?: string | null;
+            format: components["schemas"]["FileFormat"];
+            /**
+             * Search
+             * @description Part of the merchant name, in any letter case.
+             * @default
+             */
+            search: string;
+            /**
+             * Start
+             * @description First date to include.
+             */
+            start?: string | null;
+            status?: components["schemas"]["Status"] | null;
+        };
         /** NewImport */
         NewImport: {
             /**
@@ -2100,6 +2162,22 @@ export interface components {
              */
             counterpart_account_id: string | null;
             kind: components["schemas"]["ExclusionKind"];
+        };
+        /**
+         * TransactionFile
+         * @description The file as text, so that an answer that was cut off cannot be read as one.
+         */
+        TransactionFile: {
+            /**
+             * Content
+             * @description Save it unchanged, encoded as UTF-8.
+             */
+            content: string;
+            /**
+             * Transactions
+             * @description How many the file holds.
+             */
+            transactions: number;
         };
         /** TransactionItem */
         TransactionItem: {
@@ -4469,6 +4547,67 @@ export interface operations {
                 content?: never;
             };
             /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_v1_transactions_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDownload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionFile"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required, or a new code is needed for this action */
             403: {
                 headers: {
                     [name: string]: unknown;

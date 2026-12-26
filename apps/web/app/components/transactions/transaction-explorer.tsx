@@ -27,6 +27,7 @@ import type {
   AnswerTransfer,
   AnswerTransferInput,
   CategorySaveStatus,
+  DownloadTransactions,
   LeftOutSaveStatus,
   LoadTransactionsResult,
   TransactionAccountOption,
@@ -59,6 +60,8 @@ export interface TransactionExplorerProps {
   ) => Promise<UpdateCategoryResult>;
   /** Without it, transactions cannot be left out here. */
   onUpdateLeftOut?: (input: UpdateLeftOutInput) => Promise<UpdateLeftOutResult>;
+  /** Without it, the list cannot be downloaded. */
+  onDownload?: DownloadTransactions;
   /** Without it, the details do not ask about transfers. */
   onAnswerTransfer?: AnswerTransfer;
   changed?: AnsweredElsewhere;
@@ -170,6 +173,7 @@ export function TransactionExplorer({
   onFiltersChange,
   onUpdateCategory,
   onUpdateLeftOut,
+  onDownload,
   onAnswerTransfer,
   changed,
   startAtResults = false,
@@ -503,6 +507,7 @@ export function TransactionExplorer({
         }}
         onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
         onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
+        onDownload={onDownload}
       />
 
       {selected ? (

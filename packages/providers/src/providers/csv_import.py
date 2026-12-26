@@ -92,6 +92,9 @@ SPLIT_AMOUNT = re.compile(
     r"\(?[-+\u2212]?\$?[-+\u2212]?[0-9]{1,3}(?:,[0-9]{3})+"
     r"(?:\.[0-9]|[^\w,]*(?:[A-Za-z]{2,3}[^\w,]*)?(?:,|$))"
 )
+# An apostrophe that keeps a spreadsheet from running text as a formula, such as in our
+# own downloads. It is not part of the name. See safe_cell in finance_api.export.
+ESCAPED = re.compile(r"(^|[;\t\r\n][\s\"]*)'(?=\s*[=+\-@\t\r\n＝＋－＠])")
 
 
 def parse_csv(
@@ -151,7 +154,7 @@ def parse_csv(
             else:
                 [at] = amounts_at
                 amount = _amount(cells[at], mapping.positive_amounts, currency)
-            merchant = " ".join(cells[merchant_at].split())
+            merchant = " ".join(ESCAPED.sub(r"\1", cells[merchant_at]).split())
             reasons += [part for part in (day, amount) if isinstance(part, str)]
             if len(merchant) > MAX_MERCHANT:
                 reasons.append(f"The merchant is longer than {MAX_MERCHANT} characters")

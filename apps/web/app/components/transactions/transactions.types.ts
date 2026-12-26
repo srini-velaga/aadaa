@@ -92,6 +92,18 @@ export interface TransactionPage {
   coverageGaps: readonly TransactionCoverageGap[];
 }
 
+export type DownloadFormat = "csv" | "json";
+
+export type DownloadTransactions = (input: {
+  format: DownloadFormat;
+  filters: TransactionFilters;
+  /** From the authenticator app, entered for this download. */
+  code: string;
+}) => Promise<
+  | { value: { transactions: number; content: string }; problem?: undefined }
+  | { value?: undefined; problem: string }
+>;
+
 /** Errors are shown to the person, so they must be safe to display. */
 export type LoadTransactionsResult =
   { ok: true; page: TransactionPage } | { ok: false; error: string };

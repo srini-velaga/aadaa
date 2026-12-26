@@ -24,6 +24,7 @@ import {
   type TransactionTransfer,
   type TransferSaveStatus,
 } from ".";
+import type { DownloadTransactions } from "./transactions.types";
 
 const noop = () => {};
 
@@ -85,6 +86,28 @@ function renderDetail(
     />,
   );
 }
+
+it("offers a download only of a list with something in it", () => {
+  const show = (state: ExplorerState, onDownload?: DownloadTransactions) =>
+    renderToStaticMarkup(
+      <TransactionResults
+        state={state}
+        accounts={null}
+        categories={[]}
+        onOpen={noop}
+        onLoadMore={noop}
+        onRetry={noop}
+        onRemoveFilter={noop}
+        onClearFilters={noop}
+        onDownload={onDownload}
+      />,
+    );
+  const download: DownloadTransactions = async () => ({ problem: "" });
+  expect(show(ready([record({})]), download)).toContain("Download");
+  // Such as in the demo.
+  expect(show(ready([record({})]))).not.toContain("Download");
+  expect(show(ready([]), download)).not.toContain("Download");
+});
 
 describe("transaction amounts", () => {
   it("keeps every digit of a decimal string and shows direction", () => {

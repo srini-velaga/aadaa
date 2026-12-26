@@ -77,6 +77,7 @@ function Loaded({ source, accounts, spending }: ReturnType<typeof load>) {
             onLoadPage={source.loadPage}
             onUpdateCategory={thenRefresh(source.updateCategory)}
             onUpdateLeftOut={thenRefresh(source.updateLeftOut)}
+            onDownload={source.download}
             onAnswerTransfer={answers?.answerElsewhere}
             changed={answers?.changed}
           />
