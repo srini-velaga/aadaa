@@ -80,6 +80,8 @@ def find(source_map: dict[str, Any], line: int, column: int) -> str | None:
             at += step[0]
             if (number, at) > (line, column):
                 return found
+            # Code that the build added comes from no source.
+            found = None
             if len(step) > 1:
                 source += step[1]
                 source_line += step[2]

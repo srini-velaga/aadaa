@@ -113,6 +113,13 @@ def test_a_place_is_found_in_our_own_code() -> None:
     assert find({"sources": [], "mappings": ""}, 0, 0) is None
 
 
+def test_code_that_the_build_added_has_no_place() -> None:
+    added = {"sources": ["apps/web/app/a.ts"], "mappings": "AAAA,K,EACA"}
+    assert find(added, 0, 4) == "apps/web/app/a.ts:1"
+    assert find(added, 0, 5) is None
+    assert find(added, 0, 7) == "apps/web/app/a.ts:2"
+
+
 @pytest.mark.parametrize("where", ["immutable/chunks", "chunks"])
 def test_a_place_from_an_older_website_stays_as_it_is(
     tmp_path: Path, where: str
