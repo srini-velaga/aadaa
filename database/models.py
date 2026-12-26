@@ -23,6 +23,8 @@ class Owner(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     # Bank links on top of the free ones. Only an administrator changes it, ADR 0029.
     extra_bank_links: Mapped[int] = mapped_column(server_default="0")
+    # False for our own accounts, so that the usage numbers leave them out, ADR 0032.
+    counted: Mapped[bool] = mapped_column(server_default=sa.true())
     __table_args__ = (
         sa.CheckConstraint("extra_bank_links >= 0", name="only_adds_bank_links"),
     )
@@ -735,6 +737,37 @@ class ActivityEvent(Base):
         ),
         sa.Index("activity_by_time", "happened_at"),
     )
+
+
+class PageOpening(Base):
+    """A page that a signed-in person opened. Deleted after 90 days, ADR 0032."""
+
+    __tablename__ = "page_openings"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True, server_default=sa.func.gen_random_uuid()
+    )
+    opened_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+    # A name from financial_core.activity. No address and nothing that was searched for.
+    page: Mapped[str]
+    __table_args__ = (
+        sa.CheckConstraint("page ~ '^[a-z_]{1,40}$'", name="page_name"),
+        sa.Index("page_openings_by_time", "opened_at"),
+    )
+
+
+class PageTotal(Base):
+    """What stays of one day's openings after 90 days. It names nobody."""
+
+    __tablename__ = "page_totals"
+    day: Mapped[date] = mapped_column(primary_key=True)
+    page: Mapped[str] = mapped_column(primary_key=True)
+    openings: Mapped[int]
+    people: Mapped[int]
 
 
 class SecurityRow(Base):

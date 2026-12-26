@@ -18,6 +18,7 @@ OTHER_PASSWORDS = (
     "PRIVATE_DB_PASSWORD",
     "WORKER_DB_PASSWORD",
     "WEBHOOK_DB_PASSWORD",
+    "USAGE_DB_PASSWORD",
 )
 
 # A copy needs the rows of every owner, so this login bypasses row security. It can also

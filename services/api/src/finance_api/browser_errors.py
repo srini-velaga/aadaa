@@ -25,7 +25,8 @@ class Reports:
     A restart forgets the counts. They are never stored or logged.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, per_hour: int) -> None:
+        self._per_hour = per_hour
         self._sent: Counter[UUID] = Counter()
         self._since = 0.0
         self._lock = Lock()
@@ -43,13 +44,13 @@ class Reports:
             if now - self._since >= 3600:
                 self._sent.clear()
                 self._since = now
-            if self._sent[person] >= PER_HOUR:
+            if self._sent[person] >= self._per_hour:
                 return False
             self._sent[person] += 1
             return True
 
 
-reports = Reports()
+reports = Reports(PER_HOUR)
 
 
 class BrowserError(BaseModel):

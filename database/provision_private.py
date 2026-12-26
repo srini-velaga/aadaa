@@ -122,6 +122,11 @@ def provision_private() -> None:
             GRANT SELECT, INSERT (owner_id, id, action, record_id)
                 ON public.activity_events TO finance_private
         """)
+        # Which pages were opened, ADR 0032. The rest is filled in too.
+        conn.execute("""
+            GRANT SELECT, INSERT (owner_id, page) ON public.page_openings
+                TO finance_private
+        """)
         # It can ask for the deletion. Only the worker can carry it out.
         conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""
