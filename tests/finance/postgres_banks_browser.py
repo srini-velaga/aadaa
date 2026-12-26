@@ -795,9 +795,9 @@ def test_browser_share_investments(
         page.route(LIST, held.append, times=1)
         page.goto(url + "/investments")
         expect(holdings).to_contain_text("Holdings are unknown")
-        expect(holdings).not_to_contain_text("does not share")
+        expect(holdings).not_to_contain_text("shares only")
         held[0].continue_()
-        expect(holdings).to_contain_text("does not share its investments")
+        expect(holdings).to_contain_text("shares only the account’s value")
         holdings.get_by_role("link", name="See your banks").click()
         card.get_by_role("button", name=f"Disconnect {BANK}").click()
         expect(card).to_contain_text("new balances and transactions at once")
@@ -1385,7 +1385,7 @@ def test_browser_demo_loads_no_plaid_code() -> None:
         for ours in (
             "cdn.plaid.com",
             "connections/link-token",
-            "does not share its investments",
+            "To see what is in it",
         ):
             assert scripts and not any(ours in script for script in scripts)
         assert not any("plaid" in address for address in addresses)

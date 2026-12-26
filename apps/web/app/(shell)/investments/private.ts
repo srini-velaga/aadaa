@@ -24,7 +24,7 @@ export function holdingsNotice(bank: Bank): HoldingsNotice | null {
       };
     case "not_shared":
       return {
-        text: `${name} does not share its investments with aadaa yet.`,
+        text: `So far, ${name} shares only the account’s value with aadaa. To see what is in it, choose Share investments for that bank on Accounts.`,
         atBanks: true,
       };
     case "unsupported":
