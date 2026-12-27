@@ -202,6 +202,7 @@ it("keeps the marks of the scenes and the ink tile at 3:1", () => {
   for (const [mark, surface] of [
     [p.action, p.mint],
     [p.action, p.mist],
+    [p.estimate, p.mint],
     [p.ink, p.peach],
     [p.mint, p.ink],
     [p["on-ink-spending"], p.ink],

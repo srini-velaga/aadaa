@@ -53,6 +53,9 @@ Each entry in the history also has its change from the entry before and its chan
 the end of the range, by the same rule. The website cannot work these out, because the
 history does not say which accounts each total includes.
 
+Days before a bank's first balance can be estimated from its transactions. They come in a
+field of their own, with their own rules ([0038](0038-estimated-net-worth.md)).
+
 ## Cash flow
 
 A month without a posted USD row is unknown, not zero. An account covers the months

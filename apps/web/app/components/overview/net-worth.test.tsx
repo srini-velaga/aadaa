@@ -1,6 +1,7 @@
 import type { components } from "@finance/api-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { Balances } from "./balances";
 import { NetWorth } from "./net-worth";
 
 type Report = components["schemas"]["Overview"];
@@ -23,6 +24,7 @@ const report: Report = {
     percent: "19.05",
   },
   interval: "month",
+  estimated_history: null,
   history: amounts.map((amount, index) => ({
     period: `2025-${String(9 + index).padStart(2, "0")}`,
     day: `2025-${String(9 + index).padStart(2, "0")}-28`,
@@ -152,4 +154,145 @@ it("draws nothing when no month is known", () => {
   const html = render({ history, net_worth: null });
   expect(html).not.toContain('role="slider"');
   expect(html).toContain("No net worth is known for this period yet.");
+});
+
+type Estimate = NonNullable<Report["estimated_history"]>;
+const none = { amount: null, percent: null, estimated: true };
+const more = { amount: "100", percent: "2.50", estimated: true };
+const guessed = [null, "4000", "4100", "21429.52"];
+const estimate: Estimate = {
+  covers: "net_worth",
+  left_out: [],
+  reported_from: "2025-12-26",
+  change: {
+    since: "2025-10-31",
+    baseline: "4000",
+    amount: "17429.52",
+    percent: "435.74",
+    estimated: true,
+  },
+  history: report.history.map((point, index) => ({
+    ...point,
+    amount: guessed[index],
+    estimated: index === 1 || index === 2,
+    change: index > 1 ? more : none,
+    change_to_end: more,
+  })),
+};
+const accounts = [{ id: "ira", name: "My IRA" }];
+const guess = (
+  changes: Partial<Estimate> = {},
+  over: Partial<Report> = {},
+  names: typeof accounts | null = accounts,
+) =>
+  renderToStaticMarkup(
+    <Balances
+      report={{
+        ...report,
+        ...over,
+        estimated_history: { ...estimate, ...changes },
+      }}
+      accounts={names}
+    />,
+  );
+
+it("draws estimated months lighter, without a word on the hills", () => {
+  const html = guess();
+  expect(html).toContain('data-part="estimate"');
+  expect(html).toContain('data-part="estimate-line"');
+  expect(html).not.toMatch(/>Estimated( high[^<]*)?<\/span>/);
+  expect(html).toContain(">High $21,429.52<");
+  // One dashed line, as the only solid stretch would be past the last month.
+  expect(html).not.toContain('data-part="line"');
+  expect(render()).not.toMatch(/estimate/i);
+  // An older API does not send the field at all.
+  expect(render({ estimated_history: undefined })).toBe(render());
+});
+
+it("tells screen readers that a change is estimated", () => {
+  expect(guess()).toContain(
+    '+$17,429.52 (+435.74%)</strong> since Oct 31, 2025<span class="sr-only">, estimated</span>',
+  );
+  expect(slider(guess())).toContain(
+    "Dec 2025: $21,429.52. +$100.00 (+2.50%) from Nov 2025, estimated",
+  );
+  const reported = { ...estimate.change!, estimated: false };
+  expect(guess({ change: reported })).toMatch(/since Oct 31, 2025<\/p>/);
+  expect(guess({ change: null })).toContain(
+    "Change unavailable</strong> since Aug 31, 2025, as no earlier day has the same accounts",
+  );
+});
+
+it("names an estimated month to screen readers, also when it is partial", () => {
+  const history = estimate.history.slice(0, 3);
+  expect(slider(guess({ history }))).toContain(
+    'Nov 2025: $4,100.00 (estimated). +$100.00 (+2.50%) from Oct 2025"',
+  );
+  const partial = history.map((point) => ({ ...point, partial: true }));
+  expect(slider(guess({ history: partial }))).toContain(
+    "Nov 2025: $4,100.00 (estimated, partial). ",
+  );
+  expect(guess({ history })).toContain(">High $4,100.00<");
+});
+
+it("names the estimated months in the table", () => {
+  const html = guess();
+  expect(html).toContain("Estimated figures for Oct 2025 to Nov 2025.");
+  const table = /<table.*<\/table>/.exec(html)![0];
+  expect(table.match(/>Estimated<\/td>/g)).toHaveLength(2);
+  expect(table.match(/>Complete<\/td>/g)).toHaveLength(1);
+});
+
+it("says in a few words what the dashed line is, and the rest on request", () => {
+  const html = guess({ covers: "cash_and_cards", left_out: ["ira"] });
+  expect(html).toContain("</time>. The dashed line is an estimate.</p>");
+  const folded = /<details.*?<\/details>/.exec(html)![0];
+  expect(folded).toContain("1 of 1 accounts included</summary>");
+  for (const words of [
+    "worked out from your transactions up to Dec 26, 2025. A missing one makes every earlier day wrong.",
+    "Not in the hills, because past balances are not known: My IRA.",
+  ]) {
+    expect(html.split(words)).toHaveLength(2);
+    expect(folded).toContain(words);
+  }
+  expect(guess()).not.toContain("Not in the hills");
+});
+
+it("leaves out warnings about the reported balances alone", () => {
+  const warnings = [
+    {
+      code: "change_unavailable",
+      message: "Other accounts.",
+      account_ids: [],
+      transaction_ids: [],
+    },
+  ] as Report["warnings"];
+  expect(guess({}, { warnings })).not.toContain("Other accounts.");
+  const plain = { ...report, warnings };
+  expect(
+    renderToStaticMarkup(<Balances report={plain} accounts={accounts} />),
+  ).toContain("Other accounts.");
+});
+
+it("calls the hills cash minus cards without the investments", () => {
+  const html = guess({ covers: "cash_and_cards", left_out: ["ira"] });
+  expect(slider(html)).toContain('aria-label="Cash minus cards by month"');
+  // The figure is still the total with everything in it.
+  expect(html).toContain(">Net worth</h2>");
+  expect(html).toContain(
+    "</strong> in cash minus cards since Oct 31, 2025<span",
+  );
+  expect(html).toContain("View cash minus cards as a table");
+  expect(html).toContain(">Cash minus cards</th>");
+});
+
+it("does not draw a line where another account starts", () => {
+  const history = estimate.history.map((point, index) => ({
+    ...point,
+    change: index === 2 ? none : more,
+  }));
+  const line = (html: string) =>
+    /data-part="estimate-line" d="([^"]*)"/.exec(html)![1].match(/M/g);
+  expect(line(guess())).toHaveLength(1);
+  expect(line(guess({ history }))).toHaveLength(2);
 });

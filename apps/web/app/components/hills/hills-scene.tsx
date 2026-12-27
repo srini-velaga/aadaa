@@ -72,6 +72,10 @@ export interface Month {
   value: number | null;
   /** The amount in words, such as "$1,234.50" or "Unavailable". */
   amount: string;
+  /** Drawn lighter, with a dashed line. */
+  estimated?: boolean;
+  /** It does not compare with the month before, so no line joins the two. */
+  cut?: boolean;
 }
 
 /**
@@ -107,7 +111,11 @@ export function HillsScene({
   const { scale, picture } = useMemo(() => {
     const values = months.map(({ value }) => value);
     const found = scaleOf(values, fromZero);
-    return { scale: found, picture: drawHills(values, found) };
+    const picture = drawHills(values, found, {
+      estimated: months.map(({ estimated }) => estimated ?? false),
+      cuts: months.map(({ cut }) => cut ?? false),
+    });
+    return { scale: found, picture };
   }, [months, fromZero]);
   const last = months.length - 1;
   const current = selected ?? last;
@@ -178,17 +186,30 @@ export function HillsScene({
         <g>
           <path data-part="mist" d={picture.mist} className={colors.gap} />
           <path data-part="hill" d={picture.hill} className={colors.hill} />
-          {colors.line && (
+          {picture.estimate && (
             <path
-              data-part="line"
-              d={picture.line}
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-              className="stroke-ink stroke-3 sm:stroke-4"
+              data-part="estimate"
+              d={picture.estimate}
+              className="fill-estimate"
             />
           )}
+          {colors.line &&
+            [picture.line, picture.estimateLine].map(
+              (line, index) =>
+                line && (
+                  <path
+                    key={index}
+                    data-part={index ? "estimate-line" : "line"}
+                    d={line}
+                    fill="none"
+                    strokeLinecap={index ? "butt" : "round"}
+                    strokeLinejoin="round"
+                    strokeDasharray={index ? "9 7" : undefined}
+                    vectorEffect="non-scaling-stroke"
+                    className="stroke-ink stroke-3 sm:stroke-4"
+                  />
+                ),
+            )}
         </g>
       </svg>
       {labelled?.map((value) => (
