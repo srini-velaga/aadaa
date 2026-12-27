@@ -724,7 +724,8 @@ def test_browser_answers_transfers(
         assert fits(page)
         detail.get_by_role("button", name=no).click()
         expect(detail).to_contain_text("You said this is not a transfer.")
-        expect(detail).to_contain_text("no matching transaction is known.")
+        # So its card may not be linked, and nothing counts without an answer.
+        expect(detail).to_contain_text("This card isn’t linked")
         expect(detail.get_by_role("button", name=no)).to_be_focused()
         detail.get_by_role("button", name="Take back").click()
         expect(detail).to_contain_text("Matched automatically")

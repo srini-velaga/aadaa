@@ -204,9 +204,9 @@ def test_the_migration_only_widens_what_an_owner_can_choose(
             conn.execute(wrong)
     # Older code cannot read it, so it has to be gone before a rollback.
     with pytest.raises(sa.exc.IntegrityError):
-        command.downgrade(CONFIG, "-1")
+        command.downgrade(CONFIG, "0024")
     with admin.begin() as conn:
         conn.execute(sa.update(CategoryOverride).values(category="other"))
-    command.downgrade(CONFIG, "-1")
+    command.downgrade(CONFIG, "0024")
     command.upgrade(CONFIG, "head")
     command.check(CONFIG)
