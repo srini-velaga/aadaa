@@ -257,6 +257,12 @@ def test_without_a_normal_rate_the_rest_is_not_guessed() -> None:
         bought("02-02", "100", "TRANSPORTATION_GAS", Category.TRANSPORT),
     ]
     assert amounts(estimate(rows, listed("Groceries", "3"))) == ["3.00", "3.00"]
+    # What is above a limit earns nothing, and a refund comes off that first.
+    capped = listed("Groceries", "6", 6000)
+    rows = [bought("02-01", "7000"), bought("08-01", "-100")]
+    assert amounts(estimate(rows, capped)) == ["360.00", "360.00"]
+    rows.append(bought("08-02", "-1000"))
+    assert amounts(estimate(rows, capped)) == ["354.00", "354.00"]
     # No rate of this one can be used.
     assert amounts(estimate(rows, listed(CLUBS, "3"))) == [None, None]
 

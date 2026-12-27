@@ -288,6 +288,8 @@ def _go_through(
     """Share out each purchase over the rates that fit it, and take refunds back."""
     # What purchases of the same kinds left in each rate, while its limits lasted.
     left: dict[tuple[object, ...], Decimal] = defaultdict(Decimal)
+    # For what no rate covers, so that a refund can come off that too.
+    nothing = _Rate(Decimal(0))
     for row in sorted(rows, key=lambda r: (r.posted_on, r.amount.amount > 0)):
         day, kinds = row.posted_on, reward_categories(row)
         own = [
@@ -306,9 +308,8 @@ def _go_through(
         fitting = [
             *sorted(own, key=lambda rate: -rate.percent),
             *sorted(of_list, key=lambda rate: -rate.percent),
+            nothing,
         ]
-        if not fitting:
-            continue
         # Until one of the limits begins again, a refund can belong to any purchase.
         lasting = tuple(rate.period(day) for rate in fitting)
         amount = -row.amount.amount
