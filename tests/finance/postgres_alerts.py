@@ -391,8 +391,8 @@ def test_the_demo_tells_what_its_last_month_shows(
         assert [
             (
                 a["kind"],
-                a.get("category") or a["source"],
-                a.get("over") or a.get("rise"),
+                a.get("category") or a.get("source") or a["card"],
+                a.get("over") or a.get("rise") or a.get("starts_on"),
             )
             for a in found
         ] == [
@@ -401,6 +401,7 @@ def test_the_demo_tells_what_its_last_month_shows(
             ("usual_reached", "groceries", "7.96"),
             ("paycheck", "Payroll", None),
             ("price_rise", "entertainment", "2.00"),
+            ("new_quarter", "Quarterly Cash", "2026-01-01"),
         ]
         assert not any(alert["read"] for alert in found)
         assert client.post("/v1/demo/alerts/read", json={"id": "x"}).status_code == 404

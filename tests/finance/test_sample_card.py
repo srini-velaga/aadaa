@@ -1,10 +1,11 @@
 """What the demo shows about its made-up card. Needs no database."""
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from financial_core.accounts import Money
-from financial_core.card_rewards import RateKind, RewardCategory
+from financial_core.alerts import quarter_alerts
+from financial_core.card_rewards import RewardCategory
 from financial_core.cash_flow import cash_flow
 from financial_core.estimated_rewards import card_rewards
 
@@ -56,11 +57,9 @@ def test_the_amounts_agree_with_the_transactions() -> None:
     assert abs(card.earned.amount - exact / 100) <= Decimal("0.015")
 
 
-def test_only_the_next_quarter_is_open() -> None:
-    """The new quarter of the rotating rate is the one that needs its categories."""
-    (rotating,) = [d for d in HELD.rates if d.rate.kind == RateKind.ROTATING]
-    (own,) = HELD.added
-    assert own.rate == rotating.rate.rate
-    assert own.ends_on is not None
+def test_only_the_next_quarter_needs_its_categories() -> None:
     today = max(row.posted_on for row in ROWS)
-    assert own.ends_on + timedelta(days=1) == date(2026, 1, 1) == today + timedelta(1)
+    (alert,) = quarter_alerts(HELD, PRODUCT.id, PRODUCT.name, PRODUCT.unit, today)
+    assert (alert.account_id, alert.card) == (CARD, "Quarterly Cash")
+    assert alert.rate == 5
+    assert (alert.starts_on, alert.ends_on) == (date(2026, 1, 1), date(2026, 3, 31))
