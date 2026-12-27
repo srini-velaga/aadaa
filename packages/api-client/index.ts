@@ -3265,7 +3265,7 @@ export interface components {
             spent: string;
             /**
              * Usual
-             * @description The middle one of the last six full months, or of at least three.
+             * @description The middle one of the last six full months, or of at least three. Zero for a category that most of them don't have.
              */
             usual: string;
         };

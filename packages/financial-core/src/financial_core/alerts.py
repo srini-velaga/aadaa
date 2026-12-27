@@ -42,7 +42,8 @@ TOLD = timedelta(days=7)
 APART = timedelta(days=5)
 REGULAR = timedelta(days=45)
 SMALLEST_PAY = Decimal(100)
-_NOT_PAY = re.compile(r"\b(interest|int|dividends?)\b")
+_PAY = re.compile(r"\b(payroll|salary|wages)\b")
+_NOT_PAY = re.compile(r"\b(interest|intrst|dividend)|\b(int|div)\b")
 CENT = Decimal("0.01")
 
 
@@ -136,11 +137,13 @@ def alerts(
         return []
     first = first_days(accounts, transactions)
     found: list[CategoryAlert] = []
-    if today < months[-1].end:
-        *earlier, now = months
+    # A row can already be from tomorrow, in a month that has not begun here.
+    now = next((month for month in months if month.start <= today < month.end), None)
+    if now:
+        earlier = months[: months.index(now)][::-1]
         # Without a category, there is nothing to compare it with.
         for category in {c for row in now.spent if (c := row.shown_category)}:
-            alert = _category_alert(category, now, earlier[-USUAL_MONTHS:], first)
+            alert = _category_alert(category, now, earlier, first)
             if alert:
                 found.append(alert)
     found.sort(key=lambda a: (-a.over.amount, a.id))
@@ -164,14 +167,18 @@ def _early(
     full: Iterable[Iterable[Transaction]],
 ) -> bool:
     """Whether they added up to the usual month while much of it was still to come."""
-    spent = ZERO
+    spent: dict[date, Decimal] = {}
     for row in rows:
-        spent -= row.amount
-        if spent.amount >= usual:
-            day = row.posted_on
-            later = (_spent(r for r in m if r.posted_on.day > day.day) for m in full)
-            return month_end - day > LEFT and median(later) >= usual * ABOVE_SHARE
-    return False
+        spent[row.posted_on] = spent.get(row.posted_on, Decimal(0)) - row.amount.amount
+    # The day since which it has been reached. A refund can take it back in between.
+    since, total = None, Decimal(0)
+    for day in sorted(spent):
+        total += spent[day]
+        since = None if total < usual else since or day
+    if since is None or month_end - since <= LEFT:
+        return False
+    later = [_spent(r for r in month if r.posted_on.day > since.day) for month in full]
+    return median(later) >= usual * ABOVE_SHARE
 
 
 def _category_alert(
@@ -180,6 +187,7 @@ def _category_alert(
     earlier: Iterable[PeriodFlow],
     first: dict[UUID, date],
 ) -> CategoryAlert | None:
+    """Compare it with the full months among the earlier ones, the newest first."""
     rows = _in(now, category)
     full: list[list[Transaction]] = []
     for month in earlier:
@@ -191,7 +199,10 @@ def _category_alert(
             first[row.account_id] < late for row in (*rows, *before)
         ):
             full.append(before)
-    if len(full) < NEEDED_MONTHS:
+        if len(full) == USUAL_MONTHS:
+            break
+    # One that none of them has can be new only as a label.
+    if len(full) < NEEDED_MONTHS or not any(full):
         return None
     totals = [_spent(month) for month in full]
     usual = max(median(totals), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
@@ -213,18 +224,41 @@ def _category_alert(
     )
 
 
+def _kept(rows: Iterable[Transaction]) -> list[Transaction]:
+    """What came in, without what the same source took back later."""
+    kept: list[Transaction] = []
+    for row in sorted(rows, key=lambda r: (r.posted_on, -r.amount.amount)):
+        if row.amount.amount > 0:
+            kept.append(row)
+            continue
+        undone = [r for r in kept if r.amount.amount == -row.amount.amount]
+        if undone:
+            kept.remove(undone[-1])
+    return kept
+
+
+def _is_pay(name: str) -> bool:
+    text = name.casefold()
+    return bool(_PAY.search(text)) or not _NOT_PAY.search(text)
+
+
 def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]:
     """The newest of each source that pays regularly, the newest source first."""
     paid: dict[str, list[Transaction]] = {}
     for month in months[-3:]:
         for row in month.earned:
             source = vendor_key(row.merchant)
-            if source and row.amount.amount >= SMALLEST_PAY:
-                if not _NOT_PAY.search(source):
-                    paid.setdefault(source, []).append(row)
+            if source and _is_pay(row.merchant or ""):
+                paid.setdefault(source, []).append(row)
     found = []
-    for rows in paid.values():
-        newest = max(rows, key=lambda row: (row.posted_on, row.amount.amount, row.id))
+    for same in paid.values():
+        rows = [row for row in _kept(same) if row.amount.amount >= SMALLEST_PAY]
+        if not rows:
+            continue
+        last = max(row.posted_on for row in rows)
+        # The largest part of one that was split, so that a later part is not another.
+        parts = [row for row in rows if last - row.posted_on < APART]
+        newest = min(parts, key=lambda row: (-row.amount.amount, row.posted_on, row.id))
         day = newest.posted_on
         if today - day > TOLD or not any(
             APART <= day - row.posted_on <= REGULAR for row in rows

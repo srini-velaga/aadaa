@@ -75,7 +75,10 @@ class SpendingAlert(_Alert):
     period: Period
     spent: str = Field(description="In this month so far.")
     usual: str = Field(
-        description="The middle one of the last six full months, or of at least three."
+        description=(
+            "The middle one of the last six full months, or of at least three. Zero "
+            "for a category that most of them don't have."
+        )
     )
     over: str = Field(description="How much more was spent than usual.")
 

@@ -19,8 +19,10 @@ The usual month is the middle amount (the median) of a category's last six full 
 owner approved this rule on 2026-12-27.
 
 - With an even number of months, it is halfway between the two in the middle, in whole cents.
-  A month without the category counts as zero.
-- It takes at least three full months. Until then there is no spending alert.
+  A month without the category counts as zero, but at least one of them has to have it. A
+  category that none has can be new only as a label, such as one the owner just added.
+- It takes at least three full months. Until then there is no spending alert. When a month is not
+  full, an earlier one takes its place.
 - A month is not full when an account that was used for the category, in that month or in this
   one, has its first row more than a week into that month. This is the rule of
   [0041](0041-cash-flow-breakdown.md#what-is-compared), but for one category, so that a new card
@@ -39,7 +41,10 @@ The limits in the table are ours, not the owner's. They keep the list short:
 - A category that is usually empty has to have more than in any of those months.
 - Spending without a category has no usual month.
 - A category has one of the two alerts at a time. When the first becomes the second, it is new.
-- Of each source, only its newest pay is told. Interest and dividends are not pay.
+- The usual month counts as reached on the day since which it has been, so a refund can undo it.
+- Of each source, only its newest pay is told. Parts that arrive within five days are one, told
+  by the largest. Pay that was taken back in full is not told.
+- Interest and dividends are not pay. They are known by their names only.
 
 ## Limits
 
@@ -47,7 +52,10 @@ The limits in the table are ours, not the owner's. They keep the list short:
 - The first pay from a new source is not told.
 - Pay without a name, or with one that changes each time, is not recognized. A regular income
   that is not pay, such as a pension, is.
-- A bill that is paid once a year is above usual in its month.
+- A bill that is paid once a year, or twice in one month, is above usual in its month.
+- Transactions that moved to another category count for the month in which they were posted. While
+  only some of them have moved, the usual month of the new one is too small.
+- An account whose history has a gap, such as one from two CSV files, counts as zero in between.
 - Months are those of UTC, as in the breakdown.
 
 A recurring payment that went up is not told yet. Finding recurring payments has its own

@@ -1,6 +1,7 @@
 """What Overview tells the owner without being asked. See ADR 0043."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from uuid import UUID
 
@@ -14,14 +15,16 @@ from financial_core.alerts import (
 )
 from financial_core.connections import ConnectionState
 from financial_core.ledger import Category, Transaction
-from test_breakdown import ACCOUNTS, CHECKING, OWNER, SAVINGS, row
+from test_breakdown import ACCOUNTS, CHECKING, OWNER, SAVINGS, row, usd
 
 MONTHS = ("2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10")
 NOW = date(2026, 11, 21)
 
 
-def told(rows: Iterable[Transaction], today: date = NOW) -> list[Alert]:
-    return alerts(OWNER, ACCOUNTS, rows, (), today)
+def told(
+    rows: Iterable[Transaction], today: date = NOW, last_day: date | None = None
+) -> list[Alert]:
+    return alerts(OWNER, ACCOUNTS, rows, (), today, last_day=last_day)
 
 
 def said(rows: Iterable[Transaction], today: date = NOW) -> list[tuple[str, ...]]:
@@ -86,6 +89,44 @@ def test_a_month_in_which_the_account_began_late_is_not_full() -> None:
         row("2026-11-12", "-400", Category.DINING),
     ]
     assert said(rows) == []
+
+
+def test_the_last_six_full_months_can_begin_earlier() -> None:
+    # The checking account began late in October, and had dining in it then.
+    amounts = ("100", "100", "100", "200", "200", "200")
+    rows = [
+        *(
+            row(f"2026-{month:02}-02", f"-{amount}", Category.DINING)
+            for month, amount in zip(range(4, 10), amounts, strict=True)
+        ),
+        row("2026-10-15", "-900", Category.DINING, account=CHECKING),
+        row("2026-11-02", "-400", Category.DINING),
+    ]
+    (alert,) = [a for a in told(rows) if isinstance(a, CategoryAlert)]
+    assert str(alert.usual.amount) == "150.00"
+
+
+def test_a_label_that_is_new_has_no_usual_month() -> None:
+    # What was spent on it before had another category, so nothing is known.
+    own = UUID(int=77)
+    chosen = [
+        replace(
+            row(day, "-60", Category.DINING),
+            user_category=Category.OTHER,
+            user_own_category=own,
+        )
+        for day in ("2026-11-03", "2026-11-04")
+    ]
+    before = each_month("300", "300", "300", "300")
+    assert said([*before, *chosen]) == []
+    unnamed = each_month("300", "300", "300", category=None)
+    assert said([*unnamed, row("2026-11-02", "-300", Category.GROCERIES)]) == []
+    # With a month that has it, there is something to compare.
+    earlier = replace(
+        chosen[0], id=UUID(int=78), posted_on=date(2026, 10, 9), amount=usd("-10")
+    )
+    ((kind, category, spent, _),) = said([*before, earlier, *chosen])
+    assert (kind, category, spent) == ("above_usual", str(own), "120")
 
 
 def test_a_new_card_only_hides_the_categories_it_was_used_for() -> None:
@@ -162,6 +203,20 @@ def test_reaching_the_usual_month_early_is_said() -> None:
     assert said(late, end) == []
 
 
+def test_a_refund_counts_for_when_the_usual_month_was_reached() -> None:
+    end = date(2026, 11, 30)
+    bought = row("2026-11-03", "-400", Category.GROCERIES)
+    # It was only reached for good on the 28th.
+    for refund_day in ("03", "04"):
+        rows = [
+            *GROCERIES,
+            bought,
+            row(f"2026-11-{refund_day}", "390", Category.GROCERIES),
+            row("2026-11-28", "-390", Category.GROCERIES),
+        ]
+        assert said(rows, end) == []
+
+
 def test_a_small_category_is_not_said_to_be_reached() -> None:
     rows = [
         *(row(f"{m}-{d}", "-20", Category.DINING) for m in MONTHS for d in (10, 25)),
@@ -199,6 +254,52 @@ def test_only_the_current_month_is_told() -> None:
     rows = [*each_month("100", "100", "100", "900")]
     assert len(said(rows, date(2026, 10, 31))) == 1
     assert said(rows, date(2026, 11, 1)) == []
+
+
+def test_a_row_from_tomorrow_does_not_end_the_month() -> None:
+    # Where it is already December, a bank can report one.
+    today, tomorrow = date(2026, 11, 30), date(2026, 12, 1)
+    rows = [
+        *each_month("400", "400", "400"),
+        row("2026-11-12", "-600", Category.DINING),
+        row("2026-12-01", "-5", Category.DINING),
+    ]
+    (alert,) = told(rows, today, tomorrow)
+    assert isinstance(alert, CategoryAlert)
+    assert (alert.period, str(alert.spent.amount)) == ("2026-11", "600")
+    assert told(rows, tomorrow, tomorrow) == []
+
+
+def test_january_is_compared_with_the_year_before() -> None:
+    rows = [
+        *each_month("100", "100"),
+        row("2026-11-20", "-100", Category.DINING),
+        row("2026-12-20", "-100", Category.DINING),
+        row("2027-01-04", "-200", Category.DINING),
+        pay("2026-12-16"),
+        pay("2026-12-31"),
+    ]
+    found = told(rows, date(2027, 1, 5))
+    assert [(a.kind, a.period) for a in found if isinstance(a, CategoryAlert)] == [
+        ("above_usual", "2027-01")
+    ]
+    assert paychecks(rows, date(2027, 1, 5)) == ["2026-12-31 1300 Payroll 8812"]
+
+
+def test_what_is_above_usual_comes_before_what_was_reached() -> None:
+    rows = [
+        *GROCERIES,
+        *each_month("100", "100", "100"),
+        row("2026-11-10", "-440", Category.GROCERIES),
+        row("2026-11-12", "-150", Category.DINING),
+        pay("2026-11-06"),
+        pay("2026-11-20"),
+    ]
+    assert [alert.id.split(":")[0] for alert in told(rows)] == [
+        "above_usual",
+        "usual_reached",
+        "paycheck",
+    ]
 
 
 def test_the_largest_difference_comes_first() -> None:
@@ -247,6 +348,38 @@ def test_only_the_newest_of_a_source_is_told() -> None:
         pay("2026-11-20", "1100"),
     ]
     assert paychecks(rows) == ["2026-11-20 1100 Payroll 8812"]
+
+
+def test_the_second_part_of_a_paycheck_is_not_another_one() -> None:
+    first = [pay("2026-11-06"), pay("2026-11-19", "1100")]
+    ids = [a.id for a in told(first) if isinstance(a, PaycheckAlert)]
+    both = told([*first, pay("2026-11-20", "200")])
+    assert [a.id for a in both if isinstance(a, PaycheckAlert)] == ids
+
+
+def test_a_paycheck_that_was_taken_back_is_not_told() -> None:
+    rows = [pay("2026-11-06"), pay("2026-11-19"), pay("2026-11-20", "-1300")]
+    assert paychecks(rows) == []
+    # The next one is.
+    later = [*rows, pay("2026-11-21")]
+    assert paychecks(later) == ["2026-11-21 1300 Payroll 8812"]
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("INTEREST-PAID", 0),
+        ("Dividend/Interest", 0),
+        ("INTRST PYMNT", 0),
+        ("VANGUARD BND DIV", 0),
+        ("INT EARNED", 0),
+        ("Sweetwater INT Payroll", 1),
+        ("Pinterest Inc", 1),
+    ],
+)
+def test_interest_is_told_apart_by_its_name(name: str, expected: int) -> None:
+    rows = [pay("2026-11-06", merchant=name), pay("2026-11-20", merchant=name)]
+    assert len(paychecks(rows)) == expected
 
 
 @pytest.mark.parametrize(
