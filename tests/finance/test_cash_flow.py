@@ -45,6 +45,7 @@ def row(
     currency: str = "USD",
     left_out: bool = False,
     rule: Category | None = None,
+    label: Category | None = None,
 ) -> Transaction:
     return Transaction(
         owner_id=OWNER,
@@ -57,6 +58,7 @@ def row(
         provider_category=category,
         user_category=override,
         rule_category=rule,
+        automatic_category=label,
         left_out=left_out,
     )
 
@@ -727,3 +729,83 @@ def test_a_rule_to_transfer_never_makes_any_other_row_count() -> None:
 def test_a_rule_to_income_counts_money_in_and_leaves_spending() -> None:
     result = flow([row(1, CARD, "-40", SHOPPING), row(2, CARD, "25", rule=INCOME)])
     assert_totals(result, "25", "40")
+
+
+LABELS = (None, INCOME, Category.SENT_TO_PEOPLE, Category.RECEIVED_FROM_PEOPLE)
+
+
+def test_money_sent_to_people_is_spending_as_it_was_without_a_label() -> None:
+    sent = Category.SENT_TO_PEOPLE
+    flow = cash_flow(OWNER, ACCOUNTS, [row(1, CHECKING, "-40", label=sent)])
+    assert flow.spending.amount == Decimal(40)
+    assert flow.categories == ((sent, Money(Decimal(40), "USD")),)
+
+
+def test_money_received_from_people_is_kept_apart() -> None:
+    received = Category.RECEIVED_FROM_PEOPLE
+    rows = [
+        row(1, CHECKING, "1000", INCOME),
+        row(2, CHECKING, "40", label=received),
+        row(3, CHECKING, "30", override=received),
+        row(4, CHECKING, "20", rule=received),
+    ]
+    flow = cash_flow(OWNER, ACCOUNTS, rows)
+    assert (flow.income.amount, flow.spending.amount) == (Decimal(1000), Decimal(0))
+    assert flow.not_counted == ids(2, 3, 4)
+    # It has a name, so nobody has to look at it.
+    assert flow.unclassified == ()
+
+
+def test_a_label_can_make_a_cash_redemption_income() -> None:
+    flow = cash_flow(OWNER, ACCOUNTS, [row(1, CARD, "25", label=INCOME)])
+    assert (flow.income.amount, flow.spending.amount) == (Decimal(25), Decimal(0))
+
+
+def test_a_label_never_answers_for_a_possible_transfer() -> None:
+    rows = [
+        row(1, CHECKING, "-40", label=Category.SENT_TO_PEOPLE),
+        row(2, SAVINGS, "40", label=Category.RECEIVED_FROM_PEOPLE),
+        row(3, CHECKING, "-25", label=Category.SENT_TO_PEOPLE),
+        row(4, SAVINGS, "25", label=INCOME),
+    ]
+    flow = cash_flow(OWNER, ACCOUNTS, rows)
+    assert flow.transfers.review == (pair(1, 2), pair(3, 4))
+    # Both could be moves of one's own, so nothing counts before the answer.
+    assert flow.unclassified == ids(1, 2, 3, 4)
+    assert flow.income == flow.spending == Money(Decimal(0), "USD")
+    no = [TransferDecision(pair(1, 2), False), TransferDecision(pair(3, 4), False)]
+    flow = cash_flow(OWNER, ACCOUNTS, rows, no)
+    assert (flow.income.amount, flow.spending.amount) == (Decimal(25), Decimal(65))
+    assert flow.not_counted == ids(2)
+
+
+def test_labels_never_change_a_match_or_what_is_spent() -> None:
+    """Through every mix of labels and categories in a small ledger."""
+    known = (None, TRANSFER, SHOPPING, INCOME)
+    for categories in product(known, repeat=3):
+        plain = [
+            row(1, CHECKING, "-40", categories[0]),
+            row(2, SAVINGS, "40", categories[1]),
+            row(3, CARD, "40", categories[2], day=2),
+        ]
+        before = cash_flow(OWNER, ACCOUNTS, plain)
+        for labels in product(LABELS[1:], repeat=3):
+            # Only what has no category gets a label, and only money out is sent.
+            labelled = [
+                replace(
+                    each,
+                    automatic_category=None
+                    if each.provider_category
+                    else Category.SENT_TO_PEOPLE
+                    if each.amount.amount < 0
+                    else INCOME
+                    if label == INCOME
+                    else Category.RECEIVED_FROM_PEOPLE,
+                )
+                for each, label in zip(plain, labels, strict=True)
+            ]
+            after = cash_flow(OWNER, ACCOUNTS, labelled)
+            assert after.transfers == before.transfers
+            assert after.spending == before.spending
+            assert after.one_sided == before.one_sided
+            assert {*after.unclassified, *after.not_counted} <= {*before.unclassified}

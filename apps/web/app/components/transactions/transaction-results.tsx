@@ -10,7 +10,7 @@ import {
   TransactionAmount,
   type DisplayRow,
 } from "./transaction-sign";
-import { CategoryChip, CategoryIcon } from "../category";
+import { AutoMark, CategoryChip, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
 import {
@@ -22,6 +22,7 @@ import {
   categoryLabel,
   effectiveCategory,
   formatTransactionDate,
+  isAutomatic,
   unsavedTransactions,
 } from "./transactions.format";
 import {
@@ -74,6 +75,7 @@ function TransactionRow({
   const id = useId();
   const sign = transactionSign(transaction, accounts, categories, other);
   const category = effectiveCategory(transaction);
+  const automatic = isAutomatic(transaction);
   const date = formatTransactionDate(transaction.date);
   const label = categoryLabel(category, categories);
   // The one line on phones has no room for the same words twice.
@@ -111,7 +113,8 @@ function TransactionRow({
           </button>
           <p aria-hidden="true" className="text-sm text-muted lg:hidden">
             {date}
-            {shortLabel && ` · ${shortLabel}`}
+            {shortLabel && ` · ${shortLabel}`}{" "}
+            {shortLabel && automatic ? <AutoMark /> : null}
             <span className="block">{account}</span>
           </p>
           {sign && !other && (
@@ -122,7 +125,8 @@ function TransactionRow({
         </div>
       </td>
       <td role="cell" id={`${id}-category`} className={column}>
-        <CategoryChip category={category} label={label} />
+        <CategoryChip category={category} label={label} />{" "}
+        {automatic ? <AutoMark /> : null}
       </td>
       <td role="cell" id={`${id}-account`} className={`${column} text-sm`}>
         {account}

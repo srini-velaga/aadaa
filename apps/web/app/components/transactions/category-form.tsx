@@ -3,7 +3,11 @@ import { AlertCircle } from "lucide-react";
 import { CategoryFields } from "./category-fields";
 import { Pills } from "./pills";
 import { RuleMatches } from "./rule-matches";
-import { categoryEffect, categoryLabel } from "./transactions.format";
+import {
+  categoryEffect,
+  categoryLabel,
+  startingCategory,
+} from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
   INPUT_CLASS,
@@ -273,7 +277,7 @@ export function CategoryForm({
         <option value="">
           {transaction.ruleCategory ? "Use your rule" : "Use original"} (
           {categoryLabel(
-            transaction.ruleCategory ?? transaction.providerCategory,
+            transaction.ruleCategory ?? startingCategory(transaction),
             categories,
           )}
           )

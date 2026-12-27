@@ -704,9 +704,9 @@ def _cash_flow(
     ]
     excluded.sort(key=lambda row: (row.posted_on, row.id), reverse=True)
     chosen = [row.id for row in excluded if row.reason == "left_out_by_owner"]
-    # The owner said that these two kinds do not count, so nothing is missing.
-    by_owner = ("left_out_by_owner", "not_counted_category")
-    uncounted = [row.id for row in excluded if row.reason not in by_owner]
+    # These two kinds do not count on purpose, so nothing is missing.
+    settled = ("left_out_by_owner", "not_counted_category")
+    uncounted = [row.id for row in excluded if row.reason not in settled]
 
     review = transfers(period.transfers.review)
     joined = {*period.transfers.matched, *period.transfers.review}

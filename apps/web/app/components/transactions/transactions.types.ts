@@ -73,6 +73,8 @@ export interface TransactionRecord {
   ruleCategory: string | null;
   /** Null for an older rule, for exactly this merchant. Left out by an older API. */
   ruleKeyword?: string | null;
+  /** Our own label for one without an original category. Left out by an older API. */
+  automaticCategory?: string | null;
   exclusion: TransactionExclusion | null;
   /** Left out by an API from before RKI-109. */
   transfers?: readonly TransactionTransfer[];

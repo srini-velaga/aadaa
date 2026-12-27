@@ -20,7 +20,7 @@ from financial_core.cash_flow import (
     cash_flow,
     match_transfers,
 )
-from financial_core.ledger import Category, Transaction
+from financial_core.ledger import LABELS, Category, Transaction
 from postgres import add_account, admin, runtime  # noqa: F401
 from sqlalchemy import Connection, Engine, select, text
 
@@ -214,7 +214,7 @@ def test_storage_rejects_invalid_rows(runtime: Engine) -> None:  # noqa: F811
         row = record(conn, DEMO, "a")
         # The same source ID in another account is a different transaction.
         assert record(conn, DEMO, "a", account_id=CARD) != row
-        for category in (None, *Category):
+        for category in (None, *(set(Category) - LABELS)):
             record(conn, DEMO, f"{category}", provider_category=category)
         precise = record(conn, DEMO, "precise", "-1.23456789123456789")
         rows = {r.id: r for r in load_ledger(conn, DEMO)[0]}
@@ -243,6 +243,7 @@ def test_storage_rejects_invalid_rows(runtime: Engine) -> None:  # noqa: F811
         (TransactionRow, values | {"amount": Decimal("Infinity")}, "23514"),
         (TransactionRow, values | {"amount": None}, "23502"),
         (TransactionRow, values | {"provider_category": "salary"}, "23514"),
+        (TransactionRow, values | {"provider_category": "sent_to_people"}, "23514"),
         (CategoryOverride, override | {"category": "salary"}, "23514"),
         (CategoryOverride, override | {"category": None}, "23502"),
         (TransferLink, link, "23514"),

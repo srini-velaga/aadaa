@@ -4,6 +4,7 @@ import {
   categoryLabel,
   effectiveCategory,
   formatTransactionAmount,
+  isAutomatic,
   totalName,
 } from "./transactions.format";
 import type {
@@ -94,6 +95,7 @@ type SignInput = Pick<
   | "providerCategory"
   | "ruleCategory"
   | "categoryOverride"
+  | "automaticCategory"
 > & { accountId?: string };
 
 export function transactionSign(
@@ -110,7 +112,10 @@ export function transactionSign(
     case "unsupported_currency":
       return { Icon: Coins, label: "Other currency" };
     case "uncategorized":
-      return { Icon: Tag, label: "No category" };
+      // Our own label is no answer to whether it is a transfer.
+      return isAutomatic(transaction)
+        ? { Icon: Repeat, label: "Possible transfer" }
+        : { Icon: Tag, label: "No category" };
     case "not_counted_category":
       return {
         Icon: CircleMinus,
@@ -157,7 +162,8 @@ export function rowCategory(
 ) {
   const label = categoryLabel(effectiveCategory(transaction), categories);
   return sign &&
-    (transaction.exclusion?.kind === "uncategorized" ||
+    ((transaction.exclusion?.kind === "uncategorized" &&
+      effectiveCategory(transaction) === null) ||
       label === transaction.merchant ||
       label === sign.label)
     ? ""
