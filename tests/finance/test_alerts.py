@@ -1,21 +1,25 @@
 """What Overview tells the owner without being asked. See ADR 0043."""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from uuid import UUID
 
 import pytest
+from financial_core.accounts import Money
 from financial_core.alerts import (
     Alert,
     CategoryAlert,
     PaycheckAlert,
+    PriceAlert,
     alerts,
     bank_alert,
+    price_alerts,
 )
 from financial_core.connections import ConnectionState
 from financial_core.ledger import Category, Transaction
 from test_breakdown import ACCOUNTS, CHECKING, OWNER, SAVINGS, row, usd
+from test_recurring import found, pays, priced
 
 MONTHS = ("2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10")
 NOW = date(2026, 11, 21)
@@ -491,3 +495,144 @@ def test_a_bank_that_breaks_again_is_a_new_alert() -> None:
     first, second = (datetime(2026, 11, day, 9, tzinfo=UTC) for day in (3, 4))
     assert len({told_at(None), told_at(first), told_at(second)}) == 3
     assert told_at(first) == told_at(first)
+
+
+def risen(
+    rows: Iterable[Transaction], today: date = NOW, dropped: Collection[UUID] = ()
+) -> list[PriceAlert]:
+    return price_alerts(found(rows, today, dropped=dropped), today)
+
+
+def rises(rows: Iterable[Transaction], today: date = NOW) -> list[str]:
+    return [f"{a.name} {a.before.amount} {a.amount.amount}" for a in risen(rows, today)]
+
+
+def test_a_recurring_payment_that_went_up_is_told() -> None:
+    rows = priced((8, 9, 10, 11), "15.49", "15.49", "15.49", "17.99")
+    (alert,) = risen(rows)
+    assert alert == PriceAlert(
+        id=f"price_rise:{rows[3].id}",
+        payment_id=rows[0].id,
+        name="Streamly",
+        category=Category.ENTERTAINMENT,
+        posted_on=date(2026, 11, 10),
+        before=usd("15.49"),
+        amount=usd("17.99"),
+    )
+    assert alert.rise == usd("2.50")
+    # The ID is what is stored once it was read. Older history does not bring it back.
+    (same,) = risen([*priced((7,), "15.49"), *rows])
+    assert same.id == alert.id and same.payment_id != alert.payment_id
+
+
+def test_a_rise_is_told_once_for_a_month() -> None:
+    rows = priced((7, 8, 9, 10, 11), "15", "15", "15", "18", "18")
+    assert risen(rows[:3], date(2026, 10, 9)) == []
+    (first,) = risen(rows[:4], date(2026, 10, 10))
+    assert risen(rows[:4], date(2026, 11, 9)) == [first]
+    assert risen(rows, date(2026, 11, 10)) == []
+    # A weekly one is told as long, although it was paid at the new price since then.
+    weekly = [
+        *pays("2026-10-20", "2026-10-27", "2026-11-03", amount="20"),
+        *pays("2026-11-10", "2026-11-17", amount="25"),
+    ]
+    (alert,) = risen(weekly)
+    assert alert.id == f"price_rise:{weekly[3].id}"
+    assert alert.posted_on == date(2026, 11, 10)
+
+
+def test_a_second_rise_is_another_alert() -> None:
+    rows = priced((5, 6, 7, 8, 9, 10, 11), "10", "10", "10", "12", "12", "12", "15")
+    (first,) = risen(rows[:4], date(2026, 8, 20))
+    (second,) = risen(rows)
+    assert (first.before, first.amount) == (usd("10"), usd("12"))
+    assert (second.before, second.amount) == (usd("12"), usd("15"))
+    assert first.payment_id == second.payment_id and first.id != second.id
+
+
+def test_a_bill_that_varies_did_not_go_up() -> None:
+    def power(*amounts: str) -> list[Transaction]:
+        first = 12 - len(amounts)
+        return [
+            replace(r, provider_category=Category.UTILITIES)
+            for r in priced(range(first, 12), *amounts, merchant="Power")
+        ]
+
+    assert rises(power("81", "95", "120", "88", "110")) == []
+    # A few equal ones, such as the lowest bill all summer, do not make it steady. With
+    # nothing before them, it cannot be known.
+    year = ("120", "100", "80", "60", "45", "30", "30", "30", "30", "30", "45")
+    assert rises(power(*year)) == []
+    assert rises(power(*year[5:])) == ["Power 30 45"]
+    # Neither is one that was steady for long, but is not any more.
+    recent = ("80", "95", "110", "90", "90", "120")
+    assert rises(power(*["80"] * 5, *recent)) == []
+    # Neither is one that goes up twice in a row.
+    assert rises(power("80", "80", "80", "90", "100")) == []
+    # One that cost the same each time is told.
+    assert rises(power("80", "80", "80", "80", "90")) == ["Power 80 90"]
+
+
+def test_the_old_price_has_to_be_known() -> None:
+    # The first payment can be for a part of the time.
+    weekly = [
+        *pays("2026-10-28", amount="8"),
+        *pays("2026-11-04", "2026-11-11", "2026-11-18", amount="15"),
+    ]
+    assert [len(p.payments) for p in found(weekly)] == [4]
+    assert rises(weekly) == []
+    # A yearly one is known after two, and then once is enough.
+    yearly = [
+        *pays("2025-11-12", amount="600", merchant="Insurance"),
+        *pays("2026-11-12", amount="640", merchant="Insurance"),
+    ]
+    assert rises(yearly) == ["Insurance 600 640"]
+
+
+def test_a_cheaper_price_is_no_alert() -> None:
+    assert rises(priced((8, 9, 10, 11), "18", "18", "18", "15")) == []
+    # Neither is one that went up and came down again.
+    weekly = [
+        *pays("2026-10-13", "2026-10-20", "2026-10-27", amount="20"),
+        *pays("2026-11-03", "2026-11-10", amount="25"),
+        *pays("2026-11-17", amount="20"),
+    ]
+    assert len(found(weekly)) == 1
+    assert rises(weekly) == []
+
+
+@pytest.mark.parametrize(("now", "expected"), [("55.99", 0), ("56", 1)])
+def test_less_than_a_dollar_is_no_news(now: str, expected: int) -> None:
+    assert len(risen(priced((8, 9, 10, 11), "55", "55", "55", now))) == expected
+
+
+def test_another_currency_is_not_a_new_price() -> None:
+    abroad = [
+        replace(r, amount=Money(r.amount.amount, "EUR"))
+        for r in priced((5, 6, 7, 8), "15", "15", "15", "15")
+    ]
+    rows = [*abroad, *priced((9, 10, 11), "18", "18", "18")]
+    assert len(found(rows)) == 1
+    assert risen(rows) == []
+    assert risen([*abroad, *priced((11,), "18")]) == []
+
+
+def test_a_dropped_or_ended_payment_did_not_go_up() -> None:
+    rows = priced((8, 9, 10, 11), "15", "15", "15", "18")
+    assert len(risen(rows)) == 1
+    assert risen(rows, dropped={rows[0].id}) == []
+    weekly = [
+        *pays("2026-10-13", "2026-10-20", "2026-10-27", amount="20"),
+        *pays("2026-11-03", amount="25"),
+    ]
+    assert len(risen(weekly, date(2026, 11, 4))) == 1
+    assert [p.stopped for p in found(weekly)] == [True]
+    assert risen(weekly) == []
+
+
+def test_the_largest_rise_comes_first() -> None:
+    rows = [
+        *priced((8, 9, 10, 11), "15", "15", "15", "18", merchant="Streamly"),
+        *priced((8, 9, 10, 11), "90", "90", "90", "99", merchant="Gym", day=3),
+    ]
+    assert rises(rows) == ["Gym 90 99", "Streamly 15 18"]

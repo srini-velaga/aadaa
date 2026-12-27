@@ -8,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from finance_api import app
+from financial_core.breakdown import month_shift
 from financial_core.connections import ConnectionState
 from financial_core.ledger import Category
 from postgres import admin  # noqa: F401
@@ -164,6 +165,68 @@ def test_a_read_alert_stays_read_until_all_come_back(
     assert told(call) == {"bank_sign_in": False, "above_usual": False}
     call(1, "POST", f"{ALERTS}/read", 422, json={"id": "x" * 101})
     call(1, "POST", f"{ALERTS}/read", 422, json={})
+
+
+def subscribe(conn: sa.Connection, owner: UUID, *amounts: str) -> list[UUID]:
+    """Pay each month, the last time three days ago."""
+    last = datetime.now(UTC).date() - timedelta(days=3)
+    return [
+        record(
+            conn,
+            owner,
+            f"Streamly {len(amounts) - at}",
+            amount,
+            merchant="Streamly",
+            posted_on=month_shift(last, at + 1 - len(amounts)),
+            provider_category=Category.ENTERTAINMENT,
+        )
+        for at, amount in enumerate(amounts)
+    ]
+
+
+def test_a_recurring_payment_that_went_up(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = subscribe(conn, owners[1], "-15.49", "-15.49", "-15.49", "-17.99")
+        subscribe(conn, owners[2], "-15.49", "-15.49", "-15.49", "-15.49")
+    (alert,) = call(1, "GET", ALERTS)["alerts"]
+    assert alert == {
+        "id": f"price_rise:{rows[3]}",
+        "read": False,
+        "kind": "price_rise",
+        "payment_id": str(rows[0]),
+        "name": "Streamly",
+        "category": "entertainment",
+        "posted_on": f"{datetime.now(UTC).date() - timedelta(days=3)}",
+        "amount_before": "15.49",
+        "amount": "17.99",
+        "rise": "2.50",
+    }
+    assert told(call, 2) == {}
+    # It agrees with the payment that a click on it opens.
+    (payment,) = call(1, "GET", "/v1/recurring-payments")["payments"]
+    assert {k: payment[k] for k in ("id", "amount_before", "amount")} == {
+        "id": alert["payment_id"],
+        "amount_before": "15.49",
+        "amount": "17.99",
+    }
+
+    call(2, "POST", f"{ALERTS}/read", json={"id": alert["id"]})
+    assert told(call) == {"price_rise": False}
+    for _ in range(2):
+        call(1, "POST", f"{ALERTS}/read", json={"id": alert["id"]})
+        assert told(call) == {"price_rise": True}
+    call(1, "POST", f"{ALERTS}/reset")
+    assert told(call) == {"price_rise": False}
+
+    url = f"/v1/recurring-payments/{rows[0]}"
+    call(1, "PUT", url, json={"dropped": True})
+    assert told(call) == {}
+    call(1, "PUT", url, json={"dropped": False})
+    assert told(call) == {"price_rise": False}
 
 
 def test_what_was_read_long_ago_is_forgotten(

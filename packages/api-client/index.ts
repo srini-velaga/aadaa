@@ -1584,7 +1584,7 @@ export interface components {
              * Alerts
              * @description The most important first, with those that were read.
              */
-            alerts: (components["schemas"]["SignInAlert"] | components["schemas"]["SpendingAlert"] | components["schemas"]["IncomeAlert"])[];
+            alerts: (components["schemas"]["SignInAlert"] | components["schemas"]["SpendingAlert"] | components["schemas"]["IncomeAlert"] | components["schemas"]["PriceRiseAlert"])[];
             /**
              * As Of
              * Format: date-time
@@ -3304,6 +3304,52 @@ export interface components {
             amount: string;
             /** Currency */
             currency: string;
+        };
+        /** PriceRiseAlert */
+        PriceRiseAlert: {
+            /** Amount */
+            amount: string;
+            /** Amount Before */
+            amount_before: string;
+            /**
+             * Category
+             * @description Null is uncategorized. An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Id
+             * @description Stays the same for as long as the alert says the same thing.
+             */
+            id: string;
+            /**
+             * @description A recurring payment that usually costs the same went up by $1 or more. Told for a month. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "price_rise";
+            /** Name */
+            name: string;
+            /**
+             * Payment Id
+             * Format: uuid
+             * @description The ID that this payment has now in the recurring payments.
+             */
+            payment_id: string;
+            /**
+             * Posted On
+             * Format: date
+             * @description When the new price was first paid.
+             */
+            posted_on: string;
+            /**
+             * Read
+             * @description Always false in the demo, which stores nothing.
+             */
+            read: boolean;
+            /**
+             * Rise
+             * @description How much more it costs each time.
+             */
+            rise: string;
         };
         /** ReadAlert */
         ReadAlert: {
