@@ -11,7 +11,7 @@ from base64 import b64encode
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from typing import Any
 from uuid import UUID, uuid4
@@ -116,6 +116,10 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "PUT /v1/transactions/{transaction_id}/left-out": {
         Activity.TRANSACTION_LEFT_OUT,
         Activity.TRANSACTION_BROUGHT_BACK,
+    },
+    "PUT /v1/recurring-payments/{payment_id}": {
+        Activity.NOT_RECURRING_CHOSEN,
+        Activity.NOT_RECURRING_REMOVED,
     },
     "PUT /v1/transfers/{outflow_id}/{inflow_id}": {
         Activity.TRANSFER_ANSWERED,
@@ -453,6 +457,24 @@ def own_accounts(person: Person) -> str:
     asked["counted"], removed = False, (Activity.CATEGORY_RULE_REMOVED, stored["id"])
     person.does("PUT", of_card, 200, asked, removed)
     person.does("PUT", of_card, 200, asked)
+    with person.engine.begin() as conn:
+        first, *_ = (
+            record(
+                conn,
+                person.owner,
+                f"again {weeks}",
+                account_id=UUID(account_id),
+                merchant=SHOP,
+                posted_on=datetime.now(UTC).date() - timedelta(weeks=weeks),
+            )
+            for weeks in (3, 2, 1)
+        )
+    for dropped, action in (
+        (True, Activity.NOT_RECURRING_CHOSEN),
+        (False, Activity.NOT_RECURRING_REMOVED),
+    ):
+        path, answer = f"/v1/recurring-payments/{first}", {"dropped": dropped}
+        person.once("PUT", path, 200, answer, action, first)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),

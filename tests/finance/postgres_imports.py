@@ -44,6 +44,7 @@ from database.models import (
 from database.portfolio import seed_portfolio
 from database.private import private_engine
 from database.provision_demo import provision
+from database.recurring import drop_payment, dropped_payments
 from database.seed import seed
 
 IMPORTS = "/v1/imports"
@@ -543,6 +544,8 @@ def test_undo_removes_the_answers_about_its_rows_only(
         assert answer_transfer(conn, owners[1], TransferPair(out, kept), True)
         assert set_left_out(conn, owners[1], shop, True)
         assert set_left_out(conn, owners[1], kept, True)
+        for row in (shop, kept):
+            drop_payment(conn, owners[1], row)
     send(1, "DELETE", f"{IMPORTS}/{preview['id']}", 204)
     with admin.begin() as conn:
         ledger, decisions = load_ledger(conn, owners[1])
@@ -555,6 +558,7 @@ def test_undo_removes_the_answers_about_its_rows_only(
         assert [d.pair for d in decisions] == [TransferPair(out, kept)]
         marks = conn.scalars(select(LeftOutTransaction.transaction_id)).all()
         assert marks == [kept]
+        assert dropped_payments(conn, owners[1]) == {kept}
 
 
 def test_the_private_login_changes_imported_rows_only(

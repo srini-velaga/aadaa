@@ -371,6 +371,23 @@ class LeftOutTransaction(Base):
     )
 
 
+class NotRecurring(Base):
+    """A payment of the owner's that they do not want in the recurring ones.
+
+    It stands for every payment that it is found to come back with. See ADR 0044."""
+
+    __tablename__ = "not_recurring"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"],
+            ["transactions.owner_id", "transactions.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
 class CategoryRule(Base):
     """The category that the owner always wants for a merchant or a keyword.
 

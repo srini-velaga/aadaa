@@ -27,6 +27,7 @@ from database.activity import record_activity
 from database.models import (
     CategoryOverride,
     LeftOutTransaction,
+    NotRecurring,
     OwnCategory,
     PossibleCopy,
     TransactionRow,
@@ -974,6 +975,7 @@ def answered_transactions(conn: Connection, owner_id: UUID) -> set[UUID]:
     held = (
         (CategoryOverride.owner_id, CategoryOverride.transaction_id),
         (LeftOutTransaction.owner_id, LeftOutTransaction.transaction_id),
+        (NotRecurring.owner_id, NotRecurring.transaction_id),
         (TransferLink.owner_id, TransferLink.outflow_id),
         (TransferLink.owner_id, TransferLink.inflow_id),
     )
@@ -997,20 +999,18 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
             .values(owner_id=owner_id, transaction_id=new_id, **chosen._mapping)
             .on_conflict_do_nothing()
         )
-    left_out = conn.scalar(
-        sa.delete(LeftOutTransaction)
-        .where(
-            LeftOutTransaction.owner_id == owner_id,
-            LeftOutTransaction.transaction_id == old_id,
+    for table in (LeftOutTransaction, NotRecurring):
+        held = conn.scalar(
+            sa.delete(table)
+            .where(table.owner_id == owner_id, table.transaction_id == old_id)
+            .returning(table.transaction_id)
         )
-        .returning(LeftOutTransaction.transaction_id)
-    )
-    if left_out is not None:
-        conn.execute(
-            insert(LeftOutTransaction)
-            .values(owner_id=owner_id, transaction_id=new_id)
-            .on_conflict_do_nothing()
-        )
+        if held is not None:
+            conn.execute(
+                insert(table)
+                .values(owner_id=owner_id, transaction_id=new_id)
+                .on_conflict_do_nothing()
+            )
     links = conn.execute(
         sa.delete(TransferLink)
         .where(

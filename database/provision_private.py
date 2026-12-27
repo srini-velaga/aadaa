@@ -148,6 +148,10 @@ def provision_private() -> None:
             GRANT SELECT, INSERT (owner_id, alert), DELETE ON public.alert_reads
                 TO finance_private
         """)
+        # Which recurring payments were dropped, ADR 0044.
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE ON public.not_recurring TO finance_private
+        """)
         # It can ask for the deletion. Only the worker can carry it out.
         conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""

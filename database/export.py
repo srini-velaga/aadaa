@@ -20,6 +20,7 @@ FILES = {
     "categories_you_always_use": "category_rules",
     "transfers_you_answered": "transfer_links",
     "transactions_you_left_out": "left_out_transactions",
+    "payments_not_recurring": "not_recurring",
     "transactions_not_readable": "unreadable_transactions",
     "securities": "securities",
     "holding_dates": "holding_snapshots",

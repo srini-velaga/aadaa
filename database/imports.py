@@ -21,6 +21,7 @@ from database.models import (
     ImportPreviewRow,
     ImportRecord,
     LeftOutTransaction,
+    NotRecurring,
     TransactionRow,
     TransferLink,
 )
@@ -186,12 +187,12 @@ def undo_import(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
             CategoryOverride.transaction_id.in_(rows),
         )
     )
-    conn.execute(
-        sa.delete(LeftOutTransaction).where(
-            LeftOutTransaction.owner_id == owner_id,
-            LeftOutTransaction.transaction_id.in_(rows),
+    for table in (LeftOutTransaction, NotRecurring):
+        conn.execute(
+            sa.delete(table).where(
+                table.owner_id == owner_id, table.transaction_id.in_(rows)
+            )
         )
-    )
     conn.execute(
         sa.delete(TransferLink).where(
             TransferLink.owner_id == owner_id,

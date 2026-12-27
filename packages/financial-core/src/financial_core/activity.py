@@ -35,6 +35,9 @@ class Activity(StrEnum):
     CATEGORY_RULE_REMOVED = "category_rule_removed"
     TRANSACTION_LEFT_OUT = "transaction_left_out"
     TRANSACTION_BROUGHT_BACK = "transaction_brought_back"
+    # The first payment of a recurring one that was dropped, or taken back.
+    NOT_RECURRING_CHOSEN = "not_recurring_chosen"
+    NOT_RECURRING_REMOVED = "not_recurring_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.
