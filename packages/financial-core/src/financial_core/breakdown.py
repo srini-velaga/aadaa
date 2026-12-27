@@ -176,6 +176,9 @@ def breakdown(
         if not row.pending:
             account_id = continued.get(row.account_id, row.account_id)
             first[account_id] = min(row.posted_on, first.get(account_id, row.posted_on))
+    for old_id, new_id in continued.items():
+        if new_id in first:
+            first[old_id] = first[new_id]
     if not first or min(first.values()) > last_day:
         return []
     latest = min(max(r.posted_on for r in transactions if not r.pending), last_day)
@@ -194,11 +197,14 @@ def breakdown(
         owner_id, accounts, transactions, decisions, months, today, unsaved
     ).months
 
+    # The report moves rows of a typed-in account to the bank's account that goes on
+    # with it. Here each keeps its own.
+    rows = {row.id: row for row in transactions}
     periods: list[PeriodFlow] = []
     for index, start in enumerate(starts):
         here = flows[index * size : (index + 1) * size]
         known = [month.flow for month in here if month.flow]
-        spent = tuple(row for flow in known for row in flow.spent)
+        spent = tuple(rows[row.id] for flow in known for row in flow.spent)
         end, until, before = _shift(start, size), start, None
         if reached + timedelta(days=1) < end:
             until = min(start, _shift(reached, -size) + timedelta(days=1))

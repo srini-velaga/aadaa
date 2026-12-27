@@ -208,6 +208,22 @@ def test_an_account_that_starts_later_is_no_rise_in_spending() -> None:
     assert report([*rows, opened])["2026-05"].spending_before is not None
 
 
+def test_a_continued_account_keeps_its_own_rows() -> None:
+    typed_in = Account(
+        OWNER, SAVINGS, AccountType.CHECKING, "USD", None, continued_by=CHECKING
+    )
+    rows = [
+        row("2026-01-02", "-10", account=SAVINGS),
+        row("2026-02-20", "-20", account=CHECKING),
+    ]
+    accounts = [ACCOUNTS[0], typed_in]
+    _, february = breakdown(OWNER, accounts, rows, (), By.MONTH, LATER)
+    # They are one account, so the bank's later start hides nothing.
+    assert spending(february) == {Category.GROCERIES: ("20", "10")}
+    (vendor,) = vendors(february, Category.GROCERIES)
+    assert vendor.transactions == (rows[1], rows[0])
+
+
 def test_a_month_without_rows_is_unknown_and_not_compared() -> None:
     periods = report([row("2026-01-02", "-50"), row("2026-03-02", "-60")])
     february, march = periods["2026-02"], periods["2026-03"]
