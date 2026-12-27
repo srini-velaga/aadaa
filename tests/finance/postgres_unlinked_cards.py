@@ -126,6 +126,20 @@ def test_one_answer_covers_every_payment_to_that_card(
     assert listed(call)[rows["air"]]["exclusion"]["kind"] == "card_payment"
     found = ids(call, 1, category="unlinked_cards")
     assert set(map(str, found)) == {rows[n] for n in ("jan", "feb", "mar")}
+    # Every category in the breakdown can be opened.
+    months = call(1, "GET", "/v1/cash-flow/breakdown")["periods"]
+    opened = [
+        call(
+            1,
+            "GET",
+            "/v1/cash-flow/vendors",
+            params={"period": month["period"], "category": found["category"]},
+        )["vendors"][0]["amount"]
+        for month in months
+        for found in month["categories"]
+        if found["category"]
+    ]
+    assert opened == ["100", "110", "120"]
     # Nobody else's payments changed.
     assert spending(call, 2) == {"total": "0"}
     # Repeating it changes nothing.
@@ -197,6 +211,9 @@ def test_linking_the_card_later_counts_nothing_twice(
     # A linked card is nothing to ask about.
     assert asked(call).keys() == {rows["air"]}
     answer(call, rows["jan"], True, 1, 409)
+    # Taking it back again is safe, also without a question to go back to.
+    [again] = answer(call, rows["jan"], False, 1)["transactions"]
+    assert (again["id"], again["unlinked_card"]) == (rows["jan"], None)
 
 
 def test_the_answer_and_keywords_never_meet(

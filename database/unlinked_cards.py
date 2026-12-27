@@ -56,6 +56,9 @@ def count_card_payments(
     accounts = accounts_on(conn, owner_id, datetime.now(UTC).date())
     cards = cash_flow(owner_id, accounts, rows, decisions).unlinked_cards
     card = next((card for card in cards if transaction_id in card.payments), None)
+    if card is None and chosen.card and not (counted or chosen.card_counts):
+        # Taken back already, and a linked card is not asked about again.
+        return [transaction_id]
     if card is None or len(card.payments) != agreed:
         raise PaymentsChanged
     if card.counted == counted:

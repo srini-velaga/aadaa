@@ -92,6 +92,17 @@ def test_payments_to_an_unlinked_card_are_a_category() -> None:
     assert (card.name, card.count) == ("Synth store card", 3)
 
 
+def test_two_unlinked_cards_of_one_bank_are_two_vendors() -> None:
+    def paid(amount: str, digits: str) -> Transaction:
+        name = f"Payment to Synth card ending in {digits}"
+        paid = row("2026-01-05", amount, Category.CARD_PAYMENT, name, CHECKING)
+        return replace(paid, card=name.lower(), card_counts=True)
+
+    january = report([paid("-30", "1234"), paid("-50", "5678")])["2026-01"]
+    cards = vendors(january, Category.UNLINKED_CARDS)
+    assert [card.share.amount for card in cards] == [usd("50"), usd("30")]
+
+
 def test_each_category_has_its_amount_the_month_before() -> None:
     periods = report(
         [

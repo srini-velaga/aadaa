@@ -112,6 +112,9 @@ def _category(row: Transaction) -> Category | UUID | None:
 
 
 def _vendor(row: Transaction) -> str | None:
+    # Two cards of one bank can differ only in their digits.
+    if row.shown_category == Category.UNLINKED_CARDS:
+        return row.card
     return _key(row.merchant)
 
 

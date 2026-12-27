@@ -42,15 +42,18 @@ it back restores the totals as they were.
 ## Which payments belong to one card
 
 Those with the same description, without the numbers in it that differ each time, such as
-references and dates. The last digits of a card stay part of it (“ending in 1234”). The whole
-description has to be the same, not only contain it, so one card's answer never reaches
-another one's payments.
+references and dates. The last digits of a card stay part of it, as in “ending in 1234”,
+“XXXX1234” or “CRD 1234”. All the other words have to be the same. Where a reference does not
+look like one, a card is asked about again. That is better than giving one card's answer to
+another card.
 
 ## Limits
 
-- Two cards whose payments have the same description can't be told apart. One answer covers
+- Two cards whose payments differ in nothing but such numbers can't be told apart. One answer covers
   both, and if one of them is linked, the other isn't asked about. The owner can still give a
   single payment a category.
+- A payment from before the card's history counts even if it came back after the history began.
+  The owner can leave it out.
 - A card that gets a new name at the bank is asked about again.
 - Until the first payment to a newly linked card has matched, its payments still count next to
   its purchases. The two sides usually arrive within days.

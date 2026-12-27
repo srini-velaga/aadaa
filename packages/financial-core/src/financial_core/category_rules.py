@@ -91,22 +91,36 @@ def suggested_keyword(description: str) -> str:
     return keyword[:MAX_KEYWORD].strip()
 
 
-# The last digits of a card as banks write them: “ending in 1234”, “XXXX1234”.
-_CARD_NUMBER = re.compile(r"(\bending( in)?|\bx{2,}|\*+|\.{2,}|…) ?\d{4}\b", re.I)
+# The last digits of a card, as in “ending in 1234”, “XXXX1234” or “CRD 1234”.
+_CARD_NUMBER = re.compile(
+    r"(\bending( in)?|\b(crd|card)|\bx+|\*+|\.{2,}|…) ?\d{4}\b", re.I
+)
 
 
 def card_keyword(description: str) -> str:
-    """The words that name the card in a card payment, with its last digits if known."""
+    """The words that name the card in a card payment, with its last digits if known.
+
+    It leaves out only what differs each time. Where it leaves out too little, a card is
+    asked about again. Too much would give one card's answer to another card.
+    """
     whole = " ".join(re.split(r"[ \t\r\n\f\v]+", description.strip()))
-    numbers = list(_CARD_NUMBER.finditer(whole))
-    if not numbers:
-        return suggested_keyword(description)
-    # Start after a date or a reference, which differs each time.
-    start = 0
-    for word in re.finditer(r"[^ ]+", whole[: numbers[0].start()]):
-        if _is_number(word.group()):
-            start = word.end()
-    return whole[start : numbers[-1].end()][-MAX_KEYWORD:].strip()
+    numbers = [found.span() for found in _CARD_NUMBER.finditer(whole)]
+    kept: list[str] = []
+    after_sign = False
+    for word in re.finditer(r"[^ ]+", whole):
+        of_card = any(
+            start < word.end() and word.start() < end for start, end in numbers
+        )
+        # “Confirmation# abcd” is a reference too.
+        if of_card or not (_is_number(word.group()) or after_sign):
+            kept.append(word.group())
+        after_sign = word.group().endswith("#")
+    name = " ".join(kept)
+    if len(name) < MIN_KEYWORD:
+        name = whole
+    # A name that is too long loses its beginning rather than the digits of the card.
+    end = max([MAX_KEYWORD, *(found.end() for found in _CARD_NUMBER.finditer(name))])
+    return name[end - MAX_KEYWORD : end].strip()
 
 
 def party(description: str) -> str:

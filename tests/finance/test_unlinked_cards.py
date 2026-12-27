@@ -241,9 +241,16 @@ def test_the_list_and_the_reasons_agree_with_the_totals() -> None:
         ),
         (
             "Payment 12/05 to Synth card ending in 5678",
-            "to Synth card ending in 5678",
+            "Payment to Synth card ending in 5678",
         ),
-        ("ONLINE PAYMENT TO CRD XXXX1234 REF 99", "ONLINE PAYMENT TO CRD XXXX1234"),
+        ("Payment to CRD 4321 Confirmation# 8812ab", "Payment to CRD 4321"),
+        ("Payment to CRD 8765 Confirmation# abcdef", "Payment to CRD 8765"),
+        ("SYNTH CARD x1234", "SYNTH CARD x1234"),
+        # What follows a reference can be the card.
+        ("BILL PMT 123456 SYNTH AIR CARD", "BILL PMT SYNTH AIR CARD"),
+        ("BILL PMT 987654 SYNTH STORE CARD", "BILL PMT SYNTH STORE CARD"),
+        ("4760039224", "4760039224"),
+        ("ONLINE PAYMENT TO CRD XXXX1234 REF 99", "ONLINE PAYMENT TO CRD XXXX1234 REF"),
         (
             "Transfer from CHK ...9876 to CRD ...1234",
             "Transfer from CHK ...9876 to CRD ...1234",
