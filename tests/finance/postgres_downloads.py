@@ -89,6 +89,7 @@ def test_a_file_holds_exactly_the_filtered_list(
                 account_id=CARD if i % 2 else CHECKING,
                 provider_category=None if i == 5 else Category.DINING,
             )
+        record(conn, owner, "sent", merchant="Zelle to Sam", provider_category=None)
         own = record(conn, owner, "own", "0.123456789012345678")
         assert set_category(conn, owner, own, Category.TRAVEL)
         kiosk = record(conn, owner, "kiosk", merchant="Synthetic kiosk")
@@ -103,6 +104,7 @@ def test_a_file_holds_exactly_the_filtered_list(
         {"category": "travel"},
         {"category": "health"},
         {"category": "uncategorized"},
+        {"category": "sent_to_people"},
         {"status": "pending"},
         {"search": "  CAFÉ "},
         {"search": "synthetic", "status": "posted", "account_id": str(CHECKING)},
@@ -119,7 +121,8 @@ def test_a_file_holds_exactly_the_filtered_list(
                 "currency": row["currency"],
                 "category": row["category_override"]
                 or row["rule_category"]
-                or row["provider_category"],
+                or row["provider_category"]
+                or row["automatic_category"],
                 "status": row["status"],
                 "left_out_of_totals": row["exclusion"] and row["exclusion"]["kind"],
             }
@@ -146,6 +149,7 @@ def test_a_file_holds_exactly_the_filtered_list(
     assert len(listed(two)) > 9
     # One by the rule, and the one that the first rule started from.
     assert len(listed(two, category="health")) == 2
+    assert len(listed(two, category="sent_to_people")) == 1
     kinds = {row["exclusion"]["kind"] for row in listed(two) if row["exclusion"]}
     assert {"pending", "left_out_by_owner"} <= kinds
 

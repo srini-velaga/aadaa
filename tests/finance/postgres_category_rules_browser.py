@@ -82,6 +82,24 @@ def test_browser_category_rules(
         def button(name: str) -> Locator:
             return detail.get_by_role("button", name=name, exact=True)
 
+        # Our own label stands there without anyone's help, with a small mark.
+        labelled = table.get_by_role("row").filter(has_text="Zelle")
+        expect(labelled).to_have_count(2)
+        for row in labelled.all():
+            expect(row).to_contain_text("Sent to people")
+            expect(row.get_by_text("Auto", exact=True).first).to_be_visible()
+        shot("labels-phone")
+        page.get_by_role("button", name=zelle[1], exact=True).click()
+        expect(detail).to_contain_text("Use original (Sent to people)")
+        expect(detail.get_by_text("Auto", exact=True)).to_be_visible()
+        assert_fits(page, "details with a label")
+        shot("label-details-phone")
+        page.keyboard.press("Escape")
+        if SHOTS and (phone := page.viewport_size):
+            page.set_viewport_size({"width": 1280, "height": 900})
+            shot("labels-desktop")
+            page.set_viewport_size(phone)
+
         # One word finds two people. The owner is told, and narrows it down.
         choose(zelle[0], "Transfer", "Past and new ones")
         expect(keyword).to_have_value("Zelle payment to Cleo")

@@ -121,6 +121,7 @@ const shortReasons: Record<TransactionExclusion["kind"], string> = {
   pending: "Not counted, still pending",
   unsupported_currency: "Not counted, other currency",
   uncategorized: "Not counted, no category",
+  not_counted_category: "Not counted",
   left_out_by_owner: "Left out by you",
 };
 
@@ -151,6 +152,8 @@ export function describeExclusion(
     return "You left this transaction out of income and spending.";
   if (exclusion.kind === "uncategorized")
     return "This transaction is left out until it has a category.";
+  if (exclusion.kind === "not_counted_category")
+    return "This category is neither income nor spending.";
   if (exclusion.kind === "card_payment") {
     if (!exclusion.counterpartAccountId)
       return "Card payment. No matching transaction is known.";

@@ -36,7 +36,9 @@ invent income under [0007](0007-cash-flow-and-transfers.md):
 
 An uncategorized outflow still counts as spending unless it waits for transfer
 review, and an uncategorized inflow is reported as unclassified. On 2026-12-24
-the owner confirmed this for loan payments, cash, checks and payment apps.
+the owner confirmed this for loan payments, cash, checks and payment apps. Since
+[0040](0040-automatic-labels.md) such rows get a label of our own where it is clear what they
+are. It is no category from Plaid, and the mapping here stays as it is.
 
 Plaid's own detailed category is stored next to ours, with the other details in
 [0028](0028-provider-details.md).

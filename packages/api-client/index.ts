@@ -1415,6 +1415,8 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
+            /** @description Our own label, only where the source reported no category. The owner's category and rules win over it. */
+            automatic_category: components["schemas"]["Category"] | null;
             /** @description The owner's own category for this one, which wins over the others. */
             category_override: components["schemas"]["Category"] | null;
             /** Currency */
@@ -1460,10 +1462,10 @@ export interface components {
          * @description Provider adapters map their own taxonomy onto these values.
          * @enum {string}
          */
-        Category: "income" | "transfer" | "card_payment" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "other";
+        Category: "income" | "transfer" | "card_payment" | "received_from_people" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "sent_to_people" | "cash_and_checks" | "loan_payments" | "other";
         /** CategoryChoice */
         CategoryChoice: {
-            /** @description Null removes the override. Then one of the owner's rules or the original category is in effect. */
+            /** @description Null removes the override. Then one of the owner's rules, the original category or our own label is in effect. */
             category: components["schemas"]["Category"] | null;
         };
         /**
@@ -1760,13 +1762,13 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized" | "left_out_by_owner";
+            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized" | "not_counted_category" | "left_out_by_owner";
         };
         /**
          * ExclusionKind
          * @enum {string}
          */
-        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
+        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "not_counted_category" | "left_out_by_owner";
         /**
          * FileFormat
          * @enum {string}
@@ -2166,7 +2168,7 @@ export interface components {
             account_id?: string | null;
             /**
              * Category
-             * @description The category in effect, after overrides and rules.
+             * @description The category in effect, after overrides, rules and labels.
              */
             category?: components["schemas"]["Category"] | "uncategorized" | null;
             /**
@@ -2616,6 +2618,8 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
+            /** @description Our own label, only where the source reported no category. The owner's category and rules win over it. */
+            automatic_category: components["schemas"]["Category"] | null;
             /** @description The owner's own category for this one, which wins over the others. */
             category_override: components["schemas"]["Category"] | null;
             /** Currency */
@@ -4583,7 +4587,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_id?: string | null;
-                /** @description The category in effect, after overrides and rules. */
+                /** @description The category in effect, after overrides, rules and labels. */
                 category?: components["schemas"]["Category"] | "uncategorized" | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;
@@ -5314,7 +5318,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_id?: string | null;
-                /** @description The category in effect, after overrides and rules. */
+                /** @description The category in effect, after overrides, rules and labels. */
                 category?: components["schemas"]["Category"] | "uncategorized" | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;

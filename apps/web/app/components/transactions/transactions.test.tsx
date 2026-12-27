@@ -373,6 +373,7 @@ describe("transaction detail", () => {
       "Not counted, no category",
       "left out until it has a category",
     ],
+    ["not_counted_category", "Not counted", "neither income nor spending"],
     ["left_out_by_owner", "Left out by you", "You left this transaction out"],
   ] as const)("explains %s in the list and detail", (kind, short, reason) => {
     const transaction = record({
@@ -461,6 +462,30 @@ describe("using a category for others with the same keyword", () => {
     expect(renderDetail(own, rules)).toContain("Your own category");
     expect(renderResults(ready([own]))).toContain("Health");
     expect(renderResults(ready([own]))).not.toContain("Dining");
+  });
+
+  it("marks our own label until the owner chooses", () => {
+    const labelled = record({
+      providerCategory: null,
+      automaticCategory: "dining",
+    });
+    const mark = />Auto</;
+    expect(renderResults(ready([labelled]))).toContain("Dining");
+    expect(renderResults(ready([labelled]))).toMatch(mark);
+    expect(renderDetail(labelled, rules)).toMatch(mark);
+    expect(renderDetail(labelled, rules)).toContain("Use original (Dining)");
+    for (const change of [
+      { categoryOverride: "health" },
+      { ruleCategory: "health" },
+      { automaticCategory: null, providerCategory: "health" },
+    ]) {
+      const html = renderResults(ready([{ ...labelled, ...change }]));
+      expect(html).toContain("Health");
+      expect(html).not.toMatch(mark);
+    }
+    // An API from before labels sends none.
+    const older = { ...labelled, automaticCategory: undefined };
+    expect(renderResults(ready([older]))).toContain("Uncategorized");
   });
 
   it("comes back to a rule that was not saved", () => {

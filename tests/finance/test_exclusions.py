@@ -65,6 +65,7 @@ ROWS = [
     row(13, CHECKING, "-8", T, pending=True),
     row(14, EURO, "-3.10", Category.TRAVEL),
     row(15, CHECKING, "20", None),
+    row(21, CHECKING, "35", None, override=Category.RECEIVED_FROM_PEOPLE),
     # Everything below counts.
     row(16, CHECKING, "2450", Category.INCOME),
     row(17, CARD, "-82.37", Category.GROCERIES),
@@ -102,6 +103,7 @@ def test_every_reason() -> None:
         13: (ExclusionKind.PENDING, None),
         14: (ExclusionKind.UNSUPPORTED_CURRENCY, None),
         15: (ExclusionKind.UNCATEGORIZED, None),
+        21: (ExclusionKind.NOT_COUNTED_CATEGORY, None),
     }
 
 

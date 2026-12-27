@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, type RefObject } from "react";
 import { AlertCircle, TriangleAlert } from "lucide-react";
-import { CategoryChip, CategoryIcon } from "../category";
+import { AutoMark, CategoryChip, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
 import {
   describeActiveFilters,
   effectiveCategory,
+  isAutomatic,
   type ActiveFilter,
 } from "./transactions.filters";
 import {
@@ -91,6 +92,7 @@ function TransactionRow({
   const id = useId();
   const exclusion = shortExclusion(transaction);
   const category = effectiveCategory(transaction);
+  const automatic = isAutomatic(transaction);
   const date = formatTransactionDate(transaction.date);
   const label = categoryLabel(category, categories);
   const account = accountName(transaction.accountId, accounts);
@@ -120,14 +122,15 @@ function TransactionRow({
             {transaction.merchant ?? "Unknown merchant"}
           </button>
           <p aria-hidden="true" className="text-sm text-muted lg:hidden">
-            {date} · {label}
+            {date} · {label} {automatic ? <AutoMark /> : null}
             <span className="block">{account}</span>
             {exclusion}
           </p>
         </div>
       </td>
       <td role="cell" id={`${id}-category`} className={column}>
-        <CategoryChip category={category} label={label} />
+        <CategoryChip category={category} label={label} />{" "}
+        {automatic ? <AutoMark /> : null}
       </td>
       <td role="cell" id={`${id}-account`} className={`${column} text-sm`}>
         {account}

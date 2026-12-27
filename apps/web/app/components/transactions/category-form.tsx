@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { RuleMatches } from "./rule-matches";
+import { startingCategory } from "./transactions.filters";
 import { categoryEffect, categoryLabel } from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
@@ -227,7 +228,7 @@ export function CategoryForm({
         <option value="">
           {transaction.ruleCategory ? "Use your rule" : "Use original"} (
           {categoryLabel(
-            transaction.ruleCategory ?? transaction.providerCategory,
+            transaction.ruleCategory ?? startingCategory(transaction),
             categories,
           )}
           )

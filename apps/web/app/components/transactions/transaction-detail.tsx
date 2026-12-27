@@ -3,10 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
+import { AutoMark } from "../category";
 import { CategoryForm } from "./category-form";
 import { LeaveOutControl } from "./leave-out-control";
 import { TransactionAmount } from "./transaction-results";
 import { TransferChoice, transferKey } from "./transfer-choice";
+import { startingCategory } from "./transactions.filters";
 import {
   accountName,
   categoryLabel,
@@ -170,7 +172,8 @@ export function TransactionDetail({
             {accountName(transaction.accountId, accounts)}
           </Fact>
           <Fact term="Original category">
-            {categoryLabel(transaction.providerCategory, categories)}
+            {categoryLabel(startingCategory(transaction), categories)}{" "}
+            {transaction.automaticCategory ? <AutoMark /> : null}
           </Fact>
           {transaction.ruleCategory ? (
             <Fact term="Your rule">

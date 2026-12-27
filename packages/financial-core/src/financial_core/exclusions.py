@@ -16,6 +16,7 @@ class ExclusionKind(StrEnum):
     PENDING = "pending"
     UNSUPPORTED_CURRENCY = "unsupported_currency"
     UNCATEGORIZED = "uncategorized"
+    NOT_COUNTED_CATEGORY = "not_counted_category"
     LEFT_OUT_BY_OWNER = "left_out_by_owner"
 
 
@@ -37,6 +38,7 @@ def explain(
         (ExclusionKind.PENDING, flow.pending),
         (ExclusionKind.UNSUPPORTED_CURRENCY, flow.unsupported),
         (ExclusionKind.UNCATEGORIZED, flow.unclassified),
+        (ExclusionKind.NOT_COUNTED_CATEGORY, flow.received),
     ):
         found |= dict.fromkeys(row_ids, Exclusion(kind))
     for row_id in flow.one_sided:

@@ -23,7 +23,24 @@ export function effectiveCategory(
   return (
     transaction.categoryOverride ??
     transaction.ruleCategory ??
-    transaction.providerCategory
+    startingCategory(transaction)
+  );
+}
+
+/** What it has without a choice or a rule of the owner's. */
+export function startingCategory({
+  providerCategory,
+  automaticCategory,
+}: TransactionRecord): string | null {
+  return providerCategory ?? automaticCategory ?? null;
+}
+
+/** Whether the category in effect is our own label. */
+export function isAutomatic(transaction: TransactionRecord): boolean {
+  return Boolean(
+    transaction.automaticCategory &&
+    !transaction.categoryOverride &&
+    !transaction.ruleCategory,
   );
 }
 

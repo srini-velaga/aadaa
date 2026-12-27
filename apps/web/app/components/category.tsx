@@ -5,15 +5,19 @@ import {
   CircleQuestionMark,
   Clapperboard,
   CreditCard,
+  HandCoins,
   HeartPulse,
   House,
+  Landmark,
   Percent,
   Plane,
   Repeat,
+  Send,
   Shapes,
   ShoppingBag,
   ShoppingBasket,
   Utensils,
+  Wallet,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -25,6 +29,7 @@ const icons: Record<Category, LucideIcon> = {
   income: Banknote,
   transfer: Repeat,
   card_payment: CreditCard,
+  received_from_people: HandCoins,
   housing: House,
   utilities: Zap,
   groceries: ShoppingBasket,
@@ -35,6 +40,9 @@ const icons: Record<Category, LucideIcon> = {
   entertainment: Clapperboard,
   travel: Plane,
   fees: Percent,
+  sent_to_people: Send,
+  cash_and_checks: Wallet,
+  loan_payments: Landmark,
   other: Shapes,
 };
 
@@ -68,6 +76,15 @@ export function CategoryIcon({ category }: { category: string | null }) {
       className={`grid size-10 shrink-0 place-items-center rounded-xl ${tiles[categoryColor(category)]}`}
     >
       <Icon size={20} />
+    </span>
+  );
+}
+
+/** Beside the name of a category that is our own label, until the owner changes it. */
+export function AutoMark() {
+  return (
+    <span className="inline-block rounded-full bg-mint px-2 text-xs leading-5 font-medium text-ink">
+      Auto
     </span>
   );
 }

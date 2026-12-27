@@ -83,7 +83,7 @@ class Filters(BaseModel):
     )
     category: Category | Literal["uncategorized"] | None = Field(
         None,
-        description="The category in effect, after overrides and rules.",
+        description="The category in effect, after overrides, rules and labels.",
     )
     status: Status | None = None
     search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
@@ -217,6 +217,12 @@ class TransactionItem(BaseModel):
             "exactly this merchant name."
         )
     )
+    automatic_category: Category | None = Field(
+        description=(
+            "Our own label, only where the source reported no category. The owner's "
+            "category and rules win over it."
+        )
+    )
     exclusion: TransactionExclusion | None = Field(
         description="Why income and spending leave this out. Null means it counts."
     )
@@ -263,8 +269,8 @@ class CategoryChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: Category | None = Field(
         description=(
-            "Null removes the override. Then one of the owner's rules or the original "
-            "category is in effect."
+            "Null removes the override. Then one of the owner's rules, the original "
+            "category or our own label is in effect."
         )
     )
 
@@ -369,6 +375,7 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
         category_override=row.user_category,
         rule_category=row.rule_category,
         rule_keyword=row.rule_keyword,
+        automatic_category=row.automatic_category,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
         transfers=[
             PossibleTransfer(

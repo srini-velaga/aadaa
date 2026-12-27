@@ -24,7 +24,7 @@ from financial_core.ledger import SPENDING, Category
 from sqlalchemy import Connection, Row, select
 
 from database.activity import record_activity
-from database.ledger import counts, load_rules, lock_ledger, set_category
+from database.ledger import counts, label_for, load_rules, lock_ledger, set_category
 from database.models import CategoryOverride, TransactionRow
 from database.models import CategoryRule as RuleRow
 
@@ -85,6 +85,8 @@ def _rows(
             TransactionRow.merchant_key,
             TransactionRow.known_since,
             TransactionRow.provider_category,
+            TransactionRow.category_detail,
+            TransactionRow.category_confidence,
             TransactionRow.amount,
             TransactionRow.currency,
             TransactionRow.posted_on,
@@ -124,7 +126,7 @@ def _category(book: RuleBook, row: Row[Any]) -> Category | None:
         return Category(row.user_category)
     if rule := _rule_for(book, row):
         return rule.category
-    return Category(row.provider_category) if row.provider_category else None
+    return Category(row.provider_category) if row.provider_category else label_for(row)
 
 
 def rules_in_use(conn: Connection, owner_id: UUID) -> list[RuleUse]:

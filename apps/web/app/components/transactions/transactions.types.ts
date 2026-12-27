@@ -20,6 +20,7 @@ export interface TransactionExclusion {
     | "pending"
     | "unsupported_currency"
     | "uncategorized"
+    | "not_counted_category"
     | "left_out_by_owner";
   /** The other owned account, or null when only one side is known. */
   counterpartAccountId: string | null;
@@ -58,6 +59,8 @@ export interface TransactionRecord {
   ruleCategory: string | null;
   /** Null for an older rule, for exactly this merchant. Left out by an older API. */
   ruleKeyword?: string | null;
+  /** Our own label for one without an original category. Left out by an older API. */
+  automaticCategory?: string | null;
   exclusion: TransactionExclusion | null;
   /** Left out by an API from before RKI-109. */
   transfers?: readonly TransactionTransfer[];

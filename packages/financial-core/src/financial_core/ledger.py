@@ -14,6 +14,8 @@ class Category(StrEnum):
     INCOME = "income"
     TRANSFER = "transfer"
     CARD_PAYMENT = "card_payment"
+    # Money in that is neither income nor a move of one's own. See ADR 0040.
+    RECEIVED_FROM_PEOPLE = "received_from_people"
     # Every other category is spending.
     HOUSING = "housing"
     UTILITIES = "utilities"
@@ -25,6 +27,9 @@ class Category(StrEnum):
     ENTERTAINMENT = "entertainment"
     TRAVEL = "travel"
     FEES = "fees"
+    SENT_TO_PEOPLE = "sent_to_people"
+    CASH_AND_CHECKS = "cash_and_checks"
+    LOAN_PAYMENTS = "loan_payments"
     OTHER = "other"
 
 
@@ -34,7 +39,18 @@ SPENDING = frozenset(Category) - {
     Category.INCOME,
     Category.TRANSFER,
     Category.CARD_PAYMENT,
+    Category.RECEIVED_FROM_PEOPLE,
 }
+
+# Only the owner or an automatic label gives these. No source reports them.
+LABELS = frozenset(
+    {
+        Category.RECEIVED_FROM_PEOPLE,
+        Category.SENT_TO_PEOPLE,
+        Category.CASH_AND_CHECKS,
+        Category.LOAN_PAYMENTS,
+    }
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,6 +68,8 @@ class Transaction:
     rule_category: Category | None = None
     # The keyword of that rule, as the owner wrote it. None if it is for a merchant.
     rule_keyword: str | None = None
+    # Our own label, only for a row that its source did not name. See ADR 0040.
+    automatic_category: Category | None = None
     # The owner keeps this row out of income and spending. See ADR 0019.
     left_out: bool = False
 
@@ -69,6 +87,7 @@ class Transaction:
             self.provider_category,
             self.user_category,
             self.rule_category,
+            self.automatic_category,
         ):
             if category is not None and not isinstance(category, Category):
                 raise TypeError("Expected Category")
@@ -76,9 +95,16 @@ class Transaction:
             self.provider_category not in SPENDING | {None}
         ):
             raise ValueError("Expected no rule to change this original category")
+        if self.automatic_category is not None and self.provider_category is not None:
+            raise ValueError("Expected no label beside an original category")
 
     @property
     def category(self) -> Category | None:
+        """The one in effect. Our own label comes last."""
+        return self.known_category or self.automatic_category
+
+    @property
+    def known_category(self) -> Category | None:
         """The owner's choice for this row wins, then their rule, then the provider."""
         if self.user_category is not None:
             return self.user_category

@@ -7,6 +7,7 @@ const labels = {
   income: "Income",
   transfer: "Transfer",
   card_payment: "Card payment",
+  received_from_people: "Received from people",
   housing: "Housing",
   utilities: "Utilities",
   groceries: "Groceries",
@@ -17,14 +18,24 @@ const labels = {
   entertainment: "Entertainment",
   travel: "Travel",
   fees: "Fees",
+  sent_to_people: "Sent to people",
+  cash_and_checks: "Cash and checks",
+  loan_payments: "Loan payments",
   other: "Other",
 } satisfies Record<components["schemas"]["Category"], string>;
+
+const notSpending = [
+  "income",
+  "transfer",
+  "card_payment",
+  "received_from_people",
+];
 
 export const categories = (Object.keys(labels) as (keyof typeof labels)[]).map(
   (id) => ({
     id,
     label: labels[id],
-    spending: id !== "income" && id !== "transfer" && id !== "card_payment",
+    spending: !notSpending.includes(id),
   }),
 );
 

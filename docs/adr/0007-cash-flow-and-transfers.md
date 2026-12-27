@@ -13,6 +13,7 @@ cards. A category decides what a posted USD row means.
 | --- | --- | --- |
 | Income | Adds to income | Reverses income |
 | Transfer, card payment | Left out | Left out |
+| Received from people | Left out, listed apart | Left out |
 | Any spending category | Refund, reduces spending | Adds to spending |
 | None | Left out, unclassified | Adds to spending |
 
@@ -23,6 +24,8 @@ negative spending.
 An uncategorized inflow could be income, a refund or a card payment, so it is
 never guessed. An uncategorized outflow is treated as spending unless it might
 be half of a transfer waiting for review.
+
+A row without a category can still show [our own label](0040-automatic-labels.md).
 
 The owner can also [leave out single rows](0019-leaving-transactions-out.md).
 

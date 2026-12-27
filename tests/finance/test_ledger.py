@@ -40,6 +40,16 @@ def test_a_rule_replaces_the_provider_but_never_the_owners_choice() -> None:
             assert row.category == choice
 
 
+def test_an_automatic_label_comes_last() -> None:
+    label = {"automatic_category": Category.SENT_TO_PEOPLE}
+    assert transaction(**label).category == Category.SENT_TO_PEOPLE
+    assert transaction(**label).known_category is None
+    for choice in ("rule_category", "user_category"):
+        assert transaction(**label, **{choice: Category.HOUSING}).category == "housing"
+    with pytest.raises(ValueError, match="no label"):
+        transaction(**label, provider_category=Category.DINING)
+
+
 @pytest.mark.parametrize("original", sorted(set(Category) - SPENDING))
 def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer(
     original: Category,
@@ -61,6 +71,7 @@ def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer(
         {"provider_category": "dining"},
         {"user_category": "groceries"},
         {"rule_category": "groceries"},
+        {"automatic_category": "groceries"},
     ],
 )
 def test_invalid_fields(changes: dict[str, Any]) -> None:

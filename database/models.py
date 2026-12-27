@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
-from financial_core.ledger import SPENDING, Category
+from financial_core.ledger import LABELS, SPENDING, Category
 from financial_core.privacy import Action
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -193,7 +193,9 @@ class TransactionRow(Base):
             "NOT (current AND removed_at IS NOT NULL)", name="removed_is_not_current"
         ),
         sa.CheckConstraint(
-            sa.column("provider_category").in_([c.value for c in Category]),
+            sa.column("provider_category").in_(
+                [c.value for c in Category if c not in LABELS]
+            ),
             name="provider_category",
         ),
         sa.Index("transactions_newest", "owner_id", "posted_on", "id"),

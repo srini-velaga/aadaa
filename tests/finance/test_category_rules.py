@@ -11,7 +11,7 @@ from financial_core.category_rules import (
     party,
     suggested_keyword,
 )
-from financial_core.ledger import Category
+from financial_core.ledger import LABELS, Category
 
 NOW = datetime(2026, 3, 1, tzinfo=UTC)
 LATER = NOW + timedelta(seconds=1)
@@ -65,7 +65,7 @@ def test_a_keyword_is_plain_text() -> None:
 def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer() -> None:
     book = RuleBook([rule(1, "shop"), rule(2, "shop", whole=True)])
     assert book.rule_for(None, NOW, None) is None
-    for category in Category:
+    for category in set(Category) - LABELS:
         assert (book.rule_for("shop", NOW, category) is None) == (
             category in {"income", "transfer", "card_payment"}
         )
