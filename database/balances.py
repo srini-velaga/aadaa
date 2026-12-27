@@ -7,11 +7,12 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import Account, AccountType
+from financial_core.estimates import ESTIMATED, PostedTotal
 from sqlalchemy import Connection, Row, Select, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
-from database.models import AccountRow, Observation, PossibleCopy
+from database.models import AccountRow, Observation, PossibleCopy, TransactionRow
 
 
 class RequestConflict(ValueError):
@@ -147,3 +148,35 @@ def accounts_on(
         )
         for row in rows
     ]
+
+
+def posted_in_bank_accounts(conn: Connection, owner_id: UUID) -> list[PostedTotal]:
+    """Load what a balance from before a bank's first one is worked out from.
+
+    A choice to leave a transaction out counts for spending only, so it is not read.
+    Uploaded rows are only in typed-in accounts. See ADR 0038.
+    """
+    rows = conn.execute(
+        select(
+            TransactionRow.account_id,
+            TransactionRow.posted_on,
+            sa.func.sum(TransactionRow.amount).label("amount"),
+        )
+        .join(
+            AccountRow,
+            sa.and_(
+                AccountRow.owner_id == TransactionRow.owner_id,
+                AccountRow.id == TransactionRow.account_id,
+            ),
+        )
+        .where(
+            TransactionRow.owner_id == owner_id,
+            TransactionRow.current,
+            ~TransactionRow.pending,
+            TransactionRow.import_id.is_(None),
+            AccountRow.source != "manual",
+            AccountRow.kind.in_([kind.value for kind in ESTIMATED]),
+        )
+        .group_by(TransactionRow.account_id, TransactionRow.posted_on)
+    )
+    return [PostedTotal(row.account_id, row.posted_on, row.amount) for row in rows]

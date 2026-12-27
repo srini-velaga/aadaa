@@ -1646,6 +1646,114 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** EstimatedChange */
+        EstimatedChange: {
+            /**
+             * Amount
+             * @description Null unless both days are known and total the same accounts.
+             */
+            amount: string | null;
+            /** Baseline */
+            baseline: string;
+            /**
+             * Estimated
+             * @description True when either of the two days is.
+             */
+            estimated: boolean;
+            /**
+             * Percent
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
+             */
+            percent: string | null;
+            /**
+             * Since
+             * Format: date
+             * @description The first day that has the same accounts.
+             */
+            since: string;
+        };
+        /**
+         * EstimatedHistory
+         * @description The days before a bank's first balance, worked out from its transactions.
+         *
+         *     It follows the accounts that count on the last day. Where the reported history has
+         *     an amount, this one can differ, because it leaves other accounts out.
+         */
+        EstimatedHistory: {
+            /** @description Null when no earlier day in range can be compared with the last. */
+            change: components["schemas"]["EstimatedChange"] | null;
+            /**
+             * Covers
+             * @description Cash minus cards when an account that is left out would start in the middle, such as investments. Name it so, and never net worth.
+             * @enum {string}
+             */
+            covers: "net_worth" | "cash_and_cards";
+            /**
+             * History
+             * @description The same periods as the reported history. A change is null where an account starts, so draw no line across that.
+             */
+            history: components["schemas"]["EstimatedPoint"][];
+            /**
+             * Left Out
+             * @description Accounts that count on the last day and whose earlier balances are not known. No day here includes them.
+             */
+            left_out: string[];
+            /**
+             * Reported From
+             * Format: date
+             * @description From this day on, every balance is a reported one.
+             */
+            reported_from: string;
+        };
+        /** EstimatedPoint */
+        EstimatedPoint: {
+            /**
+             * Amount
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            amount: string | null;
+            change: components["schemas"]["EstimatedPointChange"];
+            change_to_end: components["schemas"]["EstimatedPointChange"];
+            /**
+             * Day
+             * Format: date
+             * @description The day this total applies to.
+             */
+            day: string;
+            /**
+             * Estimated
+             * @description True when a balance in it is worked out from transactions.
+             */
+            estimated: boolean;
+            /**
+             * Partial
+             * @description True when an account is left out, or an included one has bank transactions that could not be saved.
+             */
+            partial: boolean;
+            /**
+             * Period
+             * @description YYYY-MM for months and YYYY-MM-DD for days.
+             */
+            period: string;
+        };
+        /** EstimatedPointChange */
+        EstimatedPointChange: {
+            /**
+             * Amount
+             * @description Null unless both days are known and total the same accounts.
+             */
+            amount: string | null;
+            /**
+             * Estimated
+             * @description True when either of the two days is.
+             */
+            estimated: boolean;
+            /**
+             * Percent
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
+             */
+            percent: string | null;
+        };
         /** ExcludedRow */
         ExcludedRow: {
             /**
@@ -2225,7 +2333,12 @@ export interface components {
              * @description Positive when money is owed.
              */
             debts: string | null;
-            /** History */
+            /** @description To show in place of the history. Null when no period in range has an estimate, and always in the demo. */
+            estimated_history: components["schemas"]["EstimatedHistory"] | null;
+            /**
+             * History
+             * @description From known balances only.
+             */
             history: components["schemas"]["NetWorthPoint"][];
             /**
              * Interval

@@ -127,3 +127,66 @@ it.each([[[0]], [[500]], [[500, 500, 500]], [[-500, -500]], [[-20, 30]]])(
       expect(scale.low).toBeLessThan(Math.min(...values));
   },
 );
+
+it("lays the estimate on top of the hills, up to the first reported month", () => {
+  const values = [100, 400, 250, 300];
+  const scale = scaleOf(values);
+  const plain = drawHills(values, scale);
+  expect([plain.estimate, plain.estimateLine]).toEqual(["", ""]);
+  const drawn = drawHills(values, scale, {
+    estimated: [true, true, false, false],
+  });
+  expect(drawn.hill).toBe(plain.hill);
+  const { x, y, estimate, estimates, estimateLine, line } = drawn;
+  expect(estimate).toMatch(/^M0 400 /);
+  expect(estimate).toMatch(new RegExp(` L${x[2]} ${y[2]} L${x[2]} 400 Z$`));
+  expect(estimates).toEqual([{ left: 0, right: x[2], middle: x[2] / 2 }]);
+  // One line in two pieces, which meet at that month.
+  const whole = trace(plain.line)[0];
+  const pieces = [trace(estimateLine)[0], trace(line)[0]];
+  const joined = [...pieces[0], ...pieces[1].slice(1)];
+  expect(joined).toHaveLength(whole.length);
+  for (const [i, [px, py]] of whole.entries()) {
+    expect(joined[i][0]).toBeCloseTo(px);
+    expect(joined[i][1]).toBeCloseTo(py);
+  }
+});
+
+it("leaves the edge of the tile to the month beside it", () => {
+  const values = [100, 400, 250];
+  const { x, estimate, hill } = drawHills(values, scaleOf(values), {
+    estimated: [true, true, false],
+  });
+  expect(estimate).toContain(`L${x[2]} ${HEIGHT} Z`);
+  expect(hill).toContain(`L${WIDTH} ${HEIGHT} Z`);
+  const all = drawHills([5], scaleOf([5]), { estimated: [true] });
+  expect(all.estimates).toMatchObject([{ left: 0, right: WIDTH }]);
+  expect(all.estimate).toBe(all.hill);
+});
+
+it("joins no line across a cut, and leaves only a narrow slit there", () => {
+  const values = [100, 120, 900, 950, null, 800];
+  const { x, y, line, hill, gaps } = drawHills(values, scaleOf(values), {
+    cuts: [true, false, true, false, false, true],
+  });
+  const pieces = trace(line);
+  expect(pieces).toHaveLength(3);
+  const [before, after] = [pieces[0].at(-1)!, pieces[1][0]];
+  expect(before[1]).toBe(y[1]);
+  expect(after[1]).toBe(y[2]);
+  expect(before[0]).toBeGreaterThan(x[1]);
+  expect(after[0] - before[0]).toBeCloseTo(8);
+  expect(hill.match(/M/g)).toHaveLength(3);
+  // A gap already parts its two sides.
+  expect(gaps).toHaveLength(1);
+});
+
+it("cuts around a month that compares with neither side", () => {
+  const values = [100, 500, 900];
+  const { line, estimates } = drawHills(values, scaleOf(values), {
+    estimated: [true, true, true],
+    cuts: [false, true, true],
+  });
+  expect(line).toBe("");
+  expect(estimates).toHaveLength(3);
+});

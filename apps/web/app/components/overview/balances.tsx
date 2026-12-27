@@ -1,7 +1,12 @@
 import type { components } from "@finance/api-client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Coverage, PossibleCopies, type AccountNames } from "./coverage";
+import {
+  ABOUT_THE_RANGE,
+  Coverage,
+  PossibleCopies,
+  type AccountNames,
+} from "./coverage";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 
 type Overview = components["schemas"]["Overview"];
@@ -55,7 +60,7 @@ export function Balances({
       return (
         <>
           <FirstStep archived={past} warnings={report.warnings} />
-          {past && <NetWorth report={report} />}
+          {past && <NetWorth report={report} accounts={accounts} />}
         </>
       );
     }
@@ -67,11 +72,18 @@ export function Balances({
       </NetWorthFrame>
     );
   }
+  // Those speak of the known balances alone, and the hills show more than that.
+  const warnings = report.warnings.filter(
+    ({ code }) => !ABOUT_THE_RANGE.has(code),
+  );
   return (
     <section aria-label="Balances" className="grid grid-cols-1 gap-4">
-      <NetWorth report={report}>
+      <NetWorth report={report} accounts={accounts}>
         <PossibleCopies warnings={report.warnings} />
-        <Coverage report={report} accounts={accounts} />
+        <Coverage
+          report={report.estimated_history ? { ...report, warnings } : report}
+          accounts={accounts}
+        />
       </NetWorth>
     </section>
   );

@@ -32,6 +32,8 @@ export interface NetWorthPoint {
    * own coverage decides.
    */
   partial?: boolean;
+  /** True when a balance in it is worked out from transactions. */
+  estimated?: boolean;
 }
 
 export interface NetWorthData extends ChartDataShared {

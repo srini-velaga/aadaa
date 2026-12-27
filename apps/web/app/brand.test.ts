@@ -146,6 +146,7 @@ it("keeps text and placeholders at 4.5:1 including disabled text", () => {
   for (const scene of [p.mint, p.peach, p.mist])
     expect(contrast(p.ink, scene)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(p.white, p.estimate)).toBeGreaterThanOrEqual(4.5);
   for (const fill of [p.action, p.warning, p.ink, p.muted]) {
     for (const label of [p.white, p.ivory])
       expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
@@ -202,6 +203,7 @@ it("keeps the marks of the scenes and the ink tile at 3:1", () => {
   for (const [mark, surface] of [
     [p.action, p.mint],
     [p.action, p.mist],
+    [p.estimate, p.mint],
     [p.ink, p.peach],
     [p.mint, p.ink],
     [p["on-ink-spending"], p.ink],

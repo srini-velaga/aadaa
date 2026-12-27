@@ -239,21 +239,41 @@ function sortedByPeriod<Entry extends { period: string }>(
  * The table and gaps of the net worth hills, which draw themselves. Returns null when
  * the periods or currency cannot be trusted.
  */
-export function readNetWorth(data: NetWorthData, locale: string) {
+export function readNetWorth(
+  data: NetWorthData,
+  locale: string,
+  name = "Net worth",
+) {
   const sorted = sortedByPeriod(data.points, data.interval);
   if (!sorted || !isSupportedCurrency(data.currency)) return null;
   const { periods, entries } = sorted;
+  const { labels, rows, statements, ...drawn } = buildTimeRows(
+    periods,
+    data.interval,
+    [entries.map((entry) => entry?.amount ?? null)],
+    entries.map((entry) => rowPartial(entry, undefined)),
+    data.currency,
+    locale,
+  );
+  const estimated = entries.map(
+    (entry) => entry?.estimated === true && entry.amount !== null,
+  );
+  const runs = describeRuns(estimated, labels, locale);
   return {
+    ...drawn,
+    labels,
     rowHeading: data.interval === "day" ? "Date" : "Month",
-    columns: ["Net worth", "Coverage"],
-    ...buildTimeRows(
-      periods,
-      data.interval,
-      [entries.map((entry) => entry?.amount ?? null)],
-      entries.map((entry) => rowPartial(entry, undefined)),
-      data.currency,
-      locale,
-    ),
+    columns: [name, "Coverage"],
+    rows: rows.map((row, index) => {
+      const [amount, coverage] = row.cells;
+      const partial = coverage === "Partial" ? ", partial" : "";
+      return estimated[index]
+        ? { ...row, cells: [amount, `Estimated${partial}`] }
+        : row;
+    }),
+    statements: runs
+      ? [`Estimated figures for ${runs}.`, ...statements]
+      : statements,
   };
 }
 

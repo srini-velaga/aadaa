@@ -71,6 +71,7 @@ const balances: components["schemas"]["Overview"] = {
     percent: "30.00",
   },
   interval: "month",
+  estimated_history: null,
   history: [
     {
       ...point,

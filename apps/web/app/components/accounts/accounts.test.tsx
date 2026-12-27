@@ -34,6 +34,7 @@ const report: components["schemas"]["Overview"] = {
   debts: "642.18",
   change: { since: "2025-01-31", baseline: null, amount: null, percent: null },
   interval: "month",
+  estimated_history: null,
   history: [],
   coverage: { included: 1, total: 1, unavailable: [], unsupported: [] },
   warnings: [],

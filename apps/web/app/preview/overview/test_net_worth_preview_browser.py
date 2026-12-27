@@ -582,3 +582,87 @@ def test_hills_at_large_text(ready: Page) -> None:
     assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
     bounds = box(slider(ready))
     assert bounds["height"] >= 200
+
+
+def guess(query: dict[str, str]) -> dict[str, Any]:
+    """A bank that was linked in December, with a brokerage and a second account."""
+    report = answers()["overview"](query)
+    amounts = (
+        "11200 11650.40 11310.12 12440 12980.55 12610 16120 16480.75 "
+        "15990.10 16930 17350.25 17100.12"
+    ).split()
+    history = []
+    for index, amount in enumerate(amounts):
+        guessed = index < len(amounts) - 1
+        # Another account has its first transaction in July.
+        change = UNKNOWN if index in (0, 6) else {"amount": "450.40", "percent": "4.02"}
+        history.append(
+            month(index, amount)
+            | {
+                "partial": False,
+                "estimated": guessed,
+                "change": change | {"estimated": True},
+                "change_to_end": UNKNOWN | {"estimated": guessed},
+            }
+        )
+    change = {"since": "2025-07-31", "baseline": "16120", "estimated": True}
+    return report | {
+        "history": [
+            point | {"amount": None if index < 11 else "61200.12"}
+            for index, point in enumerate(report["history"][:12])
+        ],
+        "net_worth": "61200.12",
+        "estimated_history": {
+            "covers": "cash_and_cards",
+            "left_out": ["a"],
+            "reported_from": "2025-12-26",
+            "change": change | {"amount": "980.12", "percent": "6.08"},
+            "history": history,
+        },
+    }
+
+
+@pytest.mark.parametrize("width", [1280, 360, 320])
+def test_estimated_months(
+    ready: Page, width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(RESPONSES, "overview", guess)
+    ready.set_viewport_size({"width": width, "height": 900})
+    ready.emulate_media(reduced_motion="reduce")
+    ready.goto("/overview", wait_until="networkidle")
+    top = tile(ready)
+    expect(top).to_contain_text("$61,200.12")
+    expect(top).to_contain_text(
+        "+$980.12 (+6.08%) in cash minus cards since Jul 31, 2025, estimated"
+    )
+    name = top.locator("[data-part=estimate-name]")
+    expect(name).to_be_visible()
+    note = ready.get_by_text("one missing transaction makes every earlier day wrong")
+    expect(note).to_contain_text("without Synthetic savings, whose earlier balances")
+    # The lighter part ends at the first month with reported balances.
+    hill = box(top.locator("[data-part=hill]"))
+    light = box(top.locator("[data-part=estimate]"))
+    assert light["x"] == pytest.approx(hill["x"], abs=1)
+    assert light["width"] == pytest.approx(hill["width"] * 0.9, abs=2)
+    assert ready.evaluate(TOUCHED) == []
+    hills = ready.get_by_role("slider", name="Cash minus cards by month")
+    size, place = box(top), box(hills)
+
+    hills.focus()
+    ready.keyboard.press("ArrowLeft")
+    title = top.get_by_role("heading")
+    expect(title).to_have_text("Cash minus cards, Nov 2025 (estimated)")
+    expect(top).to_contain_text("+$450.40 (+4.02%) from Oct 2025, estimated")
+    expect(hills).to_have_attribute(
+        "aria-valuetext",
+        "Nov 2025: $17,350.25 (estimated). +$450.40 (+4.02%) from Oct 2025, estimated",
+    )
+    for _ in range(4):
+        ready.keyboard.press("ArrowLeft")
+    expect(top).to_contain_text("Not compared with Jun 2025, when other accounts")
+    assert box(top) == size and box(hills) == place
+    assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    table = ready.get_by_role("region", name="Cash minus cards table")
+    ready.get_by_text("View cash minus cards as a table").click()
+    expect(table.get_by_role("cell", name="Estimated", exact=True)).to_have_count(11)

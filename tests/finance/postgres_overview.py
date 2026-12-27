@@ -34,6 +34,14 @@ from database.private import private_engine
 from database.provision_demo import provision
 from database.provision_private import provision_private
 from database.seed import SECOND, seed
+from database.sync import (
+    Gap,
+    SourcePage,
+    SyncChanges,
+    add_connection,
+    link_account,
+    save_sync,
+)
 
 BROKERAGE = UUID(int=703)
 JAN, FEB = date(2026, 1, 31), date(2026, 2, 28)
@@ -122,6 +130,7 @@ def test_overview_is_exact_and_private(
                 "change_to_end": {"amount": "0", "percent": "0.00"},
             }
         ],
+        "estimated_history": None,
     }
     # Every day before the first balance is unknown, and later days carry it forward.
     daily = get(1, "/v1/overview", start="2026-01-30", end="2026-02-02", interval="day")
@@ -192,6 +201,101 @@ def test_history_compares_only_months_that_count_the_same_accounts(
         "2026-06": ("30", "5.00"),
         "2026-07": ("0", "0.00"),
     }
+
+
+def test_a_new_banks_past_is_estimated_from_its_transactions(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    linked = date(2026, 4, 20)
+    savings, card, broker = (UUID(int=i) for i in (711, 712, 713))
+    with admin.begin() as conn:
+        for owner in owners.values():
+            conn.exec_driver_sql("DELETE FROM accounts WHERE owner_id = %s", (owner,))
+            add_account(conn, owner, savings.int, kind="savings", source="plaid")
+            add_account(conn, owner, card.int, kind="credit_card", source="plaid")
+            add_account(conn, owner, broker.int, kind="investment", source="plaid")
+        for account, amount in ((savings, "1000"), (card, "200"), (broker, "9000")):
+            record_balance(conn, owners[1], account, "USD", Decimal(amount), linked)
+
+        def add(name: str, account: UUID, amount: str, day: date, **more: Any) -> UUID:
+            more = {"owner": owners[1], **more}
+            owner = more.pop("owner")
+            return record(
+                conn, owner, name, amount, account_id=account, posted_on=day, **more
+            )
+
+        add("first", savings, "1", date(2026, 1, 10))
+        add("pay", savings, "300.50", date(2026, 3, 5))
+        add("pay-2", savings, "9.50", date(2026, 3, 5))
+        add("same day", savings, "-40", linked)
+        add("card first", card, "-1", date(2026, 1, 20))
+        # The owner's choice about spending does not bring the money back.
+        bought = add("bought", card, "-70", date(2026, 4, 2))
+        assert set_left_out(conn, owners[1], bought, True)
+        # None of these were part of the balance, or are part of the account now.
+        add("pending", card, "-5000", date(2026, 4, 3), pending=True)
+        add("removed", savings, "-6000", date(2026, 4, 3))
+        remove_transaction(conn, owners[1], savings, "removed")
+        add("dividend", broker, "80", date(2026, 2, 3))
+        add("theirs", savings, "-7000", date(2026, 4, 3), owner=owners[2])
+
+    report = get(1, "/v1/overview", start="2025-12-01")
+    # The reported figures and what they say about gaps stay as they were.
+    assert [p["amount"] for p in report["history"]] == [None] * 4 + ["9800"]
+    assert (report["net_worth"], report["change"]["amount"]) == ("9800", None)
+    assert codes(report) == ["unknown_periods", "change_unavailable"]
+    found = report["estimated_history"]
+    assert (found["covers"], found["left_out"]) == ("cash_and_cards", [str(broker)])
+    assert found["reported_from"] == "2026-04-20"
+    assert [
+        (p["period"], p["day"], p["amount"], p["estimated"], p["partial"])
+        for p in found["history"]
+    ] == [
+        ("2025-12", "2025-12-31", None, False, True),
+        ("2026-01", "2026-01-31", "600.00", True, False),
+        ("2026-02", "2026-02-28", "600.00", True, False),
+        ("2026-03", "2026-03-31", "910", True, False),
+        ("2026-04", "2026-04-20", "800", False, False),
+    ]
+    assert found["change"] == {
+        "since": "2026-01-31",
+        "baseline": "600.00",
+        "amount": "200.00",
+        "percent": "33.33",
+        "estimated": True,
+    }
+    march, april = found["history"][3:]
+    assert march["change"] == {
+        "amount": "310.00",
+        "percent": "51.67",
+        "estimated": True,
+    }
+    assert april["change"]["estimated"] and not april["change_to_end"]["estimated"]
+    # Once every day is a reported one, net worth is all there is.
+    report = get(1, "/v1/overview", start="2026-04-20", interval="day")
+    assert report["estimated_history"] is None
+    assert get(2, "/v1/overview")["estimated_history"] is None
+
+
+def test_unsaved_transactions_make_an_estimate_partial(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    bank = UUID(int=711)
+    with admin.begin() as conn:
+        add_account(conn, owners[1], bank.int, kind="checking", source="plaid")
+        connection = add_connection(conn, owners[1], "plaid", "item")
+        link_account(conn, owners[1], connection, "chk", bank)
+        page = SourcePage([], [Gap("lost", "chk", FEB)], [])
+        changes = SyncChanges("next", True, [page])
+        assert save_sync(conn, owners[1], connection, None, changes)
+        record_balance(conn, owners[1], bank, "USD", Decimal(5), date(2026, 3, 9))
+        record(conn, owners[1], "row", "1", account_id=bank, posted_on=JAN)
+    points = get(1, "/v1/overview")["estimated_history"]["history"]
+    assert [p["partial"] for p in points if p["amount"]] == [True] * 3
 
 
 def test_a_paid_off_card_is_plain_zero(

@@ -171,6 +171,27 @@ def test_the_same_account_counts_once_on_every_day(
     assert report["change"]["amount"] == "0"
 
 
+def test_a_typed_in_balance_wins_over_an_estimate(
+    linked: Linked,  # noqa: F811
+) -> None:
+    linked.plaid.history = [food(), food(transaction_id="b", date="2026-11-20")]
+    typed, copy = asked(linked)
+    # A file for the typed-in account has the same transaction once more.
+    upload(linked, typed, "2026-11-20,-12.34")
+    linked.answer(copy, typed)
+    linked.deliver()
+
+    path = "/v1/overview?interval=day&start=2026-11-19&end=2026-12-21"
+    report = linked.send(1, "GET", path, 200)["estimated_history"]
+    assert (report["covers"], report["left_out"]) == ("net_worth", [])
+    assert {p["period"]: (p["amount"], p["estimated"]) for p in report["history"]} == {
+        "2026-11-19": (None, False),
+        **{f"2026-11-{day}": ("119.34", True) for day in range(20, 31)},
+        **{f"2026-12-{day:02}": ("100", False) for day in range(1, 20)},
+        "2026-12-20": ("107", False),
+    }
+
+
 @pytest.mark.parametrize("updated", ["2026-12-21T03:30:00Z", "2026-12-21T06:00:00Z"])
 def test_an_evening_in_new_york_counts_once(
     admin: Engine,  # noqa: F811
