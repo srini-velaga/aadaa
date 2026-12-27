@@ -356,7 +356,7 @@ def test_the_worker_cannot_change_what_a_rate_was(
 
 
 def access(engine: Engine) -> list[str]:
-    """What the logins may do with the three tables."""
+    """What the logins may do with the three tables, except the tests' own `app`."""
     tables = "('card_products', 'card_rates', 'card_list_refresh')"
     with engine.connect() as conn:
         return sorted(
@@ -364,8 +364,10 @@ def access(engine: Engine) -> list[str]:
                 text(f"""
                 SELECT concat_ws(' ', table_name, grantee, privilege_type, column_name)
                 FROM information_schema.column_privileges WHERE table_name IN {tables}
+                    AND grantee <> 'app'
                 UNION ALL SELECT concat_ws(' ', table_name, grantee, privilege_type)
                 FROM information_schema.table_privileges WHERE table_name IN {tables}
+                    AND grantee <> 'app'
                 UNION ALL SELECT concat_ws(' ', tablename, policyname, permissive,
                     roles::text, cmd, qual, with_check)
                 FROM pg_policies WHERE tablename IN {tables}
