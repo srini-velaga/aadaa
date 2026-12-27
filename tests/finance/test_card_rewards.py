@@ -48,6 +48,10 @@ def rate(
         ("Office supplies, or internet and utilities", "office_supplies "
          "internet_and_phone utilities"),
         ("Entertainment", "entertainment"),
+        # What stands in brackets explains it, and does not restrict it.
+        ("Hotels (purchases made directly with hotels)", "hotels"),
+        ("Restaurants (combined, worldwide)", "dining"),
+        ("Streaming services (e.g. Zanzibar Films)", "streaming"),
         # What we don't know beside it is left out.
         ("Grocery stores and wholesale clubs", "groceries"),
         ("Dining and Zanzibar Lantern Shop purchases", "dining"),
@@ -80,6 +84,10 @@ def test_simple_words_are_matched(label: str, expected: str) -> None:
         "Gas and dining with an eligible membership",
         "Dining when you pay with the Harbor app",
         "Online grocery purchases",
+        "Dining (Friday and Saturday only)",
+        "Dining (Fridays, Saturdays and Sundays)",
+        "Hotels (Harbor Rewards properties only)",
+        "Hotels (Harbor Rewards properties)",
         # Decided by what someone buys most.
         "Top spend category each month (including gas, groceries and dining)",
         "Airlines, gas or groceries, whichever category has the most spend",

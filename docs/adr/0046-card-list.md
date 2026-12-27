@@ -61,14 +61,15 @@ category can tell apart have a phrase. A flight, a hotel or a rental car is also
 those both can fit. A rate has no category at all when
 
 - it says that it depends on where, when or how someone pays, such as “booked through”, “.com”,
-  “with an eligible membership”, a date or a night of the week,
+  “with an eligible membership”, “only”, a date or a day of the week,
+- it has brackets that are not an example, an exception, a limit or a list,
 - it is for whatever someone buys most, or
 - it has a limit that only its words give, or one that we can't read, because the estimate would
   then ignore the limit.
 
 A shop or a brand is no known phrase, so it never matches. A rate with both, such as “Grocery
 stores and wholesale clubs”, matches what we know. **An estimate from this is rather too low than
-too high.** On 2026-12-27, 342 of the 675 bonus rates matched. Most others are for one brand or a
+too high.** On 2026-12-27, 341 of the 675 bonus rates matched. Most others are for one brand or a
 bank's own travel site.
 
 **Limits** are per month, quarter or year. A billing cycle counts as a month and a card's own year

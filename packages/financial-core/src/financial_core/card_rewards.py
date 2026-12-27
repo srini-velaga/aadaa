@@ -111,6 +111,8 @@ class CardRate:
         # Nothing would apply a limit that only the words give and not the data.
         if _CONDITION.search(text) or ("$" in text and not self.limited):
             return frozenset()
+        if any(not _explains(inside) for inside in _BRACKETS.findall(text)):
+            return frozenset()
         text = _DETAILS.sub(" ", text)
         found = set()
         for part in _SEPARATORS.split(text):
@@ -138,6 +140,14 @@ class DatedRate:
     starts_on: date | None
     # The first day on which it no longer counts. None while it does.
     ended_on: date | None
+
+
+def _explains(inside: str) -> bool:
+    """Whether brackets only give examples, exceptions, a limit or a list.
+
+    Anything else may say which purchases count, so then the rate can't be matched.
+    """
+    return bool(_EXPLAINS.match(inside)) or not _FILLER.sub(" ", inside).strip()
 
 
 _CHOSEN = re.compile(
@@ -169,9 +179,12 @@ _DIRECT = re.compile(
 _CONDITION = re.compile(
     r"\b(booked|bookings|reserv\w+|prepaid|pre-paid|through|via|with|when|if|using"
     r"|app|portal|travel center|members?|new cardmembers|status|first (year|\d+ months)"
-    r"|nights?|weekends?|whichever|top|adaptive|the most|aaa)\b|\.com\b"
+    r"|nights?|weekends?|((mon|tues|wednes|thurs|fri|satur|sun)|week)days?|only"
+    r"|whichever|top|adaptive|the most|aaa)\b|\.com\b"
 )
 # What is included, excluded or only an example.
+_BRACKETS = re.compile(r"\(([^)]*)\)")
+_EXPLAINS = re.compile(r"incl|excl|e\.g\.|first |up to |combined\b|any other time|.*,")
 _DETAILS = re.compile(
     r"\([^)]*\)|\b(including|incl\.|excluding|excludes|such as|e\.g\.)[^;]*"
 )
