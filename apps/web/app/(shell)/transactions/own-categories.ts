@@ -1,6 +1,5 @@
 import type { components } from "@finance/api-client";
-import { useState } from "react";
-import { useAnswer } from "../../components/report";
+import { useAnswer, useRequest } from "../../components/report";
 import type {
   AddCategoryResult,
   NewCategory,
@@ -75,19 +74,20 @@ export function useOwnCategories(
   source: ReturnType<typeof ownCategorySource>,
   initial: Promise<OwnCategory[] | null>,
 ) {
-  const first = useAnswer(initial);
-  const [newer, setNewer] = useState<OwnCategory[]>();
-  const own = newer ?? first ?? [];
+  const { request, retry, change } = useRequest(initial, source.list);
+  const own = useAnswer(request);
   return {
-    ready: first !== undefined,
-    categories: withOwn(own),
+    ready: own !== undefined,
+    /** Without the names, own categories can't be told apart or chosen. */
+    failed: own === null,
+    retry,
+    categories: withOwn(own ?? []),
     async add(input: NewCategory): Promise<AddCategoryResult> {
       const result = await source.add(input);
       // It can exist without being here, from another tab or an answer that got lost.
       const all = await source.list();
-      if (all) setNewer(all);
-      else if (result.ok)
-        setNewer((known) => [...(known ?? first ?? []), result.added]);
+      if (all) change(async () => all);
+      else if (result.ok && own) change(async () => [...own, result.added]);
       return result.ok ? { ok: true, id: result.added.id } : result;
     },
   };

@@ -88,6 +88,8 @@ because the ID says nothing in a file.
 
 ## Rollout
 
+0. The privacy policy names the categories and keywords that people add. Everyone with an
+   account gets an email before this starts for them.
 1. Make a [backup](../backups.md), and wait until it has succeeded.
 2. Apply 0024. It adds a table and two empty columns. Then run this for a website login created
    before it, and again after a downgrade and upgrade:

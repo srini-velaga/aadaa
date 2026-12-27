@@ -3,7 +3,7 @@
 import { ImportLink } from "../../components/csv-import/import-link";
 import { useTransferAnswers } from "../../components/overview/transfers";
 import { CategoryList } from "../../components/category-list";
-import { useAnswer } from "../../components/report";
+import { Retry, useAnswer } from "../../components/report";
 import {
   MonthlySpending,
   PendingSpending,
@@ -62,7 +62,10 @@ function Loaded({
   spending,
 }: ReturnType<typeof load>) {
   const names = useAnswer(accounts);
-  const { ready, categories, add } = useOwnCategories(own.source, own.initial);
+  const { ready, failed, retry, categories, add } = useOwnCategories(
+    own.source,
+    own.initial,
+  );
   const { refresh, ...monthly } = useSpending(source, spending);
   const answers = useTransferAnswers(source.answerTransfer, refresh);
   // Each change can move money in or out of a month, so its figures are read again.
@@ -89,7 +92,8 @@ function Loaded({
         <div className="mt-4 flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:mt-0 sm:pb-5">
           <ImportLink className={SECONDARY_BUTTON_CLASS} />
         </div>
-        <div className="mt-8">
+        <div className="mt-8 space-y-6">
+          {failed && <Retry name="Your own categories" retry={retry} />}
           {names === undefined || !ready ? (
             <p role="status">Loading transactions…</p>
           ) : (

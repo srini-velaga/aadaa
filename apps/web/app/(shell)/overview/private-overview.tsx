@@ -2,6 +2,7 @@
 
 import { CategoryList } from "../../components/category-list";
 import { PendingReports, Reports } from "../../components/overview/reports";
+import { Retry } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
@@ -30,9 +31,13 @@ function load(session: Session) {
 }
 
 function Loaded({ own, reports }: ReturnType<typeof load>) {
-  const { categories } = useOwnCategories(own.source, own.initial);
+  const { failed, retry, categories } = useOwnCategories(
+    own.source,
+    own.initial,
+  );
   return (
     <CategoryList value={categories}>
+      {failed && <Retry name="Your own categories" retry={retry} />}
       <Reports {...reports} signedIn />
     </CategoryList>
   );
