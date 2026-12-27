@@ -174,7 +174,7 @@ refused and removed at Plaid.
 | What the account [cost](0033-costs.md#a-month-that-is-over) in each month, added up with other deleted ones | Kept. It has no ID |
 | Our nightly copies, which only the owner of the app can open | Up to 7 days ([0024](0024-backups.md)) |
 | Supabase's own [sign-in log](https://supabase.com/docs/guides/auth/audit-logs), with user IDs, email addresses and some IP addresses | Until it expires. Turn off **Write audit logs to the database**, because that copy never does |
-| The emails we sent, at Resend, with the email address | Up to [30 days](https://resend.com/pricing) on its free plan |
+| The emails we sent, in the **Sent** folder of the aadaa Gmail account, with the email address | Until the owner of the app [deletes them](../private-environment.md#sign-in-emails) |
 | What Plaid keeps under [its own rules](https://plaid.com/legal/#end-user-privacy-policy). It knows our random ID, which we send when a bank is linked | Plaid decides |
 | Requests in the host's logs, which can hold a search text | Until those logs expire |
 

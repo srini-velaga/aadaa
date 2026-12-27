@@ -45,10 +45,10 @@ it may still cost money: `was linked but not removed` or `was linked but may not
 **Google.** The bill of the month is divided by the number of bank updates of each person,
 because those are what keeps the worker busy. This is a simple rule, not a measurement.
 
-**Supabase, Vercel and Resend** cost nothing on their free plans. The command measures the
+**Supabase, Vercel and Gmail** cost nothing on their free plans. The command measures the
 size of the database. It names the other limits and where to see them, or compares them with
 what you type in, such as `--used supabase-traffic=1.2`. The names are `supabase-traffic`,
-`vercel-requests`, `vercel-traffic` and `resend-emails`.
+`vercel-requests`, `vercel-traffic` and `gmail-emails`.
 
 ## Prices
 
@@ -63,7 +63,7 @@ PLAID_INVESTMENTS_PRICE=
 Without them the command uses $0.30 for each and says that these are estimates. For
 transactions that is what other customers reported. For investments we found no number at
 all. If a plan is no longer free, add `SUPABASE_PRICE`, `VERCEL_PRICE` or `RESEND_PRICE`, for a
-whole month.
+whole month. The last one is for the service that [sends the emails](../private-environment.md#sign-in-emails).
 
 ## A month that is over
 
