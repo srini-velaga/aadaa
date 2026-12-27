@@ -106,7 +106,8 @@ def runtime(admin: Engine) -> Iterator[Engine]:
         )
         conn.exec_driver_sql(
             "GRANT SELECT ON owners, identities, page_totals, "
-            "cost_months, deleted_account_costs TO app"
+            "cost_months, deleted_account_costs, card_products, card_rates, "
+            "card_list_refresh TO app"
         )
         conn.exec_driver_sql(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, balance_observations, "

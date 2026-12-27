@@ -1,6 +1,7 @@
 import os
 
 from fastapi import FastAPI
+from providers.card_list import download_card_list
 from providers.plaid_http import plaid_from_env
 from service_runtime import create_app
 
@@ -24,7 +25,7 @@ def _app() -> FastAPI:
         os.environ["TASKS_INVOKER"],
     )
     access = stored_access(engine, plaid_from_env(), keys_from_env())
-    return create_worker(engine, queue, access)
+    return create_worker(engine, queue, access, download_card_list)
 
 
 app = _app()

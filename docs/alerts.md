@@ -151,7 +151,8 @@ The line about the update says why:
 | `No run of job … ever reported back` | The worker was killed or never called three times | Look for a crash, a timeout or a paused queue. If it ends in `now paused`, run it again, as below |
 | `The holdings of connection … failed` | Balances arrive, but Plaid has sent no investments for about 17 hours | Look at Plaid's status. Wait |
 | `Job … changed no answer` | Our own code could not carry out a [changed answer](adr/0021-linking-a-bank.md) about a possible copy. Totals follow the old answer | Fix it and deploy the worker. The bank's next update tries again. If the bank is not updated by itself, the person gives the answer again. If the bank is paused, run it again, as below |
-| `Could not …` with files and lines | One step of the five-minute run failed. The others still ran | It is tried again every five minutes. If it repeats, fix the reason that it names |
+| `Could not refresh the card list` or `Could not fetch the card list` | The public [list of credit cards](adr/0046-card-list.md) is broken, or was out of reach for two weeks. The last good one stays, and it is tried again once a day | Wait a few days. If it goes on, look at what changed in the list. Our code may have to change |
+| Any other `Could not …` with files and lines | One step of the five-minute run failed. The others still ran | It is tried again every five minutes. If it repeats, fix the reason that it names |
 | `A run took too long` | It was stopped after almost 10 minutes and is tried again | If it repeats, our code has to change |
 | `Exception in ASGI application` with files and lines | A whole run failed, often because the database did not answer | Nothing if the next lines are fine. Otherwise as for a [paused database](#bank-updates-have-stopped) |
 | `may still be open after a deletion` | Plaid did not confirm that access ended | Ask Plaid's support to remove that Item |
