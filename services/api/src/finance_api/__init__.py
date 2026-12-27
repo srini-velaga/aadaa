@@ -13,6 +13,7 @@ from .accounts import demo_router, router
 from .alerts import router as alerts
 from .breakdown import router as breakdown
 from .browser_errors import router as browser_errors
+from .card_rewards import demo_router as demo_card_rewards
 from .card_rewards import router as card_rewards
 from .category_rules import router as category_rules
 from .connections import router as connections
@@ -45,6 +46,7 @@ app.include_router(alerts)
 app.include_router(recurring)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
+app.include_router(demo_card_rewards)
 app.include_router(imports)
 app.include_router(connections)
 app.include_router(privacy)

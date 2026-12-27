@@ -1,24 +1,27 @@
 """Alert endpoints against a fresh PostgreSQL container. See ADR 0043."""
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from finance_api import app
 from financial_core.breakdown import month_shift
+from financial_core.card_rewards import CardRate, ListedCard, RewardUnit
 from financial_core.connections import ConnectionState
 from financial_core.ledger import Category
-from postgres import admin  # noqa: F401
-from postgres_ledger import record
+from postgres import add_account, admin  # noqa: F401
+from postgres_ledger import CARD, record
 from postgres_transactions import Call, call, owners  # noqa: F401
 from sqlalchemy import Engine
 
 from database.alerts import KEPT, mark_read, read_alerts
+from database.card_list import claim_refresh, save_cards
 from database.history import seed_history
-from database.models import AlertRead, ProviderConnection
+from database.models import AccountRow, AlertRead, ProviderConnection
 from database.provision_demo import provision
 from database.seed import seed
 from database.sync import add_connection
@@ -229,6 +232,127 @@ def test_a_recurring_payment_that_went_up(
     assert told(call) == {"price_rise": False}
 
 
+SECOND_CARD = UUID(int=703)
+
+
+def list_cards(conn: sa.Connection) -> None:
+    """Three made-up cards. The bonus categories of two of them rotate."""
+    assert claim_refresh(conn)
+    rotating, dining = "Rotating quarterly categories", "Dining"
+    save_cards(
+        conn,
+        [
+            ListedCard(
+                id=card,
+                name=name,
+                issuer="Harbor Bank",
+                annual_fee=None,
+                unit=RewardUnit.POINTS,
+                rates=frozenset(
+                    {
+                        CardRate(label=label, rate=Decimal(rate)),
+                        CardRate(label=None, rate=Decimal(1)),
+                    }
+                ),
+            )
+            for card, name, label, rate in (
+                ("us-harbor", "Harbor Quarterly", rotating, "5.00"),
+                ("us-lantern", "Lantern Quarterly", rotating, "3.5"),
+                ("us-plain", "Lantern Plain", dining, "3"),
+            )
+        ],
+        months_ago(6),
+    )
+
+
+def quarter_of(start: date) -> dict[str, str]:
+    last = month_shift(start, 3) - timedelta(days=1)
+    return {"starts_on": f"{start}", "ends_on": f"{last}"}
+
+
+def test_a_new_quarter_of_a_card(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        list_cards(conn)
+        add_account(conn, owners[1], SECOND_CARD.int, kind="credit_card")
+    today = datetime.now(UTC).date()
+    this = months_ago((today.month - 1) % 3)
+    # In the last two weeks of a quarter, the next one is told as well.
+    following = month_shift(this, 3)
+    near = today >= following - timedelta(days=14)
+    open_quarters = [following, this] if near else [this]
+    first, second = (f"/v1/accounts/{a}/card" for a in (CARD, SECOND_CARD))
+
+    call(1, "PUT", first, json={"card_id": "us-plain"})
+    assert told(call) == {}
+    call(1, "PUT", first, json={"card_id": "us-harbor"})
+    call(1, "PUT", second, json={"card_id": "us-lantern"})
+    found = call(1, "GET", ALERTS)["alerts"]
+    assert found == [
+        {
+            "id": alert["id"],
+            "read": False,
+            "kind": "new_quarter",
+            "account_id": str(account),
+            "card": name,
+            "unit": "points",
+            "rate": rate,
+            **quarter_of(start),
+        }
+        for alert, (start, account, name, rate) in zip(
+            found,
+            [
+                (start, *card)
+                for start in open_quarters
+                for card in (
+                    (CARD, "Harbor Quarterly", "5"),
+                    (SECOND_CARD, "Lantern Quarterly", "3.5"),
+                )
+            ],
+            strict=True,
+        )
+    ]
+    # Another owner has the same account ID and no card. They cannot mark it.
+    assert told(call, 2) == {}
+    call(2, "POST", f"{ALERTS}/read", json={"id": found[0]["id"]})
+    assert not any(a["read"] for a in call(1, "GET", ALERTS)["alerts"])
+
+    def reads() -> dict[str, bool]:
+        return {a["id"]: a["read"] for a in call(1, "GET", ALERTS)["alerts"]}
+
+    # Once read, it stays read, also when the card is taken back for a while.
+    call(1, "POST", f"{ALERTS}/read", json={"id": found[0]["id"]})
+    assert reads() == {a["id"]: a is found[0] for a in found}
+    with pytest.raises(ValueError, match="Expecting value"):
+        call(1, "DELETE", first, 204)
+    others = [a["id"] for a in found if a["account_id"] == str(SECOND_CARD)]
+    assert reads() == dict.fromkeys(others, False)
+    call(1, "PUT", first, json={"card_id": "us-harbor"})
+    assert reads() == {a["id"]: a is found[0] for a in found}
+
+    # A category for each quarter ends the alerts of that card only.
+    for start in open_quarters:
+        entry = {
+            "request_id": str(uuid4()),
+            "rate": "5",
+            "categories": ["dining"],
+            **quarter_of(start),
+        }
+        call(1, "POST", f"{first}/rates", 201, json=entry)
+    assert reads() == dict.fromkeys(others, False)
+    # An archived card has no alerts, as it has no rewards.
+    with admin.begin() as conn:
+        conn.execute(
+            sa.update(AccountRow)
+            .where(AccountRow.owner_id == owners[1], AccountRow.id == SECOND_CARD)
+            .values(archived_at=datetime.now(UTC))
+        )
+    assert reads() == {}
+
+
 def test_what_was_read_long_ago_is_forgotten(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811
@@ -267,8 +391,8 @@ def test_the_demo_tells_what_its_last_month_shows(
         assert [
             (
                 a["kind"],
-                a.get("category") or a["source"],
-                a.get("over") or a.get("rise"),
+                a.get("category") or a.get("source") or a["card"],
+                a.get("over") or a.get("rise") or a.get("starts_on"),
             )
             for a in found
         ] == [
@@ -277,6 +401,7 @@ def test_the_demo_tells_what_its_last_month_shows(
             ("usual_reached", "groceries", "7.96"),
             ("paycheck", "Payroll", None),
             ("price_rise", "entertainment", "2.00"),
+            ("new_quarter", "Quarterly Cash", "2026-01-01"),
         ]
         assert not any(alert["read"] for alert in found)
         assert client.post("/v1/demo/alerts/read", json={"id": "x"}).status_code == 404

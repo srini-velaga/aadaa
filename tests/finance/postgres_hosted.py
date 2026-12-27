@@ -14,6 +14,8 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
+from finance_api import app
 from postgres import admin  # noqa: F401
 from sqlalchemy import Engine
 
@@ -267,3 +269,88 @@ def test_an_older_sample_becomes_the_current_one(
     others = stored()
     assert update_samples(hosted) == (0, 0, 0)
     assert stored() == others != current
+
+
+def test_every_demo_page_works_on_the_hosted_revision(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hosted demo is still at 0005, without the tables of picked cards."""
+    command.upgrade(Config("database/alembic.ini"), "0005")
+    seed(admin)
+    seed_history(admin)
+    seed_portfolio(admin)
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    provision()
+    rewards = "/v1/demo/card-rewards"
+    with TestClient(app) as client:
+        pages = [p for p in client.get("/openapi.json").json()["paths"] if "demo" in p]
+        assert rewards in pages and len(pages) > 10
+        for page in pages:
+            page = page.replace("{account_id}", str(BROKERAGE))
+            asked = {"period": "2025-12", "category": "groceries"}
+            response = client.get(page, params=asked if "vendors" in page else None)
+            assert response.status_code == 200, (page, response.text)
+        report = client.get(rewards).json()
+        assert client.post(rewards, json={}).status_code == 405
+    assert report.pop("as_of")
+    always = {"starts_on": None, "ended_on": None}
+    fixed = {"kind": "fixed", "limit": None} | always
+    limit = {"amount": "1500", "period": "quarter"}
+    assert report == {
+        "currency": "USD",
+        "year": 2025,
+        "cards": [
+            {
+                "account_id": str(UUID(int=103)),
+                "card": {
+                    "id": "sample-quarterly-cash",
+                    "name": "Quarterly Cash",
+                    "issuer": "Sample Bank",
+                    "annual_fee": "95",
+                    "unit": "percent",
+                    "listed": True,
+                },
+                "since": "2025-01-04",
+                "earned": "148.52",
+                "rates": [
+                    {
+                        "label": "Rotating quarterly categories",
+                        "rate": "5",
+                        "kind": "rotating",
+                        "categories": [],
+                        "limit": limit,
+                        "earned": None,
+                    }
+                    | always,
+                    {
+                        "label": "Groceries",
+                        "rate": "3",
+                        "categories": ["groceries"],
+                        "earned": "93.68",
+                    }
+                    | fixed,
+                    {
+                        "label": "Wholesale clubs",
+                        "rate": "2",
+                        "categories": [],
+                        "earned": None,
+                    }
+                    | fixed,
+                    {"label": None, "rate": "1", "categories": [], "earned": "36.54"}
+                    | fixed,
+                ],
+                "added": [
+                    {
+                        "id": str(UUID(int=1)),
+                        "rate": "5",
+                        "categories": ["dining"],
+                        "limit": limit,
+                        "starts_on": "2025-10-01",
+                        "ends_on": "2025-12-31",
+                        "earned": "18.30",
+                    }
+                ],
+            }
+        ],
+    }

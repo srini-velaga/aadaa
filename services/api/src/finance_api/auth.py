@@ -18,7 +18,12 @@ from service_runtime.logs import describe
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
-from database.private import InactiveSession, private_engine, verified_transaction
+from database.private import (
+    InactiveSession,
+    NoAccess,
+    private_engine,
+    verified_transaction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +42,8 @@ class Claims:
     code_at: datetime | None
 
 
-def unauthorized() -> HTTPException:
-    return HTTPException(401, "Invalid session", headers={"WWW-Authenticate": "Bearer"})
+def unauthorized(detail: str = "Invalid session") -> HTTPException:
+    return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
 def bearer(
@@ -151,6 +156,9 @@ def private_transaction(claims: Claims) -> Iterator[tuple[Connection, UUID]]:
             by_passkey=claims.by_passkey,
         ) as context:
             yield context
+    except NoAccess:
+        # The website tells this person what to do, see ADR 0015.
+        raise unauthorized("No access yet") from None
     except InactiveSession:
         raise unauthorized() from None
     except (SQLAlchemyError, PermissionError, KeyError, ValueError) as error:

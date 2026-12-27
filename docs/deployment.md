@@ -254,8 +254,8 @@ So arrange a time and create their user under **Authentication → Users** with 
 user**, a random password that nobody keeps, and **Auto Confirm User**. Send them to
 `/sign-in` on the private site and stay in touch until they see **You are signed in**. If
 no code arrives, it may be in their spam folder. They should stop there, because opening a
-page without access signs them out. Then check in the SQL editor that the account
-has only the authenticator they just added:
+page without access signs them out and says "You don't have access yet". Then check in the
+SQL editor that the account has only the authenticator they just added:
 
 ```sql
 SELECT u.email, f.friendly_name, f.factor_type, f.status, f.created_at
@@ -270,6 +270,7 @@ first. Without this a session opens no data.
 make db-invite ENV_FILE=.env.private USER_ID=USER_ID
 ```
 
+Go on only once it prints "They can use the app now." Any answer but `yes` changes nothing.
 They may have to sign in again, which now opens Overview. Ask them to select **Signed in**
 there, and then **Add a backup**.
 

@@ -1,5 +1,6 @@
 """What stands out in the owner's money, and what they have read. See ADR 0043."""
 
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -11,24 +12,31 @@ from financial_core.alerts import (
     CategoryAlert,
     PaycheckAlert,
     PriceAlert,
+    QuarterAlert,
     alerts,
     bank_alert,
     price_alerts,
+    quarter_alerts,
 )
+from financial_core.card_rewards import RewardUnit
 from financial_core.connections import ConnectionState
+from financial_core.estimated_rewards import HeldCard
 from financial_core.ledger import Category
 from financial_core.recurring import recurring_payments
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 
+from database import sample_card
 from database.alerts import forget_read, mark_read, read_alerts
 from database.balances import accounts_on
 from database.ledger import load_ledger
+from database.picked_cards import Product, held_cards
 from database.recurring import dropped_payments, heard_until
 from database.refresh import connections
 from database.sync import load_ledger_and_gaps
 
 from .accounts import Access, today
+from .card_rewards import _number
 from .demo import DemoAccess
 from .overview import _text
 from .recurring import PaymentId
@@ -121,19 +129,57 @@ class PriceRiseAlert(_Alert):
     rise: str = Field(description="How much more it costs each time.")
 
 
+class NewQuarterAlert(_Alert):
+    kind: Literal[AlertKind.NEW_QUARTER] = Field(
+        description=(
+            "New bonus categories of a card that the owner picked. Told from two weeks "
+            "before a quarter until it ends, or until the owner adds a category for it."
+        )
+    )
+    account_id: UUID
+    card: str = Field(description="The name of the card.")
+    unit: RewardUnit
+    rate: str = Field(
+        description=(
+            "In percent, or in points or miles for each dollar, as the unit says. Use "
+            "it and the two days for the category that the owner adds."
+        )
+    )
+    starts_on: date = Field(description="The first day of the quarter.")
+    ends_on: date = Field(description="The last day of the quarter.")
+
+
 class Alerts(BaseModel):
     as_of: datetime = Field(description="When these were worked out.")
     currency: Literal["USD"] = "USD"
     alerts: list[
         Annotated[
-            SignInAlert | SpendingAlert | IncomeAlert | PriceRiseAlert,
+            SignInAlert
+            | SpendingAlert
+            | IncomeAlert
+            | PriceRiseAlert
+            | NewQuarterAlert,
             Field(discriminator="kind"),
         ]
     ] = Field(description="The most important first, with those that were read.")
 
 
-type _Found = BankAlert | CategoryAlert | PaycheckAlert | PriceAlert
-type _Item = SignInAlert | SpendingAlert | IncomeAlert | PriceRiseAlert
+type _Found = BankAlert | CategoryAlert | PaycheckAlert | PriceAlert | QuarterAlert
+type _Item = (
+    SignInAlert | SpendingAlert | IncomeAlert | PriceRiseAlert | NewQuarterAlert
+)
+
+
+def _quarters(
+    held: Iterable[tuple[Product, HeldCard]], day: date
+) -> list[QuarterAlert]:
+    """What the picked cards have to tell, the newest quarter first."""
+    found = [
+        alert
+        for product, card in held
+        for alert in quarter_alerts(card, product.id, product.name, product.unit, day)
+    ]
+    return sorted(found, key=lambda a: (-a.starts_on.toordinal(), -a.rate, a.id))
 
 
 def _own(conn: Connection, owner_id: UUID) -> list[_Found]:
@@ -160,10 +206,13 @@ def _own(conn: Connection, owner_id: UUID) -> list[_Found]:
         heard=heard,
         dropped=dropped_payments(conn, owner_id),
     )
+    in_use = {account.id for account in accounts if account.archived_at is None}
+    held = held_cards(conn, owner_id)
     return [
         *(bank for bank in banks if bank),
         *alerts(owner_id, accounts, ledger, decisions, day, unsaved, last_day=today()),
         *price_alerts(recurring, day),
+        *_quarters((held[account] for account in held.keys() & in_use), day),
     ]
 
 
@@ -176,6 +225,7 @@ def _sample(conn: Connection, owner_id: UUID) -> list[_Found]:
     return [
         *alerts(owner_id, accounts, ledger, decisions, day),
         *price_alerts(recurring, day),
+        *_quarters([(sample_card.PRODUCT, sample_card.HELD)], day),
     ]
 
 
@@ -229,6 +279,18 @@ def _item(alert: _Found, read: bool) -> _Item:
                     "amount": _text(alert.amount),
                     "rise": _text(alert.rise),
                 }
+            )
+        case QuarterAlert():
+            return NewQuarterAlert(
+                id=alert.id,
+                read=read,
+                kind=AlertKind.NEW_QUARTER,
+                account_id=alert.account_id,
+                card=alert.card,
+                unit=alert.unit,
+                rate=_number(alert.rate),
+                starts_on=alert.starts_on,
+                ends_on=alert.ends_on,
             )
 
 

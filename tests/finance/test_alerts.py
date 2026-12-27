@@ -3,6 +3,7 @@
 from collections.abc import Collection, Iterable
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -12,13 +13,18 @@ from financial_core.alerts import (
     CategoryAlert,
     PaycheckAlert,
     PriceAlert,
+    QuarterAlert,
     alerts,
     bank_alert,
     price_alerts,
+    quarter_alerts,
 )
+from financial_core.card_rewards import DatedRate, RewardCategory, RewardUnit
 from financial_core.connections import ConnectionState
+from financial_core.estimated_rewards import AddedRate, HeldCard
 from financial_core.ledger import Category, Transaction
-from test_breakdown import ACCOUNTS, CHECKING, OWNER, SAVINGS, row, usd
+from test_breakdown import ACCOUNTS, CARD, CHECKING, OWNER, SAVINGS, row, usd
+from test_estimated_rewards import ROTATING, added, listed
 from test_recurring import found, pays, priced
 
 MONTHS = ("2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10")
@@ -636,3 +642,133 @@ def test_the_largest_rise_comes_first() -> None:
         *priced((8, 9, 10, 11), "90", "90", "90", "99", merchant="Gym", day=3),
     ]
     assert rises(rows) == ["Gym 90 99", "Streamly 15 18"]
+
+
+ROTATES = listed(ROTATING, "5", 1500, "quarter")
+DINING, GAS = RewardCategory.DINING, RewardCategory.GAS
+OCTOBER, JANUARY = date(2026, 10, 1), date(2027, 1, 1)
+
+
+def quarters(
+    today: date,
+    *own: AddedRate,
+    rates: Iterable[DatedRate] = (ROTATES, listed(None, "1")),
+    card_id: str = "us-harbor",
+) -> list[QuarterAlert]:
+    held = HeldCard(CARD, tuple(rates), own)
+    return quarter_alerts(held, card_id, "Harbor Quarterly", RewardUnit.PERCENT, today)
+
+
+def starts(
+    today: date,
+    *own: AddedRate,
+    rates: Iterable[DatedRate] = (ROTATES, listed(None, "1")),
+) -> list[date]:
+    return [alert.starts_on for alert in quarters(today, *own, rates=rates)]
+
+
+def test_a_new_quarter_is_told_two_weeks_before() -> None:
+    fall = added("5", DINING, starts_on=OCTOBER, ends_on=date(2026, 12, 31))
+    assert quarters(date(2026, 12, 17), fall) == []
+    (alert,) = quarters(date(2026, 12, 18), fall)
+    assert alert == QuarterAlert(
+        id=alert.id,
+        account_id=CARD,
+        card="Harbor Quarterly",
+        unit=RewardUnit.PERCENT,
+        rate=Decimal(5),
+        starts_on=JANUARY,
+        ends_on=date(2027, 3, 31),
+    )
+    # It stays the same alert until the quarter ends.
+    assert quarters(JANUARY, fall) == [alert]
+    assert quarters(date(2027, 3, 31), fall)[-1] == alert
+    assert alert not in quarters(date(2027, 4, 1), fall)
+
+
+@pytest.mark.parametrize(
+    ("today", "start", "end"),
+    [
+        ("2027-01-31", "2027-01-01", "2027-03-31"),
+        ("2027-05-31", "2027-04-01", "2027-06-30"),
+        ("2028-09-01", "2028-07-01", "2028-09-30"),
+        ("2028-12-17", "2028-10-01", "2028-12-31"),
+    ],
+)
+def test_the_quarters_are_those_of_the_calendar(
+    today: str, start: str, end: str
+) -> None:
+    (alert,) = quarters(date.fromisoformat(today))
+    assert (f"{alert.starts_on}", f"{alert.ends_on}") == (start, end)
+
+
+def test_the_next_quarter_comes_before_one_without_a_category() -> None:
+    first, second = quarters(date(2026, 12, 27))
+    assert (first.starts_on, second.starts_on) == (JANUARY, OCTOBER)
+    assert first.id != second.id
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "covers"),
+    [
+        ("2027-01-01", "2027-03-31", True),
+        # Added late, or only for a part of it.
+        ("2027-01-20", "2027-03-31", True),
+        ("2027-02-01", "2027-02-28", True),
+        # Without dates, or with one of them.
+        (None, None, True),
+        ("2026-10-01", None, True),
+        (None, "2027-03-31", True),
+        # For the quarter before, also with a last day that is a little too late.
+        ("2026-10-01", "2026-12-31", False),
+        ("2026-10-01", "2027-01-01", False),
+        (None, "2026-12-31", False),
+        ("2027-04-01", "2027-06-30", False),
+    ],
+)
+def test_a_category_for_the_quarter_ends_it(
+    first: str | None, last: str | None, covers: bool
+) -> None:
+    own = added(
+        "5",
+        DINING,
+        starts_on=date.fromisoformat(first) if first else None,
+        ends_on=date.fromisoformat(last) if last else None,
+    )
+    assert (JANUARY not in starts(date(2026, 12, 27), own)) == covers
+
+
+def test_only_a_category_at_the_rotating_rate_counts() -> None:
+    # Such as a rate that the list doesn't have. It says nothing about the quarter.
+    assert starts(date(2026, 11, 5), added("3", GAS)) == [OCTOBER]
+    # The list changed the rate after the category was added.
+    changed = (
+        listed(ROTATING, "5", ended_on=date(2026, 11, 1)),
+        listed(ROTATING, "6", starts_on=date(2026, 11, 1)),
+    )
+    own = added("5", GAS, starts_on=OCTOBER, ends_on=date(2026, 12, 31))
+    assert starts(date(2026, 11, 5), own, rates=changed) == []
+    (alert,) = quarters(date(2026, 11, 5), rates=changed)
+    assert alert.rate == 6
+
+
+def test_a_card_that_does_not_rotate_has_no_quarters() -> None:
+    today = date(2026, 12, 27)
+    chosen = listed("Category of your choice", "5", 500, "quarter")
+    assert starts(today, rates=(listed("Dining", "3"), chosen, listed(None, "1"))) == []
+    # Neither has one that stopped rotating.
+    gone = listed(ROTATING, "5", ended_on=today)
+    assert starts(today, rates=(gone, listed(None, "1"))) == []
+    # Two rotating rates are one alert, with the higher one.
+    both = (listed(ROTATING, "2"), ROTATES)
+    assert [a.rate for a in quarters(date(2026, 11, 5), rates=both)] == [5]
+
+
+def test_another_card_for_the_account_is_another_alert() -> None:
+    today = date(2026, 11, 5)
+    (alert,) = quarters(today)
+    (other,) = quarters(today, card_id="us-" + "long name " * 20)
+    assert alert.id != other.id
+    # The ID is stored once read. It fits, and doesn't name the card.
+    assert len(alert.id) == len(other.id) <= 100
+    assert "harbor" not in alert.id
