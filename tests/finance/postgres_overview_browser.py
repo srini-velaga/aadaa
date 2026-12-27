@@ -24,6 +24,41 @@ from database.history import seed_history
 from database.seed import seed
 
 
+def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
+    seed(demo)
+    seed_history(demo)
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    with (
+        server(api, dict(os.environ)) as api_url,
+        web_server(api_url) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(url + "/overview")
+        page.get_by_role("button", name="Expand cash flow").click()
+        view = page.get_by_role("dialog", name="Cash flow")
+        expect(view).to_contain_text("December 2025")
+        expect(view).to_contain_text("$3,757.73")
+        expect(view).to_contain_text("more out than in")
+        view.get_by_role("button", name=re.compile("^Transport")).click()
+        expect(view.get_by_role("region", name="Transport")).to_contain_text(
+            "$4,197.95"
+        )
+        view.get_by_role("button", name=re.compile("car repair", re.I)).click()
+        expect(view.get_by_text("Dec 5", exact=True)).to_be_visible()
+        expect(view.locator("li li").filter(has_text="Dec 5")).to_contain_text(
+            "$4,120.00"
+        )
+        view.get_by_role("button", name="Compare").click()
+        expect(view).to_contain_text("$4,314.55")
+        expect(view).to_contain_text("more spent than November")
+        expect(
+            view.get_by_role("button", name=re.compile("^Transport.*more"))
+        ).to_be_visible()
+        browser.close()
+
+
 def test_browser_overview(demo: Engine) -> None:  # noqa: F811
     api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
     with (

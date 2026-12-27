@@ -31,6 +31,15 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `sun` | `#F26B21` | The sun only. It carries no data |
 | `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
 | `on-ink-muted` | `#B7C4BD` | Supporting text on ink |
+| `on-ink-housing` | `#6C86F2` | Housing bars on ink |
+| `on-ink-transport` | `#F27A3A` | Transport bars on ink |
+| `on-ink-groceries` | `#2FBF8C` | Groceries bars on ink |
+| `on-ink-utilities` | `#9A7BF5` | Utilities bars on ink |
+| `on-ink-dining` | `#EC5C92` | Dining bars on ink |
+| `on-ink-other` | `#93A39B` | Other categories bars on ink |
+| `on-ink-panel` | `#1A201D` | Detail panel on ink |
+| `on-ink-raised` | `#2A322E` | Selected rows and transactions on ink |
+| `on-ink-control` | `#232A27` | Round controls and view switch on ink |
 
 Use ink for text on mint, peach, mist, wheat, stone and ivory, white on action, lake and clay, and `muted` for supporting text on white and on the page.
 
@@ -80,6 +89,15 @@ What makes up a total is drawn as fields side by side under one crest: cash and 
 - Say what the figures cover in one line beside the page's title, and below the scene on phones and where buttons are beside the title. With several investment accounts, each has its own scene, with that line below it.
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
+
+### The cash flow view
+
+The round button on Cash flow opens that tile full screen on ink, with the latest month first. Keep Flow and Compare, the period and Close above the figure. Escape and browser Back return to the tile.
+
+- Draw Flow as one still SVG. Put income and refunds on the left, spending and money kept on the right. Cover a shortfall with “More than came in” on the left. Use mint fills for income and money kept. Keep the words white or muted, and “Kept” in mint.
+- Give seven categories and five sources their own rows. Beyond that, the last row opens the smaller ones. In Compare, rank changes by size around a center line and fold changes below $10.
+- Make each category label a button at least 44px high. Keep the ribbons still and list exact amounts for screen readers. Show whole dollars unless rounding would hide a nonzero amount.
+- The panel shows the category, six periods and vendors. It replaces the chart below 700px. Back returns focus to the opening row. Leave a gap for a period without transactions.
 
 ### Banks and accounts kept by hand
 
@@ -185,7 +203,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 ## Charts and motion
 
-Except for the hills and the fields, pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
+Except for the hills, the fields and the cash flow view, pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
 
 Charts stay still, apart from the hills and the fields. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 

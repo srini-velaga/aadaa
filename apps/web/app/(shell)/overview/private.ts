@@ -11,6 +11,20 @@ export function privateSource(session: Session): OverviewSource {
   return {
     answerTransfer: inTurn()(answerTransfer(session)),
     openTransactions: (filters) => handOver(session, filters),
+    loadBreakdown: (interval) =>
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/cash-flow/breakdown", {
+          ...options,
+          params: { query: { interval } },
+        }),
+      ),
+    loadVendors: (period, category) =>
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/cash-flow/vendors", {
+          ...options,
+          params: { query: { period, category } },
+        }),
+      ),
     loadOverview: (range) =>
       readPrivate(session, (api, options) =>
         api.GET("/v1/overview", { ...options, params: { query: range } }),
