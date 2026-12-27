@@ -1,6 +1,14 @@
 "use client";
 
-import { Banknote, Check, RotateCcw, TriangleAlert, X } from "lucide-react";
+import {
+  Banknote,
+  CreditCard,
+  Check,
+  RotateCcw,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import { quarterLink } from "../card-rewards/model";
 import Link from "next/link";
 import { paymentLink } from "./payments";
 import { Suspense, use, useLayoutEffect, useRef, useState } from "react";
@@ -26,6 +34,7 @@ type Source = Pick<
   | "readAlert"
   | "bringAlertsBack"
   | "openBank"
+  | "openQuarter"
   | "openPayment"
   | "loadBreakdown"
   | "loadVendors"
@@ -103,9 +112,39 @@ function Alerts({
       </Tile>
     );
   const alerts = knownAlerts(list);
-  if (!alerts.length && use(accounts)?.every((a) => a.archived_at != null))
+  // An alert about a card says nothing without an open account.
+  if (
+    alerts.every((a) => a.kind === "new_quarter") &&
+    use(accounts)?.every((a) => a.archived_at != null)
+  )
     return null;
   return <Stack alerts={alerts} source={source} update={update} show={show} />;
+}
+
+export function QuarterLabel({
+  alert: front,
+}: {
+  alert: Extract<Alert, { kind: "new_quarter" }>;
+}) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="grid size-10 shrink-0 place-items-center rounded-xl bg-mint"
+      >
+        <CreditCard size={20} />
+      </span>
+      <span
+        aria-live="polite"
+        className="min-w-0 text-sm leading-4 wrap-anywhere"
+      >
+        <strong className="line-clamp-2">{alertText(front, [])}</strong>
+        <span className="line-clamp-2 text-[0.8125rem] text-muted">
+          {front.card}. Activate and add yours.
+        </span>
+      </span>
+    </>
+  );
 }
 
 const round = "grid size-11 shrink-0 place-items-center rounded-full";
@@ -173,33 +212,38 @@ function Stack({
     else fail(true);
   }
   const target = front && destination(front);
-  const label = front && (
-    <>
-      {front.kind === "bank_sign_in" ? (
-        <span
-          aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-caution text-warning"
-        >
-          <TriangleAlert size={20} />
-        </span>
-      ) : front.kind === "paycheck" ? (
-        <span
-          aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-groceries-tint text-groceries-text"
-        >
-          <Banknote size={20} />
-        </span>
-      ) : (
-        <CategoryIcon category={front.category} categories={categories} />
-      )}
-      <span
-        aria-live="polite"
-        className="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere sm:text-base sm:leading-5"
-      >
-        {alertText(front, categories)}
-      </span>
-    </>
-  );
+  const label =
+    front?.kind === "new_quarter" ? (
+      <QuarterLabel alert={front} />
+    ) : (
+      front && (
+        <>
+          {front.kind === "bank_sign_in" ? (
+            <span
+              aria-hidden="true"
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-caution text-warning"
+            >
+              <TriangleAlert size={20} />
+            </span>
+          ) : front.kind === "paycheck" ? (
+            <span
+              aria-hidden="true"
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-groceries-tint text-groceries-text"
+            >
+              <Banknote size={20} />
+            </span>
+          ) : (
+            <CategoryIcon category={front.category} categories={categories} />
+          )}
+          <span
+            aria-live="polite"
+            className="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere sm:text-base sm:leading-5"
+          >
+            {alertText(front, categories)}
+          </span>
+        </>
+      )
+    );
   return (
     <Tile
       name="Alerts"
@@ -237,12 +281,16 @@ function Stack({
                   : "")
               }
             >
-              {target.bank !== undefined || target.payment !== undefined ? (
+              {target.bank !== undefined ||
+              target.payment !== undefined ||
+              target.quarter ? (
                 <Link
                   href={
                     target.payment !== undefined
                       ? paymentLink(target.payment, source.openPayment).href
-                      : "/accounts"
+                      : target.quarter
+                        ? quarterLink(target.quarter, !!source.openQuarter)
+                        : "/accounts"
                   }
                   className={openClass}
                   onNavigate={(event) => {
@@ -252,6 +300,8 @@ function Stack({
                     }
                     if (target.payment !== undefined)
                       source.openPayment?.(target.payment);
+                    else if (target.quarter)
+                      source.openQuarter?.(target.quarter);
                     else source.openBank?.(target.bank);
                     read(front);
                   }}

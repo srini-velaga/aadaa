@@ -6,6 +6,7 @@ import { Suspense, use, type ReactNode } from "react";
 import { loadAccounts } from "../../accounts";
 import { loadOverview } from "../../overview";
 import { ACCOUNT_TYPE_LABELS } from "../account-format";
+import { CardRewards } from "../card-rewards/rewards";
 import { AccountIcon } from "../account-icon";
 import { LoadingScene, SceneFrame } from "../fields/field-scene";
 import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
@@ -25,7 +26,7 @@ type Overview = components["schemas"]["Overview"];
 const labels: Partial<Record<Account["kind"], string>> = ACCOUNT_TYPE_LABELS;
 
 function AccountRow({
-  account: { name, kind, balance, archived_at },
+  account: { id, name, kind, balance, archived_at },
   leftOut,
 }: {
   account: Account;
@@ -59,11 +60,12 @@ function AccountRow({
           )}
         </div>
       </div>
+      {kind === "credit_card" && !archived_at && <CardRewards id={id} />}
     </li>
   );
 }
 
-function GroupTile({
+export function GroupTile({
   group: { id, name, accounts, sum },
   leftOut,
 }: {

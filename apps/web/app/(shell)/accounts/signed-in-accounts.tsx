@@ -8,7 +8,9 @@ import {
 } from "../../components/manual-accounts/manual-accounts-workspace";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { Retry } from "../../components/report";
-import { takeBank } from "./handover";
+import { Rewards } from "../../components/card-rewards/rewards";
+import { rewardsSource } from "./rewards";
+import { takeBank, quarter } from "./handover";
 import type { Session } from "../../session/session";
 import { privateSource as reportSource } from "../overview/private";
 import { BankConnections, shownBanks, useBanks } from "./bank-connections";
@@ -25,6 +27,14 @@ export default function SignedInAccounts({ session }: { session: Session }) {
       setAccounts((rows) => rows && change(rows)),
     ),
   );
+  const [rewards] = useState(() => rewardsSource(session));
+  const takeQuarter = useCallback(() => quarter.take(session), [session]);
+  const cards =
+    accounts
+      ?.filter((a) => a.accountType === "credit_card" && !a.archivedAt)
+      .map((a) => a.id)
+      .sort()
+      .join(",") ?? "";
   const [bank] = useState(() => bankSource(session));
   const [outdated, setOutdated] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -84,57 +94,59 @@ export default function SignedInAccounts({ session }: { session: Session }) {
     row.readOnly && row.archivedAt === null;
 
   return (
-    <div className="relative grid grid-cols-1 gap-4">
-      {accounts === null ? (
-        <Retry
-          name="Accounts"
-          retry={() => {
-            setAccounts(undefined);
-            setAttempt((n) => n + 1);
+    <Rewards source={rewards} cards={cards} take={takeQuarter}>
+      <div className="relative grid grid-cols-1 gap-4">
+        {accounts === null ? (
+          <Retry
+            name="Accounts"
+            retry={() => {
+              setAccounts(undefined);
+              setAttempt((n) => n + 1);
+            }}
+          />
+        ) : (
+          <SignedInTotals accounts={rows} totals={totals} />
+        )}
+        <BankConnections
+          takeBank={() => takeBank(session)}
+          source={bank}
+          accounts={rows}
+          renderAccount={(account) => (
+            <ManualAccountItem
+              key={account.id}
+              account={account}
+              inBank
+              {...actions}
+            />
+          )}
+          onCreateAccount={(input) => {
+            say(null);
+            return source.onCreateAccount(input);
           }}
+          onSaved={say}
+          state={banks}
         />
-      ) : (
-        <SignedInTotals accounts={rows} totals={totals} />
-      )}
-      <BankConnections
-        takeBank={() => takeBank(session)}
-        source={bank}
-        accounts={rows}
-        renderAccount={(account) => (
-          <ManualAccountItem
-            key={account.id}
-            account={account}
-            inBank
+        {outdated && accounts ? (
+          <Retry
+            name="The latest accounts from your bank"
+            retry={() => void readBankAccounts()}
+          />
+        ) : null}
+        {status}
+        {rows && (
+          <AccountLists
+            canImport
+            accounts={rows.filter((row) => !fromBank(row))}
+            // While the banks load at first, their accounts may still get a tile.
+            fromBanks={
+              banks.banks === undefined && !banks.failed
+                ? []
+                : rows.filter((row) => fromBank(row) && !inTiles.has(row.id))
+            }
             {...actions}
           />
         )}
-        onCreateAccount={(input) => {
-          say(null);
-          return source.onCreateAccount(input);
-        }}
-        onSaved={say}
-        state={banks}
-      />
-      {outdated && accounts ? (
-        <Retry
-          name="The latest accounts from your bank"
-          retry={() => void readBankAccounts()}
-        />
-      ) : null}
-      {status}
-      {rows && (
-        <AccountLists
-          canImport
-          accounts={rows.filter((row) => !fromBank(row))}
-          // While the banks load at first, their accounts may still get a tile.
-          fromBanks={
-            banks.banks === undefined && !banks.failed
-              ? []
-              : rows.filter((row) => fromBank(row) && !inTiles.has(row.id))
-          }
-          {...actions}
-        />
-      )}
-    </div>
+      </div>
+    </Rewards>
   );
 }

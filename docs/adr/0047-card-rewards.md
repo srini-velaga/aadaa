@@ -3,7 +3,8 @@
 For [RKI-202](https://linear.app/rkive15/issue/RKI-202), on top of the
 [list of cards](0046-card-list.md). The owner says which card a credit card account is, because
 Plaid doesn't. aadaa then estimates what it earned in this calendar year, beside its annual fee.
-The code is `financial_core.estimated_rewards`. There is no screen yet.
+The code is `financial_core.estimated_rewards`. The screen is a line below each credit card on
+Accounts ([design guide](../design.md#card-rewards)).
 
 It is an estimate, not what the bank paid. **It is in no other total.** Cash back that was paid out
 already counts as income.

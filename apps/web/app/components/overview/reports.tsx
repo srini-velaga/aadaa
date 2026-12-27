@@ -4,6 +4,7 @@ import type { components } from "@finance/api-client";
 import { use, useEffect, useRef, useState, useTransition } from "react";
 import { Section, useAnswer, useLatestAnswer, useRequest } from "../report";
 import type { AnswerTransfer } from "../transactions/transactions.types";
+import type { Quarter } from "../card-rewards/model";
 import { useAlerts } from "./alerts";
 import type { AlertList } from "./alert-model";
 import { Balances } from "./balances";
@@ -30,6 +31,7 @@ export interface OverviewSource {
   loadAlerts: () => Promise<AlertList | null>;
   readAlert?: (id: string) => Promise<AlertList | null>;
   bringAlertsBack?: () => Promise<AlertList | null>;
+  openQuarter?: (value: Quarter) => void;
   openBank?: (id: string) => void;
   loadBreakdown: (
     interval: components["schemas"]["Interval"],

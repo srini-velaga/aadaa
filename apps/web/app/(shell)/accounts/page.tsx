@@ -1,4 +1,5 @@
-import { loadAccounts } from "../../accounts";
+import { DemoRewards } from "../../components/card-rewards/rewards";
+import { loadAccounts, loadRewards } from "../../accounts";
 import { Accounts } from "../../components/accounts/accounts";
 import { PageTitle } from "../../components/shell";
 import { loadOverview } from "../../overview";
@@ -14,13 +15,16 @@ export const metadata = {
 
 export default function AccountsPage() {
   const config = signInConfig();
+  const demo = config ? null : (
+    <Accounts accounts={loadAccounts()} overview={loadOverview()} />
+  );
   return (
     <>
       <PageTitle>Accounts</PageTitle>
       {config ? (
         <PrivateAccounts config={config} />
       ) : (
-        <Accounts accounts={loadAccounts()} overview={loadOverview()} />
+        <DemoRewards initial={loadRewards()}>{demo}</DemoRewards>
       )}
     </>
   );

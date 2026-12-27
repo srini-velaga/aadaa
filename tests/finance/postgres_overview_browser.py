@@ -295,6 +295,9 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
             cross.click()
         expect(tile).to_contain_text("Streaming went up by $2")
         cross.click()
+        quarter = tile.get_by_role("link", name=re.compile("New 5% categories Jan 1"))
+        expect(quarter).to_contain_text("Quarterly Cash. Activate and add yours.")
+        cross.click()
         expect(tile).to_contain_text("All caught up")
         tile.get_by_role("button", name="Show the alerts again").click()
         front = tile.get_by_role("button", name="Transport is $968 above usual")
@@ -333,4 +336,44 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         page.reload()
         expect(row).to_be_visible()
         assert not puts
+
+        page.set_viewport_size({"width": 360, "height": 800})
+        page.goto(url + "/overview")
+        expect(front).to_be_visible()
+        height = tile.evaluate("e => e.offsetHeight")
+        for _ in range(5):
+            cross.click()
+        expect(quarter).to_be_visible()
+        assert tile.evaluate("e => e.offsetHeight") == height
+        assert quarter.evaluate("e => e.scrollHeight <= e.clientHeight")
+        quarter.press("Enter")
+        main = page.get_by_role("main")
+        line = main.get_by_role("button", name="About $149 earned in 2025, $95 fee")
+        expect(line).to_have_attribute("aria-expanded", "true")
+        wholesale = main.get_by_text("Wholesale clubs", exact=True).locator("..")
+        expect(wholesale).not_to_contain_text("$")
+        expect(main.get_by_role("button", name="Remove Dining, 5%")).to_have_count(0)
+        form = main.get_by_role("form", name="Add a category")
+        expect(form.get_by_role("button", name="Dining")).to_be_focused()
+        expect(form.get_by_label("Rate", exact=True)).to_have_value("5")
+        expect(form.get_by_label("From")).to_have_value("2026-01-01")
+        expect(form.get_by_label("Until")).to_have_value("2026-03-31")
+        writes: list[str] = []
+        page.on(
+            "request",
+            lambda r: (
+                writes.append(r.url)
+                if r.method in {"PUT", "POST", "PATCH", "DELETE"}
+                else None
+            ),
+        )
+        form.get_by_role("button", name="Gas", exact=True).press("Space")
+        form.get_by_role("button", name="Add", exact=True).press("Enter")
+        remove = main.get_by_role("button", name="Remove Gas, 5%")
+        expect(remove).to_be_visible()
+        expect(line).to_be_visible()
+        page.reload()
+        expect(form).to_be_visible()
+        expect(remove).to_have_count(0)
+        assert not writes
         browser.close()

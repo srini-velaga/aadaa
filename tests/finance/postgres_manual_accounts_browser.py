@@ -12,9 +12,11 @@ from alembic import command
 from alembic.config import Config
 from playwright.sync_api import Route, expect, sync_playwright
 from postgres import admin, demo, invite_two_owners, server, web_server  # noqa: F401
+from postgres_card_rewards import BOTH, TODAY
 from postgres_sign_in_browser import API, USERS, PretendAuth, auth, sign_in  # noqa: F401
 from sqlalchemy import Engine, text
 
+from database.card_list import claim_refresh, save_cards
 from database.private import private_engine
 from database.provision_private import provision_private
 from database.seed import seed
@@ -30,6 +32,8 @@ def test_browser_manual_accounts(
     command.upgrade(Config("database/alembic.ini"), "head")
     with admin.begin() as conn:
         invite_two_owners(conn)
+        assert claim_refresh(conn)
+        save_cards(conn, BOTH, TODAY)
     monkeypatch.setenv("PRIVATE_DB_PASSWORD", token_hex(16))
     monkeypatch.setenv("PRETEND_AUTH", issuer)
     provision_private()
@@ -250,7 +254,43 @@ def test_browser_manual_accounts(
         card = main.get_by_role("article", name="Travel card")
         expect(card).to_contain_text("$100.00 owed")
         expect(scene).to_contain_text("You owe $100.00")
+        products: list[str] = []
+        page.on(
+            "request",
+            lambda r: products.append(r.url) if "card-products" in r.url else None,
+        )
+        card.get_by_role("button", name="Pick your card to see rewards").click()
+        card.get_by_role("searchbox").fill("harbor")
+        card.get_by_role("button", name=re.compile("Harbor Quarterly")).click()
+        line = card.get_by_role("button", name="No estimate yet, $95 fee")
+        expect(line).to_be_focused()
+        category = card.get_by_role("button", name="Add a category")
+        category.click()
+        card.get_by_role("button", name="Dining", exact=True).click()
+        card.get_by_label("Rate", exact=True).fill("5")
+        card.get_by_role("button", name="Add", exact=True).click()
+        expect(category).to_be_focused()
+        remove = card.get_by_role("button", name="Remove Dining, 5x")
+        expect(remove).to_be_visible()
+        card.get_by_role("button", name="Change card").click()
+        card.get_by_role("searchbox").fill("lantern")
+        card.get_by_role("button", name=re.compile("Lantern Plain")).click()
+        expect(
+            card.get_by_role("button", name="No estimate yet", exact=True)
+        ).to_be_focused()
+        remove = card.get_by_role("button", name="Remove Dining, 5%")
+        expect(remove).to_be_visible()
+        assert products == [url + "/api/private/v1/card-products"]
         page.reload()
+        line = card.get_by_role("button", name="No estimate yet", exact=True)
+        line.click()
+        remove.click()
+        expect(category).to_be_focused()
+        expect(remove).to_have_count(0)
+        page.reload()
+        line.click()
+        expect(category).to_be_visible()
+        expect(remove).to_have_count(0)
         expect(card).to_contain_text("$100.00 owed")
         card.get_by_role("button", name="Update balance").click()
         expect(card.get_by_label("As-of date")).to_have_value(today)
