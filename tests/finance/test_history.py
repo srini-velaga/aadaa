@@ -130,7 +130,9 @@ def test_the_last_month_has_every_alert_that_needs_no_bank() -> None:
         ("paycheck", "Payroll", date(2025, 12, 31), Decimal(1300)),
         ("price_rise", "Streaming", Decimal("15.99"), Decimal("17.99")),
     ]
-    assert {name[0] for name in named} == set(AlertKind) - {AlertKind.BANK_SIGN_IN}
+    # The sample has no picked card yet either.
+    others = {AlertKind.BANK_SIGN_IN, AlertKind.NEW_QUARTER}
+    assert {name[0] for name in named} == set(AlertKind) - others
 
 
 def test_the_gap_is_reported_in_net_worth() -> None:
