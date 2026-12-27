@@ -51,7 +51,8 @@ answers. Unlisted rows count like any row in review and never match by themselve
 also go to review when only one row has a transfer category, when a card payment
 appears to arrive somewhere other than a card, or when an uncategorized outflow
 meets an inflow that is uncategorized or marked as income. Once a row is matched, its other possible pairs are dropped. An
-owner's own income or spending category rules a row out.
+owner's own income or spending category rules a row out. What the owner's rules call a transfer is
+matched after everything else, see [0037](0037-keyword-rules.md#transfers).
 
 A row with a provider income or spending category still counts while its pair is
 in review. Callers must show review pairs beside the totals.

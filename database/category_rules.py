@@ -1,125 +1,204 @@
-"""Remember which category an owner always wants for a merchant. See ADR 0030.
+"""Remember which category an owner always wants for a keyword. See ADRs 0030 and 0037.
 
 A rule changes nothing that is stored. The ledger looks it up whenever it is read, so
 removing the rule restores what was there before.
 """
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from financial_core.accounts import Money
 from financial_core.activity import Activity
+from financial_core.category_rules import (
+    CategoryRule,
+    RuleBook,
+    party,
+    suggested_keyword,
+)
 from financial_core.ledger import SPENDING, Category
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, Row, select
 
 from database.activity import record_activity
-from database.ledger import counts, lock_ledger, rule_applies, rule_may_change
-from database.models import CategoryOverride, CategoryRule, TransactionRow
+from database.ledger import counts, load_rules, lock_ledger, set_category
+from database.models import CategoryOverride, TransactionRow
+from database.models import CategoryRule as RuleRow
 
 
 @dataclass(frozen=True)
-class Rule:
-    id: UUID
-    merchant: str
-    category: Category
+class RuleUse:
+    rule: CategoryRule
     # How many current transactions have their category from it.
     transactions: int
 
 
 @dataclass(frozen=True)
-class RuleChange:
-    """What a rule for one transaction's merchant would do."""
+class Match:
+    """A current transaction whose description contains the keyword."""
 
+    id: UUID
     merchant: str
-    # The merchant's rule now, if it has one.
-    rule_id: UUID | None
-    rule_category: Category | None
-    # How many current transactions would get another category than they have.
-    transactions: int
+    amount: Money
+    posted_on: date
+    # The category in effect, now and if the rule were saved for past ones too.
+    before: Category | None
+    after: Category | None
+
+
+@dataclass(frozen=True)
+class RuleChange:
+    """What a rule for a keyword would do."""
+
+    keyword: str
+    # The rule that the keyword has now, if any.
+    rule: CategoryRule | None
+    # The newest first.
+    matches: tuple[Match, ...]
+    # One description for each person or merchant that the matches seem to name.
+    parties: tuple[str, ...]
+
+    @property
+    def changes(self) -> int:
+        return sum(match.before != match.after for match in self.matches)
 
 
 class RuleConflict(Exception):
     """More or other transactions would change than the owner agreed to."""
 
 
-# The ones that the owner did not give a category of their own.
-_OPEN = ~sa.exists().where(
-    CategoryOverride.owner_id == TransactionRow.owner_id,
-    CategoryOverride.transaction_id == TransactionRow.id,
-)
+class KeywordMissing(ValueError):
+    """The transaction that the owner started from does not contain the keyword."""
 
 
-def load_rules(
-    conn: Connection, owner_id: UUID, rule_id: UUID | None = None
-) -> list[Rule]:
-    query = (
+def _rows(
+    conn: Connection, owner_id: UUID, *conditions: sa.ColumnElement[bool]
+) -> Iterable[Row[Any]]:
+    """Current transactions with a description, and the owner's own category."""
+    return conn.execute(
         select(
-            CategoryRule.id,
-            CategoryRule.merchant,
-            CategoryRule.category,
-            sa.func.count(TransactionRow.id).label("transactions"),
-        )
-        .outerjoin(TransactionRow, sa.and_(rule_applies(), counts(owner_id), _OPEN))
-        .where(CategoryRule.owner_id == owner_id)
-        .group_by(CategoryRule.owner_id, CategoryRule.id)
-        .order_by(CategoryRule.merchant_key)
-    )
-    if rule_id is not None:
-        query = query.where(CategoryRule.id == rule_id)
-    return [
-        Rule(row.id, row.merchant, Category(row.category), row.transactions)
-        for row in conn.execute(query)
-    ]
-
-
-def preview_rule(
-    conn: Connection, owner_id: UUID, transaction_id: UUID, category: Category
-) -> RuleChange | None:
-    """Count what would change. None if the row is not current or names no merchant."""
-    chosen = conn.execute(
-        select(
+            TransactionRow.id,
             TransactionRow.merchant,
             TransactionRow.merchant_key,
-            CategoryRule.id,
-            CategoryRule.category,
+            TransactionRow.known_since,
+            TransactionRow.provider_category,
+            TransactionRow.amount,
+            TransactionRow.currency,
+            TransactionRow.posted_on,
+            CategoryOverride.category.label("user_category"),
         )
         .outerjoin(
-            CategoryRule,
+            CategoryOverride,
             sa.and_(
-                CategoryRule.owner_id == TransactionRow.owner_id,
-                CategoryRule.merchant_key == TransactionRow.merchant_key,
+                CategoryOverride.owner_id == TransactionRow.owner_id,
+                CategoryOverride.transaction_id == TransactionRow.id,
             ),
         )
         .where(
             TransactionRow.owner_id == owner_id,
-            TransactionRow.id == transaction_id,
-            counts(owner_id),
             TransactionRow.merchant_key.is_not(None),
-        )
-    ).one_or_none()
-    if chosen is None:
-        return None
-    now = sa.func.coalesce(CategoryRule.category, TransactionRow.provider_category)
-    changed = conn.scalar(
-        select(sa.func.count())
-        .select_from(TransactionRow)
-        .outerjoin(CategoryRule, rule_applies())
-        .where(
-            TransactionRow.owner_id == owner_id,
-            TransactionRow.merchant_key == chosen.merchant_key,
             counts(owner_id),
-            rule_may_change(),
-            _OPEN,
-            now.is_distinct_from(category.value),
+            *conditions,
         )
+        .order_by(TransactionRow.posted_on.desc(), TransactionRow.id.desc())
+    ).all()
+
+
+def _contains(key: str) -> sa.ColumnElement[bool]:
+    return sa.func.strpos(TransactionRow.merchant_key, key) > 0
+
+
+def _rule_for(book: RuleBook, row: Row[Any]) -> CategoryRule | None:
+    original = row.provider_category
+    return book.rule_for(
+        row.merchant_key, row.known_since, Category(original) if original else None
     )
-    return RuleChange(
-        merchant=chosen.merchant,
-        rule_id=chosen.id,
-        rule_category=Category(chosen.category) if chosen.category else None,
-        transactions=changed or 0,
+
+
+def _category(book: RuleBook, row: Row[Any]) -> Category | None:
+    """The category in effect, as Transaction.category has it."""
+    if row.user_category:
+        return Category(row.user_category)
+    if rule := _rule_for(book, row):
+        return rule.category
+    return Category(row.provider_category) if row.provider_category else None
+
+
+def rules_in_use(conn: Connection, owner_id: UUID) -> list[RuleUse]:
+    """Every rule in alphabetical order."""
+    rules = load_rules(conn, owner_id)
+    book = RuleBook(rules)
+    used = Counter(
+        rule.id
+        for row in (_rows(conn, owner_id) if rules else ())
+        if not row.user_category and (rule := _rule_for(book, row))
     )
+    return [
+        RuleUse(rule, used[rule.id])
+        for rule in sorted(rules, key=lambda rule: (rule.key, rule.whole))
+    ]
+
+
+def _in_use(conn: Connection, owner_id: UUID, rule_id: UUID) -> RuleUse | None:
+    uses = rules_in_use(conn, owner_id)
+    return next((use for use in uses if use.rule.id == rule_id), None)
+
+
+def preview_rule(
+    conn: Connection,
+    owner_id: UUID,
+    transaction_id: UUID,
+    category: Category,
+    keyword: str | None = None,
+) -> RuleChange | None:
+    """Find what would change. None if the row is not current or has no description.
+
+    Without a keyword, one is suggested from the description. The transaction itself
+    always gets the category, see save_rule.
+    """
+    [*chosen] = _rows(conn, owner_id, TransactionRow.id == transaction_id)
+    if not chosen:
+        return None
+    if keyword is None:
+        keyword = suggested_keyword(chosen[0].merchant)
+    key = conn.scalar(select(_key(keyword)))
+    if not key or key not in chosen[0].merchant_key:
+        raise KeywordMissing("The description does not contain this keyword")
+
+    rules = load_rules(conn, owner_id)
+    now = RuleBook(rules)
+    same = next((r for r in rules if r.key == key and not r.whole), None)
+    then = RuleBook(
+        [
+            *(rule for rule in rules if rule is not same),
+            CategoryRule(uuid4(), keyword, key, False, category, None),
+        ]
+    )
+    matches: list[Match] = []
+    parties: dict[str, str] = {}
+    for row in _rows(conn, owner_id, _contains(key)):
+        parties.setdefault(party(row.merchant_key), row.merchant)
+        after = category if row.id == transaction_id else _category(then, row)
+        matches.append(
+            Match(
+                id=row.id,
+                merchant=row.merchant,
+                amount=Money(row.amount, row.currency),
+                posted_on=row.posted_on,
+                before=_category(now, row),
+                after=after,
+            )
+        )
+    return RuleChange(keyword, same, tuple(matches), tuple(parties.values()))
+
+
+def _key(text: str) -> sa.ColumnElement[str]:
+    """The same as the database derives for a stored text, see database.models."""
+    single = sa.func.regexp_replace(sa.literal(text), r"\s+", " ", "g")
+    return sa.func.btrim(sa.func.lower(single))
 
 
 def save_rule(
@@ -127,33 +206,35 @@ def save_rule(
     owner_id: UUID,
     transaction_id: UUID,
     category: Category,
+    keyword: str,
     agreed: int | None,
-) -> Rule | None:
-    """Always use a category for a transaction's merchant. None as in preview_rule.
+) -> RuleUse | None:
+    """Always use a category for a keyword in this transaction. None as in preview_rule.
 
     `agreed` is how many existing transactions the owner agreed to change. With None,
-    they all stay as they are, and the rule is only for new ones.
+    all but this one stay as they are, and the rule is only for new ones.
+
+    This one always gets the category. Where the rule cannot give it, such as when it is
+    only for new ones, it is saved as the owner's choice for this transaction alone.
     """
-    if category not in SPENDING:
-        raise ValueError("Expected a spending category")
     lock_ledger(conn, owner_id)
-    change = preview_rule(conn, owner_id, transaction_id, category)
+    change = preview_rule(conn, owner_id, transaction_id, category, keyword)
     if change is None:
         return None
     if agreed is None:
-        if change.rule_category not in (None, category):
+        if change.rule and change.rule.category != category:
             # The transactions of the older rule cannot stay as they are without it.
             raise RuleConflict
-    elif change.transactions not in (0, agreed):
+    elif change.changes not in (0, agreed):
         raise RuleConflict
 
-    rule_id = change.rule_id or uuid4()
-    if change.rule_id is None:
+    rule_id = change.rule.id if change.rule else uuid4()
+    if change.rule is None:
         conn.execute(
-            sa.insert(CategoryRule).values(
+            sa.insert(RuleRow).values(
                 owner_id=owner_id,
                 id=rule_id,
-                merchant=change.merchant,
+                keyword=keyword,
                 category=category,
                 # The lock came first, so this is later than every row it counted.
                 only_after=sa.func.clock_timestamp() if agreed is None else None,
@@ -162,50 +243,51 @@ def save_rule(
         record_activity(conn, owner_id, Activity.CATEGORY_RULE_SET, rule_id)
     elif agreed is not None:
         _update(conn, owner_id, rule_id, category=category, only_after=None)
-    [saved] = load_rules(conn, owner_id, rule_id)
-    return saved
+
+    [row] = _rows(conn, owner_id, TransactionRow.id == transaction_id)
+    if _category(RuleBook(load_rules(conn, owner_id)), row) != category:
+        set_category(conn, owner_id, transaction_id, category)
+    return _in_use(conn, owner_id, rule_id)
 
 
 def change_rule(
     conn: Connection, owner_id: UUID, rule_id: UUID, category: Category, agreed: int
-) -> Rule | None:
-    """Set another category, for the transactions that have theirs from this rule."""
-    if category not in SPENDING:
-        raise ValueError("Expected a spending category")
+) -> RuleUse | None:
+    """Set another category, for the transactions that have theirs from this rule.
+
+    Raises ValueError for a merchant's rule with a category that is not spending.
+    """
     lock_ledger(conn, owner_id)
-    found = load_rules(conn, owner_id, rule_id)
-    if not found:
+    found = _in_use(conn, owner_id, rule_id)
+    if found is None:
         return None
-    if found[0].category != category:
-        if found[0].transactions != agreed:
+    if found.rule.whole and category not in SPENDING:
+        raise ValueError("Expected a spending category for this rule")
+    if found.rule.category != category:
+        if found.transactions != agreed:
             raise RuleConflict
         _update(conn, owner_id, rule_id, category=category)
-    [saved] = load_rules(conn, owner_id, rule_id)
-    return saved
+    return _in_use(conn, owner_id, rule_id)
 
 
 def remove_rule(conn: Connection, owner_id: UUID, rule_id: UUID, agreed: int) -> None:
     """Forget a rule, for as many transactions as agreed. One that is gone is fine."""
     lock_ledger(conn, owner_id)
-    found = load_rules(conn, owner_id, rule_id)
-    if found and found[0].transactions != agreed:
+    found = _in_use(conn, owner_id, rule_id)
+    if found and found.transactions != agreed:
         raise RuleConflict
     removed = conn.execute(
-        sa.delete(CategoryRule).where(
-            CategoryRule.owner_id == owner_id, CategoryRule.id == rule_id
-        )
+        sa.delete(RuleRow).where(RuleRow.owner_id == owner_id, RuleRow.id == rule_id)
     )
     if removed.rowcount:
         record_activity(conn, owner_id, Activity.CATEGORY_RULE_REMOVED, rule_id)
 
 
 def _update(conn: Connection, owner_id: UUID, rule_id: UUID, **values: Any) -> None:
-    new = [getattr(CategoryRule, k).is_distinct_from(v) for k, v in values.items()]
+    new = [getattr(RuleRow, k).is_distinct_from(v) for k, v in values.items()]
     changed = conn.execute(
-        sa.update(CategoryRule)
-        .where(
-            CategoryRule.owner_id == owner_id, CategoryRule.id == rule_id, sa.or_(*new)
-        )
+        sa.update(RuleRow)
+        .where(RuleRow.owner_id == owner_id, RuleRow.id == rule_id, sa.or_(*new))
         .values(**values)
     )
     # Repeating a save changes nothing.

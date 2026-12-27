@@ -168,8 +168,8 @@ def provision_private() -> None:
             GRANT INSERT, DELETE ON public.left_out_transactions TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT (owner_id, id, merchant, category, only_after), DELETE,
-                UPDATE (category, only_after) ON public.category_rules
+            GRANT INSERT (owner_id, id, merchant, keyword, category, only_after),
+                DELETE, UPDATE (category, only_after) ON public.category_rules
                 TO finance_private
         """)
         # Leaving out expires_at keeps the deadline of a raw file under the database.

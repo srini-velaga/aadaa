@@ -115,7 +115,14 @@ On desktop the menu is a white pill across the top with the current page in ink.
 
 When a transaction does not count, mute the merchant and use a regular-weight muted amount. Put a 14px line icon and a short label such as “Pending” under the merchant. Show a matched move once, unsigned, with two arrows and “Checking to Rewards card” in the Account column or phone account line. A single side keeps its sign and says “To” or “From”. Details repeat the label, explain why in one sentence and let you open the other side.
 
-A choice that also changes past months first says how many transactions would change, in the place where it was made, and its button repeats the number, such as “Change all 12 too”. The answer that leaves the past alone is beside it.
+A choice that also changes past months first says how many transactions would change, in the place where it was made, and its button repeats the number, such as “Change 12 and use it from now on”. The choices that leave the past alone are beside it.
+
+### A category for more than one
+
+- [The category in the details](../apps/web/app/components/transactions/category-form.tsx) is one form: the category, “Use it for” (only this one, new ones, past and new ones), and the keyword. It starts at “Only this one”, and the rest appears when it is needed. Where a rule can't be used, one sentence says why.
+- The keyword is filled in from the description. While it is edited, [what it matches](../apps/web/app/components/transactions/rule-matches.tsx) stays below it, faded until the new answer arrives, and the button waits too. Those that change come first, and the others say “stays as it is”.
+- Say in one sentence what the category does to income and spending. A keyword that matches several people or merchants gets a notice with examples. It never stops the save.
+- The details and Settings name a rule by its keyword in quotes, such as “Dining, when the description contains “cafe””.
 
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.
 

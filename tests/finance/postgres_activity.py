@@ -92,7 +92,14 @@ EXPECTED: dict[str, set[Activity] | str] = {
         Activity.CATEGORY_CHOSEN,
         Activity.CATEGORY_REMOVED,
     },
-    "PUT /v1/transactions/{transaction_id}/category-rule": {Activity.CATEGORY_RULE_SET},
+    # The transaction that it starts from can also get the category as its own.
+    "PUT /v1/transactions/{transaction_id}/category-rule": {
+        Activity.CATEGORY_RULE_SET,
+        Activity.CATEGORY_CHOSEN,
+    },
+    "POST /v1/transactions/{transaction_id}/category-rule/preview": (
+        "Only counts what a rule would change. Its keyword must not be in an address."
+    ),
     "PUT /v1/category-rules/{rule_id}": {Activity.CATEGORY_RULE_SET},
     "DELETE /v1/category-rules/{rule_id}": {Activity.CATEGORY_RULE_REMOVED},
     "PUT /v1/transactions/{transaction_id}/left-out": {
@@ -371,14 +378,27 @@ def own_accounts(person: Person) -> str:
         body = {"category": choice}
         person.once("PUT", f"{url_out}/category", 200, body, action, out)
     of_shop, saved = f"{url_out}/category-rule", Activity.CATEGORY_RULE_SET
-    always: dict[str, Any] = {"category": "dining", "agreed_changes": None}
+    question: dict[str, Any] = {"category": "dining"}
+    preview = person.does("POST", f"{of_shop}/preview", 200, question)
+    always = question | {"keyword": preview["keyword"], "agreed_changes": None}
+    # Only for new ones, so this one gets the category as its own.
     rule = person.request("PUT", of_shop, 200, always)["id"]
-    first = person.log()[-1]
+    [first, second_event] = person.log()[-2:]
     assert (first.action, str(first.record_id)) == (saved, rule)
+    own = (Activity.CATEGORY_CHOSEN, out)
+    assert (second_event.action, str(second_event.record_id)) == own
     person.does("PUT", of_shop, 200, always)
     person.does("PUT", of_shop, 409, always | {"category": "health"})
+    person.once(
+        "PUT",
+        f"{url_out}/category",
+        200,
+        {"category": None},
+        Activity.CATEGORY_REMOVED,
+        out,
+    )
     # Those from before are agreed to as well.
-    preview = person.request("GET", of_shop, 200, category="shopping")
+    preview = person.does("POST", f"{of_shop}/preview", 200, {"category": "shopping"})
     always |= {"category": "shopping", "agreed_changes": preview["changes"]}
     person.once("PUT", of_shop, 200, always, saved, rule)
     [stored] = person.request("GET", "/v1/category-rules", 200)

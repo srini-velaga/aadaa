@@ -77,6 +77,35 @@ export function categoryLabel(
   );
 }
 
+/** What a category does to income and spending, for more than one transaction. */
+export function categoryEffect(
+  categoryId: string,
+  categories: readonly TransactionCategoryOption[],
+): string {
+  const category = categories.find(({ id }) => id === categoryId);
+  if (!category) return "";
+  if (category.id === "income")
+    return "Money in counts as income and does not lower your spending.";
+  if (category.id === "card_payment")
+    return "These count as neither income nor spending. The purchases on the card count instead, so link that card too.";
+  return category.spending
+    ? "Money out counts as spending, and money in lowers it."
+    : "These count as neither income nor spending.";
+}
+
+/** Which rule gives a transaction its category. */
+export function describeRule(
+  { categoryOverride, ruleCategory, ruleKeyword }: TransactionRecord,
+  categories: readonly TransactionCategoryOption[],
+): string {
+  const label = categoryLabel(ruleCategory, categories);
+  const when = ruleKeyword
+    ? `when the description contains “${ruleKeyword}”`
+    : "for exactly this description";
+  const wins = categoryOverride ? " Your own category for this one wins." : "";
+  return `${label}, ${when}.${wins}`;
+}
+
 export function isLeftOut({ exclusion }: TransactionRecord): boolean {
   return exclusion?.kind === "left_out_by_owner";
 }

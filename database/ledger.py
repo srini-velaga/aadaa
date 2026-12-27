@@ -1,4 +1,4 @@
-"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0030."""
+"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0037."""
 
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -13,7 +13,8 @@ import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.activity import Activity
 from financial_core.cash_flow import TransferDecision, TransferPair
-from financial_core.ledger import SPENDING, Category, Transaction
+from financial_core.category_rules import CategoryRule, RuleBook
+from financial_core.ledger import Category, Transaction
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
@@ -21,12 +22,12 @@ from sqlalchemy.orm import aliased
 from database.activity import record_activity
 from database.models import (
     CategoryOverride,
-    CategoryRule,
     LeftOutTransaction,
     PossibleCopy,
     TransactionRow,
     TransferLink,
 )
+from database.models import CategoryRule as RuleRow
 
 # Rows in one statement. PostgreSQL takes at most 65,535 values in each.
 BATCH = 1000
@@ -999,24 +1000,19 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
             )
 
 
-def rule_applies() -> sa.ColumnElement[bool]:
-    """Whether a rule sets the category of a transaction that has none of its own."""
-    return sa.and_(
-        CategoryRule.owner_id == TransactionRow.owner_id,
-        CategoryRule.merchant_key == TransactionRow.merchant_key,
-        rule_may_change(),
-        sa.or_(
-            CategoryRule.only_after.is_(None),
-            CategoryRule.only_after < TransactionRow.known_since,
-        ),
-    )
-
-
-def rule_may_change() -> sa.ColumnElement[bool]:
-    return sa.or_(
-        TransactionRow.provider_category.is_(None),
-        TransactionRow.provider_category.in_([c.value for c in SPENDING]),
-    )
+def load_rules(conn: Connection, owner_id: UUID) -> list[CategoryRule]:
+    query = select(RuleRow).where(RuleRow.owner_id == owner_id)
+    return [
+        CategoryRule(
+            id=row.id,
+            written=row.keyword or row.merchant,
+            key=row.keyword_key or row.merchant_key,
+            whole=row.keyword_key is None,
+            category=Category(row.category),
+            only_after=row.only_after,
+        )
+        for row in conn.execute(query)
+    ]
 
 
 def load_ledger(
@@ -1027,6 +1023,8 @@ def load_ledger(
     The demo has no left-out rows, category rules or banks. Its database can be older
     than their tables, and its login has no access to them.
     """
+    # Each row is asked on its own, so a rule that changes in between does no harm.
+    rules = RuleBook([] if demo else load_rules(conn, owner_id))
     # One statement sees one moment. With two, a sync could commit in between and
     # leave an answer pointing at a row that the first read did not return.
     query = (
@@ -1071,7 +1069,8 @@ def load_ledger(
         query = (
             query.add_columns(
                 LeftOutTransaction.transaction_id.is_not(None).label("left_out"),
-                CategoryRule.category.label("rule_category"),
+                TransactionRow.merchant_key,
+                TransactionRow.known_since,
                 taken.c.since,
             )
             .outerjoin(taken, taken.c.account_id == TransactionRow.account_id)
@@ -1082,7 +1081,6 @@ def load_ledger(
                     LeftOutTransaction.transaction_id == TransactionRow.id,
                 ),
             )
-            .outerjoin(CategoryRule, rule_applies())
         )
     found = conn.execute(query)
     # A row repeats once for each answer about it as the outflow.
@@ -1094,6 +1092,12 @@ def load_ledger(
         if not demo and row.since is not None and row.posted_on >= row.since:
             replaced.add(row.id)
         elif row.current and row.id not in transactions:
+            original = _category(row.provider_category)
+            rule = (
+                None
+                if demo
+                else rules.rule_for(row.merchant_key, row.known_since, original)
+            )
             transactions[row.id] = Transaction(
                 owner_id=row.owner_id,
                 id=row.id,
@@ -1102,10 +1106,11 @@ def load_ledger(
                 posted_on=row.posted_on,
                 pending=row.pending,
                 merchant=row.merchant,
-                provider_category=_category(row.provider_category),
+                provider_category=original,
                 user_category=_category(row.user_category),
                 left_out=not demo and row.left_out,
-                rule_category=None if demo else _category(row.rule_category),
+                rule_category=rule.category if rule else None,
+                rule_keyword=rule.keyword if rule else None,
             )
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)
