@@ -703,7 +703,7 @@ def test_browser_answers_transfers(
         assert fits(page)
 
         # Two pairs of one transaction can be answered without waiting.
-        main.get_by_role("button", name="Sent").click()
+        open_side("Sent", "Received again")
         held.clear()
         page.route("**/api/private/v1/transfers/**", held.append)
         for source in ("Received in", "Received again"):
