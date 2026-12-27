@@ -130,6 +130,9 @@ def _sum(amounts: Iterable[Money]) -> Money:
 
 
 def _own(conn: Connection, owner_id: UUID) -> tuple[list[RecurringPayment], date]:
+    # Asked before the ledger is read, so that no bank seems to have left out a payment
+    # that is stored in between.
+    heard = heard_until(conn, owner_id)
     ledger, decisions = load_ledger(conn, owner_id)
     accounts, day = accounts_on(conn, owner_id, today()), datetime.now(UTC).date()
     found = recurring_payments(
@@ -139,7 +142,7 @@ def _own(conn: Connection, owner_id: UUID) -> tuple[list[RecurringPayment], date
         decisions,
         day,
         last_day=today(),
-        heard=heard_until(conn, owner_id),
+        heard=heard,
         dropped=dropped_payments(conn, owner_id),
     )
     return found, day
@@ -219,7 +222,7 @@ def choose_dropped(
         ids = {row.id for row in payment.payments}
         if payment_id in ids:
             if not body.dropped:
-                take_payment_back(conn, owner_id, ids, payment.id)
+                take_payment_back(conn, owner_id, payment.dropped_by, payment.id)
             elif not payment.dropped:
                 drop_payment(conn, owner_id, payment.id)
             return _answer(*_own(conn, owner_id))

@@ -188,6 +188,47 @@ def test_dropping_one_and_taking_it_back(
         assert not dropped_payments(conn, owners[1])
 
 
+def test_a_choice_covers_the_habit_after_a_break(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = [
+            record(
+                conn,
+                owners[1],
+                f"week {ago}",
+                "-59.94",
+                merchant="Meal kit",
+                posted_on=now() - timedelta(weeks=ago, days=1),
+                provider_category=Category.GROCERIES,
+            )
+            for ago in (8, 7, 6, 2, 1, 0)
+        ]
+        # Dropped before the break of three weeks.
+        drop_payment(conn, owners[1], rows[0])
+    later = f"{LIST}/{rows[3]}"
+    answer = call(1, "GET", LIST)
+    assert [(p["id"], p["dropped"]) for p in answer["payments"]] == [
+        (str(rows[3]), True)
+    ]
+    assert answer["a_year"] == "0" and not answer["upcoming"]
+    # It is dropped already, so nothing more is stored.
+    call(1, "PUT", later, json={"dropped": True})
+    with admin.connect() as conn:
+        assert dropped_payments(conn, owners[1]) == {rows[0]}
+    # Leaving out the payment that stands for the choice does not undo it.
+    call(1, "PUT", f"/v1/transactions/{rows[0]}/left-out", json={"left_out": True})
+    assert call(1, "GET", LIST)["payments"][0]["dropped"]
+    call(1, "PUT", f"/v1/transactions/{rows[0]}/left-out", json={"left_out": False})
+    # Taking it back works on the part that is listed.
+    answer = call(1, "PUT", later, json={"dropped": False})
+    assert [p["dropped"] for p in answer["payments"]] == [False]
+    with admin.connect() as conn:
+        assert not dropped_payments(conn, owners[1])
+
+
 def test_a_bank_that_was_asked_can_say_that_one_stopped(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

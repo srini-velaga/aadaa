@@ -27,7 +27,8 @@ Everything below is our own detail:
   only the same amount counts, because people also go back to a shop at regular times.
 - **A new price** of at most twice or half the old one keeps it the same payment. It has to be
   paid twice before it can change again, unless it is a bill.
-- **One missed time** in four is allowed for.
+- **A missed time** is allowed for, however often that happens. When every second time is
+  missed, it is no longer at that rhythm, and what comes after is looked at on its own.
 - **A shop**, where the owner also pays many other times, needs four equal monthly payments, and
   has no other rhythm. With so many payments, two equal ones are a year apart by chance. An
   amount that is paid much more often than the rhythm, such as a bus fare, is not recurring.
@@ -67,9 +68,12 @@ What is expected is never part of income, spending or net worth.
 - A payee that changes its name is another one.
 - A yearly payment needs more than a year of history.
 - The same purchase, made three times at a steady rhythm, looks like a subscription.
+- Two months on and one off looks like two quarterly payments. Their cost is right.
+- A habit that skips a week very often can be put together in another way later. It can then
+  be listed once more after it was dropped. In our trial, that took one skipped week in five.
 
 We tried the rule on 60 made-up households with two years of shopping and 11 subscriptions and
-bills each. It found 97% of those, and one wrong one in every six households. Real accounts will
+bills each. It found 97% of those, and one wrong one in every seven households. Real accounts will
 differ.
 
 Plaid sells recurring payments as an extra. Working them out ourselves costs nothing and also
@@ -78,8 +82,10 @@ covers uploaded files.
 ## What is stored
 
 Only that the owner dropped one: the random ID of its first payment, in `not_recurring`. The
-payment stays dropped while that transaction is part of it, so also when it goes on, gets a new
-price or older history arrives. If it stops for months and begins again, it is a new one.
+payment stays dropped when it goes on, gets a new price or older history arrives, and when that
+transaction is left out or paid back. A break can make it a new series of payments. The choice
+covers that one too if it begins within 90 days after the old one was due, at a similar amount, or
+at a new price on the day it was due. If it begins again later, it is a new one.
 
 It is an answer like the others in [0009](0009-ledger-storage.md). It follows a transaction that
 its source replaces, goes when its import is undone, and is limited to its owner by row security

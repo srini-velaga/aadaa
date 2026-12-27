@@ -2,7 +2,8 @@
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from time import perf_counter
 from uuid import UUID
 
 import pytest
@@ -142,12 +143,48 @@ def test_irregular_dates_are_allowed_for() -> None:
     assert found(pays("2026-08-01", "2026-09-13", "2026-10-06", "2026-11-19")) == []
 
 
+@pytest.mark.parametrize(
+    ("days", "rhythm"),
+    [
+        (("2026-11-04", "2026-11-13", "2026-11-20"), Rhythm.WEEKLY),
+        (("2026-10-20", "2026-11-06", "2026-11-20"), Rhythm.EVERY_TWO_WEEKS),
+        (("2026-08-05", "2026-09-10", "2026-10-10"), Rhythm.MONTHLY),
+        (("2026-04-05", "2026-07-15", "2026-10-15"), Rhythm.QUARTERLY),
+        (("2025-10-05", "2026-04-15", "2026-10-15"), Rhythm.TWICE_A_YEAR),
+        (("2025-10-05", "2026-10-15"), Rhythm.YEARLY),
+    ],
+)
+def test_how_far_a_payment_can_be_from_its_day(
+    days: tuple[str, ...], rhythm: Rhythm
+) -> None:
+    (payment,) = found(pays(*days))
+    assert payment.rhythm == rhythm
+    # A day further away is too far.
+    first = date.fromisoformat(days[0]) - timedelta(days=1)
+    assert found(pays(f"{first}", *days[1:])) == []
+
+
 def test_one_missed_payment_is_allowed_for() -> None:
     rows = pays("2026-05-10", "2026-06-10", "2026-07-10", "2026-09-10", "2026-10-10")
     (payment,) = found([*rows, *pays("2026-11-10")])
     assert len(payment.payments) == 6
     # Every second month is no monthly payment.
     assert found(pays("2026-05-10", "2026-07-10", "2026-09-10", "2026-11-10")) == []
+
+
+def test_skipping_now_and_then_does_not_end_it() -> None:
+    # April and September are missing. It was paid yesterday, so it has not stopped.
+    days = [f"2026-{month:02}-03" for month in (1, 2, 3, 5, 6, 7, 8, 10)]
+    (payment,) = found(pays(*days), date(2026, 10, 4))
+    assert len(payment.payments) == 8 and payment.next_on == date(2026, 11, 3)
+    # Nor is it two quarterly ones.
+    days = [f"2026-{month:02}-10" for month in (2, 3, 4, 6, 7, 9, 10)]
+    (payment,) = found(pays(*days), date(2026, 10, 16))
+    assert payment.rhythm == Rhythm.MONTHLY and len(payment.payments) == 7
+    # From July, it is every second month.
+    days = [f"2026-{month:02}-10" for month in (1, 2, 3, 4, 5, 7, 9, 11)]
+    (payment,) = found(pays(*days), date(2026, 9, 25))
+    assert len(payment.payments) == 6 and payment.stopped
 
 
 def test_two_subscriptions_at_one_merchant_stay_apart() -> None:
@@ -193,6 +230,19 @@ def test_a_price_that_changes_each_time_is_no_subscription() -> None:
     assert found(priced((7, 8, 9, 10, 11), "12", "17", "13", "19", "14")) == []
 
 
+def test_a_new_price_has_to_last() -> None:
+    # It was paid once before it changed again, so this is not one payment.
+    rows = priced((7, 8, 9, 10, 11), "10", "10", "10", "12", "14.50")
+    assert [len(p.payments) for p in found(rows)] == [4]
+    rows = priced(range(6, 12), "10", "10", "10", "12", "12", "14.50")
+    assert [len(p.payments) for p in found(rows)] == [6]
+
+
+def test_what_is_similar() -> None:
+    assert len(found(priced((9, 10, 11), "10.00", "11.00", "10.00"))) == 1
+    assert found(priced((9, 10, 11), "10.00", "11.01", "10.00")) == []
+
+
 def test_a_bill_can_vary() -> None:
     rows = [
         row(f"2026-{month:02}-09", f"-{amount}", Category.UTILITIES, "Power", CHECKING)
@@ -214,6 +264,13 @@ def test_a_bill_can_vary() -> None:
         for r in rows
     ]
     (payment,) = found(own)
+    assert payment.category == UUID(int=9) and payment.varies
+    # Also when only our own label said what it is, as for a loan in an uploaded file.
+    loan = [
+        replace(r, provider_category=None, automatic_category=Category.LOAN_PAYMENTS)
+        for r in own
+    ]
+    (payment,) = found(loan)
     assert payment.category == UUID(int=9) and payment.varies
 
 
@@ -274,6 +331,15 @@ def test_a_subscription_at_a_shop_needs_four() -> None:
     (payment,) = found([*bought, *club])
     assert [p.id for p in payment.payments] == [r.id for r in club]
     assert found([*bought, *club[1:]]) == []
+    # A purchase that happens to come on its day is not its new price.
+    chance = row("2026-11-14", "-19.90", Category.SHOPPING, "Bay")
+    early = replace(club[0], id=UUID(int=10**9), posted_on=date(2026, 7, 14))
+    (payment,) = found([*bought, early, *club[:3], chance])
+    assert str(payment.amount.amount) == "14.99"
+    # What is bought more than once a month at one price is no subscription.
+    days = [f"2026-{month:02}-{day}" for month in range(6, 12) for day in ("06", "20")]
+    twice = pays(*days, amount="8.49", merchant="Bay", category=Category.SHOPPING)
+    assert found([*bought, *twice]) == []
 
 
 def test_a_payment_that_stopped() -> None:
@@ -297,10 +363,17 @@ def test_an_account_without_news_does_not_say_that_it_stopped() -> None:
     # The file ends in September. By November the next one is the one in December.
     (payment,) = found(rows, date(2026, 11, 9))
     assert payment.next_on == date(2026, 11, 10) and not payment.stopped
+    # The one in October is over, whether it was paid or not.
+    due = [day for day, _ in due_payments([payment], date.min, date(2027, 1, 1))]
+    assert due == [date(2026, 11, 10), date(2026, 12, 10)]
     assert found(rows, date(2026, 11, 12)) == []
     # The bank was asked yesterday, and has nothing newer.
     (payment,) = found(rows, date(2026, 11, 9), heard={SAVINGS: date(2026, 11, 8)})
     assert payment.stopped
+    # What the bank said counts, not a newer row.
+    card = pays("2026-08-10", "2026-09-10", "2026-10-10")
+    (payment,) = found(card, heard={CARD: date(2026, 11, 12)})
+    assert not payment.stopped
     # The account is closed.
     closed = [
         replace(a, archived_at=datetime(2026, 9, 12, tzinfo=UTC)) for a in ACCOUNTS
@@ -317,6 +390,55 @@ def test_it_can_move_to_another_card() -> None:
     assert [len(p.payments) for p in found(rows)] == [4]
 
 
+def test_a_typed_in_account_that_goes_on_at_the_bank() -> None:
+    accounts = [
+        replace(a, continued_by=CHECKING) if a.id == SAVINGS else a for a in ACCOUNTS
+    ]
+    rows = [
+        *pays("2026-08-10", "2026-09-10", account=SAVINGS),
+        *pays("2026-10-10", account=CHECKING),
+    ]
+    today = date(2026, 11, 21)
+    (payment,) = recurring_payments(
+        OWNER, accounts, rows, (), today, heard={CHECKING: today}
+    )
+    # Each row keeps its own account, as in the breakdown.
+    assert [p.account_id for p in payment.payments] == [SAVINGS, SAVINGS, CHECKING]
+    # The bank was asked about it, also while the newest row is an older one.
+    assert payment.stopped
+    (payment,) = recurring_payments(
+        OWNER,
+        accounts,
+        pays("2026-07-10", "2026-08-10", "2026-09-10", account=SAVINGS),
+        (),
+        today,
+        heard={CHECKING: today},
+    )
+    assert payment.stopped
+    # Without a bank, the newest row of either counts.
+    rows = pays("2026-07-10", "2026-08-10", "2026-09-10", account=SAVINGS)
+    fresh = row("2026-11-20", "-1", Category.OTHER, None, SAVINGS)
+    (payment,) = recurring_payments(OWNER, accounts, [*rows, fresh], (), today)
+    assert payment.stopped
+
+
+def test_rows_after_the_last_day_do_not_count() -> None:
+    rows = pays("2026-09-10", "2026-10-10", "2026-11-10")
+    assert recurring_payments(OWNER, ACCOUNTS, rows, (), date(2026, 11, 9)) == []
+    # Where it is already tomorrow for the bank, they do.
+    day = date(2026, 11, 10)
+    assert recurring_payments(
+        OWNER, ACCOUNTS, rows, (), date(2026, 11, 9), last_day=day
+    )
+
+
+def test_a_fare_is_no_monthly_payment() -> None:
+    # One bus ride costs the same every time, on most days, whatever its category.
+    days = [f"{NOW - timedelta(days=ago)}" for ago in range(0, 200, 3)]
+    for category in (FUN, None):
+        assert found(pays(*days, amount="2.90", category=category)) == []
+
+
 def test_money_back_is_no_payment() -> None:
     rows = pays("2026-08-10", "2026-09-10", "2026-10-10", "2026-11-10")
     part = row("2026-11-12", "5.00", FUN, "Streamly")
@@ -330,6 +452,11 @@ def test_money_back_is_no_payment() -> None:
     first = row("2026-11-10", "15.99", FUN, "Streamly")
     again = pays("2026-11-10")
     assert len(found([*rows[:3], first, *again], date(2026, 11, 20))[0].payments) == 3
+    # Money back a month later undoes nothing older.
+    for day, left in (("2026-11-09", 3), ("2026-11-10", 4)):
+        rows = pays("2026-07-10", "2026-08-10", "2026-09-10", "2026-10-10")
+        back = row(day, "15.99", FUN, "Streamly")
+        assert [len(p.payments) for p in found([*rows, back])] == [left]
     refunds = [row(f"2026-{m:02}-10", "20", FUN, "Streamly") for m in (9, 10, 11)]
     assert found(refunds) == []
 
@@ -369,6 +496,95 @@ def test_dropping_one() -> None:
     assert due_payments(payments, NOW, date(2027, 1, 1)) == [
         (date(2026, 12, 7), payments[0])
     ]
+
+
+def weeks(*numbers: int, amount: str = "59.94") -> list[Transaction]:
+    first = date(2026, 9, 1)
+    days = [f"{first + timedelta(weeks=number - 1)}" for number in numbers]
+    return pays(*days, amount=amount, merchant="Meal kit", category=Category.GROCERIES)
+
+
+def test_a_dropped_one_stays_dropped_when_it_skips() -> None:
+    rows = weeks(1, 2, 3, 5, 6, 8, 9, 10)
+    (payment,) = found(rows, date(2026, 11, 4), dropped={rows[0].id})
+    assert payment.dropped and len(payment.payments) == 8
+    # A holiday of three weeks makes it a new series, but it is still the same habit.
+    rows = weeks(1, 2, 3, 7, 8, 9)
+    payments = found(rows, date(2026, 10, 28), dropped={rows[0].id})
+    assert [p.payments[0].id for p in payments] == [rows[3].id]
+    assert payments[0].dropped_by == {rows[0].id}
+    # Without a choice, there is none.
+    assert not found(rows, date(2026, 10, 28))[0].dropped
+
+
+def test_a_dropped_bill_stays_dropped_after_a_break() -> None:
+    rows = [
+        row(f"2026-{month:02}-09", f"-{amount}", Category.UTILITIES, "Water")
+        for month, amount in ((3, 40), (4, 44), (5, 60), (8, 85), (9, 70), (10, 66))
+    ]
+    payments = found(rows, date(2026, 10, 20), dropped={rows[0].id})
+    assert {p.id: p.dropped for p in payments}[rows[3].id]
+
+
+def test_a_dropped_one_that_begins_again_after_months_is_new() -> None:
+    # It was due on September 22, and is listed for 90 days after that.
+    first = weeks(1, 2, 3)
+    for start, dropped in (("2026-12-21", True), ("2026-12-22", False)):
+        day = date.fromisoformat(start)
+        days = [f"{day + timedelta(weeks=n)}" for n in range(3)]
+        again = pays(
+            *days, amount="59.94", merchant="Meal kit", category=Category.GROCERIES
+        )
+        payments = found(
+            [*first, *again], day + timedelta(weeks=2, days=1), dropped={first[0].id}
+        )
+        by_id = {p.id: p.dropped for p in payments}
+        assert by_id[again[0].id] is dropped
+
+
+def test_a_dropped_one_stays_dropped_at_a_newer_price() -> None:
+    # Two new prices in a row make two series of it.
+    rows = priced(range(4, 12), *["10"] * 3, "12", *["14.50"] * 4)
+    payments = found(rows, dropped={rows[0].id})
+    assert payments and all(p.dropped for p in payments)
+    # Another subscription that begins later, for more, is not it.
+    other = priced((8, 9, 10), "19", "19", "19", day=25)
+    small = priced((5, 6, 7), "10", "10", "10", day=5)
+    payments = found([*small, *other], dropped={small[0].id})
+    payments = [p for p in payments if not p.stopped]
+    assert [(str(p.amount.amount), p.dropped) for p in payments] == [("19", False)]
+
+
+def test_leaving_out_a_payment_does_not_undo_the_choice() -> None:
+    rows = pays(*(f"2026-{month:02}-10" for month in range(5, 12)))
+    other = pays("2026-08-21", "2026-09-21", "2026-10-21", amount="9.99")
+    for index in (0, 3):
+        # The choice is on a row that no longer counts.
+        gone = [replace(r, left_out=n == index) for n, r in enumerate(rows)]
+        payments = found([*gone, *other], dropped={rows[index].id})
+        assert {str(p.amount.amount): p.dropped for p in payments} == {
+            "15.99": True,
+            "9.99": False,
+        }
+
+
+def test_one_choice_drops_one_of_two_equal_ones() -> None:
+    days = [f"2026-{month:02}-{day}" for month in (9, 10, 11) for day in ("05", "17")]
+    rows = pays(*days)
+    payments = found(rows, dropped={rows[0].id})
+    assert {p.id: p.dropped for p in payments} == {rows[0].id: True, rows[1].id: False}
+
+
+def test_many_series_at_one_merchant_are_found_quickly() -> None:
+    # An uploaded file can have 5,000 rows. This took two minutes once.
+    rows = [
+        row(f"{NOW - timedelta(days=30 * ago + n % 28)}", f"-{100 + n}", None, "Bay")
+        for n in range(1250)
+        for ago in range(4)
+    ]
+    start = perf_counter()
+    assert len(found(rows)) > 1000
+    assert perf_counter() - start < 10
 
 
 def test_what_is_due_between_two_days() -> None:

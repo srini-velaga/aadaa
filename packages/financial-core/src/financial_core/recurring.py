@@ -7,7 +7,7 @@ dropped is stored. What is expected never enters income, spending or net worth.
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import IntEnum, StrEnum
@@ -36,6 +36,8 @@ LATE = timedelta(days=5)
 LISTED = timedelta(days=90)
 # Without news from the account for longer than this, nothing is said about it.
 SILENT = timedelta(days=62)
+# So many rounds look for the payments of one merchant. Two or three are usual.
+ROUNDS = 12
 # Money back within this time undoes a payment of the same amount.
 REFUNDED = timedelta(days=30)
 
@@ -112,7 +114,8 @@ class RecurringPayment:
     expected: Money
     # None when it seems to have stopped.
     next_on: date | None
-    dropped: bool
+    # The rows by which the owner dropped it, or an earlier part of it.
+    dropped_by: frozenset[UUID]
     # Which time each payment was, because one can be missed.
     _times: tuple[int, ...]
 
@@ -139,6 +142,10 @@ class RecurringPayment:
         """The price before the last payment, if that one had a new price."""
         earlier = _cost(self.payments[-2])
         return None if self.varies or earlier == self.amount else earlier
+
+    @property
+    def dropped(self) -> bool:
+        return bool(self.dropped_by)
 
     @property
     def stopped(self) -> bool:
@@ -191,7 +198,8 @@ def recurring_payments(
 
     Pass the whole ledger. Only rows that count as spending are looked at. Pass as
     heard the day until which each linked account is known. For the others, it is the
-    day of their newest row. A payment is dropped when any of its rows is.
+    day of their newest row. Pass as dropped one row of each payment that the owner
+    dropped.
     """
     accounts, transactions = list(accounts), list(transactions)
     end = (last_day or today) + timedelta(days=1)
@@ -205,26 +213,35 @@ def recurring_payments(
         key = vendor_key(row.merchant)
         if key and row.category not in NO_PAYEE:
             merchants[key].append(row)
+    # These can be left out of spending since then.
+    choices: dict[str, list[Transaction]] = defaultdict(list)
+    for row in transactions:
+        if row.id in dropped and (key := vendor_key(row.merchant)):
+            choices[key].append(row)
+    # The report moves rows of a typed-in account to the bank's account that goes on
+    # with it. In the answer each keeps its own.
+    own = {row.id: row.account_id for row in transactions}
     found: list[RecurringPayment] = []
-    for rows in merchants.values():
+    for key, rows in merchants.items():
         here = []
-        for series in _all_series(_without_refunds(rows)):
+        every = list(_all_series(_without_refunds(rows)))
+        drops = _drops(every, choices[key])
+        for series, dropped_by in zip(every, drops, strict=True):
             until = known[series.rows[-1].account_id]
-            next_on = _next(series, until, today)
-            if next_on is None:
-                missed = _expected(series.rhythm, series.rows, series.times, 1)
-                if missed < today - LISTED:
-                    continue
-            elif until < today - SILENT:
+            due = _expected(series.rhythm, series.rows, series.times, 1)
+            stopped = due + series.rhythm.late < until
+            if due < today - LISTED if stopped else until < today - SILENT:
                 continue
             here.append(
                 RecurringPayment(
                     rhythm=series.rhythm,
-                    payments=tuple(series.rows),
+                    payments=tuple(
+                        replace(row, account_id=own[row.id]) for row in series.rows
+                    ),
                     varies=series.varies,
                     expected=series.expected,
-                    next_on=next_on,
-                    dropped=any(row.id in dropped for row in series.rows),
+                    next_on=None if stopped else _next(series, today),
+                    dropped_by=dropped_by,
                     _times=tuple(series.times),
                 )
             )
@@ -303,6 +320,11 @@ class _Series:
     bill: bool
 
     @property
+    def similar(self) -> Decimal:
+        """How far apart two of its amounts can be without being a new price."""
+        return CHANGED if self.bill else SIMILAR
+
+    @property
     def varies(self) -> bool:
         links = self.links[1 - RECENT :]
         return len(links) > 1 and 2 * links.count(_Link.SAME) < len(links)
@@ -328,32 +350,98 @@ def _expected(
     )
 
 
-def _next(series: _Series, known: date, today: date) -> date | None:
-    """When it comes next, or None if it did not come although it would be known."""
+def _next(series: _Series, today: date) -> date:
+    """The first day on which it is not late yet."""
     for time in count(1):
         day = _expected(series.rhythm, series.rows, series.times, time)
-        missed = day + series.rhythm.late
-        if missed < known:
-            return None
-        if missed >= today:
+        if day + series.rhythm.late >= today:
             return day
     raise AssertionError
 
 
 def _kind(row: Transaction) -> Category | None:
     # The owner's own category does not say what kind of spending it is.
-    return row.provider_category if row.own_category else row.category
+    if row.own_category:
+        return row.provider_category or row.automatic_category
+    return row.category
+
+
+def _drops(
+    every: Sequence[_Series], choices: Iterable[Transaction]
+) -> list[frozenset[UUID]]:
+    """The choices of the owner that drop each series of one merchant.
+
+    A choice is one row. It covers the series with that row, and those that go on after
+    it, because a habit that skips some weeks is soon more than one series.
+    """
+    drops: list[set[UUID]] = [set() for _ in every]
+    where = {row.id: at for at, series in enumerate(every) for row in series.rows}
+    for row in choices:
+        at = where.get(row.id)
+        if at is None:
+            # That row was left out or paid back. The rest of its series is still here.
+            near = [
+                (abs(series.rows[0].posted_on - row.posted_on), at)
+                for at, series in enumerate(every)
+                if _lost(row, series)
+            ]
+            if not near:
+                continue
+            _, at = min(near)
+        drops[at].add(row.id)
+    order = sorted(range(len(every)), key=lambda at: every[at].rows[0].posted_on)
+    for place, at in enumerate(order):
+        for earlier in order[:place]:
+            if drops[earlier] and _goes_on(every[earlier], every[at].rows[0]):
+                drops[at] |= drops[earlier]
+    return [frozenset(ids) for ids in drops]
+
+
+def _ratio(one: Transaction, two: Transaction) -> Decimal:
+    first, second = -one.amount.amount, -two.amount.amount
+    if min(first, second) <= 0:
+        return Decimal("Infinity")
+    return max(first, second) / min(first, second)
+
+
+def _goes_on(series: _Series, row: Transaction) -> bool:
+    """Whether a later payment is still this one, although it is in another series."""
+    if row.posted_on <= series.rows[-1].posted_on:
+        return False
+    due, second = (
+        _expected(series.rhythm, series.rows, series.times, time) for time in (1, 2)
+    )
+    ratio = _ratio(series.rows[-1], row)
+    if ratio <= series.similar:
+        return row.posted_on <= max(due + LISTED, second + series.rhythm.late)
+    # Another new price, right after the last one.
+    return ratio <= CHANGED and abs(row.posted_on - due) <= _RULES[series.rhythm].slack
+
+
+def _lost(row: Transaction, series: _Series) -> bool:
+    """Whether this row was probably a part of the series."""
+    if series.rows[0].posted_on <= row.posted_on <= series.rows[-1].posted_on:
+        near = min(series.rows, key=lambda r: abs(r.posted_on - row.posted_on))
+        return _ratio(row, near) <= series.similar
+    alone = _Series(series.rhythm, [row], [0], [], series.bill)
+    return _goes_on(alone, series.rows[0])
 
 
 def _all_series(rows: list[Transaction]) -> Iterator[_Series]:
     """Take the longest series of one merchant, then the longest of what is left."""
-    while len(rows) >= NEEDED_YEARLY:
+    for _ in range(ROUNDS):
+        if len(rows) < NEEDED_YEARLY:
+            return
         found = [series for rhythm in Rhythm for series in _series(rows, rhythm)]
         if not found:
             return
-        best = max(found, key=lambda s: (len(s.rows), s.rows[-1].posted_on))
-        yield best
-        taken = {row.id for row in best.rows}
+        found.sort(key=lambda s: (len(s.rows), s.rows[-1].posted_on), reverse=True)
+        taken: set[UUID] = set()
+        for series in found:
+            ids = {row.id for row in series.rows}
+            if taken.isdisjoint(ids):
+                yield series
+                taken |= ids
         rows = [row for row in rows if row.id not in taken]
 
 
@@ -492,10 +580,11 @@ class _Chains:
             indexes.append(index)
             links.append(link)
             steps.append(times)
-        # With more than one missed in four, it is not steady. Its parts can be.
-        cuts = [end for end, step in enumerate(steps, start=1) if step == 2]
-        if 4 * len(cuts) <= len(steps):
-            cuts = []
+        # When every second time is missed, it is not that rhythm any more.
+        cuts: list[int] = []
+        for end in range(1, len(steps)):
+            if steps[end - 1] == steps[end] == 2 and end not in cuts:
+                cuts.append(end + 1)
         for start, end in zip([0, *cuts], [*cuts, len(indexes)], strict=True):
             at = [sum(steps[start:i]) for i in range(start, end)]
             yield _Series(

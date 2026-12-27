@@ -37,7 +37,7 @@ def drop_payment(conn: Connection, owner_id: UUID, transaction_id: UUID) -> None
 def take_payment_back(
     conn: Connection, owner_id: UUID, transaction_ids: Collection[UUID], first: UUID
 ) -> None:
-    """List it again. Give all of its transactions, because any can stand for it."""
+    """List it again. Give all the choices that dropped it."""
     changed = conn.scalars(
         sa.delete(NotRecurring)
         .where(
