@@ -111,7 +111,7 @@ def test_alerts_are_exact_and_private(
             "over": "200.00",
         },
         {
-            "id": f"paycheck:{paid[1]}",
+            "id": report["alerts"][2]["id"],
             "read": False,
             "kind": "paycheck",
             "transaction_id": str(paid[1]),
@@ -122,6 +122,9 @@ def test_alerts_are_exact_and_private(
         },
     ]
     assert report == {"currency": "USD", "alerts": expected}
+    # It names neither the source nor an amount, because it is stored once read.
+    kind, code, day = expected[2]["id"].split(":")
+    assert (kind, UUID(code).version, day) == ("paycheck", 5, f"{today}")
     # They agree with the page that a click on one opens.
     now = call(1, "GET", "/v1/cash-flow/breakdown")["periods"][-1]
     assert [(c["category"], c["amount"]) for c in now["categories"]] == [

@@ -19,8 +19,8 @@ The usual month is the middle amount (the median) of a category's last six full 
 owner approved this rule on 2026-12-27.
 
 - With an even number of months, it is halfway between the two in the middle, in whole cents.
-  A month without the category counts as zero, but at least one of them has to have it. A
-  category that none has can be new only as a label, such as one the owner just added.
+  A month without the category counts as zero, but some earlier month has to have it. One that
+  was never used before can be new only as a label, such as a category the owner just added.
 - It takes at least three full months. Until then there is no spending alert. When a month is not
   full, an earlier one takes its place.
 - A month is not full when an account that was used for the category, in that month or in this
@@ -42,14 +42,16 @@ The limits in the table are ours, not the owner's. They keep the list short:
 - Spending without a category has no usual month.
 - A category has one of the two alerts at a time. When the first becomes the second, it is new.
 - The usual month counts as reached on the day since which it has been, so a refund can undo it.
-- Of each source, only its newest pay is told. Parts that arrive within five days are one, told
-  by the largest. Pay that was taken back in full is not told.
+- Of each source, only its newest pay is told. When it is less than half of what came up to three
+  days before, it is a part of that and not told. Pay that was taken back in full is not told.
 - Interest and dividends are not pay. They are known by their names only.
 
 ## Limits
 
 - Banks report transactions one to four times a day, so an alert can come hours later.
-- The first pay from a new source is not told.
+- The first pay from a new source is not told, and neither is the first use of a category.
+- Pay that follows a much larger bonus by up to three days looks like a part of it. When pay is
+  taken back, the newest one with that amount counts as the one.
 - Pay without a name, or with one that changes each time, is not recognized. A regular income
   that is not pay, such as a pension, is.
 - A bill that is paid once a year, or twice in one month, is above usual in its month.
@@ -64,8 +66,8 @@ ticket to come. Plaid sells that as an extra, and we would work it out ourselves
 ## What is stored
 
 An alert is worked out whenever it is read. Only its ID and the time are stored once the owner
-has read it, in `alert_reads`. The ID names the kind and then the category and month, the
-transaction, or the connection and when it last worked. It stays the same while the alert says
+has read it, in `alert_reads`. The ID names the kind and then the category and month, a
+code for the source of pay and the day, or the connection and when it last worked. It stays the same while the alert says
 the same thing, so a larger amount does not bring it back, and a bank that breaks again does.
 
 Rows older than 62 days are deleted when another alert is read, unless that alert is still

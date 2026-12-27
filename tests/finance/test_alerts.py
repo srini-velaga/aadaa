@@ -129,6 +129,19 @@ def test_a_label_that_is_new_has_no_usual_month() -> None:
     assert (kind, category, spent) == ("above_usual", str(own), "120")
 
 
+def test_a_category_that_is_rarely_used_is_told() -> None:
+    # The trip of last year shows that the category itself is not new.
+    rows = [
+        row("2025-11-05", "-1200", Category.TRAVEL),
+        row("2025-11-02", "-1", Category.OTHER),
+        *each_month("1", "1", "1", "1", "1", "1", category=Category.OTHER),
+        row("2026-11-05", "-1500", Category.TRAVEL),
+    ]
+    assert [(kind, category) for kind, category, *_ in said(rows)] == [
+        ("above_usual", "travel")
+    ]
+
+
 def test_a_new_card_only_hides_the_categories_it_was_used_for() -> None:
     rows = [
         *each_month("200", "200", "200"),
@@ -357,6 +370,25 @@ def test_the_second_part_of_a_paycheck_is_not_another_one() -> None:
     assert [a.id for a in both if isinstance(a, PaycheckAlert)] == ids
 
 
+def test_pay_a_few_days_after_the_last_is_another_one() -> None:
+    # A holiday moved the one before to Monday, and this one is a little smaller.
+    rows = [pay("2026-11-06"), pay("2026-11-16"), pay("2026-11-20", "1250")]
+    assert paychecks(rows) == ["2026-11-20 1250 Payroll 8812"]
+    # Two people at one employer, with the same pay on different days.
+    rows = [pay(f"2026-11-{day}") for day in ("10", "13", "17", "20")]
+    assert paychecks(rows) == ["2026-11-20 1300 Payroll 8812"]
+
+
+def test_the_second_half_of_a_paycheck_keeps_it_read() -> None:
+    before, half = pay("2026-11-06"), pay("2026-11-20", "650")
+    ids = {
+        alert.id
+        for rows in ([half], [half, replace(half, id=UUID(int=1))])
+        for alert in told([before, *rows])
+    }
+    assert len(ids) == 1
+
+
 def test_a_paycheck_that_was_taken_back_is_not_told() -> None:
     rows = [pay("2026-11-06"), pay("2026-11-19"), pay("2026-11-20", "-1300")]
     assert paychecks(rows) == []
@@ -373,6 +405,9 @@ def test_a_paycheck_that_was_taken_back_is_not_told() -> None:
         ("INTRST PYMNT", 0),
         ("VANGUARD BND DIV", 0),
         ("INT EARNED", 0),
+        ("Int'l Paper Co", 1),
+        ("NJ DIV OF PENSIONS", 1),
+        ("ACME DIV 12 DIR DEP", 1),
         ("Sweetwater INT Payroll", 1),
         ("Pinterest Inc", 1),
     ],

@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from statistics import median
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from financial_core.accounts import Account, Money
 from financial_core.breakdown import (
@@ -41,9 +41,11 @@ LEFT = timedelta(days=7)
 TOLD = timedelta(days=7)
 APART = timedelta(days=5)
 REGULAR = timedelta(days=45)
+# Less than half of what came at most this long before is a part of that.
+SPLIT = timedelta(days=3)
 SMALLEST_PAY = Decimal(100)
-_PAY = re.compile(r"\b(payroll|salary|wages)\b")
-_NOT_PAY = re.compile(r"\b(interest|intrst|dividend)|\b(int|div)\b")
+_PAY = re.compile(r"\b(payroll|salary|wages|pensions?|dir(ect)? dep(osit)?)\b")
+_NOT_PAY = re.compile(r"\b(interest|intrst|dividend)|\bint\b(?!')|\bdiv$")
 CENT = Decimal("0.01")
 
 
@@ -184,7 +186,7 @@ def _early(
 def _category_alert(
     category: Category | UUID,
     now: PeriodFlow,
-    earlier: Iterable[PeriodFlow],
+    earlier: Sequence[PeriodFlow],
     first: dict[UUID, date],
 ) -> CategoryAlert | None:
     """Compare it with the full months among the earlier ones, the newest first."""
@@ -201,8 +203,10 @@ def _category_alert(
             full.append(before)
         if len(full) == USUAL_MONTHS:
             break
-    # One that none of them has can be new only as a label.
-    if len(full) < NEEDED_MONTHS or not any(full):
+    if len(full) < NEEDED_MONTHS:
+        return None
+    # One that was never used before can be new only as a label.
+    if not any(full) and not any(_in(month, category) for month in earlier):
         return None
     totals = [_spent(month) for month in full]
     usual = max(median(totals), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
@@ -247,18 +251,22 @@ def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]
     paid: dict[str, list[Transaction]] = {}
     for month in months[-3:]:
         for row in month.earned:
-            source = vendor_key(row.merchant)
-            if source and _is_pay(row.merchant or ""):
-                paid.setdefault(source, []).append(row)
+            key = vendor_key(row.merchant)
+            if key and _is_pay(row.merchant or ""):
+                paid.setdefault(key, []).append(row)
     found = []
-    for same in paid.values():
+    for source, same in paid.items():
         rows = [row for row in _kept(same) if row.amount.amount >= SMALLEST_PAY]
         if not rows:
             continue
-        last = max(row.posted_on for row in rows)
-        # The largest part of one that was split, so that a later part is not another.
-        parts = [row for row in rows if last - row.posted_on < APART]
-        newest = min(parts, key=lambda row: (-row.amount.amount, row.posted_on, row.id))
+        newest = max(rows, key=lambda row: (row.posted_on, row.amount.amount, row.id))
+        whole = [
+            row
+            for row in rows
+            if newest.posted_on - row.posted_on <= SPLIT
+            and row.amount.amount > 2 * newest.amount.amount
+        ]
+        newest = max(whole, key=lambda row: row.amount.amount, default=newest)
         day = newest.posted_on
         if today - day > TOLD or not any(
             APART <= day - row.posted_on <= REGULAR for row in rows
@@ -266,7 +274,9 @@ def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]
             continue
         found.append(
             PaycheckAlert(
-                id=f"{AlertKind.PAYCHECK}:{newest.id}",
+                # Not the transaction, because the other half can come later. The code
+                # stands for the source without naming it.
+                id=f"{AlertKind.PAYCHECK}:{uuid5(newest.owner_id, source)}:{day}",
                 transaction_id=newest.id,
                 source=newest.merchant or "",
                 posted_on=day,

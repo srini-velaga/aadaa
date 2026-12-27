@@ -916,7 +916,8 @@ class AlertRead(Base):
     owner_id: Mapped[UUID] = mapped_column(
         sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
     )
-    # Names the kind, and then the category and month, transaction or connection.
+    # Names the kind, and then the category and month, a code for the source and the
+    # day, or the connection.
     alert: Mapped[str] = mapped_column(primary_key=True)
     read_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
