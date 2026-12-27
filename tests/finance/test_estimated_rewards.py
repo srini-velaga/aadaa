@@ -136,6 +136,34 @@ def test_a_rotating_rate_needs_an_added_one_and_gives_it_its_limit() -> None:
     assert amounts(found) == [None, "6.00", "155.00", "161.00"]
 
 
+def test_an_added_rate_follows_a_limit_that_changes() -> None:
+    july = date(2026, 7, 1)
+    old = listed(ROTATING, "5", 1000, "quarter", ended_on=july)
+    new = listed(ROTATING, "5", 1500, "quarter", starts_on=july)
+    own = added("5", RewardCategory.GROCERIES)
+    rows = [bought("02-01", "1500")]
+    # In the order in which the list is read, and in the other one.
+    for rates in ((new, old, BASE), (old, new, BASE)):
+        found = estimate(rows, *rates, own=[own])
+        assert amounts(found) == [None, None, "5.00", "50.00", "55.00"]
+        # The one that counts now is told.
+        assert found.added[0].limit == RateLimit(Decimal(1500), LimitPeriod.QUARTER)
+    both = [*rows, bought("08-01", "2000")]
+    found = estimate(both, new, old, BASE, own=[own])
+    assert amounts(found) == [None, None, "10.00", "125.00", "135.00"]
+    # In the middle of a period, what was spent before still counts.
+    may = date(2026, 5, 1)
+    old = listed(ROTATING, "5", 1000, "quarter", ended_on=may)
+    new = listed(ROTATING, "5", 1500, "quarter", starts_on=may)
+    rows = [bought("04-01", "1000"), bought("05-01", "1000")]
+    found = estimate(rows, new, old, BASE, own=[own])
+    assert amounts(found) == [None, None, "5.00", "75.00", "80.00"]
+    # For an entry that is over, it is the one that counted at its end.
+    past = added("5", RewardCategory.GROCERIES, ends_on=date(2026, 3, 31))
+    found = estimate(rows, new, old, BASE, own=[past])
+    assert found.added[0].limit == RateLimit(Decimal(1000), LimitPeriod.QUARTER)
+
+
 def test_an_added_rate_wins_also_over_a_higher_one() -> None:
     rows = [bought("02-01", "100"), bought("03-01", "100")]
     march = added("2", RewardCategory.GROCERIES, starts_on=date(2026, 3, 1))

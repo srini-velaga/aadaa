@@ -5,7 +5,7 @@ It is an estimate from the purchases and the card's rates, and is in no other to
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from uuid import UUID
@@ -170,25 +170,32 @@ class _Rate:
     """One rate while the purchases are gone through."""
 
     percent: Decimal
-    limit: RateLimit | None = None
-    # The spending that counts toward the limit, by the start of its period. A rate
-    # that was only reworded, or that the owner added for the list's, goes on with it.
-    used: dict[date, Decimal] = field(default_factory=lambda: defaultdict(Decimal))
+    # The list's rates that can limit it, each on its own days, with the spending that
+    # counts toward the limit by the start of its period. A rate that was only reworded,
+    # or that the owner added for the list's, goes on with the same spending.
+    limited_by: Sequence[tuple[DatedRate, dict[date, Decimal]]] = ()
     spent: Decimal = Decimal(0)
 
+    def limit(self, day: date) -> RateLimit | None:
+        found = self._limit(day)
+        return found[0] if found else None
+
     def period(self, day: date) -> date | None:
-        return None if self.limit is None else _period_start(self.limit.period, day)
+        limit = self.limit(day)
+        return None if limit is None else _period_start(limit.period, day)
 
     def room(self, day: date) -> Decimal | None:
-        if self.limit is None:
+        found = self._limit(day)
+        if found is None:
             return None
-        used = self.used[_period_start(self.limit.period, day)]
-        return max(self.limit.amount - used, Decimal(0))
+        limit, used = found
+        return max(limit.amount - used[_period_start(limit.period, day)], Decimal(0))
 
     def add(self, amount: Decimal, day: date) -> None:
         self.spent += amount
-        if (period := self.period(day)) is not None:
-            self.used[period] += amount
+        if (found := self._limit(day)) is not None:
+            limit, used = found
+            used[_period_start(limit.period, day)] += amount
 
     def earned(self) -> Money:
         # A percent, and as many points or miles for a dollar at one cent each.
@@ -196,6 +203,12 @@ class _Rate:
             Decimal("0.01"), ROUND_HALF_UP
         )
         return Money(cents, "USD")
+
+    def _limit(self, day: date) -> tuple[RateLimit, dict[date, Decimal]] | None:
+        for dated, used in self.limited_by:
+            if _counts(dated, day) and dated.rate.limit is not None:
+                return dated.rate.limit, used
+        return None
 
 
 def _period_start(period: LimitPeriod, day: date) -> date:
@@ -218,17 +231,15 @@ def _estimate(
             lambda: defaultdict(Decimal)
         )
         of_listed = {
-            d: _Rate(d.rate.rate, d.rate.limit, limits[_shared_limit(d)])
-            for d in listed
+            d: _Rate(d.rate.rate, [(d, limits[_shared_limit(d)])]) for d in listed
         }
-        of_added = {}
-        for own in added:
-            source = _stands_for(own, listed)
-            of_added[own.id] = (
-                _Rate(own.rate)
-                if source is None
-                else _Rate(own.rate, source.rate.limit, limits[_shared_limit(source)])
+        of_added = {
+            own.id: _Rate(
+                own.rate,
+                [(d, limits[_shared_limit(d)]) for d in listed if _stands_for(own, d)],
             )
+            for own in added
+        }
         _go_through(rows, of_listed, [(own, of_added[own.id]) for own in added])
         rates = tuple(
             ListedEarnings(
@@ -240,7 +251,7 @@ def _estimate(
         owned = tuple(
             AddedEarnings(
                 own,
-                of_added[own.id].limit,
+                of_added[own.id].limit(_newest_day(own, today)),
                 of_added[own.id].earned() if since is not None else None,
             )
             for own in added
@@ -266,18 +277,18 @@ def _shared_limit(dated: DatedRate) -> object:
     return dated.rate.kind, dated.rate.categories
 
 
-def _stands_for(own: AddedRate, listed: Iterable[DatedRate]) -> DatedRate | None:
-    """The rotating or chosen rate whose categories the owner filled in, if any."""
-    return next(
-        (
-            d
-            for d in listed
-            if d.rate.kind != RateKind.FIXED
-            and d.rate.rate == own.rate
-            and d.rate.limit is not None
-        ),
-        None,
-    )
+def _stands_for(own: AddedRate, dated: DatedRate) -> bool:
+    """Whether the owner filled in the categories of this rotating or chosen rate."""
+    return dated.rate.kind != RateKind.FIXED and dated.rate.rate == own.rate
+
+
+def _newest_day(own: AddedRate, today: date) -> date:
+    """Today, or the nearest day on which the added rate counts."""
+    return max(min(today, own.ends_on or date.max), own.starts_on or date.min)
+
+
+def _counts(dated: DatedRate, day: date) -> bool:
+    return (dated.starts_on or date.min) <= day < (dated.ended_on or date.max)
 
 
 def _go_through(
@@ -301,8 +312,7 @@ def _go_through(
         of_list = [
             rate
             for d, rate in listed.items()
-            if (d.rate.label is None or d.rate.categories & kinds)
-            and (d.starts_on or date.min) <= day < (d.ended_on or date.max)
+            if (d.rate.label is None or d.rate.categories & kinds) and _counts(d, day)
         ]
         # The owner's come first, whatever the list says.
         fitting = [

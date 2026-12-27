@@ -39,7 +39,8 @@ tolls and superstores, which only some cards count.
 
 The list doesn't say which categories these are. A person adds them with a rate, and with dates if
 they like. An added rate that is as high as the card's rotating or chosen one gets the limit of
-that one, and all of these share it. Any other added rate has no limit.
+that one, and all of these share it. If the list changes the limit, each purchase goes by the one
+of its day. Any other added rate has no limit.
 
 ### Limits and refunds
 
