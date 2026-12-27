@@ -1,10 +1,11 @@
 import { expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
-import { ruleSource } from "./rules";
+import { ruleName, ruleSource } from "./rules";
 
 const rule = {
   id: "r",
-  merchant: "Synthetic cafe",
+  merchant: null,
+  keyword: "synthetic cafe",
   category: "dining",
   transactions: 4,
 };
@@ -21,6 +22,13 @@ function source(response: Response, data?: unknown) {
 it("tells a failed list from an empty one", async () => {
   expect(await source(new Response(), []).list()).toEqual([]);
   expect(await source(new Response(null, { status: 503 })).list()).toBeNull();
+});
+
+it("names a rule by its keyword, and an older one by its merchant", () => {
+  expect(ruleName(rule)).toBe("“synthetic cafe”");
+  expect(ruleName({ ...rule, keyword: null, merchant: "Shop 1" })).toBe(
+    "“Shop 1”",
+  );
 });
 
 it("changes only what the person saw", async () => {

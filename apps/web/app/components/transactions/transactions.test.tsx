@@ -24,7 +24,9 @@ import {
   type TransactionTransfer,
   type TransferSaveStatus,
 } from ".";
-import type { DownloadTransactions } from "./transactions.types";
+import { RuleMatches } from "./rule-matches";
+import { categoryEffect } from "./transactions.format";
+import type { DownloadTransactions, RulePreview } from "./transactions.types";
 
 const noop = () => {};
 
@@ -406,7 +408,7 @@ describe("transaction detail", () => {
   });
 });
 
-describe("always using a category for a merchant", () => {
+describe("using a category for others with the same keyword", () => {
   const rules = {
     onPreviewRule: async () => ({ ok: false, error: "" }) as const,
     onSaveRule: noop,
@@ -416,61 +418,129 @@ describe("always using a category for a merchant", () => {
     providerCategory: null,
     categoryOverride: "dining",
   });
-  const offer = ">Always use Dining</button>";
+  const choice = { category: "dining", keyword: "cafe" };
 
-  it("offers a saved spending category, and nothing else", () => {
-    expect(renderDetail(dining, rules)).toContain(offer);
-    expect(renderDetail(dining)).not.toContain("Always use");
-    for (const change of [
-      { categoryOverride: null },
-      { categoryOverride: "transfer" },
-      { providerCategory: "income" },
-      { merchant: null },
-      { merchant: " " },
-    ])
-      expect(renderDetail({ ...dining, ...change }, rules)).not.toContain(
-        "Always use",
-      );
+  it("offers it for a chosen category that a rule may set", () => {
+    expect(renderDetail(dining, rules)).toContain("Past and new ones");
+    expect(
+      renderDetail({ ...dining, categoryOverride: "transfer" }, rules),
+    ).toContain("Past and new ones");
+    expect(renderDetail(dining)).not.toContain("Past and new ones");
+    for (const [change, reason] of [
+      [{ categoryOverride: null }, "You can use it for others like it too."],
+      [{ providerCategory: "income" }, "Its original category is Income"],
+      [{ merchant: null }, "Its description is empty"],
+      [{ merchant: " " }, "Its description is empty"],
+      [{ merchant: "A" }, "Its description is too short"],
+    ] as const) {
+      const html = renderDetail({ ...dining, ...change }, rules);
+      expect(html).not.toContain("Past and new ones");
+      expect(html).toContain(reason);
+    }
   });
 
-  it("says when the category comes from the merchant's rule", () => {
+  it("says which rule gave the category", () => {
     const ruled = record({
       providerCategory: "travel",
       ruleCategory: "dining",
+      ruleKeyword: "Cafe",
     });
     const html = renderDetail(ruled, rules);
-    expect(html).toContain("Always used for this merchant");
-    expect(html).toContain("Original category");
-    expect(html).toContain("Use the one for this merchant (Dining)");
-    expect(html).toContain("You always use Dining for this merchant.");
+    expect(html).toContain("Your rule");
+    expect(html).toContain("Dining, when the description contains “Cafe”.");
     expect(html).toContain('href="/settings#categories"');
+    expect(html).toContain("Original category");
+    expect(html).toContain("Use your rule (Dining)");
+    expect(renderDetail({ ...ruled, ruleKeyword: null }, rules)).toContain(
+      "Dining, for exactly this description.",
+    );
     expect(renderResults(ready([ruled]))).toContain("Dining");
     expect(renderResults(ready([ruled]))).not.toContain("Travel");
     // The choice for this one still wins.
-    const own = renderResults(
-      ready([{ ...ruled, categoryOverride: "health" }]),
-    );
-    expect(own).toContain("Health");
-    expect(own).not.toContain("Dining");
+    const own = { ...ruled, categoryOverride: "health" };
+    expect(renderDetail(own, rules)).toContain("Your own category");
+    expect(renderResults(ready([own]))).toContain("Health");
+    expect(renderResults(ready([own]))).not.toContain("Dining");
   });
 
-  it("shows only what happened to this category", () => {
-    const failed = {
-      status: "failed",
-      category: "dining",
-      error: "It was not saved.",
-    } as const;
-    const html = renderDetail(dining, { ...rules, ruleSave: failed });
-    expect(html).toContain("It was not saved.");
-    expect(html).toContain(offer);
-    const saved = {
-      status: "saved",
-      category: "travel",
-      message: "Saved.",
-    } as const;
-    const other = renderDetail(dining, { ...rules, ruleSave: saved });
-    expect(other).not.toContain("Saved.");
-    expect(other).toContain(offer);
+  it("comes back to a rule that was not saved", () => {
+    const show = (agreedChanges: number | null) =>
+      renderDetail(record({ merchant: "Synthetic cafe" }), {
+        ...rules,
+        ruleSave: {
+          ...choice,
+          agreedChanges,
+          status: "failed",
+          error: "It was not saved.",
+        },
+      });
+    for (const html of [show(3), show(null)]) {
+      expect(html).toContain("It was not saved.");
+      expect(html).toMatch(/<option value="dining" selected="">/);
+      expect(html).toContain('value="cafe"');
+      // Nothing can be saved before the new number is known.
+      expect(html).toMatch(/aria-disabled="true"[^>]*>Checking what matches/);
+    }
+  });
+
+  it("says what each kind of category does to the totals", () => {
+    const effect = (id: string) =>
+      categoryEffect(id, syntheticTransactionCategories);
+    expect(effect("income")).toContain("does not lower your spending");
+    expect(effect("transfer")).toContain("neither income nor spending");
+    expect(effect("dining")).toContain("counts as spending");
+  });
+
+  it("lists what changes, and warns about several people", () => {
+    const transactions = ["Zelle to Ada", "Zelle to Ben", "Zelle to Cleo"].map(
+      (merchant, index) => ({
+        id: String(index),
+        merchant,
+        amount: "-20.00",
+        currency: "USD",
+        date: "2026-07-01",
+        changes: index < 2,
+      }),
+    );
+    const preview = {
+      keyword: "Zelle",
+      ruleCategory: null,
+      matches: 3,
+      changes: 2,
+      transactions,
+      parties: 3,
+      examples: transactions.map(({ merchant }) => merchant),
+    };
+    const show = (change: Partial<RulePreview>, past: boolean) =>
+      renderToStaticMarkup(
+        <RuleMatches
+          preview={{ ...preview, ...change }}
+          label="Transfer"
+          past={past}
+          startedFrom="0"
+          checking={false}
+        />,
+      );
+    const past = show({}, true);
+    expect(past).toContain("This matches 3 different people or merchants");
+    expect(past).toContain("“Zelle to Ada”, “Zelle to Ben”, “Zelle to Cleo”");
+    expect(past).toContain("3 transactions contain it. 2 change to Transfer.");
+    expect(past.match(/stays as it is/g)).toHaveLength(1);
+    expect(show({ changes: 3 }, true)).toContain(
+      "All of them change to Transfer.",
+    );
+    const ahead = show({ parties: 1 }, false);
+    expect(ahead).not.toContain("different people");
+    expect(ahead).toContain("2 transactions from before stay as they are.");
+    expect(ahead.match(/stays as it is/g)).toHaveLength(2);
+    // A long list starts short, and says when it is not all of it.
+    const many = Array.from({ length: 100 }, (_, index) => ({
+      ...transactions[0],
+      id: String(index),
+    }));
+    const long = show({ matches: 1234, transactions: many }, true);
+    expect(long.match(/<li/g)).toHaveLength(5);
+    expect(long).toContain("Show 100 of 1,234");
   });
 });
 

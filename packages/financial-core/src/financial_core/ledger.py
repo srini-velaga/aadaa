@@ -28,8 +28,8 @@ class Category(StrEnum):
     OTHER = "other"
 
 
-# What a rule for a merchant may set and replace. Income and transfers stay as they are,
-# so a rule never moves money into or out of spending against its source. See ADR 0030.
+# What a rule may replace. It never changes what the source calls income, a transfer or
+# a card payment. See ADR 0037.
 SPENDING = frozenset(Category) - {
     Category.INCOME,
     Category.TRANSFER,
@@ -48,8 +48,10 @@ class Transaction:
     merchant: str | None
     provider_category: Category | None
     user_category: Category | None = None
-    # From the owner's rule for this merchant, or None when no rule applies.
+    # From the owner's rule that applies here, or None without one.
     rule_category: Category | None = None
+    # The keyword of that rule, as the owner wrote it. None if it is for a merchant.
+    rule_keyword: str | None = None
     # The owner keeps this row out of income and spending. See ADR 0019.
     left_out: bool = False
 
@@ -70,11 +72,10 @@ class Transaction:
         ):
             if category is not None and not isinstance(category, Category):
                 raise TypeError("Expected Category")
-        if self.rule_category is not None and not (
-            self.rule_category in SPENDING
-            and self.provider_category in SPENDING | {None}
+        if self.rule_category is not None and (
+            self.provider_category not in SPENDING | {None}
         ):
-            raise ValueError("Expected a rule to stay within spending")
+            raise ValueError("Expected no rule to change this original category")
 
     @property
     def category(self) -> Category | None:

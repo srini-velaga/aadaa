@@ -257,7 +257,7 @@ export interface paths {
         };
         /**
          * Rules
-         * @description List every rule by merchant name.
+         * @description List every rule in alphabetical order.
          */
         get: operations["rules_v1_category_rules_get"];
         put?: never;
@@ -959,24 +959,42 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Preview
-         * @description Say what would change if this category were always used for the merchant.
-         *
-         *     404 also for a transaction without a merchant.
-         */
-        get: operations["preview_v1_transactions__transaction_id__category_rule_get"];
+        get?: never;
         /**
          * Always Use
-         * @description Always use a category for the merchant of this transaction.
+         * @description Always use a category for transactions whose description contains the keyword.
          *
-         *     It then also applies to every new transaction with the same merchant name. Letter
-         *     case and extra spaces make no difference. It never changes one that its source calls
-         *     income, a transfer or a card payment. Repeating a save is safe. After a 409, ask for
-         *     the preview again.
+         *     It then also applies to every new one. It never changes one that its source calls
+         *     income, a transfer or a card payment, or that has a category of its own. An older
+         *     rule for exactly this merchant comes first, then the longest keyword. This
+         *     transaction always gets the category, if need be as its own. Repeating a save is
+         *     safe. After a 409, ask for the preview again.
          */
         put: operations["always_use_v1_transactions__transaction_id__category_rule_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/{transaction_id}/category-rule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description Say what would change if this category were always used for the keyword.
+         *
+         *     Nothing is saved. It is a POST, because servers keep a record of addresses and the
+         *     keyword must not be in one. 404 also for a transaction without a description.
+         */
+        post: operations["preview_v1_transactions__transaction_id__category_rule_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1423,8 +1441,13 @@ export interface components {
             posted_on: string;
             /** @description What the source reported. Edits never change it. */
             provider_category: components["schemas"]["Category"] | null;
-            /** @description What the owner always uses for this merchant, which wins over the original. Null when no rule applies here. */
+            /** @description What one of the owner's rules sets, which wins over the original. Null when no rule applies here. */
             rule_category: components["schemas"]["Category"] | null;
+            /**
+             * Rule Keyword
+             * @description The keyword of that rule. Null without a rule, and for an older one for exactly this merchant name.
+             */
+            rule_keyword: string | null;
             status: components["schemas"]["Status"];
             /**
              * Transfers
@@ -1440,12 +1463,44 @@ export interface components {
         Category: "income" | "transfer" | "card_payment" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "other";
         /** CategoryChoice */
         CategoryChoice: {
-            /** @description Null removes the override. Then the owner's rule for the merchant or the original category is in effect. */
+            /** @description Null removes the override. Then one of the owner's rules or the original category is in effect. */
             category: components["schemas"]["Category"] | null;
         };
-        /** CategoryRuleItem */
+        /**
+         * CategoryRuleItem
+         * @description A rule for a keyword, or for exactly one merchant name if it is an older one.
+         */
         CategoryRuleItem: {
             category: components["schemas"]["Category"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Keyword */
+            keyword: string | null;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Transactions
+             * @description How many transactions have their category from this rule.
+             */
+            transactions: number;
+        };
+        /** CategoryRuleMatch */
+        CategoryRuleMatch: {
+            /**
+             * Amount
+             * @description Exact decimal string. Money out is negative.
+             */
+            amount: string;
+            /**
+             * Changes
+             * @description Whether it would get another category. One does not if the owner gave it a category of its own, if another rule comes first, or if its original category is income, transfer or card_payment.
+             */
+            changes: boolean;
+            /** Currency */
+            currency: string;
             /**
              * Id
              * Format: uuid
@@ -1454,22 +1509,51 @@ export interface components {
             /** Merchant */
             merchant: string;
             /**
-             * Transactions
-             * @description How many transactions have their category from this rule.
+             * Posted On
+             * Format: date
              */
-            transactions: number;
+            posted_on: string;
         };
         /** CategoryRulePreview */
         CategoryRulePreview: {
             /**
              * Changes
-             * @description How many existing transactions would get another category. Those that the owner gave a category of their own never change.
+             * @description How many of them would get another category, this transaction included.
              */
             changes: number;
-            /** Merchant */
-            merchant: string;
-            /** @description What the owner always uses for this merchant now, if anything. */
+            /**
+             * Examples
+             * @description One description for each of the newest 3 of those.
+             */
+            examples: string[];
+            /** Keyword */
+            keyword: string;
+            /**
+             * Matches
+             * @description How many existing transactions contain the keyword.
+             */
+            matches: number;
+            /**
+             * Parties
+             * @description How many different people or merchants the matches seem to name, as far as their words tell. Numbers are ignored.
+             */
+            parties: number;
+            /** @description What the owner always uses for this keyword now, if anything. */
             rule_category: components["schemas"]["Category"] | null;
+            /**
+             * Transactions
+             * @description The newest 100 matches, those that change first.
+             */
+            transactions: components["schemas"]["CategoryRuleMatch"][];
+        };
+        /** CategoryRuleQuestion */
+        CategoryRuleQuestion: {
+            category: components["schemas"]["Category"];
+            /**
+             * Keyword
+             * @description Null asks for one that is suggested from the description.
+             */
+            keyword?: string | null;
         };
         /** CategorySpending */
         CategorySpending: {
@@ -1512,7 +1596,7 @@ export interface components {
              * @description The number of transactions of the rule that the owner has seen.
              */
             agreed_changes: number;
-            /** @description Any category but income, transfer and card_payment. */
+            /** @description A rule for a merchant takes any but income, transfer and card_payment. */
             category: components["schemas"]["Category"];
         };
         /** Choices */
@@ -2165,11 +2249,15 @@ export interface components {
         NewCategoryRule: {
             /**
              * Agreed Changes
-             * @description How many existing transactions the owner agreed to change, from the preview. Null keeps them all as they are, which is only possible while the merchant has no other rule.
+             * @description How many existing transactions the owner agreed to change, from the preview. Null keeps all but this one as they are, which is only possible while the keyword has no rule for another category.
              */
             agreed_changes: number | null;
-            /** @description Any category but income, transfer and card_payment. */
             category: components["schemas"]["Category"];
+            /**
+             * Keyword
+             * @description Part of the description of this transaction. Letter case and extra spaces make no difference, and no sign has a special meaning.
+             */
+            keyword: string;
         };
         /** NewConfirmation */
         NewConfirmation: {
@@ -2566,6 +2654,26 @@ export interface components {
              */
             valued: string | null;
         };
+        /** SavedCategoryRule */
+        SavedCategoryRule: {
+            category: components["schemas"]["Category"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Keyword */
+            keyword: string | null;
+            /** Merchant */
+            merchant: string | null;
+            /** @description The transaction that the owner started from, as it is now. */
+            transaction: components["schemas"]["CategorizedTransaction"];
+            /**
+             * Transactions
+             * @description How many transactions have their category from this rule.
+             */
+            transactions: number;
+        };
         /** StartedLink */
         StartedLink: {
             /**
@@ -2642,8 +2750,13 @@ export interface components {
             posted_on: string;
             /** @description What the source reported. Edits never change it. */
             provider_category: components["schemas"]["Category"] | null;
-            /** @description What the owner always uses for this merchant, which wins over the original. Null when no rule applies here. */
+            /** @description What one of the owner's rules sets, which wins over the original. Null when no rule applies here. */
             rule_category: components["schemas"]["Category"] | null;
+            /**
+             * Rule Keyword
+             * @description The keyword of that rule. Null without a rule, and for an older one for exactly this merchant name.
+             */
+            rule_keyword: string | null;
             status: components["schemas"]["Status"];
             /**
              * Transfers
@@ -5444,19 +5557,90 @@ export interface operations {
             };
         };
     };
-    preview_v1_transactions__transaction_id__category_rule_get: {
+    always_use_v1_transactions__transaction_id__category_rule_put: {
         parameters: {
-            query: {
-                /** @description Any category but income, transfer and card_payment. */
-                category: components["schemas"]["Category"];
-            };
+            query?: never;
             header?: never;
             path: {
                 transaction_id: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCategoryRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedCategoryRule"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of transactions would change now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_v1_transactions__transaction_id__category_rule_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryRuleQuestion"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5483,76 +5667,6 @@ export interface operations {
             };
             /** @description Not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    always_use_v1_transactions__transaction_id__category_rule_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                transaction_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewCategoryRule"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CategoryRuleItem"];
-                };
-            };
-            /** @description Invalid session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description MFA required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Another number of transactions would change now */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

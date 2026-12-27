@@ -400,8 +400,10 @@ def test_replaced_rows_count_nowhere_else(
     for pair in pairs:
         linked.send(1, "PUT", pair, 200, {"accepted": True})
     rule = f"/v1/transactions/{row[typed, '-1']}/category-rule"
-    agreed = linked.send(1, "GET", f"{rule}?category=travel", 200)["changes"]
-    body = {"category": "travel", "agreed_changes": agreed}
+    asked = {"category": "travel", "keyword": None}
+    seen = linked.send(1, "POST", f"{rule}/preview", 200, asked)
+    agreed, keyword = seen["changes"], seen["keyword"]
+    body = {"category": "travel", "keyword": keyword, "agreed_changes": agreed}
     assert linked.send(1, "PUT", rule, 200, body)["transactions"] == agreed == 5
 
     [copy] = connect(linked, CHECKING)["possible_copies"]
@@ -409,9 +411,11 @@ def test_replaced_rows_count_nowhere_else(
     linked.deliver()
     [found] = linked.send(1, "GET", "/v1/category-rules", 200)
     assert found["transactions"] == 3
-    assert linked.send(1, "GET", f"{rule}?category=dining", 200)["changes"] == 3
-    hidden = f"/v1/transactions/{row[typed, '-50']}/category-rule?category=dining"
-    linked.send(1, "GET", hidden, 404)
+    asked = {"category": "dining", "keyword": None}
+    seen = linked.send(1, "POST", f"{rule}/preview", 200, asked)
+    assert seen["matches"] == seen["changes"] == 3
+    hidden = f"/v1/transactions/{row[typed, '-50']}/category-rule/preview"
+    linked.send(1, "POST", hidden, 404, asked)
     # The answers wait with their rows, and nobody is told about what they can't change.
     assert "transfer_answers_not_applied" not in linked.spending()[1]
     change(linked, copy["id"], None)

@@ -117,8 +117,12 @@ class BalanceSnapshot(Base):
     )
 
 
-# Two names are the same merchant if they differ only in letter case and spaces.
-MERCHANT_KEY = r"NULLIF(btrim(lower(regexp_replace(merchant, '\s+', ' ', 'g'))), '')"
+def key_of(text: str) -> str:
+    """Two texts are the same if they differ only in letter case and spaces."""
+    return rf"NULLIF(btrim(lower(regexp_replace({text}, '\s+', ' ', 'g'))), '')"
+
+
+MERCHANT_KEY = key_of("merchant")
 
 
 class TransactionRow(Base):
@@ -314,7 +318,10 @@ class LeftOutTransaction(Base):
 
 
 class CategoryRule(Base):
-    """The category that the owner always wants for a merchant. See ADR 0030."""
+    """The category that the owner always wants for a merchant or a keyword.
+
+    A row has one of the two. Only older rows have a merchant. See ADRs 0030 and 0037.
+    """
 
     __tablename__ = "category_rules"
     owner_id: Mapped[UUID] = mapped_column(
@@ -322,16 +329,34 @@ class CategoryRule(Base):
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
     # As it was written where the owner chose it.
-    merchant: Mapped[str]
-    merchant_key: Mapped[str] = mapped_column(sa.Computed(MERCHANT_KEY, persisted=True))
+    merchant: Mapped[str | None]
+    merchant_key: Mapped[str | None] = mapped_column(
+        sa.Computed(MERCHANT_KEY, persisted=True)
+    )
+    # As the owner wrote it.
+    keyword: Mapped[str | None]
+    keyword_key: Mapped[str | None] = mapped_column(
+        sa.Computed(key_of("keyword"), persisted=True)
+    )
     category: Mapped[str]
     # Null if it also counts for the transactions that aadaa already had.
     only_after: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.UniqueConstraint("owner_id", "merchant_key", name="one_rule_per_merchant"),
+        sa.UniqueConstraint("owner_id", "keyword_key", name="one_rule_per_keyword"),
         sa.CheckConstraint(
-            sa.column("category").in_([c.value for c in Category if c in SPENDING]),
-            name="rule_sets_spending",
+            "num_nonnulls(merchant_key, keyword_key) = 1", name="merchant_or_keyword"
+        ),
+        # Older code reads the rules of merchants and fails on any other category.
+        sa.CheckConstraint(
+            sa.or_(
+                sa.column("category").in_([c.value for c in Category if c in SPENDING]),
+                sa.and_(
+                    sa.column("keyword_key").is_not(None),
+                    sa.column("category").in_([c.value for c in Category]),
+                ),
+            ),
+            name="rule_sets_category",
         ),
     )
 

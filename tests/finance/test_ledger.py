@@ -40,14 +40,14 @@ def test_a_rule_replaces_the_provider_but_never_the_owners_choice() -> None:
             assert row.category == choice
 
 
-@pytest.mark.parametrize("outside", sorted(set(Category) - SPENDING))
-def test_a_rule_stays_within_spending(outside: Category) -> None:
-    for changes in (
-        {"rule_category": outside},
-        {"rule_category": Category.DINING, "provider_category": outside},
-    ):
-        with pytest.raises(ValueError, match="within spending"):
-            transaction(**changes)
+@pytest.mark.parametrize("original", sorted(set(Category) - SPENDING))
+def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer(
+    original: Category,
+) -> None:
+    for category in Category:
+        assert transaction(rule_category=category).category == category
+        with pytest.raises(ValueError, match="original category"):
+            transaction(rule_category=category, provider_category=original)
 
 
 @pytest.mark.parametrize(

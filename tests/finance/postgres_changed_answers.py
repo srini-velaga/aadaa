@@ -294,14 +294,7 @@ def test_transactions_that_a_rule_left_alone_stay_so(
     )
     linked.answer(copy, first)
     linked.deliver()
-    [row] = [r.id for r in rows(admin, TransactionRow) if r.source_id == "old-2"]
-    linked.send(
-        1,
-        "PUT",
-        f"/v1/transactions/{row}/category-rule",
-        200,
-        {"category": "health", "agreed_changes": None},
-    )
+    new_ones_only(linked, admin)
     for answer, count in ((None, 4), (first, 2), (None, 4)):
         change(linked, copy, answer)
         linked.deliver()
@@ -319,9 +312,13 @@ def test_transactions_that_a_rule_left_alone_stay_so(
 
 def new_ones_only(linked: Linked, admin: Engine) -> None:  # noqa: F811
     """Always use health for the merchant, but not for what is there."""
-    [row, *_] = [r.id for r in rows(admin, TransactionRow) if r.current]
-    body = {"category": "health", "agreed_changes": None}
-    linked.send(1, "PUT", f"/v1/transactions/{row}/category-rule", 200, body)
+    [row, *_] = [r for r in rows(admin, TransactionRow) if r.current]
+    url = f"/v1/transactions/{row.id}"
+    body = {"category": "health", "keyword": row.merchant, "agreed_changes": None}
+    linked.send(1, "PUT", f"{url}/category-rule", 200, body)
+    # The one that the owner starts from gets it as its own. Take that back, so that
+    # only the rule decides about every one.
+    linked.send(1, "PUT", f"{url}/category", 200, {"category": None})
 
 
 def ruled(linked: Linked, admin: Engine) -> set[str]:  # noqa: F811

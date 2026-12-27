@@ -4,7 +4,7 @@ import os
 
 import pytest
 import sqlalchemy as sa
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Locator, expect, sync_playwright
 from postgres import admin  # noqa: F401
 from postgres_ledger import record
 from postgres_sign_in_browser import (  # noqa: F401
@@ -29,6 +29,7 @@ def test_browser_category_rules(
 ) -> None:
     _, issuer = auth
     cafe = "Synthetic cafe"
+    zelle = [f"Zelle payment to {name} 82{i}" for i, name in enumerate(("Cleo", "Ben"))]
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         with admin.begin() as conn:
             owner = conn.exec_driver_sql(
@@ -40,68 +41,128 @@ def test_browser_category_rules(
                 ("three", cafe),
                 ("four", "Synthetic market"),
                 ("five", "Synthetic market"),
+                ("six", zelle[0]),
+                ("seven", zelle[1]),
             ):
                 record(
                     conn, owner, name, "-4", merchant=merchant, provider_category=None
                 )
         browser = playwright.chromium.launch()
-        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page = browser.new_page(
+            viewport={"width": 360, "height": 800}, device_scale_factor=2
+        )
         asked: list[str] = []
         page.on("request", lambda request: asked.append(request.url))
 
-        def shot(name: str) -> None:
-            if SHOTS:
+        def shot(name: str, height: int | None = None) -> None:
+            if SHOTS and (size := page.viewport_size):
+                # A taller window shows the whole form at once.
+                tall = {"width": size["width"], "height": height or size["height"]}
+                page.set_viewport_size(tall)  # type: ignore[arg-type]
                 page.wait_for_timeout(500)
                 page.screenshot(path=f"{SHOTS}/{name}.png")
+                page.set_viewport_size(size)
 
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
         page.goto(url + "/transactions")
         rows = page.locator("[data-transaction-id]")
-        expect(rows).to_have_count(6)
+        expect(rows).to_have_count(8)
         table = page.get_by_role("region", name="Results")
         detail = page.get_by_role("dialog")
-        always = detail.get_by_role("button", name="Always use Dining")
+        category = detail.get_by_label("Your category")
+        keyword = detail.get_by_label("When the description contains")
+        matches = detail.get_by_role("list", name="Transactions that contain")
 
-        def choose(merchant: str, category: str) -> None:
+        def choose(merchant: str, label: str, scope: str) -> None:
             page.get_by_role("button", name=merchant, exact=True).first.click()
-            expect(detail.get_by_role("button", name="Always use")).to_have_count(0)
-            detail.get_by_label("Your category").select_option(label=category)
-            detail.get_by_role("button", name="Save category").click()
-            expect(detail.get_by_text("Category saved.")).to_be_visible()
+            category.select_option(label=label)
+            detail.get_by_text(scope, exact=True).click()
 
-        # The owner sees how many would change, and can still say no.
-        choose(cafe, "Dining")
-        always.click()
-        question = detail.get_by_text("2 transactions from before would change")
-        expect(question).to_be_focused()
-        shot("question-phone")
-        detail.get_by_role("button", name="Cancel").click()
-        expect(table.get_by_text("Dining", exact=True)).to_have_count(1)
+        def button(name: str) -> Locator:
+            return detail.get_by_role("button", name=name, exact=True)
+
+        # One word finds two people. The owner is told, and narrows it down.
+        choose(zelle[0], "Transfer", "Past and new ones")
+        expect(keyword).to_have_value("Zelle payment to Cleo")
+        expect(button("Change 1 and use it from now on")).to_be_enabled()
+        keyword.fill("  ZELLE ")
+        expect(detail).to_contain_text("This matches 2 different people or merchants")
+        expect(detail).to_contain_text("neither income nor spending")
+        expect(matches.get_by_role("listitem")).to_have_count(2)
+        expect(button("Change 2 and use it from now on")).to_be_enabled()
+        assert_fits(page, "details with a keyword")
+        shot("warning-phone", 1500)
+        keyword.fill("cash")
+        expect(detail.get_by_role("alert")).to_contain_text("does not contain")
+        keyword.press("Enter")
+        keyword.fill("z")
+        expect(detail.get_by_role("alert")).to_contain_text("at least 2 characters")
+        # Leaving saves nothing.
+        page.keyboard.press("Escape")
         with admin.connect() as conn:
             assert not conn.execute(sa.select(CategoryRule)).all()
-        always.click()
-        detail.get_by_role("button", name="Change all 2 too").click()
-        expect(detail.get_by_role("status").last).to_be_attached()
-        expect(detail.get_by_text("Saved. Dining is now used for 2")).to_be_visible()
-        expect(detail.get_by_text("You always use Dining")).to_be_visible()
-        expect(always).to_have_count(0)
+
+        # Without an answer, the same button asks again.
+        page.route("**/category-rule/preview", lambda route: route.abort())
+        choose(cafe, "Dining", "Past and new ones")
+        expect(detail.get_by_role("alert")).to_contain_text("Check your connection")
+        button("Try again").press("Enter")
+        expect(button("Try again")).to_be_focused()
+        page.unroute("**/category-rule/preview")
+        button("Try again").press("Enter")
+        expect(button("Change 3 and use it from now on")).to_be_focused()
+        expect(detail.get_by_role("alert")).to_have_count(0)
+        page.keyboard.press("Escape")
+        with admin.connect() as conn:
+            assert not conn.execute(sa.select(CategoryRule)).all()
+
+        # Past and new ones, whose number has to be the one that was seen.
+        choose(cafe, "Dining", "Past and new ones")
+        save_all = button("Change 3 and use it from now on")
+        expect(save_all).to_be_enabled()
+        shot("preview-phone", 1300)
+        with admin.begin() as conn:
+            record(conn, owner, "late", "-4", merchant=cafe, provider_category=None)
+        save_all.click()
+        expect(detail.get_by_role("alert")).to_contain_text("nothing was saved")
+        with admin.connect() as conn:
+            assert not conn.execute(sa.select(CategoryRule)).all()
+        button("Change 4 and use it from now on").click()
+        done = detail.get_by_text("Saved. 4 transactions changed to Dining.")
+        expect(done).to_be_visible()
+        expect(button("Save category")).to_be_focused()
+        expect(detail).to_contain_text(f"when the description contains “{cafe}”")
+        expect(category).to_have_value("")
         shot("saved-phone")
         page.keyboard.press("Escape")
-        expect(rows).to_have_count(6)
+        expect(table.get_by_text("Dining", exact=True)).to_have_count(4)
         page.get_by_role("button", name=cafe.upper(), exact=True).click()
-        expect(detail).to_contain_text("Always used for this merchant")
-        expect(detail.get_by_label("Your category")).to_have_value("")
+        expect(detail).to_contain_text("Your rule")
+        expect(detail).to_contain_text("Use your rule (Dining)")
         shot("ruled-phone")
+
+        # The keyword has a rule, so another category for it changes the past too.
+        category.select_option(label="Travel")
+        detail.get_by_text("New ones", exact=True).click()
+        keyword.fill(cafe)
+        expect(detail.get_by_role("alert")).to_contain_text("already gives Dining")
         page.keyboard.press("Escape")
 
-        # Only for new ones.
+        # Only for new ones, by keyboard.
         page.set_viewport_size({"width": 1280, "height": 900})
-        choose("Synthetic market", "Groceries")
-        detail.get_by_role("button", name="Always use Groceries").click()
-        shot("question-desktop")
-        detail.get_by_role("button", name="Only new ones").click()
-        expect(detail.get_by_text("used for every new transaction")).to_be_visible()
+        page.get_by_role("button", name="Synthetic market", exact=True).first.click()
+        category.select_option(label="Groceries")
+        category.press("Tab")
+        expect(detail.get_by_role("radio", name="Only this one")).to_be_focused()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Tab")
+        expect(keyword).to_be_focused()
+        expect(detail).to_contain_text("1 transaction from before stays as it is")
+        shot("new-ones-desktop", 1150)
+        keyword.press("Enter")
+        expect(detail.get_by_text("New ones that contain")).to_be_visible()
+        expect(category).to_have_value("groceries")
         page.keyboard.press("Escape")
         page.get_by_label("Category", exact=True).select_option(label="Groceries")
         expect(rows).to_have_count(1)
@@ -110,16 +171,17 @@ def test_browser_category_rules(
         section = page.get_by_role("region", name="Categories you always use")
         items = section.get_by_role("listitem")
         expect(items).to_have_count(2)
-        expect(items.nth(0)).to_contain_text("Dining, used for 2 transactions")
+        expect(items.nth(0)).to_contain_text(f"Contains “{cafe}”")
+        expect(items.nth(0)).to_contain_text("Dining, used for 4 transactions")
         expect(items.nth(1)).to_contain_text("Groceries, used for 0 transactions")
         shot("settings-desktop")
         assert_fits(page, "settings")
         page.set_viewport_size({"width": 360, "height": 800})
-        section.get_by_role("button", name="Change " + cafe).click()
+        section.get_by_role("button", name=f"Change “{cafe}”").click()
         save = section.get_by_role("button", name="Save category")
         expect(save).to_be_disabled()
         section.get_by_label("Category to always use").select_option(label="Travel")
-        expect(section).to_contain_text("This also changes 2 transactions from before")
+        expect(section).to_contain_text("This also changes 4 transactions from before")
         assert_fits(page, "settings with a panel")
         shot("settings-phone")
 
@@ -128,7 +190,7 @@ def test_browser_category_rules(
             record(conn, owner, "new", "-4", merchant=cafe)
         save.click()
         expect(section.get_by_role("alert")).to_contain_text("nothing was saved")
-        expect(items.nth(0)).to_contain_text("Dining, used for 3 transactions")
+        expect(items.nth(0)).to_contain_text("Dining, used for 5 transactions")
         # A keyboard user is still where they were.
         expect(save).to_be_focused()
         # The answer stays on the page when the list cannot be loaded after it.
@@ -139,18 +201,19 @@ def test_browser_category_rules(
         expect(section.get_by_text("could not confirm")).to_be_visible()
         page.unroute("**/v1/category-rules**")
         retry.click()
-        section.get_by_role("button", name="Change " + cafe).click()
+        section.get_by_role("button", name=f"Change “{cafe}”").click()
         section.get_by_label("Category to always use").select_option(label="Travel")
         save.click()
-        expect(items.nth(0)).to_contain_text("Travel, used for 3 transactions")
-        status = section.get_by_text(f"{cafe} is now always Travel")
+        expect(items.nth(0)).to_contain_text("Travel, used for 5 transactions")
+        status = section.get_by_text(f"“{cafe}” is now always Travel")
         expect(status).to_be_focused()
-        section.get_by_role("button", name="Remove " + cafe).click()
+        section.get_by_role("button", name=f"Remove “{cafe}”").click()
         expect(section).to_contain_text("will go back to the category from before")
         section.get_by_role("button", name="Stop using it").click()
         expect(items).to_have_count(1)
-        # No merchant is in an address, which servers keep a record of.
-        assert not [u for u in asked if "cafe" in u.lower() or "market" in u.lower()]
+        # No description or keyword is in an address, which servers keep a record of.
+        words = ("cafe", "market", "zelle", "cleo")
+        assert not [u for u in asked if any(word in u.lower() for word in words)]
 
         # The second owner has none of them.
         second = browser.new_page()

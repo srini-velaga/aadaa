@@ -234,6 +234,7 @@ def test_a_category_edit_changes_only_the_owners_answer(
         "provider_category": "card_payment",
         "category_override": None,
         "rule_category": None,
+        "rule_keyword": None,
         # No card row is known, so nothing may claim that purchases are counted.
         "exclusion": {"kind": "card_payment", "counterpart_account_id": None},
         "transfers": [],
