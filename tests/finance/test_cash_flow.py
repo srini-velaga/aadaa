@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import permutations
+from itertools import combinations, permutations, product
 from uuid import UUID
 
 import pytest
@@ -606,3 +606,103 @@ def test_many_equal_rows_take_little_time(category: Category | None) -> None:
     # Every combination would be 25 million pairs, which takes minutes.
     assert time.process_time() - started < 10
     assert not flow.transfers.matched and not flow.transfers.review
+
+
+def test_a_rule_that_marks_both_sides_matches_them() -> None:
+    rows = [
+        row(1, CARD, "-75", SHOPPING),
+        row(2, CHECKING, "-75", rule=CARD_PAYMENT),
+        row(3, CARD, "75", rule=CARD_PAYMENT, day=1),
+    ]
+    result = flow(rows)
+    assert_totals(result, "0", "75")
+    assert result.transfers.matched == (pair(2, 3),)
+    assert result.transfers.review == ()
+    # A payment that reaches no card is not one.
+    result = flow([rows[1], row(3, SAVINGS, "75", CARD_PAYMENT)])
+    assert result.transfers.review == (pair(2, 3),)
+    assert_totals(result, "0", "0")
+
+
+def test_money_moved_by_a_rule_waits_with_the_side_that_still_counts() -> None:
+    """Else the same dollar is income when it is earned and again when it is moved."""
+    before = [
+        row(1, CHECKING, "2000", INCOME),
+        row(2, CHECKING, "-500", SHOPPING, day=1),
+        row(3, SAVINGS, "500", INCOME, day=1),
+    ]
+    assert flow(before).transfers.review == ()
+    result = flow([before[0], replace(before[1], rule_category=TRANSFER), before[2]])
+    assert result.transfers.review == (pair(2, 3),)
+    result = flow(
+        [before[0], replace(before[1], rule_category=TRANSFER), before[2]],
+        [TransferDecision(pair(2, 3), True)],
+    )
+    assert_totals(result, "2000", "0")
+
+
+def test_a_rule_never_undoes_a_match_of_the_bank() -> None:
+    bank = [row(1, CHECKING, "-500", TRANSFER), row(2, SAVINGS, "500", TRANSFER)]
+    for rival in (
+        row(3, SAVINGS, "500", rule=TRANSFER),
+        row(3, CARD, "-500", rule=TRANSFER),
+    ):
+        result = flow([*bank, rival])
+        assert result.transfers.matched == (pair(1, 2),)
+        assert result.one_sided == ids(3)
+
+
+def test_a_match_by_a_rule_never_makes_another_row_count() -> None:
+    """The one without a category may be the other side, so nothing is matched."""
+    rows = [
+        row(1, CHECKING, "-75"),
+        row(2, CARD, "75"),
+        row(3, SAVINGS, "-75", TRANSFER),
+    ]
+    before = flow(rows)
+    assert before.unclassified == ids(1, 2)
+    result = flow([rows[0], replace(rows[1], rule_category=CARD_PAYMENT), rows[2]])
+    assert_totals(result, "0", "0")
+    assert result.transfers.matched == ()
+    assert result.transfers.review == (pair(1, 2), pair(3, 2))
+    assert result.unclassified == ids(1)
+
+
+def test_a_rule_to_transfer_never_makes_any_other_row_count() -> None:
+    """Every small ledger, with and without the rule."""
+    choices = (None, TRANSFER, CARD_PAYMENT, SHOPPING, INCOME)
+    places = ((CHECKING, "-5"), (SAVINGS, "-5"), (CARD, "5"), (SAVINGS, "5"))
+
+    def counted(result: CashFlow, rows: Sequence[Transaction]) -> set[UUID]:
+        matched = {
+            i for p in result.transfers.matched for i in (p.outflow_id, p.inflow_id)
+        }
+        return {
+            r.id
+            for r in rows
+            if r.id not in {*matched, *result.one_sided, *result.unclassified}
+        }
+
+    for categories in product(choices, repeat=len(places)):
+        rows = [
+            row(i, account, amount, category)
+            for i, ((account, amount), category) in enumerate(
+                zip(places, categories, strict=True), 1
+            )
+        ]
+        before = counted(flow(rows), rows)
+        free = [i for i, c in enumerate(categories) if c in (None, SHOPPING)]
+        for size in range(1, len(free) + 1):
+            for chosen in combinations(free, size):
+                for to in (TRANSFER, CARD_PAYMENT):
+                    ruled = [
+                        replace(r, rule_category=to) if i in chosen else r
+                        for i, r in enumerate(rows)
+                    ]
+                    after = counted(flow(ruled), ruled)
+                    assert after <= before - {rows[i].id for i in chosen}
+
+
+def test_a_rule_to_income_counts_money_in_and_leaves_spending() -> None:
+    result = flow([row(1, CARD, "-40", SHOPPING), row(2, CARD, "25", rule=INCOME)])
+    assert_totals(result, "25", "40")

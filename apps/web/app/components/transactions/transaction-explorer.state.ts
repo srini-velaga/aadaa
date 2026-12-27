@@ -9,7 +9,7 @@ import type {
 /** The parts of a transaction its owner can change. */
 export type TransactionChange =
   | Pick<TransactionRecord, "categoryOverride">
-  | Pick<TransactionRecord, "ruleCategory">
+  | TransactionRecord
   | Pick<TransactionRecord, "exclusion">
   | Pick<TransactionRecord, "exclusion" | "transfers">;
 

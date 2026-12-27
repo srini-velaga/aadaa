@@ -4,6 +4,7 @@ import { AlertCircle, Tags } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Retry, useAnswer, useRequest } from "../../components/report";
 import {
+  categoryEffect,
   categoryLabel,
   countTransactions,
 } from "../../components/transactions/transactions.format";
@@ -19,17 +20,17 @@ import {
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { categories } from "../transactions/filters";
-import { type Rule, type RuleResult, ruleSource } from "./rules";
+import { type Rule, ruleName, type RuleResult, ruleSource } from "./rules";
 
 const NAME = "Categories you always use";
-const choices = categories.filter(({ spending }) => spending);
+const spending = categories.filter((category) => category.spending);
 
 function load(session: Session) {
   const source = ruleSource(session);
   return { source, rules: source.list() };
 }
 
-/** One merchant, with the panel to change or remove its category. */
+/** One keyword, with the panel to change or remove its category. */
 function RuleRow({
   rule,
   busy,
@@ -51,6 +52,9 @@ function RuleRow({
     if (task) panelRef.current?.focus();
   }, [task]);
   const count = countTransactions(rule.transactions);
+  const name = ruleName(rule);
+  // An older rule, for exactly one merchant, stays within spending.
+  const choices = rule.keyword === null ? spending : categories;
 
   // Buttons stay focusable while busy, so that a failure keeps the person's place.
   function press(pressed: "change" | "remove") {
@@ -70,7 +74,7 @@ function RuleRow({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-48">
           <p id={`${id}-name`} className="font-medium">
-            {rule.merchant}
+            {rule.keyword === null ? "Exactly" : "Contains"} {name}
           </p>
           <p className="mt-0.5 text-sm text-muted">
             {categoryLabel(rule.category, categories)}, used for {count}
@@ -80,7 +84,7 @@ function RuleRow({
           <button
             type="button"
             ref={changeRef}
-            aria-label={`Change ${rule.merchant}`}
+            aria-label={`Change ${name}`}
             aria-expanded={task === "change"}
             aria-disabled={busy}
             onClick={() => press("change")}
@@ -91,7 +95,7 @@ function RuleRow({
           <button
             type="button"
             ref={removeRef}
-            aria-label={`Remove ${rule.merchant}`}
+            aria-label={`Remove ${name}`}
             aria-expanded={task === "remove"}
             aria-disabled={busy}
             onClick={() => press("remove")}
@@ -127,14 +131,17 @@ function RuleRow({
                   </option>
                 ))}
               </select>
+              <p className="mt-2 text-sm leading-6 text-muted">
+                {categoryEffect(choice, categories)}
+              </p>
             </>
           ) : null}
           <p className="mt-3 text-sm leading-6">
             {rule.transactions === 0
               ? "No transaction uses this now, so no past month changes."
               : task === "change"
-                ? `This also changes ${count} from before, and your spending by category in those months.`
-                : `${count} will go back to the category from before. Your spending by category in those months can change with them.`}
+                ? `This also changes ${count} from before, and your income and spending in those months.`
+                : `${count} will go back to the category from before. Your income and spending in those months can change with them.`}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button
@@ -214,8 +221,8 @@ function Loaded({ source, rules: initial }: ReturnType<typeof load>) {
         <p role="status">Loading your categories…</p>
       ) : rules.length === 0 ? (
         <p className="leading-7 text-muted">
-          None yet. Open a transaction, save a category for it, then choose to
-          always use it.
+          None yet. Open a transaction, choose a category for it, then use it
+          for new ones too.
         </p>
       ) : (
         <ul className="border-b border-ink/10">
@@ -228,13 +235,13 @@ function Loaded({ source, rules: initial }: ReturnType<typeof load>) {
               onChange={(category) =>
                 void run(
                   source.change(rule, category),
-                  `Saved. ${rule.merchant} is now always ${categoryLabel(category, categories)}.`,
+                  `Saved. ${ruleName(rule)} is now always ${categoryLabel(category, categories)}.`,
                 )
               }
               onRemove={() =>
                 void run(
                   source.remove(rule),
-                  `${rule.merchant} no longer has a category you always use.`,
+                  `${ruleName(rule)} no longer has a category you always use.`,
                 )
               }
             />
@@ -245,7 +252,7 @@ function Loaded({ source, rules: initial }: ReturnType<typeof load>) {
   );
 }
 
-/** Lists the merchants whose category the person chose for good. */
+/** Lists the keywords whose category the person chose for good. */
 export function CategoryRules({ session }: { session: Session }) {
   const loaded = useFirstLoad(session, load);
   return (
@@ -264,8 +271,9 @@ export function CategoryRules({ session }: { session: Session }) {
         {NAME}
       </h2>
       <p className="mt-3 mb-4 max-w-prose leading-7 text-muted">
-        New transactions from these merchants get the category you chose. A
-        category you set on a single transaction always wins.
+        Transactions with these words in their description get the category you
+        chose. If several match, the longest wins. A category you set on a
+        single transaction always comes first.
       </p>
       {loaded ? <Loaded {...loaded} /> : <p>Loading your categories…</p>}
     </section>

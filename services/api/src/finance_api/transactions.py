@@ -207,8 +207,14 @@ class TransactionItem(BaseModel):
     )
     rule_category: Category | None = Field(
         description=(
-            "What the owner always uses for this merchant, which wins over the "
-            "original. Null when no rule applies here."
+            "What one of the owner's rules sets, which wins over the original. Null "
+            "when no rule applies here."
+        )
+    )
+    rule_keyword: str | None = Field(
+        description=(
+            "The keyword of that rule. Null without a rule, and for an older one for "
+            "exactly this merchant name."
         )
     )
     exclusion: TransactionExclusion | None = Field(
@@ -257,8 +263,8 @@ class CategoryChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: Category | None = Field(
         description=(
-            "Null removes the override. Then the owner's rule for the merchant or the "
-            "original category is in effect."
+            "Null removes the override. Then one of the owner's rules or the original "
+            "category is in effect."
         )
     )
 
@@ -362,6 +368,7 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
         provider_category=row.provider_category,
         category_override=row.user_category,
         rule_category=row.rule_category,
+        rule_keyword=row.rule_keyword,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
         transfers=[
             PossibleTransfer(

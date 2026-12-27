@@ -24,6 +24,9 @@ import { readExclusion, readPage, readRow } from "./read-page";
 const REPLACED =
   "This transaction was replaced by a newer version. Reload the page to see it.";
 
+const NOT_IN_DESCRIPTION =
+  "The description of this transaction does not contain that keyword.";
+
 /** Sends one save at a time, because each response describes other rows as well. */
 export function inTurn() {
   let last: Promise<unknown> = Promise.resolve();
@@ -192,61 +195,77 @@ export function privateSource(session: Session) {
     async previewRule({
       transactionId,
       category: id,
+      keyword,
     }: RuleInput): Promise<PreviewRuleResult> {
       const category = readCategory(id);
       if (!category)
         return { ok: false, error: "Choose a category from the list." };
       const { data, response } = await session.call((api, options) =>
-        api.GET("/v1/transactions/{transaction_id}/category-rule", {
+        api.POST("/v1/transactions/{transaction_id}/category-rule/preview", {
           ...options,
-          params: {
-            path: { transaction_id: transactionId },
-            query: { category },
-          },
+          params: { path: { transaction_id: transactionId } },
+          body: { category, keyword },
         }),
       );
       if (response.ok && data)
         return {
           ok: true,
-          preview: { ruleCategory: data.rule_category, changes: data.changes },
+          preview: {
+            keyword: data.keyword,
+            ruleCategory: data.rule_category,
+            matches: data.matches,
+            changes: data.changes,
+            transactions: data.transactions.map(({ posted_on, ...match }) => ({
+              ...match,
+              date: posted_on,
+            })),
+            parties: data.parties,
+            examples: data.examples,
+          },
         };
       return {
         ok: false,
         error:
           response.status === 404
             ? REPLACED
-            : "We could not check what would change. Try again in a moment.",
+            : response.status === 422
+              ? NOT_IN_DESCRIPTION
+              : "We could not check what would change. Try again in a moment.",
       };
     },
 
     saveRule: next(async function ({
       transactionId,
       category: id,
+      keyword,
       agreedChanges,
     }: SaveRuleInput): Promise<SaveRuleResult> {
       const category = readCategory(id);
       if (!category)
         return { ok: false, error: "Choose a category from the list." };
-      const { response } = await session.call((api, options) =>
+      const { data, response } = await session.call((api, options) =>
         api.PUT("/v1/transactions/{transaction_id}/category-rule", {
           ...options,
           params: { path: { transaction_id: transactionId } },
-          body: { category, agreed_changes: agreedChanges },
+          body: { category, keyword, agreed_changes: agreedChanges },
         }),
       );
-      if (response.ok) return { ok: true };
-      if (response.status === 409)
+      if (response.ok && data)
         return {
-          ok: false,
-          error:
-            "Your transactions changed in the meantime, so nothing was saved. Try again to see the new number.",
+          ok: true,
+          transaction: readRow(data.transaction),
+          others: data.transaction.others.map(readRow),
         };
       return {
         ok: false,
         error:
-          response.status === 404
-            ? REPLACED
-            : "Your choice was not saved. Try again in a moment.",
+          response.status === 409
+            ? "Your transactions changed in the meantime, so nothing was saved. Look at the new number and try again."
+            : response.status === 404
+              ? REPLACED
+              : response.status === 422
+                ? NOT_IN_DESCRIPTION
+                : "Your choice was not saved. Try again in a moment.",
       };
     }),
 

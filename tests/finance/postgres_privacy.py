@@ -263,7 +263,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         back = record(conn, owner, "back", "75", account_id=CARD)
         assert set_category(conn, owner, out, Category.DINING)
         assert set_left_out(conn, owner, out, True)
-        assert save_rule(conn, owner, out, Category.HEALTH, None)
+        assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
         record_page(conn, owner, Page.OVERVIEW)

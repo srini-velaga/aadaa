@@ -35,6 +35,7 @@ import type {
   DownloadTransactions,
   LeftOutSaveStatus,
   LoadTransactionsResult,
+  RuleChoice,
   RuleSaveStatus,
   RuleSource,
   SaveRuleResult,
@@ -73,7 +74,7 @@ export interface TransactionExplorerProps {
   /** Without it, the details do not ask about transfers. */
   onAnswerTransfer?: AnswerTransfer;
   changed?: AnsweredElsewhere;
-  /** Without it, a category cannot be used for every transaction of a merchant. */
+  /** Without it, a category cannot be used for similar transactions. */
   rules?: RuleSource;
   /** For a link to part of the list, which is below the spending. */
   startAtResults?: boolean;
@@ -331,6 +332,7 @@ export function TransactionExplorer({
     const record = (status: CategorySaveStatus) =>
       categorySaves.record(transaction, status);
 
+    ruleSaves.settle(id);
     // Always send, even if the value looks unchanged. An earlier save may have
     // succeeded without its response arriving, and repeating one is harmless.
     record({ status: "saving", categoryOverride });
@@ -420,17 +422,15 @@ export function TransactionExplorer({
     );
   }
 
-  async function saveRule(
-    transaction: TransactionRecord,
-    category: string,
-    agreedChanges: number | null,
-  ) {
+  async function saveRule(transaction: TransactionRecord, choice: RuleChoice) {
     const { id } = transaction;
     if (!rules || ruleSaves.saves[id]?.status === "saving") return;
-    ruleSaves.record(transaction, { status: "saving", category });
+    // It also settles an earlier choice for this one alone.
+    categorySaves.settle(id);
+    ruleSaves.record(transaction, { status: "saving", ...choice });
     let result: SaveRuleResult;
     try {
-      result = await rules.save({ transactionId: id, category, agreedChanges });
+      result = await rules.save({ transactionId: id, ...choice });
     } catch {
       result = {
         ok: false,
@@ -441,21 +441,23 @@ export function TransactionExplorer({
     if (!result.ok) {
       ruleSaves.record(transaction, {
         status: "failed",
-        category,
+        ...choice,
         error: result.error,
       });
       return;
     }
-    const label = categoryLabel(category, categories);
-    if (agreedChanges !== null) showSaved(id, { ruleCategory: category });
+    showSaved(id, result.transaction);
+    showChanged(result.others);
+    const label = categoryLabel(choice.category, categories);
     ruleSaves.record(transaction, {
       status: "saved",
-      category,
-      message: agreedChanges
-        ? `Saved. ${label} is now used for ${countTransactions(agreedChanges)} from before and for every new one.`
-        : `Saved. ${label} is now used for every new transaction.`,
+      message: `Saved. ${
+        choice.agreedChanges
+          ? `${countTransactions(choice.agreedChanges)} changed to ${label}. `
+          : ""
+      }New ones that contain “${choice.keyword}” will be ${label}.`,
     });
-    // Any row on screen can have the same merchant.
+    // Any row on screen can have the same keyword.
     void request(stateRef.current.applied, null);
   }
 
@@ -488,7 +490,7 @@ export function TransactionExplorer({
     })),
     ...Object.entries(ruleSaves.saves).map(([key, save]) => ({
       key,
-      subject: "The category to always use, from",
+      subject: "The category for this and similar ones, from",
       status: save.status,
       transaction: latestVersion(state, save.transaction),
       dismiss: () => ruleSaves.dismiss(key),
@@ -584,10 +586,7 @@ export function TransactionExplorer({
           ruleSave={ruleSaves.saves[selected.id]}
           onPreviewRule={rules?.preview}
           onSaveRule={
-            rules
-              ? (category, agreedChanges) =>
-                  void saveRule(selected, category, agreedChanges)
-              : undefined
+            rules ? (choice) => void saveRule(selected, choice) : undefined
           }
           leftOutSave={unsettled(leftOutSaves.saves[selected.id], selected)}
           onLeaveOut={

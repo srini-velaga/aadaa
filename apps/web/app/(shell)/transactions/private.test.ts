@@ -51,7 +51,7 @@ const transfers = [
 
 function source(response: Response, data?: unknown) {
   const send = vi.fn(async () => ({ data, response }));
-  const api = { GET: send, PUT: send };
+  const api = { GET: send, POST: send, PUT: send };
   const options = { headers: { Authorization: "Bearer synthetic" } };
   const session = {
     call: (request: (...args: unknown[]) => unknown) => request(api, options),
@@ -226,35 +226,93 @@ it.each([
   ).toEqual({ ok: false, error: expect.stringContaining(words) });
 });
 
-it("counts and saves a category to always use, without naming the merchant", async () => {
-  const input = { transactionId: "a", category: "dining" };
-  const seen = source(new Response(), { rule_category: null, changes: 3 });
+it("asks what a keyword would change, with the keyword only in the body", async () => {
+  const match = { id: "b", merchant: "Zelle to Ada", amount: "-4.00" };
+  const answer = {
+    keyword: "Zelle to Ada",
+    rule_category: null,
+    matches: 2,
+    changes: 1,
+    transactions: [
+      { ...match, currency: "USD", posted_on: "2026-07-01", changes: true },
+    ],
+    parties: 1,
+    examples: ["Zelle to Ada"],
+  };
+  const seen = source(new Response(), answer);
+  const input = { transactionId: "a", category: "transfer", keyword: null };
   expect(await seen.previewRule(input)).toEqual({
     ok: true,
-    preview: { ruleCategory: null, changes: 3 },
+    preview: {
+      keyword: "Zelle to Ada",
+      ruleCategory: null,
+      matches: 2,
+      changes: 1,
+      transactions: [
+        { ...match, currency: "USD", date: "2026-07-01", changes: true },
+      ],
+      parties: 1,
+      examples: ["Zelle to Ada"],
+    },
+  });
+  expect(seen.send).toHaveBeenLastCalledWith(
+    "/v1/transactions/{transaction_id}/category-rule/preview",
+    expect.objectContaining({
+      params: { path: { transaction_id: "a" } },
+      body: { category: "transfer", keyword: null },
+    }),
+  );
+  for (const [status, text] of [
+    [404, "Reload"],
+    [422, "does not contain"],
+    [503, "could not check"],
+  ] as const)
+    expect(
+      await source(new Response(null, { status })).previewRule(input),
+    ).toMatchObject({ ok: false, error: expect.stringContaining(text) });
+});
+
+it("saves a keyword with the number that the person agreed to", async () => {
+  const input = { transactionId: "a", category: "dining", keyword: "cafe" };
+  const seen = source(new Response(), {
+    keyword: "cafe",
+    transaction: {
+      ...row,
+      rule_category: "dining",
+      rule_keyword: "cafe",
+      others: [{ ...row, id: "b" }],
+    },
   });
   for (const agreedChanges of [3, 0, null]) {
-    expect(await seen.saveRule({ ...input, agreedChanges })).toEqual({
+    expect(await seen.saveRule({ ...input, agreedChanges })).toMatchObject({
       ok: true,
+      transaction: { ruleCategory: "dining", ruleKeyword: "cafe" },
+      others: [{ id: "b" }],
     });
     expect(seen.send).toHaveBeenLastCalledWith(
       "/v1/transactions/{transaction_id}/category-rule",
       expect.objectContaining({
-        body: { category: "dining", agreed_changes: agreedChanges },
+        params: { path: { transaction_id: "a" } },
+        body: {
+          category: "dining",
+          keyword: "cafe",
+          agreed_changes: agreedChanges,
+        },
       }),
     );
   }
   for (const [status, text] of [
     [404, "Reload"],
     [409, "new number"],
+    [422, "does not contain"],
     [503, "not saved"],
-  ] as const) {
-    const failing = source(new Response(null, { status }));
+  ] as const)
     expect(
-      await failing.saveRule({ ...input, agreedChanges: 3 }),
+      await source(new Response(null, { status })).saveRule({
+        ...input,
+        agreedChanges: 3,
+      }),
     ).toMatchObject({ ok: false, error: expect.stringContaining(text) });
-    expect(await failing.previewRule(input)).toMatchObject({ ok: false });
-  }
 });
 
 it("separates unavailable accounts from an empty list", async () => {

@@ -8,7 +8,7 @@ export interface TransactionAccountOption {
 export interface TransactionCategoryOption {
   id: string;
   label: string;
-  /** Whether it can be used for every transaction of a merchant. */
+  /** Whether money out in it counts as spending. */
   spending: boolean;
 }
 
@@ -54,8 +54,10 @@ export interface TransactionRecord {
   providerCategory: string | null;
   /** The person's own category for this one, or null to follow the others. */
   categoryOverride: string | null;
-  /** What the person always uses for this merchant. Null when that does not apply here. */
+  /** What the person's rule for it gives. Null when none applies here. */
   ruleCategory: string | null;
+  /** Null for an older rule, for exactly this merchant. Left out by an older API. */
+  ruleKeyword?: string | null;
   exclusion: TransactionExclusion | null;
   /** Left out by an API from before RKI-109. */
   transfers?: readonly TransactionTransfer[];
@@ -127,28 +129,59 @@ export type UpdateCategoryResult =
     }
   | { ok: false; error: string };
 
-/** Always using a category for the merchant of a transaction. */
+/** Always using a category for a keyword in the description of a transaction. */
 export interface RuleInput {
   transactionId: string;
   category: string;
+  /** Null asks for a suggestion. */
+  keyword: string | null;
+}
+
+export interface RuleMatch extends Pick<
+  TransactionRecord,
+  "id" | "amount" | "currency" | "date"
+> {
+  merchant: string;
+  /** Whether it would get another category. */
+  changes: boolean;
 }
 
 export interface RulePreview {
-  /** What is always used for this merchant now, if anything. */
+  keyword: string;
+  /** What is always used for this keyword now, if anything. */
   ruleCategory: string | null;
-  /** How many existing transactions would get another category. */
+  /** How many existing transactions contain the keyword. */
+  matches: number;
+  /** How many of them would get another category, with the one it started from. */
   changes: number;
+  /** The newest matches, those that change first. Not always every one. */
+  transactions: readonly RuleMatch[];
+  /** How many people or merchants the matches seem to name, with a few of them. */
+  parties: number;
+  examples: readonly string[];
 }
 
 export type PreviewRuleResult =
   { ok: true; preview: RulePreview } | { ok: false; error: string };
 
-export interface SaveRuleInput extends RuleInput {
-  /** How many existing transactions may change. Null keeps them all as they are. */
+export interface RuleChoice {
+  category: string;
+  keyword: string;
+  /** How many existing transactions may change. Null is for new ones only. */
   agreedChanges: number | null;
 }
 
-export type SaveRuleResult = { ok: true } | { ok: false; error: string };
+export type SaveRuleInput = RuleChoice & Pick<RuleInput, "transactionId">;
+
+export type SaveRuleResult =
+  | {
+      ok: true;
+      /** The one it started from, as it is now. */
+      transaction: TransactionRecord;
+      /** Others whose transfer changed with it. */
+      others: readonly TransactionRecord[];
+    }
+  | { ok: false; error: string };
 
 export interface RuleSource {
   preview: (input: RuleInput) => Promise<PreviewRuleResult>;
@@ -156,9 +189,9 @@ export interface RuleSource {
 }
 
 export type RuleSaveStatus =
-  | { status: "saving"; category: string }
-  | { status: "failed"; category: string; error: string }
-  | { status: "saved"; category: string; message: string };
+  | (RuleChoice & { status: "saving" })
+  | (RuleChoice & { status: "failed"; error: string })
+  | { status: "saved"; message: string };
 
 export interface UpdateLeftOutInput {
   transactionId: string;
