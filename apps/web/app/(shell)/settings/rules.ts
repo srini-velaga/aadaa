@@ -4,7 +4,10 @@ import { readCategory } from "../transactions/filters";
 
 export interface Rule {
   id: string;
-  merchant: string;
+  /** In an older rule, for transactions with exactly this description. */
+  merchant: string | null;
+  /** In every other one, for transactions that contain it. */
+  keyword: string | null;
   category: string;
   /** How many transactions have their category from it. */
   transactions: number;
@@ -17,6 +20,11 @@ const UNCONFIRMED =
 
 const CHANGED_MEANWHILE =
   "Your transactions changed in the meantime, so nothing was saved. Look at the new number and try again.";
+
+/** What a rule is known by. */
+export function ruleName({ keyword, merchant }: Rule) {
+  return `“${keyword ?? merchant}”`;
+}
 
 /** Reads and changes which categories the signed-in owner always uses. */
 export function ruleSource(session: Session) {

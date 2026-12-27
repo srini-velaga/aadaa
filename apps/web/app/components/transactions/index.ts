@@ -36,6 +36,7 @@ export type {
   AnswerTransferResult,
   LoadTransactionsResult,
   PreviewRuleResult,
+  RuleChoice,
   RuleInput,
   SaveRuleInput,
   SaveRuleResult,

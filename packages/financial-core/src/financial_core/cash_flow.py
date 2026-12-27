@@ -1,11 +1,11 @@
 """Posted USD cash flow that counts neither side of an owned transfer.
 
-The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md and
-0019-leaving-transactions-out.md.
+The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md,
+0019-leaving-transactions-out.md and 0037-keyword-rules.md.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -150,9 +150,13 @@ class _OpenRows:
     """Rows without a match, found by what a partner of theirs must have."""
 
     def __init__(
-        self, accounts: Mapping[UUID, Account], rows: Iterable[Transaction]
+        self,
+        accounts: Mapping[UUID, Account],
+        rows: Iterable[Transaction],
+        category: Callable[[Transaction], Category | None],
     ) -> None:
         self._accounts = accounts
+        self._category = category
         # By amount, then day, then category, then account. Days are numbers, since a
         # date near the first or last possible one has no neighbors to ask for.
         self._found: dict[
@@ -162,7 +166,7 @@ class _OpenRows:
             if not row.pending:
                 days = self._found.setdefault(row.amount, {})
                 categories = days.setdefault(row.posted_on.toordinal(), {})
-                by_account = categories.setdefault(_category(row), {})
+                by_account = categories.setdefault(category(row), {})
                 by_account.setdefault(row.account_id, []).append(row)
 
     def partners(self, row: Transaction, *, strong: bool) -> Iterator[Transaction]:
@@ -181,7 +185,7 @@ class _OpenRows:
         for offset in range(first.days, last.days + 1):
             day = row.posted_on.toordinal() + offset
             for category, by_account in days.get(day, {}).items():
-                mine = _category(row)
+                mine = self._category(row)
                 sides = (mine, category) if leaves else (category, mine)
                 if not (_strong if strong else _possible)(*sides):
                     continue
@@ -196,9 +200,15 @@ class _OpenRows:
                     yield from found
 
 
-def _category(row: Transaction) -> Category | None:
-    # A rule for a merchant says nothing about a pair. See ADR 0030.
+def _without_rules(row: Transaction) -> Category | None:
     return row.user_category or row.provider_category
+
+
+def _with_rules(row: Transaction) -> Category | None:
+    # One for spending or income says nothing about a pair. See ADR 0037.
+    if row.user_category is None and row.rule_category in INTERNAL:
+        return row.rule_category
+    return _without_rules(row)
 
 
 def _strong(leaving: Category | None, arriving: Category | None) -> bool:
@@ -245,21 +255,32 @@ def _match(
 
     # Match only when neither row has another equally good partner or carries
     # conflicting answers from the owner.
-    among = _OpenRows(accounts, open_rows.values())
-    only = Counter(
-        pair
-        for row in open_rows.values()
-        if row.id not in disputed
-        and len(pairs := some_pairs(among, row, 2, strong=True)) == 1
-        for pair in pairs
+    def match_only_partners(among: _OpenRows, *, rivals: bool) -> None:
+        """With rivals, a partner that only could be one also prevents a match."""
+        only = Counter(
+            pairs[0]
+            for row in open_rows.values()
+            if row.id not in disputed
+            and len(pairs := some_pairs(among, row, 2, strong=True)) == 1
+            and not (rivals and some_pairs(among, row, 2, strong=False) != pairs)
+        )
+        for pair, sides in only.items():
+            if sides == 2:
+                matched.append(pair)
+                del open_rows[pair.outflow_id], open_rows[pair.inflow_id]
+
+    match_only_partners(
+        _OpenRows(accounts, open_rows.values(), _without_rules), rivals=False
     )
-    for pair, sides in only.items():
-        if sides == 2:
-            matched.append(pair)
-            del open_rows[pair.outflow_id], open_rows[pair.inflow_id]
+    # Then what the owner's rules call a transfer. They come second, so that they never
+    # undo a match, and rivals keep them from making another row count.
+    if any(_with_rules(row) != _without_rules(row) for row in open_rows.values()):
+        match_only_partners(
+            _OpenRows(accounts, open_rows.values(), _with_rules), rivals=True
+        )
 
     # Whatever else could be a transfer waits for the owner.
-    among = _OpenRows(accounts, open_rows.values())
+    among = _OpenRows(accounts, open_rows.values(), _with_rules)
     waiting: dict[UUID, list[TransferPair]] = {}
     crowded: set[UUID] = set()
     for row in open_rows.values():

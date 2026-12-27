@@ -92,7 +92,7 @@ def test_a_file_holds_exactly_the_filtered_list(
         own = record(conn, owner, "own", "0.123456789012345678")
         assert set_category(conn, owner, own, Category.TRAVEL)
         kiosk = record(conn, owner, "kiosk", merchant="Synthetic kiosk")
-        assert save_rule(conn, owner, kiosk, Category.HEALTH, 1)
+        assert save_rule(conn, owner, kiosk, Category.HEALTH, "kiosk", 1)
     names = {a["id"]: a["name"] for a in two.call(1, "GET", "/v1/accounts", 200)}
     everything = {"start": "2026-02-01", "end": "2026-02-05"}
     caplog.set_level(logging.DEBUG)
@@ -144,7 +144,8 @@ def test_a_file_holds_exactly_the_filtered_list(
         assert "café" not in caplog.text.casefold()
         assert DOWNLOAD + "?" not in caplog.text
     assert len(listed(two)) > 9
-    assert len(listed(two, category="health")) == 1
+    # One by the rule, and the one that the first rule started from.
+    assert len(listed(two, category="health")) == 2
     kinds = {row["exclusion"]["kind"] for row in listed(two) if row["exclusion"]}
     assert {"pending", "left_out_by_owner"} <= kinds
 

@@ -53,6 +53,7 @@ LEFT_OUT_COLUMNS = {
     ("provider_connections", "access_ended_at"): "For the costs. The log has it too.",
     ("transactions", "merchant_key"): "The merchant again, in small letters.",
     ("category_rules", "merchant_key"): "The merchant again, in small letters.",
+    ("category_rules", "keyword_key"): "The keyword again, in small letters.",
     ("confirmations", "session_id"): "Identifies a sign-in.",
 }
 

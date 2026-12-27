@@ -4,6 +4,9 @@ Proposed for [RKI-111](https://linear.app/rkive15/issue/RKI-111). A category cou
 changed one transaction at a time, and rows from a CSV arrive with none. Now the owner can
 say "always use Dining for this merchant".
 
+> [0037](0037-keyword-rules.md) replaces the first two sections and the API below: rules are now
+> made for a keyword and can also set income, transfer and card payment. The rest still applies.
+
 ## The rule
 
 The first of these that exists is the category in effect:

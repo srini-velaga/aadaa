@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertCircle, X } from "lucide-react";
-import { AlwaysUseControl } from "./always-use-control";
+import Link from "next/link";
+import { X } from "lucide-react";
+import { CategoryForm } from "./category-form";
 import { LeaveOutControl } from "./leave-out-control";
 import { TransactionAmount } from "./transaction-results";
 import { TransferChoice, transferKey } from "./transfer-choice";
@@ -10,21 +11,17 @@ import {
   accountName,
   categoryLabel,
   describeExclusion,
+  describeRule,
   exclusionLabel,
   formatTransactionAmount,
   formatTransactionDate,
   isLeftOut,
 } from "./transactions.format";
-import {
-  ERROR_BOX_CLASS,
-  INPUT_CLASS,
-  LABEL_CLASS,
-  PRIMARY_BUTTON_CLASS,
-  SECONDARY_BUTTON_CLASS,
-} from "./transactions.styles";
+import { SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   CategorySaveStatus,
   LeftOutSaveStatus,
+  RuleChoice,
   RuleSaveStatus,
   RuleSource,
   TransactionAccountOption,
@@ -45,7 +42,7 @@ export interface TransactionDetailProps {
   ruleSave?: RuleSaveStatus;
   /** Without it, a category can only be chosen for this one transaction. */
   onPreviewRule?: RuleSource["preview"];
-  onSaveRule?: (category: string, agreedChanges: number | null) => void;
+  onSaveRule?: (choice: RuleChoice) => void;
   leftOutSave?: LeftOutSaveStatus;
   /** Without it, the detail only says whether the transaction is counted. */
   onLeaveOut?: (leftOut: boolean) => void;
@@ -97,20 +94,12 @@ export function TransactionDetail({
 }: TransactionDetailProps) {
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [choice, setChoice] = useState(
-    (save && save.status !== "saved"
-      ? save.categoryOverride
-      : transaction.categoryOverride) ?? "",
-  );
   // A pair that an answer has settled stays, so that its button keeps the focus.
   const [seen, setSeen] = useState(transaction.transfers ?? []);
   const transfers = withSettled(seen, transaction.transfers ?? []);
   if (transfers.length > seen.length) setSeen(transfers);
   const pressedBackdropRef = useRef(false);
-  const saving = save?.status === "saving";
   const exclusion = describeExclusion(transaction, accounts);
-  const choiceIsListed =
-    choice === "" || categories.some((category) => category.id === choice);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -184,8 +173,11 @@ export function TransactionDetail({
             {categoryLabel(transaction.providerCategory, categories)}
           </Fact>
           {transaction.ruleCategory ? (
-            <Fact term="Always used for this merchant">
-              {categoryLabel(transaction.ruleCategory, categories)}
+            <Fact term="Your rule">
+              {describeRule(transaction, categories)}{" "}
+              <Link href="/settings#categories" className="underline">
+                Change it in Settings
+              </Link>
             </Fact>
           ) : null}
           {!onSave && transaction.categoryOverride ? (
@@ -196,89 +188,20 @@ export function TransactionDetail({
         </dl>
 
         {onSave ? (
-          <form
-            className="mt-6"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!saving) onSave(choice || null);
-            }}
-          >
-            <label htmlFor={`${id}-category`} className={LABEL_CLASS}>
-              Your category
-            </label>
-            <select
-              id={`${id}-category`}
-              value={choice}
-              disabled={saving}
-              aria-describedby={`${id}-help`}
-              onChange={(event) => setChoice(event.target.value)}
-              className={INPUT_CLASS}
-            >
-              <option value="">
-                {transaction.ruleCategory
-                  ? "Use the one for this merchant"
-                  : "Use original"}{" "}
-                (
-                {categoryLabel(
-                  transaction.ruleCategory ?? transaction.providerCategory,
-                  categories,
-                )}
-                )
-              </option>
-              {choiceIsListed ? null : (
-                <option value={choice}>Unknown category</option>
-              )}
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.label}
-                </option>
-              ))}
-            </select>
-            <p id={`${id}-help`} className="mt-2 text-sm text-muted">
-              Your choice is for this transaction only and is kept separately.
-              The original category does not change.
-            </p>
-            {save?.status === "failed" ? (
-              <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
-                <AlertCircle
-                  size={18}
-                  className="mt-0.5 shrink-0"
-                  aria-hidden
-                />
-                {save.error}
-              </p>
-            ) : null}
-            <button
-              type="submit"
-              aria-disabled={saving}
-              className={`${PRIMARY_BUTTON_CLASS} mt-4`}
-            >
-              {saving ? "Saving…" : "Save category"}
-            </button>
-            <p role="status" className="mt-3 text-sm text-ink">
-              {save?.status === "saved" &&
-              choice === (transaction.categoryOverride ?? "")
-                ? save.message
-                : ""}
-            </p>
-          </form>
+          <CategoryForm
+            transaction={transaction}
+            categories={categories}
+            save={save}
+            onSave={onSave}
+            ruleSave={ruleSave}
+            onPreviewRule={onPreviewRule}
+            onSaveRule={onSaveRule}
+          />
         ) : (
           <p className="mt-6 text-sm text-muted">
             Category edits are not available yet.
           </p>
         )}
-
-        {onPreviewRule && onSaveRule ? (
-          <AlwaysUseControl
-            // A new choice starts over.
-            key={transaction.categoryOverride}
-            transaction={transaction}
-            categories={categories}
-            save={ruleSave}
-            onPreview={onPreviewRule}
-            onSave={onSaveRule}
-          />
-        ) : null}
 
         {onAnswerTransfer && transfers.length > 0 ? (
           <section

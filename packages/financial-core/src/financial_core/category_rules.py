@@ -1,0 +1,86 @@
+"""Which of an owner's category rules decides for a transaction. See ADR 0037."""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from financial_core.ledger import SPENDING, Category
+
+MIN_KEYWORD = 2
+MAX_KEYWORD = 100
+
+
+@dataclass(frozen=True)
+class CategoryRule:
+    id: UUID
+    # The merchant or the keyword as the owner saw it.
+    written: str
+    # The same in small letters with single spaces, as the descriptions to compare with.
+    key: str
+    # Whether a description has to be the key, and not only contain it.
+    whole: bool
+    category: Category
+    # Only for transactions that aadaa knows since a later time. None is for all.
+    only_after: datetime | None
+
+    @property
+    def keyword(self) -> str | None:
+        return None if self.whole else self.written
+
+
+class RuleBook:
+    """An owner's rules in the order in which they are asked."""
+
+    def __init__(self, rules: Iterable[CategoryRule]) -> None:
+        self._ordered = sorted(
+            rules, key=lambda rule: (not rule.whole, -len(rule.key), rule.key)
+        )
+
+    def rule_for(
+        self,
+        description: str | None,
+        known_since: datetime,
+        provider_category: Category | None,
+    ) -> CategoryRule | None:
+        """The rule that sets the category, unless the owner chose one for this row."""
+        if description is None or provider_category not in SPENDING | {None}:
+            return None
+        for rule in self._ordered:
+            fits = rule.key == description if rule.whole else rule.key in description
+            if fits and (rule.only_after is None or rule.only_after < known_since):
+                return rule
+        return None
+
+
+def _is_number(word: str) -> bool:
+    """Whether it looks like a reference, a date or a store number."""
+    return "#" in word or sum(map(str.isdigit, word)) > 1
+
+
+def suggested_keyword(description: str) -> str:
+    """The first words of a description up to a number, which differs each time."""
+    # Other kinds of space are part of a word here, so that this is always in it.
+    words = re.split(r"[ \t\r\n\f\v]+", description.strip())
+    whole = " ".join(words)
+    start = next((i for i, word in enumerate(words) if not _is_number(word)), None)
+    if start is not None:
+        words = words[start:]
+        end = next((i for i, word in enumerate(words) if _is_number(word)), None)
+        words = words[:end]
+    keyword = " ".join(words)
+    # A single letter would match almost everything, and is refused as a keyword.
+    if len(keyword) < MIN_KEYWORD:
+        keyword = whole
+    return keyword[:MAX_KEYWORD].strip()
+
+
+def party(description: str) -> str:
+    """Whom a description names, as far as its words tell. Equal ones look the same."""
+    words = [
+        re.sub(r"\W", "", word)
+        for word in description.split()
+        if not _is_number(word) and word not in ("to", "from")
+    ]
+    return " ".join(filter(None, words)) or description
