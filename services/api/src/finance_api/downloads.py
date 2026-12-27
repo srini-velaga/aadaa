@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from database.activity import record_activity
 from database.ledger import load_ledger
+from database.own_categories import own_categories
 
 from .accounts import NOT_FOUND, Access, _accounts
 from .auth import Verified
@@ -69,6 +70,9 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
     found = _found(body, every, ledger.account_ids)
     reasons = ledger.reasons
     names = {row.id: row.name for row in _accounts(conn, owner)}
+    own: dict[UUID | None, str | None] = {
+        category.id: category.name for category in own_categories(conn, owner)
+    }
     # One at a time, because the ledger of a long history already takes much memory.
     rows = (
         {
@@ -77,7 +81,9 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
             "merchant": row.merchant,
             "amount": row.amount.amount,
             "currency": row.amount.currency,
-            "category": row.category,
+            # The owner's own by its name, because its ID says nothing in a file. One
+            # removed since the ledger was read has no name, so what it counted as.
+            "category": own.get(row.own_category, row.category),
             "status": Status.PENDING if row.pending else Status.POSTED,
             "left_out_of_totals": reasons[row.id].kind if row.id in reasons else None,
         }

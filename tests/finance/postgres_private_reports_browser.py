@@ -167,7 +167,7 @@ def test_browser_private_reports(
             (
                 "Overview",
                 "$1,500.00",
-                "accounts cash-flow overview transactions".split(),
+                "accounts cash-flow categories overview transactions".split(),
             ),
         ):
             page.goto(url + "/settings")

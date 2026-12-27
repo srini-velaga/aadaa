@@ -246,7 +246,7 @@ def test_a_category_edit_changes_only_the_owners_answer(
         assert saved == original | {"category_override": "housing", "exclusion": None}
         assert saved in call(1, "GET", LIST)["items"]
         after = everything(admin)
-        assert after.pop("category_overrides") == [(owners[1], mine, "housing")]
+        assert after.pop("category_overrides") == [(owners[1], mine, "housing", None)]
         assert after == {k: v for k, v in before.items() if k in after}
     assert call(2, "GET", LIST)["items"][0]["category_override"] is None
 

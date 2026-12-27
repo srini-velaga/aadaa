@@ -111,6 +111,11 @@ export function transactionSign(
       return { Icon: Coins, label: "Other currency" };
     case "uncategorized":
       return { Icon: Tag, label: "No category" };
+    case "not_counted_category":
+      return {
+        Icon: CircleMinus,
+        label: `Not in ${totalName(transaction, categories)}`,
+      };
     case "left_out_by_owner":
       return {
         Icon: CircleMinus,

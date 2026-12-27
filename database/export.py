@@ -15,6 +15,7 @@ FILES = {
     "balances": "balance_observations",
     "bank_balance_times": "balance_snapshots",
     "transactions": "transactions",
+    "categories_you_added": "own_categories",
     "categories_you_chose": "category_overrides",
     "categories_you_always_use": "category_rules",
     "transfers_you_answered": "transfer_links",
@@ -54,6 +55,7 @@ LEFT_OUT_COLUMNS = {
     ("transactions", "merchant_key"): "The merchant again, in small letters.",
     ("category_rules", "merchant_key"): "The merchant again, in small letters.",
     ("category_rules", "keyword_key"): "The keyword again, in small letters.",
+    ("own_categories", "name_key"): "The name again, in small letters.",
     ("confirmations", "session_id"): "Identifies a sign-in.",
 }
 

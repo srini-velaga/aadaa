@@ -14,7 +14,8 @@ is `financial_core.breakdown`.
 
 [0007](0007-cash-flow-and-transfers.md) decides what counts. `cash_flow` returns the rows
 behind each total, and the breakdown only groups those, so it cannot disagree with
-`/v1/cash-flow`. Nothing is stored. The website adds up nothing itself: it gets each
+`/v1/cash-flow`. The owner's own categories ([0039](0039-own-categories.md)) are shown as
+themselves. Nothing is stored. The website adds up nothing itself: it gets each
 amount, the one before and the change.
 
 All periods come in one answer, because a click on an arrow should not wait. Vendors come

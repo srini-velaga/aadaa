@@ -1,5 +1,5 @@
-import { categories } from "../../(shell)/transactions/filters";
 import { CategoryIcon } from "../category";
+import { useCategories } from "../category-list";
 import {
   displayRows,
   transactionSign,
@@ -23,12 +23,13 @@ function Row({
   accounts,
 }: DisplayRow & { accounts: AccountNames }) {
   const { merchant } = transaction;
+  const categories = useCategories();
   const sign = transactionSign(transaction, accounts, categories, other);
   const label = rowCategory(transaction, categories, sign);
   const id = effectiveCategory(transaction);
   return (
     <li className="flex min-h-15 items-center gap-3 py-1.5 lg:min-h-18">
-      <CategoryIcon category={id} />
+      <CategoryIcon category={id} categories={categories} />
       <span className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3">
         <span className="min-w-0 grow basis-32 [overflow-wrap:anywhere]">
           <span

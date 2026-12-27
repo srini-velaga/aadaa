@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from finance_api import app
 from financial_core.cash_flow import MAX_PARTNERS, TransferPair
 from financial_core.ledger import Category
+from financial_core.own_categories import CountsAs
 from postgres import add_account, admin, invite_two_owners  # noqa: F401
 from postgres_ledger import CARD, CHECKING, record
 from sqlalchemy import Engine
@@ -28,6 +29,7 @@ from database.ledger import (
     set_category,
     set_left_out,
 )
+from database.own_categories import add_category
 from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
 from database.portfolio import seed_portfolio, values
 from database.private import private_engine
@@ -480,6 +482,17 @@ def test_the_breakdown_is_exact_and_private(
     assert not get(1, path, period="2026-02", category="travel")["vendors"]
     missing = get(1, path, period="2031", category="shopping")
     assert missing["start"] is None and missing["vendors"] == []
+
+    # One of the owner's own categories is shown as itself and not as Other.
+    with admin.begin() as conn:
+        own = add_category(conn, owners[1], "Hobbies", CountsAs.SPENDING).id
+        assert set_category(conn, owners[1], chosen, own)
+    february = get(1, "/v1/cash-flow/breakdown")["periods"][1]
+    assert [c["category"] for c in february["categories"]] == ["shopping", str(own)]
+    (vendor,) = get(1, path, period="2026-02", category=str(own))["vendors"]
+    assert (vendor["amount"], vendor["change"]) == ("9.90", "9.90")
+    assert not get(1, path, period="2026-02", category="other")["vendors"]
+    assert not get(2, path, period="2026-02", category=str(own))["vendors"]
 
     (other,) = get(2, "/v1/cash-flow/breakdown")["periods"]
     assert other["spending"] == "999"

@@ -116,7 +116,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "balance_snapshots, sync_jobs, job_outbox, left_out_transactions, "
             "connection_credentials, bank_consents, confirmations, erasures, "
             "possible_copies, category_rules, activity_events, page_openings, "
-            "passkeys, passkey_sessions TO app"
+            "passkeys, passkey_sessions, own_categories TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -309,6 +309,7 @@ def test_private_sessions(
         "transfer_links",
         "left_out_transactions",
         "category_rules",
+        "own_categories",
         "securities",
         "holding_snapshots",
         "holdings",

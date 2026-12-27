@@ -624,6 +624,27 @@ def test_a_rule_that_marks_both_sides_matches_them() -> None:
     assert_totals(result, "0", "0")
 
 
+def test_own_categories_split_spending_and_count_like_the_built_in_ones() -> None:
+    pets, trips = UUID(int=901), UUID(int=902)
+    rows = [
+        row(1, CHECKING, "-5", rule=Category.OTHER),
+        replace(row(2, CHECKING, "-7", rule=Category.OTHER), rule_own_category=pets),
+        replace(
+            row(3, CARD, "2", override=Category.OTHER, rule=INCOME),
+            user_own_category=pets,
+        ),
+        replace(row(4, CHECKING, "-9", override=TRANSFER), user_own_category=trips),
+    ]
+    result = flow(rows)
+    assert_totals(result, "0", "10")
+    # Equal amounts have a fixed order, too.
+    assert [(name, amount.amount) for name, amount in result.categories] == [
+        (pets, Decimal(5)),
+        (Category.OTHER, Decimal(5)),
+    ]
+    assert (result.not_counted, result.one_sided) == (ids(4), ())
+
+
 def test_money_moved_by_a_rule_waits_with_the_side_that_still_counts() -> None:
     """Else the same dollar is income when it is earned and again when it is moved."""
     before = [

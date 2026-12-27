@@ -62,7 +62,9 @@ def report(
     return {period.label: period for period in found}
 
 
-def spending(period: PeriodFlow) -> dict[Category | None, tuple[str, str | None]]:
+def spending(
+    period: PeriodFlow,
+) -> dict[Category | UUID | None, tuple[str, str | None]]:
     return {
         category: (
             str(share.amount.amount),

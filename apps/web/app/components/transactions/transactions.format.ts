@@ -77,6 +77,10 @@ export function categoryLabel(
   );
 }
 
+export function isIncome({ id, own }: TransactionCategoryOption): boolean {
+  return id === "income" || own === "income";
+}
+
 /** What a category does to income and spending, for more than one transaction. */
 export function categoryEffect(
   categoryId: string,
@@ -84,7 +88,7 @@ export function categoryEffect(
 ): string {
   const category = categories.find(({ id }) => id === categoryId);
   if (!category) return "";
-  if (category.id === "income")
+  if (isIncome(category))
     return "Money in counts as income and does not lower your spending.";
   if (category.id === "card_payment")
     return "These count as neither income nor spending. The purchases on the card count instead, so link that card too.";
@@ -127,9 +131,9 @@ export function totalName(
   categories: readonly TransactionCategoryOption[],
 ) {
   const id = effectiveCategory(transaction);
-  if (id === "income") return "income";
-  if (categories.some((category) => category.id === id && category.spending))
-    return "spending";
+  const category = categories.find((option) => option.id === id);
+  if (category && isIncome(category)) return "income";
+  if (category?.spending) return "spending";
   return amountDirection(transaction.amount) === "in" ? "income" : "spending";
 }
 
@@ -154,6 +158,8 @@ export function describeExclusion(
     return "This transaction does not count because its currency is not supported.";
   if (exclusion.kind === "left_out_by_owner")
     return `You chose not to count this transaction in ${totalName(transaction, categories)}.`;
+  if (exclusion.kind === "not_counted_category")
+    return `You chose that ${categoryLabel(effectiveCategory(transaction), categories)} does not count.`;
   if (exclusion.kind === "uncategorized")
     return "This transaction does not count until it has a category.";
   if (exclusion.kind === "card_payment") {

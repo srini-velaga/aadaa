@@ -62,7 +62,7 @@ class PeriodFlow:
     spending: Money | None
     sources: tuple[tuple[str | None, Money], ...]
     # Largest first, with those that only the period before has.
-    categories: tuple[tuple[Category | None, Share], ...]
+    categories: tuple[tuple[Category | UUID | None, Share], ...]
     spending_before: Money | None
     # The first day that the comparison leaves out. Earlier than the start while this
     # period has not ended.
@@ -107,8 +107,8 @@ def _grouped[K](
     return found
 
 
-def _category(row: Transaction) -> Category | None:
-    return row.category
+def _category(row: Transaction) -> Category | UUID | None:
+    return row.shown_category
 
 
 def _vendor(row: Transaction) -> str | None:
@@ -125,7 +125,7 @@ def _sources(rows: Iterable[Transaction]) -> tuple[tuple[str | None, Money], ...
 
 def _categories(
     now: Iterable[Transaction], before: Iterable[Transaction] | None
-) -> tuple[tuple[Category | None, Share], ...]:
+) -> tuple[tuple[Category | UUID | None, Share], ...]:
     current = _grouped(now, _category)
     earlier = None if before is None else _grouped(before, _category)
     shares = {
@@ -135,7 +135,7 @@ def _categories(
         )
         for category in {*current, *(earlier or ())}
     }
-    return tuple(sorted(shares.items(), key=lambda c: (*_order(c[1]), c[0] or "")))
+    return tuple(sorted(shares.items(), key=lambda c: (*_order(c[1]), str(c[0] or ""))))
 
 
 def _order(share: Share) -> tuple[Decimal, Decimal]:
@@ -239,7 +239,7 @@ def _comparable(
     return before
 
 
-def vendors(period: PeriodFlow, category: Category | None) -> list[Vendor]:
+def vendors(period: PeriodFlow, category: Category | UUID | None) -> list[Vendor]:
     """Who the spending in one category went to, largest first. None is uncategorized.
 
     Transactions of the period before are listed too, because they explain a fall.

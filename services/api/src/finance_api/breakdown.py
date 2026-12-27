@@ -34,13 +34,13 @@ class VendorsQuery(BaseModel):
     period: str = Field(
         pattern=PERIOD, description="As the breakdown names it: 2026-03, 2026-Q1, 2026."
     )
-    category: Category | Literal["uncategorized"] = Field(
-        description="One that counts as spending."
+    category: Category | Literal["uncategorized"] | UUID = Field(
+        description="One that counts as spending, or the ID of one of the owner's own."
     )
 
     @field_validator("category")
     @classmethod
-    def _spending(cls, category: Category | str) -> Category | str:
+    def _spending(cls, category: Category | str | UUID) -> Category | str | UUID:
         if category == Category.INCOME or category in INTERNAL:
             raise ValueError("Use a category that counts as spending")
         return category
@@ -61,7 +61,12 @@ class Compared(BaseModel):
 
 
 class SpentCategory(Compared):
-    category: Category | None = Field(description="Null is uncategorized spending.")
+    category: Category | UUID | None = Field(
+        description=(
+            "Null is uncategorized spending. An ID is one of the owner's own "
+            "categories."
+        )
+    )
 
 
 class IncomeSource(BaseModel):
@@ -218,7 +223,7 @@ def _breakdown(interval: Interval, periods: list[PeriodFlow]) -> Breakdown:
 
 def _vendors(query: VendorsQuery, periods: list[PeriodFlow]) -> Vendors:
     period = next((p for p in periods if p.label == query.period), None)
-    category = None if query.category == "uncategorized" else Category(query.category)
+    category = None if query.category == "uncategorized" else query.category
     return Vendors(
         as_of=datetime.now(UTC),
         period=query.period,

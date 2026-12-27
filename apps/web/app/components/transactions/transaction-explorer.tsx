@@ -31,6 +31,7 @@ import {
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   AnsweredElsewhere,
+  AddCategory,
   AnswerTransfer,
   AnswerTransferInput,
   CategorySaveStatus,
@@ -66,6 +67,8 @@ export interface TransactionExplorerProps {
   ) => Promise<LoadTransactionsResult>;
   initialFilters?: TransactionFilters;
   onFiltersChange?: (filters: TransactionFilters) => void;
+  /** Without it, the owner can only choose among those there are. */
+  onAddCategory?: AddCategory;
   onUpdateCategory?: (
     input: UpdateCategoryInput,
   ) => Promise<UpdateCategoryResult>;
@@ -184,6 +187,7 @@ export function TransactionExplorer({
   onLoadPage,
   initialFilters = EMPTY_TRANSACTION_FILTERS,
   onFiltersChange,
+  onAddCategory,
   onUpdateCategory,
   onUpdateLeftOut,
   onDownload,
@@ -590,6 +594,7 @@ export function TransactionExplorer({
           transaction={selected}
           accounts={accounts}
           categories={categories}
+          onAddCategory={onAddCategory}
           save={categorySaves.saves[selected.id]}
           onSave={
             onUpdateCategory
