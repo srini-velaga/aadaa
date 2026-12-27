@@ -2,9 +2,8 @@
 
 import type { components } from "@finance/api-client";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { CashFlowChart } from "../charts";
-import { ExpandCashFlow, type Source } from "../cash-flow-view";
 import { amountDirection } from "../transactions/transactions.format";
 import { Coverage, type AccountNames } from "./coverage";
 import { money } from "./format";
@@ -17,13 +16,13 @@ import {
 import { BigAmount, linkClass, Tile } from "./tile";
 
 export function CashFlow({
-  source,
+  expand,
   report,
   accounts,
   onOpen,
 }: {
   report: components["schemas"]["CashFlow"];
-  source?: Source;
+  expand?: ReactNode;
   accounts: AccountNames;
   onOpen?: OpenTransactions;
 }) {
@@ -46,12 +45,7 @@ export function CashFlow({
   );
   const direction = total.net === null ? null : amountDirection(total.net);
   return (
-    <Tile
-      name="Cash flow"
-      note={coveredPeriod(report)}
-      ink
-      action={source && <ExpandCashFlow source={source} />}
-    >
+    <Tile name="Cash flow" note={coveredPeriod(report)} ink action={expand}>
       <p className="mt-4">
         <BigAmount amount={total.net} className="text-4xl sm:text-5xl" />
       </p>
@@ -62,7 +56,11 @@ export function CashFlow({
         {direction === null && <>Income {income}</>}
       </p>
       {months.some(({ net }) => net !== null) ? (
-        <CashFlowChart state="ready" data={monthly} />
+        <CashFlowChart
+          className="lg:flex lg:flex-1 lg:flex-col"
+          state="ready"
+          data={monthly}
+        />
       ) : (
         <CashFlowChart
           state="empty"

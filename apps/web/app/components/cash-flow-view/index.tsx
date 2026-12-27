@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { components } from "@finance/api-client";
 import { palette } from "../../palette";
 import { useCategories } from "../category-list";
+import { usualMonth, type Alert } from "../overview/alert-model";
 import { BigAmount } from "../overview/tile";
 import { amountDirection } from "../transactions/transactions.format";
 import { Compare, Flow } from "./charts";
@@ -13,6 +14,8 @@ import {
   comparison,
   flow,
   magnitude,
+  opening,
+  type Target,
   periodName,
   suffix,
   type Line,
@@ -24,7 +27,9 @@ export type { Source } from "./requests";
 
 const round =
   "grid size-[44px] shrink-0 place-items-center rounded-full bg-on-ink-control";
-export function ExpandCashFlow({ source }: { source: Source }) {
+export function useCashFlow(source: Source, alerts: Alert[] = []) {
+  const [target, setTarget] = useState<Target>();
+  const returnFocus = useRef<() => void>(() => button.current?.focus());
   const button = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -37,20 +42,23 @@ export function ExpandCashFlow({ source }: { source: Source }) {
   }, [open]);
   useEffect(() => {
     function restore(event: PopStateEvent) {
-      closing.current = false;
       if (event.state?.cashFlow) {
+        closing.current = false;
         setOpen(true);
         return;
       }
-      if (!dialog.current?.open) return;
-      dialog.current.close();
+      if (!dialog.current?.open && !closing.current) return;
+      dialog.current?.close();
       setOpen(false);
-      button.current?.focus();
+      closing.current = false;
+      returnFocus.current();
     }
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
-  function show() {
+  function show(next?: Target, focus = () => button.current?.focus()) {
+    setTarget(next);
+    returnFocus.current = focus;
     // Omitting the URL lets Next copy its router state without starting a navigation.
     if (!history.state?.cashFlow) history.pushState({ cashFlow: true }, "");
     setOpen(true);
@@ -60,8 +68,9 @@ export function ExpandCashFlow({ source }: { source: Source }) {
     closing.current = true;
     history.back();
   }
-  return (
-    <>
+  return {
+    show,
+    expand: (
       <button
         ref={button}
         className={
@@ -70,10 +79,12 @@ export function ExpandCashFlow({ source }: { source: Source }) {
         }
         aria-label="Expand cash flow"
         aria-haspopup="dialog"
-        onClick={show}
+        onClick={() => show()}
       >
         <Maximize2 size={19} />
       </button>
+    ),
+    dialog: (
       <dialog
         aria-label="Cash flow"
         ref={dialog}
@@ -95,10 +106,12 @@ export function ExpandCashFlow({ source }: { source: Source }) {
           if (history.state?.cashFlow) close();
         }}
       >
-        {open && <View source={source} close={close} />}
+        {open && (
+          <View source={source} close={close} target={target} alerts={alerts} />
+        )}
       </dialog>
-    </>
-  );
+    ),
+  };
 }
 
 function Headline({ p, compare }: { p?: Period; compare: boolean }) {
@@ -129,7 +142,17 @@ function Headline({ p, compare }: { p?: Period; compare: boolean }) {
 }
 
 type Interval = components["schemas"]["Interval"];
-function View({ source, close }: { source: Source; close: () => void }) {
+function View({
+  source,
+  close,
+  target,
+  alerts,
+}: {
+  target?: Target;
+  alerts: Alert[];
+  source: Source;
+  close: () => void;
+}) {
   const [interval, setIntervalName] = useState<Interval>("month");
   const [index, setIndex] = useState<number>();
   const [previous, setPrevious] = useState<{
@@ -137,7 +160,7 @@ function View({ source, close }: { source: Source; close: () => void }) {
     asOf: string;
     interval: Interval;
   }>();
-  const [compare, setCompare] = useState(false);
+  const [compare, setCompare] = useState(target?.compare ?? false);
   const [panel, setPanel] = useState<Line>();
   const categories = useCategories();
   const root = useRef<HTMLDivElement>(null);
@@ -145,6 +168,18 @@ function View({ source, close }: { source: Source; close: () => void }) {
     source.loadBreakdown(interval),
   );
   const periods = answer?.periods ?? [];
+  const [initial, setInitial] = useState(target);
+  if (initial && answer) {
+    const start = opening(periods, initial, categories);
+    setInitial(undefined);
+    setIndex(start.index);
+    setCompare(start.compare);
+    setPanel(start.panel);
+  }
+  useLayoutEffect(() => {
+    if (target && !initial && window.matchMedia("(width < 700px)").matches)
+      focus("[data-back]");
+  }, [initial, target]);
   const at = index ?? periods.length - 1;
   const p = periods[at];
   // Keep the last named result above the loading status until the new one arrives.
@@ -284,6 +319,7 @@ function View({ source, close }: { source: Source; close: () => void }) {
                   setPanel(undefined);
                   setPrevious(result);
                   setIndex(undefined);
+                  setInitial(undefined);
                   setIntervalName(value);
                 }}
               >
@@ -321,6 +357,7 @@ function View({ source, close }: { source: Source; close: () => void }) {
               <div className="w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
                 <Panel
                   line={panel}
+                  usual={usualMonth(alerts, interval, p.period, panel.key)}
                   periods={periods}
                   at={at}
                   compare={compare}

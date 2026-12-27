@@ -31,6 +31,7 @@ COMMON = {
 }
 TOTAL = {"income": "100", "spending": "5", "net": "95"}
 RESPONSES: dict[str, Any] = {
+    "alerts": {"alerts": [], "currency": "USD", "as_of": COMMON["as_of"]},
     "accounts": [
         {
             "id": "a",
@@ -211,7 +212,7 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(scene.get_by_role("heading", name="Net worth", exact=True)).to_be_visible()
     expect(scene).to_contain_text("Net worthLoading net worth…")
     expect(scene).not_to_contain_text("$")
-    for name in ("net worth", "spending", "accounts", "latest", "cash flow"):
+    for name in ("net worth", "alerts", "spending", "cash flow", "latest"):
         status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
         expect(status).to_have_count(1)
     height = scene.evaluate("el => el.offsetHeight")
@@ -234,10 +235,29 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     gates["transactions"].set()
     latest = main.get_by_role("region", name="Latest", exact=True)
     expect(latest).to_contain_text("Synthetic cafe")
-    accounts = main.get_by_role("region", name="Accounts", exact=True)
-    expect(accounts.get_by_role("status")).to_be_visible()
+    alerts = main.get_by_role("region", name="Alerts", exact=True)
+    before = alerts.evaluate("e => e.offsetHeight")
+    gates["alerts"].set()
+    expect(alerts.get_by_role("status")).to_have_text("Loading alerts…")
     gates["accounts"].set()
-    expect(accounts).to_contain_text("Assets$1,500.00Debts$200.00", ignore_case=True)
+    expect(alerts).to_contain_text("All caught up")
+    assert alerts.evaluate("e => e.offsetHeight") == before
+    order = main.locator("[data-tile]").evaluate_all(
+        "els => els.map(e=>e.dataset.tile)"
+    )
+    assert order == ["Alerts", "Spending", "Cash flow", "Latest"]
+    if width == 1440:
+        assert alerts.evaluate("e=>e.offsetTop") == spending.evaluate("e=>e.offsetTop")
+        assert latest.evaluate("e=>e.offsetLeft") == spending.evaluate(
+            "e=>e.offsetLeft"
+        )
+        assert alerts.evaluate("e=>e.offsetLeft") == flow.evaluate("e=>e.offsetLeft")
+        assert flow.evaluate("e=>e.offsetTop") < latest.evaluate("e=>e.offsetTop")
+    chart_height = flow.get_by_role("slider").evaluate("e => e.offsetHeight")
+    if width == 1440:
+        assert chart_height > 260
+    else:
+        assert chart_height == 260
     for region in (balances, spending, flow):
         expect(region).to_contain_text("Accounts: Synthetic savings")
     assert scene.evaluate("el => el.offsetHeight") == height
@@ -282,3 +302,41 @@ def test_spending_before_transactions(
     expect(main.get_by_role("row").filter(has_text="Synthetic cafe")).to_be_visible()
     expect(scene).to_contain_text("Accounts: Synthetic savings")
     assert_stable_layout(page)
+
+
+def test_alert_without_cash_flow_or_names(
+    page: Page, gates: dict[str, Event], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        RESPONSES,
+        "alerts",
+        {
+            **RESPONSES["alerts"],
+            "alerts": [
+                {
+                    "id": "pay",
+                    "kind": "paycheck",
+                    "period": "2025-12",
+                    "read": False,
+                    "posted_on": "2025-12-01",
+                    "amount": "100",
+                    "source": "Payroll",
+                    "transaction_id": "synthetic",
+                }
+            ],
+        },
+    )
+    for gate in gates.values():
+        gate.set()
+    gates["down_accounts"] = Event()
+    gates["down_cash-flow"] = Event()
+    page.goto("/overview", wait_until="networkidle")
+    main = page.get_by_role("main")
+    expect(main.get_by_role("button", name="Try again: Cash flow")).to_be_visible()
+    expect(main).not_to_contain_text("Synthetic savings")
+    expect(main).not_to_contain_text("Accounts could not be loaded")
+    main.get_by_role("button", name="Paycheck arrived").click()
+    dialog = page.get_by_role("dialog", name="Cash flow")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(main.get_by_role("button", name="Show the alerts again")).to_be_focused()

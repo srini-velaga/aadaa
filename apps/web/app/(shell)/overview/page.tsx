@@ -2,6 +2,7 @@ import { loadAccounts } from "../../accounts";
 import { Reports } from "../../components/overview/reports";
 import {
   loadOverview,
+  loadAlerts,
   loadCashFlow,
   loadBreakdown,
   loadVendors,
@@ -24,12 +25,14 @@ export default function Overview() {
     <Reports
       source={{
         loadOverview,
+        loadAlerts,
         loadCashFlow,
         loadAccounts,
         loadLatest,
         loadBreakdown,
         loadVendors,
       }}
+      alerts={loadAlerts()}
       balances={loadOverview()}
       flow={loadCashFlow()}
       accounts={loadAccounts()}

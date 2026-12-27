@@ -96,7 +96,7 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 
 - **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, and has run on a private copy with the pretend banks of Plaid's free test environment.
 - **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy.
-- **No custom alerts.** They are one of the reasons for building the app, and they are still to come.
+- **Alerts are only on the Overview page.** They tell me about unusual spending, a paycheck, or a bank that needs a new sign-in. Nothing goes out by email or to a phone, and I can't set my own limits yet.
 - **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.
 - **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging is still to do. On the private copy, I rehearsed going back one version of the website and the API. Nightly backups are set up there too, and I restored the first one on my own computer.
 - **It runs on free hosting.** The database can pause after a quiet week and has to be resumed by hand.

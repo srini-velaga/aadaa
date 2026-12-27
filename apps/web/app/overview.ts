@@ -50,3 +50,7 @@ export async function loadCashFlow(range?: CashFlowRange) {
     api.GET("/v1/demo/cash-flow", { ...options, params: { query: range } }),
   );
 }
+
+export async function loadAlerts() {
+  return read((api, options) => api.GET("/v1/demo/alerts", options));
+}

@@ -8,6 +8,7 @@ import {
 } from "../../components/manual-accounts/manual-accounts-workspace";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { Retry } from "../../components/report";
+import { takeBank } from "./handover";
 import type { Session } from "../../session/session";
 import { privateSource as reportSource } from "../overview/private";
 import { BankConnections, shownBanks, useBanks } from "./bank-connections";
@@ -96,6 +97,7 @@ export default function SignedInAccounts({ session }: { session: Session }) {
         <SignedInTotals accounts={rows} totals={totals} />
       )}
       <BankConnections
+        takeBank={() => takeBank(session)}
         source={bank}
         accounts={rows}
         renderAccount={(account) => (

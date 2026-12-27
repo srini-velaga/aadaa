@@ -169,7 +169,7 @@ def test_passkeys(
         expect(with_passkey).to_be_enabled()
         sign_in_with_codes()
         page.wait_for_url(f"{SITE}/overview")
-        expect(page.get_by_role("listitem").filter(has_text=ACCOUNT)).to_be_visible()
+        expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
         expect(offer).to_be_visible()
         offer.get_by_role("link", name="Set up a passkey").click()
 
@@ -201,16 +201,16 @@ def test_passkeys(
         device.recognizes(True)
         with_passkey.click()
         page.wait_for_url(f"{SITE}/overview")
-        expect(page.get_by_role("listitem").filter(has_text=ACCOUNT)).to_be_visible()
+        expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
         expect(offer).to_have_count(0)
         # Another tab and a reload have the same session, and / opens the app.
         other = context.new_page()
         other.goto(SITE)
         other.wait_for_url(f"{SITE}/overview")
-        expect(other.get_by_role("listitem").filter(has_text=ACCOUNT)).to_be_visible()
+        expect(other.get_by_role("main")).to_contain_text(ACCOUNT)
         other.close()
         page.reload()
-        expect(page.get_by_role("listitem").filter(has_text=ACCOUNT)).to_be_visible()
+        expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
 
         # Supabase knows this passkey, but nobody allowed it with a code.
         sign_out()

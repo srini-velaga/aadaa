@@ -9,6 +9,7 @@ import {
   dayLabel,
   periodName,
   size,
+  whole,
   spending,
   vendorRows,
   type Line,
@@ -74,6 +75,7 @@ function Vendors({
 }
 
 export function Panel({
+  usual,
   line,
   periods,
   at,
@@ -84,6 +86,7 @@ export function Panel({
   answer,
   retry,
 }: {
+  usual?: string;
   line: Line;
   periods: Period[];
   at: number;
@@ -101,7 +104,10 @@ export function Panel({
     period: period.period,
     amount: categoryAmount(period, line.key),
   }));
-  const max = Math.max(...bars.map((b) => size(b.amount ?? "0")));
+  const max = Math.max(
+    size(usual ?? "0"),
+    ...bars.map((b) => size(b.amount ?? "0")),
+  );
   const was = p.categories.find(
     (c) => (c.category ?? "uncategorized") === line.key,
   )?.before;
@@ -156,7 +162,28 @@ export function Panel({
               {money(was ?? "0")} {before.prefix} {before.name}
             </p>
           )}
-          <div className="-mx-[8px] mt-3.5 flex">
+          {usual && (
+            <p className="mt-3.5 flex items-center gap-1.5 text-[0.8125rem]">
+              <span
+                aria-hidden="true"
+                className="w-4.5 border-t-2 border-dashed border-white"
+              />
+              <span>
+                Usual <span aria-hidden="true">{whole(usual)}</span>
+                <span className="sr-only">{exactMoney(usual)}</span>
+              </span>
+            </p>
+          )}
+          <div className="relative -mx-[8px] mt-3.5 flex">
+            {usual && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-dashed border-white"
+                style={{
+                  bottom: `calc(1.25rem + ${(64 * size(usual)) / max}px)`,
+                }}
+              />
+            )}
             {bars.map(({ period, amount }, i) => {
               const value = size(amount ?? "0");
               const current = i + first === at;

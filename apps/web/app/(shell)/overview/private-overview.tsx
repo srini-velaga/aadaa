@@ -22,6 +22,7 @@ function load(session: Session) {
     own: { source: own, initial },
     reports: {
       source,
+      alerts: withNames(source.loadAlerts(), initial),
       balances: loadYear(source),
       flow: withNames(source.loadCashFlow(), initial),
       accounts: source.loadAccounts(),

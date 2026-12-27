@@ -17,6 +17,7 @@ from postgres import (  # noqa: F401
     assert_stable_layout,
     observe_layout_shifts,
 )
+from postgres_alerts import break_bank
 from postgres_ledger import CARD, CHECKING, record
 from postgres_sign_in_browser import USERS, PretendAuth, auth, running, sign_in  # noqa: F401
 from sqlalchemy import Engine, text
@@ -95,7 +96,7 @@ def test_browser_private_reports(
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         costs = main.get_by_role("region", name="Spending", exact=True)
-        accounts = main.get_by_role("region", name="Accounts", exact=True)
+        alerts = main.get_by_role("region", name="Alerts", exact=True)
         headline = balances.locator(".scene")
 
         for path in ("/investments", "/overview"):
@@ -124,9 +125,8 @@ def test_browser_private_reports(
         expect(headline).to_contain_text("2 accounts have no known balance")
         expect(headline).to_contain_text("Accounts: Synthetic manual 702, Willow")
         expect(headline.locator("strong").first).to_have_text("Change unavailable")
-        expect(accounts).to_contain_text("DebtsUnavailable", ignore_case=True)
-        for tile in (balances, accounts):
-            expect(tile).not_to_contain_text("$0.00")
+        expect(alerts).to_contain_text("All caught up")
+        expect(balances).not_to_contain_text("$0.00")
         expect(costs).to_contain_text(
             "You left 1 transaction out of income and spending."
         )
@@ -172,7 +172,7 @@ def test_browser_private_reports(
             (
                 "Overview",
                 "$1,500.00",
-                "accounts cash-flow categories overview transactions".split(),
+                "accounts alerts cash-flow categories overview transactions".split(),
             ),
         ):
             page.goto(url + "/settings")
@@ -229,6 +229,7 @@ def test_browser_private_reports(
         expect(step).to_be_visible()
         expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)
+        expect(alerts).to_have_count(0)
         expect(main).not_to_contain_text(re.compile(r"\$|Unavailable"))
         assert fits(page)
         page.get_by_role("link", name="Investments").click()
@@ -632,7 +633,13 @@ def test_browser_answers_transfers(
 
         # Figures that are known to be old go. The focus is not lost with them.
         page.route("**/api/private/v1/cash-flow*", lambda route: route.abort())
-        button.click()
+        page.route("**/api/private/v1/alerts", lambda route: route.abort())
+        with page.expect_request("**/api/private/v1/alerts"):
+            button.click()
+        page.unroute("**/api/private/v1/alerts")
+        expect(main.get_by_role("region", name="Alerts")).to_contain_text(
+            "All caught up"
+        )
         again = main.get_by_role("button", name="Try again: Spending")
         expect(again).to_be_focused()
         page.unroute("**/api/private/v1/cash-flow*")
@@ -799,4 +806,40 @@ def test_browser_answers_transfers(
         expect(pair.get_by_role("status")).to_have_text("Answer taken back.")
         expect(pair).to_be_focused()
         assert page.url == url + "/transactions"
+        browser.close()
+
+
+def test_private_alerts(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        with admin.begin() as conn:
+            break_bank(conn, FIRST, datetime(2026, 3, 1, tzinfo=UTC))
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(url + "/overview")
+        sign_in(page, next(iter(USERS)))
+        tile = page.get_by_role("region", name="Alerts", exact=True)
+        bank = tile.get_by_role("link", name="Synthetic Bank needs a new sign-in")
+        expect(bank).to_have_attribute("href", "/accounts")
+        with page.expect_response("**/api/private/v1/alerts/read") as saved:
+            tile.get_by_role("button", name="Mark as read").click()
+        assert saved.value.ok
+        expect(tile).to_contain_text("All caught up")
+        page.reload()
+        expect(tile).to_contain_text("All caught up")
+        tile.get_by_role("button", name="Show the alerts again").click()
+        expect(bank).to_be_focused()
+        with page.expect_response("**/api/private/v1/alerts/read") as saved:
+            bank.press("Enter")
+        assert saved.value.ok
+        expect(page).to_have_url(url + "/accounts")
+        expect(
+            page.get_by_role("heading", name="Synthetic Bank", exact=True)
+        ).to_be_focused()
+        page.goto(url + "/overview")
+        expect(tile).to_contain_text("All caught up")
         browser.close()

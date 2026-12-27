@@ -12,6 +12,8 @@ Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 
 
 A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
 
+Below net worth, show Alerts, Spending, Cash flow and Latest in that order on phones. On desktop, put Spending above Latest on the left and Alerts above Cash flow on the right. Let the cash flow chart grow with its tile.
+
 Build Overview tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
 A list that a tile cuts short ends in one entry for the rest, such as “4 more”, with the exact sum. Pressing it lists them.
@@ -19,6 +21,8 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | Token | Value | Use |
 | --- | --- | --- |
 | `page` | `#EEF2F0` | Page background |
+| `alert-middle` | `#E0E8E4` | Edge of the second alert |
+| `alert-back` | `#D3DDD8` | Edge of the third alert |
 | `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
 | `peach` | `#FFD9BF` | Sky of the spending scene, last section of the homepage |
 | `action` | `#065B4C` | Net worth hills, the first field |
@@ -90,6 +94,12 @@ What makes up a total is drawn as fields side by side under one crest: cash and 
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
+### Alerts
+
+Show one short card on `page` with the edges of up to two more. Keep the tile the same height throughout. Pressing the card opens its bank or month and marks it as read. The cross only marks it as read. Slide the card 36px right and fade it out in 0.2 seconds. Replace it immediately under reduced motion.
+
+Show “All caught up” when the stack is empty. Offer the round reset button only when there are alerts to bring back. Without an active account or any alerts, leave the tile out.
+
 ### The cash flow view
 
 The round button on Cash flow opens that tile full screen on ink, with the latest month first. Keep Flow and Compare, the period and Close above the figure. Escape and browser Back return to the tile.
@@ -98,6 +108,8 @@ The round button on Cash flow opens that tile full screen on ink, with the lates
 - Give seven categories and five sources their own rows. Beyond that, the last row opens the smaller ones. In Compare, rank changes by size around a center line and fold changes below $10.
 - Make each category label a button at least 44px high. Keep the ribbons still and list exact amounts for screen readers. Show whole dollars unless rounding would hide a nonzero amount.
 - The panel shows the category, six periods and vendors. It replaces the chart below 700px. Back returns focus to the opening row. Leave a gap for a period without transactions.
+- The panel and its transactions show spending, with purchases unsigned and refunds negative, while the transaction list keeps the account sign.
+- In Flow and Compare, draw a dashed white line across the bars for the usual month when a spending alert matches the category and month, even after it was read. Include the amount in the scale, label it “Usual $243” in whole dollars and give screen readers the exact amount. Omit zero and leave the line out of quarters and years.
 
 ### Banks and accounts kept by hand
 
