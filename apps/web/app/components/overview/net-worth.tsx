@@ -241,14 +241,16 @@ export function NetWorth({
         {drawn && <Sun />}
         <div className={`${head} ${BESIDE_SUN} @container`}>
           <h2
-            // Its longer names take two lines on a phone, and the hills must not move.
+            // Its words take more lines on a phone, and the hills must not move.
             className={`font-semibold sm:text-lg ${estimate ? "max-sm:flex max-sm:min-h-[2lh] max-sm:items-end" : ""}`}
           >
             {title}
           </h2>
           <SceneAmount amount={report && amount} />
           {change ? (
-            <p className="figure mt-2 min-h-[2lh] sm:text-lg lg:min-h-lh">
+            <p
+              className={`figure mt-2 min-h-[2lh] sm:text-lg lg:min-h-lh ${estimate ? "max-sm:min-h-[3lh]" : ""}`}
+            >
               {change.value && (
                 <>
                   <strong>{change.value}</strong>{" "}
