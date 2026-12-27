@@ -29,8 +29,7 @@ authenticator, which was only a written rule before.
 
 **Two checks prove it on the real services.** `check_private.py` signs in two test users
 through the real API and tries to reach each other's data. It works as the administrator,
-who can make sign-in codes without sending email, because Resend's free plan sends only to
-the owner. `check_separate.py` compares both Google projects and both websites. Neither
+who can make sign-in codes without sending email, so the test users need no mailbox. `check_separate.py` compares both Google projects and both websites. Neither
 prints a password.
 
 ## Alternatives

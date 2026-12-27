@@ -28,10 +28,8 @@ Expected: USD 0 a month, checked on 2026-12-24.
   [six free](https://cloud.google.com/secret-manager/pricing). An old version counts until
   it is destroyed.
   Old API images are deleted, because more than 0.5 GB costs about USD 0.10 per GB.
-- **[Resend](https://resend.com/pricing)** sends 100 emails a day for free. Without a
-  domain of your own it
-  [sends only to your own address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain),
-  so nobody else can sign in yet.
+- **Gmail** sends [500 emails a day](https://support.google.com/mail/answer/22839) for free,
+  to anyone. See [Sign-in emails](#sign-in-emails).
 
 ## Secrets
 
@@ -44,15 +42,17 @@ demo.
 | Private login password | `.env.private`, and Secret Manager as `private-db-password` |
 | Backup login password | Secret Manager as `backup-db-password`, and `.env.private` only during the setup |
 | Private key of the backups | Your password manager and a second place. Never Google Cloud |
-| Resend API key | Supabase's email settings only |
+| Gmail app password | Supabase's email settings only. It opens the whole mailbox |
 | Supabase secret key, for the check in step 5 | `.env.private`. Delete the key after the check |
 
 The project ref, the publishable key and the signing key's public half are not secret.
 
 ## 1. Accounts and sign-in settings
 
-**Resend.** Sign up with the address you will sign in to aadaa with. Under **API Keys**,
-create a key that can only send.
+**Gmail.** Use the account that belongs to aadaa, not your own. Turn on
+[2-Step Verification](https://myaccount.google.com/signinoptions/twosv), then create an
+[app password](https://myaccount.google.com/apppasswords) named `aadaa Supabase`. Google
+shows it once.
 
 **Supabase.** Create a project named `aadaa-private` and follow
 [step 1 of the deployment guide](deployment.md#1-supabase), with these names. Then, under
@@ -62,9 +62,9 @@ create a key that can only send.
    provider that stays on, with **Confirm email** and **Secure email change**. Phone stays
    off. In the settings of Email, set **Email OTP expiration** to 600 seconds and **Email
    OTP length** to 8. `make check-private` checks only the length.
-2. **Emails → SMTP Settings:** turn on custom SMTP. Sender `onboarding@resend.dev`, name
-   `aadaa`, host `smtp.resend.com`, port `465`, user `resend`. The password is the Resend
-   key.
+2. **Emails → SMTP Settings:** turn on custom SMTP. Sender and user are both the Gmail
+   address, name `aadaa`, host `smtp.gmail.com`, port `465`. The password is the app
+   password, without spaces. Then set the emails under **Rate Limits** to `15` an hour.
 3. **Emails → Templates:** in both **Magic link or OTP** and **Confirm sign up**, set
    the subject to `Your aadaa sign-in code` and replace the body with
    `<p>Your aadaa code is {{ .Token }}</p>`. The default subjects do not mention a code.
@@ -285,6 +285,61 @@ python3 -m scripts.check_separate DEMO_PROJECT https://aadaa-seven.vercel.app \
 
 Supabase's free plan makes no backups. Follow [Backups](backups.md) before any real data
 goes in.
+
+## Sign-in emails
+
+Supabase sends its codes and security notices through the aadaa Gmail account. That is free
+and reaches any address, which Resend only does with a domain of your own. It is meant for
+the first few invited people. With a domain, use a mail service again, because its key can
+only send, while an app password opens the whole mailbox.
+
+**To switch**, email everyone who has an account, because the
+[privacy policy](../apps/web/app/privacy/policy.tsx) promises that. Publish a website whose
+policy names Gmail. Then change the SMTP settings and the rate limit as in
+[step 1](#1-accounts-and-sign-in-settings), and test:
+
+1. Sign out, or open a private window, and ask for a code for your own address. Entering
+   it must work. The email comes from the Gmail address.
+2. Under **Authentication → Users**, create a user with **Auto Confirm User** for a second
+   address of yours at another mail provider. Ask for a code for it on `/sign-in`. When it
+   arrives, delete that user. Without [access](deployment.md#invite-someone) it opens no
+   data. If the email is in the spam folder, tell the people you invite to look there.
+
+**Limits.** Gmail blocks an account that sends more than
+[500 emails in a day](https://support.google.com/mail/answer/22839) for up to 24 hours.
+Supabase stops at 15 an hour for everyone together, which stays below that. Then nobody
+gets a new code or security notice until the hour is over, and the sign-in page doesn't
+say so. Passkeys and open sign-ins keep working.
+
+**If a code doesn't come,** look in the spam folder, then in the **Sent** folder of the
+Gmail account, then in Supabase under **Logs → Auth**:
+
+| What it says | What to do |
+| --- | --- |
+| `email rate limit exceeded` | Wait an hour. `make check-private` uses a few emails too |
+| `535` or `Username and Password not accepted` | Create a new app password. Changing the password of the Google account ends the old one |
+| `Daily user sending limit exceeded` | Wait up to a day |
+
+**Keep the mailbox clean and to yourself.** Every email stays in **Sent**, with the address
+of the person and the code, which works for 10 minutes. Once someone has an authenticator,
+a code alone opens nothing. But during an [invitation](deployment.md#invite-someone) or a
+[reset](deployment.md#reset-a-lost-authenticator), whoever can read this mailbox could be
+first. So nobody else may have its password or the app password. Delete old emails now and
+then, and empty the trash, which Gmail otherwise keeps for up to 30 days. When someone tells
+you that they deleted their account, do it for their emails at once.
+
+**To go back to Resend**, in this order:
+
+1. Email everyone who has an account. Then publish a policy that names Resend too, and keeps
+   both lines about Gmail for now.
+2. In Supabase, set sender `onboarding@resend.dev`, host `smtp.resend.com`, port `465`,
+   user `resend` and a key that can only send as the password. Without a domain it
+   [reaches only your own address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain),
+   so invited people need their passkey.
+3. Delete the sent emails in Gmail, empty the trash and remove the
+   [app password](https://myaccount.google.com/apppasswords). Only then take Gmail out of
+   the policy, the [delete screen](<../apps/web/app/(shell)/settings/your-data.tsx>) and
+   [ADR 0022](adr/0022-export-and-deletion.md#what-is-left).
 
 ## Going back
 
