@@ -38,18 +38,21 @@ The limits in the table are ours, not the owner's. They keep the list short:
 
 - Rent and other bills reach their usual month on the day they are paid. Nothing usually comes
   after that, so nobody is told.
-- A category that is usually empty has to have more than in any of those months.
+- A category that is usually empty has to have more than in any earlier month.
 - Spending without a category has no usual month.
 - A category has one of the two alerts at a time. When the first becomes the second, it is new.
 - The usual month counts as reached on the day since which it has been, so a refund can undo it.
-- Of each source, only its newest pay is told. When it is less than half of what came up to three
-  days before, it is a part of that and not told. Pay that was taken back in full is not told.
+- Of each source, only its newest pay is told. What comes on two days in a row is one paycheck,
+  told by its larger part. So is less than half of what came up to three days before. Pay that was
+  taken back in full is not told.
 - Interest and dividends are not pay. They are known by their names only.
 
 ## Limits
 
 - Banks report transactions one to four times a day, so an alert can come hours later.
 - The first pay from a new source is not told, and neither is the first use of a category.
+- Two people who are paid by one employer on the same day or the next look like one paycheck. The
+  parts of one that arrive further apart look like two.
 - Pay that follows a much larger bonus by up to three days looks like a part of it. When pay is
   taken back, the newest one with that amount counts as the one.
 - Pay without a name, or with one that changes each time, is not recognized. A regular income
@@ -65,10 +68,11 @@ ticket to come. Plaid sells that as an extra, and we would work it out ourselves
 
 ## What is stored
 
-An alert is worked out whenever it is read. Only its ID and the time are stored once the owner
-has read it, in `alert_reads`. The ID names the kind and then the category and month, a
-code for the source of pay and the day, or the connection and when it last worked. It stays the same while the alert says
-the same thing, so a larger amount does not bring it back, and a bank that breaks again does.
+An alert is worked out whenever it is read. Only its ID and the time are stored once the owner has
+read it, in `alert_reads`. The ID names the kind and then the category and month, a code for the
+source of pay and its first day, or the connection and when it last worked. It stays the same while
+the alert says the same thing, so a larger amount does not bring it back, and a bank that breaks
+again does.
 
 Rows older than 62 days are deleted when another alert is read, unless that alert is still
 there. Exports have them as `alerts_you_read`, and they are deleted with the account.

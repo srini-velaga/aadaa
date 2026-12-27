@@ -142,6 +142,17 @@ def test_a_category_that_is_rarely_used_is_told() -> None:
     ]
 
 
+def test_a_category_that_is_usually_empty_needs_more_than_ever() -> None:
+    # October is not full, because the savings account began late, but it had more.
+    rows = [
+        *each_month("1", "1", "1", "1", "1", category=Category.OTHER),
+        row("2026-10-15", "-400", Category.GROCERIES, account=SAVINGS),
+        row("2026-11-03", "-60", Category.GROCERIES),
+    ]
+    assert said(rows) == []
+    assert len(said([*rows, row("2026-11-04", "-341", Category.GROCERIES)])) == 1
+
+
 def test_a_new_card_only_hides_the_categories_it_was_used_for() -> None:
     rows = [
         *each_month("200", "200", "200"),
@@ -383,10 +394,20 @@ def test_the_second_half_of_a_paycheck_keeps_it_read() -> None:
     before, half = pay("2026-11-06"), pay("2026-11-20", "650")
     ids = {
         alert.id
-        for rows in ([half], [half, replace(half, id=UUID(int=1))])
+        for rows in (
+            [half],
+            [half, replace(half, id=UUID(int=1))],
+            [half, pay("2026-11-21", "650")],
+            [half, pay("2026-11-21", "800")],
+        )
         for alert in told([before, *rows])
     }
     assert len(ids) == 1
+
+
+def test_a_paycheck_split_over_two_days_is_told_by_its_larger_part() -> None:
+    rows = [pay("2026-11-06"), pay("2026-11-19", "780"), pay("2026-11-20", "520")]
+    assert paychecks(rows) == ["2026-11-19 780 Payroll 8812"]
 
 
 def test_a_paycheck_that_was_taken_back_is_not_told() -> None:
@@ -405,6 +426,10 @@ def test_a_paycheck_that_was_taken_back_is_not_told() -> None:
         ("INTRST PYMNT", 0),
         ("VANGUARD BND DIV", 0),
         ("INT EARNED", 0),
+        ("SCHWAB QUAL DIV 11/20", 0),
+        ("DIV PAYMENT", 0),
+        ("VANGUARD DIVIDEND DIRECT DEPOSIT", 0),
+        ("PENSION FUND INTEREST", 0),
         ("Int'l Paper Co", 1),
         ("NJ DIV OF PENSIONS", 1),
         ("ACME DIV 12 DIR DEP", 1),

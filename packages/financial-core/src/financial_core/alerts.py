@@ -41,11 +41,19 @@ LEFT = timedelta(days=7)
 TOLD = timedelta(days=7)
 APART = timedelta(days=5)
 REGULAR = timedelta(days=45)
-# Less than half of what came at most this long before is a part of that.
+# What comes from one source on two days in a row is one paycheck, and so is less than
+# half of what came at most this long before.
+NEXT_DAY = timedelta(days=1)
 SPLIT = timedelta(days=3)
 SMALLEST_PAY = Decimal(100)
-_PAY = re.compile(r"\b(payroll|salary|wages|pensions?|dir(ect)? dep(osit)?)\b")
-_NOT_PAY = re.compile(r"\b(interest|intrst|dividend)|\bint\b(?!')|\bdiv$")
+# Names that say what it is. The first that is found decides, so the short ones, which
+# can mean something else, come last.
+_NAMES = (
+    (re.compile(r"\b(payroll|salary|wages)\b"), True),
+    (re.compile(r"\b(interest|intrst|dividend)"), False),
+    (re.compile(r"\b(pensions?|dir(ect)? dep(osit)?)\b"), True),
+    (re.compile(r"\bint\b(?!')|\bdiv\b(?! of\b)"), False),
+)
 CENT = Decimal("0.01")
 
 
@@ -205,14 +213,16 @@ def _category_alert(
             break
     if len(full) < NEEDED_MONTHS:
         return None
-    # One that was never used before can be new only as a label.
-    if not any(full) and not any(_in(month, category) for month in earlier):
-        return None
-    totals = [_spent(month) for month in full]
-    usual = max(median(totals), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
+    middle = median(_spent(month) for month in full)
+    usual = max(middle, Decimal(0)).quantize(CENT, ROUND_HALF_UP)
     spent = _spent(rows)
+    if not usual:
+        # More than ever, or no news. Without an earlier use, it can be a new label.
+        used = [_spent(found) for month in earlier if (found := _in(month, category))]
+        if not used or spent <= max(used):
+            return None
     over = spent - usual
-    if over >= max(ABOVE, usual * ABOVE_SHARE) and (usual or spent > max(totals)):
+    if over >= max(ABOVE, usual * ABOVE_SHARE):
         kind = AlertKind.ABOVE_USUAL
     elif usual >= ABOVE and over >= 0 and _early(rows, usual, now.end, full):
         kind = AlertKind.USUAL_REACHED
@@ -243,7 +253,7 @@ def _kept(rows: Iterable[Transaction]) -> list[Transaction]:
 
 def _is_pay(name: str) -> bool:
     text = name.casefold()
-    return bool(_PAY.search(text)) or not _NOT_PAY.search(text)
+    return next((is_pay for word, is_pay in _NAMES if word.search(text)), True)
 
 
 def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]:
@@ -266,8 +276,10 @@ def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]
             if newest.posted_on - row.posted_on <= SPLIT
             and row.amount.amount > 2 * newest.amount.amount
         ]
-        newest = max(whole, key=lambda row: row.amount.amount, default=newest)
-        day = newest.posted_on
+        near = max(whole, key=lambda row: row.amount.amount, default=newest).posted_on
+        parts = [row for row in rows if abs(row.posted_on - near) <= NEXT_DAY]
+        newest = max(parts, key=lambda row: (row.amount.amount, row.posted_on))
+        day, began = newest.posted_on, min(row.posted_on for row in parts)
         if today - day > TOLD or not any(
             APART <= day - row.posted_on <= REGULAR for row in rows
         ):
@@ -276,7 +288,7 @@ def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]
             PaycheckAlert(
                 # Not the transaction, because the other half can come later. The code
                 # stands for the source without naming it.
-                id=f"{AlertKind.PAYCHECK}:{uuid5(newest.owner_id, source)}:{day}",
+                id=f"{AlertKind.PAYCHECK}:{uuid5(newest.owner_id, source)}:{began}",
                 transaction_id=newest.id,
                 source=newest.merchant or "",
                 posted_on=day,
