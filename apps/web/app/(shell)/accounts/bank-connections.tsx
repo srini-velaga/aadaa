@@ -232,6 +232,7 @@ export function shownBanks(
 }
 
 export function BankConnections({
+  takeBank,
   source,
   accounts,
   renderAccount,
@@ -240,6 +241,7 @@ export function BankConnections({
   state: { banks, links, failed, read, current, watch, retry, put },
 }: {
   source: BankSource;
+  takeBank?: () => string | undefined;
   /** Undefined until they have loaded. */
   accounts: readonly ManualAccountRecord[] | undefined;
   renderAccount: (account: ManualAccountRecord) => ReactNode;
@@ -268,6 +270,11 @@ export function BankConnections({
     setKnown((ids) => ids ?? (banks ?? []).map(({ id }) => id));
   const settleNew = (id: string) => setKnown((ids) => ids && [...ids, id]);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
+  useEffect(() => {
+    if (!banks) return;
+    const id = takeBank?.();
+    if (id) headings.current.get(id)?.focus();
+  }, [banks, takeBank]);
   const addRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLHeadingElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);

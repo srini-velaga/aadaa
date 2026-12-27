@@ -1,3 +1,5 @@
+import type { AlertList } from "../../components/overview/alert-model";
+import { handOverBank } from "../accounts/handover";
 import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
 import { readPrivate } from "../../session/read";
@@ -8,7 +10,35 @@ import { readLatest } from "../transactions/read-page";
 
 /** Reads the signed-in owner's reports from the browser. */
 export function privateSource(session: Session): OverviewSource {
+  // A queued read or reset can start after a different owner signs in.
+  const owner = session.getSnapshot().sessionId;
+  const next = inTurn()((ask: () => Promise<AlertList | null>) =>
+    owner && owner === session.getSnapshot().sessionId
+      ? ask()
+      : Promise.resolve(null),
+  );
   return {
+    openBank: (id) => handOverBank(session, id),
+    loadAlerts: () =>
+      next(() =>
+        readPrivate(session, (api, options) => api.GET("/v1/alerts", options)),
+      ),
+    readAlert: (id) =>
+      next(() =>
+        readPrivate(session, (api, options) =>
+          api.POST("/v1/alerts/read", {
+            ...options,
+            body: { id },
+            keepalive: true,
+          }),
+        ),
+      ),
+    bringAlertsBack: () =>
+      next(() =>
+        readPrivate(session, (api, options) =>
+          api.POST("/v1/alerts/reset", options),
+        ),
+      ),
     answerTransfer: inTurn()(answerTransfer(session)),
     openTransactions: (filters) => handOver(session, filters),
     loadBreakdown: (interval) =>

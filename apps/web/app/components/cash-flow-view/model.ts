@@ -204,3 +204,24 @@ export function vendorRows(vendors: Vendor[], start: string, compare: boolean) {
       .filter((v) => v.transactions.length),
   );
 }
+
+export type Target = { period: string; compare: boolean; category?: string };
+export function opening(
+  periods: Period[],
+  target: Target,
+  categories: Categories,
+) {
+  const index = periods.findIndex((p) => p.period === target.period);
+  const p = periods[index];
+  if (!p) return { index: periods.length - 1, compare: false };
+  const key = target.category;
+  const amount = key && categoryAmount(p, key);
+  return {
+    index,
+    compare: target.compare && !!p.before,
+    panel:
+      key && amount && nonzero(amount)
+        ? categoryLine(key, amount, categories)
+        : undefined,
+  };
+}

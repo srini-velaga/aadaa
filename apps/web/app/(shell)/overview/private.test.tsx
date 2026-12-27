@@ -13,11 +13,15 @@ afterEach(() => {
 
 function source(answer: () => Promise<{ data?: unknown; response: Response }>) {
   const GET = vi.fn(answer);
+  const POST = vi.fn(answer);
+  const getSnapshot = vi.fn(() => ({ sessionId: "first" }));
   const options = { headers: { Authorization: "Bearer synthetic" } };
   const session = {
-    call: (send: (...args: unknown[]) => unknown) => send({ GET }, options),
+    getSnapshot,
+    call: (send: (...args: unknown[]) => unknown) =>
+      send({ GET, POST }, options),
   } as unknown as Session;
-  return { GET, options, ...privateSource(session) };
+  return { GET, POST, getSnapshot, options, ...privateSource(session) };
 }
 
 it("reads breakdowns and vendors through the session", async () => {
@@ -104,6 +108,8 @@ it("reports a refused or lost answer as failed", async () => {
     throw new Error("Session changed");
   });
   expect(await lost.loadCashFlow()).toBeNull();
+  expect(await refused.readAlert!("no")).toBeNull();
+  expect(await lost.bringAlertsBack!()).toBeNull();
 });
 
 it("asks for no sample figures where people sign in", () => {
@@ -119,4 +125,29 @@ it("asks for no sample figures where people sign in", () => {
   expect(html).toContain("Loading net worth…");
   expect(html).not.toMatch(/\$\d|synthetic|sample/i);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reads and saves alerts in order, keeping ids out of addresses", async () => {
+  const data = { alerts: [] };
+  const api = source(async () => ({ data, response: new Response() }));
+  expect(await api.loadAlerts()).toBe(data);
+  expect(
+    await Promise.all([api.readAlert!("a"), api.bringAlertsBack!()]),
+  ).toEqual([data, data]);
+  expect(api.GET.mock.calls).toEqual([["/v1/alerts", api.options]]);
+  expect(api.POST.mock.calls).toEqual([
+    ["/v1/alerts/read", { ...api.options, body: { id: "a" }, keepalive: true }],
+    ["/v1/alerts/reset", api.options],
+  ]);
+});
+
+it("does not send a queued reset as a different owner", async () => {
+  const api = source(async () => ({
+    data: { alerts: [] },
+    response: new Response(),
+  }));
+  const pending = api.bringAlertsBack!();
+  api.getSnapshot.mockReturnValue({ sessionId: "another" });
+  expect(await pending).toBeNull();
+  expect(api.POST).not.toHaveBeenCalled();
 });

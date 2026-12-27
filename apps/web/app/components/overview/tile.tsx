@@ -56,9 +56,9 @@ export function SceneAmount({
 const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
 /** About as tall as with figures, so that a tile that loads or fails moves no other. */
 const heights: Record<string, string> = {
-  Spending: "min-h-152 sm:min-h-120 lg:min-h-134",
-  Accounts: "min-h-147 lg:min-h-134",
-  Latest: "min-h-134 lg:min-h-152",
+  Spending: "min-h-152 sm:min-h-120",
+  Alerts: "min-h-[10rem] sm:min-h-[11rem] self-start",
+  Latest: "min-h-134",
   "Cash flow": "min-h-152",
   Categories: "min-h-140 sm:min-h-83 lg:min-h-65",
 };
@@ -90,6 +90,7 @@ export function Tile({
   return (
     <section
       aria-label={name}
+      data-tile={size}
       className={`${shape} ${heights[size] ?? ""} ${ink ? "bg-ink" : "bg-white"}`}
     >
       <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
@@ -124,7 +125,11 @@ export function FailedTile({
   name: string;
   children: ReactNode;
 }) {
-  return <div className={`${shape} ${heights[name]} bg-white`}>{children}</div>;
+  return (
+    <div data-tile={name} className={`${shape} ${heights[name]} bg-white`}>
+      {children}
+    </div>
+  );
 }
 
 /** Route fallbacks show the same tile. Only the page announces it. */

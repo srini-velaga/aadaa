@@ -7,7 +7,6 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import OverviewLayout from "../../(shell)/overview/layout";
 import Overview from "../../(shell)/overview/page";
-import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import { exactMoney, money } from "./format";
@@ -26,7 +25,7 @@ afterEach(() => {
 
 type CategorySpending = components["schemas"]["CategorySpending"];
 
-const accounts: Account[] = [
+const accounts: components["schemas"]["DemoAccount"][] = [
   {
     id: "a",
     name: "Synthetic savings",
@@ -44,8 +43,6 @@ const accounts: Account[] = [
     source: "synthetic",
   },
 ];
-const [savings] = accounts;
-const balance = savings.balance!;
 const common = {
   currency: "USD" as const,
   as_of: "2026-02-01T13:25:00Z",
@@ -258,32 +255,57 @@ const flow: components["schemas"]["CashFlow"] = {
     },
   ],
 };
-it("shows a single empty state without report content", async () => {
-  const coverage = { included: 0, total: 0, unavailable: [], unsupported: [] };
-  vi.stubGlobal("fetch", async (request: Request) =>
-    Response.json(
-      request.url.endsWith("/accounts")
-        ? []
-        : request.url.includes("/transactions")
-          ? { items: [], next_cursor: null, limit: 6, unsaved: [] }
-          : {
-              ...(request.url.endsWith("/overview") ? balances : flow),
-              coverage,
-            },
-    ),
-  );
-  const stream = await renderToReadableStream(
-    <OverviewLayout>
-      <Overview />
-    </OverviewLayout>,
-  );
-  await stream.allReady;
-  const html = await new Response(stream).text();
-  expect(html.match(/No accounts yet/g)).toHaveLength(1);
-  expect(html).not.toMatch(
-    /Unavailable|<table|href=|One balance|Check this pair|posted yet|\$\d/,
-  );
-});
+it.each([false, true])(
+  "keeps the first step alone unless a bank needs sign-in (%s)",
+  async (bank) => {
+    const coverage = {
+      included: 0,
+      total: 0,
+      unavailable: [],
+      unsupported: [],
+    };
+    vi.stubGlobal("fetch", async (request: Request) =>
+      Response.json(
+        request.url.endsWith("/alerts")
+          ? {
+              alerts: bank
+                ? [
+                    {
+                      kind: "bank_sign_in",
+                      read: false,
+                      id: "a",
+                      institution_name: null,
+                      connection_id: "synthetic",
+                    },
+                  ]
+                : [],
+            }
+          : request.url.endsWith("/accounts")
+            ? []
+            : request.url.includes("/transactions")
+              ? { items: [], next_cursor: null, limit: 6, unsaved: [] }
+              : {
+                  ...(request.url.endsWith("/overview") ? balances : flow),
+                  coverage,
+                },
+      ),
+    );
+    const stream = await renderToReadableStream(
+      <OverviewLayout>
+        <Overview />
+      </OverviewLayout>,
+    );
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html.match(/No accounts yet/g)).toHaveLength(1);
+    expect(html.includes("A bank needs a new sign-in")).toBe(bank);
+    expect(html.includes('aria-label="Alerts"')).toBe(bank);
+    expect(html.includes('href="/accounts"')).toBe(bank);
+    expect(html).not.toMatch(
+      /Unavailable|<table|One balance|Check this pair|posted yet|\$\d/,
+    );
+  },
+);
 
 it("shows the owner's own choices apart from the warnings", () => {
   const message = "You left 2 transactions out of income and spending.";
@@ -647,62 +669,6 @@ it("shows an answered pair only in a period that it touches", () => {
   expect(failed).toContain("Until you answer");
 });
 
-it("lists active accounts with what is owed or unknown", () => {
-  const html = render(
-    <Accounts
-      accounts={[
-        ...accounts,
-        {
-          ...savings,
-          id: "b",
-          name: "Rewards",
-          kind: "credit_card",
-          balance: { ...balance, as_of: "2025-12-30", amount: "642.18" },
-        },
-        {
-          ...savings,
-          id: "c",
-          name: "Lost",
-          balance: { ...balance, as_of: "2025-12-29", amount: null },
-        },
-        { ...savings, id: "d", name: "New", balance: null },
-        { ...savings, id: "e", name: "Retired", archived_at: common.as_of },
-      ]}
-    >
-      <Totals
-        accounts={accounts}
-        report={{
-          ...balances,
-          assets: null,
-          warnings: [
-            {
-              code: "possible_copies",
-              message: "1 account may be a copy.",
-              account_ids: ["b"],
-              transaction_ids: [],
-            },
-            {
-              code: "unknown_periods",
-              message: "Unknown in 1 period.",
-              account_ids: [],
-              transaction_ids: [],
-            },
-          ],
-        }}
-      />
-    </Accounts>,
-  );
-  expect(html).toMatch(/Synthetic savings.*Savings.*Dec 31, 2025.*\$0\.00/);
-  expect(html).toMatch(/Rewards.*Credit card.*\$642\.18 owed/);
-  expect(html).toMatch(/Lost.*Unknown on .*Dec 29, 2025.*Unavailable/);
-  expect(html).not.toContain("Retired");
-  expect(html).not.toContain("Unknown in 1 period.");
-  expect(html).toMatch(
-    /1 account may be a copy\..*assets<\/dt>.*Unavailable.*debts<\/dt>.*\$200\.00.*Partial: 1 of 2 accounts included, possible copies left out/,
-  );
-  expect(html).not.toContain("-$");
-});
-
 it("shows both sides once in Latest", () => {
   const html = render(
     <Latest
@@ -892,15 +858,17 @@ it("gives a signed-in owner without accounts a first step", () => {
 });
 
 it.each([
-  ["/v1/demo/overview", ["Net worth", "Assets and debts"], "$1,300<"],
+  ["/v1/demo/overview", ["Net worth"], "$1,300<"],
   ["/v1/demo/cash-flow", ["Spending", "Cash flow"], "$105<"],
-  ["/v1/demo/accounts", ["Accounts"], "Savings"],
+  ["/v1/demo/accounts", [], ""],
+  ["/v1/demo/alerts", ["Alerts"], "All caught up"],
   ["/v1/demo/transactions", ["Latest"], "Cafe"],
 ])("keeps the other tiles when %s fails", async (failed, names, absent) => {
   const answers: Record<string, unknown> = {
     "/v1/demo/overview": balances,
     "/v1/demo/cash-flow": flow,
     "/v1/demo/accounts": accounts,
+    "/v1/demo/alerts": { alerts: [] },
     "/v1/demo/transactions": {
       items: [{ ...row, merchant: "Cafe", status: "posted" }],
       next_cursor: null,
@@ -926,9 +894,9 @@ it.each([
   expect(
     [...html.matchAll(/Try again: ([^<"]*)/g)].map(([, name]) => name).sort(),
   ).toEqual([...names].sort());
-  for (const shown of ["$1,300<", "$105<", "Savings", "Cafe"])
+  for (const shown of ["$1,300<", "$105<", "Cafe", "All caught up"])
     expect(html.includes(shown), shown).toBe(shown !== absent);
-  expect(timeout.mock.calls).toEqual(Array(4).fill([10000]));
+  expect(timeout.mock.calls).toEqual(Array(5).fill([10000]));
   expect(
     fetch.mock.calls
       .map(([request]) => {
@@ -940,6 +908,7 @@ it.each([
       .sort(),
   ).toEqual([
     "/v1/demo/accounts",
+    "/v1/demo/alerts",
     "/v1/demo/cash-flow",
     "/v1/demo/overview",
     "/v1/demo/transactions?status=posted&limit=6",

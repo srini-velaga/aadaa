@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadAccounts } from "./accounts";
 import { loadHoldings, loadInvestments } from "./investments";
-import { loadCashFlow, loadMonth, loadOverview } from "./overview";
+import { loadAlerts, loadCashFlow, loadMonth, loadOverview } from "./overview";
 import * as transactions from "./transactions";
 import { loadBreakdown, loadVendors } from "./overview";
 
@@ -35,10 +35,12 @@ it("asks for the holdings of an account ID and of nothing else", async () => {
 });
 
 it("asks the demo for the selected interval and category", async () => {
+  await loadAlerts();
   await loadBreakdown("year");
   await loadVendors("2025", "uncategorized");
   const calls: unknown[][] = fetch.mock.calls;
   expect(calls.map(([request]) => (request as Request).url)).toEqual([
+    expect.stringMatching(/\/v1\/demo\/alerts$/),
     expect.stringMatching(/\/v1\/demo\/cash-flow\/breakdown\?interval=year$/),
     expect.stringMatching(
       /\/v1\/demo\/cash-flow\/vendors\?period=2025&category=uncategorized$/,
@@ -56,6 +58,7 @@ it("asks for no demo data on the private website", async () => {
     () => loadHoldings(ID),
     loadInvestments,
     loadOverview,
+    loadAlerts,
     () => loadMonth("2025-12"),
     loadCashFlow,
     () => loadBreakdown("month"),

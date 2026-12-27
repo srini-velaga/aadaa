@@ -76,6 +76,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         for role in ("article", "table", "link"):
             expect(main.locator(".bg-mint").get_by_role(role)).to_have_count(0)
         expect(main).not_to_contain_text("Unavailable")
+        expect(main.get_by_role("region", name="Alerts")).to_have_count(0)
         seed(demo)
         seed_history(demo)
         for width in (1440, 390):
@@ -85,7 +86,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             for label, text in (
                 ("Balances", "Vacation savings"),
                 ("Spending", "Housing"),
-                ("Accounts", "$642.18 owed"),
+                ("Alerts", "Transport is $4,123 above usual"),
                 ("Latest", "Grocer"),
                 ("Cash flow", "$31,200.00"),
             ):
@@ -97,7 +98,6 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         costs = main.get_by_role("region", name="Spending", exact=True)
-        accounts = main.get_by_role("region", name="Accounts", exact=True)
         latest = main.get_by_role("region", name="Latest", exact=True)
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$3,643.32")
@@ -191,9 +191,6 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(entries.get_by_role("link").nth(5)).to_be_focused()
         more.press("Enter")
         expect(entries.get_by_role("link")).to_have_count(5)
-        rows = accounts.get_by_role("listitem")
-        expect(rows).to_have_count(4)
-        expect(rows.filter(has_text="Vacation savings")).to_contain_text("Unavailable")
         expect(latest.get_by_role("listitem")).to_have_count(5)
         expect(latest).to_contain_text("Main checking to Rewards card")
         expect(latest).to_contain_text("Moved $468.38")
@@ -214,10 +211,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(headline).to_contain_text("$3,643.32")
         retry = main.get_by_role("button", name="Try again: Cash flow")
         expect(retry).to_be_visible()
-        for name in ("Spending", "Latest"):
+        for name in ("Spending", "Latest", "Alerts"):
             again = main.get_by_role("button", name=f"Try again: {name}")
             expect(again).to_be_visible()
-        expect(accounts).to_contain_text("$642.18 owed")
         with demo.begin() as conn:
             conn.exec_driver_sql("GRANT SELECT ON transactions TO finance_demo_reader")
         retry.press("Enter")
@@ -241,12 +237,6 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
 
         update(1, (1000, 500, 200))
         expect(headline).to_contain_text("$1,300.00")
-        expect(
-            accounts.locator("dl").get_by_text("$1,500.00", exact=True)
-        ).to_be_visible()
-        expect(
-            accounts.locator("dl").get_by_text("$200.00", exact=True)
-        ).to_be_visible()
         update(2, (0, 0, 0))
         expect(headline).to_contain_text("$0.00")
         update(3, (None, None, None))
@@ -265,4 +255,46 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(alerts.filter(has_text="Cash flow could not be loaded.")).to_be_visible()
         expect(main.locator("time")).to_have_count(0)
         expect(main).not_to_contain_text("$")
+        browser.close()
+
+
+def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
+    seed(demo)
+    seed_history(demo)
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    with (
+        server(api, dict(os.environ)) as api_url,
+        web_server(api_url) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        posts: list[str] = []
+        page.on(
+            "request", lambda r: posts.append(r.url) if r.method == "POST" else None
+        )
+        page.goto(url + "/overview")
+        tile = page.get_by_role("region", name="Alerts", exact=True)
+        cross = tile.get_by_role("button", name="Mark as read")
+        cross.click()
+        expect(tile).to_contain_text("Shopping is $145 above usual")
+        cross.click()
+        tile.get_by_role("button", name="Show the alerts again").click()
+        front = tile.get_by_role("button", name="Transport is $4,123 above usual")
+        expect(front).to_be_focused()
+        assert not posts
+        front.click()
+        view = page.get_by_role("dialog", name="Cash flow")
+        expect(view.get_by_role("button", name="Compare")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        panel = view.get_by_role("region", name="Transport")
+        expect(panel).to_contain_text("Usual")
+        expect(panel).to_contain_text("$75.15")
+        page.keyboard.press("Escape")
+        expect(tile).to_contain_text("Shopping is $145 above usual")
+        # Next uses POST for the breakdown and vendor server actions.
+        assert all(post == url + "/overview" for post in posts)
+        page.reload()
+        expect(front).to_be_visible()
         browser.close()

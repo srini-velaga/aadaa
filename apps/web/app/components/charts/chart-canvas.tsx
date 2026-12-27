@@ -167,14 +167,10 @@ export function ChartCanvas({
         setTipVisible(event.currentTarget.matches(":focus-visible"))
       }
       onBlur={() => setTipVisible(false)}
-      className="mt-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+      style={{ minHeight: view.height }}
+      className="relative mt-4 rounded-xl lg:grow focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
     >
-      <div
-        ref={host}
-        aria-hidden="true"
-        style={{ height: view.height }}
-        className="w-full min-w-0"
-      />
+      <div ref={host} aria-hidden="true" className="absolute inset-0" />
     </div>
   );
 }

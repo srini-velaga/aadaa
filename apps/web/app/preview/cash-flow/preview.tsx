@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { categories } from "../../(shell)/transactions/filters";
 import { CategoryList } from "../../components/category-list";
-import { ExpandCashFlow, type Source } from "../../components/cash-flow-view";
+import { useCashFlow, type Source } from "../../components/cash-flow-view";
 import { Tile } from "../../components/overview/tile";
 import { breakdown, own, vendors } from "./fixtures";
 
@@ -29,6 +29,7 @@ export function Preview() {
         : null;
     },
   };
+  const { expand, dialog } = useCashFlow(source);
   return (
     <CategoryList value={[...categories, own]}>
       <main className="wrap py-8">
@@ -54,9 +55,10 @@ export function Preview() {
             </a>
           ))}
         </nav>
-        <Tile ink name="Cash flow" action={<ExpandCashFlow source={source} />}>
+        <Tile ink name="Cash flow" action={expand}>
           Synthetic preview
         </Tile>
+        {dialog}
       </main>
     </CategoryList>
   );

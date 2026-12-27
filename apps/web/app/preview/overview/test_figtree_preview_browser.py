@@ -12,6 +12,7 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
     page.route("**/*.woff2", lambda route: fonts.append(route))
     gates["overview"].set()
     gates["cash-flow"].set()
+    gates["alerts"].set()
     page.goto("/overview", wait_until="commit")
     scene = page.locator(".scene")
     summary = scene.locator("summary").first
@@ -21,6 +22,9 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
     expect(scene.get_by_text("Accounts: Synthetic savings")).to_have_count(0)
     gates["accounts"].set()
     expect(scene.get_by_text("Accounts: Synthetic savings")).to_be_visible()
+    tile = page.get_by_role("region", name="Alerts", exact=True)
+    expect(tile).to_contain_text("All caught up")
+    height = tile.evaluate("e => e.offsetHeight")
     assert fonts
     page.unroute("**/*.woff2")
     page.evaluate("document.fonts.ready.then(() => true)")
@@ -28,6 +32,7 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
         "[...document.fonts].some(f => "
         "/figtree/i.test(f.family) && f.status === 'loaded')"
     )
+    assert tile.evaluate("e => e.offsetHeight") == height
     chart = page.get_by_role("region", name="Cash flow").get_by_role("slider").first
     labels = chart.locator("svg text")
     expect(labels.first).to_be_visible()

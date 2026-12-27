@@ -77,3 +77,11 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
             card.click()
             expect(page.get_by_role("heading", level=1)).to_have_text(title)
             expect(page.get_by_role("main")).to_contain_text(figure)
+            if title == "Overview":
+                main = page.get_by_role("main")
+                expect(
+                    main.get_by_role("region", name="Alerts", exact=True)
+                ).to_contain_text("above usual")
+                expect(
+                    main.get_by_role("region", name="Accounts", exact=True)
+                ).to_have_count(0)
