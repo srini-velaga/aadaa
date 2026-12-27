@@ -705,9 +705,15 @@ def test_the_demo_works_without_this_migration(
     schema = app.openapi()["paths"]
     paths = [path for path in schema if path.startswith("/v1/demo/")]
     assert "/v1/demo/transactions" in paths and "/v1/demo/overview" in paths
+    # Only this one needs to know what to look for.
+    needed = {
+        "/v1/demo/cash-flow/vendors": {"period": "2025-12", "category": "transport"}
+    }
     with TestClient(app) as client:
         for path in paths:
-            response = client.get(path.format(account_id=UUID(int=105)))
+            response = client.get(
+                path.format(account_id=UUID(int=105)), params=needed.get(path)
+            )
             assert response.status_code == 200, (path, response.text)
             assert response.json()
     command.upgrade(CONFIG, "head")
