@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { loadAccounts, loadTransactions } from "../../transactions";
 import {
+  categories,
   filterQuery,
   readCategory,
   readFilters,
@@ -129,7 +130,7 @@ it("reads only demo rows, preserving exact amounts, cursor and null merchant", a
 it("knows the owner's own categories by their ID", () => {
   const id = "00000000-0000-0000-0000-00000000000a";
   const all = withOwn([{ id, name: "Pets", counts_as: "income" }]);
-  expect(all).toHaveLength(15);
+  expect(all).toHaveLength(categories.length + 1);
   expect(all.at(-1)).toEqual({
     id,
     label: "Pets",

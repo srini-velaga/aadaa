@@ -16,6 +16,7 @@ The first of these that exists:
 3. the rule with the longest keyword that the description contains, and of two that are as
    long, the first in the alphabet
 4. the category from the bank
+5. [our own label](0040-automatic-labels.md)
 
 A keyword is plain text. Letter case and extra spaces make no difference, and no sign has a
 special meaning. There are no patterns, amounts or guesses. Rules for one merchant name are no
@@ -37,8 +38,8 @@ can match more than the owner thinks of, and one of those could come back into s
 although its purchases are counted already. The owner can still change such a transaction on
 its own.
 
-**Without a rule nothing changes.** Payment apps, cash, checks and loan payments stay
-uncategorized, as the owner decided for [0013](0013-plaid-mapping.md).
+**Without a rule nothing changes.** What the bank leaves uncategorized can show
+[our own label](0040-automatic-labels.md), and every rule wins over that.
 
 ## Transfers
 

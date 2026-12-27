@@ -507,6 +507,7 @@ describe("transaction detail", () => {
       "Not in spending, your choice",
       "You chose not to count this transaction in spending",
     ],
+    ["not_counted_category", "Not in spending", "kept apart from income"],
   ] as const)("explains %s in the list and detail", (kind, short, reason) => {
     const transaction = record({
       exclusion: { kind, counterpartAccountId: null },
@@ -646,6 +647,38 @@ describe("using a category for others with the same keyword", () => {
     expect(renderDetail(own, rules)).toContain("Your own category");
     expect(renderResults(ready([own]))).toContain("Health");
     expect(renderResults(ready([own]))).not.toContain("Dining");
+  });
+
+  it("marks our own label until the owner chooses", () => {
+    const labelled = record({
+      providerCategory: null,
+      automaticCategory: "dining",
+    });
+    const mark = />Auto</;
+    expect(renderResults(ready([labelled]))).toContain("Dining");
+    expect(renderResults(ready([labelled]))).toMatch(mark);
+    expect(renderDetail(labelled, rules)).toMatch(mark);
+    expect(renderDetail(labelled, rules)).toContain("Use original (Dining)");
+    for (const change of [
+      { categoryOverride: "health" },
+      { ruleCategory: "health" },
+      { automaticCategory: null, providerCategory: "health" },
+    ]) {
+      const html = renderResults(ready([{ ...labelled, ...change }]));
+      expect(html).toContain("Health");
+      expect(html).not.toMatch(mark);
+    }
+    // It may be a move between two own accounts, and a label does not answer that.
+    const waiting = record({
+      ...labelled,
+      exclusion: { kind: "uncategorized", counterpartAccountId: null },
+    });
+    expect(renderResults(ready([waiting]))).toContain("Possible transfer");
+    expect(renderResults(ready([waiting]))).toContain("Dining");
+    expect(renderDetail(waiting)).toContain("until you say whether");
+    // An API from before labels sends none.
+    const older = { ...labelled, automaticCategory: undefined };
+    expect(renderResults(ready([older]))).toContain("Uncategorized");
   });
 
   it("comes back to a rule that was not saved", () => {

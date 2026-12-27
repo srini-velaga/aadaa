@@ -120,6 +120,10 @@ When a transaction does not count, mute the merchant and use a regular-weight mu
 
 A choice that also changes past months first says how many transactions would change, in the place where it was made, and its button repeats the number, such as “Change 12 and use it from now on”. The choices that leave the past alone are beside it.
 
+### A label of our own
+
+A category that [we set ourselves](adr/0040-automatic-labels.md) has a small mint “Auto” beside its name, in the list and in the details. It goes away once the owner chooses. Nothing explains it on the page.
+
 ### A category for more than one
 
 - [The category in the details](../apps/web/app/components/transactions/category-form.tsx) is one form: the category, “Use it for” (only this one, new ones, past and new ones), and the keyword. It starts at “Only this one”, and the rest appears when it is needed. Where a rule can't be used, one sentence says why.

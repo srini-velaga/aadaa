@@ -1491,6 +1491,8 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
+            /** @description Our own label, only where the source reported no category. The owner's category and rules win over it. */
+            automatic_category: components["schemas"]["Category"] | null;
             /** @description What the owner chose for this one, which wins over the others. */
             category_override: components["schemas"]["AnyCategory"] | null;
             /** Currency */
@@ -1536,10 +1538,10 @@ export interface components {
          * @description Provider adapters map their own taxonomy onto these values.
          * @enum {string}
          */
-        Category: "income" | "transfer" | "card_payment" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "other";
+        Category: "income" | "transfer" | "card_payment" | "received_from_people" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "sent_to_people" | "cash_and_checks" | "loan_payments" | "other";
         /** CategoryChoice */
         CategoryChoice: {
-            /** @description Null removes the override. Then one of the owner's rules or the original category is in effect. */
+            /** @description Null removes the override. Then one of the owner's rules, the original category or our own label is in effect. */
             category: components["schemas"]["AnyCategory"] | null;
         };
         /**
@@ -2373,7 +2375,7 @@ export interface components {
             account_id?: string | null;
             /**
              * Category
-             * @description The category in effect, after overrides and rules.
+             * @description The category in effect, after overrides, rules and labels.
              */
             category?: components["schemas"]["Category"] | "uncategorized" | string | null;
             /**
@@ -2874,6 +2876,8 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
+            /** @description Our own label, only where the source reported no category. The owner's category and rules win over it. */
+            automatic_category: components["schemas"]["Category"] | null;
             /** @description What the owner chose for this one, which wins over the others. */
             category_override: components["schemas"]["AnyCategory"] | null;
             /** Currency */
@@ -5106,7 +5110,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_id?: string | null;
-                /** @description The category in effect, after overrides and rules. */
+                /** @description The category in effect, after overrides, rules and labels. */
                 category?: components["schemas"]["Category"] | "uncategorized" | string | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;
@@ -5837,7 +5841,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_id?: string | null;
-                /** @description The category in effect, after overrides and rules. */
+                /** @description The category in effect, after overrides, rules and labels. */
                 category?: components["schemas"]["Category"] | "uncategorized" | string | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;

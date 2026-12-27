@@ -1,4 +1,7 @@
-"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0039."""
+"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0039.
+
+Our own labels are worked out here too, and never stored. See ADR 0040.
+"""
 
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -12,6 +15,7 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from financial_core.accounts import Money
 from financial_core.activity import Activity
+from financial_core.automatic_labels import automatic_category
 from financial_core.cash_flow import TransferDecision, TransferPair
 from financial_core.category_rules import CategoryRule, RuleBook
 from financial_core.ledger import Category, Transaction
@@ -1054,8 +1058,8 @@ def load_ledger(
 ) -> tuple[list[Transaction], list[TransferDecision]]:
     """Load every row that counts and transfer answer, as cash_flow expects them.
 
-    The demo has no left-out rows, category rules, own categories or banks. Its database
-    can be older than their tables, and its login has no access to them.
+    The demo has no left-out rows, category rules, own categories, labels or banks. Its
+    database can be older than their tables, and its login has no access to them.
     """
     # Each row is asked on its own, so a rule that changes in between does no harm.
     rules = RuleBook([] if demo else load_rules(conn, owner_id))
@@ -1105,6 +1109,8 @@ def load_ledger(
                 LeftOutTransaction.transaction_id.is_not(None).label("left_out"),
                 TransactionRow.merchant_key,
                 TransactionRow.known_since,
+                TransactionRow.category_detail,
+                TransactionRow.category_confidence,
                 CategoryOverride.own_category_id,
                 taken.c.since,
             )
@@ -1146,6 +1152,7 @@ def load_ledger(
                 left_out=not demo and row.left_out,
                 rule_category=rule.category if rule else None,
                 rule_keyword=rule.keyword if rule else None,
+                automatic_category=None if demo else label_for(row),
                 user_own_category=None if demo else row.own_category_id,
                 rule_own_category=rule.own_category if rule else None,
             )
@@ -1158,6 +1165,15 @@ def load_ledger(
         for decision in decisions
         if replaced.isdisjoint((decision.pair.outflow_id, decision.pair.inflow_id))
     ]
+
+
+def label_for(row: Row[Any]) -> Category | None:
+    """Our own label for a stored row that its source did not name."""
+    if row.provider_category is not None:
+        return None
+    return automatic_category(
+        row.merchant, row.amount, row.category_detail, row.category_confidence
+    )
 
 
 def _category(value: str | None) -> Category | None:

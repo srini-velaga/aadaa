@@ -116,13 +116,31 @@ export function isLeftOut({ exclusion }: TransactionRecord): boolean {
 
 type Categorized = Pick<
   TransactionRecord,
-  "categoryOverride" | "ruleCategory" | "providerCategory"
+  "categoryOverride" | "ruleCategory" | "providerCategory" | "automaticCategory"
 >;
+
+/** What it has without a choice or a rule of the owner's. */
+export function startingCategory({
+  providerCategory,
+  automaticCategory,
+}: Categorized): string | null {
+  return providerCategory ?? automaticCategory ?? null;
+}
+
+/** Whether the category in effect is our own label. */
+export function isAutomatic(transaction: Categorized): boolean {
+  return Boolean(
+    transaction.automaticCategory &&
+    !transaction.categoryOverride &&
+    !transaction.ruleCategory,
+  );
+}
+
 export function effectiveCategory(transaction: Categorized) {
   return (
     transaction.categoryOverride ??
     transaction.ruleCategory ??
-    transaction.providerCategory
+    startingCategory(transaction)
   );
 }
 
@@ -158,10 +176,16 @@ export function describeExclusion(
     return "This transaction does not count because its currency is not supported.";
   if (exclusion.kind === "left_out_by_owner")
     return `You chose not to count this transaction in ${totalName(transaction, categories)}.`;
-  if (exclusion.kind === "not_counted_category")
-    return `You chose that ${categoryLabel(effectiveCategory(transaction), categories)} does not count.`;
+  if (exclusion.kind === "not_counted_category") {
+    const id = effectiveCategory(transaction);
+    return categories.some((category) => category.id === id && category.own)
+      ? `You chose that ${categoryLabel(id, categories)} does not count.`
+      : "Money in this category is kept apart from income and spending.";
+  }
   if (exclusion.kind === "uncategorized")
-    return "This transaction does not count until it has a category.";
+    return isAutomatic(transaction)
+      ? "This transaction does not count until you say whether it is a transfer."
+      : "This transaction does not count until it has a category.";
   if (exclusion.kind === "card_payment") {
     if (!exclusion.counterpartAccountId)
       return "This card payment does not count because no matching transaction is known.";

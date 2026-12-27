@@ -12,6 +12,8 @@ import { filterQuery } from "./filters";
 type Page = components["schemas"]["TransactionPage"] &
   Partial<components["schemas"]["OwnTransactionPage"]>;
 
+type Newer = "transfers" | "rule_keyword" | "automatic_category";
+
 export function readExclusion(
   exclusion: Page["items"][number]["exclusion"],
 ): TransactionExclusion | null {
@@ -24,9 +26,9 @@ export function readExclusion(
 }
 
 export function readRow(
-  // The demo's API can be from before RKI-109 and RKI-186.
-  row: Omit<Page["items"][number], "transfers" | "rule_keyword"> &
-    Partial<Pick<Page["items"][number], "transfers" | "rule_keyword">>,
+  // The demo's API can be from before RKI-109, RKI-186 and RKI-191.
+  row: Omit<Page["items"][number], Newer> &
+    Partial<Pick<Page["items"][number], Newer>>,
 ): TransactionRecord {
   return {
     id: row.id,
@@ -40,6 +42,7 @@ export function readRow(
     categoryOverride: row.category_override,
     ruleCategory: row.rule_category,
     ruleKeyword: row.rule_keyword,
+    automaticCategory: row.automatic_category,
     exclusion: readExclusion(row.exclusion),
     transfers: row.transfers?.map(({ other, ...pair }) => ({
       outflowId: pair.outflow_id,

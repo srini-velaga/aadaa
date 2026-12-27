@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from financial_core.ledger import SPENDING, Category
+from financial_core.ledger import LABELS, SPENDING, Category
 from postgres import admin, runtime  # noqa: F401
 from postgres_imports import CAFE, HEAD, PREVIEW, SHOP, confirm_url, file, send  # noqa: F401
 from postgres_ledger import (
@@ -266,11 +266,11 @@ def test_a_rule_can_set_every_category_but_not_replace_every_one(
     with admin.begin() as conn:
         rows = {
             category: record(conn, owners[1], str(category), provider_category=category)
-            for category in (*Category, None)
+            for category in (*sorted(set(Category) - LABELS), None)
         }
         name = conn.scalar(select(TransactionRow.merchant).limit(1))
         assert name
-    free = {None, *SPENDING}
+    free = {None, *SPENDING - LABELS}
     url, before = rule_url(rows[None]), listed(call)
     wrong: tuple[dict[str, Any], ...] = (
         {},

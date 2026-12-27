@@ -3,6 +3,7 @@
 import os
 
 import pytest
+from financial_core.ledger import CATEGORY_NAMES
 from playwright.sync_api import expect, sync_playwright
 from postgres import admin  # noqa: F401
 from postgres_ledger import record
@@ -183,5 +184,5 @@ def test_browser_own_categories(
         sign_in(second, list(USERS)[1])
         second.goto(url + "/transactions")
         options = second.get_by_label("Category", exact=True).locator("option")
-        expect(options).to_have_count(16)
+        expect(options).to_have_count(len(CATEGORY_NAMES) + 2)
         browser.close()
