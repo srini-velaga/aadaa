@@ -6,11 +6,22 @@ import {
 } from "../transactions/transactions.format";
 
 export type AlertList = components["schemas"]["Alerts"];
-export type Alert = AlertList["alerts"][number];
+const kinds = [
+  "bank_sign_in",
+  "above_usual",
+  "usual_reached",
+  "paycheck",
+] as const;
+/** One that this page can show. */
+export type Alert = Extract<
+  AlertList["alerts"][number],
+  { kind: (typeof kinds)[number] }
+>;
 
+/** Newer kinds are left out, because the API is deployed on its own. */
 export function knownAlerts(list: AlertList) {
-  return list.alerts.filter(({ kind }) =>
-    ["bank_sign_in", "above_usual", "usual_reached", "paycheck"].includes(kind),
+  return list.alerts.filter((alert): alert is Alert =>
+    kinds.some((kind) => kind === alert.kind),
   );
 }
 export function unread(alerts: Alert[], hidden: readonly string[]) {

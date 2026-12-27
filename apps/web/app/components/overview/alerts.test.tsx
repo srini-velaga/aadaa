@@ -20,7 +20,9 @@ import {
 } from "./alert-model";
 
 it("names each alert, including unnamed banks and the owner's categories", () => {
-  expect(fixture("all").alerts.map((a) => alertText(a, categories))).toEqual([
+  expect(
+    knownAlerts(fixture("all")).map((a) => alertText(a, categories)),
+  ).toEqual([
     "Chase needs a new sign-in",
     "Dining is $80 above usual",
     "Groceries hit its usual month",
@@ -38,7 +40,7 @@ it("keeps API order and hides unknown, read and still saving alerts", () => {
   expect(
     unread([{ ...bank, read: true }, pay, above, reached], ["above"]),
   ).toEqual([pay, reached]);
-  expect(unread(fixture("read").alerts, [])).toEqual([]);
+  expect(unread(knownAlerts(fixture("read")), [])).toEqual([]);
 });
 it("chooses a bank, a category in Compare, or the month of pay", () => {
   expect(destination(bank)).toEqual({ bank: bank.connection_id });
@@ -72,7 +74,7 @@ it("opens only what the returned months still have", () => {
   ).toBe(4);
 });
 it("uses a positive usual amount only in its category and month, even after reading", () => {
-  const list = fixture("read").alerts;
+  const list = knownAlerts(fixture("read"));
   expect(usualMonth(list, "month", above.period, "dining")).toBe("49.85");
   expect(usualMonth(list, "month", above.period, "groceries")).toBe("250");
   expect(usualMonth(list, "month", above.period, "housing")).toBeUndefined();
