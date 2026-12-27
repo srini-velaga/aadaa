@@ -205,6 +205,8 @@ class PretendAuth:
             return 200, self.user(user)
         if path.startswith("/factors"):
             return self.change_factors(method, path, access, body)
+        if (method, path) == ("GET", "/passkeys"):
+            return 200, []
         assert path in ("/logout?scope=local", "/logout?scope=others"), path
         if self.logout_status == 204:
             local = path.endswith("local")
@@ -711,6 +713,8 @@ def test_browser_says_when_someone_has_no_access_yet(
 ) -> None:
     pretend, issuer = auth
     pretend.factors[1].clear()
+    # The page then looks for them right after the first code.
+    monkeypatch.setenv("PASSKEYS", "on")
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         with admin.begin() as conn:
             conn.execute(
