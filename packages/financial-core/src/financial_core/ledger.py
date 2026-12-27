@@ -109,6 +109,9 @@ class Transaction:
     # Which of them do count depends on the whole ledger. See ADR 0042.
     card: str | None = None
     card_counts: bool = False
+    # The source's own finer category, in its words. It only tells where a transfer
+    # went, see ADR 0045, and what an automatic label is, see ADR 0040.
+    category_detail: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Money):
