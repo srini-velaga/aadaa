@@ -26,6 +26,7 @@ from financial_core.recurring import recurring_payments
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 
+from database import sample_card
 from database.alerts import forget_read, mark_read, read_alerts
 from database.balances import accounts_on
 from database.ledger import load_ledger
@@ -224,6 +225,7 @@ def _sample(conn: Connection, owner_id: UUID) -> list[_Found]:
     return [
         *alerts(owner_id, accounts, ledger, decisions, day),
         *price_alerts(recurring, day),
+        *_quarters([(sample_card.PRODUCT, sample_card.HELD)], day),
     ]
 
 

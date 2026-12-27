@@ -101,8 +101,15 @@ back removes them.
 | `DELETE /v1/accounts/{id}/card` | Takes the pick back, with the added rates |
 | `POST /v1/accounts/{id}/card/rates` | Adds a rate with `request_id`, `rate`, `categories`, `starts_on` and `ends_on`, and returns the card's rewards |
 | `DELETE /v1/accounts/{id}/card/rates/{rate_id}` | Removes an added rate |
+| `GET /v1/demo/card-rewards` | The same answer as `GET /v1/card-rewards`, for the synthetic owner on the last day of the sample |
 
 A person can add 200 rates.
+
+The [demo's card](../../database/sample_card.py) and its bank are made up. It is part of the code
+and stored nowhere, so the demo's database needs no card tables, and nobody can pick it for a real
+account. Its rotating categories are filled in for the sample's last quarter, not for the next one.
+The sample has no codes from a bank, so only groceries, dining and travel can earn a rate of their
+own.
 
 ## Rollout
 

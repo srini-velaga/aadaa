@@ -30,6 +30,7 @@ from pydantic import (
 )
 from sqlalchemy import Connection
 
+from database import sample_card
 from database.balances import RequestConflict, accounts_on
 from database.ledger import load_ledger
 from database.picked_cards import (
@@ -43,12 +44,16 @@ from database.picked_cards import (
 )
 
 from .accounts import NOT_FOUND, Access, Day, RequestId, _storable, today
+from .demo import DemoAccess
 from .overview import _text
 from .storage import check_card_rates
 from .transactions import SIGN_IN
 
 router = APIRouter(
     prefix="/v1", responses=SIGN_IN | {503: {"description": "Unavailable"}}
+)
+demo_router = APIRouter(
+    prefix="/v1/demo", responses={503: {"description": "Demo unavailable"}}
 )
 CONFLICT = {
     409: {
@@ -282,6 +287,23 @@ def _report(
     return accounts, shown, day.year
 
 
+def _answer(
+    accounts: list[Account], shown: dict[UUID, RewardCard], year: int
+) -> CardRewardsReport:
+    return CardRewardsReport(
+        as_of=datetime.now(UTC),
+        year=year,
+        cards=[
+            shown.get(a.id)
+            or RewardCard(
+                account_id=a.id, card=None, since=None, earned=None, rates=[], added=[]
+            )
+            for a in accounts
+            if a.kind == AccountType.CREDIT_CARD and a.archived_at is None
+        ],
+    )
+
+
 def _one(conn: Connection, owner_id: UUID, account_id: UUID) -> RewardCard:
     held = held_cards(conn, owner_id, account_id)
     return _report(conn, owner_id, held)[1][account_id]
@@ -315,19 +337,21 @@ def rewards(access: Access) -> CardRewardsReport:
     The amounts are in no total of the overview or the cash flow.
     """
     conn, owner_id = access
-    accounts, shown, year = _report(conn, owner_id, held_cards(conn, owner_id))
-    return CardRewardsReport(
-        as_of=datetime.now(UTC),
-        year=year,
-        cards=[
-            shown.get(a.id)
-            or RewardCard(
-                account_id=a.id, card=None, since=None, earned=None, rates=[], added=[]
-            )
-            for a in accounts
-            if a.kind == AccountType.CREDIT_CARD and a.archived_at is None
-        ],
-    )
+    return _answer(*_report(conn, owner_id, held_cards(conn, owner_id)))
+
+
+@demo_router.get("/card-rewards")
+def demo_rewards(access: DemoAccess) -> CardRewardsReport:
+    """The rewards of the synthetic owner's made-up card. No sign-in is needed."""
+    conn, owner_id = access
+    ledger, decisions = load_ledger(conn, owner_id, demo=True)
+    accounts = accounts_on(conn, owner_id, today(), demo=True)
+    # The sample ends on a fixed day, so that is its today.
+    day = max((row.posted_on for row in ledger), default=today())
+    held = [sample_card.HELD]
+    found = card_rewards(owner_id, accounts, ledger, decisions, held, day)
+    shown = {one.account_id: _card(sample_card.PRODUCT, one) for one in found}
+    return _answer(accounts, shown, day.year)
 
 
 @router.put("/accounts/{account_id}/card", responses=NOT_FOUND | CONFLICT)
