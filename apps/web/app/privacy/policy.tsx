@@ -115,7 +115,7 @@ export function Policy() {
             ],
             [
               "Accounts",
-              "Names, types, last digits, balances, credit limits and your notes.",
+              "Names, types, last digits, balances, credit limits, your notes, and for a credit card, which card it is and the bonus categories you add.",
               "From you or your bank.",
             ],
             [

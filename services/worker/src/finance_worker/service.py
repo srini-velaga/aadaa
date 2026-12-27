@@ -2,7 +2,7 @@
 
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from threading import Timer
@@ -16,6 +16,7 @@ from sqlalchemy import Engine
 
 from database.jobs import Task
 
+from .cards import refresh_cards
 from .jobs import Access, Queue, run_job, sweep
 
 logger = logging.getLogger(__name__)
@@ -49,8 +50,15 @@ def _stop() -> None:
     os._exit(1)
 
 
-def create_worker(engine: Engine, queue: Queue, access: Access) -> FastAPI:
+def create_worker(
+    engine: Engine,
+    queue: Queue,
+    access: Access,
+    card_list: Callable[[], bytes] | None = None,
+) -> FastAPI:
     """Build the app. The engine logs in as database.provision_worker.WORKER.
+
+    Without a way to fetch the list of credit cards, that one is never refreshed.
 
     The endpoints check no credentials themselves. See ADR 0018 for the settings that
     keep the service private.
@@ -68,6 +76,9 @@ def create_worker(engine: Engine, queue: Queue, access: Access) -> FastAPI:
         """Cloud Scheduler calls this."""
         with limited():
             complete = sweep(engine, queue)
+            # Last, so that no bank waits for it. It reports its own failures.
+            if card_list:
+                refresh_cards(engine, card_list)
         if not complete:
             raise HTTPException(503, "Some tasks were not sent")
 

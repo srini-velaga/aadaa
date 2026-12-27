@@ -35,6 +35,8 @@ FILES = {
     "activity": "activity_events",
     "page_openings": "page_openings",
     "alerts_you_read": "alert_reads",
+    "cards_you_picked": "picked_cards",
+    "card_rates_you_added": "added_card_rates",
 }
 # Everything else must be named here with a reason, or a test fails.
 LEFT_OUT_TABLES = {
@@ -42,6 +44,9 @@ LEFT_OUT_TABLES = {
     "page_totals": "Counts of a day without any person.",
     "cost_months": "What a month cost, without any person.",
     "deleted_account_costs": "Counts of deleted accounts, without any person.",
+    "card_products": "A public list of credit cards, without any person.",
+    "card_rates": "Belongs to that list.",
+    "card_list_refresh": "When that list is fetched again.",
     "identities": "Links the sign-in to that ID.",
     "passkey_sessions": "Technical record of a sign-in. The log has its time.",
     "erasures": "An owner who asked to be deleted cannot export any more.",

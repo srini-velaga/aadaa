@@ -6,6 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
+from financial_core.card_rewards import RewardCategory, RewardUnit
 from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import LABELS, SPENDING, Category
@@ -983,6 +984,116 @@ class CostMonth(Base):
     plaid_bill: Mapped[Decimal]
     saved_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.clock_timestamp()
+    )
+
+
+class CardProduct(Base):
+    """A credit card that a bank offers, from a public list. It names nobody, ADR 0046.
+
+    Write with database.card_list."""
+
+    __tablename__ = "card_products"
+    # The list's own name for it, such as us-harbor-everyday.
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    issuer: Mapped[str]
+    # In USD. Null when the list doesn't say.
+    annual_fee: Mapped[Decimal | None]
+    unit: Mapped[str]
+    # False once the list no longer has it. People may still hold it.
+    listed: Mapped[bool]
+    __table_args__ = (
+        sa.CheckConstraint(
+            sa.column("unit").in_([u.value for u in RewardUnit]), name="reward_unit"
+        ),
+        sa.CheckConstraint(
+            "annual_fee >= 0 AND annual_fee < 'Infinity'::numeric", name="usable_fee"
+        ),
+    )
+
+
+class CardRateRow(Base):
+    """What a card earns, in the list's own words. A changed rate is a new row."""
+
+    __tablename__ = "card_rates"
+    card_id: Mapped[str] = mapped_column(
+        sa.ForeignKey("card_products.id"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True, server_default=sa.func.gen_random_uuid()
+    )
+    # Null for the rate of every purchase that no other one covers.
+    label: Mapped[str | None]
+    rate: Mapped[Decimal]
+    limit_amount: Mapped[Decimal | None]
+    limit_currency: Mapped[str | None]
+    limit_period: Mapped[str | None]
+    # The day we first saw it. Null if the card came with it.
+    starts_on: Mapped[date | None]
+    # The first day on which it no longer counts.
+    ended_on: Mapped[date | None]
+    __table_args__ = (
+        sa.CheckConstraint(
+            "rate >= 0 AND rate < 'Infinity'::numeric", name="usable_rate"
+        ),
+        sa.CheckConstraint("ended_on >= starts_on", name="ends_after_it_starts"),
+    )
+
+
+class CardListRefresh(Base):
+    """When the card list is due again. The table has one row at most."""
+
+    __tablename__ = "card_list_refresh"
+    single: Mapped[bool] = mapped_column(primary_key=True, server_default=sa.true())
+    next_try_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    succeeded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (sa.CheckConstraint("single", name="one_row"),)
+
+
+class PickedCard(Base):
+    """Which card of the public list one of the owner's accounts is. See ADR 0047."""
+
+    __tablename__ = "picked_cards"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    card_id: Mapped[str] = mapped_column(sa.ForeignKey("card_products.id"))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"],
+            ["accounts.owner_id", "accounts.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class AddedCardRate(Base):
+    """What the owner says that their card earns for some categories. See ADR 0047."""
+
+    __tablename__ = "added_card_rates"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID]
+    # In percent, or in points or miles for a dollar.
+    rate: Mapped[Decimal]
+    categories: Mapped[list[str]] = mapped_column(ARRAY(sa.String()))
+    # The first and the last day on which it counts. Null is open.
+    starts_on: Mapped[date | None]
+    ends_on: Mapped[date | None]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"],
+            ["picked_cards.owner_id", "picked_cards.account_id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("rate > 0 AND rate <= 100", name="added_rate"),
+        sa.CheckConstraint(
+            "cardinality(categories) > 0 AND array_position(categories, NULL) IS NULL "
+            "AND categories <@ ARRAY["
+            + ", ".join(f"'{c.value}'" for c in RewardCategory)
+            + "]::varchar[]",
+            name="added_categories",
+        ),
+        sa.CheckConstraint("ends_on >= starts_on", name="added_dates"),
     )
 
 

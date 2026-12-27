@@ -152,6 +152,25 @@ def provision_private() -> None:
         conn.execute("""
             GRANT SELECT, INSERT, DELETE ON public.not_recurring TO finance_private
         """)
+        # Which card an account is, and the rates that the owner added, ADR 0047. The
+        # list of cards is public, and only the worker changes it.
+        conn.execute("""
+            GRANT SELECT ON public.card_products, public.card_rates TO finance_private
+        """)
+        for table in ("card_products", "card_rates"):
+            conn.execute(
+                sql.SQL("""
+                    CREATE POLICY private_reads ON public.{} FOR SELECT
+                        TO finance_private USING (true)
+                """).format(sql.Identifier(table))
+            )
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE, UPDATE (card_id) ON public.picked_cards
+                TO finance_private
+        """)
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE ON public.added_card_rates TO finance_private
+        """)
         # It can ask for the deletion. Only the worker can carry it out.
         conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""

@@ -148,6 +148,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/accounts/{account_id}/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pick
+         * @description Say which card an account is, or change it. Returns its rewards.
+         *
+         *     What the owner added stays when they pick another card. Repeating it is safe.
+         */
+        put: operations["pick_v1_accounts__account_id__card_put"];
+        post?: never;
+        /**
+         * Take Back
+         * @description Forget which card an account is, and every rate that the owner added to it.
+         *
+         *     An account without a card gives the same answer, so repeating it is safe.
+         */
+        delete: operations["take_back_v1_accounts__account_id__card_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{account_id}/card/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add
+         * @description Say what the card earns for some categories. Returns its rewards.
+         *
+         *     It counts before the card's own rates, also when it is lower. Use it for rotating
+         *     or chosen categories, and for a rate that the list doesn't have. Pick the card
+         *     first.
+         */
+        post: operations["add_v1_accounts__account_id__card_rates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{account_id}/card/rates/{rate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove
+         * @description Remove a rate that the owner added. One that is gone gives the same answer.
+         */
+        delete: operations["remove_v1_accounts__account_id__card_rates__rate_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/accounts/{account_id}/holdings": {
         parameters: {
             query?: never;
@@ -284,6 +356,51 @@ export interface paths {
          * @description Write an error that someone's browser ran into to the log, without the person.
          */
         post: operations["report_browser_error_v1_browser_errors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/card-products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Card Products
+         * @description List every card that can be picked, by name. The same for everyone.
+         *
+         *     It has a few hundred, so search it where it is shown. Then what a person types
+         *     stays with them. The screen has to name OpenCard DB and its license, CC BY 4.0.
+         */
+        get: operations["card_products_v1_card_products_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/card-rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rewards
+         * @description Estimate what each credit card earned this year, with every rate it has.
+         *
+         *     The amounts are in no total of the overview or the cash flow.
+         */
+        get: operations["rewards_v1_card_rewards_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1539,6 +1656,38 @@ export interface components {
              */
             id: string;
         };
+        /** AddedCardRate */
+        AddedCardRate: {
+            /**
+             * Categories
+             * @description Kinds of purchases. Flights, hotels and car rentals are travel.
+             */
+            categories: components["schemas"]["RewardCategory"][];
+            /**
+             * Earned
+             * @description About how much in USD, with a point or a mile as one cent. Below zero when refunds were more than purchases.
+             */
+            earned: string | null;
+            /**
+             * Ends On
+             * @description The last day it counts. Null is open.
+             */
+            ends_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description That of the card's rotating or chosen rate, if this is as high. */
+            limit: components["schemas"]["Limit"] | null;
+            /** Rate */
+            rate: string;
+            /**
+             * Starts On
+             * @description The first day it counts. Null is open.
+             */
+            starts_on: string | null;
+        };
         /** Ahead */
         Ahead: {
             /**
@@ -1893,6 +2042,52 @@ export interface components {
              * @description True counts every payment to this card as spending while it isn't linked, also new ones. False takes that back.
              */
             counted: boolean;
+        };
+        /** CardProduct */
+        CardProduct: {
+            /**
+             * Annual Fee
+             * @description The current one in USD. Null means unknown, never zero.
+             */
+            annual_fee: string | null;
+            /** Id */
+            id: string;
+            /** Issuer */
+            issuer: string;
+            /**
+             * Listed
+             * @description False once the list no longer has it. People may still hold it.
+             */
+            listed: boolean;
+            /** Name */
+            name: string;
+            /** @description What a rate of 3 is: 3% back, or 3 points or miles for a dollar. */
+            unit: components["schemas"]["RewardUnit"];
+        };
+        /** CardRewardsReport */
+        CardRewardsReport: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Cards
+             * @description Every credit card account that is not archived.
+             */
+            cards: components["schemas"]["RewardCard"][];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Year
+             * @description The calendar year that the amounts are for.
+             */
+            year: number;
         };
         /** CashFlow */
         CashFlow: {
@@ -2744,6 +2939,20 @@ export interface components {
              */
             left_out: boolean;
         };
+        /** Limit */
+        Limit: {
+            /**
+             * Amount
+             * @description Spending in USD in each period.
+             */
+            amount: string;
+            period: components["schemas"]["LimitPeriod"];
+        };
+        /**
+         * LimitPeriod
+         * @enum {string}
+         */
+        LimitPeriod: "month" | "quarter" | "year";
         /** LinkedAccount */
         LinkedAccount: {
             /**
@@ -2796,6 +3005,40 @@ export interface components {
              * @description Opens Plaid Link once. Keep it in memory only, never in browser storage.
              */
             link_token: string;
+        };
+        /** ListedRate */
+        ListedRate: {
+            /**
+             * Categories
+             * @description Kinds of purchases. Flights, hotels and car rentals are travel.
+             */
+            categories: components["schemas"]["RewardCategory"][];
+            /**
+             * Earned
+             * @description Null if nothing tells which purchases earn this rate. They then count at the card's normal rate. Also null without any transactions.
+             */
+            earned: string | null;
+            /**
+             * Ended On
+             * @description The first day on which it no longer counted. Null while it does.
+             */
+            ended_on: string | null;
+            /** @description For a rotating or a chosen one, the list doesn't say which categories count now. The owner can add them. */
+            kind: components["schemas"]["RateKind"];
+            /**
+             * Label
+             * @description In the list's own words. Null is the rate of everything else.
+             */
+            label: string | null;
+            /** @description Null without one, and for one that we can't read. */
+            limit: components["schemas"]["Limit"] | null;
+            /** Rate */
+            rate: string;
+            /**
+             * Starts On
+             * @description When we first saw a new rate. Null if the card came with it.
+             */
+            starts_on: string | null;
         };
         /** MonthlyFlow */
         MonthlyFlow: {
@@ -2899,6 +3142,32 @@ export interface components {
              * @description Create one for each new save and send the same one when retrying it. A retry returns the original. Different details return 409.
              */
             request_id: string;
+        };
+        /** NewCardRate */
+        NewCardRate: {
+            /** Categories */
+            categories: components["schemas"]["RewardCategory"][];
+            /**
+             * Ends On
+             * @description The last day it counts.
+             */
+            ends_on?: string | null;
+            /**
+             * Rate
+             * @description In percent, or in points or miles for each dollar, as the card's unit says. Above 0 and at most 100.
+             */
+            rate: string;
+            /**
+             * Request Id
+             * Format: uuid
+             * @description Create one for each new save and send the same one when retrying it. A retry returns the original. Different details return 409.
+             */
+            request_id: string;
+            /**
+             * Starts On
+             * @description The first day it counts.
+             */
+            starts_on?: string | null;
         };
         /** NewCategoryRule */
         NewCategoryRule: {
@@ -3182,6 +3451,14 @@ export interface components {
             /** Signature */
             signature: string;
         };
+        /** PickedCard */
+        PickedCard: {
+            /**
+             * Card Id
+             * @description From the list of cards.
+             */
+            card_id: string;
+        };
         /** PointChange */
         PointChange: {
             /**
@@ -3351,6 +3628,11 @@ export interface components {
              */
             rise: string;
         };
+        /**
+         * RateKind
+         * @enum {string}
+         */
+        RateKind: "fixed" | "rotating" | "chosen";
         /** ReadAlert */
         ReadAlert: {
             /**
@@ -3519,6 +3801,48 @@ export interface components {
              */
             valued: string | null;
         };
+        /** RewardCard */
+        RewardCard: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Added
+             * @description What the owner added, without what ended before this year.
+             */
+            added: components["schemas"]["AddedCardRate"][];
+            /** @description Null until the owner picks it. */
+            card: components["schemas"]["CardProduct"] | null;
+            /**
+             * Earned
+             * @description The sum of what the rates earned. In no other total. Null if no rate can be used or nothing is known.
+             */
+            earned: string | null;
+            /**
+             * Rates
+             * @description Every rate that the card had this year, the highest first.
+             */
+            rates: components["schemas"]["ListedRate"][];
+            /**
+             * Since
+             * @description The first day that the amounts include. After January 1 when earlier transactions are not known. Null without any, or without a card.
+             */
+            since: string | null;
+        };
+        /**
+         * RewardCategory
+         * @description Kinds of purchases that a bank's detailed category can tell apart.
+         * @enum {string}
+         */
+        RewardCategory: "dining" | "groceries" | "gas" | "travel" | "flights" | "hotels" | "car_rentals" | "transit" | "streaming" | "drugstores" | "home_improvement" | "office_supplies" | "internet_and_phone" | "utilities" | "entertainment";
+        /**
+         * RewardUnit
+         * @description What a rate of 3 means: 3% back, or 3 points or miles for each dollar.
+         * @enum {string}
+         */
+        RewardUnit: "percent" | "points" | "miles";
         /**
          * Rhythm
          * @enum {string}
@@ -4419,6 +4743,247 @@ export interface operations {
             };
         };
     };
+    pick_v1_accounts__account_id__card_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickedCard"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardCard"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not an open credit card, no card is picked, or the request ID was used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    take_back_v1_accounts__account_id__card_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_v1_accounts__account_id__card_rates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCardRate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardCard"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not an open credit card, no card is picked, or the request ID was used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_v1_accounts__account_id__card_rates__rate_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+                rate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     holdings_v1_accounts__account_id__holdings_get: {
         parameters: {
             query?: never;
@@ -4750,6 +5315,88 @@ export interface operations {
             };
             /** @description Too many reports in one hour */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    card_products_v1_card_products_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardProduct"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rewards_v1_card_rewards_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardRewardsReport"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

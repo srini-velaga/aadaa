@@ -45,6 +45,13 @@ class Activity(StrEnum):
     OWN_CATEGORY_CHANGED = "own_category_changed"
     OWN_CATEGORY_REMOVED = "own_category_removed"
 
+    # The record is the account. Never which card it is.
+    CARD_PICKED = "card_picked"
+    CARD_PICK_REMOVED = "card_pick_removed"
+    # The record is the rate that the owner added.
+    CARD_RATE_ADDED = "card_rate_added"
+    CARD_RATE_REMOVED = "card_rate_removed"
+
     # The record is the consent.
     BANK_LINK_STARTED = "bank_link_started"
     INVESTMENTS_STARTED = "investments_started"

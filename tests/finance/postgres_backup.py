@@ -130,7 +130,9 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
             INSERT INTO page_totals VALUES (now(), 'overview', 3, 2);
             INSERT INTO deleted_account_costs VALUES (now(), 1, 0, 9);
             INSERT INTO cost_months VALUES
-                (now(), 3, 1, 90, 0.30, 0.30, 0.42, 0, 0, 0, 0.9)
+                (now(), 3, 1, 90, 0.30, 0.30, 0.42, 0, 0, 0, 0.9);
+            INSERT INTO card_rates (card_id, rate) VALUES ('us-harbor', 1.5);
+            INSERT INTO card_list_refresh (next_try_at) VALUES (now())
         """)
     before = contents(ready.admin)
     assert all(rows for table, rows in before.items() if table != "erasures")

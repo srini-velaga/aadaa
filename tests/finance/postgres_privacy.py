@@ -67,8 +67,10 @@ from database.ledger import answer_transfer, set_category, set_left_out
 from database.linking import record_consent, use_consent
 from database.models import (
     AccountRow,
+    AddedCardRate,
     BankConsent,
     Base,
+    CardProduct,
     CategoryRule,
     Confirmation,
     ConnectionCredential,
@@ -80,6 +82,7 @@ from database.models import (
     Owner,
     Passkey,
     PasskeySession,
+    PickedCard,
     PossibleCopy,
     ProviderConnection,
     SyncJob,
@@ -219,8 +222,9 @@ class Owners:
             )
 
 
-# These tables hold totals without any person.
+# These tables hold totals without any person, and a public list of cards.
 OF_NOBODY = {"page_totals", "cost_months", "deleted_account_costs"}
+OF_NOBODY |= {"card_products", "card_rates", "card_list_refresh"}
 
 
 def owned(engine: Engine, owner: UUID) -> dict[str, int]:
@@ -266,6 +270,15 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
     """Put at least one row of the owner into every table but the erasures."""
     with owner_transaction(engine, owner) as conn:
         out = record(conn, owner, "out", merchant=SHOP, account_id=CHECKING)
+        # The login here can't read the list, so this doesn't go through pick_card.
+        card = {"owner_id": owner, "account_id": CARD}
+        conn.execute(sa.insert(PickedCard).values(card_id="us-harbor", **card))
+        kinds = ["dining", "gas"]
+        conn.execute(
+            sa.insert(AddedCardRate).values(
+                id=UUID(int=903), rate=5, categories=kinds, **card
+            )
+        )
         back = record(conn, owner, "back", "75", account_id=CARD)
         trips = add_category(conn, owner, "Synthetic trips", CountsAs.SPENDING)
         assert set_category(conn, owner, out, trips.id)
@@ -358,6 +371,16 @@ def two(
     ):
         # Without this, the events for owner 1 would also reach owner 2.
         with admin.begin() as conn:
+            conn.execute(
+                sa.insert(CardProduct).values(
+                    id="us-harbor",
+                    name="Harbor",
+                    issuer="Harbor Bank",
+                    annual_fee=95,
+                    unit="points",
+                    listed=True,
+                )
+            )
             conn.execute(
                 sa.update(ProviderConnection)
                 .where(ProviderConnection.owner_id == owners[2])
@@ -998,6 +1021,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(CategoryRule))
         conn.execute(sa.delete(OwnCategory))
         conn.execute(sa.delete(NotRecurring))
+        conn.execute(sa.delete(PickedCard))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])
     with pytest.raises(sa.exc.IntegrityError):
