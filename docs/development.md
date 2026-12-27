@@ -157,6 +157,8 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0026 | Which cards aren't linked, so that payments to them count as spending. The payments stay | Any such answer is stored |
+| 0025 | The four categories for what arrives without one | Any of them is stored |
 | 0024 | The categories that owners can add | Any own category is stored |
 | 0023 | That a category rule can look for a keyword. Rules for a merchant stay | Any rule for a keyword is stored |
 | 0022 | Which passkeys people allowed, so they have to add them again. The codes still work | Never |

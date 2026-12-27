@@ -27,7 +27,12 @@ import {
 import { displayRows, transactionSign } from "./transaction-sign";
 import { RuleMatches } from "./rule-matches";
 import { categoryEffect, totalName } from "./transactions.format";
-import type { DownloadTransactions, RulePreview } from "./transactions.types";
+import type {
+  DownloadTransactions,
+  RulePreview,
+  UnlinkedCard,
+} from "./transactions.types";
+import { categories } from "../../(shell)/transactions/filters";
 
 const noop = () => {};
 
@@ -822,6 +827,87 @@ describe("leaving a transaction out", () => {
     expect(failed).toMatch(
       /role="alert".*Not saved\..*Don’t count in spending<\/button>/,
     );
+  });
+});
+
+describe("a payment to a card that isn't linked", () => {
+  const card = { payments: 3, counted: false, linked: false, latest: true };
+  const payment = (unlinkedCard: UnlinkedCard | null) =>
+    record({
+      amount: "-120.00",
+      providerCategory: "card_payment",
+      exclusion: { kind: "card_payment", counterpartAccountId: null },
+      unlinkedCard,
+    });
+  const list = (
+    transaction: TransactionRecord,
+    props: Partial<Parameters<typeof TransactionResults>[0]> = {},
+  ) =>
+    renderToStaticMarkup(
+      <TransactionResults
+        state={ready([transaction])}
+        accounts={syntheticTransactionAccounts}
+        categories={syntheticTransactionCategories}
+        onOpen={noop}
+        onLoadMore={noop}
+        onRetry={noop}
+        onRemoveFilter={noop}
+        onClearFilters={noop}
+        onAnswerCard={noop}
+        {...props}
+      />,
+    );
+
+  it("asks once per card on the list, and only where it can be saved", () => {
+    const html = list(payment(card));
+    expect(html).toContain("This card isn’t linked");
+    expect(html).toContain("Count 3 payments as spending");
+    expect(html).toContain('href="/accounts"');
+    for (const other of [
+      list(payment({ ...card, latest: false })),
+      list(payment({ ...card, counted: true })),
+      list(payment(null)),
+      list(payment(card), { onAnswerCard: undefined }),
+    ])
+      expect(other).not.toContain("This card");
+  });
+
+  it("keeps the answer beside the payment, where it can be taken back", () => {
+    const answered = payment({ ...card, counted: true });
+    const cardSaves = { [answered.id]: { status: "saved" } } as const;
+    const html = list(answered, { cardSaves });
+    expect(html).toContain("3 payments to this card count as spending.");
+    expect(html).toContain("Take back");
+    expect(list(payment(null), { cardSaves })).toContain("no longer count");
+  });
+
+  it("asks in the details of every payment to the card", () => {
+    const show = (unlinkedCard: UnlinkedCard) =>
+      renderDetail(payment(unlinkedCard), { onAnswerCard: noop });
+    expect(show({ ...card, payments: 1, latest: false })).toContain(
+      "Count 1 payment as spending",
+    );
+    expect(
+      show({ ...card, payments: 1, counted: true, linked: true }),
+    ).toContain(
+      "This card is linked now. 1 payment from before still counts as spending.",
+    );
+    expect(renderDetail(payment(card))).not.toContain("This card isn’t linked");
+  });
+
+  it("says when the answer was not saved", () => {
+    const html = renderDetail(payment(card), {
+      onAnswerCard: noop,
+      cardSave: { status: "failed", error: "Your answer was not saved." },
+    });
+    expect(html).toMatch(/role="alert".*Your answer was not saved/);
+    expect(html).toContain("Count 3 payments as spending");
+  });
+
+  it("is a category that only the answer gives", () => {
+    const html = renderDetail(payment(card), { categories });
+    expect(html).toContain("Loan payments</option>");
+    expect(html).not.toContain("Unlinked cards</option>");
   });
 });
 

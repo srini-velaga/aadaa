@@ -24,8 +24,11 @@ const labels = {
   sent_to_people: "Sent to people",
   cash_and_checks: "Cash and checks",
   loan_payments: "Loan payments",
+  unlinked_cards: "Unlinked cards",
   other: "Other",
 } satisfies Record<components["schemas"]["Category"], string>;
+
+export const UNLINKED_CARDS = "unlinked_cards";
 
 const notSpending = [
   "income",
@@ -65,6 +68,13 @@ export function withOwn(
 /** Null for anything that can't be a category. Only the API knows whose an own one is. */
 export function readCategory(id: string | null) {
   return id !== null && uuid.test(id) ? id : builtIn(id);
+}
+
+/** Those that a person can give. Only the answer about a card gives that one. */
+export function choosable<Option extends { id: string }>(
+  options: readonly Option[],
+) {
+  return options.filter(({ id }) => id !== UNLINKED_CARDS);
 }
 
 function builtIn(id: string | null) {

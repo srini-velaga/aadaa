@@ -239,12 +239,22 @@ def test_a_category_edit_changes_only_the_owners_answer(
         # No card row is known, so nothing may claim that purchases are counted.
         "exclusion": {"kind": "card_payment", "counterpart_account_id": None},
         "transfers": [],
+        "unlinked_card": {
+            "payments": 1,
+            "counted": False,
+            "linked": False,
+            "latest": True,
+        },
     }
     # A spending category makes it count, and saving it again changes nothing.
     for _ in range(2):
         saved = call(1, "PUT", url(mine), json={"category": "housing"})
         assert saved.pop("others") == []
-        assert saved == original | {"category_override": "housing", "exclusion": None}
+        assert saved == original | {
+            "category_override": "housing",
+            "exclusion": None,
+            "unlinked_card": None,
+        }
         assert saved in call(1, "GET", LIST)["items"]
         after = everything(admin)
         assert after.pop("category_overrides") == [(owners[1], mine, "housing", None)]

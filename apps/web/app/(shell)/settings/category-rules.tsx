@@ -13,12 +13,16 @@ import {
   TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 import type { TransactionCategoryOption } from "../../components/transactions/transactions.types";
-import { categories as builtIn } from "../transactions/filters";
+import {
+  categories as builtIn,
+  choosable,
+  UNLINKED_CARDS,
+} from "../transactions/filters";
 import { EditableRow, useSaves } from "./editable-row";
 import { type Rule, ruleName, ruleSource } from "./rules";
 
 const NAME = "Categories you always use";
-const spending = builtIn.filter((category) => category.spending);
+const spending = choosable(builtIn).filter((category) => category.spending);
 
 /** One keyword, with the panel to change or remove its category. */
 function RuleRow({
@@ -39,14 +43,21 @@ function RuleRow({
   const count = countTransactions(rule.transactions);
   const name = ruleName(rule);
   // An older rule, for exactly one merchant, stays within the built-in spending ones.
-  const choices = rule.keyword === null ? spending : categories;
+  const choices = rule.keyword === null ? spending : choosable(categories);
+  const forCard = rule.category === UNLINKED_CARDS;
+  const kind = forCard
+    ? "Card in"
+    : rule.keyword === null
+      ? "Exactly"
+      : "Contains";
   return (
     <EditableRow
       name={name}
-      title={`${rule.keyword === null ? "Exactly" : "Contains"} ${name}`}
+      title={`${kind} ${name}`}
       note={`${categoryLabel(rule.category, categories)}, used for ${count}`}
       busy={busy}
       unchanged={choice === rule.category}
+      changeable={!forCard}
       submitLabel={(task) =>
         task === "change" ? "Save category" : "Stop using it"
       }

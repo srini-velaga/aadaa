@@ -125,7 +125,11 @@ it.each(["dining", null])("saves the category %s", async (category) => {
   const { send, updateCategory } = source(new Response(), row);
   expect(
     await updateCategory({ transactionId: "a", categoryOverride: category }),
-  ).toEqual({ ok: true, change: { exclusion: null, transfers }, others: [] });
+  ).toEqual({
+    ok: true,
+    change: { exclusion: null, transfers, ruleCategory: null },
+    others: [],
+  });
   expect(send).toHaveBeenCalledWith(
     "/v1/transactions/{transaction_id}/category",
     expect.objectContaining({
@@ -140,6 +144,42 @@ it("passes on what else a category changed", async () => {
   expect(
     await updateCategory({ transactionId: "a", categoryOverride: null }),
   ).toMatchObject({ others: [{ id: "a", transfers }] });
+});
+
+it("saves an answer about a card with the number that was seen", async () => {
+  const unlinked_card = {
+    payments: 3,
+    counted: true,
+    linked: false,
+    latest: true,
+  };
+  const { send, answerCard } = source(new Response(), {
+    transactions: [{ ...row, unlinked_card }],
+  });
+  const input = { transactionId: "a", counted: true, payments: 3 };
+  expect(await answerCard(input)).toMatchObject({
+    ok: true,
+    transactions: [{ id: "a", unlinkedCard: unlinked_card }],
+  });
+  expect(send).toHaveBeenCalledWith(
+    "/v1/transactions/{transaction_id}/unlinked-card",
+    expect.objectContaining({
+      params: { path: { transaction_id: "a" } },
+      body: { counted: true, agreed_payments: 3 },
+    }),
+  );
+  for (const [status, outdated] of [
+    [404, true],
+    [409, true],
+    [503, false],
+  ] as const) {
+    const refused = source(new Response(null, { status }));
+    expect(await refused.answerCard(input)).toMatchObject({
+      ok: false,
+      outdated,
+      error: expect.stringContaining("saved"),
+    });
+  }
 });
 
 it("explains a save that did not happen", async () => {

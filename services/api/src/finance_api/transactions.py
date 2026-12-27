@@ -1,4 +1,4 @@
-"""List transactions and save the owner's answers. See ADRs 0007, 0009 and 0019."""
+"""List transactions and save the owner's answers. See ADRs 0007, 0009, 0019, 0042."""
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections import Counter, defaultdict
@@ -17,6 +17,7 @@ from financial_core.cash_flow import (
 )
 from financial_core.exclusions import Exclusion, ExclusionKind, explain
 from financial_core.ledger import Category, Transaction
+from financial_core.unlinked_cards import UnlinkedCard, with_answers
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -39,6 +40,7 @@ from database.ledger import (
     set_left_out,
 )
 from database.sync import load_ledger_and_gaps
+from database.unlinked_cards import PaymentsChanged, count_card_payments
 
 from .accounts import NOT_FOUND, Access, Day
 from .demo import DemoAccess
@@ -196,6 +198,29 @@ class PossibleTransfer(BaseModel):
     accepted: TransferAnswer
 
 
+class UnlinkedCardPayments(BaseModel):
+    payments: int = Field(
+        description=(
+            "How many payments to this card have no purchases behind them, this one "
+            "included."
+        )
+    )
+    counted: bool = Field(
+        description="Whether the owner said that they count as spending."
+    )
+    linked: bool = Field(
+        description=(
+            "Whether the card is linked by now. Only payments from before its first "
+            "transaction are left then."
+        )
+    )
+    latest: bool = Field(
+        description=(
+            "Whether this is the newest one, so that a list asks once for each card."
+        )
+    )
+
+
 class TransactionItem(BaseModel):
     id: UUID
     account_id: UUID
@@ -223,8 +248,8 @@ class TransactionItem(BaseModel):
     )
     rule_keyword: str | None = Field(
         description=(
-            "The keyword of that rule. Null without a rule, and for an older one for "
-            "exactly this merchant name."
+            "The keyword of that rule. Null without a rule, for an older one for "
+            "exactly this merchant name, and for a payment to a card that isn't linked."
         )
     )
     automatic_category: Category | None = Field(
@@ -235,6 +260,12 @@ class TransactionItem(BaseModel):
     )
     exclusion: TransactionExclusion | None = Field(
         description="Why income and spending leave this out. Null means it counts."
+    )
+    unlinked_card: UnlinkedCardPayments | None = Field(
+        description=(
+            "For a payment to a card whose purchases are missing here. Null for any "
+            "other transaction, and where the description names no card."
+        )
     )
     transfers: list[PossibleTransfer] = Field(
         description=(
@@ -309,17 +340,39 @@ class AnsweredTransfer(BaseModel):
     )
 
 
+class CardChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    counted: StrictBool = Field(
+        description=(
+            "True counts every payment to this card as spending while it isn't linked, "
+            "also new ones. False takes that back."
+        )
+    )
+    agreed_payments: int = Field(
+        strict=True, ge=1, description="The number of payments that the owner has seen."
+    )
+
+
+class AnsweredCard(BaseModel):
+    transactions: list[TransactionItem] = Field(
+        description="Every payment that the answer is about."
+    )
+
+
 @dataclass(frozen=True)
 class Ledger:
     """What the list needs to know about rows that may be outside the page."""
 
     account_ids: set[UUID]
+    # Payments to a card that isn't linked have their category here.
+    rows: list[Transaction]
     flow: CashFlow
     reasons: dict[UUID, Exclusion]
     # Each pair a row is in, with the other row and the owner's answer, if any.
     transfers: dict[
         UUID, list[tuple[TransferPair, Transaction, TransferState, bool | None]]
     ]
+    cards: dict[UUID, UnlinkedCard]
 
 
 def _ledger(
@@ -336,9 +389,11 @@ def _ledger(
     flow = cash_flow(owner, accounts, rows, decisions)
     return Ledger(
         {account.id for account in accounts},
+        with_answers(rows, flow.unlinked_cards),
         flow,
         explain(flow, accounts, rows),
         _transfers(flow, rows, decisions),
+        {row_id: card for card in flow.unlinked_cards for row_id in card.payments},
     )
 
 
@@ -373,6 +428,7 @@ def _transfers(
 
 def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
     reason = ledger.reasons.get(row.id)
+    card = ledger.cards.get(row.id)
     return TransactionItem(
         id=row.id,
         account_id=row.account_id,
@@ -387,6 +443,14 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
         rule_keyword=row.rule_keyword,
         automatic_category=row.automatic_category,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
+        unlinked_card=UnlinkedCardPayments(
+            payments=len(card.payments),
+            counted=card.counted,
+            linked=card.linked,
+            latest=card.latest == row.id,
+        )
+        if card
+        else None,
         transfers=[
             PossibleTransfer(
                 outflow_id=pair.outflow_id,
@@ -407,13 +471,11 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
     )
 
 
-def _found(
-    filters: Filters, rows: list[Transaction], accounts: set[UUID]
-) -> list[Transaction]:
+def _found(filters: Filters, ledger: Ledger) -> list[Transaction]:
     """Every row that matches, pending ones first, then the newest."""
-    if filters.account_id is not None and filters.account_id not in accounts:
+    if filters.account_id is not None and filters.account_id not in ledger.account_ids:
         raise HTTPException(404, "Account not found")
-    return sorted(filter(filters.match, rows), key=Position.of, reverse=True)
+    return sorted(filter(filters.match, ledger.rows), key=Position.of, reverse=True)
 
 
 def _page(
@@ -427,7 +489,7 @@ def _page(
     ledger = _ledger(conn, owner, rows, decisions, demo)
     found = [
         row
-        for row in _found(filters, rows, ledger.account_ids)
+        for row in _found(filters, ledger)
         if filters.cursor is None or Position.of(row) < filters.cursor
     ]
     shown = found[: filters.limit]
@@ -439,16 +501,19 @@ def _page(
     )
 
 
-def _same_size(
-    rows: list[Transaction], ledger: Ledger, *row_ids: UUID
-) -> list[TransactionItem]:
+def _same_size(ledger: Ledger, *row_ids: UUID) -> list[TransactionItem]:
     """Every row that a change to these can match or part, themselves included.
 
     Both sides of a pair have the same amount, so no other amount can change, however
-    many rivals the two have and whichever rivals those have in turn.
+    many rivals the two have and whichever rivals those have in turn. A payment that
+    reaches a linked card, or no longer does, also changes the others to that card.
     """
-    sizes = {row.amount.amount.copy_abs() for row in rows if row.id in row_ids}
-    return [_item(row, ledger) for row in rows if row.amount.amount.copy_abs() in sizes]
+    sizes = {row.amount.amount.copy_abs() for row in ledger.rows if row.id in row_ids}
+    same = {row.id: row for row in ledger.rows if row.amount.amount.copy_abs() in sizes}
+    cards = {row.card for row in same.values()} - {None}
+    return [
+        _item(row, ledger) for row in ledger.rows if row.id in same or row.card in cards
+    ]
 
 
 def _saved(
@@ -457,7 +522,7 @@ def _saved(
     if not saved:
         raise HTTPException(404, "Transaction not found")
     rows, decisions = load_ledger(conn, owner)
-    items = _same_size(rows, _ledger(conn, owner, rows, decisions), row_id)
+    items = _same_size(_ledger(conn, owner, rows, decisions), row_id)
     [item] = (item for item in items if item.id == row_id)
     others = [item for item in items if item.id != row_id]
     return CategorizedTransaction(**dict(item), others=others)
@@ -553,7 +618,41 @@ def choose_transfer(
         # Both wait again, in a group too large to list.
         state = TransferState.REVIEW
     return AnsweredTransfer(
-        state=state, transactions=_same_size(rows, ledger, outflow_id, inflow_id)
+        state=state, transactions=_same_size(ledger, outflow_id, inflow_id)
+    )
+
+
+@router.put(
+    "/transactions/{transaction_id}/unlinked-card",
+    responses=SIGN_IN
+    | NOT_FOUND
+    | {409: {"description": "Another number of payments would change now"}},
+)
+def choose_unlinked_card(
+    transaction_id: UUID, body: CardChoice, access: Access
+) -> AnsweredCard:
+    """Count payments to a card that isn't linked as spending, or stop that.
+
+    The answer is for every payment to the same card, before and after this one. Once
+    the card is linked, only those from before its first transaction still count, so
+    nothing counts twice. Income and spending can change, so read them again. Repeating
+    a save is safe. After a 409 or a 404, read the transactions again.
+    """
+    conn, owner = access
+    try:
+        found = count_card_payments(
+            conn, owner, transaction_id, body.counted, body.agreed_payments
+        )
+    except PaymentsChanged:
+        raise HTTPException(
+            409, "Another number of payments would change now"
+        ) from None
+    if found is None:
+        raise HTTPException(404, "Transaction not found")
+    ledger = _ledger(conn, owner, *load_ledger(conn, owner))
+    payments = set(found)
+    return AnsweredCard(
+        transactions=[_item(row, ledger) for row in ledger.rows if row.id in payments]
     )
 
 

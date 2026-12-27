@@ -1,4 +1,6 @@
 import type {
+  AnswerCardInput,
+  AnswerCardResult,
   AnswerTransfer,
   AnswerTransferInput,
   AnswerTransferResult,
@@ -138,10 +140,11 @@ export function privateSource(session: Session) {
         }),
       );
       if (response.ok && data) {
-        const { exclusion, transfers } = readRow(data);
+        const { exclusion, transfers, ruleCategory, unlinkedCard } =
+          readRow(data);
         return {
           ok: true,
-          change: { exclusion, transfers },
+          change: { exclusion, transfers, ruleCategory, unlinkedCard },
           // The API can be from before RKI-109.
           others: (data.others ?? []).map(readRow),
         };
@@ -270,6 +273,30 @@ export function privateSource(session: Session) {
       };
     }),
 
+    answerCard: next(async function ({
+      transactionId,
+      counted,
+      payments,
+    }: AnswerCardInput): Promise<AnswerCardResult> {
+      const { data, response } = await session.call((api, options) =>
+        api.PUT("/v1/transactions/{transaction_id}/unlinked-card", {
+          ...options,
+          params: { path: { transaction_id: transactionId } },
+          body: { counted, agreed_payments: payments },
+        }),
+      );
+      if (response.ok && data)
+        return { ok: true, transactions: data.transactions.map(readRow) };
+      const outdated = response.status === 409 || response.status === 404;
+      return {
+        ok: false,
+        outdated,
+        error: outdated
+          ? "Your payments changed in the meantime, so nothing was saved. Look at the new number and try again."
+          : "Your answer was not saved. Try again in a moment.",
+      };
+    }),
+
     updateLeftOut: next(async function ({
       transactionId,
       leftOut,
@@ -282,7 +309,11 @@ export function privateSource(session: Session) {
         }),
       );
       if (response.ok && data)
-        return { ok: true, exclusion: readExclusion(data.exclusion) };
+        return {
+          ok: true,
+          exclusion: readExclusion(data.exclusion),
+          unlinkedCard: data.unlinked_card,
+        };
       return {
         ok: false,
         error:

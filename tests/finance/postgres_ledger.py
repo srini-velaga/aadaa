@@ -736,6 +736,7 @@ def test_changes_in_one_batch_end_like_one_at_a_time(
         pick = Random(seed_number)
         known: dict[str, set[UUID]] = {}
         rounds = [random_changes(pick, known) for _ in range(6)]
+        choices = [c for c in Category if c != Category.UNLINKED_CARDS]
         ends = []
         for owner in (DEMO, SECOND):
             chosen = Random(seed_number)
@@ -763,7 +764,7 @@ def test_changes_in_one_batch_end_like_one_at_a_time(
                     names = sorted(ids)
                     assert len(rows) >= len(names)
                     for name in chosen.sample(names, min(3, len(names))):
-                        category = chosen.choice(list(Category))
+                        category = chosen.choice(choices)
                         assert set_category(conn, owner, ids[name], category)
                         assert set_left_out(conn, owner, ids[name], True)
                     if len(names) > 1:

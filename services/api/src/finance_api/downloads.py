@@ -67,7 +67,7 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
     record_activity(conn, owner, Activity.TRANSACTIONS_DOWNLOADED, body.confirmation_id)
     every, decisions = load_ledger(conn, owner)
     ledger = _ledger(conn, owner, every, decisions)
-    found = _found(body, every, ledger.account_ids)
+    found = _found(body, ledger)
     reasons = ledger.reasons
     names = {row.id: row.name for row in _accounts(conn, owner)}
     own: dict[UUID | None, str | None] = {

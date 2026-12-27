@@ -71,6 +71,16 @@ def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer() -> None:
         )
 
 
+def test_an_answer_about_a_card_is_no_keyword_for_anything_else() -> None:
+    card = rule(1, "synth card", Category.UNLINKED_CARDS)
+    book = RuleBook([card, rule(2, "synth")])
+    assert book.counted_cards == {"synth card"}
+    for category in (None, Category.OTHER):
+        found = book.rule_for("synth card autopay", NOW, category)
+        assert found and found.id.int == 2
+    assert book.rule_for("synth card", NOW, Category.CARD_PAYMENT) is None
+
+
 def test_a_rule_for_new_ones_leaves_the_others_to_the_next_rule() -> None:
     book = RuleBook([rule(1, "zelle"), rule(2, "zelle to maple", only_after=NOW)])
     old, new = (book.rule_for("zelle to maple", t, None) for t in (NOW, LATER))

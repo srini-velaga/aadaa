@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { choosable } from "../../(shell)/transactions/filters";
 import { CategoryFields } from "./category-fields";
 import { Pills } from "./pills";
 import { RuleMatches } from "./rule-matches";
@@ -286,7 +287,7 @@ export function CategoryForm({
         categories.some((category) => category.id === choice) ? null : (
           <option value={choice}>Unknown category</option>
         )}
-        {categories.map((category) => (
+        {choosable(categories).map((category) => (
           <option key={category.id} value={category.id}>
             {category.label}
           </option>

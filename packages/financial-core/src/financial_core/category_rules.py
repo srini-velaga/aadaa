@@ -32,6 +32,11 @@ class CategoryRule:
         return None if self.whole else self.written
 
     @property
+    def for_card(self) -> bool:
+        """Whether it is the answer for a card that isn't linked. See ADR 0042."""
+        return self.category == Category.UNLINKED_CARDS
+
+    @property
     def shown_category(self) -> Category | UUID:
         return self.own_category or self.category
 
@@ -40,9 +45,13 @@ class RuleBook:
     """An owner's rules in the order in which they are asked."""
 
     def __init__(self, rules: Iterable[CategoryRule]) -> None:
+        rules = list(rules)
         self._ordered = sorted(
-            rules, key=lambda rule: (not rule.whole, -len(rule.key), rule.key)
+            (rule for rule in rules if not rule.for_card),
+            key=lambda rule: (not rule.whole, -len(rule.key), rule.key),
         )
+        # These are for one card each, so a part of its name is not enough.
+        self.counted_cards = frozenset(rule.key for rule in rules if rule.for_card)
 
     def rule_for(
         self,
@@ -80,6 +89,76 @@ def suggested_keyword(description: str) -> str:
     if len(keyword) < MIN_KEYWORD:
         keyword = whole
     return keyword[:MAX_KEYWORD].strip()
+
+
+_MASK = "x*•·….-"
+_AROUND = " .,:;()[]#*•·…-–"
+
+
+def _follows_card(words: list[str], i: int) -> bool:
+    """Whether words such as “card”, “CRD”, “card no.” or “ending in” come before."""
+    last, earlier = (
+        words[k].strip(_AROUND) if k >= 0 else None for k in (i - 1, i - 2)
+    )
+    names = ("card", "crd", "ending")
+    return last in names or (last in ("", "in", "no", "number") and earlier in names)
+
+
+def _is_card_number(words: list[str], i: int, after_sign: bool) -> bool:
+    """Whether a word can have the last digits of a card, and not only a reference."""
+    word = words[i].rstrip(_AROUND)
+    head = word.rstrip("0123456789")
+    digits = word[len(head) :]
+    # “XXXX1234”, “4111********1234”, “...1234”, “x1234” or “XXXX 1234”.
+    masked = head.rstrip("-").endswith(("x", "*", "•", "·", "…", "..")) or (
+        not head and i > 0 and not words[i - 1].strip(_MASK)
+    )
+    if len(digits) == 5:
+        # American Express has five. A masked reference often has them too.
+        reference = after_sign or "id:" in head
+        return _follows_card(words, i) or (masked and not reference)
+    if len(digits) != 4 or re.fullmatch(r"\d{1,2}[-/.](\d{1,2}[-/.])?\d{4}", word):
+        return False
+    if masked or head in ("card", "crd"):
+        return True
+    label = head.partition("#")[0].strip(_AROUND) if "#" in head else ""
+    if after_sign or head[-1:].isalpha() or label not in ("", "card", "crd"):
+        return False
+    # “1234” alone counts, unless it looks like a day such as 0105, or a year.
+    return (
+        bool(head)
+        or _follows_card(words, i)
+        or not re.fullmatch(r"(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])|(19|20)\d\d", digits)
+    )
+
+
+def card_keyword(description: str) -> str:
+    """The words that name the card in a card payment, with its last digits if known.
+
+    It leaves out only what differs each time. Where it leaves out too little, a card is
+    asked about again. Too much would give one card's answer to another card.
+    """
+    written = re.split(r"[ \t\r\n\f\v]+", description.strip())
+    words = [word.casefold() for word in written]
+    name, needed, after_sign = "", 0, False
+    for i, word in enumerate(words):
+        of_card = _is_card_number(words, i, after_sign)
+        label = word.rstrip("#:") in ("card", "crd")
+        if of_card or label or not (after_sign or _is_number(word)):
+            name = f"{name} {written[i]}".strip()
+        if of_card:
+            needed = len(name)
+        # “Confirmation# abcd” is a reference. “Card# 1234” and “Card # 1234” are not.
+        after_sign = (
+            word.rstrip(":").endswith("#")
+            and not label
+            and not (word.strip("#:") == "" and _follows_card(words, i))
+        )
+    if len(name) < MIN_KEYWORD:
+        name = " ".join(written)
+    # A name that is too long loses its beginning rather than the digits of the card.
+    end = max(MAX_KEYWORD, needed)
+    return name[end - MAX_KEYWORD : end].strip()
 
 
 def party(description: str) -> str:

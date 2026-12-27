@@ -1,8 +1,8 @@
 """Posted USD cash flow that counts neither side of an owned transfer.
 
 The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md,
-0019-leaving-transactions-out.md, 0037-keyword-rules.md, 0039-own-categories.md and
-0040-automatic-labels.md.
+0019-leaving-transactions-out.md, 0037-keyword-rules.md, 0039-own-categories.md,
+0040-automatic-labels.md and 0042-unlinked-cards.md.
 """
 
 from collections import Counter
@@ -20,6 +20,11 @@ from financial_core.accounts import (
     continued_accounts,
 )
 from financial_core.ledger import Category, Transaction
+from financial_core.unlinked_cards import (
+    UnlinkedCard,
+    find_unlinked_cards,
+    with_answers,
+)
 
 MATCH_WINDOW = timedelta(days=6)
 # Money can also arrive before the sending bank posts it, but not by as much.
@@ -75,6 +80,8 @@ class CashFlow:
     # Spending split by category, largest first. None is an uncategorized outflow, and
     # an ID is one of the owner's own.
     categories: tuple[tuple[Category | UUID | None, Money], ...]
+    # Cards whose purchases are missing, in the whole ledger and not only the period.
+    unlinked_cards: tuple[UnlinkedCard, ...]
     # The rows that each total adds up, oldest first.
     earned: tuple[Transaction, ...]
     spent: tuple[Transaction, ...]
@@ -372,12 +379,20 @@ def cash_flows(
     """Match transfers once, then sum each period as cash_flow does."""
     owned, rows = _ledger(owner_id, accounts, transactions)
     transfers = _match(owned, rows, decisions)
-    return [_total(rows, transfers, start, end) for start, end in periods]
+    cards = find_unlinked_cards(
+        owned,
+        rows,
+        [(pair.outflow_id, pair.inflow_id) for pair in transfers.matched],
+        {*_count(transfers.review), *transfers.unlisted},
+    )
+    counted = {row.id: row for row in with_answers(rows.values(), cards)}
+    return [_total(counted, transfers, cards, start, end) for start, end in periods]
 
 
 def _total(
     rows: Mapping[UUID, Transaction],
     transfers: TransferMatches,
+    cards: tuple[UnlinkedCard, ...],
     start: date | None,
     end: date | None,
 ) -> CashFlow:
@@ -456,6 +471,7 @@ def _total(
         categories=tuple(
             sorted(categories.items(), key=lambda c: (-c[1].amount, str(c[0] or "")))
         ),
+        unlinked_cards=cards,
         earned=tuple(earned),
         spent=tuple(spent),
     )

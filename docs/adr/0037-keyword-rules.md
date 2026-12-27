@@ -36,7 +36,7 @@ This is the money rule. A rule can set any of the 14 categories:
 **A rule never changes what the bank calls income, a transfer or a card payment.** A keyword
 can match more than the owner thinks of, and one of those could come back into spending
 although its purchases are counted already. The owner can still change such a transaction on
-its own.
+its own, or say that [a card isn't linked](0042-unlinked-cards.md).
 
 **Without a rule nothing changes.** What the bank leaves uncategorized can show
 [our own label](0040-automatic-labels.md), and every rule wins over that.
