@@ -195,11 +195,11 @@ const guess = (
     />,
   );
 
-it("draws estimated months lighter and names them", () => {
+it("draws estimated months lighter, without a word on the hills", () => {
   const html = guess();
   expect(html).toContain('data-part="estimate"');
   expect(html).toContain('data-part="estimate-line"');
-  expect(html).toContain(">Estimated</span>");
+  expect(html).not.toMatch(/>Estimated( high[^<]*)?<\/span>/);
   expect(html).toContain(">High $21,429.52<");
   // One dashed line, as the only solid stretch would be past the last month.
   expect(html).not.toContain('data-part="line"');
@@ -208,9 +208,9 @@ it("draws estimated months lighter and names them", () => {
   expect(render({ estimated_history: undefined })).toBe(render());
 });
 
-it("says that a change is estimated and since when", () => {
+it("tells screen readers that a change is estimated", () => {
   expect(guess()).toContain(
-    "+$17,429.52 (+435.74%)</strong> since Oct 31, 2025, estimated",
+    '+$17,429.52 (+435.74%)</strong> since Oct 31, 2025<span class="sr-only">, estimated</span>',
   );
   expect(slider(guess())).toContain(
     "Dec 2025: $21,429.52. +$100.00 (+2.50%) from Nov 2025, estimated",
@@ -225,13 +225,13 @@ it("says that a change is estimated and since when", () => {
 it("names an estimated month to screen readers, also when it is partial", () => {
   const history = estimate.history.slice(0, 3);
   expect(slider(guess({ history }))).toContain(
-    "Nov 2025: $4,100.00 (estimated). +$100.00",
+    'Nov 2025: $4,100.00 (estimated). +$100.00 (+2.50%) from Oct 2025"',
   );
   const partial = history.map((point) => ({ ...point, partial: true }));
   expect(slider(guess({ history: partial }))).toContain(
     "Nov 2025: $4,100.00 (estimated, partial). ",
   );
-  expect(guess({ history })).toContain(">Estimated high $4,100.00<");
+  expect(guess({ history })).toContain(">High $4,100.00<");
 });
 
 it("names the estimated months in the table", () => {
@@ -244,7 +244,7 @@ it("names the estimated months in the table", () => {
 
 it("says what a missing transaction does", () => {
   expect(guess()).toContain(
-    "Every balance is reported from Dec 26, 2025. The lighter hills before that are estimated from your transactions, so one missing transaction makes every earlier day wrong.",
+    "Every balance is reported from Dec 26, 2025. The dashed line before that is estimated from your transactions, so one missing transaction makes every earlier day wrong.",
   );
 });
 
@@ -254,7 +254,7 @@ it("calls the hills cash minus cards without the investments", () => {
   // The figure is still the total with everything in it.
   expect(html).toContain(">Net worth</h2>");
   expect(html).toContain(
-    "</strong> in cash minus cards since Oct 31, 2025, estimated",
+    "</strong> in cash minus cards since Oct 31, 2025<span",
   );
   expect(html).toContain(
     "The hills show cash minus cards, without My IRA, whose earlier balances are not known.",

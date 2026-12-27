@@ -3,15 +3,7 @@
 import { useId, useMemo } from "react";
 import { axisFormatter } from "../charts/charts-format";
 import { Ground } from "./ground";
-import {
-  drawHills,
-  type Gap,
-  HEIGHT,
-  scaleOf,
-  type Span,
-  WIDTH,
-  yOf,
-} from "./hills";
+import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
 import { useSceneSlider } from "./use-scene-slider";
 
 /** How many names of months or days fit, and what hides the others at that size. */
@@ -146,11 +138,6 @@ export function HillsScene({
   );
   const highX = highest === null ? 0 : picture.x[highest];
   const highY = highest === null ? 0 : picture.y[highest]!;
-  const widest = picture.estimates.reduce<Span | null>(
-    (best, span) =>
-      best && best.right - best.left >= span.right - span.left ? best : span,
-    null,
-  );
   // At the left, the highest month's label takes the place of the amount beside it.
   const labelled = scale?.ticks.filter(
     (value) => highX > WIDTH / 4 || Math.abs(yOf(value, scale) - highY) > 32,
@@ -247,18 +234,7 @@ export function HillsScene({
             transform: `translate(-${across(highX)}, calc(-100% - 0.625rem))`,
           }}
         >
-          {months[highest].estimated ? "Estimated high" : "High"}{" "}
-          {months[highest].amount}
-        </span>
-      )}
-      {widest && widest.right - widest.left > WIDTH / 10 && (
-        <span
-          aria-hidden="true"
-          data-part="estimate-name"
-          className={`absolute bottom-[31%] -translate-x-1/2 rounded-md bg-estimate px-1 text-xs font-semibold text-white sm:text-sm ${widest.right - widest.left < WIDTH / 4 ? "max-sm:hidden" : ""}`}
-          style={{ left: across(widest.middle) }}
-        >
-          Estimated
+          High {months[highest].amount}
         </span>
       )}
       <Ground />

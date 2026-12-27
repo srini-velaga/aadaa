@@ -48,6 +48,13 @@ function changeText({ amount, percent }: Change) {
   );
 }
 
+interface Told {
+  value?: string;
+  note: string;
+  /** For screen readers only. */
+  unseen?: string;
+}
+
 /** An API from before RKI-188 does not send it. */
 function estimateOf(report?: Overview): Schema["EstimatedHistory"] | null {
   return report?.estimated_history ?? null;
@@ -84,10 +91,12 @@ function monthChange(report: Overview, names: string[], index: number) {
   // An API from before RKI-127 does not send the change of each month.
   if (!change) return { note: "Change unavailable" };
   const value = changeText(change);
+  // The name of an estimated month says it already.
+  const said = history[index].estimated ? "" : estimated(change);
   if (known === undefined && !value)
     return { note: `Not compared with ${earlier}` };
   return value
-    ? { value, note: `from ${earlier}${estimated(change)}` }
+    ? { value, note: `from ${earlier}${said}` }
     : { note: `Not compared with ${earlier}, when other accounts counted` };
 }
 
@@ -96,8 +105,11 @@ function estimated(change: Change & { estimated?: boolean }) {
   return change.estimated ? ", estimated" : "";
 }
 
-/** The change over the period, which only the API can tell. */
-function periodChange(report: Overview) {
+/**
+ * The change over the period, which only the API can tell. That it is estimated shows in
+ * the dashed line, so only screen readers get the word.
+ */
+function periodChange(report: Overview): Told {
   const estimate = estimateOf(report);
   if (estimate) {
     const { change, covers, history } = estimate;
@@ -106,7 +118,8 @@ function periodChange(report: Overview) {
     if (value)
       return {
         value,
-        note: `${what}since ${date(change.since)}${estimated(change)}`,
+        note: `${what}since ${date(change.since)}`,
+        unseen: estimated(change),
       };
     const partial = history[history.length - 1]?.amount === null;
     return {
@@ -152,8 +165,8 @@ function AboutTheEstimate({
     : "the accounts";
   return (
     <p className="basis-full text-ink">
-      Every balance is reported from {date(reported_from)}. The lighter hills
-      before that are estimated from your transactions, so one missing
+      Every balance is reported from {date(reported_from)}. The dashed line
+      before that is estimated from your transactions, so one missing
       transaction makes every earlier day wrong.
       {covers === "cash_and_cards" &&
         ` The hills show cash minus cards, without ${without} whose earlier balances are not known.`}
@@ -233,7 +246,8 @@ export function NetWorth({
     ? `${name}, ${months[selected!].name}${month.state}`
     : "Net worth";
   const amount = month ? month.amount : (report?.net_worth ?? null);
-  const change = month?.change ?? (report && periodChange(report));
+  const change: Told | undefined =
+    month?.change ?? (report && periodChange(report));
 
   return (
     <div className="scene">
@@ -257,6 +271,9 @@ export function NetWorth({
                 </>
               )}
               {change.note}
+              {change.unseen && (
+                <span className="sr-only">{change.unseen}</span>
+              )}
             </p>
           ) : (
             <p

@@ -3,7 +3,7 @@
 Proposed for [RKI-188](https://linear.app/rkive15/issue/RKI-188). A bank sends up to 24
 months of transactions but only today's balance. So the overview of someone who has just
 linked a bank had one day of net worth. Now the days before are worked out from the
-transactions, and marked as estimated everywhere.
+transactions, and drawn with a dashed line.
 
 The owner asked for this on 2026-12-27 and chose it from a mock-up. The code is
 `financial_core.estimates`.

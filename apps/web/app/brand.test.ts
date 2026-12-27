@@ -146,7 +146,6 @@ it("keeps text and placeholders at 4.5:1 including disabled text", () => {
   for (const scene of [p.mint, p.peach, p.mist])
     expect(contrast(p.ink, scene)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(p.white, p.estimate)).toBeGreaterThanOrEqual(4.5);
   for (const fill of [p.action, p.warning, p.ink, p.muted]) {
     for (const label of [p.white, p.ivory])
       expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);

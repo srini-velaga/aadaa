@@ -635,8 +635,10 @@ def test_estimated_months(
     expect(top).to_contain_text(
         "+$980.12 (+6.08%) in cash minus cards since Jul 31, 2025, estimated"
     )
-    name = top.locator("[data-part=estimate-name]")
-    expect(name).to_be_visible()
+    # The dashed line says it, and only screen readers get the word.
+    word = top.get_by_text("estimated")
+    expect(word).to_have_count(1)
+    assert box(word)["width"] <= 1
     note = ready.get_by_text("one missing transaction makes every earlier day wrong")
     expect(note).to_contain_text("without Synthetic savings, whose earlier balances")
     # The lighter part ends at the first month with reported balances.
@@ -652,10 +654,11 @@ def test_estimated_months(
     ready.keyboard.press("ArrowLeft")
     title = top.get_by_role("heading")
     expect(title).to_have_text("Cash minus cards, Nov 2025 (estimated)")
-    expect(top).to_contain_text("+$450.40 (+4.02%) from Oct 2025, estimated")
+    expect(top).to_contain_text("+$450.40 (+4.02%) from Oct 2025")
+    expect(top.get_by_text("estimated")).to_have_count(1)
     expect(hills).to_have_attribute(
         "aria-valuetext",
-        "Nov 2025: $17,350.25 (estimated). +$450.40 (+4.02%) from Oct 2025, estimated",
+        "Nov 2025: $17,350.25 (estimated). +$450.40 (+4.02%) from Oct 2025",
     )
     for _ in range(4):
         ready.keyboard.press("ArrowLeft")

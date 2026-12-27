@@ -58,9 +58,6 @@ export interface Gap {
   top: number;
 }
 
-/** The part of the hills that one run of estimated values covers. */
-export type Span = Pick<Gap, "middle" | "left" | "right">;
-
 export interface Hills {
   x: number[];
   y: Value[];
@@ -72,7 +69,6 @@ export interface Hills {
   line: string;
   /** The same line over the estimate. */
   estimateLine: string;
-  estimates: Span[];
   mist: string;
   gaps: Gap[];
 }
@@ -136,7 +132,6 @@ export function drawHills(
   const line: string[] = [];
   const estimate: string[] = [];
   const estimateLine: string[] = [];
-  const estimates: Span[] = [];
   const mist: string[] = [];
   const gaps: Gap[] = [];
   let start = 0;
@@ -207,11 +202,6 @@ export function drawHills(
           const stop = light[to] ? reach(to) : points[to];
           estimate.push(fill(path(from, to), begin, stop));
           estimateLine.push(`M${path(from, to)}`);
-          estimates.push({
-            middle: (begin[0] + stop[0]) / 2,
-            left: begin[0],
-            right: stop[0],
-          });
         } else line.push(`M${path(from, to)}`);
         from = to;
       }
@@ -225,7 +215,6 @@ export function drawHills(
     estimate: estimate.join(" "),
     line: line.join(" "),
     estimateLine: estimateLine.join(" "),
-    estimates,
     mist: mist.join(" "),
     gaps,
   };
