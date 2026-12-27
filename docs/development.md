@@ -157,6 +157,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0027 | Which alerts people have read, so those show again | Never |
 | 0026 | Which cards aren't linked, so that payments to them count as spending. The payments stay | Any such answer is stored |
 | 0025 | The four categories for what arrives without one | Any of them is stored |
 | 0024 | The categories that owners can add | Any own category is stored |

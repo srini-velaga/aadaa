@@ -262,7 +262,7 @@ def test_going_back_stops_while_an_answer_is_stored(
 ) -> None:
     rows = add_rows(admin, owners[1])
     command.downgrade(CONFIG, "0025")
-    command.upgrade(CONFIG, "0026")
+    command.upgrade(CONFIG, "head")
     answer(call, rows["jan"], True, 3)
     stored = everything(admin)
     with pytest.raises(sa.exc.IntegrityError):

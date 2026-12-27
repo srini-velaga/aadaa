@@ -204,6 +204,7 @@ GRANT EXECUTE ON FUNCTION finance_sync.erase_login(uuid) TO finance_worker;
 ERASABLE = (
     "accounts",
     "activity_events",
+    "alert_reads",
     "balance_observations",
     "balance_snapshots",
     "bank_consents",
