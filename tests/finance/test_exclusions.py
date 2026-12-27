@@ -105,6 +105,17 @@ def test_every_reason() -> None:
     }
 
 
+def test_an_own_category_that_does_not_count_is_the_reason() -> None:
+    own = {"user_category": T, "user_own_category": UUID(int=900)}
+    rows = [replace(r, **own) if r.id.int in (1, 16) else r for r in ROWS]  # type: ignore[arg-type]
+    found = exclusions(ACCOUNTS, rows, DECISIONS)
+    assert found[UUID(int=16)] == Exclusion(ExclusionKind.NOT_COUNTED_CATEGORY)
+    # A transfer that matches is still one.
+    assert found[UUID(int=1)] == Exclusion(ExclusionKind.INTERNAL_TRANSFER, SAVINGS)
+    # Nobody has to look for the other side.
+    assert UUID(int=16) not in cash_flow(OWNER, ACCOUNTS, rows).one_sided
+
+
 def test_rows_without_a_reason_add_up_to_the_totals() -> None:
     found = exclusions(ACCOUNTS, ROWS, DECISIONS)
     flow = cash_flow(OWNER, ACCOUNTS, ROWS, DECISIONS)

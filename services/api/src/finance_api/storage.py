@@ -17,6 +17,7 @@ from database.models import (
     Confirmation,
     ImportPreviewRow,
     Observation,
+    OwnCategory,
     TransactionRow,
 )
 
@@ -24,6 +25,7 @@ UPLOADED_TRANSACTIONS = 50_000
 WAITING_FILES = 10
 ACCOUNTS = 200
 BALANCES = 20_000
+CATEGORIES = 100
 CONFIRMATIONS_AN_HOUR = 30
 
 
@@ -73,6 +75,12 @@ def check_balances(conn: Connection, owner: UUID) -> None:
     )
     if _count(conn, entered) > BALANCES:
         _refuse(f"You can enter {BALANCES:,} balances, corrections included")
+
+
+def check_categories(conn: Connection, owner: UUID) -> None:
+    added = select(func.count()).where(OwnCategory.owner_id == owner)
+    if _count(conn, added) > CATEGORIES:
+        _refuse(f"You can add {CATEGORIES} categories")
 
 
 def check_confirmations(conn: Connection, owner: UUID) -> None:

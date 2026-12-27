@@ -248,6 +248,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Categories
+         * @description List the owner's own categories in alphabetical order, without built-in ones.
+         */
+        get: operations["categories_v1_categories_get"];
+        put?: never;
+        /**
+         * Add
+         * @description Add a category. A name that is taken is a 422 with the type name_taken.
+         */
+        post: operations["add_v1_categories_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/categories/{category_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change
+         * @description Rename a category, or change how it and its transactions count.
+         *
+         *     Repeating it is safe. After a 409, read how it is used again.
+         */
+        put: operations["change_v1_categories__category_id__put"];
+        post?: never;
+        /**
+         * Remove
+         * @description Remove a category, the choices of it and the rules that set it.
+         *
+         *     Its transactions return to the category that they would have without those.
+         *     `agreed_changes` is the number of transactions in it that the owner has seen. One
+         *     that does not exist gives the same answer, so repeating it is safe. After a 409,
+         *     read how it is used again.
+         */
+        delete: operations["remove_v1_categories__category_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/categories/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Use
+         * @description The same list, with what changes if one is removed.
+         */
+        get: operations["use_v1_categories_use_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/category-rules": {
         parameters: {
             query?: never;
@@ -1234,6 +1309,7 @@ export interface components {
              */
             transactions: components["schemas"]["TransactionItem"][];
         };
+        AnyCategory: components["schemas"]["Category"] | string;
         /** Balance */
         Balance: {
             /**
@@ -1415,8 +1491,8 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
-            /** @description The owner's own category for this one, which wins over the others. */
-            category_override: components["schemas"]["Category"] | null;
+            /** @description What the owner chose for this one, which wins over the others. */
+            category_override: components["schemas"]["AnyCategory"] | null;
             /** Currency */
             currency: string;
             /** @description Why income and spending leave this out. Null means it counts. */
@@ -1442,7 +1518,7 @@ export interface components {
             /** @description What the source reported. Edits never change it. */
             provider_category: components["schemas"]["Category"] | null;
             /** @description What one of the owner's rules sets, which wins over the original. Null when no rule applies here. */
-            rule_category: components["schemas"]["Category"] | null;
+            rule_category: components["schemas"]["AnyCategory"] | null;
             /**
              * Rule Keyword
              * @description The keyword of that rule. Null without a rule, and for an older one for exactly this merchant name.
@@ -1464,14 +1540,14 @@ export interface components {
         /** CategoryChoice */
         CategoryChoice: {
             /** @description Null removes the override. Then one of the owner's rules or the original category is in effect. */
-            category: components["schemas"]["Category"] | null;
+            category: components["schemas"]["AnyCategory"] | null;
         };
         /**
          * CategoryRuleItem
          * @description A rule for a keyword, or for exactly one merchant name if it is an older one.
          */
         CategoryRuleItem: {
-            category: components["schemas"]["Category"];
+            category: components["schemas"]["AnyCategory"];
             /**
              * Id
              * Format: uuid
@@ -1539,7 +1615,7 @@ export interface components {
              */
             parties: number;
             /** @description What the owner always uses for this keyword now, if anything. */
-            rule_category: components["schemas"]["Category"] | null;
+            rule_category: components["schemas"]["AnyCategory"] | null;
             /**
              * Transactions
              * @description The newest 100 matches, those that change first.
@@ -1548,7 +1624,7 @@ export interface components {
         };
         /** CategoryRuleQuestion */
         CategoryRuleQuestion: {
-            category: components["schemas"]["Category"];
+            category: components["schemas"]["AnyCategory"];
             /**
              * Keyword
              * @description Null asks for one that is suggested from the description.
@@ -1562,8 +1638,11 @@ export interface components {
              * @description Negative when refunds exceed purchases.
              */
             amount: string;
-            /** @description Null is uncategorized spending. */
-            category: components["schemas"]["Category"] | null;
+            /**
+             * Category
+             * @description Null is uncategorized spending. An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string | null;
         };
         /** Change */
         Change: {
@@ -1596,8 +1675,23 @@ export interface components {
              * @description The number of transactions of the rule that the owner has seen.
              */
             agreed_changes: number;
-            /** @description A rule for a merchant takes any but income, transfer and card_payment. */
-            category: components["schemas"]["Category"];
+            /** @description A rule for a merchant takes any built-in one but income, transfer and card_payment. */
+            category: components["schemas"]["AnyCategory"];
+        };
+        /** ChangedOwnCategory */
+        ChangedOwnCategory: {
+            /**
+             * Agreed Changes
+             * @description The number of transactions in it that the owner has seen. Only needed to change how it counts.
+             */
+            agreed_changes?: number | null;
+            /** @description Spending is money out, and money in lowers it. Income does not lower spending. What is not counted is neither, like a transfer. */
+            counts_as: components["schemas"]["CountsAs"];
+            /**
+             * Name
+             * @description Unique among the owner's own categories and the built-in ones. Letter case and extra spaces make no difference.
+             */
+            name: string;
         };
         /** Choices */
         Choices: {
@@ -1647,6 +1741,11 @@ export interface components {
              */
             same_as: string | null;
         };
+        /**
+         * CountsAs
+         * @enum {string}
+         */
+        CountsAs: "spending" | "income" | "not_counted";
         /** Coverage */
         Coverage: {
             /**
@@ -1868,13 +1967,13 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized" | "left_out_by_owner";
+            reason: "pending" | "unsupported_currency" | "one_sided_transfer" | "uncategorized" | "not_counted_category" | "left_out_by_owner";
         };
         /**
          * ExclusionKind
          * @enum {string}
          */
-        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "left_out_by_owner";
+        ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "not_counted_category" | "left_out_by_owner";
         /**
          * FileFormat
          * @enum {string}
@@ -2252,7 +2351,7 @@ export interface components {
              * @description How many existing transactions the owner agreed to change, from the preview. Null keeps all but this one as they are, which is only possible while the keyword has no rule for another category.
              */
             agreed_changes: number | null;
-            category: components["schemas"]["Category"];
+            category: components["schemas"]["AnyCategory"];
             /**
              * Keyword
              * @description Part of the description of this transaction. Letter case and extra spaces make no difference, and no sign has a special meaning.
@@ -2276,7 +2375,7 @@ export interface components {
              * Category
              * @description The category in effect, after overrides and rules.
              */
-            category?: components["schemas"]["Category"] | "uncategorized" | null;
+            category?: components["schemas"]["Category"] | "uncategorized" | string | null;
             /**
              * Confirmation Id
              * Format: uuid
@@ -2353,6 +2452,16 @@ export interface components {
              * @description The version of the terms that the owner just agreed to.
              */
             consent_version: string;
+        };
+        /** NewOwnCategory */
+        NewOwnCategory: {
+            /** @description Spending is money out, and money in lowers it. Income does not lower spending. What is not counted is neither, like a transfer. */
+            counts_as: components["schemas"]["CountsAs"];
+            /**
+             * Name
+             * @description Unique among the owner's own categories and the built-in ones. Letter case and extra spaces make no difference.
+             */
+            name: string;
         };
         /** NewPasskey */
         NewPasskey: {
@@ -2445,6 +2554,42 @@ export interface components {
             oldest_balance: string | null;
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** OwnCategoryItem */
+        OwnCategoryItem: {
+            /** @description Spending is money out, and money in lowers it. Income does not lower spending. What is not counted is neither, like a transfer. */
+            counts_as: components["schemas"]["CountsAs"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Use it wherever a category is asked for.
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** OwnCategoryUse */
+        OwnCategoryUse: {
+            /** @description Spending is money out, and money in lowers it. Income does not lower spending. What is not counted is neither, like a transfer. */
+            counts_as: components["schemas"]["CountsAs"];
+            /**
+             * Id
+             * Format: uuid
+             * @description Use it wherever a category is asked for.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Rules
+             * @description How many of the owner's rules set it.
+             */
+            rules: number;
+            /**
+             * Transactions
+             * @description How many transactions are in it.
+             */
+            transactions: number;
         };
         /** OwnTransactionPage */
         OwnTransactionPage: {
@@ -2656,7 +2801,7 @@ export interface components {
         };
         /** SavedCategoryRule */
         SavedCategoryRule: {
-            category: components["schemas"]["Category"];
+            category: components["schemas"]["AnyCategory"];
             /**
              * Id
              * Format: uuid
@@ -2729,8 +2874,8 @@ export interface components {
              * @description Exact decimal string. Money in is positive and money out is negative in every account, including debts.
              */
             amount: string;
-            /** @description The owner's own category for this one, which wins over the others. */
-            category_override: components["schemas"]["Category"] | null;
+            /** @description What the owner chose for this one, which wins over the others. */
+            category_override: components["schemas"]["AnyCategory"] | null;
             /** Currency */
             currency: string;
             /** @description Why income and spending leave this out. Null means it counts. */
@@ -2751,7 +2896,7 @@ export interface components {
             /** @description What the source reported. Edits never change it. */
             provider_category: components["schemas"]["Category"] | null;
             /** @description What one of the owner's rules sets, which wins over the original. Null when no rule applies here. */
-            rule_category: components["schemas"]["Category"] | null;
+            rule_category: components["schemas"]["AnyCategory"] | null;
             /**
              * Rule Keyword
              * @description The keyword of that rule. Null without a rule, and for an older one for exactly this merchant name.
@@ -3583,6 +3728,271 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    categories_v1_categories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCategoryItem"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_v1_categories_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOwnCategory"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCategoryItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_v1_categories__category_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangedOwnCategory"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCategoryUse"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of transactions would change now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_v1_categories__category_id__delete: {
+        parameters: {
+            query: {
+                agreed_changes: number;
+            };
+            header?: never;
+            path: {
+                category_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of transactions would change now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    use_v1_categories_use_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCategoryUse"][];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {
@@ -4697,7 +5107,7 @@ export interface operations {
             query?: {
                 account_id?: string | null;
                 /** @description The category in effect, after overrides and rules. */
-                category?: components["schemas"]["Category"] | "uncategorized" | null;
+                category?: components["schemas"]["Category"] | "uncategorized" | string | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;
                 /** @description First date to leave out, after the range. */
@@ -5428,7 +5838,7 @@ export interface operations {
             query?: {
                 account_id?: string | null;
                 /** @description The category in effect, after overrides and rules. */
-                category?: components["schemas"]["Category"] | "uncategorized" | null;
+                category?: components["schemas"]["Category"] | "uncategorized" | string | null;
                 /** @description The next_cursor of the page before. */
                 cursor?: string;
                 /** @description First date to leave out, after the range. */

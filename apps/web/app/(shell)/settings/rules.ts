@@ -15,10 +15,10 @@ export interface Rule {
 
 export type RuleResult = { ok: true } | { ok: false; error: string };
 
-const UNCONFIRMED =
+export const UNCONFIRMED =
   "We could not confirm that it was saved. Reload the page to see how it is now.";
 
-const CHANGED_MEANWHILE =
+export const CHANGED_MEANWHILE =
   "Your transactions changed in the meantime, so nothing was saved. Look at the new number and try again.";
 
 /** What a rule is known by. */

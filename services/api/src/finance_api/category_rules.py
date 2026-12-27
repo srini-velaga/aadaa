@@ -6,7 +6,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from financial_core.category_rules import MAX_KEYWORD, MIN_KEYWORD
-from financial_core.ledger import Category
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from database.category_rules import (
@@ -19,9 +18,10 @@ from database.category_rules import (
     rules_in_use,
     save_rule,
 )
+from database.ledger import UnknownCategory
 
 from .accounts import NOT_FOUND, Access, _storable
-from .transactions import SIGN_IN, CategorizedTransaction, _saved
+from .transactions import SIGN_IN, AnyCategory, CategorizedTransaction, _saved
 
 router = APIRouter(
     prefix="/v1", responses=SIGN_IN | {503: {"description": "Unavailable"}}
@@ -51,7 +51,7 @@ Keyword = Annotated[
 
 class CategoryRuleQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    category: Category
+    category: AnyCategory
     keyword: Keyword | None = Field(
         None, description="Null asks for one that is suggested from the description."
     )
@@ -74,7 +74,7 @@ class CategoryRuleMatch(BaseModel):
 
 class CategoryRulePreview(BaseModel):
     keyword: str
-    rule_category: Category | None = Field(
+    rule_category: AnyCategory | None = Field(
         description="What the owner always uses for this keyword now, if anything."
     )
     matches: int = Field(
@@ -101,7 +101,7 @@ class CategoryRulePreview(BaseModel):
 
 class NewCategoryRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    category: Category
+    category: AnyCategory
     keyword: Keyword
     agreed_changes: Annotated[int, Field(strict=True, ge=0)] | None = Field(
         description=(
@@ -118,7 +118,7 @@ class CategoryRuleItem(BaseModel):
     id: UUID
     merchant: str | None
     keyword: str | None
-    category: Category
+    category: AnyCategory
     transactions: int = Field(
         description="How many transactions have their category from this rule."
     )
@@ -132,9 +132,10 @@ class SavedCategoryRule(CategoryRuleItem):
 
 class ChangedCategoryRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    category: Category = Field(
+    category: AnyCategory = Field(
         description=(
-            "A rule for a merchant takes any but income, transfer and card_payment."
+            "A rule for a merchant takes any built-in one but income, transfer and "
+            "card_payment."
         )
     )
     agreed_changes: int = Field(
@@ -150,7 +151,7 @@ def _item(use: RuleUse) -> CategoryRuleItem:
         id=rule.id,
         merchant=rule.written if rule.whole else None,
         keyword=rule.keyword,
-        category=rule.category,
+        category=rule.shown_category,
         transactions=use.transactions,
     )
 
@@ -176,7 +177,7 @@ def preview(
     """
     try:
         change = preview_rule(*access, transaction_id, body.category, body.keyword)
-    except KeywordMissing as error:
+    except (KeywordMissing, UnknownCategory) as error:
         _refuse(error)
     if change is None:
         raise HTTPException(404, "Transaction not found")
@@ -184,7 +185,7 @@ def preview(
     listed = sorted(change.matches, key=lambda match: match.before == match.after)
     return CategoryRulePreview(
         keyword=change.keyword,
-        rule_category=change.rule.category if change.rule else None,
+        rule_category=change.rule.shown_category if change.rule else None,
         matches=len(change.matches),
         changes=change.changes,
         transactions=[
@@ -225,7 +226,7 @@ def always_use(
             body.keyword,
             body.agreed_changes,
         )
-    except KeywordMissing as error:
+    except (KeywordMissing, UnknownCategory) as error:
         _refuse(error)
     except RuleConflict:
         _changed_meanwhile()

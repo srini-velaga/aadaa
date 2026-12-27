@@ -37,6 +37,10 @@ class Activity(StrEnum):
     TRANSACTION_BROUGHT_BACK = "transaction_brought_back"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
+    # The record is the owner's own category. Never its name.
+    OWN_CATEGORY_ADDED = "own_category_added"
+    OWN_CATEGORY_CHANGED = "own_category_changed"
+    OWN_CATEGORY_REMOVED = "own_category_removed"
 
     # The record is the consent.
     BANK_LINK_STARTED = "bank_link_started"

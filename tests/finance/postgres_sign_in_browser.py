@@ -755,8 +755,9 @@ def test_browser_says_when_the_api_refuses_a_session(
         private = [a for a in asked if "/api/private" in a]
         ends = [a for a in private if a.endswith("/v1/auth/sign-out")]
         assert len(ends) in (1, 2), asked
-        # Each tab's first question at most, and nothing after the answer.
-        assert len(private) - len(ends) <= 4, asked
+        # What each tab asks first at most, and nothing after the answer. That is its
+        # accounts, categories and cash flow.
+        assert len(private) - len(ends) <= 6, asked
 
         # Signing in again opens both.
         pretend.first_method = "otp"

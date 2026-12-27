@@ -1,6 +1,9 @@
 import type { components } from "@finance/api-client";
 import { isValidIsoDate } from "../../components/manual-accounts/manual-accounts.validation";
-import type { TransactionFilters } from "../../components/transactions/transactions.types";
+import type {
+  TransactionCategoryOption,
+  TransactionFilters,
+} from "../../components/transactions/transactions.types";
 import { UNCATEGORIZED_FILTER } from "../../components/transactions/transactions.filters";
 
 const labels = {
@@ -20,6 +23,9 @@ const labels = {
   other: "Other",
 } satisfies Record<components["schemas"]["Category"], string>;
 
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The built-in ones, which everyone has. */
 export const categories = (Object.keys(labels) as (keyof typeof labels)[]).map(
   (id) => ({
     id,
@@ -28,17 +34,30 @@ export const categories = (Object.keys(labels) as (keyof typeof labels)[]).map(
   }),
 );
 
-/** The category with this ID, or null for anything that is not one. */
-export function readCategory(id: string | null) {
-  return categories.find((category) => category.id === id)?.id ?? null;
+type OwnCategory = components["schemas"]["OwnCategoryItem"];
+
+/** The built-in ones, then the owner's own. */
+export function withOwn(
+  own: readonly OwnCategory[],
+): readonly TransactionCategoryOption[] {
+  return [
+    ...categories,
+    ...own.map(({ id, name, counts_as }) => ({
+      id,
+      label: name,
+      spending: counts_as === "spending",
+      own: counts_as,
+    })),
+  ];
 }
 
-function categoryId(
-  value: string,
-): keyof typeof labels | typeof UNCATEGORIZED_FILTER | undefined {
-  return value === UNCATEGORIZED_FILTER
-    ? value
-    : categories.find((category) => category.id === value)?.id;
+/** Null for anything that can't be a category. Only the API knows whose an own one is. */
+export function readCategory(id: string | null) {
+  return id !== null && uuid.test(id) ? id : builtIn(id);
+}
+
+function builtIn(id: string | null) {
+  return categories.find((category) => category.id === id)?.id ?? null;
 }
 
 function day(value: string) {
@@ -51,8 +70,7 @@ function shiftDay(day: string, offset: number) {
   return date.toISOString().slice(0, 10);
 }
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
+/** From an address. Those are only for the demo, which has no own categories. */
 export function readFilters(params: URLSearchParams): TransactionFilters {
   function single(name: string) {
     const values = params.getAll(name);
@@ -61,6 +79,7 @@ export function readFilters(params: URLSearchParams): TransactionFilters {
   const account = single("account_id");
   const search = single("search").trim();
   const status = single("status");
+  const category = single("category");
   const start = day(single("start"));
   const end = day(single("end"));
   const reversed = start && end && start >= end;
@@ -68,7 +87,8 @@ export function readFilters(params: URLSearchParams): TransactionFilters {
     accountId: uuid.test(account) ? account.toLowerCase() : "",
     dateFrom: reversed ? "" : start,
     dateTo: !reversed && end > "1900-01-01" ? shiftDay(end, -1) : "",
-    categoryId: categoryId(single("category")) ?? "",
+    categoryId:
+      category === UNCATEGORIZED_FILTER ? category : (builtIn(category) ?? ""),
     status: status === "pending" || status === "posted" ? status : "",
     search: search.length <= 100 && !/[\r\n]/.test(search) ? search : "",
   };
@@ -83,7 +103,10 @@ export function filterQuery(filters: TransactionFilters) {
       filters.dateTo && filters.dateTo < "9999-12-31"
         ? shiftDay(filters.dateTo, 1)
         : undefined,
-    category: categoryId(filters.categoryId),
+    category:
+      filters.categoryId === UNCATEGORIZED_FILTER
+        ? UNCATEGORIZED_FILTER
+        : (readCategory(filters.categoryId) ?? undefined),
     status: filters.status || undefined,
     search: filters.search || undefined,
   };

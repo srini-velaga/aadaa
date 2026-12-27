@@ -157,6 +157,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0024 | The categories that owners can add | Any own category is stored |
 | 0023 | That a category rule can look for a keyword. Rules for a merchant stay | Any rule for a keyword is stored |
 | 0022 | Which passkeys people allowed, so they have to add them again. The codes still work | Never |
 | 0021 | The saved costs of past months, and what deleted accounts cost | Never |
@@ -202,7 +203,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0032](adr/0032-usage.md) those for 0020 (all for the private and worker logins).
 [ADR 0033](adr/0033-costs.md) has those for 0021 (worker login, and the one for the numbers), and
 [ADR 0036](adr/0036-passkeys.md#rollout) those for 0022 (private and worker logins).
-[ADR 0037](adr/0037-keyword-rules.md#rollout) has the one for 0023 (private login only). After
+[ADR 0037](adr/0037-keyword-rules.md#rollout) has the one for 0023 (private login only), and
+[ADR 0039](adr/0039-own-categories.md#rollout) those for 0024 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

@@ -24,9 +24,9 @@ import {
   type TransactionTransfer,
   type TransferSaveStatus,
 } from ".";
-import { displayRows } from "./transaction-sign";
+import { displayRows, transactionSign } from "./transaction-sign";
 import { RuleMatches } from "./rule-matches";
-import { categoryEffect } from "./transactions.format";
+import { categoryEffect, totalName } from "./transactions.format";
 import type { DownloadTransactions, RulePreview } from "./transactions.types";
 
 const noop = () => {};
@@ -546,6 +546,53 @@ describe("transaction detail", () => {
   });
 });
 
+describe("a category that the person added", () => {
+  const pets = "00000000-0000-0000-0000-000000000901";
+  const trips = "00000000-0000-0000-0000-000000000902";
+  const refunds = "00000000-0000-0000-0000-000000000903";
+  const categories = [
+    ...syntheticTransactionCategories,
+    { id: pets, label: "pets", spending: true, own: "spending" },
+    { id: trips, label: "Shared trips", spending: false, own: "not_counted" },
+    { id: refunds, label: "Refunds", spending: false, own: "income" },
+  ] as const;
+
+  it("can be made where a category is chosen", () => {
+    const row = record({});
+    expect(renderDetail(row)).not.toContain("New category…");
+    const html = renderDetail(row, {
+      categories,
+      onAddCategory: async () => ({ ok: false, error: "" }),
+    });
+    expect(html).toMatch(/pets<\/option>.*New category…<\/option><\/select>/);
+    expect(html).not.toContain("Counts as");
+  });
+
+  it("counts as the person said", () => {
+    const row = record({ amount: "5", categoryOverride: pets });
+    expect(totalName(row, categories)).toBe("spending");
+    expect(totalName({ ...row, categoryOverride: refunds }, categories)).toBe(
+      "income",
+    );
+    expect(categoryEffect(refunds, categories)).toContain("counts as income");
+    expect(categoryEffect(pets, categories)).toContain("counts as spending");
+    expect(categoryEffect(trips, categories)).toContain("neither");
+  });
+
+  it("says when its transactions do not count", () => {
+    const row = record({
+      categoryOverride: trips,
+      exclusion: { kind: "not_counted_category", counterpartAccountId: null },
+    });
+    expect(transactionSign(row, null, categories)?.label).toBe(
+      "Not in spending",
+    );
+    expect(renderDetail(row, { categories })).toContain(
+      "You chose that Shared trips does not count.",
+    );
+  });
+});
+
 describe("using a category for others with the same keyword", () => {
   const rules = {
     onPreviewRule: async () => ({ ok: false, error: "" }) as const,
@@ -565,7 +612,7 @@ describe("using a category for others with the same keyword", () => {
     ).toContain("Past and new ones");
     expect(renderDetail(dining)).not.toContain("Past and new ones");
     for (const [change, reason] of [
-      [{ categoryOverride: null }, "You can use it for others like it too."],
+      [{ categoryOverride: null }, "Save category"],
       [{ providerCategory: "income" }, "Its original category is Income"],
       [{ merchant: null }, "Its description is empty"],
       [{ merchant: " " }, "Its description is empty"],

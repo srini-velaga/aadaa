@@ -74,6 +74,7 @@ def _verified(
                 AND row_security_active('public.transfer_links')
                 AND row_security_active('public.left_out_transactions')
                 AND row_security_active('public.category_rules')
+                AND row_security_active('public.own_categories')
                 AND row_security_active('public.securities')
                 AND row_security_active('public.holding_snapshots')
                 AND row_security_active('public.holdings')

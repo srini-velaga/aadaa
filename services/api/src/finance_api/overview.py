@@ -253,6 +253,7 @@ class ExcludedRow(LedgerRow):
         "unsupported_currency",
         "one_sided_transfer",
         "uncategorized",
+        "not_counted_category",
         "left_out_by_owner",
     ]
 
@@ -264,7 +265,12 @@ class Transfer(BaseModel):
 
 
 class CategorySpending(BaseModel):
-    category: Category | None = Field(description="Null is uncategorized spending.")
+    category: Category | UUID | None = Field(
+        description=(
+            "Null is uncategorized spending. An ID is one of the owner's own "
+            "categories."
+        )
+    )
     amount: str = Field(description="Negative when refunds exceed purchases.")
 
 
@@ -691,13 +697,16 @@ def _cash_flow(
             ("unsupported_currency", period.unsupported),
             ("one_sided_transfer", period.one_sided),
             ("uncategorized", period.unclassified),
+            ("not_counted_category", period.not_counted),
             ("left_out_by_owner", period.left_out),
         )
         for row_id in row_ids
     ]
     excluded.sort(key=lambda row: (row.posted_on, row.id), reverse=True)
     chosen = [row.id for row in excluded if row.reason == "left_out_by_owner"]
-    uncounted = [row.id for row in excluded if row.reason != "left_out_by_owner"]
+    # The owner said that these two kinds do not count, so nothing is missing.
+    by_owner = ("left_out_by_owner", "not_counted_category")
+    uncounted = [row.id for row in excluded if row.reason not in by_owner]
 
     review = transfers(period.transfers.review)
     joined = {*period.transfers.matched, *period.transfers.review}
