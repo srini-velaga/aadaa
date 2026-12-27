@@ -396,7 +396,7 @@ def test_an_update_gives_the_same_access_as_a_new_login(
     assert cards.listed()
 
 
-def test_no_other_login_reads_it_yet(
+def test_a_login_without_its_own_policy_reads_nothing(
     cards: CardList,
     runtime: Engine,  # noqa: F811
 ) -> None:

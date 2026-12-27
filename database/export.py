@@ -35,6 +35,8 @@ FILES = {
     "activity": "activity_events",
     "page_openings": "page_openings",
     "alerts_you_read": "alert_reads",
+    "cards_you_picked": "picked_cards",
+    "card_rates_you_added": "added_card_rates",
 }
 # Everything else must be named here with a reason, or a test fails.
 LEFT_OUT_TABLES = {

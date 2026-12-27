@@ -131,8 +131,6 @@ def test_a_lost_database_comes_back_without_what_was_deleted(
             INSERT INTO deleted_account_costs VALUES (now(), 1, 0, 9);
             INSERT INTO cost_months VALUES
                 (now(), 3, 1, 90, 0.30, 0.30, 0.42, 0, 0, 0, 0.9);
-            INSERT INTO card_products VALUES
-                ('us-harbor', 'Harbor', 'Harbor Bank', 95, 'points', true);
             INSERT INTO card_rates (card_id, rate) VALUES ('us-harbor', 1.5);
             INSERT INTO card_list_refresh (next_try_at) VALUES (now())
         """)

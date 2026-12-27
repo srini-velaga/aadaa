@@ -6,7 +6,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from financial_core.accounts import CURRENCIES, AccountType
-from financial_core.card_rewards import RewardUnit
+from financial_core.card_rewards import RewardCategory, RewardUnit
 from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import LABELS, SPENDING, Category
@@ -1048,6 +1048,53 @@ class CardListRefresh(Base):
     next_try_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     succeeded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (sa.CheckConstraint("single", name="one_row"),)
+
+
+class PickedCard(Base):
+    """Which card of the public list one of the owner's accounts is. See ADR 0047."""
+
+    __tablename__ = "picked_cards"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(primary_key=True)
+    card_id: Mapped[str] = mapped_column(sa.ForeignKey("card_products.id"))
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"],
+            ["accounts.owner_id", "accounts.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class AddedCardRate(Base):
+    """What the owner says that their card earns for some categories. See ADR 0047."""
+
+    __tablename__ = "added_card_rates"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID]
+    # In percent, or in points or miles for a dollar.
+    rate: Mapped[Decimal]
+    categories: Mapped[list[str]] = mapped_column(ARRAY(sa.String()))
+    # The first and the last day on which it counts. Null is open.
+    starts_on: Mapped[date | None]
+    ends_on: Mapped[date | None]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "account_id"],
+            ["picked_cards.owner_id", "picked_cards.account_id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("rate > 0 AND rate <= 100", name="added_rate"),
+        sa.CheckConstraint(
+            "cardinality(categories) > 0 AND array_position(categories, NULL) IS NULL "
+            "AND categories <@ ARRAY["
+            + ", ".join(f"'{c.value}'" for c in RewardCategory)
+            + "]::varchar[]",
+            name="added_categories",
+        ),
+        sa.CheckConstraint("ends_on >= starts_on", name="added_dates"),
+    )
 
 
 class SecurityRow(Base):

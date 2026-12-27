@@ -90,6 +90,8 @@ def _verified(
                 AND row_security_active('public.activity_events')
                 AND row_security_active('public.page_openings')
                 AND row_security_active('public.alert_reads')
+                AND row_security_active('public.picked_cards')
+                AND row_security_active('public.added_card_rates')
                 AND row_security_active('public.passkeys')
                 AND row_security_active('public.passkey_sessions')
                 AND row_security_active('public.possible_copies')

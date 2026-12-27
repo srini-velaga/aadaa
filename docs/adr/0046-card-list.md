@@ -81,8 +81,8 @@ person picks, is marked as such and has no categories. The list doesn't say whic
 
 ## Access
 
-The tables name nobody, so there is nothing to export or delete. Only the worker can read them for
-now. RKI-202 adds the website's login when it needs it.
+The tables name nobody, so there is nothing to export or delete. The worker keeps them, and since
+[0047](0047-card-rewards.md) the website's login can read them.
 
 ## Rollout
 

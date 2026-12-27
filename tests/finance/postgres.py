@@ -118,7 +118,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "connection_credentials, bank_consents, confirmations, erasures, "
             "possible_copies, category_rules, activity_events, page_openings, "
             "passkeys, passkey_sessions, own_categories, alert_reads, "
-            "not_recurring TO app"
+            "not_recurring, picked_cards, added_card_rates TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
