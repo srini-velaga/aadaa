@@ -311,6 +311,64 @@ def test_browser_marks_what_could_not_be_saved(
         browser.close()
 
 
+def test_browser_estimates_what_a_new_bank_did_not_report(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        savings, broker = UUID(int=711), UUID(int=712)
+        with admin.begin() as conn:
+            for table in ("transactions", "accounts"):
+                conn.execute(
+                    text(f"DELETE FROM {table} WHERE owner_id = :owner"),
+                    {"owner": FIRST},
+                )
+            for account, name, kind, amount in (
+                (savings, "Alder", "savings", "1000"),
+                (broker, "Maple", "investment", "9000"),
+            ):
+                add_account(
+                    conn, FIRST, account.int, name=name, kind=kind, source="plaid"
+                )
+                record_balance(conn, FIRST, account, "USD", Decimal(amount), DAY)
+            for source, amount, day in (
+                ("first", "1", date(2025, 12, 4)),
+                ("pay", "300", date(2026, 1, 9)),
+                ("rent", "-150", date(2026, 2, 3)),
+            ):
+                record(conn, FIRST, source, amount, account_id=savings, posted_on=day)
+
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        main = page.get_by_role("main")
+        page.goto(url + "/sign-in")
+        sign_in(page, next(iter(USERS)))
+        page.goto(url + "/overview")
+        # The year is asked for once more, and that answer drops a month picked before.
+        page.wait_for_load_state("networkidle")
+        balances = main.get_by_role("region", name="Balances", exact=True)
+        expect(balances).to_contain_text("Net worth$10,000.00")
+        expect(balances).to_contain_text(
+            "+$150.00 (+17.65%) in cash minus cards since Dec 31, 2025, estimated"
+        )
+        # Those speak of the reported balances alone.
+        balances.locator("summary").first.press("Enter")
+        expect(balances).to_contain_text("2 of 2 accounts included")
+        expect(balances).to_contain_text("past balances are not known: Maple.")
+        expect(balances).not_to_contain_text("The change is left out")
+        hills = balances.get_by_role("slider", name="Cash minus cards by month")
+        hills.press("ArrowLeft")
+        hills.press("ArrowLeft")
+        expect(balances.get_by_role("heading")).to_have_text(
+            "Cash minus cards, Jan 2026 (estimated)"
+        )
+        expect(balances).to_contain_text("$1,150.00")
+        assert fits(page)
+        browser.close()
+
+
 def test_browser_follows_a_period(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],  # noqa: F811

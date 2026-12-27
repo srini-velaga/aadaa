@@ -1,6 +1,6 @@
 # Designing for aadaa
 
-Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
+Keep it calm, honest and plain. Put few words and few choices on a page: show what matters, and fold explanations behind it. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
 
 ## Look
 
@@ -26,6 +26,7 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `stone` | `#B3BCB7` | The field of everything after those |
 | `ivory` | `#F9F5EA` | The field of cash |
 | `mist` | `#6FB698` | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage |
+| `estimate` | `#35836B` | Estimated months in the net worth scene |
 | `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
 | `sun` | `#F26B21` | The sun only. It carries no data |
 | `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
@@ -55,6 +56,8 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - Curve between months without rising above or dipping below the real figures.
 - Start spending at zero, or lower when refunds make a month negative. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
 - Draw a month without data as a pale gap marked “No data” (`mist` on mint, ink at 25% on peach), with no line across it.
+- Draw estimated months of net worth lighter (`estimate`), with a dashed line. The dark hill and the solid line start at the first month with only reported balances. At rest the line is enough, so don’t write “estimated” on the hills or in the headline. Say it once when someone points at such a month, in its row of the table, and always to screen readers. Below the hills, “The dashed line is an estimate” is enough. How it is worked out, what a missing transaction does and which accounts are left out go behind the count of included accounts.
+- Where the estimate can't cover every account, call the hills “Cash minus cards”. The headline at rest stays the net worth with everything in it. Cut the hills where another account starts, because a line there would look like money earned or lost ([rules](adr/0038-estimated-net-worth.md)).
 - Label the highest month with its amount.
 - On hover, touch or arrow keys, show one vertical line and change the figure above to that month. Net worth adds its change from the month before, and spending what came in. Show **no circles**, on hover or at rest.
 - Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.
