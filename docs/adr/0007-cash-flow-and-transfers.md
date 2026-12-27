@@ -12,7 +12,7 @@ cards. A category decides what a posted USD row means.
 | Category | Inflow | Outflow |
 | --- | --- | --- |
 | Income | Adds to income | Reverses income |
-| Transfer, card payment | Left out | Left out |
+| Transfer, card payment | Left out | Left out, unless [the card isn't linked](0042-unlinked-cards.md) |
 | Received from people | Left out, listed apart | Left out |
 | Any spending category | Refund, reduces spending | Adds to spending |
 | None | Left out, unclassified | Adds to spending |
@@ -84,8 +84,9 @@ The missing row may simply not have synced yet, or the card may not be tracked.
 Counting the payment would count every purchase twice as soon as the card's own
 rows arrive. The cost is that spending on an untracked card is understated, so
 callers must show one-sided rows beside the total, if only as a count that opens.
-An owner who does not track the card can give the payment a spending category,
-which then counts it.
+An owner who does not track the card can say so once, and
+[its payments count as spending](0042-unlinked-cards.md) until the card is linked. They can
+also give a single payment a spending category.
 
 ## Limits
 

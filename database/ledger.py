@@ -17,7 +17,7 @@ from financial_core.accounts import Money
 from financial_core.activity import Activity
 from financial_core.automatic_labels import automatic_category
 from financial_core.cash_flow import TransferDecision, TransferPair
-from financial_core.category_rules import CategoryRule, RuleBook
+from financial_core.category_rules import CategoryRule, RuleBook, card_keyword
 from financial_core.ledger import Category, Transaction
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
@@ -769,6 +769,9 @@ def stored_category(
 
     For one of the owner's own, that is also what it counts as.
     """
+    if category == Category.UNLINKED_CARDS:
+        # Whether a payment counts depends on the ledger. See database.unlinked_cards.
+        raise UnknownCategory("Only the answer about a card gives this category")
     if isinstance(category, Category):
         return {"category": category, "own_category_id": None}
     counts_as = conn.scalar(
@@ -1139,6 +1142,11 @@ def load_ledger(
                 if demo
                 else rules.rule_for(row.merchant_key, row.known_since, original)
             )
+            card = (
+                card_keyword(row.merchant_key)
+                if not demo and original == Category.CARD_PAYMENT and row.merchant_key
+                else None
+            )
             transactions[row.id] = Transaction(
                 owner_id=row.owner_id,
                 id=row.id,
@@ -1155,6 +1163,8 @@ def load_ledger(
                 automatic_category=None if demo else label_for(row),
                 user_own_category=None if demo else row.own_category_id,
                 rule_own_category=rule.own_category if rule else None,
+                card=card,
+                card_counts=card in rules.counted_cards,
             )
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)

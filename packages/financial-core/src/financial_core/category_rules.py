@@ -32,6 +32,11 @@ class CategoryRule:
         return None if self.whole else self.written
 
     @property
+    def for_card(self) -> bool:
+        """Whether it is the answer for a card that isn't linked. See ADR 0042."""
+        return self.category == Category.UNLINKED_CARDS
+
+    @property
     def shown_category(self) -> Category | UUID:
         return self.own_category or self.category
 
@@ -40,9 +45,13 @@ class RuleBook:
     """An owner's rules in the order in which they are asked."""
 
     def __init__(self, rules: Iterable[CategoryRule]) -> None:
+        rules = list(rules)
         self._ordered = sorted(
-            rules, key=lambda rule: (not rule.whole, -len(rule.key), rule.key)
+            (rule for rule in rules if not rule.for_card),
+            key=lambda rule: (not rule.whole, -len(rule.key), rule.key),
         )
+        # These are for one card each, so a part of its name is not enough.
+        self.counted_cards = frozenset(rule.key for rule in rules if rule.for_card)
 
     def rule_for(
         self,
@@ -80,6 +89,24 @@ def suggested_keyword(description: str) -> str:
     if len(keyword) < MIN_KEYWORD:
         keyword = whole
     return keyword[:MAX_KEYWORD].strip()
+
+
+# The last digits of a card as banks write them: “ending in 1234”, “XXXX1234”.
+_CARD_NUMBER = re.compile(r"(\bending( in)?|\bx{2,}|\*+|\.{2,}|…) ?\d{4}\b", re.I)
+
+
+def card_keyword(description: str) -> str:
+    """The words that name the card in a card payment, with its last digits if known."""
+    whole = " ".join(re.split(r"[ \t\r\n\f\v]+", description.strip()))
+    numbers = list(_CARD_NUMBER.finditer(whole))
+    if not numbers:
+        return suggested_keyword(description)
+    # Start after a date or a reference, which differs each time.
+    start = 0
+    for word in re.finditer(r"[^ ]+", whole[: numbers[0].start()]):
+        if _is_number(word.group()):
+            start = word.end()
+    return whole[start : numbers[-1].end()][-MAX_KEYWORD:].strip()
 
 
 def party(description: str) -> str:

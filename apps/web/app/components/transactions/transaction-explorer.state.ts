@@ -1,5 +1,6 @@
 import { EMPTY_TRANSACTION_FILTERS } from "./transactions.filters";
 import type {
+  SettledChange,
   TransactionCoverageGap,
   TransactionFilters,
   TransactionPage,
@@ -10,8 +11,8 @@ import type {
 export type TransactionChange =
   | Pick<TransactionRecord, "categoryOverride">
   | TransactionRecord
-  | Pick<TransactionRecord, "exclusion">
-  | Pick<TransactionRecord, "exclusion" | "transfers">;
+  | Pick<TransactionRecord, "exclusion" | "unlinkedCard">
+  | SettledChange;
 
 interface SavedChange {
   transactionId: string;

@@ -18,6 +18,7 @@ import {
   ShoppingBasket,
   Utensils,
   Wallet,
+  WalletCards,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -44,6 +45,7 @@ const icons: Record<Category, LucideIcon> = {
   sent_to_people: Send,
   cash_and_checks: Wallet,
   loan_payments: Landmark,
+  unlinked_cards: WalletCards,
   other: Shapes,
 };
 

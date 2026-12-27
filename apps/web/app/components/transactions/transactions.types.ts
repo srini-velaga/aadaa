@@ -54,6 +54,17 @@ export interface TransactionTransfer {
   accepted: boolean | null;
 }
 
+/** What a payment to a card that isn't linked says about all payments to that card. */
+export interface UnlinkedCard {
+  payments: number;
+  /** Whether the person said that they count as spending. */
+  counted: boolean;
+  /** Whether it is linked by now. Then only payments from before that are left. */
+  linked: boolean;
+  /** The newest one, where the list asks. */
+  latest: boolean;
+}
+
 export interface TransactionRecord {
   id: string;
   accountId: string;
@@ -76,6 +87,8 @@ export interface TransactionRecord {
   /** Our own label for one without an original category. Left out by an older API. */
   automaticCategory?: string | null;
   exclusion: TransactionExclusion | null;
+  /** Only for a payment to a card whose purchases are missing. */
+  unlinkedCard?: UnlinkedCard | null;
   /** Left out by an API from before RKI-109. */
   transfers?: readonly TransactionTransfer[];
 }
@@ -136,11 +149,17 @@ export interface UpdateCategoryInput {
   categoryOverride: string | null;
 }
 
+/** What a change to one transaction can also change in others. */
+export type SettledChange = Pick<
+  TransactionRecord,
+  "exclusion" | "transfers" | "ruleCategory" | "unlinkedCard"
+>;
+
 /** Another category can also change whether it counts, and as which transfer. */
 export type UpdateCategoryResult =
   | {
       ok: true;
-      change?: Pick<TransactionRecord, "exclusion" | "transfers">;
+      change?: SettledChange;
       /** Other transactions that changed with it, such as the other side of a pair. */
       others?: readonly TransactionRecord[];
     }
@@ -219,8 +238,26 @@ export interface UpdateLeftOutInput {
 
 /** Bringing a transaction back can uncover another reason to exclude it. */
 export type UpdateLeftOutResult =
-  | { ok: true; exclusion: TransactionExclusion | null }
+  | ({ ok: true } & Pick<TransactionRecord, "exclusion" | "unlinkedCard">)
   | { ok: false; error: string };
+
+export interface AnswerCardInput {
+  transactionId: string;
+  counted: boolean;
+  /** How many payments to the card the person has seen. */
+  payments: number;
+}
+
+export type AnswerCardResult =
+  /** Every payment to the card. */
+  | { ok: true; transactions: readonly TransactionRecord[] }
+  /** Outdated when the payments changed in the meantime. */
+  | { ok: false; error: string; outdated?: boolean };
+
+export type CardSaveStatus =
+  | { status: "saving" }
+  | { status: "failed"; error: string }
+  | { status: "saved" };
 
 export interface AnswerTransferInput {
   outflowId: string;

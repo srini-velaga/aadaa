@@ -1100,6 +1100,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transactions/{transaction_id}/unlinked-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Unlinked Card
+         * @description Count payments to a card that isn't linked as spending, or stop that.
+         *
+         *     The answer is for every payment to the same card, before and after this one. Once
+         *     the card is linked, only those from before its first transaction still count, so
+         *     nothing counts twice. Income and spending can change, so read them again. Repeating
+         *     a save is safe. After a 409 or a 404, read the transactions again.
+         */
+        put: operations["choose_unlinked_card_v1_transactions__transaction_id__unlinked_card_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions/download": {
         parameters: {
             query?: never;
@@ -1260,6 +1285,14 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** AnsweredCard */
+        AnsweredCard: {
+            /**
+             * Transactions
+             * @description Every payment that the answer is about.
+             */
+            transactions: components["schemas"]["TransactionItem"][];
         };
         /** AnsweredCopy */
         AnsweredCopy: {
@@ -1433,6 +1466,19 @@ export interface components {
              */
             type: "Error" | "TypeError" | "RangeError" | "ReferenceError" | "SyntaxError" | "AbortError" | "ChunkLoadError" | "InvalidStateError" | "NotFoundError" | "QuotaExceededError" | "SecurityError" | "TimeoutError" | "other";
         };
+        /** CardChoice */
+        CardChoice: {
+            /**
+             * Agreed Payments
+             * @description The number of payments that the owner has seen.
+             */
+            agreed_payments: number;
+            /**
+             * Counted
+             * @description True counts every payment to this card as spending while it isn't linked, also new ones. False takes that back.
+             */
+            counted: boolean;
+        };
         /** CashFlow */
         CashFlow: {
             /**
@@ -1523,7 +1569,7 @@ export interface components {
             rule_category: components["schemas"]["AnyCategory"] | null;
             /**
              * Rule Keyword
-             * @description The keyword of that rule. Null without a rule, and for an older one for exactly this merchant name.
+             * @description The keyword of that rule. Null without a rule, for an older one for exactly this merchant name, and for a payment to a card that isn't linked.
              */
             rule_keyword: string | null;
             status: components["schemas"]["Status"];
@@ -1532,13 +1578,15 @@ export interface components {
              * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
              */
             transfers: components["schemas"]["PossibleTransfer"][];
+            /** @description For a payment to a card whose purchases are missing here. Null for any other transaction, and where the description names no card. */
+            unlinked_card: components["schemas"]["UnlinkedCardPayments"] | null;
         };
         /**
          * Category
          * @description Provider adapters map their own taxonomy onto these values.
          * @enum {string}
          */
-        Category: "income" | "transfer" | "card_payment" | "received_from_people" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "sent_to_people" | "cash_and_checks" | "loan_payments" | "other";
+        Category: "income" | "transfer" | "card_payment" | "received_from_people" | "housing" | "utilities" | "groceries" | "dining" | "transport" | "shopping" | "health" | "entertainment" | "travel" | "fees" | "sent_to_people" | "cash_and_checks" | "loan_payments" | "unlinked_cards" | "other";
         /** CategoryChoice */
         CategoryChoice: {
             /** @description Null removes the override. Then one of the owner's rules, the original category or our own label is in effect. */
@@ -2903,7 +2951,7 @@ export interface components {
             rule_category: components["schemas"]["AnyCategory"] | null;
             /**
              * Rule Keyword
-             * @description The keyword of that rule. Null without a rule, and for an older one for exactly this merchant name.
+             * @description The keyword of that rule. Null without a rule, for an older one for exactly this merchant name, and for a payment to a card that isn't linked.
              */
             rule_keyword: string | null;
             status: components["schemas"]["Status"];
@@ -2912,6 +2960,8 @@ export interface components {
              * @description Its match, the pairs to review, and every pair with an answer. An answer that no longer fits is separate, and can still be taken back.
              */
             transfers: components["schemas"]["PossibleTransfer"][];
+            /** @description For a payment to a card whose purchases are missing here. Null for any other transaction, and where the description names no card. */
+            unlinked_card: components["schemas"]["UnlinkedCardPayments"] | null;
         };
         /** TransactionPage */
         TransactionPage: {
@@ -2946,6 +2996,29 @@ export interface components {
          * @enum {string}
          */
         TransferState: "matched" | "review" | "separate";
+        /** UnlinkedCardPayments */
+        UnlinkedCardPayments: {
+            /**
+             * Counted
+             * @description Whether the owner said that they count as spending.
+             */
+            counted: boolean;
+            /**
+             * Latest
+             * @description Whether this is the newest one, so that a list asks once for each card.
+             */
+            latest: boolean;
+            /**
+             * Linked
+             * @description Whether the card is linked by now. Only payments from before its first transaction are left then.
+             */
+            linked: boolean;
+            /**
+             * Payments
+             * @description How many payments to this card have no purchases behind them, this one included.
+             */
+            payments: number;
+        };
         /** UnsavedTransactions */
         UnsavedTransactions: {
             /**
@@ -6144,6 +6217,76 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_unlinked_card_v1_transactions__transaction_id__unlinked_card_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnsweredCard"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another number of payments would change now */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

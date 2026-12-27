@@ -107,6 +107,7 @@ function Loaded({
               onAddCategory={add}
               onUpdateCategory={thenRefresh(source.updateCategory)}
               onUpdateLeftOut={thenRefresh(source.updateLeftOut)}
+              onAnswerCard={thenRefresh(source.answerCard)}
               onDownload={source.download}
               onAnswerTransfer={answers?.answerElsewhere}
               changed={answers?.changed}
