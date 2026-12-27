@@ -11,6 +11,10 @@ import { Accounts, Totals, type Account } from "./accounts";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import { exactMoney, money } from "./format";
+import {
+  syntheticTransactions,
+  syntheticTransactionAccounts,
+} from "../transactions/transactions.fixtures";
 import { Latest } from "./latest";
 import type { TransferAnswers } from "./transfers";
 import { Spending } from "./spending";
@@ -698,6 +702,22 @@ it("lists active accounts with what is owed or unknown", () => {
   expect(html).not.toContain("-$");
 });
 
+it("shows both sides once in Latest", () => {
+  const html = render(
+    <Latest
+      accounts={syntheticTransactionAccounts}
+      page={{
+        items: syntheticTransactions.slice(9, 11),
+        nextCursor: null,
+        coverageGaps: [],
+      }}
+    />,
+  );
+  expect(html).toContain("Pinecrest Household Checking to Harbor Rewards Card");
+  expect(html).toContain("Moved </span>$75.00");
+  expect(html).not.toContain("Payment received");
+});
+
 it("lists the newest transactions and why some are not counted", () => {
   const item = {
     id: "1",
@@ -748,11 +768,13 @@ it("lists the newest transactions and why some are not counted", () => {
     />,
   );
   expect(html).toMatch(/Cafe.*Dec 27, 2025.*Dining.*-\$31\.75/);
-  expect(html).toMatch(/Unknown merchant.*Uncategorized · Left out by you/);
-  expect(html).toMatch(/Transit.*Not counted, other currency/);
-  expect(html).toMatch(/Savings.*Not counted, own transfer/);
-  expect(html).toMatch(/Rewards.*Not counted, card payment/);
-  expect(html).toMatch(/Check.*Not counted, no category/);
+  expect(html).toMatch(
+    /Unknown merchant.*Uncategorized.*Not in spending, your choice/,
+  );
+  expect(html).toMatch(/Transit.*Other currency/);
+  expect(html).toMatch(/Savings.*Own transfer/);
+  expect(html).toMatch(/Rewards.*Card payment/);
+  expect(html).toMatch(/Check.*No category/);
   expect(html).toContain("Some may be missing: 2");
   expect(render(<Latest page={{ ...page, items: [] }} />)).toContain(
     "No transactions have posted yet.",

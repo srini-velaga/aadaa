@@ -20,8 +20,8 @@ const SCENARIOS = {
   moreFails: "Load more fails once",
   saveFails: "Category save fails once",
   saveUnconfirmed: "Category save loses its response once",
-  leaveOutFails: "Leaving out fails once",
-  leaveOutUnconfirmed: "Leaving out loses its response once",
+  leaveOutFails: "Counting choice fails once",
+  leaveOutUnconfirmed: "Counting choice loses its response once",
 } as const;
 
 type Scenario = keyof typeof SCENARIOS;

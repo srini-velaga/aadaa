@@ -159,7 +159,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         rows = accounts.get_by_role("listitem")
         expect(rows).to_have_count(4)
         expect(rows.filter(has_text="Vacation savings")).to_contain_text("Unavailable")
-        expect(latest.get_by_role("listitem")).to_have_count(6)
+        expect(latest.get_by_role("listitem")).to_have_count(5)
+        expect(latest).to_contain_text("Main checking to Rewards card")
+        expect(latest).to_contain_text("Moved $468.38")
         groceries = entries.get_by_role("link", name=re.compile("^Groceries"))
         page.evaluate("window.overviewNavigation = true")
         groceries.press("Enter")
@@ -188,7 +190,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(costs).to_contain_text("Housing")
         expect(latest).to_have_count(0)
         main.get_by_role("button", name="Try again: Latest").press("Enter")
-        expect(latest.get_by_role("listitem")).to_have_count(6)
+        expect(latest.get_by_role("listitem")).to_have_count(5)
+        expect(latest).to_contain_text("Main checking to Rewards card")
+        expect(latest).to_contain_text("Moved $468.38")
 
         # Two assets and a card with a positive amount owed.
         def update(day: int, amounts: tuple[int | None, ...]) -> None:
