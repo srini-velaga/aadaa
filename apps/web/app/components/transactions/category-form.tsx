@@ -19,6 +19,7 @@ import type {
   TransactionRecord,
 } from "./transactions.types";
 
+const MIN_KEYWORD = 2;
 const MAX_KEYWORD = 100;
 const TYPING_DELAY_MS = 300;
 
@@ -34,8 +35,9 @@ function onlyThisOne(
   { merchant, providerCategory }: TransactionRecord,
   categories: readonly TransactionCategoryOption[],
 ): string | null {
-  if (!merchant?.trim())
-    return "It has no description, so your choice is for this transaction only.";
+  const { length } = merchant?.trim() ?? "";
+  if (length < MIN_KEYWORD)
+    return `Its description is ${length ? "too short" : "empty"}, so your choice is for this transaction only.`;
   const original = categories.find(({ id }) => id === providerCategory);
   if (providerCategory === null || original?.spending) return null;
   return `Its original category is ${categoryLabel(providerCategory, categories)}, so your choice is for this transaction only.`;
@@ -147,7 +149,7 @@ export function CategoryForm({
   const wide =
     canUseForOthers && choice !== "" && reason === null && scope !== "one";
   const saving = save?.status === "saving" || ruleSave?.status === "saving";
-  const tooShort = typed !== null && typed.trim().length < 2;
+  const tooShort = typed !== null && typed.trim().length < MIN_KEYWORD;
   const { result, current } = usePreview(
     transaction.id,
     { category: choice, keyword: typed },
@@ -169,7 +171,7 @@ export function CategoryForm({
   const ready = !wide || (preview !== null && current && !tooShort);
   const blocked = saving || !ready || (wide && needsPast);
   const problem = tooShort
-    ? "Enter at least 2 characters."
+    ? `Enter at least ${MIN_KEYWORD} characters.`
     : current && result && !result.ok
       ? result.error
       : null;

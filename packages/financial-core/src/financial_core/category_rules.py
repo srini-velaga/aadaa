@@ -8,6 +8,7 @@ from uuid import UUID
 
 from financial_core.ledger import SPENDING, Category
 
+MIN_KEYWORD = 2
 MAX_KEYWORD = 100
 
 
@@ -62,12 +63,17 @@ def suggested_keyword(description: str) -> str:
     """The first words of a description up to a number, which differs each time."""
     # Other kinds of space are part of a word here, so that this is always in it.
     words = re.split(r"[ \t\r\n\f\v]+", description.strip())
+    whole = " ".join(words)
     start = next((i for i, word in enumerate(words) if not _is_number(word)), None)
     if start is not None:
         words = words[start:]
         end = next((i for i, word in enumerate(words) if _is_number(word)), None)
         words = words[:end]
-    return " ".join(words)[:MAX_KEYWORD].strip()
+    keyword = " ".join(words)
+    # A single letter would match almost everything, and is refused as a keyword.
+    if len(keyword) < MIN_KEYWORD:
+        keyword = whole
+    return keyword[:MAX_KEYWORD].strip()
 
 
 def party(description: str) -> str:

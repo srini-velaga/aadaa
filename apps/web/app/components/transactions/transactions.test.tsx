@@ -429,8 +429,9 @@ describe("using a category for others with the same keyword", () => {
     for (const [change, reason] of [
       [{ categoryOverride: null }, "You can use it for others like it too."],
       [{ providerCategory: "income" }, "Its original category is Income"],
-      [{ merchant: null }, "It has no description"],
-      [{ merchant: " " }, "It has no description"],
+      [{ merchant: null }, "Its description is empty"],
+      [{ merchant: " " }, "Its description is empty"],
+      [{ merchant: "A" }, "Its description is too short"],
     ] as const) {
       const html = renderDetail({ ...dining, ...change }, rules);
       expect(html).not.toContain("Past and new ones");

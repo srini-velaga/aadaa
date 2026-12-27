@@ -5,7 +5,7 @@ from typing import Annotated, Any, NoReturn
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from financial_core.category_rules import MAX_KEYWORD
+from financial_core.category_rules import MAX_KEYWORD, MIN_KEYWORD
 from financial_core.ledger import Category
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -36,7 +36,9 @@ MAX_PARTIES = 3
 
 Keyword = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=2, max_length=MAX_KEYWORD),
+    StringConstraints(
+        strip_whitespace=True, min_length=MIN_KEYWORD, max_length=MAX_KEYWORD
+    ),
     AfterValidator(_storable),
     Field(
         description=(

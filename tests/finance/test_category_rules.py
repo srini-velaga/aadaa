@@ -91,6 +91,8 @@ def test_a_rule_for_new_ones_leaves_the_others_to_the_next_rule() -> None:
         ("12/24 4471 SYNTH MARKET 77", "SYNTH MARKET"),
         # Nothing but numbers.
         ("4471 0099", "4471 0099"),
+        # One letter is too short for a keyword.
+        ("A  123", "A 123"),
         ("a" * 300, "a" * 100),
     ],
 )
