@@ -42,6 +42,7 @@ from postgres_sync import CARD, CHECKING, CONFIG, worker  # noqa: F401
 from providers.contracts import KeysRejected, ProviderUnavailable, Secret
 from sqlalchemy import Engine, select, text
 
+from database.alerts import mark_read
 from database.balances import record_balance
 from database.category_rules import save_rule
 from database.connection import owner_transaction, service_engine
@@ -271,6 +272,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
         record_page(conn, owner, Page.OVERVIEW)
+        mark_read(conn, owner, "above_usual:dining:2026-03", ())
         conn.execute(sa.insert(Passkey).values(owner_id=owner, id=UUID(int=902)))
         opened = {"session_id": uuid4(), "passkey_id": UUID(int=902)}
         proof = token_bytes(32)

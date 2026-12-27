@@ -73,6 +73,8 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/browser-errors": "Records an error, not a change.",
     "POST /v1/auth/sign-out": "Supabase ends the session. Nothing is stored here.",
     "POST /v1/page-openings": "Opening a page changes nothing. It has its own record.",
+    "POST /v1/alerts/read": "Reading an alert changes nothing in the data.",
+    "POST /v1/alerts/reset": "Shows every alert again, and changes nothing else.",
     "POST /v1/me/confirmations": "Only asks for a code. The action writes the event.",
     "POST /v1/auth/passkey": "Part of signing in, which has its own event.",
     "POST /v1/me/passkeys": {Activity.PASSKEY_ADDED},

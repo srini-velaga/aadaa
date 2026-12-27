@@ -88,6 +88,7 @@ def _verified(
                 AND row_security_active('public.erasures')
                 AND row_security_active('public.activity_events')
                 AND row_security_active('public.page_openings')
+                AND row_security_active('public.alert_reads')
                 AND row_security_active('public.passkeys')
                 AND row_security_active('public.passkey_sessions')
                 AND row_security_active('public.possible_copies')

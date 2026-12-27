@@ -67,7 +67,8 @@ class PeriodFlow:
     # The first day that the comparison leaves out. Earlier than the start while this
     # period has not ended.
     compared_until: date | None
-    # The rows behind the spending, oldest first.
+    # The rows behind the income and the spending, oldest first.
+    earned: tuple[Transaction, ...]
     spent: tuple[Transaction, ...]
     spent_before: tuple[Transaction, ...]
 
@@ -92,7 +93,7 @@ def _spent(rows: Iterable[Transaction]) -> Money:
     return sum((ZERO - row.amount for row in rows), ZERO)
 
 
-def _key(merchant: str | None) -> str | None:
+def vendor_key(merchant: str | None) -> str | None:
     """Equal for one vendor, whatever the store or reference number."""
     words = " ".join((merchant or "").casefold().split())
     return party(words) if words else None
@@ -115,7 +116,7 @@ def _vendor(row: Transaction) -> str | None:
     # Two cards of one bank can differ only in their digits.
     if row.shown_category == Category.UNLINKED_CARDS:
         return row.card
-    return _key(row.merchant)
+    return vendor_key(row.merchant)
 
 
 def _sources(rows: Iterable[Transaction]) -> tuple[tuple[str | None, Money], ...]:
@@ -149,6 +150,25 @@ def _total(amounts: Iterable[Money]) -> Money:
     return sum(amounts, ZERO)
 
 
+def first_days(
+    accounts: Iterable[Account], transactions: Iterable[Transaction]
+) -> dict[UUID, date]:
+    """When each account's posted rows begin. Nothing is known about it before.
+
+    A typed-in account and the bank's account that goes on with it have the same day.
+    """
+    continued = continued_accounts({a.id: a for a in accounts})
+    first: dict[UUID, date] = {}
+    for row in transactions:
+        if not row.pending:
+            account_id = continued.get(row.account_id, row.account_id)
+            first[account_id] = min(row.posted_on, first.get(account_id, row.posted_on))
+    for old_id, new_id in continued.items():
+        if new_id in first:
+            first[old_id] = first[new_id]
+    return first
+
+
 def breakdown(
     owner_id: UUID,
     accounts: Iterable[Account],
@@ -173,15 +193,7 @@ def breakdown(
     """
     last_day = last_day or today
     accounts, transactions = list(accounts), list(transactions)
-    continued = continued_accounts({a.id: a for a in accounts})
-    first: dict[UUID, date] = {}
-    for row in transactions:
-        if not row.pending:
-            account_id = continued.get(row.account_id, row.account_id)
-            first[account_id] = min(row.posted_on, first.get(account_id, row.posted_on))
-    for old_id, new_id in continued.items():
-        if new_id in first:
-            first[old_id] = first[new_id]
+    first = first_days(accounts, transactions)
     if not first or min(first.values()) > last_day:
         return []
     latest = min(max(r.posted_on for r in transactions if not r.pending), last_day)
@@ -210,6 +222,7 @@ def breakdown(
         spent = tuple(
             replace(row, account_id=own[row.id]) for flow in known for row in flow.spent
         )
+        earned = tuple(row for flow in known for row in flow.earned)
         end, until, before = _shift(start, size), start, None
         if reached + timedelta(days=1) < end:
             until = min(start, _shift(reached, -size) + timedelta(days=1))
@@ -223,10 +236,11 @@ def breakdown(
                 partial=any(month.partial for month in here),
                 income=_total(f.income for f in known) if known else None,
                 spending=_total(f.spending for f in known) if known else None,
-                sources=_sources(row for flow in known for row in flow.earned),
+                sources=_sources(earned),
                 categories=_categories(spent, before),
                 spending_before=None if before is None else _spent(before),
                 compared_until=None if before is None else until,
+                earned=earned,
                 spent=spent,
                 spent_before=before or (),
             )

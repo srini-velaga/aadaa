@@ -10,6 +10,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from database.demo import checking, reader_engine
 
 from .accounts import demo_router, router
+from .alerts import router as alerts
 from .breakdown import router as breakdown
 from .browser_errors import router as browser_errors
 from .category_rules import router as category_rules
@@ -37,6 +38,7 @@ app.include_router(own_categories)
 app.include_router(holdings)
 app.include_router(overview)
 app.include_router(breakdown)
+app.include_router(alerts)
 app.include_router(imports)
 app.include_router(connections)
 app.include_router(privacy)
