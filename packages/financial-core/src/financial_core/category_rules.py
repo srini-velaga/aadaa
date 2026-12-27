@@ -91,29 +91,43 @@ def suggested_keyword(description: str) -> str:
     return keyword[:MAX_KEYWORD].strip()
 
 
-def _says_card(word: str) -> bool:
-    return word.casefold().rstrip("#:") in ("card", "crd")
+_MASK = "x*•·….-"
+_AROUND = " .,:;()[]#*•·…-–"
 
 
-def _is_card_number(words: list[str], i: int) -> bool:
-    """Whether a word has the last digits of a card, as banks write them."""
-    word = words[i].casefold().rstrip(".,;:)")
-    before = [each.casefold() for each in words[max(i - 2, 0) : i]]
-    # “ending in 1234”, and American Express has five digits.
-    if before[-1:] == ["ending"] or before == ["ending", "in"]:
-        return re.fullmatch(r"[#*x]?(\d-)?\d{4,5}", word) is not None
-    if not re.fullmatch(r"\d{4}", word[-4:]):
+def _follows_card(words: list[str], i: int) -> bool:
+    """Whether words such as “card”, “CRD”, “card no.” or “ending in” come before."""
+    last, earlier = (
+        words[k].strip(_AROUND) if k >= 0 else None for k in (i - 1, i - 2)
+    )
+    names = ("card", "crd", "ending")
+    return last in names or (last in ("", "in", "no", "number") and earlier in names)
+
+
+def _is_card_number(words: list[str], i: int, after_sign: bool) -> bool:
+    """Whether a word can have the last digits of a card, and not only a reference."""
+    word = words[i].rstrip(_AROUND)
+    head = word.rstrip("0123456789")
+    digits = word[len(head) :]
+    # “XXXX1234”, “4111********1234”, “...1234”, “x1234” or “XXXX 1234”.
+    masked = head.rstrip("-").endswith(("x", "*", "•", "·", "…", "..")) or (
+        not head and i > 0 and not words[i - 1].strip(_MASK)
+    )
+    if len(digits) == 5:
+        # American Express has five. A masked reference often has them too.
+        return _follows_card(words, i) or (masked and not after_sign)
+    if len(digits) != 4 or re.fullmatch(r"\d{1,2}[-/.](\d{1,2}[-/.])?\d{4}", word):
         return False
-    rest = word[:-4]
-    if before and _says_card(before[-1]) and rest in ("", "#", "x"):
+    if masked:
         return True
-    # “XXXX1234”, “4111********1234”, “...1234” or “XXXX 1234”.
-    mask = (rest or "".join(before[-1:])).rstrip("-")
-    if mask.endswith(("xx", "*", "•", "…", "..")):
-        return True
-    # “1234” alone, unless it looks like a day such as 0105, or a year.
-    return not rest and not re.fullmatch(
-        r"(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])|(19|20)\d\d", word
+    label = head.partition("#")[0].strip(_AROUND) if "#" in head else ""
+    if after_sign or head[-1:].isalpha() or label not in ("", "card", "crd"):
+        return False
+    # “1234” alone counts, unless it looks like a day such as 0105, or a year.
+    return (
+        bool(head)
+        or _follows_card(words, i)
+        or not re.fullmatch(r"(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])|(19|20)\d\d", digits)
     )
 
 
@@ -123,18 +137,24 @@ def card_keyword(description: str) -> str:
     It leaves out only what differs each time. Where it leaves out too little, a card is
     asked about again. Too much would give one card's answer to another card.
     """
-    words = re.split(r"[ \t\r\n\f\v]+", description.strip())
+    written = re.split(r"[ \t\r\n\f\v]+", description.strip())
+    words = [word.casefold() for word in written]
     name, needed, after_sign = "", 0, False
     for i, word in enumerate(words):
-        of_card = not after_sign and _is_card_number(words, i)
-        if of_card or _says_card(word) or not (after_sign or _is_number(word)):
-            name = f"{name} {word}".strip()
+        of_card = _is_card_number(words, i, after_sign)
+        label = word.rstrip("#:") in ("card", "crd")
+        if of_card or label or not (after_sign or _is_number(word)):
+            name = f"{name} {written[i]}".strip()
         if of_card:
             needed = len(name)
-        # “Confirmation# abcd” is a reference, and “Card# 1234” is not.
-        after_sign = word.rstrip(":").endswith("#") and not _says_card(word)
+        # “Confirmation# abcd” is a reference. “Card# 1234” and “Card # 1234” are not.
+        after_sign = (
+            word.rstrip(":").endswith("#")
+            and not label
+            and not (word.strip("#:") == "" and _follows_card(words, i))
+        )
     if len(name) < MIN_KEYWORD:
-        name = " ".join(words)
+        name = " ".join(written)
     # A name that is too long loses its beginning rather than the digits of the card.
     end = max(MAX_KEYWORD, needed)
     return name[end - MAX_KEYWORD : end].strip()

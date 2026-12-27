@@ -257,7 +257,7 @@ def test_the_list_and_the_reasons_agree_with_the_totals() -> None:
         ("SYNTH E-PAYMENT 5678 WEB ID: 2510020270", "SYNTH E-PAYMENT 5678 WEB ID:"),
         # A day, a year or a reference is not the number of a card.
         ("SYNTH CARD 2024-01-15 PAYMENT 0115 2024", "SYNTH CARD PAYMENT"),
-        ("SYNTH EPAYMENT ACH PMT X1234", "SYNTH EPAYMENT ACH PMT"),
+        ("SYNTH EPAYMENT ACH PMT M1234", "SYNTH EPAYMENT ACH PMT"),
         ("SYNTH CARD Transaction#: abcdefg", "SYNTH CARD"),
         # What follows a reference can be the card.
         ("BILL PMT 123456 SYNTH AIR CARD", "BILL PMT SYNTH AIR CARD"),
@@ -278,6 +278,77 @@ def test_telling_cards_apart_by_the_description(
     # The database compares small letters.
     lower = " ".join(description.lower().split())
     assert card_keyword(lower) == expected.lower()
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "Synth card ending in {}",
+        "Synth card ending in: {}",
+        "Synth card ending in {}*",
+        "Synth card ending {} 01/05",
+        "Synth card ending in ...{}",
+        "Synth card ending in …{}",
+        "Synth card ending in ****{}",
+        "Synth card ending in XXXX{}",
+        "Payment to CRD {} Confirmation# 88123",
+        "Payment to CRD {}*",
+        "Payment to CRD:{}",
+        "Payment to Card #{}",
+        "Payment to Card# {}",
+        "Payment to Card # {}",
+        "Payment to Card # XXXX{}",
+        "Payment to Card no. {}",
+        "Payment to Card (x{})",
+        "Payment to account# XXXX{}",
+        "Payment to account x{}",
+        "Payment to Visa x{}",
+        "Payment to Visa -{}",
+        "Payment to Visa-{}",
+        "Payment to Visa *{}",
+        "Payment to Visa ····{}",
+        "Payment to Visa XXXX XXXX XXXX {}",
+        "Payment to Visa XXXX-XXXX-XXXX-{}",
+        "Payment to Visa 4147XXXXXXXX{}",
+    ],
+)
+def test_different_digits_are_different_cards(written: str) -> None:
+    # Some digits also look like a day or a year.
+    names = {card_keyword(written.format(d)) for d in ("4321", "8765", "0105", "2024")}
+    assert len(names) == 4
+    assert {name.lower() for name in names} == {
+        card_keyword(written.format(d).lower())
+        for d in ("4321", "8765", "0105", "2024")
+    }
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "SYNTH BANK AUTOPAY PPD ID: {}",
+        "Payment to Synth card ending in 1234 {}",
+        "SYNTH CARD ONLINE PAYMENT {} WEB ID: SYNTHCTP",
+        "SYNTH EPAYMENT ACH PMT {} WEB ID: 2005032111",
+        "Online Banking payment to CRD 4321 Confirmation# {}",
+    ],
+)
+def test_references_and_days_never_name_another_card(written: str) -> None:
+    found = {
+        card_keyword(written.format(reference))
+        for reference in (
+            "4760039224",
+            "XXXXX67890",
+            "XXXXX12345",
+            "01/05",
+            "12/28/2026",
+            "01-05-2026",
+            "0105",
+            "M9876",
+            "260105",
+        )
+        if "XXXXX" not in reference or "#" in written
+    }
+    assert len(found) == 1
 
 
 def test_a_very_long_name_keeps_the_digits_of_the_card() -> None:
