@@ -1168,7 +1168,13 @@ def test_browser_demo_has_no_sign_in() -> None:
                 else None
             ),
         )
-        for path in ("/overview", "/investments", "/transactions", "/settings"):
+        for path in (
+            "/overview",
+            "/overview/recurring",
+            "/investments",
+            "/transactions",
+            "/settings",
+        ):
             page.goto(url + path, wait_until="networkidle")
             expect(page.get_by_text("Demo", exact=True)).to_be_visible()
             expect(page.get_by_role("link", name="Sign in")).to_have_count(0)

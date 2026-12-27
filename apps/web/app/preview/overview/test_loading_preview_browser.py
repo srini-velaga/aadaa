@@ -31,6 +31,11 @@ COMMON = {
 }
 TOTAL = {"income": "100", "spending": "5", "net": "95"}
 RESPONSES: dict[str, Any] = {
+    "looking-ahead": {
+        "next_month": "2026-01",
+        "expected": {"recurring": "0", "other": "10", "total": "10"},
+    },
+    "recurring-payments": {"payments": [], "upcoming": []},
     "alerts": {"alerts": [], "currency": "USD", "as_of": COMMON["as_of"]},
     "accounts": [
         {
@@ -212,7 +217,7 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(scene.get_by_role("heading", name="Net worth", exact=True)).to_be_visible()
     expect(scene).to_contain_text("Net worthLoading net worth…")
     expect(scene).not_to_contain_text("$")
-    for name in ("net worth", "alerts", "spending", "cash flow", "latest"):
+    for name in ("net worth", "alerts", "spending", "cash flow", "looking ahead"):
         status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
         expect(status).to_have_count(1)
     height = scene.evaluate("el => el.offsetHeight")
@@ -232,9 +237,10 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(flow.locator(".figure").first).to_have_text("$95.00")
     spending = main.get_by_role("region", name="Spending", exact=True)
     expect(spending.locator(".figure").first).to_have_text("$5.00")
-    gates["transactions"].set()
-    latest = main.get_by_role("region", name="Latest", exact=True)
-    expect(latest).to_contain_text("Synthetic cafe")
+    gates["looking-ahead"].set()
+    gates["recurring-payments"].set()
+    ahead = main.get_by_role("region", name="Looking ahead", exact=True)
+    expect(ahead).to_contain_text("Likely costs in January")
     alerts = main.get_by_role("region", name="Alerts", exact=True)
     before = alerts.evaluate("e => e.offsetHeight")
     gates["alerts"].set()
@@ -245,14 +251,12 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     order = main.locator("[data-tile]").evaluate_all(
         "els => els.map(e=>e.dataset.tile)"
     )
-    assert order == ["Alerts", "Spending", "Cash flow", "Latest"]
+    assert order == ["Alerts", "Spending", "Cash flow", "Looking ahead"]
     if width == 1440:
         assert alerts.evaluate("e=>e.offsetTop") == spending.evaluate("e=>e.offsetTop")
-        assert latest.evaluate("e=>e.offsetLeft") == spending.evaluate(
-            "e=>e.offsetLeft"
-        )
+        assert ahead.evaluate("e=>e.offsetLeft") == spending.evaluate("e=>e.offsetLeft")
         assert alerts.evaluate("e=>e.offsetLeft") == flow.evaluate("e=>e.offsetLeft")
-        assert flow.evaluate("e=>e.offsetTop") < latest.evaluate("e=>e.offsetTop")
+        assert flow.evaluate("e=>e.offsetTop") < ahead.evaluate("e=>e.offsetTop")
     chart_height = flow.get_by_role("slider").evaluate("e => e.offsetHeight")
     if width == 1440:
         assert chart_height > 260

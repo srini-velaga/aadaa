@@ -60,6 +60,16 @@ const tiles = {
 };
 export type CategoryColor = keyof typeof tiles;
 
+// Whole class names, because Tailwind only finds those.
+export const fills: Record<CategoryColor, string> = {
+  housing: "bg-housing",
+  transport: "bg-transport",
+  groceries: "bg-groceries",
+  utilities: "bg-utilities",
+  dining: "bg-dining",
+  other: "bg-other",
+};
+
 /** A category keeps its color wherever it appears, whatever its rank. */
 export function categoryColor(category: string | null): CategoryColor {
   return category !== null && Object.hasOwn(tiles, category)

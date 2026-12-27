@@ -34,8 +34,11 @@ const dollars = new Intl.NumberFormat("en-US", {
   currency: "USD",
   maximumFractionDigits: 0,
 });
+export function wholeDollars(amount: string) {
+  return dollars.format(amount as Intl.StringNumericLiteral);
+}
 export function whole(amount: string) {
-  const label = dollars.format(amount as Intl.StringNumericLiteral);
+  const label = wholeDollars(amount);
   return nonzero(amount) && !/[1-9]/.test(label) ? money(amount) : label;
 }
 export const changeLabel = (amount: string) => signed(amount, whole(amount));

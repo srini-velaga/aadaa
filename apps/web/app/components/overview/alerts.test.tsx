@@ -111,3 +111,24 @@ it.each([true, false])(
     expect(html.match(/\$260\.00/g)).toHaveLength(1);
   },
 );
+
+it.each([
+  ["3.00", "$3"],
+  ["1.50", "$1.50"],
+])("opens the payment for a rise of %s", (rise, label) => {
+  const alert = {
+    kind: "price_rise",
+    id: "rise",
+    payment_id: "stream",
+    name: "Netflix",
+    category: "entertainment",
+    amount: "17.99",
+    amount_before: "14.99",
+    posted_on: "2025-12-10",
+    read: false,
+    rise,
+  } as const;
+  expect(knownAlerts({ ...fixture("none"), alerts: [alert] })).toEqual([alert]);
+  expect(alertText(alert, categories)).toBe("Netflix went up by " + label);
+  expect(destination(alert)).toEqual({ payment: "stream" });
+});

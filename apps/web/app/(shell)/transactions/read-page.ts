@@ -1,9 +1,7 @@
 import type { components } from "@finance/api-client";
-import { EMPTY_TRANSACTION_FILTERS } from "../../components/transactions/transactions.filters";
 import type {
   LoadTransactionsResult,
   TransactionExclusion,
-  TransactionPage,
   TransactionQuery,
   TransactionRecord,
 } from "../../components/transactions/transactions.types";
@@ -100,20 +98,4 @@ export async function readPage(
   } catch {
     return unavailable;
   }
-}
-
-/** The newest posted transactions, for Overview. Null when they could not be loaded. */
-export async function readLatest(
-  get: (
-    query: ReturnType<typeof filterQuery> & { limit: number },
-  ) => ReturnType<Parameters<typeof readPage>[1]>,
-): Promise<TransactionPage | null> {
-  const result = await readPage(
-    {
-      filters: { ...EMPTY_TRANSACTION_FILTERS, status: "posted" },
-      cursor: null,
-    },
-    (query) => get({ ...query, limit: 6 }),
-  );
-  return result.ok ? result.page : null;
 }

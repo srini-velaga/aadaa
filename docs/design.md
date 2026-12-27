@@ -12,7 +12,7 @@ Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 
 
 A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
 
-Below net worth, show Alerts, Spending, Cash flow and Latest in that order on phones. On desktop, put Spending above Latest on the left and Alerts above Cash flow on the right. Let the cash flow chart grow with its tile.
+Below net worth, show Alerts, Spending, Cash flow and Looking ahead in that order on phones. On desktop, put Spending above Looking ahead on the left and Alerts above Cash flow on the right. Let the cash flow chart grow with its tile.
 
 Build Overview tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
@@ -94,9 +94,17 @@ What makes up a total is drawn as fields side by side under one crest: cash and 
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
+### Looking ahead and recurring payments
+
+Show next month’s likely costs in whole dollars. Use `action` for recurring costs and `stone` for the rest. Until the estimate is ready, fill one segment per full month. Keep the next three different payments within reach. Put “about” before a varying amount.
+
+Anchor last month’s savings at the bottom. Label cash (`mist`) and money moved (`action`) in order. Draw only positive amounts. The whole line opens Flow for that month.
+
+The recurring list shows monthly and yearly costs side by side, stacked on phones. Put stopped payments last without amounts. Open one history at a time, oldest first, with the latest bar and label strong. Keep “Bring back” below the list.
+
 ### Alerts
 
-Show one short card on `page` with the edges of up to two more. Keep the tile the same height throughout. Pressing the card opens its bank or month and marks it as read. The cross only marks it as read. Slide the card 36px right and fade it out in 0.2 seconds. Replace it immediately under reduced motion.
+Show one short card on `page` with the edges of up to two more. Keep the tile the same height throughout. Pressing the card opens its bank, month or recurring payment and marks it as read. The cross only marks it as read. Slide the card 36px right and fade it out in 0.2 seconds. Replace it immediately under reduced motion.
 
 Show “All caught up” when the stack is empty. Offer the round reset button only when there are alerts to bring back. Without an active account or any alerts, leave the tile out.
 

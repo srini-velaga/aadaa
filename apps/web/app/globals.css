@@ -257,7 +257,7 @@ body {
   .overview-tiles > [data-tile="Cash flow"] {
     grid-area: 2 / 2 / 4;
   }
-  .overview-tiles > [data-tile="Latest"] {
+  .overview-tiles > [data-tile="Looking ahead"] {
     grid-area: 3 / 1;
   }
   .overview-tiles:not(:has(> [data-tile="Alerts"])) > [data-tile="Cash flow"] {

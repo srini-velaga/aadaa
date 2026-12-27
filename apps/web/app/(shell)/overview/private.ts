@@ -1,12 +1,13 @@
 import type { AlertList } from "../../components/overview/alert-model";
-import { handOverBank } from "../accounts/handover";
+import { handOverBank, payment } from "../accounts/handover";
 import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
 import { answerTransfer, inTurn } from "../transactions/private";
-import { readLatest } from "../transactions/read-page";
+import { together } from "../../components/overview/payments";
+import { loadRecurring } from "./recurring/private";
 
 /** Reads the signed-in owner's reports from the browser. */
 export function privateSource(session: Session): OverviewSource {
@@ -65,11 +66,13 @@ export function privateSource(session: Session): OverviewSource {
       ),
     loadAccounts: () =>
       readPrivate(session, (api, options) => api.GET("/v1/accounts", options)),
-    loadLatest: () =>
-      readLatest((query) =>
-        session.call((api, options) =>
-          api.GET("/v1/transactions", { ...options, params: { query } }),
+    openPayment: (id) => payment.send(session, id),
+    loadAhead: () =>
+      together(
+        readPrivate(session, (api, options) =>
+          api.GET("/v1/looking-ahead", options),
         ),
+        loadRecurring(session),
       ),
   };
 }

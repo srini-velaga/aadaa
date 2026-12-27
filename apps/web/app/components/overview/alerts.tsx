@@ -2,6 +2,7 @@
 
 import { Banknote, Check, RotateCcw, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
+import { paymentLink } from "./payments";
 import { Suspense, use, useLayoutEffect, useRef, useState } from "react";
 import { useCashFlow } from "../cash-flow-view";
 import type { Target } from "../cash-flow-view/model";
@@ -25,6 +26,7 @@ type Source = Pick<
   | "readAlert"
   | "bringAlertsBack"
   | "openBank"
+  | "openPayment"
   | "loadBreakdown"
   | "loadVendors"
 >;
@@ -45,6 +47,7 @@ export function useAlerts(
   );
   return {
     dialog,
+    show,
     expand,
     refresh: async () => {
       const next = await source.loadAlerts().catch(() => null);
@@ -234,16 +237,22 @@ function Stack({
                   : "")
               }
             >
-              {target.bank !== undefined ? (
+              {target.bank !== undefined || target.payment !== undefined ? (
                 <Link
-                  href="/accounts"
+                  href={
+                    target.payment !== undefined
+                      ? paymentLink(target.payment, source.openPayment).href
+                      : "/accounts"
+                  }
                   className={openClass}
                   onNavigate={(event) => {
                     if (leaving) {
                       event.preventDefault();
                       return;
                     }
-                    source.openBank?.(target.bank);
+                    if (target.payment !== undefined)
+                      source.openPayment?.(target.payment);
+                    else source.openBank?.(target.bank);
                     read(front);
                   }}
                 >

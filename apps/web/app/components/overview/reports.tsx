@@ -3,16 +3,13 @@
 import type { components } from "@finance/api-client";
 import { use, useEffect, useRef, useState, useTransition } from "react";
 import { Section, useAnswer, useLatestAnswer, useRequest } from "../report";
-import type {
-  AnswerTransfer,
-  TransactionPage,
-} from "../transactions/transactions.types";
+import type { AnswerTransfer } from "../transactions/transactions.types";
 import { useAlerts } from "./alerts";
 import type { AlertList } from "./alert-model";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
-import type { AccountNames } from "./coverage";
-import { Latest } from "./latest";
+import type { Forecast, OpenPayment } from "./payments";
+import { LookingAhead } from "./looking-ahead";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 import {
   firstMonth,
@@ -48,7 +45,8 @@ export interface OverviewSource {
     range?: CashFlowRange,
   ) => Promise<components["schemas"]["CashFlow"] | null>;
   loadAccounts: () => Promise<components["schemas"]["DemoAccount"][] | null>;
-  loadLatest: () => Promise<TransactionPage | null>;
+  openPayment?: OpenPayment;
+  loadAhead: () => Promise<Forecast | null>;
   /** Left out in the demo, where nothing can be saved. */
   answerTransfer?: AnswerTransfer;
   /** Left out in the demo, where the address says which transactions to show. */
@@ -61,7 +59,7 @@ export interface OverviewRequests {
   balances: ReturnType<OverviewSource["loadOverview"]>;
   flow: ReturnType<OverviewSource["loadCashFlow"]>;
   accounts: ReturnType<OverviewSource["loadAccounts"]>;
-  latest: ReturnType<OverviewSource["loadLatest"]>;
+  ahead: ReturnType<OverviewSource["loadAhead"]>;
 }
 
 const tiles =
@@ -76,27 +74,10 @@ export function PendingReports() {
         <LoadingTile name="Alerts" announce={false} />
         <LoadingTile name="Spending" announce={false} />
         <LoadingTile name="Cash flow" ink announce={false} />
-        <LoadingTile name="Latest" announce={false} />
+        <LoadingTile name="Looking ahead" announce={false} />
       </div>
     </>
   );
-}
-
-/**
- * Someone without an account sees only the first step. Only an empty page waits for names.
- */
-function LatestOrNothing({
-  page,
-  accounts,
-  names,
-}: {
-  page: TransactionPage;
-  accounts: OverviewRequests["accounts"];
-  names: AccountNames;
-}) {
-  if (page.items.length === 0 && (names ?? use(accounts))?.length === 0)
-    return null;
-  return <Latest page={page} accounts={names} />;
 }
 
 /**
@@ -215,7 +196,7 @@ export function Reports({
   balances,
   flow,
   accounts,
-  latest,
+  ahead,
   alerts,
   signedIn = false,
 }: OverviewRequests & { source: OverviewSource; signedIn?: boolean }) {
@@ -225,12 +206,11 @@ export function Reports({
     flow,
   );
   const stack = useAlerts(source, alerts, accounts);
-  const newest = useRequest(latest, source.loadLatest);
+  const forecast = useRequest(ahead, source.loadAhead);
   const names = useAnswer(accounts) ?? null;
-  // The latest transactions say which of them do not count.
   const answers = useTransferAnswers(source.answerTransfer, (saved) => {
     cashFlow.refresh(saved);
-    newest.refresh(saved);
+    forecast.refresh(saved);
     void stack.refresh();
   });
   return (
@@ -285,14 +265,22 @@ export function Reports({
           )}
         </Section>
         <Section
-          {...newest}
-          name="Latest"
-          fallback={<LoadingTile name="Latest" />}
+          {...forecast}
+          name="Looking ahead"
+          fallback={<LoadingTile name="Looking ahead" />}
           failureWrapper={FailedTile}
         >
-          {(page) => (
-            <LatestOrNothing page={page} accounts={accounts} names={names} />
-          )}
+          {(data) =>
+            !data.ahead.expected &&
+            !data.recurring.payments.length &&
+            use(accounts)?.every((a) => a.archived_at != null) ? null : (
+              <LookingAhead
+                {...data}
+                open={source.openPayment}
+                show={stack.show}
+              />
+            )
+          }
         </Section>
       </div>
       {stack.dialog}

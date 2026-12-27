@@ -71,31 +71,19 @@ it.each([
   expect(asked.map(([range]) => range)).toEqual(ranges);
 });
 
-it("asks for the six newest posted transactions", async () => {
-  const data = {
-    items: [],
-    next_cursor: null,
-    unsaved: [{ account_id: "a", count: 2 }],
-  };
-  const { GET, options, loadLatest } = source(async () => ({
+it("loads both parts of Looking ahead or fails the tile", async () => {
+  const data = {};
+  const { GET, options, loadAhead } = source(async () => ({
     data,
     response: new Response(),
   }));
-  expect(await loadLatest()).toEqual({
-    items: [],
-    nextCursor: null,
-    coverageGaps: [{ accountId: "a", count: 2 }],
-  });
+  expect(await loadAhead()).toEqual({ ahead: data, recurring: data });
   expect(GET.mock.calls).toEqual([
-    [
-      "/v1/transactions",
-      { ...options, params: { query: { status: "posted", limit: 6 } } },
-    ],
+    ["/v1/looking-ahead", options],
+    ["/v1/recurring-payments", options],
   ]);
-  const refused = source(async () => ({
-    response: new Response(null, { status: 503 }),
-  }));
-  expect(await refused.loadLatest()).toBeNull();
+  GET.mockResolvedValueOnce({ response: new Response(null, { status: 503 }) });
+  expect(await loadAhead()).toBeNull();
 });
 
 it("reports a refused or lost answer as failed", async () => {

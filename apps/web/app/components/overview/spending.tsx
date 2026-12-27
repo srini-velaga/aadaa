@@ -10,7 +10,7 @@ import {
   toPlotNumber,
 } from "../charts/charts-format";
 import { useCategories } from "../category-list";
-import { categoryColor, CategoryIcon, type CategoryColor } from "../category";
+import { categoryColor, CategoryIcon, fills } from "../category";
 import { UNCATEGORIZED_FILTER } from "../transactions/transactions.filters";
 import { categoryLabel } from "../transactions/transactions.format";
 import {
@@ -29,16 +29,6 @@ type Category = Schema["CategorySpending"];
 
 /** With one more there is nothing to fold away. */
 const NAMED = 5;
-
-// Whole class names, because Tailwind only finds those.
-const fills: Record<CategoryColor, string> = {
-  housing: "bg-housing",
-  transport: "bg-transport",
-  groceries: "bg-groceries",
-  utilities: "bg-utilities",
-  dining: "bg-dining",
-  other: "bg-other",
-};
 
 /** Refunds can make a category negative. Those are in the list, and not drawn. */
 function Bar({ parts }: { parts: { key: string; amount: string }[] }) {

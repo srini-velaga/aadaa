@@ -19,6 +19,7 @@ from postgres import (  # noqa: F401
 )
 from postgres_alerts import break_bank
 from postgres_ledger import CARD, CHECKING, record
+from postgres_recurring import subscribe
 from postgres_sign_in_browser import USERS, PretendAuth, auth, running, sign_in  # noqa: F401
 from sqlalchemy import Engine, text
 
@@ -172,7 +173,10 @@ def test_browser_private_reports(
             (
                 "Overview",
                 "$1,500.00",
-                "accounts alerts cash-flow categories overview transactions".split(),
+                (
+                    "accounts alerts cash-flow categories "
+                    "looking-ahead overview recurring-payments"
+                ).split(),
             ),
         ):
             page.goto(url + "/settings")
@@ -229,6 +233,7 @@ def test_browser_private_reports(
         expect(step).to_be_visible()
         expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)
+        expect(main.get_by_role("region", name="Looking ahead")).to_have_count(0)
         expect(alerts).to_have_count(0)
         expect(main).not_to_contain_text(re.compile(r"\$|Unavailable"))
         assert fits(page)
@@ -545,7 +550,7 @@ def test_browser_answers_transfers(
         page = browser.new_page(viewport={"width": 360, "height": 800})
         main = page.get_by_role("main")
         flow = main.get_by_role("region", name="Cash flow", exact=True)
-        latest = main.get_by_role("region", name="Latest", exact=True)
+        ahead = main.get_by_role("region", name="Looking ahead", exact=True)
         pairs = main.get_by_role("group").filter(has_text="To Mar 1, 2026")
         first = pairs.filter(has_text="Received in")
         second = pairs.filter(has_text="Received again")
@@ -556,7 +561,7 @@ def test_browser_answers_transfers(
         page.goto(url + "/overview")
         expect(pairs).to_have_count(2)
         expect(flow).to_contain_text("$80.00 of income")
-        expect(latest.get_by_text("Received in")).to_be_visible()
+        expect(ahead).to_contain_text("Likely costs")
         assert fits(page)
         page.evaluate("window.sameDocument = true")
 
@@ -571,7 +576,8 @@ def test_browser_answers_transfers(
         page.keyboard.press("Enter")
         put = take(page, held)
         assert put.request.method == "PUT"
-        put.continue_()
+        with page.expect_request("**/api/private/v1/looking-ahead"):
+            put.continue_()
         expect(first.get_by_role("status")).to_have_text("Answer saved.")
         expect(button).to_have_attribute("aria-pressed", "true")
         expect(button).to_be_focused()
@@ -842,4 +848,37 @@ def test_private_alerts(
         ).to_be_focused()
         page.goto(url + "/overview")
         expect(tile).to_contain_text("All caught up")
+        browser.close()
+
+
+def test_private_recurring(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        with admin.begin() as conn:
+            subscribe(conn, FIRST)
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(url + "/sign-in")
+        sign_in(page, next(iter(USERS)))
+        page.goto(url + "/overview")
+        tile = page.get_by_role("region", name="Looking ahead")
+        tile.get_by_role("link", name=re.compile("Streamly")).click()
+        expect(page).to_have_url(url + "/overview/recurring")
+        row = page.get_by_role("button", name=re.compile("^Streamly"))
+        expect(row).to_be_focused()
+        expect(row).to_have_attribute("aria-expanded", "true")
+        page.get_by_role("button", name="Not recurring").click()
+        undo = page.get_by_role("button", name="Bring back Streamly")
+        expect(undo).to_be_focused()
+        page.reload()
+        expect(undo).to_be_visible()
+        expect(row).to_have_count(0)
+        undo.press("Enter")
+        expect(row).to_be_focused()
+        page.reload()
+        expect(row).to_be_visible()
         browser.close()

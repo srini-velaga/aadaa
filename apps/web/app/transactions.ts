@@ -1,11 +1,10 @@
 "use server";
 
 import { createApiClient } from "@finance/api-client";
-import { readLatest, readPage } from "./(shell)/transactions/read-page";
+import { readPage } from "./(shell)/transactions/read-page";
 import { signInConfig } from "./session/config";
 import type {
   LoadTransactionsResult,
-  TransactionPage,
   TransactionQuery,
   TransactionAccountOption,
 } from "./components/transactions/transactions.types";
@@ -39,15 +38,6 @@ export async function loadTransactions(
   request: TransactionQuery,
 ): Promise<LoadTransactionsResult> {
   return readPage(request, (query) =>
-    demoClient().GET("/v1/demo/transactions", {
-      params: { query },
-      ...requestOptions(),
-    }),
-  );
-}
-
-export async function loadLatest(): Promise<TransactionPage | null> {
-  return readLatest((query) =>
     demoClient().GET("/v1/demo/transactions", {
       params: { query },
       ...requestOptions(),

@@ -1,4 +1,5 @@
 "use server";
+import { together } from "./components/overview/payments";
 
 import type { components } from "@finance/api-client";
 
@@ -53,4 +54,16 @@ export async function loadCashFlow(range?: CashFlowRange) {
 
 export async function loadAlerts() {
   return read((api, options) => api.GET("/v1/demo/alerts", options));
+}
+
+export async function loadRecurring() {
+  return read((api, options) =>
+    api.GET("/v1/demo/recurring-payments", options),
+  );
+}
+export async function loadAhead() {
+  return together(
+    read((api, options) => api.GET("/v1/demo/looking-ahead", options)),
+    loadRecurring(),
+  );
 }
