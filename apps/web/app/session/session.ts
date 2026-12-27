@@ -418,7 +418,9 @@ export function createSession(
     removeFrom(own);
     if (shownId) {
       over.add(shownId);
-      if (idOf(inShared()) === shownId) removeFrom(shared, reason);
+      // Tabs from before RKI-206 can't show the newest reason, and say this instead.
+      const told = reason === "no_access" ? "session_expired" : reason;
+      if (idOf(inShared()) === shownId) removeFrom(shared, told);
     }
     shownId = null;
     if (unconfirmed) keepTrying(unconfirmed);

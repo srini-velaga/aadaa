@@ -1396,6 +1396,18 @@ it("says in every tab that the API refused the session, and stays signed out", a
   ]);
 });
 
+it("gives other tabs a reason that an older version can show too", async () => {
+  const { tab } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  answers["/api/private/v1/accounts"] = () =>
+    Response.json({ detail: "No access yet" }, { status: 401 });
+  await expect(read(first)).rejects.toThrow("Session ended");
+  expect(first.shown().flow).toMatchObject({ reason: "no_access" });
+  expect(other.shown().flow).toMatchObject({ reason: "session_expired" });
+});
+
 it.each(["waits for its turn", "has been sent"])(
   "never goes on with someone else's session while a renewal %s",
   async (moment) => {

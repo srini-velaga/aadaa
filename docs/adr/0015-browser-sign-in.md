@@ -69,7 +69,7 @@ says so and offers a retry with the tokens kept in memory. A confirmed sign-out 
 homepage, or to Settings if there is something to say about a deletion. When the API
 refuses a request for data, as for a session that it finds too old, every tab signs out and
 says that the session ended. Someone whose sign-in is complete, but who has not been given
-their accounts yet, reads that they have no access yet. Nothing signs in again by itself.
+their accounts yet, reads that instead, in the tab that asked. Nothing signs in again by itself.
 The page also ends the session at Supabase, without a message if it can't. Tabs tell each
 other the reason for the end through localStorage, where it isn't kept. A tab that missed it
 says that the session ended.

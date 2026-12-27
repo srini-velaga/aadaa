@@ -52,7 +52,7 @@ def invite(subject: UUID) -> None:
         for line in authenticators(conn, subject):
             print(f"  {line}")
         if input("Did they just add all of these? Type yes: ") != "yes":
-            sys.exit("They do NOT have access. Run this again and type yes.")
+            sys.exit("Nothing changed. Only yes gives them access.")
         give_access(conn, hosted_issuer(), subject)
     print("They can use the app now.")
 
