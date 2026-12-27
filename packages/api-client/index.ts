@@ -168,6 +168,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current Alerts
+         * @description List what stands out now.
+         */
+        get: operations["current_alerts_v1_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Alert
+         * @description Mark one as read, and list all of them again.
+         *
+         *     Repeating it is safe. One that is gone by now is not stored.
+         */
+        post: operations["read_alert_v1_alerts_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring Alerts Back
+         * @description Mark every alert as not read, and list all of them again.
+         */
+        post: operations["bring_alerts_back_v1_alerts_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/passkey": {
         parameters: {
             query?: never;
@@ -695,6 +757,26 @@ export interface paths {
          * @description Read the same for the synthetic owner, without signing in.
          */
         get: operations["demo_holdings_v1_demo_accounts__account_id__holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Alerts
+         * @description The alerts of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_alerts_v1_demo_alerts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1352,6 +1434,26 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** Alerts */
+        Alerts: {
+            /**
+             * Alerts
+             * @description The most important first, with those that were read.
+             */
+            alerts: (components["schemas"]["SignInAlert"] | components["schemas"]["SpendingAlert"] | components["schemas"]["IncomeAlert"])[];
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
         };
         /** AllowedPasskey */
         AllowedPasskey: {
@@ -2373,6 +2475,43 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["PreviewRow"][];
         };
+        /** IncomeAlert */
+        IncomeAlert: {
+            /** Amount */
+            amount: string;
+            /**
+             * Id
+             * @description Stays the same for as long as the alert says the same thing.
+             */
+            id: string;
+            /**
+             * @description From a source that paid before, for a week. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "paycheck";
+            /**
+             * Period
+             * @description YYYY-MM, a month of the cash flow breakdown.
+             */
+            period: string;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+            /**
+             * Read
+             * @description Always false in the demo, which stores nothing.
+             */
+            read: boolean;
+            /** Source */
+            source: string;
+            /**
+             * Transaction Id
+             * Format: uuid
+             */
+            transaction_id: string;
+        };
         /** IncomeSource */
         IncomeSource: {
             /**
@@ -2984,6 +3123,14 @@ export interface components {
             /** Currency */
             currency: string;
         };
+        /** ReadAlert */
+        ReadAlert: {
+            /**
+             * Id
+             * @description Stays the same for as long as the alert says the same thing.
+             */
+            id: string;
+        };
         /** RejectedLines */
         RejectedLines: {
             /**
@@ -3053,6 +3200,74 @@ export interface components {
              * @description How many transactions have their category from this rule.
              */
             transactions: number;
+        };
+        /** SignInAlert */
+        SignInAlert: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /**
+             * Id
+             * @description Stays the same for as long as the alert says the same thing.
+             */
+            id: string;
+            /** Institution Name */
+            institution_name: string | null;
+            /**
+             * @description A bank sends nothing until the owner signs in there again. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "bank_sign_in";
+            /**
+             * Read
+             * @description Always false in the demo, which stores nothing.
+             */
+            read: boolean;
+        };
+        /** SpendingAlert */
+        SpendingAlert: {
+            /**
+             * Category
+             * @description An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string;
+            /**
+             * Id
+             * @description Stays the same for as long as the alert says the same thing.
+             */
+            id: string;
+            /**
+             * @description Above usual: clearly more than in a usual month. Usual reached: as much as in a usual month, with a week or more left. A category has one of them. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "above_usual" | "usual_reached";
+            /**
+             * Over
+             * @description How much more was spent than usual.
+             */
+            over: string;
+            /**
+             * Period
+             * @description YYYY-MM, a month of the cash flow breakdown.
+             */
+            period: string;
+            /**
+             * Read
+             * @description Always false in the demo, which stores nothing.
+             */
+            read: boolean;
+            /**
+             * Spent
+             * @description In this month so far.
+             */
+            spent: string;
+            /**
+             * Usual
+             * @description The middle one of the last six full months, or of at least three.
+             */
+            usual: string;
         };
         /** SpentCategory */
         SpentCategory: {
@@ -3868,6 +4083,142 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    current_alerts_v1_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alerts"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_alert_v1_alerts_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAlert"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alerts"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bring_alerts_back_v1_alerts_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alerts"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {
@@ -5433,6 +5784,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_alerts_v1_demo_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alerts"];
                 };
             };
             /** @description Unavailable */

@@ -33,6 +33,7 @@ FILES = {
     "passkeys": "passkeys",
     "activity": "activity_events",
     "page_openings": "page_openings",
+    "alerts_you_read": "alert_reads",
 }
 # Everything else must be named here with a reason, or a test fails.
 LEFT_OUT_TABLES = {

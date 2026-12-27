@@ -909,6 +909,23 @@ class PageOpening(Base):
     )
 
 
+class AlertRead(Base):
+    """An alert that the owner has read, by its ID. See ADR 0043."""
+
+    __tablename__ = "alert_reads"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Names the kind, and then the category and month, transaction or connection.
+    alert: Mapped[str] = mapped_column(primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+    __table_args__ = (
+        sa.CheckConstraint("char_length(alert) BETWEEN 1 AND 100", name="alert_length"),
+    )
+
+
 class PageTotal(Base):
     """What stays of one day's openings after 90 days. It names nobody."""
 
