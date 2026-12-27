@@ -225,6 +225,7 @@ export function privateSource(session: Session) {
         };
       return {
         ok: false,
+        refused: response.status === 404 || response.status === 422,
         error:
           response.status === 404
             ? REPLACED

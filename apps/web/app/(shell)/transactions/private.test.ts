@@ -269,7 +269,11 @@ it("asks what a keyword would change, with the keyword only in the body", async 
   ] as const)
     expect(
       await source(new Response(null, { status })).previewRule(input),
-    ).toMatchObject({ ok: false, error: expect.stringContaining(text) });
+    ).toMatchObject({
+      ok: false,
+      refused: status !== 503,
+      error: expect.stringContaining(text),
+    });
 });
 
 it("saves a keyword with the number that the person agreed to", async () => {

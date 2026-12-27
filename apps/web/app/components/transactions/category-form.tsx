@@ -54,11 +54,11 @@ function usePreview(
   transactionId: string,
   { category, keyword }: Question,
   /** Another value asks again. */
-  round: unknown,
+  round: number,
   preview?: RuleSource["preview"],
 ) {
   const [answer, setAnswer] = useState<
-    (Question & { round: unknown; result: PreviewRuleResult }) | null
+    (Question & { round: number; result: PreviewRuleResult }) | null
   >(null);
   useEffect(() => {
     if (!preview) return;
@@ -134,9 +134,12 @@ export function CategoryForm({
   );
   const [typed, setTyped] = useState(unsaved?.keyword ?? null);
   const [suggested, setSuggested] = useState("");
+  const [round, setRound] = useState(0);
   const [seenSave, setSeenSave] = useState(ruleSave);
   if (ruleSave !== seenSave) {
     setSeenSave(ruleSave);
+    // After a save, also one that failed, other transactions can be left to change.
+    setRound(round + 1);
     if (ruleSave?.status === "saved") {
       setChoice(transaction.categoryOverride ?? "");
       setScope("one");
@@ -153,8 +156,7 @@ export function CategoryForm({
   const { result, current } = usePreview(
     transaction.id,
     { category: choice, keyword: typed },
-    // After a save, also one that failed, other transactions can be left to change.
-    seenSave,
+    round,
     wide && !tooShort && !saving ? onPreviewRule : undefined,
   );
   const preview: RulePreview | null = result?.ok ? result.preview : null;
@@ -169,7 +171,10 @@ export function CategoryForm({
   // Its transactions could not stay as they are.
   const needsPast = scope === "new" && other !== null;
   const ready = !wide || (preview !== null && current && !tooShort);
-  const blocked = saving || !ready || (wide && needsPast);
+  // The button that saves asks again, so it keeps the focus.
+  const canRetry =
+    wide && !tooShort && current && result?.ok === false && !result.refused;
+  const blocked = !canRetry && (saving || !ready || (wide && needsPast));
   const problem = tooShort
     ? `Enter at least ${MIN_KEYWORD} characters.`
     : current && result && !result.ok
@@ -190,6 +195,7 @@ export function CategoryForm({
 
   function submit() {
     if (blocked) return;
+    if (canRetry) return setRound(round + 1);
     if (!wide) return onSave(choice || null);
     if (preview)
       onSaveRule?.({
@@ -329,11 +335,13 @@ export function CategoryForm({
           ? "Saving…"
           : !wide
             ? "Save category"
-            : !ready && !problem
-              ? "Checking what matches…"
-              : scope === "past" && preview?.changes
-                ? `Change ${preview.changes.toLocaleString("en-US")} and use it from now on`
-                : "Use it from now on"}
+            : canRetry
+              ? "Try again"
+              : !ready && !problem
+                ? "Checking what matches…"
+                : scope === "past" && preview?.changes
+                  ? `Change ${preview.changes.toLocaleString("en-US")} and use it from now on`
+                  : "Use it from now on"}
       </button>
       <p role="status" className="mt-3 text-sm leading-6 text-ink">
         {done}

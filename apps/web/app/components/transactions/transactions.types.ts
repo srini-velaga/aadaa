@@ -162,7 +162,9 @@ export interface RulePreview {
 }
 
 export type PreviewRuleResult =
-  { ok: true; preview: RulePreview } | { ok: false; error: string };
+  | { ok: true; preview: RulePreview }
+  /** Asking the same again does not help when it was refused. */
+  | { ok: false; error: string; refused?: boolean };
 
 export interface RuleChoice {
   category: string;

@@ -103,6 +103,20 @@ def test_browser_category_rules(
         with admin.connect() as conn:
             assert not conn.execute(sa.select(CategoryRule)).all()
 
+        # Without an answer, the same button asks again.
+        page.route("**/category-rule/preview", lambda route: route.abort())
+        choose(cafe, "Dining", "Past and new ones")
+        expect(detail.get_by_role("alert")).to_contain_text("Check your connection")
+        button("Try again").press("Enter")
+        expect(button("Try again")).to_be_focused()
+        page.unroute("**/category-rule/preview")
+        button("Try again").press("Enter")
+        expect(button("Change 3 and use it from now on")).to_be_focused()
+        expect(detail.get_by_role("alert")).to_have_count(0)
+        page.keyboard.press("Escape")
+        with admin.connect() as conn:
+            assert not conn.execute(sa.select(CategoryRule)).all()
+
         # Past and new ones, whose number has to be the one that was seen.
         choose(cafe, "Dining", "Past and new ones")
         save_all = button("Change 3 and use it from now on")
