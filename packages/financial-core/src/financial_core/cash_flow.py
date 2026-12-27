@@ -70,6 +70,9 @@ class CashFlow:
     left_out: tuple[UUID, ...]
     # Spending split by category, largest first. None is an uncategorized outflow.
     categories: tuple[tuple[Category | None, Money], ...]
+    # The rows that each total adds up, oldest first.
+    earned: tuple[Transaction, ...]
+    spent: tuple[Transaction, ...]
 
     @property
     def net(self) -> Money:
@@ -398,6 +401,8 @@ def _total(
     one_sided: list[UUID] = []
     unclassified: list[UUID] = []
     left_out: list[UUID] = []
+    earned: list[Transaction] = []
+    spent: list[Transaction] = []
     for row in rows.values():
         if not in_period(row):
             continue
@@ -415,9 +420,11 @@ def _total(
             unclassified.append(row.id)
         elif row.category == Category.INCOME:
             income += row.amount
+            earned.append(row)
         else:
             # Refunds are inflows in a spending category, so they net off here.
             spending -= row.amount
+            spent.append(row)
             categories[row.category] = categories.get(row.category, zero) - row.amount
     return CashFlow(
         income=income,
@@ -436,4 +443,6 @@ def _total(
         categories=tuple(
             sorted(categories.items(), key=lambda c: (-c[1].amount, c[0] or ""))
         ),
+        earned=tuple(earned),
+        spent=tuple(spent),
     )

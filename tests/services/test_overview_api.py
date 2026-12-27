@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 app = import_module("finance_api").app
 authorized = import_module("finance_api.auth").authorized
 OVERVIEW, CASH_FLOW = "/v1/overview", "/v1/cash-flow"
+BREAKDOWN, VENDORS = f"{CASH_FLOW}/breakdown", f"{CASH_FLOW}/vendors"
 
 
 @pytest.fixture
@@ -42,6 +43,15 @@ def client() -> Iterator[TestClient]:
         (CASH_FLOW, "end=9999-12", "end"),
         (CASH_FLOW, "start=1900-01&end=2026-01", "start"),
         (CASH_FLOW, "owner_id=2", "owner_id"),
+        (BREAKDOWN, "interval=week", "interval"),
+        (BREAKDOWN, "start=2026-01", "start"),
+        (VENDORS, "category=dining", "period"),
+        (VENDORS, "period=2026-01", "category"),
+        (VENDORS, "period=2026-13&category=dining", "period"),
+        (VENDORS, "period=2026-Q5&category=dining", "period"),
+        (VENDORS, "period=2026-1&category=dining", "period"),
+        (VENDORS, "period=2026&category=income", "category"),
+        (VENDORS, "period=2026&category=card_payment", "category"),
     ],
 )
 def test_invalid_ranges(client: TestClient, path: str, query: str, field: str) -> None:
@@ -71,6 +81,14 @@ def test_an_owner_without_data_has_unknown_figures(
         assert len(report["months"]) == 12 and not report["categories"]
 
 
+def test_an_owner_without_data_has_no_periods(client: TestClient) -> None:
+    for interval in ("month", "quarter", "year"):
+        report = client.get(BREAKDOWN, params={"interval": interval}).json()
+        assert (report["interval"], report["periods"]) == (interval, [])
+    found = client.get(f"{VENDORS}?period=2026-Q1&category=uncategorized").json()
+    assert found["start"] is None and found["vendors"] == []
+
+
 def test_the_first_supported_day_has_a_day_before_it(client: TestClient) -> None:
     report = client.get(f"{OVERVIEW}?start=1900-01-01&end=1900-01-02").json()
     assert report["change"]["since"] == "1899-12-31"
@@ -82,7 +100,7 @@ def test_the_first_supported_day_has_a_day_before_it(client: TestClient) -> None
     ]
 
 
-@pytest.mark.parametrize("path", [OVERVIEW, CASH_FLOW])
+@pytest.mark.parametrize("path", [OVERVIEW, CASH_FLOW, BREAKDOWN, VENDORS])
 def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
     client = TestClient(app)
     assert client.get(path, params={"start": "bad"}).status_code == 401
@@ -90,7 +108,15 @@ def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
     assert client.get(path, headers=partial).status_code == 403
 
 
-@pytest.mark.parametrize("path", ["/v1/demo/overview", "/v1/demo/cash-flow"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/demo/overview",
+        "/v1/demo/cash-flow",
+        "/v1/demo/cash-flow/breakdown",
+        "/v1/demo/cash-flow/vendors?period=2025&category=dining",
+    ],
+)
 def test_demo_without_a_login_is_unavailable(
     monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:

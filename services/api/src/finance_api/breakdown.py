@@ -1,0 +1,268 @@
+"""Cash flow by category, period and vendor, with its change. See ADR 0041."""
+
+from datetime import UTC, date, datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+from financial_core.breakdown import Interval, PeriodFlow, Share, breakdown, vendors
+from financial_core.cash_flow import INTERNAL
+from financial_core.ledger import Category
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import Connection
+
+from database.balances import accounts_on
+from database.ledger import load_ledger
+from database.sync import load_ledger_and_gaps
+
+from .accounts import Access, today
+from .demo import DemoAccess
+from .overview import Amount, Flow, _text
+from .transactions import SIGN_IN, LedgerRow
+
+router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
+PERIOD = "^[0-9]{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$"
+
+
+class BreakdownQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    interval: Interval = Interval.MONTH
+
+
+class VendorsQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    period: str = Field(
+        pattern=PERIOD, description="As the breakdown names it: 2026-03, 2026-Q1, 2026."
+    )
+    category: Category | Literal["uncategorized"] = Field(
+        description="One that counts as spending."
+    )
+
+    @field_validator("category")
+    @classmethod
+    def _spending(cls, category: Category | str) -> Category | str:
+        if category == Category.INCOME or category in INTERNAL:
+            raise ValueError("Use a category that counts as spending")
+        return category
+
+    @property
+    def interval(self) -> Interval:
+        if "Q" in self.period:
+            return Interval.QUARTER
+        return Interval.MONTH if "-" in self.period else Interval.YEAR
+
+
+class Compared(BaseModel):
+    amount: str = Field(description="Negative when refunds exceed purchases.")
+    before: Amount = Field(
+        description="In the period before. Null when the two cannot be compared."
+    )
+    change: Amount = Field(description="Positive when more was spent than before.")
+
+
+class SpentCategory(Compared):
+    category: Category | None = Field(description="Null is uncategorized spending.")
+
+
+class IncomeSource(BaseModel):
+    name: str | None
+    amount: str = Field(description="Negative when more was taken back than paid.")
+
+
+class Before(BaseModel):
+    period: str
+    end: date = Field(
+        description=(
+            "First day that the comparison leaves out. Within the period before while "
+            "this one has not ended, so that both have the same days."
+        )
+    )
+    spending: str
+    change: str = Field(description="Positive when more was spent than before.")
+
+
+class BreakdownPeriod(Flow):
+    period: str = Field(description="YYYY-MM, YYYY-Q1 to YYYY-Q4, or YYYY.")
+    start: date
+    end: date = Field(description="First day after the period.")
+    partial: bool = Field(
+        description="True when one of its months is partial in the cash flow report."
+    )
+    sources: list[IncomeSource] = Field(description="Adds up to the income.")
+    categories: list[SpentCategory] = Field(
+        description=(
+            "Largest first. Adds up to the spending. One that only the period before "
+            "has is listed with zero."
+        )
+    )
+    before: Before | None = Field(
+        description=(
+            "Null for the first period, after one without transactions, and when an "
+            "account's transactions begin too late to compare the two."
+        )
+    )
+
+
+class Breakdown(BaseModel):
+    as_of: datetime = Field(description="When these figures were read.")
+    currency: Literal["USD"] = "USD"
+    interval: Interval
+    periods: list[BreakdownPeriod] = Field(
+        description=(
+            "Oldest first, up to the latest with a transaction. At most 120 months."
+        )
+    )
+
+
+class SpentVendor(Compared):
+    name: str | None = Field(description="From its newest transaction.")
+    count: int = Field(description="Its transactions in both periods.")
+    transactions: list[LedgerRow] = Field(
+        description=(
+            "The newest 50. Those before the start belong to the period before, and "
+            "are here only when the two are compared."
+        )
+    )
+
+
+class Vendors(BaseModel):
+    as_of: datetime = Field(description="When these figures were read.")
+    currency: Literal["USD"] = "USD"
+    period: str
+    start: date | None = Field(
+        description="Null when the breakdown has no such period."
+    )
+    vendors: list[SpentVendor] = Field(
+        description="Largest first. Adds up to the category in the breakdown."
+    )
+
+
+def _compared(share: Share) -> dict[str, str | None]:
+    return {
+        "amount": _text(share.amount),
+        "before": _text(share.before),
+        "change": _text(share.change),
+    }
+
+
+def _own(access: tuple[Connection, UUID], interval: Interval) -> list[PeriodFlow]:
+    ledger, decisions, unsaved = load_ledger_and_gaps(*access)
+    accounts, day = accounts_on(*access, today()), datetime.now(UTC).date()
+    return breakdown(access[1], accounts, ledger, decisions, interval, day, unsaved)
+
+
+def _sample(access: tuple[Connection, UUID], interval: Interval) -> list[PeriodFlow]:
+    ledger, decisions = load_ledger(*access, demo=True)
+    accounts = accounts_on(*access, today(), demo=True)
+    day = datetime.now(UTC).date()
+    return breakdown(access[1], accounts, ledger, decisions, interval, day)
+
+
+def _before(period: PeriodFlow, earlier: PeriodFlow | None) -> Before | None:
+    spent, was = period.spending, period.spending_before
+    if earlier is None or spent is None or was is None or not period.compared_until:
+        return None
+    return Before.model_validate(
+        {
+            "period": earlier.label,
+            "end": period.compared_until,
+            "spending": _text(was),
+            "change": _text(spent - was),
+        }
+    )
+
+
+def _breakdown(interval: Interval, periods: list[PeriodFlow]) -> Breakdown:
+    def shown(period: PeriodFlow, earlier: PeriodFlow | None) -> BreakdownPeriod:
+        income, spent = period.income, period.spending
+        net = None if income is None or spent is None else income - spent
+        return BreakdownPeriod(
+            period=period.label,
+            start=period.start,
+            end=period.end,
+            partial=period.partial,
+            income=_text(income),
+            spending=_text(spent),
+            net=_text(net),
+            sources=[
+                IncomeSource.model_validate({"name": name, "amount": _text(amount)})
+                for name, amount in period.sources
+            ],
+            categories=[
+                SpentCategory.model_validate({"category": category, **_compared(share)})
+                for category, share in period.categories
+            ],
+            before=_before(period, earlier),
+        )
+
+    return Breakdown(
+        as_of=datetime.now(UTC),
+        interval=interval,
+        periods=[
+            shown(period, earlier)
+            for period, earlier in zip(periods, [None, *periods], strict=False)
+        ],
+    )
+
+
+def _vendors(query: VendorsQuery, periods: list[PeriodFlow]) -> Vendors:
+    period = next((p for p in periods if p.label == query.period), None)
+    category = None if query.category == "uncategorized" else Category(query.category)
+    return Vendors(
+        as_of=datetime.now(UTC),
+        period=query.period,
+        start=period.start if period else None,
+        vendors=[
+            SpentVendor.model_validate(
+                {
+                    "name": vendor.name,
+                    "count": vendor.count,
+                    **_compared(vendor.share),
+                    "transactions": [
+                        {
+                            "id": row.id,
+                            "account_id": row.account_id,
+                            "posted_on": row.posted_on,
+                            "merchant": row.merchant,
+                            "amount": _text(row.amount),
+                            "currency": row.amount.currency,
+                        }
+                        for row in vendor.transactions
+                    ],
+                }
+            )
+            for vendor in (vendors(period, category) if period else [])
+        ],
+    )
+
+
+@router.get("/cash-flow/breakdown", responses=SIGN_IN)
+def cash_flow_breakdown(
+    access: Access, query: Annotated[BreakdownQuery, Query()]
+) -> Breakdown:
+    """Read where money came from and went, with the change from the period before."""
+    return _breakdown(query.interval, _own(access, query.interval))
+
+
+@router.get("/cash-flow/vendors", responses=SIGN_IN)
+def cash_flow_vendors(
+    access: Access, query: Annotated[VendorsQuery, Query()]
+) -> Vendors:
+    """Read who the spending of one category went to in one period."""
+    return _vendors(query, _own(access, query.interval))
+
+
+@router.get("/demo/cash-flow/breakdown")
+def demo_cash_flow_breakdown(
+    access: DemoAccess, query: Annotated[BreakdownQuery, Query()]
+) -> Breakdown:
+    """The breakdown of the synthetic owner. No sign-in is needed."""
+    return _breakdown(query.interval, _sample(access, query.interval))
+
+
+@router.get("/demo/cash-flow/vendors")
+def demo_cash_flow_vendors(
+    access: DemoAccess, query: Annotated[VendorsQuery, Query()]
+) -> Vendors:
+    """The vendors of the synthetic owner. No sign-in is needed."""
+    return _vendors(query, _sample(access, query.interval))
