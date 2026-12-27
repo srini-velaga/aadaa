@@ -672,7 +672,7 @@ def test_demo_reads_only_the_synthetic_year(
     assert Decimal(flow["total"]["spending"]) == spent
     assert sum(Decimal(c["amount"]) for c in flow["categories"]) == spent
     assert [row["reason"] for row in flow["excluded"]] == ["pending"] * 3
-    assert len(flow["matched_transfers"]) == 24
+    assert len(flow["matched_transfers"]) == 26
     assert client.get("/v1/demo/overview?owner_id=2").status_code == 422
 
     # Each interval has the same total as the report above.

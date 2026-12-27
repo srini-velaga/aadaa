@@ -3,11 +3,20 @@
 from collections import Counter
 from datetime import date
 from decimal import Decimal
+from itertools import groupby
 from uuid import UUID
 
 from financial_core.accounts import Account, Money, usd_net_worth
+from financial_core.alerts import (
+    AlertKind,
+    CategoryAlert,
+    PaycheckAlert,
+    alerts,
+    price_alerts,
+)
 from financial_core.cash_flow import cash_flow
 from financial_core.ledger import Category, Transaction
+from financial_core.recurring import recurring_payments
 
 from database.demo import DEMO
 from database.history import balances, transactions
@@ -28,8 +37,8 @@ def test_history_is_repeatable() -> None:
     assert len({row.id for row in ROWS}) == len(ROWS) > 200
     assert {row.owner_id for row in ROWS} == {DEMO}
     # Hosted rows were stored under this ID before the names became readable.
-    assert ROWS[0].merchant == "Payroll"
-    assert ROWS[0].id == UUID("5525472c-fd58-5b78-8113-b9d3bbadd540")
+    assert ROWS[0].merchant == "Apartment rent"
+    assert ROWS[0].id == UUID("e6d15952-a283-5b49-9eec-cd9ca013494b")
     # Every month of 2025 has income and spending, so no chart has an empty bar.
     assert {row.posted_on.year for row in ROWS} == {2025}
     for month in range(1, 13):
@@ -41,8 +50,8 @@ def test_history_covers_each_kind_of_row() -> None:
     flow = cash_flow(DEMO, OWNED, ROWS)
     by_id = {row.id: row for row in ROWS}
     pairs = Counter(by_id[p.outflow_id].category for p in flow.transfers.matched)
-    # Twelve monthly savings transfers less December's, plus one withdrawal.
-    assert pairs == {Category.TRANSFER: 12, Category.CARD_PAYMENT: 12}
+    # Twelve monthly savings transfers less December's, plus three withdrawals.
+    assert pairs == {Category.TRANSFER: 14, Category.CARD_PAYMENT: 12}
     assert not flow.transfers.review
     assert not (flow.one_sided or flow.unclassified or flow.unsupported)
     refunds = [
@@ -83,6 +92,45 @@ def test_balances_agree_with_the_ledger_and_the_seeded_accounts() -> None:
         assert known[account, days[-1]] == next(
             a.balance for a in OWNED if a.id == account
         )
+
+
+def test_no_account_is_overdrawn_on_any_day() -> None:
+    known = {(b.account_id, b.as_of): b.amount for b in balances()}
+    for account in (CHECKING, SAVINGS):
+        amount = known[account, date(2024, 12, 31)]
+        assert amount is not None
+        # On one day, what comes in can be there after what goes out.
+        for _, same_day in groupby(ROWS, key=lambda r: r.posted_on):
+            moves = [
+                r.amount.amount
+                for r in same_day
+                if r.account_id == account and not r.pending
+            ]
+            assert amount + sum(m for m in moves if m < 0) >= 0
+            amount += sum(moves)
+
+
+def test_the_last_month_has_every_alert_that_needs_no_bank() -> None:
+    """And no other, so that each new sample row keeps the demo's story."""
+    today = max(row.posted_on for row in ROWS)
+    payments = recurring_payments(DEMO, OWNED, ROWS, [], today)
+    found = [*alerts(DEMO, OWNED, ROWS, [], today), *price_alerts(payments, today)]
+    named = [
+        (a.id.partition(":")[0], a.category, a.spent.amount, a.usual.amount)
+        if isinstance(a, CategoryAlert)
+        else ("paycheck", a.source, a.posted_on, a.amount.amount)
+        if isinstance(a, PaycheckAlert)
+        else ("price_rise", a.name, a.before.amount, a.amount.amount)
+        for a in found
+    ]
+    assert named == [
+        ("above_usual", "transport", Decimal("1043.35"), Decimal("75.15")),
+        ("above_usual", "shopping", Decimal("151.95"), Decimal("42.30")),
+        ("usual_reached", "groceries", Decimal("264.70"), Decimal("256.74")),
+        ("paycheck", "Payroll", date(2025, 12, 31), Decimal(1300)),
+        ("price_rise", "Streaming", Decimal("15.99"), Decimal("17.99")),
+    ]
+    assert {name[0] for name in named} == set(AlertKind) - {AlertKind.BANK_SIGN_IN}
 
 
 def test_the_gap_is_reported_in_net_worth() -> None:

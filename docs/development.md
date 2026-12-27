@@ -115,6 +115,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-migrate` | Upgrade to the latest revision |
 | `make db-seed` | Add the synthetic examples. Repeated runs preserve existing rows |
 | `make db-rename-samples` | Give rows from an older seed their readable names. It leaves names you changed alone |
+| `make db-update-samples` | Replace an older sample year with the current one. Safe to repeat |
 | `make db-demo` | Create the read-only login that the overview uses |
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
@@ -130,9 +131,12 @@ committed TypeScript client. Without the API, the overview shows
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a
 balance dated 2026-01-01. The demo checking account (UUID integer 101 for owner 1)
 has USD 4285.50. It then adds a [year of history](../database/history.py) for
-owner 1: 254 transactions in 2025, three of them pending, and month-end balances
+owner 1: 307 transactions in 2025, three of them pending, and month-end balances
 for three accounts. The savings balance (account 102) is unknown on 2025-08-31 on
-purpose. Repeated runs also keep your changes to existing rows.
+purpose. December has something for each alert that needs no bank. Repeated runs also
+keep your changes to existing rows, and an older sample year as it is. Replace that one with
+`make db-update-samples`. It stops without changes if you gave a transaction that goes
+another category.
 
 Last, it adds a [brokerage account](../database/portfolio.py) (UUID integer 105) for
 owner 1 with month-end holdings and values. One holding has no price and one was sold

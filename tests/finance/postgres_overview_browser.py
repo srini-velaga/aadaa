@@ -39,19 +39,19 @@ def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
         page.get_by_role("button", name="Expand cash flow").click()
         view = page.get_by_role("dialog", name="Cash flow")
         expect(view).to_contain_text("December 2025")
-        expect(view).to_contain_text("$3,757.73")
+        expect(view).to_contain_text("$683.13")
         expect(view).to_contain_text("more out than in")
         view.get_by_role("button", name=re.compile("^Transport")).click()
         expect(view.get_by_role("region", name="Transport")).to_contain_text(
-            "$4,197.95"
+            "$1,043.35"
         )
         view.get_by_role("button", name=re.compile("car repair", re.I)).click()
         expect(view.get_by_text("Dec 5", exact=True)).to_be_visible()
         expect(view.locator("li li").filter(has_text="Dec 5")).to_contain_text(
-            "$4,120.00"
+            "$965.40"
         )
         view.get_by_role("button", name="Compare").click()
-        expect(view).to_contain_text("$4,314.55")
+        expect(view).to_contain_text("$1,099.66")
         expect(view).to_contain_text("more spent than November")
         expect(
             view.get_by_role("button", name=re.compile("^Transport.*more"))
@@ -86,7 +86,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
                 ("Balances", "Vacation savings"),
                 ("Spending", "Housing"),
                 ("Accounts", "$642.18 owed"),
-                ("Latest", "Grocer"),
+                ("Latest", "Payroll"),
                 ("Cash flow", "$31,200.00"),
             ):
                 region = tab.get_by_role("region", name=label, exact=True)
@@ -196,7 +196,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(rows.filter(has_text="Vacation savings")).to_contain_text("Unavailable")
         expect(latest.get_by_role("listitem")).to_have_count(5)
         expect(latest).to_contain_text("Main checking to Rewards card")
-        expect(latest).to_contain_text("Moved $468.38")
+        expect(latest).to_contain_text("Moved $528.67")
         groceries = entries.get_by_role("link", name=re.compile("^Groceries"))
         page.evaluate("window.overviewNavigation = true")
         groceries.press("Enter")
@@ -227,7 +227,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         main.get_by_role("button", name="Try again: Latest").press("Enter")
         expect(latest.get_by_role("listitem")).to_have_count(5)
         expect(latest).to_contain_text("Main checking to Rewards card")
-        expect(latest).to_contain_text("Moved $468.38")
+        expect(latest).to_contain_text("Moved $528.67")
 
         # Two assets and a card with a positive amount owed.
         def update(day: int, amounts: tuple[int | None, ...]) -> None:

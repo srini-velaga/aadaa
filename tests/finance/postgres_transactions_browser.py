@@ -64,11 +64,11 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             expect(page).to_have_url(route)
         expect(more).to_have_count(0)
         expect(
-            page.get_by_text("24 moves between your accounts", exact=False)
+            page.get_by_text("26 moves between your accounts", exact=False)
         ).to_be_visible()
         expect(
             page.get_by_role("row").filter(has_text="Card payment").first
-        ).to_contain_text("Moved $468.38")
+        ).to_contain_text("Moved $528.67")
         rows.first.click()
         detail = page.get_by_role("dialog")
         expect(detail).to_contain_text("Category edits are not available yet")
@@ -93,7 +93,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
 
         payment = page.get_by_role("row").filter(has_text="Card payment").first
         expect(payment).to_contain_text("To Rewards card")
-        expect(payment).to_contain_text("Money out -$468.38")
+        expect(payment).to_contain_text("Money out -$528.67")
         day = ordered[0].posted_on
         day_link = route + f"?start={day}&end={day + timedelta(days=1)}"
         page.goto(day_link + "&cursor=ignored&status=invalid")
@@ -105,7 +105,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         # A part that is still arriving waits, hidden, outside of main for a moment.
         scene = page.get_by_role("main").locator(".scene")
         expect(scene).to_contain_text("Spent in Dec 2025")
-        expect(scene).to_contain_text("$6,357.73")
+        expect(scene).to_contain_text("$3,283.13")
         expect(scene).to_contain_text("$2,600.00 came in")
         month = page.get_by_role("region", name="Where December 2025 went")
         month.get_by_role("link", name="Groceries").click()
@@ -117,7 +117,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_role("search")).to_be_in_viewport()
         for cell in page.get_by_role("cell", name="Groceries", exact=True).all():
             expect(cell).to_be_visible()
-        expect(scene).to_contain_text("$6,357.73")
+        expect(scene).to_contain_text("$3,283.13")
 
         link = route + "?status=pending&search=cafe"
         page.goto(link)
@@ -167,6 +167,6 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         page.get_by_role("button", name="Try again", exact=True).click()
         expect(rows).to_have_count(len(first_page))
         spending.click()
-        expect(scene).to_contain_text("$6,357.73")
+        expect(scene).to_contain_text("$3,283.13")
         assert not direct
         browser.close()

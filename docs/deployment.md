@@ -96,6 +96,11 @@ A database seeded before 2026-12-25 shows names such as "Synthetic checking 101"
 `make db-rename-samples ENV_FILE=.env.demo` once to replace them. It changes only the
 names of sample rows.
 
+When the [sample year](../database/history.py) changes, run
+`make db-update-samples ENV_FILE=.env.demo` to replace the stored one. It needs no
+migration and can run before or after the new API is deployed. It changes only the sample
+transactions and month-end balances, all at once, and a repeated run changes nothing.
+
 ## 3. Google Cloud
 
 In the [console](https://console.cloud.google.com), create a billing account and a
