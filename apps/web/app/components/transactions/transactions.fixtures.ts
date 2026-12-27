@@ -29,7 +29,7 @@ export const syntheticTransactionCategories: readonly TransactionCategoryOption[
     { id: "transfer", label: "Transfer", spending: false },
   ];
 
-export const syntheticTransactions: readonly TransactionRecord[] = [
+const items: readonly TransactionRecord[] = [
   {
     id: "txn-synth-030",
     accountId: "acct-synth-credit-card",
@@ -41,7 +41,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     providerCategory: "dining",
     categoryOverride: null,
     ruleCategory: null,
-    exclusion: null,
+    exclusion: { kind: "pending", counterpartAccountId: null },
   },
   {
     id: "txn-synth-029",
@@ -54,7 +54,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     providerCategory: "groceries",
     categoryOverride: null,
     ruleCategory: null,
-    exclusion: null,
+    exclusion: { kind: "pending", counterpartAccountId: null },
   },
   {
     id: "txn-synth-028",
@@ -67,7 +67,7 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     providerCategory: null,
     categoryOverride: null,
     ruleCategory: null,
-    exclusion: null,
+    exclusion: { kind: "pending", counterpartAccountId: null },
   },
   {
     id: "txn-synth-027",
@@ -434,3 +434,29 @@ export const syntheticTransactions: readonly TransactionRecord[] = [
     exclusion: null,
   },
 ];
+
+export const syntheticTransactions = items.map((item): TransactionRecord => {
+  const id = item.exclusion?.counterpartAccountId;
+  if (!id) return item;
+  const other = items.find(
+    (candidate) =>
+      candidate.accountId === id &&
+      candidate.date === item.date &&
+      candidate.exclusion?.counterpartAccountId === item.accountId,
+  )!;
+  const [outflow, inflow] = item.amount.startsWith("-")
+    ? [item, other]
+    : [other, item];
+  return {
+    ...item,
+    transfers: [
+      {
+        outflowId: outflow.id,
+        inflowId: inflow.id,
+        other,
+        state: "matched",
+        accepted: null,
+      },
+    ],
+  };
+});

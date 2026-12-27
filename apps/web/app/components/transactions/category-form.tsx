@@ -1,8 +1,11 @@
 import { useEffect, useId, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { RuleMatches } from "./rule-matches";
-import { startingCategory } from "./transactions.filters";
-import { categoryEffect, categoryLabel } from "./transactions.format";
+import {
+  categoryEffect,
+  categoryLabel,
+  startingCategory,
+} from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
   INPUT_CLASS,

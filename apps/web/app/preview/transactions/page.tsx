@@ -31,8 +31,8 @@ export default function TransactionsPreviewPage() {
             Transactions
           </h1>
           <p className="mt-3 text-sm leading-6 text-muted sm:text-base">
-            Find a transaction, see why some are not counted, and set your own
-            category. Synthetic data only, and nothing leaves this page.
+            Find a transaction, see what counts, and set your own category.
+            Synthetic data only, and nothing leaves this page.
           </p>
         </section>
 

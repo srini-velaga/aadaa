@@ -6,10 +6,13 @@ import type { LeftOutSaveStatus } from "./transactions.types";
 /** One button for both directions, so it keeps keyboard focus when the choice changes. */
 export function LeaveOutControl({
   leftOut,
+  total,
   save,
   onLeaveOut,
 }: {
   leftOut: boolean;
+  /** The total that the choice is about: income or spending. */
+  total: string;
   save?: LeftOutSaveStatus;
   onLeaveOut: (leftOut: boolean) => void;
 }) {
@@ -25,9 +28,9 @@ export function LeaveOutControl({
       </h3>
       <p id={`${id}-help`} className="mt-1.5 text-sm leading-6 text-muted">
         {leftOut
-          ? "Bring this transaction back to follow the usual rules again."
-          : "Leave this transaction out if it is a mistake or someone else’s. It stays in your list."}{" "}
-        Balances and net worth do not change.
+          ? `You chose not to count this in ${total}. Count it again to follow the usual rules.`
+          : `If this is a mistake or someone else’s, you can keep it out of ${total}. It stays in your list.`}{" "}
+        Balances and net worth stay the same.
       </p>
       {save?.status === "failed" ? (
         <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>
@@ -44,7 +47,7 @@ export function LeaveOutControl({
         }}
         className={`${SECONDARY_BUTTON_CLASS} mt-4`}
       >
-        {leftOut ? "Bring back" : "Leave out"}
+        {leftOut ? `Count in ${total}` : `Don’t count in ${total}`}
       </button>
       <p role="status" className="mt-3 min-h-lh text-sm text-ink">
         {saving

@@ -84,7 +84,7 @@ function LatestOrNothing({
 }) {
   if (page.items.length === 0 && (names ?? use(accounts))?.length === 0)
     return null;
-  return <Latest page={page} />;
+  return <Latest page={page} accounts={names} />;
 }
 
 /**

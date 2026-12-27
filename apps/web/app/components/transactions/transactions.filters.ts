@@ -4,7 +4,11 @@ import type {
   TransactionFilters,
   TransactionRecord,
 } from "./transactions.types";
-import { accountName, formatTransactionDate } from "./transactions.format";
+import {
+  effectiveCategory,
+  accountName,
+  formatTransactionDate,
+} from "./transactions.format";
 
 export const UNCATEGORIZED_FILTER = "uncategorized";
 
@@ -16,33 +20,6 @@ export const EMPTY_TRANSACTION_FILTERS: TransactionFilters = {
   status: "",
   categoryId: "",
 };
-
-export function effectiveCategory(
-  transaction: TransactionRecord,
-): string | null {
-  return (
-    transaction.categoryOverride ??
-    transaction.ruleCategory ??
-    startingCategory(transaction)
-  );
-}
-
-/** What it has without a choice or a rule of the owner's. */
-export function startingCategory({
-  providerCategory,
-  automaticCategory,
-}: TransactionRecord): string | null {
-  return providerCategory ?? automaticCategory ?? null;
-}
-
-/** Whether the category in effect is our own label. */
-export function isAutomatic(transaction: TransactionRecord): boolean {
-  return Boolean(
-    transaction.automaticCategory &&
-    !transaction.categoryOverride &&
-    !transaction.ruleCategory,
-  );
-}
 
 export function matchesCategoryFilter(
   transaction: TransactionRecord,

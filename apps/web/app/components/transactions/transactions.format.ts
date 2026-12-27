@@ -7,7 +7,6 @@ import {
 import type {
   TransactionAccountOption,
   TransactionCategoryOption,
-  TransactionExclusion,
   TransactionRecord,
 } from "./transactions.types";
 
@@ -111,29 +110,52 @@ export function isLeftOut({ exclusion }: TransactionRecord): boolean {
   return exclusion?.kind === "left_out_by_owner";
 }
 
-export function exclusionLabel(transaction: TransactionRecord): string {
-  return isLeftOut(transaction) ? "Left out" : "Not counted";
+type Categorized = Pick<
+  TransactionRecord,
+  "categoryOverride" | "ruleCategory" | "providerCategory" | "automaticCategory"
+>;
+
+/** What it has without a choice or a rule of the owner's. */
+export function startingCategory({
+  providerCategory,
+  automaticCategory,
+}: Categorized): string | null {
+  return providerCategory ?? automaticCategory ?? null;
 }
 
-const shortReasons: Record<TransactionExclusion["kind"], string> = {
-  internal_transfer: "Not counted, own transfer",
-  card_payment: "Not counted, card payment",
-  pending: "Not counted, still pending",
-  unsupported_currency: "Not counted, other currency",
-  uncategorized: "Not counted, no category",
-  not_counted_category: "Not counted",
-  left_out_by_owner: "Left out by you",
-};
+/** Whether the category in effect is our own label. */
+export function isAutomatic(transaction: Categorized): boolean {
+  return Boolean(
+    transaction.automaticCategory &&
+    !transaction.categoryOverride &&
+    !transaction.ruleCategory,
+  );
+}
 
-/** A few words for a list. The details have the full sentence. Empty when it counts. */
-export function shortExclusion({ exclusion }: TransactionRecord): string {
-  return exclusion ? shortReasons[exclusion.kind] : "";
+export function effectiveCategory(transaction: Categorized) {
+  return (
+    transaction.categoryOverride ??
+    transaction.ruleCategory ??
+    startingCategory(transaction)
+  );
+}
+
+export function totalName(
+  transaction: Categorized & { amount: string },
+  categories: readonly TransactionCategoryOption[],
+) {
+  const id = effectiveCategory(transaction);
+  if (id === "income") return "income";
+  if (categories.some((category) => category.id === id && category.spending))
+    return "spending";
+  return amountDirection(transaction.amount) === "in" ? "income" : "spending";
 }
 
 /** Explains why a transaction is left out of income and spending. Empty when it counts. */
 export function describeExclusion(
   transaction: TransactionRecord,
   accounts: readonly TransactionAccountOption[] | null,
+  categories: readonly TransactionCategoryOption[],
 ): string {
   const { exclusion } = transaction;
   if (!exclusion) return "";
@@ -145,22 +167,21 @@ export function describeExclusion(
   ];
 
   if (exclusion.kind === "pending")
-    return "Not final yet, so it is left out until it posts.";
+    return "This transaction does not count until it posts.";
   if (exclusion.kind === "unsupported_currency")
-    return "This transaction is left out because its currency is not supported.";
+    return "This transaction does not count because its currency is not supported.";
   if (exclusion.kind === "left_out_by_owner")
-    return "You left this transaction out of income and spending.";
+    return `You chose not to count this transaction in ${totalName(transaction, categories)}.`;
   if (exclusion.kind === "uncategorized")
-    return "This transaction is left out until it has a category.";
+    return isAutomatic(transaction)
+      ? "This transaction does not count until you say whether it is a transfer."
+      : "This transaction does not count until it has a category.";
   if (exclusion.kind === "not_counted_category")
-    return "This category is neither income nor spending.";
+    return "Money in this category is kept apart from income and spending.";
   if (exclusion.kind === "card_payment") {
     if (!exclusion.counterpartAccountId)
-      return "Card payment. No matching transaction is known.";
-    const payment = counterpart
-      ? `Card payment ${direction} ${counterpart}.`
-      : "Card payment.";
-    return `${payment} The purchases on the card are already counted, so counting this too would double them.`;
+      return "This card payment does not count because no matching transaction is known.";
+    return `The purchases on the card are already counted, so counting this payment${counterpart ? ` ${direction} ${counterpart}` : ""} would double them.`;
   }
   return `Moved between your own accounts${
     counterpart ? ` (${direction} ${counterpart})` : ""

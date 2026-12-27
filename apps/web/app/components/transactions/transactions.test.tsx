@@ -24,6 +24,7 @@ import {
   type TransactionTransfer,
   type TransferSaveStatus,
 } from ".";
+import { displayRows } from "./transaction-sign";
 import { RuleMatches } from "./rule-matches";
 import { categoryEffect } from "./transactions.format";
 import type { DownloadTransactions, RulePreview } from "./transactions.types";
@@ -111,6 +112,137 @@ it("offers a download only of a list with something in it", () => {
   expect(show(ready([]), download)).not.toContain("Download");
 });
 
+it("shows matched moves once and keeps the direction in either order", () => {
+  const [out, incoming] = syntheticTransactions.slice(4, 6);
+  for (const items of [
+    [out, incoming],
+    [incoming, out],
+  ]) {
+    const html = renderResults(ready(items));
+    expect(html).toContain(
+      "Showing all 2 transactions. 1 move between your accounts is one row.",
+    );
+    expect(html).toContain(
+      "Pinecrest Household Checking to Birch Rainy Day Savings",
+    );
+    expect(html).toContain('data-transaction-id="' + items[0].id + '"');
+    expect(html).not.toContain('data-transaction-id="' + items[1].id + '"');
+    expect(html).toContain("Moved </span>$300.00");
+  }
+  expect(renderResults(ready([out]))).toMatch(
+    /To Birch Rainy Day Savings.*Money out <\/span>-\$300/,
+  );
+  expect(renderResults(ready([incoming]))).toMatch(
+    /From Pinecrest Household Checking.*Money in <\/span>\+\$300/,
+  );
+});
+
+it.each([
+  ["-300.0", "300.00"],
+  ["-300", "300.000"],
+  ["-0.50", "0.5"],
+])("joins %s and %s, which differ only in trailing zeros", (sent, received) => {
+  const [out, incoming] = syntheticTransactions.slice(4, 6);
+  expect(
+    displayRows([
+      { ...out, amount: sent },
+      { ...incoming, amount: received },
+    ]),
+  ).toHaveLength(1);
+});
+
+it("keeps apart amounts that differ in a digit that counts", () => {
+  const [out, incoming] = syntheticTransactions.slice(4, 6);
+  for (const received of ["30", "3000", "300.01", "300.10"])
+    expect(
+      displayRows([
+        { ...out, amount: "-300" },
+        { ...incoming, amount: received },
+      ]),
+    ).toHaveLength(2);
+});
+
+it("keeps each account's signed details and a way back to the other side", () => {
+  const [out, incoming] = syntheticTransactions.slice(9, 11);
+  for (const [transaction, other, amount, name] of [
+    [out, incoming, "-$75.00", "Harbor Rewards Card"],
+    [incoming, out, "+$75.00", "Pinecrest Household Checking"],
+  ] as const) {
+    const html = renderDetail(transaction, { other, onSwitch: noop });
+    expect(html).toContain(
+      "Pinecrest Household Checking to Harbor Rewards Card",
+    );
+    expect(html).toContain(amount);
+    expect(html).toContain(`See the other side, ${name}`);
+  }
+});
+
+it("keeps both rows unless both posted sides agree", () => {
+  const [out, incoming] = syntheticTransactions.slice(9, 11);
+  const [pair] = incoming.transfers!;
+  const changes: Partial<TransactionRecord>[] = [
+    { status: "pending" },
+    { exclusion: null },
+    { exclusion: { kind: "left_out_by_owner", counterpartAccountId: null } },
+    { transfers: undefined },
+    { transfers: [{ ...pair, state: "review" }] },
+    { transfers: [{ ...pair, state: "separate" }] },
+    { transfers: [{ ...pair, other: { ...pair.other, id: "different" } }] },
+    { amount: "75.01" },
+    { amount: "-75.00" },
+    { amount: "?" },
+    { currency: "EUR" },
+  ];
+  for (const change of changes) {
+    const html = renderResults(ready([out, { ...incoming, ...change }]));
+    expect(html.match(/data-transaction-id=/g)).toHaveLength(2);
+    expect(html).not.toContain("Moved ");
+  }
+  const all = renderResults(ready(syntheticTransactions));
+  expect(all).toContain(
+    "Showing all 30 transactions. 2 moves between your accounts are one row each.",
+  );
+  expect(all).toContain("Moved </span>$75.00");
+  expect(all).not.toContain("Not counted");
+});
+
+it.each([
+  ["income", "-1", "income"],
+  [null, "1", "income"],
+  ["transfer", "-1", "spending"],
+  ["shopping", "1", "spending"],
+] as const)("names the total for %s and %s", (ruleCategory, amount, total) => {
+  const item = record({
+    providerCategory: null,
+    ruleCategory,
+    amount,
+    exclusion: { kind: "left_out_by_owner", counterpartAccountId: null },
+  });
+  expect(renderResults(ready([item]))).toContain(
+    `Not in ${total}, your choice`,
+  );
+  expect(renderDetail(item, { onLeaveOut: noop })).toContain(
+    `Count in ${total}`,
+  );
+});
+
+it("uses spending for a refund", () => {
+  const refund = record({ amount: "20.00", providerCategory: "shopping" });
+  expect(renderDetail(refund, { onLeaveOut: noop })).toContain(
+    "Don’t count in spending",
+  );
+  expect(
+    renderResults(
+      ready([
+        {
+          ...refund,
+          exclusion: { kind: "left_out_by_owner", counterpartAccountId: null },
+        },
+      ]),
+    ),
+  ).toContain("Not in spending, your choice");
+});
+
 describe("transaction amounts", () => {
   it("keeps every digit of a decimal string and shows direction", () => {
     expect(formatTransactionAmount("-75.00", "USD")).toBe("-$75.00");
@@ -188,10 +320,12 @@ describe("transaction list", () => {
     const transferReason = describeExclusion(
       transfer,
       syntheticTransactionAccounts,
+      syntheticTransactionCategories,
     );
     const paymentReason = describeExclusion(
       cardPayment,
       syntheticTransactionAccounts,
+      syntheticTransactionCategories,
     );
     expect(transferReason).toContain("to Birch Rainy Day Savings");
     expect(transferReason).toContain("not income or spending");
@@ -200,7 +334,7 @@ describe("transaction list", () => {
     expect(renderDetail(transfer)).toContain(transferReason);
     const list = renderResults(ready([transfer, cardPayment]));
     expect(list).toMatch(
-      /Not counted, own transfer<.*Not counted, card payment</,
+      /To Birch Rainy Day Savings<.*To Harbor Rewards Card</,
     );
     expect(list).not.toContain(transferReason);
     expect(renderDetail(cardPayment)).toContain(paymentReason);
@@ -211,6 +345,7 @@ describe("transaction list", () => {
           exclusion: { kind: "internal_transfer", counterpartAccountId: null },
         }),
         syntheticTransactionAccounts,
+        syntheticTransactionCategories,
       ),
     ).not.toContain("null");
   });
@@ -309,6 +444,7 @@ describe("transaction edge cases", () => {
           exclusion: { kind, counterpartAccountId: "acct-synth-savings" },
         }),
         syntheticTransactionAccounts,
+        syntheticTransactionCategories,
       );
     for (const amount of ["NaN", "", "0.00"]) {
       for (const kind of ["internal_transfer", "card_payment"] as const) {
@@ -335,12 +471,9 @@ describe("transaction edge cases", () => {
       ]),
     );
     const ids = html.match(/aria-describedby="([^"]+)"/)?.[1].split(" ") ?? [];
-    expect(ids).toHaveLength(4);
+    expect(ids).toHaveLength(5);
     for (const id of ids) expect(html).toContain(`id="${id}"`);
-    // The reason is part of the amount.
-    expect(html).toMatch(
-      new RegExp(`id="${ids[0]}"((?!</td>).)*Not counted, card payment`),
-    );
+    expect(html).toMatch(new RegExp(`id="${ids[4]}"((?!</td>).)*Card payment`));
   });
 });
 
@@ -362,24 +495,28 @@ describe("transaction detail", () => {
   });
 
   it.each([
-    ["pending", "Not counted, still pending", "left out until it posts"],
+    ["pending", "Pending", "does not count until it posts"],
     [
       "unsupported_currency",
-      "Not counted, other currency",
-      "left out because its currency is not supported",
+      "Other currency",
+      "does not count because its currency is not supported",
     ],
+    ["uncategorized", "No category", "does not count until it has a category"],
     [
-      "uncategorized",
-      "Not counted, no category",
-      "left out until it has a category",
+      "left_out_by_owner",
+      "Not in spending, your choice",
+      "You chose not to count this transaction in spending",
     ],
-    ["not_counted_category", "Not counted", "neither income nor spending"],
-    ["left_out_by_owner", "Left out by you", "You left this transaction out"],
+    ["not_counted_category", "Not in spending", "kept apart from income"],
   ] as const)("explains %s in the list and detail", (kind, short, reason) => {
     const transaction = record({
       exclusion: { kind, counterpartAccountId: null },
     });
-    expect(renderResults(ready([transaction]))).toContain(short);
+    const list = renderResults(ready([transaction]));
+    expect(list).toContain(short);
+    expect(list).toContain("font-normal text-muted");
+    expect(list).toMatch(/width="14" height="14".*aria-hidden="true"/);
+    expect(renderDetail(transaction)).toContain(short);
     expect(renderDetail(transaction)).toContain(reason);
   });
 
@@ -389,8 +526,9 @@ describe("transaction detail", () => {
         exclusion: { kind: "card_payment", counterpartAccountId: null },
       }),
       [],
+      syntheticTransactionCategories,
     );
-    expect(reason).toContain("Card payment");
+    expect(reason).toContain("card payment");
     expect(reason).not.toContain("already counted");
   });
 
@@ -483,6 +621,14 @@ describe("using a category for others with the same keyword", () => {
       expect(html).toContain("Health");
       expect(html).not.toMatch(mark);
     }
+    // It may be a move between two own accounts, and a label does not answer that.
+    const waiting = record({
+      ...labelled,
+      exclusion: { kind: "uncategorized", counterpartAccountId: null },
+    });
+    expect(renderResults(ready([waiting]))).toContain("Possible transfer");
+    expect(renderResults(ready([waiting]))).toContain("Dining");
+    expect(renderDetail(waiting)).toContain("until you say whether");
     // An API from before labels sends none.
     const older = { ...labelled, automaticCategory: undefined };
     expect(renderResults(ready([older]))).toContain("Uncategorized");
@@ -577,14 +723,18 @@ describe("leaving a transaction out", () => {
     [...html.matchAll(/role="status"[^>]*>([^<]*)</g)].map(([, text]) => text);
 
   it("offers the choice only where it can be saved", () => {
-    expect(renderDetail(record({}))).not.toMatch(/Leave out|Bring back/);
-    expect(renderDetail(leftOut)).not.toMatch(/Leave out|Bring back/);
+    expect(renderDetail(record({}))).not.toMatch(
+      /Don’t count in spending|Count in spending/,
+    );
+    expect(renderDetail(leftOut)).not.toMatch(
+      /Don’t count in spending|Count in spending/,
+    );
     const counted = renderDetail(record({}), { onLeaveOut: noop });
-    expect(counted).toContain(">Leave out</button>");
-    expect(counted).toContain("Balances and net worth do not change.");
+    expect(counted).toContain(">Don’t count in spending</button>");
+    expect(counted).toContain("Balances and net worth stay the same.");
     const out = renderDetail(leftOut, { onLeaveOut: noop });
-    expect(out).toContain(">Bring back</button>");
-    expect(out).not.toContain(">Leave out</button>");
+    expect(out).toContain(">Count in spending</button>");
+    expect(out).not.toContain(">Don’t count in spending</button>");
   });
 
   it("marks the choice in words, apart from what the rules leave out", () => {
@@ -597,26 +747,34 @@ describe("leaving a transaction out", () => {
         }),
       ]),
     );
-    expect(html.match(/>Left out by you<\/span>/g)).toHaveLength(1);
-    expect(html.match(/>Not counted, [^<]*<\/span>/g)).toHaveLength(1);
-    expect(renderDetail(leftOut)).toContain(">Left out</p>");
+    expect(html.match(/>Not in spending, your choice<\/span>/g)).toHaveLength(
+      1,
+    );
+    expect(html.match(/>Pending<\/span>/g)).toHaveLength(1);
+    expect(renderDetail(leftOut)).toContain(
+      ">Not in spending, your choice</span>",
+    );
   });
 
   it("announces saving, saved and failed", () => {
     const show = (leftOutSave: TransactionDetailProps["leftOutSave"]) =>
       renderDetail(record({}), { onLeaveOut: noop, leftOutSave });
     const saving = show({ status: "saving", leftOut: true });
-    expect(saving).toMatch(/aria-disabled="true"[^>]*>Leave out<\/button>/);
+    expect(saving).toMatch(
+      /aria-disabled="true"[^>]*>Don’t count in spending<\/button>/,
+    );
     expect(status(saving)).toContain("Saving your choice…");
     expect(
-      status(show({ status: "saved", message: "Brought back." })),
-    ).toContain("Brought back.");
+      status(show({ status: "saved", message: "Counted in spending again." })),
+    ).toContain("Counted in spending again.");
     const failed = show({
       status: "failed",
       leftOut: true,
       error: "Not saved.",
     });
-    expect(failed).toMatch(/role="alert".*Not saved\..*Leave out<\/button>/);
+    expect(failed).toMatch(
+      /role="alert".*Not saved\..*Don’t count in spending<\/button>/,
+    );
   });
 });
 
@@ -998,6 +1156,8 @@ describe("synthetic fixtures", () => {
     );
     expect(
       new Set(syntheticTransactions.map((t) => t.exclusion?.kind)),
-    ).toEqual(new Set([undefined, "internal_transfer", "card_payment"]));
+    ).toEqual(
+      new Set([undefined, "pending", "internal_transfer", "card_payment"]),
+    );
   });
 });

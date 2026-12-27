@@ -18,16 +18,16 @@ I always needed a place where I can dive deep into my personal finances: my spen
 2. **Look at the net worth hills.** August 2025 is a pale gap marked "No data", because a balance that is normally known is missing that month. No line is drawn across it.
 3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts) and compare the two savings accounts.** Emergency savings shows $0.00, a known balance. Vacation savings shows "Unavailable", because its balance is unknown. Use the browser's back button to return to the overview.
 4. **Select Dining under "Spending".** The transaction list opens with the same dates and category, so a category total can be traced to its rows.
-5. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** It says "Not counted, card payment". Select it for the reason: the purchases on the card are already counted.
+5. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** Its amount is gray, and a small sign names the other account. Select it for the reason: the purchases on the card are already counted.
 6. **Open [Investments](https://aadaa-seven.vercel.app/investments).** One holding has no price. It is listed as unavailable, and the page says that 91.5% of the account has a price.
 
 ![Overview page: net worth $21,429.52, marked Partial: 4 of 5 accounts included, and net worth drawn as hills with a pale gap marked No data for August 2025](case-study/overview.png)
 
 *The overview says the total is partial, and the hills leave a gap for the month it can't know.*
 
-![Transactions page: pending charges and card payments marked Not counted, each with a reason](case-study/transactions.png)
+![Transactions page: pending charges and card payments have gray amounts, each with a small sign that says why](case-study/transactions.png)
 
-*Pending charges and card payments are marked "Not counted", each with its reason.*
+*Pending charges and card payments don't count as spending. Their amounts are gray, and a small sign says why.*
 
 ## Architecture
 

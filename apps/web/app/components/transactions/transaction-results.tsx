@@ -2,22 +2,27 @@
 
 import { useEffect, useId, useRef, type RefObject } from "react";
 import { AlertCircle, TriangleAlert } from "lucide-react";
+import {
+  displayRows,
+  rowCategory,
+  transactionSign,
+  TransactionSign,
+  TransactionAmount,
+  type DisplayRow,
+} from "./transaction-sign";
 import { AutoMark, CategoryChip, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
 import {
   describeActiveFilters,
-  effectiveCategory,
-  isAutomatic,
   type ActiveFilter,
 } from "./transactions.filters";
 import {
   accountName,
-  amountDirection,
   categoryLabel,
-  formatTransactionAmount,
+  effectiveCategory,
   formatTransactionDate,
-  shortExclusion,
+  isAutomatic,
   unsavedTransactions,
 } from "./transactions.format";
 import {
@@ -51,29 +56,6 @@ export interface TransactionResultsProps extends Labels {
   onDownload?: DownloadTransactions;
 }
 
-export function TransactionAmount({
-  transaction,
-}: {
-  transaction: TransactionRecord;
-}) {
-  const formatted = formatTransactionAmount(
-    transaction.amount,
-    transaction.currency,
-  );
-  if (formatted === null) return <span>Amount unavailable</span>;
-  const direction = amountDirection(transaction.amount);
-  return (
-    <>
-      {direction === "none" ? null : (
-        <span className="sr-only">
-          {direction === "in" ? "Money in " : "Money out "}
-        </span>
-      )}
-      {formatted}
-    </>
-  );
-}
-
 // Whole class names, because Tailwind only finds those.
 const columns =
   "lg:grid-cols-[7.5rem_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_11.5rem]";
@@ -81,21 +63,29 @@ const columns =
 const column = "max-lg:sr-only";
 
 function TransactionRow({
+  other,
   transaction,
   accounts,
   categories,
   onOpen,
-}: Labels & {
-  transaction: TransactionRecord;
-  onOpen: (transaction: TransactionRecord) => void;
-}) {
+}: Labels &
+  DisplayRow & {
+    onOpen: (transaction: TransactionRecord) => void;
+  }) {
   const id = useId();
-  const exclusion = shortExclusion(transaction);
+  const sign = transactionSign(transaction, accounts, categories, other);
   const category = effectiveCategory(transaction);
   const automatic = isAutomatic(transaction);
   const date = formatTransactionDate(transaction.date);
   const label = categoryLabel(category, categories);
-  const account = accountName(transaction.accountId, accounts);
+  // The one line on phones has no room for the same words twice.
+  const shortLabel = rowCategory(transaction, categories, sign);
+  const account =
+    other && sign ? (
+      <TransactionSign sign={sign} />
+    ) : (
+      accountName(transaction.accountId, accounts)
+    );
   return (
     <tr
       role="row"
@@ -111,21 +101,27 @@ function TransactionRow({
             type="button"
             data-transaction-id={transaction.id}
             aria-haspopup="dialog"
-            aria-describedby={`${id}-amount ${id}-date ${id}-category ${id}-account`}
+            aria-describedby={`${id}-amount ${id}-date ${id}-category ${id}-account${sign && !other ? ` ${id}-sign` : ""}`}
             onClick={(event) => {
               // Safari does not focus a clicked button, and the dialog returns focus here.
               event.currentTarget.focus();
               onOpen(transaction);
             }}
-            className="cursor-pointer text-left font-semibold after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
+            className={`${sign ? "text-muted" : ""} cursor-pointer text-left font-semibold after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink`}
           >
             {transaction.merchant ?? "Unknown merchant"}
           </button>
           <p aria-hidden="true" className="text-sm text-muted lg:hidden">
-            {date} · {label} {automatic ? <AutoMark /> : null}
+            {date}
+            {shortLabel && ` · ${shortLabel}`}{" "}
+            {shortLabel && automatic ? <AutoMark /> : null}
             <span className="block">{account}</span>
-            {exclusion}
           </p>
+          {sign && !other && (
+            <span id={`${id}-sign`}>
+              <TransactionSign sign={sign} />
+            </span>
+          )}
         </div>
       </td>
       <td role="cell" id={`${id}-category`} className={column}>
@@ -138,14 +134,9 @@ function TransactionRow({
       <td
         role="cell"
         id={`${id}-amount`}
-        className="text-right font-semibold tabular-nums"
+        className={`text-right tabular-nums ${sign ? "font-normal text-muted" : "font-semibold"}`}
       >
-        <TransactionAmount transaction={transaction} />
-        {exclusion ? (
-          <span className="block text-sm leading-5 font-normal text-muted max-lg:sr-only">
-            {exclusion}
-          </span>
-        ) : null}
+        <TransactionAmount transaction={transaction} moved={!!other} />
       </td>
     </tr>
   );
@@ -159,7 +150,7 @@ function TransactionSection({
 }: Labels & {
   title: string;
   note?: string;
-  items: readonly TransactionRecord[];
+  items: readonly DisplayRow[];
   onOpen: (transaction: TransactionRecord) => void;
 }) {
   const headingId = useId();
@@ -196,10 +187,11 @@ function TransactionSection({
           </tr>
         </thead>
         <tbody role="rowgroup" className="block divide-y divide-ink/8">
-          {items.map((transaction) => (
+          {items.map(({ transaction, other }) => (
             <TransactionRow
               key={transaction.id}
               transaction={transaction}
+              other={other}
               {...rowProps}
             />
           ))}
@@ -264,6 +256,8 @@ export function TransactionResults({
     accounts,
     categories,
   );
+  const rows = displayRows(state.items);
+  const moves = state.items.length - rows.length;
   const rowProps = { accounts, categories, onOpen };
   const isEmpty =
     state.phase === "ready" &&
@@ -276,15 +270,19 @@ export function TransactionResults({
   useEffect(() => {
     if (state.phase !== "ready") firstNewIndexRef.current = null;
     if (firstNewIndexRef.current === null || state.nextCursor !== null) return;
-    const firstNew = state.items[firstNewIndexRef.current];
+    const start = firstNewIndexRef.current;
     firstNewIndexRef.current = null;
     if (document.activeElement !== document.body) return;
-    const row = firstNew
-      ? listRef.current?.querySelector<HTMLElement>(
-          `[data-transaction-id="${CSS.escape(firstNew.id)}"]`,
-        )
-      : null;
-    (row ?? headingRef?.current)?.focus();
+    for (const item of state.items.slice(start)) {
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-transaction-id="${CSS.escape(item.id)}"]`,
+      );
+      if (row) {
+        row.focus();
+        return;
+      }
+    }
+    headingRef?.current?.focus();
   }, [state.phase, state.nextCursor, state.items, headingRef]);
 
   return (
@@ -306,6 +304,11 @@ export function TransactionResults({
           </h2>
           <p role="status" className="mt-1 text-sm text-muted">
             {summarize(state)}
+            {moves > 0 &&
+              state.more !== "loading" &&
+              (moves === 1
+                ? " 1 move between your accounts is one row."
+                : ` ${moves} moves between your accounts are one row each.`)}
           </p>
         </div>
         {onDownload ? (
@@ -404,12 +407,16 @@ export function TransactionResults({
       <TransactionSection
         title="Pending"
         note="Not final yet. The amount or date can change when it posts."
-        items={state.items.filter((item) => item.status === "pending")}
+        items={rows.filter(
+          ({ transaction }) => transaction.status === "pending",
+        )}
         {...rowProps}
       />
       <TransactionSection
         title="Posted"
-        items={state.items.filter((item) => item.status === "posted")}
+        items={rows.filter(
+          ({ transaction }) => transaction.status === "posted",
+        )}
         {...rowProps}
       />
 
