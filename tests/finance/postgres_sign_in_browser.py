@@ -393,19 +393,25 @@ def test_browser_sign_in(
         # Leaving it out survives a reload, and so does bringing it back.
         spent = page.locator(".scene")
         expect(spent).to_contain_text("$75.00")
-        detail.get_by_role("button", name="Leave out").click()
-        expect(detail).to_contain_text("Left out of income and spending.")
+        detail.get_by_role("button", name="Don’t count in spending").click()
+        expect(detail).to_contain_text("No longer in spending.")
         # The spending above the list is read again after a change.
         expect(spent).to_contain_text("$0.00$0.00 came in")
         page.reload()
-        expect(page.get_by_role("row").filter(has=rows)).to_contain_text("Left out")
+        expect(page.get_by_role("row").filter(has=rows)).to_contain_text(
+            "Not in spending, your choice"
+        )
         rows.click()
-        detail.get_by_role("button", name="Bring back").click()
-        expect(detail).to_contain_text("Brought back")
+        detail.get_by_role("button", name="Count in spending").click()
+        expect(detail).to_contain_text("Counted in spending again.")
         page.reload()
         rows.click()
-        expect(detail.get_by_role("button", name="Leave out")).to_be_visible()
-        expect(detail).not_to_contain_text("You left this transaction out")
+        expect(
+            detail.get_by_role("button", name="Don’t count in spending")
+        ).to_be_visible()
+        expect(detail).not_to_contain_text(
+            "You chose not to count this transaction in spending"
+        )
         page.keyboard.press("Escape")
         page.get_by_role("searchbox").fill("shop of")
         expect(rows).to_have_count(1)

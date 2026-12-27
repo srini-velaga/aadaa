@@ -10,7 +10,8 @@ import {
   type TransactionChange,
 } from "./transaction-explorer.state";
 import { TransactionFiltersForm } from "./transaction-filters";
-import { TransactionAmount, TransactionResults } from "./transaction-results";
+import { TransactionAmount, otherSide } from "./transaction-sign";
+import { TransactionResults } from "./transaction-results";
 import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
@@ -25,6 +26,7 @@ import {
   countTransactions,
   formatTransactionDate,
   isLeftOut,
+  totalName,
 } from "./transactions.format";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
@@ -198,6 +200,10 @@ export function TransactionExplorer({
   // The row as it was opened, so the dialog survives the list being replaced behind it.
   const [opened, setOpened] = useState<TransactionRecord | null>(null);
   const selected = opened && latestVersion(state, opened);
+  const origin = useRef<HTMLElement | null>(null);
+  const other = selected
+    ? otherSide(selected, new Map(state.items.map((item) => [item.id, item])))
+    : undefined;
   const categorySaves = useSaves<CategorySaveStatus>();
   const leftOutSaves = useSaves<LeftOutSaveStatus>();
   const ruleSaves = useSaves<RuleSaveStatus>();
@@ -388,13 +394,14 @@ export function TransactionExplorer({
     }
     const { exclusion } = result;
     showSaved(id, { exclusion });
+    const total = totalName(transaction, categories);
     leftOutSaves.record(transaction, {
       status: "saved",
       message: leftOut
-        ? "Left out of income and spending."
+        ? `No longer in ${total}.`
         : exclusion
-          ? "Brought back. It is still not counted, for the reason above."
-          : "Brought back into income and spending.",
+          ? `Choice saved. This still does not count in ${total} for the reason above.`
+          : `Counted in ${total} again.`,
     });
   }
 
@@ -466,6 +473,8 @@ export function TransactionExplorer({
       if (saves[transaction.id]?.status === "saved") dismiss(transaction.id);
     for (const [key, save] of Object.entries(transferSaves.saves))
       if (save.status === "saved") transferSaves.dismiss(key);
+    if (!opened && document.activeElement instanceof HTMLElement)
+      origin.current = document.activeElement;
     setOpened(transaction);
   }
 
@@ -475,7 +484,10 @@ export function TransactionExplorer({
   useEffect(() => {
     if (!isOpen) return;
     const heading = headingRef.current;
+    const opener = origin.current;
     return () => {
+      if (document.activeElement === document.body && opener?.isConnected)
+        opener.focus();
       if (document.activeElement === document.body) heading?.focus();
     };
   }, [isOpen]);
@@ -499,7 +511,7 @@ export function TransactionExplorer({
       const transaction = latestVersion(state, save.transaction);
       return {
         key,
-        subject: "Your choice to leave out or bring back",
+        subject: `Your ${totalName(transaction, categories)} choice for`,
         status: unsettled(save, transaction)?.status,
         transaction,
         dismiss: () => leftOutSaves.dismiss(key),
@@ -573,6 +585,8 @@ export function TransactionExplorer({
       {selected ? (
         <TransactionDetail
           key={selected.id}
+          other={other}
+          onSwitch={openTransaction}
           transaction={selected}
           accounts={accounts}
           categories={categories}

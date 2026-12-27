@@ -4,7 +4,11 @@ import type {
   TransactionFilters,
   TransactionRecord,
 } from "./transactions.types";
-import { accountName, formatTransactionDate } from "./transactions.format";
+import {
+  effectiveCategory,
+  accountName,
+  formatTransactionDate,
+} from "./transactions.format";
 
 export const UNCATEGORIZED_FILTER = "uncategorized";
 
@@ -16,16 +20,6 @@ export const EMPTY_TRANSACTION_FILTERS: TransactionFilters = {
   status: "",
   categoryId: "",
 };
-
-export function effectiveCategory(
-  transaction: TransactionRecord,
-): string | null {
-  return (
-    transaction.categoryOverride ??
-    transaction.ruleCategory ??
-    transaction.providerCategory
-  );
-}
 
 export function matchesCategoryFilter(
   transaction: TransactionRecord,

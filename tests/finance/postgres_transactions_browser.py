@@ -4,12 +4,14 @@ import os
 import sys
 from datetime import timedelta
 
+from financial_core.cash_flow import cash_flow
 from playwright.sync_api import expect, sync_playwright
 from postgres import admin, demo, server, web_server  # noqa: F401
 from sqlalchemy import Engine
 
+from database.demo import DEMO
 from database.history import seed_history, transactions
-from database.seed import seed
+from database.seed import ACCOUNTS, seed
 
 
 def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
@@ -33,13 +35,27 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         ordered = sorted(
             transactions(), key=lambda r: (r.pending, r.posted_on, r.id), reverse=True
         )
-        expected = [str(row.id) for row in ordered]
-        assert len(expected) > 50
+        owned = [account for account in ACCOUNTS if account.owner_id == DEMO]
+        pairs = cash_flow(DEMO, owned, ordered).transfers.matched
+        position = {row.id: index for index, row in enumerate(ordered)}
+        hidden = {
+            max(position[pair.outflow_id], position[pair.inflow_id]) for pair in pairs
+        }
+
+        def visible(limit: int) -> list[str]:
+            return [
+                str(row.id)
+                for index, row in enumerate(ordered[:limit])
+                if index not in hidden
+            ]
+
+        first_page = visible(50)
+        assert len(ordered) > 50
         more = page.get_by_role("button", name="Load more", exact=True)
-        for offset in range(0, len(expected), 50):
+        for offset in range(0, len(ordered), 50):
             if offset:
                 more.click()
-            prefix = expected[: offset + 50]
+            prefix = visible(offset + 50)
             expect(rows).to_have_count(len(prefix))
             assert (
                 rows.evaluate_all("els => els.map(e => e.dataset.transactionId)")
@@ -47,11 +63,19 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             )
             expect(page).to_have_url(route)
         expect(more).to_have_count(0)
+        expect(
+            page.get_by_text("24 moves between your accounts", exact=False)
+        ).to_be_visible()
+        expect(
+            page.get_by_role("row").filter(has_text="Card payment").first
+        ).to_contain_text("Moved $468.38")
         rows.first.click()
         detail = page.get_by_role("dialog")
         expect(detail).to_contain_text("Category edits are not available yet")
         expect(detail.get_by_role("combobox")).to_have_count(0)
-        expect(detail.get_by_role("button", name="Leave out")).to_have_count(0)
+        expect(
+            detail.get_by_role("button", name="Don’t count in spending")
+        ).to_have_count(0)
         page.keyboard.press("Escape")
 
         checking = [r for r in ordered if r.account_id.int == 101]
@@ -67,6 +91,9 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             str(r.id) for r in checking[:50]
         ]
 
+        payment = page.get_by_role("row").filter(has_text="Card payment").first
+        expect(payment).to_contain_text("To Rewards card")
+        expect(payment).to_contain_text("Money out -$468.38")
         day = ordered[0].posted_on
         day_link = route + f"?start={day}&end={day + timedelta(days=1)}"
         page.goto(day_link + "&cursor=ignored&status=invalid")
@@ -102,7 +129,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page).to_have_url(route)
         expect(search).to_have_value("")
         expect(page.get_by_label("Status", exact=True)).to_have_value("")
-        expect(rows).to_have_count(50)
+        expect(rows).to_have_count(len(first_page))
         page.go_back()
         expect(page).to_have_url(link)
         expect(rows).to_have_count(1)
@@ -127,7 +154,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_text("No matching transactions")).to_have_count(0)
         page.get_by_role("button", name="Clear filters").click()
         expect(page).to_have_url(route)
-        expect(rows).to_have_count(50)
+        expect(rows).to_have_count(len(first_page))
         with demo.begin() as conn:
             conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")
         page.reload()
@@ -138,7 +165,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         spending = page.get_by_role("button", name="Try again: Spending")
         expect(spending).to_be_visible()
         page.get_by_role("button", name="Try again", exact=True).click()
-        expect(rows).to_have_count(50)
+        expect(rows).to_have_count(len(first_page))
         spending.click()
         expect(scene).to_contain_text("$6,357.73")
         assert not direct

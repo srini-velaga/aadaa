@@ -9,7 +9,6 @@ import {
   axisFormatter,
   coverageOfAccount,
   toPlotNumber,
-  UNAVAILABLE,
 } from "../charts/charts-format";
 import { FieldPicture } from "../fields/field-picture";
 import { scaleOf } from "../hills/hills";
@@ -19,11 +18,15 @@ import { readHoldings } from "../investments/parts";
 import type { ManualAccountType } from "../manual-accounts/manual-accounts.types";
 import { BigAmount } from "../overview/tile";
 import {
-  amountDirection,
   categoryLabel,
-  formatTransactionAmount,
   formatTransactionDate as date,
 } from "../transactions/transactions.format";
+import {
+  transactionSign,
+  TransactionSign,
+  TransactionAmount,
+} from "../transactions/transaction-sign";
+import type { TransactionExclusion } from "../transactions/transactions.types";
 // Copied from the demo, so that this page needs no API.
 // tests/finance/postgres_homepage_browser.py fails when the demo's data moves on.
 import excerpts from "./excerpts.json";
@@ -82,25 +85,29 @@ function Row({
   name,
   detail,
   value,
-  note,
+  sign,
 }: {
   icon: ReactNode;
   name: string;
   detail: string;
   value: ReactNode;
-  note?: string;
+  sign?: ReturnType<typeof transactionSign>;
 }) {
   return (
     <li className="flex min-h-15 flex-wrap items-center gap-3 py-1.5">
       {icon}
       <div className="flex min-w-0 grow basis-40 flex-wrap items-center justify-between gap-x-3">
         <div className="min-w-0 grow basis-24">
-          <p className="font-semibold">{name}</p>
+          <p className={sign ? "font-semibold text-muted" : "font-semibold"}>
+            {name}
+          </p>
           <p className="text-sm text-muted">{detail}</p>
+          {sign && <TransactionSign sign={sign} />}
         </div>
         <div className="ml-auto min-w-0 text-right wrap-anywhere">
-          <p className="font-semibold">{value}</p>
-          {note && <p className="text-sm text-muted">{note}</p>}
+          <p className={sign ? "font-normal text-muted" : "font-semibold"}>
+            {value}
+          </p>
         </div>
       </div>
     </li>
@@ -145,24 +152,29 @@ function detail({
   provider_category,
 }: Transaction) {
   const label =
-    status === "pending"
-      ? "Pending"
-      : categoryLabel(provider_category, categories);
+    status === "pending" ? "" : categoryLabel(provider_category, categories);
   // A card payment is both the name and the category.
   return [date(posted_on), label === merchant ? "" : label]
     .filter(Boolean)
     .join(" · ");
 }
 
-function Amount({ amount, currency }: Transaction) {
-  // As in the app's own list, because a sign is easy to miss by ear.
-  return (
-    <>
-      <span className="sr-only">
-        {amountDirection(amount) === "in" ? "Money in " : "Money out "}
-      </span>
-      {formatTransactionAmount(amount, currency) ?? UNAVAILABLE}
-    </>
+function excerptSign(item: Transaction) {
+  const { exclusion } = item;
+  if (!exclusion) return null;
+  return transactionSign(
+    {
+      ...item,
+      providerCategory: item.provider_category,
+      ruleCategory: null,
+      categoryOverride: null,
+      exclusion: {
+        kind: exclusion.kind as TransactionExclusion["kind"],
+        counterpartAccountId: exclusion.counterpart_account_id,
+      },
+    },
+    excerpts.accounts,
+    categories,
   );
 }
 
@@ -180,8 +192,8 @@ function TransactionsExcerpt({ demo }: { demo: string }) {
             icon={<CategoryIcon category={item.provider_category} />}
             name={item.merchant}
             detail={detail(item)}
-            value={<Amount {...item} />}
-            note={item.exclusion ? "Not counted" : undefined}
+            value={<TransactionAmount transaction={item} />}
+            sign={excerptSign(item)}
           />
         ))}
       </ul>

@@ -116,7 +116,7 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
 On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
 
-A row that does not count says “Not counted” and the reason in a few words, or “Left out by you”. The full sentence goes in the details window.
+When a transaction does not count, mute the merchant and use a regular-weight muted amount. Put a 14px line icon and a short label such as “Pending” under the merchant. Show a matched move once, unsigned, with two arrows and “Checking to Rewards card” in the Account column or phone account line. A single side keeps its sign and says “To” or “From”. Details repeat the label, explain why in one sentence and let you open the other side.
 
 A choice that also changes past months first says how many transactions would change, in the place where it was made, and its button repeats the number, such as “Change 12 and use it from now on”. The choices that leave the past alone are beside it.
 

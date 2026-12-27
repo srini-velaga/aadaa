@@ -95,10 +95,15 @@ def page(browser: Browser, preview_url: str) -> Generator[Page]:
         ),
     )
     tab.goto(preview_url, wait_until="networkidle")
-    summary(tab, "Showing 10 transactions. More are available.")
+    summary(tab, FIRST_PAGE + ONE_MOVE)
     yield tab
     context.close()
     assert problems == []
+
+
+ONE_MOVE = " 1 move between your accounts is one row."
+TWO_MOVES = " 2 moves between your accounts are one row each."
+FIRST_PAGE = "Showing 10 transactions. More are available."
 
 
 def summary(page: Page, text: str) -> None:
@@ -116,27 +121,58 @@ def scenario(page: Page, label: str) -> None:
 
 def load_everything(page: Page) -> None:
     page.get_by_role("button", name="Load more").click()
-    summary(page, "Showing 20 transactions. More are available.")
+    summary(page, "Showing 20 transactions. More are available." + TWO_MOVES)
     page.get_by_role("button", name="Load more").click()
-    summary(page, "Showing all 30 transactions.")
+    summary(page, "Showing all 30 transactions." + TWO_MOVES)
 
 
 def test_loads_every_transaction_once_and_separates_pending(page: Page) -> None:
     load_everything(page)
     ids = rows(page).evaluate_all("els => els.map((e) => e.dataset.transactionId)")
-    assert len(ids) == len(set(ids)) == 30
+    assert len(ids) == len(set(ids)) == 28
     expect(page.get_by_role("button", name="Load more")).to_have_count(0)
     pending = page.get_by_role("region", name="Pending", exact=True)
     # The first row names the columns.
     expect(pending.get_by_role("row")).to_have_count(4)
     transfer = page.get_by_role("row").filter(has_text="Transfer to Birch").first
     expect(
-        transfer.get_by_role("cell", name="Not counted, own transfer")
+        transfer.get_by_role(
+            "cell", name="Pinecrest Household Checking to Birch Rainy Day Savings"
+        )
     ).to_be_visible()
+    expect(transfer).to_contain_text("Moved $300.00")
     transfer.get_by_role("button").click()
     expect(page.get_by_role("dialog")).to_contain_text(
         "Moved between your own accounts (to Birch Rainy Day Savings)"
     )
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("-$300.00")
+    dialog.get_by_role(
+        "button", name="See the other side, Birch Rainy Day Savings"
+    ).click()
+    expect(dialog).to_contain_text("+$300.00")
+    expect(dialog.get_by_role("button", name="Close details")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(transfer.get_by_role("button")).to_be_focused()
+
+
+def test_split_move_on_last_page(page: Page) -> None:
+    load_everything(page)
+    page.get_by_label("From").fill("2026-12-17")
+    summary(page, FIRST_PAGE + ONE_MOVE)
+    payment = page.get_by_role("row").filter(has_text="Harbor Rewards Card payment")
+    expect(payment).to_contain_text("To Harbor Rewards Card")
+    expect(payment).to_contain_text("-$75.00")
+    more = page.get_by_role("button", name="Load more")
+    more.press("Enter")
+    summary(page, "Showing all 12 transactions." + TWO_MOVES)
+    expect(payment).to_contain_text("Moved $75.00")
+    expect(rows(page).filter(has_text="Fernhill Books refund")).to_be_focused()
+    page.get_by_label("From").fill("2026-12-18")
+    summary(page, FIRST_PAGE + ONE_MOVE)
+    more.press("Enter")
+    summary(page, "Showing all 11 transactions." + TWO_MOVES)
+    expect(page.get_by_role("heading", name="Results")).to_be_focused()
 
 
 def test_filters_combine_and_clearing_restores_results(page: Page) -> None:
@@ -148,7 +184,7 @@ def test_filters_combine_and_clearing_restores_results(page: Page) -> None:
     page.get_by_label("To", exact=True).fill("2026-12-14")
     summary(page, "Showing all 2 transactions.")
     page.get_by_role("button", name="Clear filters").click()
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     expect(page.get_by_role("searchbox", name="Search")).to_have_value("")
     expect(page.get_by_role("heading", name="Results")).to_be_focused()
 
@@ -158,17 +194,18 @@ def test_empty_search_suggests_how_to_recover(page: Page) -> None:
     page.get_by_label("Account").select_option(label="Harbor Rewards Card")
     expect(page.get_by_role("heading", name="No matching transactions")).to_be_visible()
     page.get_by_role("button", name="Remove search: “zzz”").click()
-    summary(page, "Showing 10 transactions. More are available.")
+    # With one account on screen, each move shows only its own side.
+    summary(page, FIRST_PAGE)
     expect(page.get_by_label("Account")).to_have_value("acct-synth-credit-card")
 
 
 def test_reversed_dates_explain_and_keep_previous_results(page: Page) -> None:
     page.get_by_label("From").fill("2026-12-20")
-    summary(page, "Showing all 6 transactions.")
+    summary(page, "Showing all 6 transactions." + ONE_MOVE)
     page.get_by_label("To", exact=True).fill("2026-12-01")
     expect(page.get_by_text("The start date is after the end date")).to_be_visible()
     page.wait_for_timeout(500)
-    summary(page, "Showing all 6 transactions.")
+    summary(page, "Showing all 6 transactions." + ONE_MOVE)
 
 
 def test_keyboard_edits_a_category_and_returns_to_the_row(page: Page) -> None:
@@ -212,7 +249,7 @@ def test_saved_category_outside_the_filter_says_so(page: Page) -> None:
 
 def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
     scenario(page, "Category save fails once")
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     rows(page).first.click()
     page.get_by_label("Your category").select_option("travel")
     page.get_by_role("button", name="Save category").click()
@@ -222,7 +259,7 @@ def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
     expect(alert).to_contain_text("-$6.75")
     # The transaction stays within reach after its row is filtered away.
     page.get_by_label("Status").select_option("posted")
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + TWO_MOVES)
     alert.get_by_role("button", name="Review").click()
     expect(page.get_by_role("dialog", name="Willow Street Cafe")).to_be_visible()
     expect(page.get_by_label("Your category")).to_have_value("travel")
@@ -234,7 +271,7 @@ def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
 
 def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
     scenario(page, "Category save loses its response once")
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     rows(page).first.click()
     dialog = page.get_by_role("dialog")
     page.get_by_label("Your category").select_option("travel")
@@ -250,84 +287,89 @@ def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
     summary(page, "Showing all 2 transactions.")
 
 
-def test_keyboard_leaves_a_transaction_out_and_brings_it_back(page: Page) -> None:
-    row = page.get_by_role("row").filter(has_text="Cedar Market").first
+def test_keyboard_changes_what_counts_in_spending(page: Page) -> None:
+    posted = page.get_by_role("region", name="Posted", exact=True)
+    row = posted.get_by_role("row").filter(has_text="Cedar Market").first
     row.get_by_role("button").focus()
     page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Cedar Market")
-    choice = dialog.get_by_role("button", name=re.compile("Leave out|Bring back"))
+    choice = dialog.get_by_role(
+        "button", name=re.compile("Don’t count in spending|Count in spending")
+    )
     status = dialog.get_by_role("status").last
     for _ in range(3):
         page.keyboard.press("Tab")
     expect(choice).to_be_focused()
     page.keyboard.press("Enter")
-    expect(status).to_have_text("Left out of income and spending.")
-    expect(choice).to_have_text("Bring back")
+    expect(status).to_have_text("No longer in spending.")
+    expect(choice).to_have_text("Count in spending")
     expect(choice).to_be_focused()
     page.keyboard.press("Escape")
-    expect(row).to_contain_text("Left out")
-    summary(page, "Showing 10 transactions. More are available.")
+    expect(row).to_contain_text("Not in spending, your choice")
+    summary(page, FIRST_PAGE + ONE_MOVE)
 
     # The choice is the source's own answer, not only what the page remembers.
     page.get_by_role("searchbox", name="Search").fill("cedar")
     summary(page, "Showing all 5 transactions.")
-    marked = page.get_by_role("row").filter(has_text="Left out")
+    marked = page.get_by_role("row").filter(has_text="Not in spending, your choice")
     expect(marked).to_have_count(1)
     marked.get_by_role("button").click()
     choice.click()
-    expect(status).to_have_text("Brought back into income and spending.")
+    expect(status).to_have_text("Counted in spending again.")
     page.keyboard.press("Escape")
     expect(marked).to_have_count(0)
     summary(page, "Showing all 5 transactions.")
 
 
-def test_bringing_a_transfer_back_says_it_is_still_not_counted(page: Page) -> None:
+def test_undo_explains_why_a_transfer_still_does_not_count(page: Page) -> None:
     rows(page).filter(has_text="Transfer to Birch").first.click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Leave out").click()
-    expect(dialog).to_contain_text("You left this transaction out")
-    dialog.get_by_role("button", name="Bring back").click()
-    expect(dialog.get_by_role("status").last).to_contain_text("still not counted")
+    dialog.get_by_role("button", name="Don’t count in spending").click()
+    expect(dialog).to_contain_text(
+        "You chose not to count this transaction in spending"
+    )
+    dialog.get_by_role("button", name="Count in spending").click()
+    expect(dialog.get_by_role("status").last).to_contain_text(
+        "still does not count in spending"
+    )
     expect(dialog).to_contain_text("Moved between your own accounts")
 
 
 def test_a_failed_choice_is_reported_after_closing(page: Page) -> None:
-    scenario(page, "Leaving out fails once")
-    summary(page, "Showing 10 transactions. More are available.")
+    scenario(page, "Counting choice fails once")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     rows(page).first.click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Leave out").click()
+    dialog.get_by_role("button", name="Don’t count in spending").click()
     expect(dialog.get_by_role("alert")).to_contain_text("not saved")
     page.keyboard.press("Escape")
-    alert = page.get_by_role("alert").filter(has_text="leave out or bring back")
+    alert = page.get_by_role("alert").filter(has_text="Your spending choice for")
     expect(alert).to_contain_text("Willow Street Cafe (Dec 23, 2026, ")
     alert.get_by_role("button", name="Review").click()
-    dialog.get_by_role("button", name="Leave out").click()
-    expect(dialog.get_by_role("status").last).to_have_text(
-        "Left out of income and spending."
-    )
+    dialog.get_by_role("button", name="Don’t count in spending").click()
+    expect(dialog.get_by_role("status").last).to_have_text("No longer in spending.")
     page.keyboard.press("Escape")
     expect(alert).to_have_count(0)
 
 
 def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
-    scenario(page, "Leaving out loses its response once")
-    summary(page, "Showing 10 transactions. More are available.")
+    scenario(page, "Counting choice loses its response once")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     rows(page).first.click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Leave out").click()
+    dialog.get_by_role("button", name="Don’t count in spending").click()
     expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
     page.keyboard.press("Escape")
-    alert = page.get_by_role("alert").filter(has_text="leave out or bring back")
+    alert = page.get_by_role("alert").filter(has_text="Your spending choice for")
     expect(alert).to_have_count(1)
 
     # The source did save it. Asking to try again would now bring it back.
     page.get_by_role("searchbox", name="Search").fill("willow")
-    row = page.get_by_role("row").filter(has_text="Left out")
+    row = page.get_by_role("row").filter(has_text="Not in spending, your choice")
     expect(row).to_have_count(1)
     expect(alert).to_have_count(0)
     row.get_by_role("button").click()
-    expect(dialog.get_by_role("button", name="Bring back")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Count in spending")).to_be_visible()
     expect(dialog.get_by_role("alert")).to_have_count(0)
     page.keyboard.press("Escape")
 
@@ -338,11 +380,11 @@ def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
 
 
 def test_review_keeps_a_change_saved_after_the_failed_one(page: Page) -> None:
-    scenario(page, "Leaving out fails once")
-    summary(page, "Showing 10 transactions. More are available.")
+    scenario(page, "Counting choice fails once")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     rows(page).first.click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Leave out").click()
+    dialog.get_by_role("button", name="Don’t count in spending").click()
     expect(dialog.get_by_role("alert")).to_be_visible()
     page.get_by_label("Your category").select_option("travel")
     page.get_by_role("button", name="Save category").click()
@@ -397,7 +439,7 @@ def test_closing_after_the_list_was_replaced_focuses_the_results(page: Page) -> 
 
 def test_typing_a_date_slowly_reports_no_false_problem(page: Page) -> None:
     page.get_by_label("From").fill("2026-12-01")
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     page.get_by_label("To", exact=True).focus()
     problem = page.get_by_text("The start date is after the end date")
     for key in "12142026":
@@ -405,7 +447,7 @@ def test_typing_a_date_slowly_reports_no_false_problem(page: Page) -> None:
         page.wait_for_timeout(400)
         expect(problem).to_have_count(0)
         expect(rows(page).first).to_be_visible()
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE)
     expect(page.get_by_label("To", exact=True)).to_have_value("2026-12-14")
     expect(page.get_by_text("Finish the date")).to_have_count(0)
 
@@ -438,18 +480,18 @@ def test_a_partly_typed_date_is_explained_and_cleared(page: Page) -> None:
     page.get_by_role("button", name="Clear filters").click()
     expect(problem).to_have_count(0)
     assert not has_partial_date(to)
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
 
 
 def test_deleting_part_of_a_date_keeps_the_previous_results(page: Page) -> None:
     start = page.get_by_label("From")
     start.fill("2026-12-20")
-    summary(page, "Showing all 6 transactions.")
+    summary(page, "Showing all 6 transactions." + ONE_MOVE)
     start.focus()
     page.keyboard.press("Delete")
     expect(page.get_by_text("Finish the date")).to_be_visible()
     assert has_partial_date(start)
-    summary(page, "Showing all 6 transactions.")
+    summary(page, "Showing all 6 transactions." + ONE_MOVE)
     page.keyboard.type("12")
     expect(page.get_by_text("Finish the date")).to_have_count(0)
     expect(start).to_have_value("2026-12-20")
@@ -458,12 +500,12 @@ def test_deleting_part_of_a_date_keeps_the_previous_results(page: Page) -> None:
 def test_erasing_a_date_part_by_part_removes_the_filter(page: Page) -> None:
     start = page.get_by_label("From")
     start.fill("2026-12-20")
-    summary(page, "Showing all 6 transactions.")
+    summary(page, "Showing all 6 transactions." + ONE_MOVE)
     start.focus()
     for key in ("Delete", "Tab", "Delete", "Tab", "Delete"):
         page.keyboard.press(key)
     expect(start).to_be_focused()
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     expect(page.get_by_text("Finish the date")).to_have_count(0)
 
 
@@ -477,10 +519,10 @@ def test_a_partly_typed_date_does_not_swallow_the_next_click(page: Page) -> None
 
 def test_going_back_does_not_restore_a_date_that_is_not_applied(page: Page) -> None:
     page.get_by_label("From").fill("2026-12-20")
-    summary(page, "Showing all 6 transactions.")
+    summary(page, "Showing all 6 transactions." + ONE_MOVE)
     page.goto(page.url.replace("transactions", "charts"))
     page.go_back()
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     expect(page.get_by_label("From")).to_have_value("")
 
 
@@ -499,30 +541,41 @@ def test_loading_empty_partial_and_failed_states(page: Page) -> None:
     expect(page.get_by_role("alert").first).to_contain_text("could not be loaded")
     page.get_by_role("button", name="Try again").click()
     expect(page.get_by_role("heading", name="Results")).to_be_focused()
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
 
     scenario(page, "Load more fails once")
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + ONE_MOVE)
     page.get_by_role("button", name="Load more").click()
     expect(page.get_by_text("The ones above are unchanged")).to_be_visible()
-    expect(rows(page)).to_have_count(10)
+    expect(rows(page)).to_have_count(9)
     page.get_by_role("button", name="Try loading more again").click()
-    summary(page, "Showing 20 transactions. More are available.")
+    summary(page, "Showing 20 transactions. More are available." + TWO_MOVES)
 
 
 def test_load_more_keeps_keyboard_focus(page: Page) -> None:
     more = page.get_by_role("button", name=re.compile("[Ll]oad"))
     more.focus()
     page.keyboard.press("Enter")
-    summary(page, "Showing 20 transactions. More are available.")
+    summary(page, "Showing 20 transactions. More are available." + TWO_MOVES)
     expect(more).to_be_focused()
     page.keyboard.press("Enter")
-    summary(page, "Showing all 30 transactions.")
-    expect(rows(page).nth(20)).to_be_focused()
+    summary(page, "Showing all 30 transactions." + TWO_MOVES)
+    expect(rows(page).nth(18)).to_be_focused()
 
 
 def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
     page.set_viewport_size(MOBILE)
+    move = page.get_by_role("row").filter(has_text="Transfer to Birch")
+    expect(
+        move.get_by_text(
+            "Pinecrest Household Checking to Birch Rainy Day Savings", exact=True
+        ).first
+    ).to_be_visible()
+    expect(move.get_by_role("button")).to_have_accessible_description(
+        re.compile(
+            r"Moved \$300.00.*Pinecrest Household Checking to Birch Rainy Day Savings"
+        )
+    )
     toggle = page.get_by_role("button", name=re.compile("More filters"))
     expect(page.get_by_label("Account")).to_be_visible()
     expect(page.get_by_label("Status")).to_be_hidden()
@@ -539,7 +592,7 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
     page.get_by_label("Status").select_option("posted")
     toggle.click()
     expect(toggle).to_have_text("More filters (1 active)")
-    summary(page, "Showing 10 transactions. More are available.")
+    summary(page, FIRST_PAGE + TWO_MOVES)
 
     page.get_by_role("button", name="Clear filters").click()
     load_everything(page)
