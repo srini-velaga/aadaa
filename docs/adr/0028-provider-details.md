@@ -23,7 +23,9 @@ Codes such as a category or a security's type are kept in Plaid's own words, wit
 of allowed values, so a new one cannot stop an update. `securities.kind` and the
 transaction's category stay as they are, and they alone decide what counts where.
 
-**Nothing uses these columns yet.** No total, category, transfer or report date changes,
+**Nothing uses these columns yet**, apart from the detailed category, which has since come to
+name some rows ([0040](0040-automatic-labels.md)) and to tell where a transfer went
+([0045](0045-looking-ahead.md)). No total, category, transfer or report date changes,
 and no screen or answer of the API shows them. Only the owner's
 [export](0022-export-and-deletion.md) has them. Saving them costs no extra request to
 Plaid and no other product.

@@ -213,6 +213,11 @@ def _early(
     return median(later) >= usual * ABOVE_SHARE
 
 
+def usual_month(full: Iterable[Decimal]) -> Decimal:
+    """The middle one of what the last six full months cost. It is never below zero."""
+    return max(median(full), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
+
+
 def _category_alert(
     category: Category | UUID,
     now: PeriodFlow,
@@ -235,8 +240,7 @@ def _category_alert(
             break
     if len(full) < NEEDED_MONTHS:
         return None
-    middle = median(_spent(month) for month in full)
-    usual = max(middle, Decimal(0)).quantize(CENT, ROUND_HALF_UP)
+    usual = usual_month(_spent(month) for month in full)
     spent = _spent(rows)
     if not usual:
         # More than ever, or no news. Without an earlier use, it can be a new label.

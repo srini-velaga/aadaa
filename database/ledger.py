@@ -1165,6 +1165,7 @@ def load_ledger(
                 rule_own_category=rule.own_category if rule else None,
                 card=card,
                 card_counts=card in rules.counted_cards,
+                category_detail=None if demo else row.category_detail,
             )
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)

@@ -21,6 +21,7 @@ from .holdings import router as holdings
 from .imports import router as imports
 from .limits import BodyLimit
 from .linking import router as linking
+from .looking_ahead import router as looking_ahead
 from .overview import router as overview
 from .own_categories import router as own_categories
 from .pages import router as pages
@@ -41,6 +42,7 @@ app.include_router(overview)
 app.include_router(breakdown)
 app.include_router(alerts)
 app.include_router(recurring)
+app.include_router(looking_ahead)
 app.include_router(imports)
 app.include_router(connections)
 app.include_router(privacy)
