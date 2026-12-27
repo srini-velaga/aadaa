@@ -142,6 +142,9 @@ Last, it adds a [brokerage account](../database/portfolio.py) (UUID integer 105)
 owner 1 with month-end holdings and values. One holding has no price and one was sold
 in August.
 
+The demo's credit card has a [made-up product](../database/sample_card.py) with rates and an
+annual fee. It is part of the code, so no command has to store it.
+
 To find a current balance, take the latest `as_of` date on or before the requested
 day, then the latest `observed_at` among the entries for that date. A null amount
 means unknown, so never fall back to an older entry. `database.balances` applies
