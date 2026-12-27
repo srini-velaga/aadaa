@@ -7,26 +7,27 @@ import csv
 import io
 import json
 import logging
+import sys
 from base64 import b64encode
 from datetime import date
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from financial_core.ledger import Category
-from financial_core.own_categories import CountsAs
+from financial_core.own_categories import CountsAs, OwnCategory
 from postgres import admin, runtime  # noqa: F401
 from postgres_ledger import record
 from postgres_overview import owners  # noqa: F401
 from postgres_privacy import SHOP, Owners, owned, two  # noqa: F401
 from postgres_sync import CARD, CHECKING, worker  # noqa: F401
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from database.category_rules import save_rule
 from database.connection import owner_transaction
 from database.ledger import set_category
-from database.own_categories import add_category
+from database.own_categories import add_category, own_categories, remove_category
 
 LIST = "/v1/transactions"
 DOWNLOAD = LIST + "/download"
@@ -159,6 +160,28 @@ def test_a_file_holds_exactly_the_filtered_list(
     assert len(listed(two, category="health")) == 2
     kinds = {row["exclusion"]["kind"] for row in listed(two) if row["exclusion"]}
     assert {"pending", "left_out_by_owner"} <= kinds
+
+
+def test_a_category_removed_meanwhile_does_not_stop_a_file(
+    two: Owners,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = two.ids[1]
+    with two.admin.begin() as conn:
+        pets = add_category(conn, owner, "Pets", CountsAs.INCOME)
+        row = record(conn, owner, "vet", merchant="Synthetic vet")
+        assert set_category(conn, owner, row, pets.id)
+
+    # Another tab removes it between the two reads.
+    def names(conn: Connection, owner_id: UUID) -> list[OwnCategory]:
+        with two.admin.begin() as other:
+            remove_category(other, owner, pets.id, 1)
+        return own_categories(conn, owner_id)
+
+    module = sys.modules["finance_api.downloads"]
+    monkeypatch.setattr(module, "own_categories", names)
+    found = download(two, "json", {"search": "Synthetic vet"})
+    assert [row["category"] for row in json.loads(found["content"])] == ["income"]
 
 
 def test_only_the_owners_own_rows_and_only_with_a_new_code(
