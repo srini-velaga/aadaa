@@ -201,6 +201,34 @@ def recurring_payments(
     day of their newest row. Pass as dropped one row of each payment that the owner
     dropped.
     """
+    listed, _ = recurring_and_ended(
+        owner_id,
+        accounts,
+        transactions,
+        decisions,
+        today,
+        last_day=last_day,
+        heard=heard,
+        dropped=dropped,
+    )
+    return listed
+
+
+def recurring_and_ended(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    transactions: Iterable[Transaction],
+    decisions: Iterable[TransferDecision],
+    today: date,
+    *,
+    last_day: date | None = None,
+    heard: Mapping[UUID, date] | None = None,
+    dropped: Collection[UUID] = (),
+) -> tuple[list[RecurringPayment], list[RecurringPayment]]:
+    """The payments that recurring_payments lists, and those that ended before them.
+
+    Those ended too long ago to be listed, or went on in another way.
+    """
     accounts, transactions = list(accounts), list(transactions)
     end = (last_day or today) + timedelta(days=1)
     spent = cash_flow(owner_id, accounts, transactions, decisions, end=end).spent
@@ -222,41 +250,39 @@ def recurring_payments(
     # with it. In the answer each keeps its own.
     own = {row.id: row.account_id for row in transactions}
     found: list[RecurringPayment] = []
+    ended: list[RecurringPayment] = []
     for key, rows in merchants.items():
-        here = []
+        here: list[RecurringPayment] = []
         every = list(_all_series(_without_refunds(rows)))
         drops = _drops(every, choices[key])
         for series, dropped_by in zip(every, drops, strict=True):
             until = known[series.rows[-1].account_id]
             due = _expected(series.rhythm, series.rows, series.times, 1)
             stopped = due + series.rhythm.late < until
-            if due < today - LISTED if stopped else until < today - SILENT:
+            if not stopped and until < today - SILENT:
                 continue
-            here.append(
-                RecurringPayment(
-                    rhythm=series.rhythm,
-                    payments=tuple(
-                        replace(row, account_id=own[row.id]) for row in series.rows
-                    ),
-                    varies=series.varies,
-                    expected=series.expected,
-                    next_on=None if stopped else _next(series, today),
-                    dropped_by=dropped_by,
-                    _times=tuple(series.times),
-                )
+            payment = RecurringPayment(
+                rhythm=series.rhythm,
+                payments=tuple(
+                    replace(row, account_id=own[row.id]) for row in series.rows
+                ),
+                varies=series.varies,
+                expected=series.expected,
+                next_on=None if stopped else _next(series, today),
+                dropped_by=dropped_by,
+                _times=tuple(series.times),
             )
-        # One that goes on in another way has not stopped.
-        found += (
-            payment
-            for payment in here
-            if not payment.stopped
-            or all(
-                other.stopped
-                or other.payments[0].posted_on <= payment.payments[-1].posted_on
+            (ended if stopped and due < today - LISTED else here).append(payment)
+        for payment in here:
+            # One that goes on in another way has not stopped.
+            goes_on = payment.stopped and any(
+                not other.stopped
+                and other.payments[0].posted_on > payment.payments[-1].posted_on
                 for other in here
             )
-        )
-    return sorted(found, key=lambda p: (-p.a_year.amount, p.name or "", p.id))
+            (ended if goes_on else found).append(payment)
+    found.sort(key=lambda p: (-p.a_year.amount, p.name or "", p.id))
+    return found, ended
 
 
 def _usd(amount: Decimal) -> Money:

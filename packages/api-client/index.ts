@@ -862,6 +862,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/looking-ahead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Looking Ahead
+         * @description The same for the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_looking_ahead_v1_demo_looking_ahead_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/overview": {
         parameters: {
             query?: never;
@@ -1006,6 +1026,26 @@ export interface paths {
          *     for the same account, and for 24 hours at most.
          */
         post: operations["preview_v1_imports_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/looking-ahead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own Looking Ahead
+         * @description Estimate what next month will cost, and tell what was saved last month.
+         */
+        get: operations["own_looking_ahead_v1_looking_ahead_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1498,6 +1538,45 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** Ahead */
+        Ahead: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /** @description Null until there are enough full months. */
+            expected: components["schemas"]["ExpectedCosts"] | null;
+            /**
+             * Full Months
+             * @description How many the estimate uses, or how many there are so far.
+             */
+            full_months: number;
+            /**
+             * Needed Months
+             * @description How many it takes.
+             */
+            needed_months: number;
+            /**
+             * Next Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            next_month: string;
+            /**
+             * Ready In
+             * @description The month in which there will be enough. Null when there are, and when nothing was spent yet.
+             */
+            ready_in: string | null;
+            /** @description In the month before this one. Null when not all of it is known, such as when an account began in the middle of it. */
+            saved: components["schemas"]["SavedMonth"] | null;
         };
         /** Alerts */
         Alerts: {
@@ -2365,6 +2444,24 @@ export interface components {
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "not_counted_category" | "left_out_by_owner";
+        /** ExpectedCosts */
+        ExpectedCosts: {
+            /**
+             * Other
+             * @description A usual month of everything else: the middle one of the last six full months, or of at least three.
+             */
+            other: string;
+            /**
+             * Recurring
+             * @description The recurring payments that are due in that month.
+             */
+            recurring: string;
+            /**
+             * Total
+             * @description Both parts together. It is in no other total.
+             */
+            total: string;
+        };
         /** ExpectedPayment */
         ExpectedPayment: {
             /** Amount */
@@ -3400,6 +3497,48 @@ export interface components {
              * @description How many transactions have their category from this rule.
              */
             transactions: number;
+        };
+        /** SavedMonth */
+        SavedMonth: {
+            /**
+             * In Cash
+             * @description The rest, so both add up to what was saved. Below zero when more was moved than saved. Null when nothing was saved.
+             */
+            in_cash: string | null;
+            /** Income */
+            income: string;
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /**
+             * Moved
+             * @description What went from cash to savings and investments, less what came back. Below zero when more came back. Null when nothing was saved.
+             */
+            moved: string | null;
+            /**
+             * Overspent
+             * @description How much more the month cost than it brought in. Null otherwise.
+             */
+            overspent: string | null;
+            /**
+             * Partial
+             * @description An account may be missing, as in the cash flow of this month.
+             */
+            partial: boolean;
+            /**
+             * Percent
+             * @description Of the income that was saved, rounded to two decimals, so 12.5% is 12.50. Null without income, and when nothing was saved.
+             */
+            percent: string | null;
+            /**
+             * Saved
+             * @description Income minus spending. Null when the month cost more.
+             */
+            saved: string | null;
+            /** Spending */
+            spending: string;
         };
         /** SignInAlert */
         SignInAlert: {
@@ -6169,6 +6308,33 @@ export interface operations {
             };
         };
     };
+    demo_looking_ahead_v1_demo_looking_ahead_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ahead"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_overview_v1_demo_overview_get: {
         parameters: {
             query?: {
@@ -6523,6 +6689,47 @@ export interface operations {
                 };
             };
             /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    own_looking_ahead_v1_looking_ahead_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ahead"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
