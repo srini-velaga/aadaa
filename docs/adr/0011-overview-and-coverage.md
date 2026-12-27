@@ -84,6 +84,9 @@ so its amounts are not affected. A total that includes such an account is still 
 partial, because RKI-80 asks that none looks complete. The demo does not read these gaps,
 because its database can be older.
 
+The same totals split by category, period and vendor are in
+[0041](0041-cash-flow-breakdown.md).
+
 Every row left out is returned with its reason, next to matched transfers and the
 pairs waiting for review. Saved transfer answers that no longer fit are listed in a
 warning.

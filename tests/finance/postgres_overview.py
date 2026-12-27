@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from finance_api import app
 from financial_core.cash_flow import MAX_PARTNERS, TransferPair
 from financial_core.ledger import Category
+from financial_core.own_categories import CountsAs
 from postgres import add_account, admin, invite_two_owners  # noqa: F401
 from postgres_ledger import CARD, CHECKING, record
 from sqlalchemy import Engine
@@ -28,6 +29,7 @@ from database.ledger import (
     set_category,
     set_left_out,
 )
+from database.own_categories import add_category
 from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
 from database.portfolio import seed_portfolio, values
 from database.private import private_engine
@@ -422,6 +424,80 @@ def test_cash_flow_lists_what_it_leaves_out(
     assert get(1, "/v1/cash-flow")["total"]["income"] == "0"
 
 
+def test_the_breakdown_is_exact_and_private(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    get: Call,
+) -> None:
+    with admin.begin() as conn:
+        record(conn, owners[2], "other", "-999", posted_on=date(2026, 2, 3))
+        chosen = None
+        for name, amount, day, category in (
+            ("pay", "1000.10", date(2026, 1, 5), Category.INCOME),
+            ("jan", "-75.10", date(2026, 1, 6), Category.SHOPPING),
+            ("feb", "-20", date(2026, 2, 6), Category.SHOPPING),
+            ("own", "-9.90", date(2026, 2, 7), Category.SHOPPING),
+        ):
+            chosen = record(
+                conn,
+                owners[1],
+                name,
+                amount,
+                posted_on=day,
+                provider_category=category,
+            )
+        assert chosen and set_category(conn, owners[1], chosen, Category.DINING)
+
+    report = get(1, "/v1/cash-flow/breakdown")
+    january, february = report["periods"]
+    assert (january["period"], january["before"]) == ("2026-01", None)
+    assert (january["income"], january["net"]) == ("1000.10", "925.00")
+    assert [source["amount"] for source in january["sources"]] == ["1000.10"]
+    assert february["before"] == {
+        "period": "2026-01",
+        "end": "2026-02-01",
+        "spending": "75.10",
+        "change": "-45.20",
+    }
+    assert february["categories"] == [
+        {
+            "category": "shopping",
+            "amount": "20",
+            "before": "75.10",
+            "change": "-55.10",
+        },
+        {"category": "dining", "amount": "9.90", "before": "0", "change": "9.90"},
+    ]
+    for interval, period in (("quarter", "2026-Q1"), ("year", "2026")):
+        (whole,) = get(1, "/v1/cash-flow/breakdown", interval=interval)["periods"]
+        assert (whole["period"], whole["spending"]) == (period, "105.00")
+        assert whole["partial"]
+
+    path = "/v1/cash-flow/vendors"
+    found = get(1, path, period="2026-02", category="shopping")
+    assert found["start"] == "2026-02-01"
+    assert sum(Decimal(vendor["amount"]) for vendor in found["vendors"]) == 20
+    rows = [row["amount"] for v in found["vendors"] for row in v["transactions"]]
+    assert sorted(rows) == ["-20", "-75.10"]
+    assert not get(1, path, period="2026-02", category="travel")["vendors"]
+    missing = get(1, path, period="2031", category="shopping")
+    assert missing["start"] is None and missing["vendors"] == []
+
+    # One of the owner's own categories is shown as itself and not as Other.
+    with admin.begin() as conn:
+        own = add_category(conn, owners[1], "Hobbies", CountsAs.SPENDING).id
+        assert set_category(conn, owners[1], chosen, own)
+    february = get(1, "/v1/cash-flow/breakdown")["periods"][1]
+    assert [c["category"] for c in february["categories"]] == ["shopping", str(own)]
+    (vendor,) = get(1, path, period="2026-02", category=str(own))["vendors"]
+    assert (vendor["amount"], vendor["change"]) == ("9.90", "9.90")
+    assert not get(1, path, period="2026-02", category="other")["vendors"]
+    assert not get(2, path, period="2026-02", category=str(own))["vendors"]
+
+    (other,) = get(2, "/v1/cash-flow/breakdown")["periods"]
+    assert other["spending"] == "999"
+
+
 def test_cash_flow_says_what_the_owner_left_out(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],
@@ -599,6 +675,23 @@ def test_demo_reads_only_the_synthetic_year(
     assert len(flow["matched_transfers"]) == 24
     assert client.get("/v1/demo/overview?owner_id=2").status_code == 422
 
+    # Each interval has the same total as the report above.
+    for interval, count in (("month", 12), ("quarter", 4), ("year", 1)):
+        periods = read(f"/v1/demo/cash-flow/breakdown?interval={interval}")["periods"]
+        assert len(periods) == count
+        assert sum(Decimal(period["spending"]) for period in periods) == spent
+        assert all(period["before"] for period in periods[1:])
+        for period in periods:
+            for category in period["categories"]:
+                name = category["category"] or "uncategorized"
+                found = read(
+                    "/v1/demo/cash-flow/vendors"
+                    f"?period={period['period']}&category={name}"
+                )["vendors"]
+                for field in ("amount", "change") if period["before"] else ("amount",):
+                    total = sum(Decimal(vendor[field]) for vendor in found)
+                    assert total == Decimal(category[field])
+
     # The sample brokerage account adds its reported value and nothing else.
     seed_portfolio(admin)
     worth = {value.as_of: value.value.amount for value in values()}
@@ -619,3 +712,4 @@ def test_demo_reads_only_the_synthetic_year(
     with admin.begin() as conn:
         conn.execute(sa.text("REVOKE SELECT ON transactions FROM finance_demo_reader"))
     assert client.get("/v1/demo/cash-flow").status_code == 503
+    assert client.get("/v1/demo/cash-flow/breakdown").status_code == 503

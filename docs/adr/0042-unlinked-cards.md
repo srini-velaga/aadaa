@@ -75,7 +75,8 @@ each time, after the transfers are matched, and never stored.
   is linked by now, and whether it is the payment where the list asks.
 - The activity log records it as a rule that was set or removed, without the card's name.
 
-The demo has no such question.
+The breakdown of [0041](0041-cash-flow-breakdown.md) has “Unlinked cards” as a category, with
+each card as a vendor. The demo has no such question.
 
 ## Rollout
 

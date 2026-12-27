@@ -248,6 +248,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cash-flow/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Flow Breakdown
+         * @description Read where money came from and went, with the change from the period before.
+         */
+        get: operations["cash_flow_breakdown_v1_cash_flow_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cash-flow/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Flow Vendors
+         * @description Read who the spending of one category went to in one period.
+         */
+        get: operations["cash_flow_vendors_v1_cash_flow_vendors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/categories": {
         parameters: {
             query?: never;
@@ -675,6 +715,46 @@ export interface paths {
          * @description The cash flow of the synthetic owner. No sign-in is needed.
          */
         get: operations["demo_cash_flow_v1_demo_cash_flow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/cash-flow/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Cash Flow Breakdown
+         * @description The breakdown of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_cash_flow_breakdown_v1_demo_cash_flow_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/cash-flow/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Cash Flow Vendors
+         * @description The vendors of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_cash_flow_vendors_v1_demo_cash_flow_vendors_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1445,6 +1525,96 @@ export interface components {
             /** Used */
             used: number;
         };
+        /** Before */
+        Before: {
+            /**
+             * Change
+             * @description Positive when more was spent than before.
+             */
+            change: string;
+            /**
+             * End
+             * Format: date
+             * @description First day that the comparison leaves out. Within the period before while this one has not ended, so that both have the same days.
+             */
+            end: string;
+            /** Period */
+            period: string;
+            /** Spending */
+            spending: string;
+        };
+        /** Breakdown */
+        Breakdown: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these figures were read.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            interval: components["schemas"]["Interval"];
+            /**
+             * Periods
+             * @description Oldest first, up to the latest with a transaction. At most 120 months.
+             */
+            periods: components["schemas"]["BreakdownPeriod"][];
+        };
+        /** BreakdownPeriod */
+        BreakdownPeriod: {
+            /** @description Null for the first period, after one without transactions, and when an account's transactions begin too late to compare the two. */
+            before: components["schemas"]["Before"] | null;
+            /**
+             * Categories
+             * @description Largest first. Adds up to the spending. One that only the period before has is listed with zero.
+             */
+            categories: components["schemas"]["SpentCategory"][];
+            /**
+             * End
+             * Format: date
+             * @description First day after the period.
+             */
+            end: string;
+            /**
+             * Income
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            income: string | null;
+            /**
+             * Net
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            net: string | null;
+            /**
+             * Partial
+             * @description True when one of its months is partial in the cash flow report.
+             */
+            partial: boolean;
+            /**
+             * Period
+             * @description YYYY-MM, YYYY-Q1 to YYYY-Q4, or YYYY.
+             */
+            period: string;
+            /**
+             * Sources
+             * @description Adds up to the income.
+             */
+            sources: components["schemas"]["IncomeSource"][];
+            /**
+             * Spending
+             * @description Positive when money is spent.
+             */
+            spending: string | null;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
         /**
          * BrowserError
          * @description Every value is on a list or has a strict shape, so no text gets through.
@@ -2203,6 +2373,21 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["PreviewRow"][];
         };
+        /** IncomeSource */
+        IncomeSource: {
+            /**
+             * Amount
+             * @description Negative when more was taken back than paid.
+             */
+            amount: string;
+            /** Name */
+            name: string | null;
+        };
+        /**
+         * Interval
+         * @enum {string}
+         */
+        Interval: "month" | "quarter" | "year";
         /** LedgerRow */
         LedgerRow: {
             /**
@@ -2869,6 +3054,62 @@ export interface components {
              */
             transactions: number;
         };
+        /** SpentCategory */
+        SpentCategory: {
+            /**
+             * Amount
+             * @description Negative when refunds exceed purchases.
+             */
+            amount: string;
+            /**
+             * Before
+             * @description In the period before. Null when the two cannot be compared.
+             */
+            before: string | null;
+            /**
+             * Category
+             * @description Null is uncategorized spending. An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Change
+             * @description Positive when more was spent than before.
+             */
+            change: string | null;
+        };
+        /** SpentVendor */
+        SpentVendor: {
+            /**
+             * Amount
+             * @description Negative when refunds exceed purchases.
+             */
+            amount: string;
+            /**
+             * Before
+             * @description In the period before. Null when the two cannot be compared.
+             */
+            before: string | null;
+            /**
+             * Change
+             * @description Positive when more was spent than before.
+             */
+            change: string | null;
+            /**
+             * Count
+             * @description Its transactions in both periods.
+             */
+            count: number;
+            /**
+             * Name
+             * @description From its newest transaction.
+             */
+            name: string | null;
+            /**
+             * Transactions
+             * @description The newest 50. Those before the start belong to the period before, and are here only when the two are compared.
+             */
+            transactions: components["schemas"]["LedgerRow"][];
+        };
         /** StartedLink */
         StartedLink: {
             /**
@@ -3037,6 +3278,33 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Vendors */
+        Vendors: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these figures were read.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /** Period */
+            period: string;
+            /**
+             * Start
+             * @description Null when the breakdown has no such period.
+             */
+            start: string | null;
+            /**
+             * Vendors
+             * @description Largest first. Adds up to the category in the breakdown.
+             */
+            vendors: components["schemas"]["SpentVendor"][];
         };
     };
     responses: never;
@@ -3781,6 +4049,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashFlow"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cash_flow_breakdown_v1_cash_flow_breakdown_get: {
+        parameters: {
+            query?: {
+                interval?: components["schemas"]["Interval"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Breakdown"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cash_flow_vendors_v1_cash_flow_vendors_get: {
+        parameters: {
+            query: {
+                /** @description One that counts as spending, or the ID of one of the owner's own. */
+                category: components["schemas"]["Category"] | "uncategorized" | string;
+                /** @description As the breakdown names it: 2026-03, 2026-Q1, 2026. */
+                period: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendors"];
                 };
             };
             /** @description Invalid session */
@@ -5090,6 +5465,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashFlow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_cash_flow_breakdown_v1_demo_cash_flow_breakdown_get: {
+        parameters: {
+            query?: {
+                interval?: components["schemas"]["Interval"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Breakdown"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_cash_flow_vendors_v1_demo_cash_flow_vendors_get: {
+        parameters: {
+            query: {
+                /** @description One that counts as spending, or the ID of one of the owner's own. */
+                category: components["schemas"]["Category"] | "uncategorized" | string;
+                /** @description As the breakdown names it: 2026-03, 2026-Q1, 2026. */
+                period: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendors"];
                 };
             };
             /** @description Validation Error */
