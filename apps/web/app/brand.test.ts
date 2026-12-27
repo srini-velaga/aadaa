@@ -59,7 +59,8 @@ it("reserves mint for backgrounds, landscape hills and marks on ink", () => {
     const remaining = landscapes.has(path) ? source.replace(hill, "") : source;
     // Cash flow is drawn on ink, where mint has enough contrast.
     const onInk =
-      path === join("app", "components", "charts", "charts-views.ts");
+      path === join("app", "components", "charts", "charts-views.ts") ||
+      path === join("app", "components", "cash-flow-view", "model.ts");
     const utilities = remaining.match(/[\w-]+-mint\b/g) ?? [];
     return (
       utilities.some((name) => name !== "bg-mint") ||
@@ -182,6 +183,21 @@ it.each([
   "other",
 ] as const)("keeps the %s colors readable", (name) => {
   const text = palette[`${name}-text`];
+  expect(
+    contrast(palette[`on-ink-${name}`], palette["on-ink-panel"], 0.7),
+  ).toBeGreaterThanOrEqual(3);
+  for (const surface of [
+    palette.ink,
+    palette["on-ink-panel"],
+    palette["on-ink-raised"],
+    palette["on-ink-control"],
+  ]) {
+    expect(contrast(palette[`on-ink-${name}`], surface)).toBeGreaterThanOrEqual(
+      3,
+    );
+    for (const label of [palette.white, palette["on-ink-muted"]])
+      expect(contrast(label, surface)).toBeGreaterThanOrEqual(4.5);
+  }
   expect(contrast(text, palette[`${name}-tint`])).toBeGreaterThanOrEqual(4.5);
   expect(contrast(palette[name], palette.white)).toBeGreaterThanOrEqual(3);
 });

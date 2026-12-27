@@ -24,6 +24,15 @@
   --color-stone: #b3bcb7;
   --color-on-ink-spending: #f08a4b;
   --color-on-ink-muted: #b7c4bd;
+  --color-on-ink-housing: #6c86f2;
+  --color-on-ink-transport: #f27a3a;
+  --color-on-ink-groceries: #2fbf8c;
+  --color-on-ink-utilities: #9a7bf5;
+  --color-on-ink-dining: #ec5c92;
+  --color-on-ink-other: #93a39b;
+  --color-on-ink-panel: #1a201d;
+  --color-on-ink-raised: #2a322e;
+  --color-on-ink-control: #232a27;
   --color-housing: #3b5bdb;
   --color-housing-text: #2b45ae;
   --color-housing-tint: #e3e8fb;

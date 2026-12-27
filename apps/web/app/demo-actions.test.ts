@@ -3,6 +3,7 @@ import { loadAccounts } from "./accounts";
 import { loadHoldings, loadInvestments } from "./investments";
 import { loadCashFlow, loadMonth, loadOverview } from "./overview";
 import * as transactions from "./transactions";
+import { loadBreakdown, loadVendors } from "./overview";
 
 const ID = "b0000000-0000-4000-8000-000000000000";
 const fetch = vi.fn(async () => Response.json([]));
@@ -33,6 +34,18 @@ it("asks for the holdings of an account ID and of nothing else", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("asks the demo for the selected interval and category", async () => {
+  await loadBreakdown("year");
+  await loadVendors("2025", "uncategorized");
+  const calls: unknown[][] = fetch.mock.calls;
+  expect(calls.map(([request]) => (request as Request).url)).toEqual([
+    expect.stringMatching(/\/v1\/demo\/cash-flow\/breakdown\?interval=year$/),
+    expect.stringMatching(
+      /\/v1\/demo\/cash-flow\/vendors\?period=2025&category=uncategorized$/,
+    ),
+  ]);
+});
+
 it("asks for no demo data on the private website", async () => {
   const query = {
     filters: { search: "", accountId: "", status: "", from: "", to: "" },
@@ -45,6 +58,8 @@ it("asks for no demo data on the private website", async () => {
     loadOverview,
     () => loadMonth("2025-12"),
     loadCashFlow,
+    () => loadBreakdown("month"),
+    () => loadVendors("2025", "transport"),
     transactions.loadAccounts,
     () => transactions.loadTransactions(query),
     transactions.loadLatest,

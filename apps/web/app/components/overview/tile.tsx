@@ -69,6 +69,7 @@ export function Tile({
   size = name,
   note,
   sum,
+  action,
   link,
   ink = false,
   children,
@@ -80,6 +81,7 @@ export function Tile({
   note?: ReactNode;
   /** A sum of what it lists. */
   sum?: string | null;
+  action?: ReactNode;
   link?: { href: string; label: string; onNavigate?: () => void };
   /** At most one on a page. Everything in it changes to its colors for ink. */
   ink?: boolean;
@@ -93,6 +95,7 @@ export function Tile({
       <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-3">
           <h2 className="text-xl font-bold tracking-tight">{name}</h2>
+          {action}
           {sum && <p className="text-sm text-muted">{sum}</p>}
           {link && (
             <Link

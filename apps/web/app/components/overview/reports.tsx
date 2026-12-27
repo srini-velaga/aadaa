@@ -29,6 +29,13 @@ import { useTransferAnswers } from "./transfers";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource {
+  loadBreakdown: (
+    interval: components["schemas"]["Interval"],
+  ) => Promise<components["schemas"]["Breakdown"] | null>;
+  loadVendors: (
+    period: string,
+    category: string,
+  ) => Promise<components["schemas"]["Vendors"] | null>;
   loadOverview: (
     range?: OverviewRange,
   ) => Promise<components["schemas"]["Overview"] | null>;
@@ -290,6 +297,7 @@ export function Reports({
         >
           {(report) => (
             <CashFlow
+              source={source}
               report={report}
               accounts={names}
               onOpen={source.openTransactions}
