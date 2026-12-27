@@ -154,8 +154,8 @@ project:
 1. In [Billing](https://console.cloud.google.com/billing), open **Budgets & alerts** and
    select **Create new budget**.
 2. Select **Spend cap enforcement**, then the project and the service **Cloud Run**.
-3. Enter USD 5. Google counts list prices and ignores the free allowance, so a much lower
-   amount could stop normal use.
+3. Enter USD 5 for the demo or USD 20 for the private environment. Google counts list
+   prices and ignores the free allowance, so a much lower amount could stop normal use.
 
 The list must then show the cap as **Configured**. At the amount, the API answers with
 `5xx` errors and the pages cannot load data. The cap itself deletes nothing. Cloud Run
