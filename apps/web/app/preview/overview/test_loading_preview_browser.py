@@ -140,7 +140,11 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
                 answer = answer(dict(parse_qsl(urlsplit(self.path).query)))
             self.wfile.write(json.dumps(answer).encode())
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as api:
+    class Api(ThreadingHTTPServer):
+        # Overview sends six requests at once, and the default queue holds five.
+        request_queue_size = 32
+
+    with Api(("127.0.0.1", 0), Handler) as api:
         thread = Thread(target=api.serve_forever)
         thread.start()
         try:
@@ -267,6 +271,88 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     assert scene.evaluate("el => el.offsetHeight") == height
     for link in (*spending.get_by_role("link").all(), *flow.get_by_role("link").all()):
         assert link.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
+    assert_stable_layout(page)
+
+
+@pytest.mark.parametrize("width", [1280, 360])
+def test_new_account(
+    page: Page, gates: dict[str, Event], monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """One full month: an estimate has to wait, and what was saved is known."""
+    monkeypatch.setitem(
+        RESPONSES,
+        "looking-ahead",
+        {
+            "next_month": "2026-01",
+            "expected": None,
+            "full_months": 1,
+            "needed_months": 3,
+            "ready_in": "2026-02",
+            "saved": {
+                "month": "2025-11",
+                "saved": "2110.05",
+                "overspent": None,
+                "in_cash": "1710.05",
+                "moved": "400",
+                "percent": "40",
+                "partial": False,
+            },
+        },
+    )
+    page.set_viewport_size({"width": width, "height": 900})
+    observe_layout_shifts(page)
+    page.goto("/overview", wait_until="commit")
+    main = page.get_by_role("main")
+    ahead = main.get_by_role("region", name="Looking ahead", exact=True)
+    status = main.get_by_role("status").filter(has_text="Loading looking ahead…")
+    expect(status).to_have_count(1)
+    tops = "els => els.map(e => e.offsetTop)"
+    before = main.locator("[data-tile]").evaluate_all(tops)
+    for gate in gates.values():
+        gate.set()
+    expect(ahead).to_contain_text("Ready in February")
+    expect(ahead).to_contain_text("1 of 3 full months")
+    expect(ahead).to_contain_text("Saved in November$2,110.05, 40%")
+    expect(ahead).not_to_contain_text("Coming up")
+    expect(ahead.get_by_role("link")).to_have_count(0)
+    alerts = main.get_by_role("region", name="Alerts", exact=True)
+    expect(alerts).to_contain_text("All caught up")
+    expect(main.get_by_role("region", name="Spending")).to_contain_text("$5.00")
+    # No tile that comes later has moved.
+    assert main.locator("[data-tile]").evaluate_all(tops) == before
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert_stable_layout(page)
+
+
+@pytest.mark.parametrize("width", [1280, 360])
+@pytest.mark.parametrize("failed", ["looking-ahead", "recurring-payments"])
+def test_one_failed_request(
+    page: Page, gates: dict[str, Event], width: int, failed: str
+) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    observe_layout_shifts(page)
+    gates[f"fail_{failed}"] = Event()
+    page.goto("/overview", wait_until="commit")
+    main = page.get_by_role("main")
+    # React hides what it is about to replace.
+    tile = main.locator('[data-tile="Looking ahead"]').filter(visible=True)
+    # Only the page announces it. The route's own placeholder is about to go.
+    status = main.get_by_role("status").filter(has_text="Loading looking ahead…")
+    expect(status).to_have_count(1)
+    height = tile.evaluate("el => el.offsetHeight")
+    for gate in gates.values():
+        gate.set()
+    again = main.get_by_role("button", name="Try again: Looking ahead")
+    expect(again).to_be_visible()
+    assert tile.evaluate("el => el.offsetHeight") == height
+    # The others stay.
+    expect(main.get_by_role("button", name="Try again")).to_have_count(1)
+    expect(main.get_by_role("region", name="Spending")).to_contain_text("$5.00")
+    expect(main.get_by_role("region", name="Cash flow")).to_contain_text("$95.00")
+    expect(main.locator(".scene")).to_contain_text("$1,300.00")
+    again.click()
+    expect(tile).to_contain_text("Likely costs in January")
+    expect(again).to_have_count(0)
     assert_stable_layout(page)
 
 
