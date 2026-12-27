@@ -185,6 +185,11 @@ def test_skipping_now_and_then_does_not_end_it() -> None:
     days = [f"2026-{month:02}-10" for month in (1, 2, 3, 4, 5, 7, 9, 11)]
     (payment,) = found(pays(*days), date(2026, 9, 25))
     assert len(payment.payments) == 6 and payment.stopped
+    # Until it is monthly again.
+    days = [f"2026-{month:02}-10" for month in (1, 2, 3, 4, 6, 8, 10, 11)]
+    days += ["2026-12-10", "2027-01-10"]
+    (payment,) = found(pays(*days), date(2027, 1, 20))
+    assert len(payment.payments) == 5
 
 
 def test_two_subscriptions_at_one_merchant_stay_apart() -> None:
@@ -566,6 +571,69 @@ def test_leaving_out_a_payment_does_not_undo_the_choice() -> None:
             "15.99": True,
             "9.99": False,
         }
+
+
+def test_a_choice_stays_with_its_own_payment() -> None:
+    # Two that cost nearly the same. Without its first row, the choice stays.
+    rows = pays(*(f"2026-{month:02}-05" for month in range(5, 12)), amount="14.99")
+    near = pays(*(f"2026-{month:02}-07" for month in range(5, 12)))
+    gone = [replace(rows[0], left_out=True), *rows[1:], *near]
+    payments = found(gone, dropped={rows[0].id})
+    assert {str(p.amount.amount): p.dropped for p in payments} == {
+        "14.99": True,
+        "15.99": False,
+    }
+    # Two at one price, on other days of the month.
+    twin = pays(*(f"2026-{month:02}-17" for month in range(5, 12)), amount="14.99")
+    payments = found([*gone[:7], *twin], dropped={rows[0].id})
+    assert {p.id: p.dropped for p in payments} == {rows[1].id: True, twin[0].id: False}
+    # When all of it is left out, the choice does not move to the other one.
+    gone = [replace(r, left_out=True) for r in rows]
+    for other in (near, twin):
+        (payment,) = found([*gone, *other], dropped={rows[0].id})
+        assert not payment.dropped
+
+
+@pytest.mark.parametrize(
+    "days",
+    [
+        # Twice a year apart, which looks yearly.
+        ("2025-05-20", "2026-05-20"),
+        # Every three months, and the next one is due on November 20.
+        ("2026-02-20", "2026-05-20", "2026-08-20"),
+    ],
+)
+def test_a_choice_does_not_cover_another_subscription(days: tuple[str, ...]) -> None:
+    old = pays(*days, amount="9.99", merchant="App store")
+    new = pays(
+        *(f"2026-{month:02}-04" for month in (9, 10, 11)),
+        amount="9.99",
+        merchant="App store",
+    )
+    payments = found([*old, *new], dropped={old[0].id})
+    assert {p.rhythm: p.dropped for p in payments} == {
+        payments[0].rhythm: False,
+        payments[1].rhythm: True,
+    }
+    assert payments[0].id == new[0].id and payments[0].rhythm == Rhythm.MONTHLY
+
+
+def test_a_yearly_one_that_begins_again_much_later_is_new() -> None:
+    old = pays("2022-03-10", "2023-03-10", amount="80")
+    # It was due on March 10 of 2024.
+    for start, dropped in (("2024-06-08", True), ("2024-06-09", False)):
+        day = date.fromisoformat(start)
+        again = pays(f"{day}", f"{Rhythm.YEARLY.after(day)}", amount="80")
+        payments = found([*old, *again], day + timedelta(days=370), dropped={old[0].id})
+        assert {p.id: p.dropped for p in payments}[again[0].id] is dropped
+
+
+def test_a_later_part_can_be_dropped_by_two_choices() -> None:
+    rows = weeks(1, 2, 3, 7, 8, 9)
+    choices = {rows[0].id, rows[3].id}
+    (payment,) = found(rows, date(2026, 10, 28), dropped=choices)
+    # Taking it back has to remove both.
+    assert payment.dropped_by == choices
 
 
 def test_one_choice_drops_one_of_two_equal_ones() -> None:

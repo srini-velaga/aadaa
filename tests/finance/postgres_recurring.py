@@ -204,14 +204,14 @@ def test_a_choice_covers_the_habit_after_a_break(
                 posted_on=now() - timedelta(weeks=ago, days=1),
                 provider_category=Category.GROCERIES,
             )
-            for ago in (8, 7, 6, 2, 1, 0)
+            for ago in (9, 8, 7, 6, 2, 1, 0)
         ]
         # Dropped before the break of three weeks.
         drop_payment(conn, owners[1], rows[0])
-    later = f"{LIST}/{rows[3]}"
+    later = f"{LIST}/{rows[4]}"
     answer = call(1, "GET", LIST)
     assert [(p["id"], p["dropped"]) for p in answer["payments"]] == [
-        (str(rows[3]), True)
+        (str(rows[4]), True)
     ]
     assert answer["a_year"] == "0" and not answer["upcoming"]
     # It is dropped already, so nothing more is stored.

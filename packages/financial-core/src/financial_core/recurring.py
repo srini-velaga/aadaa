@@ -380,14 +380,14 @@ def _drops(
         at = where.get(row.id)
         if at is None:
             # That row was left out or paid back. The rest of its series is still here.
-            near = [
-                (abs(series.rows[0].posted_on - row.posted_on), at)
+            fits = [
+                (fit, at)
                 for at, series in enumerate(every)
-                if _lost(row, series)
+                if (fit := _lost(row, series))
             ]
-            if not near:
+            if not fits:
                 continue
-            _, at = min(near)
+            _, at = min(fits)
         drops[at].add(row.id)
     order = sorted(range(len(every)), key=lambda at: every[at].rows[0].posted_on)
     for place, at in enumerate(order):
@@ -405,26 +405,33 @@ def _ratio(one: Transaction, two: Transaction) -> Decimal:
 
 
 def _goes_on(series: _Series, row: Transaction) -> bool:
-    """Whether a later payment is still this one, although it is in another series."""
-    if row.posted_on <= series.rows[-1].posted_on:
-        return False
-    due, second = (
-        _expected(series.rhythm, series.rows, series.times, time) for time in (1, 2)
-    )
+    """Whether a later payment is still this one, although it is in another series.
+
+    One that begins before this one is due again is something else.
+    """
+    due = _expected(series.rhythm, series.rows, series.times, 1)
+    slack = _RULES[series.rhythm].slack
     ratio = _ratio(series.rows[-1], row)
     if ratio <= series.similar:
-        return row.posted_on <= max(due + LISTED, second + series.rhythm.late)
+        return due - slack <= row.posted_on <= due + LISTED
     # Another new price, right after the last one.
-    return ratio <= CHANGED and abs(row.posted_on - due) <= _RULES[series.rhythm].slack
+    return ratio <= CHANGED and abs(row.posted_on - due) <= slack
 
 
-def _lost(row: Transaction, series: _Series) -> bool:
-    """Whether this row was probably a part of the series."""
-    if series.rows[0].posted_on <= row.posted_on <= series.rows[-1].posted_on:
-        near = min(series.rows, key=lambda r: abs(r.posted_on - row.posted_on))
-        return _ratio(row, near) <= series.similar
-    alone = _Series(series.rhythm, [row], [0], [], series.bill)
-    return _goes_on(alone, series.rows[0])
+def _lost(row: Transaction, series: _Series) -> tuple[Decimal, timedelta] | None:
+    """How well this row fits where the series has none, the best fit first."""
+    days = [paid.posted_on for paid in series.rows]
+    at = bisect_right(days, row.posted_on)
+    if at == len(days) or (at and series.times[at] - series.times[at - 1] == 1):
+        return None
+    ratio = _ratio(row, series.rows[at])
+    # The next one can be missing too.
+    apart = min(
+        abs(series.rhythm.after(row.posted_on, time) - days[at]) for time in (1, 2)
+    )
+    if ratio > series.similar or apart > _RULES[series.rhythm].slack:
+        return None
+    return ratio, apart
 
 
 def _all_series(rows: list[Transaction]) -> Iterator[_Series]:

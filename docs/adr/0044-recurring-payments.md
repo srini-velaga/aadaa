@@ -69,8 +69,9 @@ What is expected is never part of income, spending or net worth.
 - A yearly payment needs more than a year of history.
 - The same purchase, made three times at a steady rhythm, looks like a subscription.
 - Two months on and one off looks like two quarterly payments. Their cost is right.
-- A habit that skips a week very often can be put together in another way later. It can then
-  be listed once more after it was dropped. In our trial, that took one skipped week in five.
+- When every second time was missed, it takes three in a row until it is listed again.
+- A habit that is often skipped can be put together in another way later. It can then be listed
+  once more after it was dropped. In our trial, that took one skipped week or month in ten.
 
 We tried the rule on 60 made-up households with two years of shopping and 11 subscriptions and
 bills each. It found 97% of those, and one wrong one in every seven households. Real accounts will
@@ -84,8 +85,8 @@ covers uploaded files.
 Only that the owner dropped one: the random ID of its first payment, in `not_recurring`. The
 payment stays dropped when it goes on, gets a new price or older history arrives, and when that
 transaction is left out or paid back. A break can make it a new series of payments. The choice
-covers that one too if it begins within 90 days after the old one was due, at a similar amount, or
-at a new price on the day it was due. If it begins again later, it is a new one.
+covers that one too if it begins when the old one was due, also at a new price, or up to 90 days
+later at a similar amount. What begins earlier is another payment. If it begins again later, it is a new one.
 
 It is an answer like the others in [0009](0009-ledger-storage.md). It follows a transaction that
 its source replaces, goes when its import is undone, and is limited to its owner by row security
