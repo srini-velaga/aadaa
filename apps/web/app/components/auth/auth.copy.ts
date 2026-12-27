@@ -6,6 +6,7 @@ interface AuthCopy {
   signedOut: { title: string; detail: string; announcement: string };
   expired: { title: string; detail: string; announcement: string };
   inactive: { title: string; detail: string; announcement: string };
+  noAccess: { title: string; detail: string; announcement: string };
   signIn: { intro: string; legend: string; label: string; submit: string };
   verify: { title: string; resend: string };
   mfa: { intro: (email: string) => string; label: string; invalid: string };
@@ -41,6 +42,11 @@ export const PREVIEW_COPY: AuthCopy = {
     title: "Preview session ended",
     detail: "The preview has no time limit of its own.",
     announcement: "Your preview session ended.",
+  },
+  noAccess: {
+    title: "No access in this preview",
+    detail: "The preview opens no accounts.",
+    announcement: "No access in this preview. It opens no accounts.",
   },
   signIn: {
     intro:
@@ -91,6 +97,11 @@ export const LIVE_COPY: AuthCopy = {
     detail: "aadaa was not used for 30 minutes. Sign in again to continue.",
     announcement:
       "You were signed out, because aadaa was not used for 30 minutes. Sign in again to continue.",
+  },
+  noAccess: {
+    title: "You don't have access yet",
+    detail: "Ask the person who invited you.",
+    announcement: "You don't have access yet. Ask the person who invited you.",
   },
   signIn: {
     intro:

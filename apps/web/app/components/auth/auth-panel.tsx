@@ -97,6 +97,9 @@ function getInlineStatusAnnouncement(
   if (state.step === "signed_out" && state.reason === "inactive") {
     return copy.inactive.announcement;
   }
+  if (state.step === "signed_out" && state.reason === "no_access") {
+    return copy.noAccess.announcement;
+  }
   return "";
 }
 
@@ -361,6 +364,7 @@ export function AuthPanel({
   const ended = {
     session_expired: copy.expired,
     inactive: copy.inactive,
+    no_access: copy.noAccess,
     user_signed_out: copy.signedOut,
   }[(state.step === "signed_out" && state.reason) || "user_signed_out"];
   const showSuccessNotice =

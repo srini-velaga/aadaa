@@ -16,6 +16,8 @@ export async function listPasskeys(
 ): Promise<Outcome<Passkey[]>> {
   const kept = await session.passkeys.list();
   if (kept.problem !== undefined) return kept;
+  // Our API would refuse someone without access yet, and end their first sign-in.
+  if (!kept.value.length) return { value: [] };
   try {
     const { data } = await session.call((api, options) =>
       api.GET("/v1/me/passkeys", options),

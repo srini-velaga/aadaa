@@ -7,7 +7,7 @@ const steps: string[] = [];
 let answer: () => { response: { status: number }; data?: unknown };
 const session = {
   passkeys: {
-    list: async () => ({ value: [KEPT, { ...KEPT, id: "two" }] }),
+    list: vi.fn(),
     create: vi.fn(),
     remove: vi.fn(async (id: string) => {
       steps.push(`remove ${id} at Supabase`);
@@ -30,6 +30,9 @@ const mine = session as unknown as Session;
 
 beforeEach(() => {
   steps.length = 0;
+  session.passkeys.list.mockResolvedValue({
+    value: [KEPT, { ...KEPT, id: "two" }],
+  });
   session.passkeys.create.mockResolvedValue({ value: "new" });
   session.authenticators.check.mockResolvedValue({ value: true });
   const items = new Map<string, string>();
@@ -51,6 +54,13 @@ it("lists which passkeys can sign in", async () => {
   ]);
   answer = () => ({ response: { status: 503 } });
   expect((await listPasskeys(mine)).problem).toBeDefined();
+});
+
+it("asks our API nothing for someone without a passkey", async () => {
+  // Before they have access, its refusal would end their first sign-in.
+  session.passkeys.list.mockResolvedValue({ value: [] });
+  expect(await listPasskeys(mine)).toEqual({ value: [] });
+  expect(steps).toEqual([]);
 });
 
 it("lets a new passkey in", async () => {

@@ -9,6 +9,7 @@ const steps: Record<string, AuthFlowState> = {
   signedOut: { step: "signed_out" },
   signedOutByChoice: { step: "signed_out", reason: "user_signed_out" },
   expired: { step: "signed_out", reason: "session_expired" },
+  noAccess: { step: "signed_out", reason: "no_access" },
   verify: {
     step: "verification_required",
     email,
@@ -100,6 +101,12 @@ it("prefers a message from the server's answer after signing out", () => {
   expect(
     render(steps.signedOutByChoice, { statusMessage: "Already ended." }),
   ).toContain("Already ended.");
+});
+
+it("says what to do without access", () => {
+  const html = render(steps.noAccess);
+  expect(html).toContain("You don&#x27;t have access yet");
+  expect(html).toContain("Ask the person who invited you.");
 });
 
 it("accepts emailed codes of six to ten digits", () => {

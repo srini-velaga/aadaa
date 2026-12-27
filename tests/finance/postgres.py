@@ -411,7 +411,33 @@ def test_private_sessions(
                 text("UPDATE auth.users SET email_confirmed_at=NULL WHERE id=:id"),
                 {"id": UUID(int=2)},
             )
-        assert client.get("/v1/accounts", headers=headers(2)).status_code == 401
+        refused = client.get("/v1/accounts", headers=headers(2))
+        assert (refused.status_code, refused.json()["detail"]) == (
+            401,
+            "Invalid session",
+        )
+        # Only a session that is fine in every other way hears that access is missing.
+        with admin.begin() as conn:
+            conn.execute(
+                text("INSERT INTO auth.users VALUES (:id, now())"), {"id": UUID(int=7)}
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO auth.sessions VALUES (:open, :id, NULL),"
+                    " (:ended, :id, now())"
+                ),
+                {"open": UUID(int=107), "ended": UUID(int=108), "id": UUID(int=7)},
+            )
+        passkey = [{"method": "passkey", "timestamp": 1}]
+        for claims, status, detail in (
+            ({}, 401, "No access yet"),
+            ({"session_id": str(UUID(int=108))}, 401, "Invalid session"),
+            ({"amr": passkey}, 401, "Invalid session"),
+            ({"aal": "aal1"}, 403, "MFA required"),
+        ):
+            stranger = {"Authorization": f"Bearer {token(7, **claims)}"}
+            refused = client.get("/v1/accounts", headers=stranger)
+            assert (refused.status_code, refused.json()["detail"]) == (status, detail)
         # A new token cannot revive a session whose server-side lifetime ended.
         with admin.begin() as conn:
             conn.execute(

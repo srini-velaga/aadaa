@@ -24,6 +24,10 @@ class InactiveSession(Exception):
     pass
 
 
+class NoAccess(InactiveSession):
+    """The sign-in is complete, but nobody has given this person their accounts yet."""
+
+
 @contextmanager
 def verified_transaction(
     engine: Engine, issuer: str, subject: UUID, session: UUID, *, by_passkey: bool
@@ -128,7 +132,8 @@ def _verified(
             )
         )
         if owner is None:
-            raise InactiveSession
+            # Without an owner no passkey can have been proven.
+            raise InactiveSession if by_passkey else NoAccess
         conn.execute(
             text("SELECT set_config('finance.owner_id', :owner, true)"),
             {"owner": str(owner)},

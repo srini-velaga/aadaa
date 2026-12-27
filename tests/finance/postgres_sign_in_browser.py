@@ -704,6 +704,42 @@ def test_browser_signs_out_without_activity(
         browser.close()
 
 
+def test_browser_says_when_someone_has_no_access_yet(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend, issuer = auth
+    pretend.factors[1].clear()
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        with admin.begin() as conn:
+            conn.execute(
+                text("DELETE FROM identities WHERE subject = :id"), {"id": UUID(int=1)}
+            )
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        page.goto(url + "/sign-in")
+        email_code(page, next(iter(USERS)))
+        page.get_by_role("button", name="Show my QR code").click()
+        code = page.get_by_label("6-digit code from the app")
+        expect(code).to_be_visible()
+        [first] = pretend.factors[1]
+        code.fill(pretend.codes[first["id"]])
+        page.keyboard.press("Enter")
+        # The first setup stays open until they are let in.
+        welcome = page.get_by_role("heading", name="You are signed in")
+        expect(welcome).to_be_visible()
+        page.wait_for_timeout(1000)
+        expect(welcome).to_be_visible()
+        page.get_by_role("link", name="Go to Overview").click()
+        signed_out(page, "You don't have access yet")
+        assert_fits(page, "no-access")
+        if shots := os.environ.get("SCREENSHOTS"):
+            page.screenshot(path=f"{shots}/no-access.png", full_page=True)
+        assert open_sessions(admin) == 0
+        browser.close()
+
+
 @pytest.mark.parametrize("refused", ["too old", "without an emailed code"])
 def test_browser_says_when_the_api_refuses_a_session(
     admin: Engine,  # noqa: F811
