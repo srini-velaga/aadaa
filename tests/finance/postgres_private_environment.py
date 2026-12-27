@@ -369,7 +369,7 @@ def test_access_needs_a_confirmed_authenticator(
         invite.invite(subject)
     with hosted.begin() as conn:
         conn.exec_driver_sql("UPDATE auth.mfa_factors SET status = 'verified'")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="Nothing changed"):
         invite.invite(subject)
     assert "Phone (totp, verified" in capsys.readouterr().out
     assert mapped() == 0

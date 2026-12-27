@@ -418,7 +418,9 @@ export function createSession(
     removeFrom(own);
     if (shownId) {
       over.add(shownId);
-      if (idOf(inShared()) === shownId) removeFrom(shared, reason);
+      // Tabs from before RKI-206 can't show the newest reason, and say this instead.
+      const told = reason === "no_access" ? "session_expired" : reason;
+      if (idOf(inShared()) === shownId) removeFrom(shared, told);
     }
     shownId = null;
     if (unconfirmed) keepTrying(unconfirmed);
@@ -1131,7 +1133,7 @@ export function createSession(
     retry: async () => retryAction?.(),
 
     /** Calls the API as this session. Rejects if the session ends meanwhile. */
-    async call<T extends { response: Response }>(
+    async call<T extends { response: Response; error?: unknown }>(
       send: (api: Api, options: ReturnType<typeof request>) => Promise<T>,
     ): Promise<T> {
       // Read first, because the check can open the next person's session.
@@ -1149,7 +1151,8 @@ export function createSession(
       const result = await send(api, request(session.access_token));
       if (sessionId !== snapshot.sessionId) throw new Error("Session changed");
       if (result.response.status === 401) {
-        forget("session_expired");
+        const { detail } = (result.error ?? {}) as { detail?: unknown };
+        forget(detail === "No access yet" ? "no_access" : "session_expired");
         // It can still be open at Supabase, for someone the API does not know.
         endUnused(session);
         throw new Error("Session ended");

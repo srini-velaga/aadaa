@@ -932,6 +932,20 @@ it("ends the session when the API rejects it", async () => {
   );
 });
 
+it("says that someone has no access yet", async () => {
+  const { session, storage } = await signedIn();
+  answers["/api/private/v1/accounts"] = () =>
+    Response.json({ detail: "No access yet" }, { status: 401 });
+  await expect(
+    session.call((api, options) => api.GET("/v1/accounts", options)),
+  ).rejects.toThrow();
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "no_access" },
+    sessionId: null,
+  });
+  expect(kept(storage)).toEqual([]);
+});
+
 it("drops an answer that arrives after the session changed", async () => {
   const { session } = await signedIn();
   let answer: (response: Response) => void = () => {};
@@ -1380,6 +1394,18 @@ it("says in every tab that the API refused the session, and stays signed out", a
     "/api/private/v1/accounts",
     "/api/private/v1/auth/sign-out",
   ]);
+});
+
+it("gives other tabs a reason that an older version can show too", async () => {
+  const { tab } = browser();
+  const first = await tab();
+  await finish(first);
+  const other = await tab();
+  answers["/api/private/v1/accounts"] = () =>
+    Response.json({ detail: "No access yet" }, { status: 401 });
+  await expect(read(first)).rejects.toThrow("Session ended");
+  expect(first.shown().flow).toMatchObject({ reason: "no_access" });
+  expect(other.shown().flow).toMatchObject({ reason: "session_expired" });
 });
 
 it.each(["waits for its turn", "has been sent"])(
