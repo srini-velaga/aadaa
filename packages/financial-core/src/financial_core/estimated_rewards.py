@@ -180,10 +180,6 @@ class _Rate:
         found = self._limit(day)
         return found[0] if found else None
 
-    def period(self, day: date) -> date | None:
-        limit = self.limit(day)
-        return None if limit is None else _period_start(limit.period, day)
-
     def room(self, day: date) -> Decimal | None:
         found = self._limit(day)
         if found is None:
@@ -209,6 +205,30 @@ class _Rate:
             if _counts(dated, day) and dated.rate.limit is not None:
                 return dated.rate.limit, used
         return None
+
+
+@dataclass(eq=False)
+class _Part:
+    """What refunds left of a purchase, or of the part of it that earned one rate."""
+
+    rate: _Rate
+    amount: Decimal
+    day: date
+    # All rates that fitted that day, and how long their limits last.
+    fitting: Sequence[_Rate]
+    periods: frozenset[LimitPeriod]
+
+    @property
+    def rates_after(self) -> int:
+        """How many rates were left to try. The last dollars have the fewest."""
+        return len(self.fitting) - self.fitting.index(self.rate)
+
+    def lasts(self, day: date) -> bool:
+        """Whether none of the limits began again by this day."""
+        return all(
+            _period_start(period, self.day) == _period_start(period, day)
+            for period in self.periods
+        )
 
 
 def _period_start(period: LimitPeriod, day: date) -> date:
@@ -297,8 +317,8 @@ def _go_through(
     added: Sequence[tuple[AddedRate, _Rate]],
 ) -> None:
     """Share out each purchase over the rates that fit it, and take refunds back."""
-    # What purchases of the same kinds left in each rate, while its limits lasted.
-    left: dict[tuple[object, ...], Decimal] = defaultdict(Decimal)
+    # Purchases of the same kinds, for the refunds that come later.
+    bought: dict[frozenset[RewardCategory], list[_Part]] = defaultdict(list)
     # For what no rate covers, so that a refund can come off that too.
     nothing = _Rate(Decimal(0))
     for row in sorted(rows, key=lambda r: (r.posted_on, r.amount.amount > 0)):
@@ -320,22 +340,28 @@ def _go_through(
             *sorted(of_list, key=lambda rate: -rate.percent),
             nothing,
         ]
-        # Until one of the limits begins again, a refund can belong to any purchase.
-        lasting = tuple(rate.period(day) for rate in fitting)
         amount = -row.amount.amount
         if amount >= 0:
+            limits = (rate.limit(day) for rate in fitting)
+            periods = frozenset(limit.period for limit in limits if limit is not None)
             for rate in fitting:
                 room = rate.room(day)
                 part = amount if room is None else min(amount, room)
-                rate.add(part, day)
-                left[id(rate), kinds, lasting] += part
-                amount -= part
+                if part:
+                    rate.add(part, day)
+                    bought[kinds].append(_Part(rate, part, day, fitting, periods))
+                    amount -= part
             continue
-        # The last dollars of a purchase earned the least, so they go back first.
-        for rate in reversed(fitting):
-            part = min(-amount, left[id(rate), kinds, lasting])
-            rate.add(-part, day)
-            left[id(rate), kinds, lasting] -= part
+        # Until one of its limits begins again, a refund can belong to any purchase. One
+        # with the same rates is likelier. Its last dollars go back first, to the rate
+        # and the limit that they counted for.
+        for known in sorted(
+            (p for p in bought[kinds] if p.lasts(day)),
+            key=lambda p: (p.fitting != fitting, p.rates_after),
+        ):
+            part = min(-amount, known.amount)
+            known.rate.add(-part, known.day)
+            known.amount -= part
             amount += part
-        # For a purchase that we don't know or that had other rates.
+        # For a purchase that we don't know, or whose limit is over.
         fitting[0].spent += amount

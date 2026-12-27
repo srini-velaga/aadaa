@@ -48,8 +48,10 @@ A limit starts again with each calendar month, quarter or year. It goes on when 
 rate or changes it during the year.
 
 A refund first lowers what was above the limit, because that earned the least, and then makes room
-below it. If we don't know the purchase, such as one of last year, the refund counts at the highest
-rate that fits. So a card can be below zero.
+below it. This also holds when the card's rates changed since the purchase: the refund takes back
+what the purchase earned then. If purchases with today's rates and with earlier ones both fit, those
+with today's come first. If we don't know the purchase, such as one of last year, or its limit has
+started again, the refund counts at the highest rate that fits. So a card can be below zero.
 
 Amounts are added up exactly and rounded to a cent for each rate. The total is the sum of what is
 shown.
