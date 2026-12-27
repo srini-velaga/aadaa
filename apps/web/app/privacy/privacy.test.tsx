@@ -29,7 +29,7 @@ it("names every company that handles data, with its own policy", () => {
     ["Supabase", "https://supabase.com/privacy"],
     ["Google Cloud", "https://cloud.google.com/terms/cloud-privacy-notice"],
     ["Vercel", "https://vercel.com/legal/privacy-notice"],
-    ["Resend", "https://resend.com/legal/privacy-policy"],
+    ["Google \\(Gmail\\)", "https://policies.google.com/privacy"],
     ["Plaid", "https://plaid.com/legal/#end-user-privacy-policy"],
   ])
     expect(html).toMatch(
@@ -39,7 +39,9 @@ it("names every company that handles data, with its own policy", () => {
 
 it("says how long backups, emails and bank keys stay", () => {
   expect(text).toContain("Nightly backups Up to 7 days");
-  expect(text).toContain("Emails we sent you Up to 30 days");
+  expect(text).toContain(
+    "Emails we sent you In our Gmail account, until we delete them.",
+  );
   expect(text).toContain("up to about a week");
 });
 

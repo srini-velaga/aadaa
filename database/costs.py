@@ -52,8 +52,8 @@ LIMITS = {
     "vercel-traffic": Limit(
         "Vercel traffic", 100, "GB a month", "https://vercel.com/dashboard/usage"
     ),
-    "resend-emails": Limit(
-        "Resend emails", 100, "on one day", "https://resend.com/metrics"
+    "gmail-emails": Limit(
+        "Gmail emails", 500, "on one day", "https://mail.google.com/mail/#sent"
     ),
 }
 

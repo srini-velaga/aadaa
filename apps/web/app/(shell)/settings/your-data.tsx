@@ -240,8 +240,8 @@ export function YourData({
                     for, and IDs of you and your bank connections.
                   </li>
                   <li>
-                    Emails we sent you, which our email service keeps for up to
-                    30 days.
+                    Emails we sent you, in our Gmail account, until we delete
+                    them.
                   </li>
                   <li>
                     What Plaid keeps under its own rules, if you connected a

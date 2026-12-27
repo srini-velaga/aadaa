@@ -472,7 +472,7 @@ def test_the_command(
     assert "1 disconnected banks may still cost money" in out
     assert f"{owners[1]}  last use is not recorded" in out
     assert re.search(r"^Supabase database: [\d.]+ of 500 MB \(\d+%\)$", out, re.M)
-    assert "Resend emails: up to 100 on one day, see https://resend.com" in out
+    assert "Gmail emails: up to 500 on one day, see https://mail.google.com" in out
     out = printed("2025-11", "--used", "supabase-traffic=1.5", "--plaid-bill", "0.9")
     assert "Supabase traffic: 1.5 of 5 GB a month (30%)" in out
     assert "Plaid's bill: $0.90, which is the same" in out

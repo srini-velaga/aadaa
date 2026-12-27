@@ -10,6 +10,6 @@ export const POLICIES = {
   supabase: "https://supabase.com/privacy",
   google: "https://cloud.google.com/terms/cloud-privacy-notice",
   vercel: "https://vercel.com/legal/privacy-notice",
-  resend: "https://resend.com/legal/privacy-policy",
+  gmail: "https://policies.google.com/privacy",
   plaid: "https://plaid.com/legal/#end-user-privacy-policy",
 };

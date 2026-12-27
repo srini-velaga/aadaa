@@ -3,7 +3,7 @@ import { CONTACT, PLAID_PORTAL, POLICIES } from "../components/links";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 
 /** The day of the last change to the text below. */
-const UPDATED = "2026-12-26";
+const UPDATED = "2026-12-27";
 
 const LIST_CLASS = "list-disc space-y-2 pl-5";
 const LINK_CLASS =
@@ -233,8 +233,8 @@ export function Policy() {
               "Our website. It handles your data as it passes through, and your internet address.",
             ],
             [
-              <Out key="link" alone to={POLICIES.resend}>
-                Resend
+              <Out key="link" alone to={POLICIES.gmail}>
+                Google (Gmail)
               </Out>,
               "Sends our sign-in and security emails. It handles your email address and the emails.",
             ],
@@ -274,7 +274,10 @@ export function Policy() {
               "Sign-in and server logs",
               "Up to 30 days. They can hold your email address, internet address and browser, the pages you opened, words you searched for, and random IDs. If a page breaks while you are signed in, they also hold which page it was, the kind of error and where in our code it happened, without anything that identifies you.",
             ],
-            ["Emails we sent you", "Up to 30 days at Resend."],
+            [
+              "Emails we sent you",
+              "In our Gmail account, until we delete them.",
+            ],
             [
               "The record of a deletion",
               "We keep it. It holds a random ID and dates, and no name, email address, bank or amount.",
