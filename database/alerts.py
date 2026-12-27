@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from database.models import AlertRead
 
-# Alerts are about the current month or the last week, so an older one is not needed.
+# Most alerts are about the current month or week. One that is still there is kept.
 KEPT = timedelta(days=62)
 
 
