@@ -1,7 +1,7 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
 The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028, 0030
-to 0033 and 0044.
+to 0033, 0044 and 0046.
 """
 
 import os
@@ -200,6 +200,17 @@ CREATE POLICY worker_erases ON public.connection_credentials AS RESTRICTIVE
     ));
 GRANT EXECUTE ON FUNCTION finance_sync.keep_costs(uuid) TO finance_worker;
 GRANT EXECUTE ON FUNCTION finance_sync.erase_login(uuid) TO finance_worker;
+-- The public list of credit cards, ADR 0046. What a rate was never changes.
+GRANT SELECT, INSERT, UPDATE (name, issuer, annual_fee, unit, listed)
+    ON public.card_products TO finance_worker;
+GRANT SELECT, INSERT, UPDATE (ended_on) ON public.card_rates TO finance_worker;
+GRANT SELECT, INSERT, UPDATE ON public.card_list_refresh TO finance_worker;
+CREATE POLICY worker_keeps ON public.card_products TO finance_worker
+    USING (true) WITH CHECK (true);
+CREATE POLICY worker_keeps ON public.card_rates TO finance_worker
+    USING (true) WITH CHECK (true);
+CREATE POLICY worker_keeps ON public.card_list_refresh TO finance_worker
+    USING (true) WITH CHECK (true);
 """
 # The worker may delete from these tables, but only for an owner who asked for it.
 ERASABLE = (

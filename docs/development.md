@@ -161,6 +161,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0029 | The list of credit cards. The worker fetches it again, but not what a rate was before it changed | Never |
 | 0028 | Which payments people said are not recurring. The payments stay | Any such choice is stored |
 | 0027 | Which alerts people have read, so those show again | Never |
 | 0026 | Which cards aren't linked, so that payments to them count as spending. The payments stay | Any such answer is stored |
@@ -212,7 +213,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0033](adr/0033-costs.md) has those for 0021 (worker login, and the one for the numbers), and
 [ADR 0036](adr/0036-passkeys.md#rollout) those for 0022 (private and worker logins).
 [ADR 0037](adr/0037-keyword-rules.md#rollout) has the one for 0023 (private login only), and
-[ADR 0039](adr/0039-own-categories.md#rollout) those for 0024 (private and worker logins). After
+[ADR 0039](adr/0039-own-categories.md#rollout) those for 0024 (private and worker logins).
+[ADR 0046](adr/0046-card-list.md#rollout) has those for 0029 (worker login only). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

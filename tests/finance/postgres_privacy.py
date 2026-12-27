@@ -219,8 +219,9 @@ class Owners:
             )
 
 
-# These tables hold totals without any person.
+# These tables hold totals without any person, and a public list of cards.
 OF_NOBODY = {"page_totals", "cost_months", "deleted_account_costs"}
+OF_NOBODY |= {"card_products", "card_rates", "card_list_refresh"}
 
 
 def owned(engine: Engine, owner: UUID) -> dict[str, int]:
