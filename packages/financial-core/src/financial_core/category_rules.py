@@ -21,13 +21,19 @@ class CategoryRule:
     key: str
     # Whether a description has to be the key, and not only contain it.
     whole: bool
+    # What it counts as, if the category is one of the owner's own.
     category: Category
     # Only for transactions that aadaa knows since a later time. None is for all.
     only_after: datetime | None
+    own_category: UUID | None = None
 
     @property
     def keyword(self) -> str | None:
         return None if self.whole else self.written
+
+    @property
+    def shown_category(self) -> Category | UUID:
+        return self.own_category or self.category
 
 
 class RuleBook:

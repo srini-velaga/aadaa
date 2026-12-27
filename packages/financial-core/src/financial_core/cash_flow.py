@@ -1,7 +1,8 @@
 """Posted USD cash flow that counts neither side of an owned transfer.
 
 The rules and their reasons are in docs/adr/0007-cash-flow-and-transfers.md,
-0019-leaving-transactions-out.md, 0037-keyword-rules.md and 0040-automatic-labels.md.
+0019-leaving-transactions-out.md, 0037-keyword-rules.md, 0039-own-categories.md and
+0040-automatic-labels.md.
 """
 
 from collections import Counter
@@ -65,13 +66,15 @@ class CashFlow:
     unsupported: tuple[UUID, ...]
     one_sided: tuple[UUID, ...]
     unclassified: tuple[UUID, ...]
-    # Money from other people, which is neither income nor a refund.
-    received: tuple[UUID, ...]
+    # Rows in one of the owner's own categories that does not count, and money from
+    # other people, which is neither income nor a refund.
+    not_counted: tuple[UUID, ...]
     # Rows the owner left out. They are in none of the lists above, but keep their
     # place in transfers, so that leaving one out never changes another row.
     left_out: tuple[UUID, ...]
-    # Spending split by category, largest first. None is an uncategorized outflow.
-    categories: tuple[tuple[Category | None, Money], ...]
+    # Spending split by category, largest first. None is an uncategorized outflow, and
+    # an ID is one of the owner's own.
+    categories: tuple[tuple[Category | UUID | None, Money], ...]
 
     @property
     def net(self) -> Money:
@@ -394,12 +397,12 @@ def _total(
 
     zero = Money(Decimal(0), "USD")
     income = spending = zero
-    categories: dict[Category | None, Money] = {}
+    categories: dict[Category | UUID | None, Money] = {}
     pending: list[UUID] = []
     unsupported: list[UUID] = []
     one_sided: list[UUID] = []
     unclassified: list[UUID] = []
-    received: list[UUID] = []
+    not_counted: list[UUID] = []
     left_out: list[UUID] = []
     for row in rows.values():
         if not in_period(row):
@@ -413,20 +416,21 @@ def _total(
         elif row.id in matched:
             continue
         elif row.category in INTERNAL:
-            one_sided.append(row.id)
+            (not_counted if row.own_category else one_sided).append(row.id)
         elif (row.known_category is None and row.id in in_review) or (
             row.category is None and row.amount.amount > 0
         ):
             # A label is no answer to whether this is a transfer, so it still waits.
             unclassified.append(row.id)
         elif row.category == Category.RECEIVED_FROM_PEOPLE:
-            received.append(row.id)
+            not_counted.append(row.id)
         elif row.category == Category.INCOME:
             income += row.amount
         else:
             # Refunds are inflows in a spending category, so they net off here.
             spending -= row.amount
-            categories[row.category] = categories.get(row.category, zero) - row.amount
+            shown = row.shown_category
+            categories[shown] = categories.get(shown, zero) - row.amount
     return CashFlow(
         income=income,
         spending=spending,
@@ -440,9 +444,9 @@ def _total(
         unsupported=tuple(unsupported),
         one_sided=tuple(one_sided),
         unclassified=tuple(unclassified),
-        received=tuple(received),
+        not_counted=tuple(not_counted),
         left_out=tuple(left_out),
         categories=tuple(
-            sorted(categories.items(), key=lambda c: (-c[1].amount, c[0] or ""))
+            sorted(categories.items(), key=lambda c: (-c[1].amount, str(c[0] or "")))
         ),
     )

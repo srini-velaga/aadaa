@@ -1,5 +1,6 @@
 """Owner-scoped ledger rows. Inflows are positive and outflows are negative."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -32,6 +33,28 @@ class Category(StrEnum):
     LOAN_PAYMENTS = "loan_payments"
     OTHER = "other"
 
+
+# How the app writes them. The owner's own categories may not repeat one, see ADR 0039.
+CATEGORY_NAMES: Mapping[Category, str] = {
+    Category.INCOME: "Income",
+    Category.TRANSFER: "Transfer",
+    Category.CARD_PAYMENT: "Card payment",
+    Category.RECEIVED_FROM_PEOPLE: "Received from people",
+    Category.HOUSING: "Housing",
+    Category.UTILITIES: "Utilities",
+    Category.GROCERIES: "Groceries",
+    Category.DINING: "Dining",
+    Category.TRANSPORT: "Transport",
+    Category.SHOPPING: "Shopping",
+    Category.HEALTH: "Health",
+    Category.ENTERTAINMENT: "Entertainment",
+    Category.TRAVEL: "Travel",
+    Category.FEES: "Fees",
+    Category.SENT_TO_PEOPLE: "Sent to people",
+    Category.CASH_AND_CHECKS: "Cash and checks",
+    Category.LOAN_PAYMENTS: "Loan payments",
+    Category.OTHER: "Other",
+}
 
 # What a rule may replace. It never changes what the source calls income, a transfer or
 # a card payment. See ADR 0037.
@@ -72,6 +95,10 @@ class Transaction:
     automatic_category: Category | None = None
     # The owner keeps this row out of income and spending. See ADR 0019.
     left_out: bool = False
+    # Set where the owner or their rule chose one of the owner's own categories. The
+    # category beside it is then the built-in one that it counts as. See ADR 0039.
+    user_own_category: UUID | None = None
+    rule_own_category: UUID | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Money):
@@ -97,10 +124,18 @@ class Transaction:
             raise ValueError("Expected no rule to change this original category")
         if self.automatic_category is not None and self.provider_category is not None:
             raise ValueError("Expected no label beside an original category")
+        if (self.user_own_category and self.user_category is None) or (
+            self.rule_own_category and self.rule_category is None
+        ):
+            raise ValueError("Expected what the owner's own category counts as")
 
     @property
     def category(self) -> Category | None:
-        """The one in effect. Our own label comes last."""
+        """The one in effect. Our own label comes last.
+
+        This is what the totals use. For one of the owner's own categories, it is the
+        built-in one that it counts as.
+        """
         return self.known_category or self.automatic_category
 
     @property
@@ -111,6 +146,18 @@ class Transaction:
         if self.rule_category is not None:
             return self.rule_category
         return self.provider_category
+
+    @property
+    def own_category(self) -> UUID | None:
+        """The owner's own category in effect, if it is one of those."""
+        if self.user_category is not None:
+            return self.user_own_category
+        return self.rule_own_category
+
+    @property
+    def shown_category(self) -> Category | UUID | None:
+        """The category in effect as the owner knows it, to name, filter and group."""
+        return self.own_category or self.category
 
 
 @dataclass(frozen=True)

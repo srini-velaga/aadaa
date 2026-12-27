@@ -1,6 +1,6 @@
 # Designing for aadaa
 
-Keep it calm, honest and plain. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
+Keep it calm, honest and plain. Put few words and few choices on a page: show what matters, and fold explanations behind it. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
 
 ## Look
 
@@ -26,6 +26,7 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `stone` | `#B3BCB7` | The field of everything after those |
 | `ivory` | `#F9F5EA` | The field of cash |
 | `mist` | `#6FB698` | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage |
+| `estimate` | `#35836B` | Estimated months in the net worth scene |
 | `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
 | `sun` | `#F26B21` | The sun only. It carries no data |
 | `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
@@ -35,7 +36,7 @@ Use ink for text on mint, peach, mist, wheat, stone and ivory, white on action, 
 
 ### Categories
 
-A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon.
+A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon. One that a person added is gray too, and its icon is the first letter or emoji of its name, so nobody has to pick anything.
 
 | Category | Fill | Icon and label text | Tint |
 | --- | --- | --- | --- |
@@ -55,6 +56,8 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - Curve between months without rising above or dipping below the real figures.
 - Start spending at zero, or lower when refunds make a month negative. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
 - Draw a month without data as a pale gap marked “No data” (`mist` on mint, ink at 25% on peach), with no line across it.
+- Draw estimated months of net worth lighter (`estimate`), with a dashed line. The dark hill and the solid line start at the first month with only reported balances. At rest the line is enough, so don’t write “estimated” on the hills or in the headline. Say it once when someone points at such a month, in its row of the table, and always to screen readers. Below the hills, “The dashed line is an estimate” is enough. How it is worked out, what a missing transaction does and which accounts are left out go behind the count of included accounts.
+- Where the estimate can't cover every account, call the hills “Cash minus cards”. The headline at rest stays the net worth with everything in it. Cut the hills where another account starts, because a line there would look like money earned or lost ([rules](adr/0038-estimated-net-worth.md)).
 - Label the highest month with its amount.
 - On hover, touch or arrow keys, show one vertical line and change the figure above to that month. Net worth adds its change from the month before, and spending what came in. Show **no circles**, on hover or at rest.
 - Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.
@@ -126,6 +129,8 @@ A category that [we set ourselves](adr/0040-automatic-labels.md) has a small min
 - [The category in the details](../apps/web/app/components/transactions/category-form.tsx) is one form: the category, “Use it for” (only this one, new ones, past and new ones), and the keyword. It starts at “Only this one”, and the rest appears when it is needed. Where a rule can't be used, one sentence says why.
 - The keyword is filled in from the description. While it is edited, [what it matches](../apps/web/app/components/transactions/rule-matches.tsx) stays below it, faded until the new answer arrives, and the button waits too. Those that change come first, and the others say “stays as it is”.
 - Say in one sentence what the category does to income and spending. A keyword that matches several people or merchants gets a notice with examples. It never stops the save.
+- “New category…” is the last entry of the list. It asks for [a name and how it counts](../apps/web/app/components/transactions/category-fields.tsx), and nothing else. Adding it also gives it to the transaction.
+- Settings lists the categories that a person added, and nothing about them before there is one. Its button names the number of transactions when how one counts changes, or when it is removed.
 - The details and Settings name a rule by its keyword in quotes, such as “Dining, when the description contains “cafe””.
 
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.

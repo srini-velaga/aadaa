@@ -1,4 +1,4 @@
-"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0037.
+"""Record source transactions and load the ledger. See ADRs 0007, 0009, 0019, 0039.
 
 Our own labels are worked out here too, and never stored. See ADR 0040.
 """
@@ -27,6 +27,7 @@ from database.activity import record_activity
 from database.models import (
     CategoryOverride,
     LeftOutTransaction,
+    OwnCategory,
     PossibleCopy,
     TransactionRow,
     TransferLink,
@@ -757,8 +758,34 @@ def _share_known_since(
     )
 
 
+class UnknownCategory(ValueError):
+    """The owner has no category of their own with this ID."""
+
+
+def stored_category(
+    conn: Connection, owner_id: UUID, category: Category | UUID
+) -> dict[str, Any]:
+    """What a choice or a rule stores for a category. To store it, hold the ledger lock.
+
+    For one of the owner's own, that is also what it counts as.
+    """
+    if isinstance(category, Category):
+        return {"category": category, "own_category_id": None}
+    counts_as = conn.scalar(
+        select(OwnCategory.counts_as).where(
+            OwnCategory.owner_id == owner_id, OwnCategory.id == category
+        )
+    )
+    if counts_as is None:
+        raise UnknownCategory("This category does not exist")
+    return {"category": Category(counts_as), "own_category_id": category}
+
+
 def set_category(
-    conn: Connection, owner_id: UUID, transaction_id: UUID, category: Category | None
+    conn: Connection,
+    owner_id: UUID,
+    transaction_id: UUID,
+    category: Category | UUID | None,
 ) -> bool:
     """Override a category, or clear it with None. False if the row is not current."""
     lock_ledger(conn, owner_id)
@@ -776,13 +803,19 @@ def set_category(
         )
     else:
         action = Activity.CATEGORY_CHOSEN
+        chosen = stored_category(conn, owner_id, category)
         changed = conn.scalar(
             insert(CategoryOverride)
-            .values(owner_id=owner_id, transaction_id=transaction_id, category=category)
+            .values(owner_id=owner_id, transaction_id=transaction_id, **chosen)
             .on_conflict_do_update(
                 index_elements=["owner_id", "transaction_id"],
-                set_={"category": category},
-                where=CategoryOverride.category != category,
+                set_=chosen,
+                where=sa.or_(
+                    *(
+                        getattr(CategoryOverride, name).is_distinct_from(value)
+                        for name, value in chosen.items()
+                    )
+                ),
             )
             .returning(CategoryOverride.transaction_id)
         )
@@ -947,18 +980,18 @@ def answered_transactions(conn: Connection, owner_id: UUID) -> set[UUID]:
 
 def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) -> None:
     """Move answers between versions of a row. One the target already has wins."""
-    category = conn.scalar(
+    chosen = conn.execute(
         sa.delete(CategoryOverride)
         .where(
             CategoryOverride.owner_id == owner_id,
             CategoryOverride.transaction_id == old_id,
         )
-        .returning(CategoryOverride.category)
-    )
-    if category is not None:
+        .returning(CategoryOverride.category, CategoryOverride.own_category_id)
+    ).one_or_none()
+    if chosen is not None:
         conn.execute(
             insert(CategoryOverride)
-            .values(owner_id=owner_id, transaction_id=new_id, category=category)
+            .values(owner_id=owner_id, transaction_id=new_id, **chosen._mapping)
             .on_conflict_do_nothing()
         )
     left_out = conn.scalar(
@@ -1014,6 +1047,7 @@ def load_rules(conn: Connection, owner_id: UUID) -> list[CategoryRule]:
             whole=row.keyword_key is None,
             category=Category(row.category),
             only_after=row.only_after,
+            own_category=row.own_category_id,
         )
         for row in conn.execute(query)
     ]
@@ -1024,8 +1058,8 @@ def load_ledger(
 ) -> tuple[list[Transaction], list[TransferDecision]]:
     """Load every row that counts and transfer answer, as cash_flow expects them.
 
-    The demo has no left-out rows, category rules, labels or banks. Its database can be
-    older than their tables, and its login has no access to them.
+    The demo has no left-out rows, category rules, own categories, labels or banks. Its
+    database can be older than their tables, and its login has no access to them.
     """
     # Each row is asked on its own, so a rule that changes in between does no harm.
     rules = RuleBook([] if demo else load_rules(conn, owner_id))
@@ -1077,6 +1111,7 @@ def load_ledger(
                 TransactionRow.known_since,
                 TransactionRow.category_detail,
                 TransactionRow.category_confidence,
+                CategoryOverride.own_category_id,
                 taken.c.since,
             )
             .outerjoin(taken, taken.c.account_id == TransactionRow.account_id)
@@ -1118,6 +1153,8 @@ def load_ledger(
                 rule_category=rule.category if rule else None,
                 rule_keyword=rule.keyword if rule else None,
                 automatic_category=None if demo else label_for(row),
+                user_own_category=None if demo else row.own_category_id,
+                rule_own_category=rule.own_category if rule else None,
             )
         if row.inflow_id is not None:
             pair = TransferPair(row.id, row.inflow_id)

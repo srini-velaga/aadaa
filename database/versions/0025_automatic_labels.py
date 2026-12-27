@@ -3,7 +3,7 @@
 from alembic import op
 
 revision = "0025"
-down_revision = "0023"
+down_revision = "0024"
 
 SPENDING = (
     "'housing', 'utilities', 'groceries', 'dining', 'transport', 'shopping', "

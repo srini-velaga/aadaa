@@ -15,10 +15,10 @@ A label comes last. The first of these that exists is in effect:
 3. the category from the bank
 4. our label
 
-So changing a wrong one works as for any other category, and a rule made from one transaction
-covers the rest of that payee. We do not learn from single choices on our own: past
-transactions change only after the owner agrees, as they decided for
-[0030](0030-category-rules.md).
+The first two can be a category that [the owner added](0039-own-categories.md). So changing a
+wrong label works as for any other category, and a rule made from one transaction covers the
+rest of that payee. We do not learn from single choices on our own: past transactions change
+only after the owner agrees, as they decided for [0030](0030-category-rules.md).
 
 ## The labels
 
@@ -42,7 +42,7 @@ out among them still counts as spending.
 
 ## What a label does to the totals
 
-This is the money rule.
+This is the money rule, which the owner chose on 2026-12-27.
 
 - **Money out counts as before.** It was spending without a name, and now it has one.
 - **Money received from people never counts as income**, and does not lower spending either. A
@@ -78,12 +78,12 @@ its transactions have a category.
 
 `automatic_category` in a transaction is our label, or null where the bank gave a category. It
 stays there when the owner's choice wins. Money received from people has the exclusion
-`not_counted_category`.
+`not_counted_category`, as an own category that does not count.
 
 ## Rollout
 
 1. Make a [backup](../backups.md), and wait until it has succeeded.
-2. Apply 0025. It changes two checks and no row, and needs no new grants.
+2. Apply 0025, after 0024 and its grants. It changes two checks and no row, and needs no new grants.
 3. Deploy the worker, then the API, then the website. Until then the older website shows them
    as uncategorized in the list, and as “Unknown category” in the totals.
 

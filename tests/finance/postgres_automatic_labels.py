@@ -13,6 +13,7 @@ from postgres import admin, runtime  # noqa: F401
 from postgres_category_rules import ask, body_of, listed, rule_url, spending
 from postgres_imports import PREVIEW, confirm_url, file, send  # noqa: F401
 from postgres_ledger import CARD, CONFIG, everything, record
+from postgres_own_categories import add, choose, remove
 from postgres_transactions import LIST, Call, call, ids, owners  # noqa: F401
 from sqlalchemy import Engine
 
@@ -122,6 +123,12 @@ def test_labels_need_nobody_and_are_easy_to_change(
     call(1, "PUT", rule_url(rows["loan"]), json=shop)
     assert spending(call)["cash_and_checks"] == "360"
     assert listed(call, 2) == {}
+    # One of the owner's own wins too, and the label is back once that is removed.
+    gifts = add(call, "Gifts")["id"]
+    choose(call, rows["sent"], gifts)
+    assert spending(call)[gifts] == "40"
+    remove(call, gifts, 1)
+    assert spending(call)["sent_to_people"] == "47"
 
 
 def test_a_zelle_that_may_be_a_transfer_waits_as_before(

@@ -1,6 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { loadAccounts, loadTransactions } from "../../transactions";
-import { readFilters, transactionUrl } from "./filters";
+import {
+  categories,
+  filterQuery,
+  readCategory,
+  readFilters,
+  transactionUrl,
+  withOwn,
+} from "./filters";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -118,4 +125,26 @@ it("reads only demo rows, preserving exact amounts, cursor and null merchant", a
     cursor: "a+b=",
   });
   expect(request.cache).toBe("no-store");
+});
+
+it("knows the owner's own categories by their ID", () => {
+  const id = "00000000-0000-0000-0000-00000000000a";
+  const all = withOwn([{ id, name: "Pets", counts_as: "income" }]);
+  expect(all).toHaveLength(categories.length + 1);
+  expect(all.at(-1)).toEqual({
+    id,
+    label: "Pets",
+    spending: false,
+    own: "income",
+  });
+  expect(readCategory(id)).toBe(id);
+  expect(readCategory("dining")).toBe("dining");
+  expect(readCategory("pets")).toBeNull();
+  // The demo has none, so its addresses can't name one.
+  const filters = readFilters(new URLSearchParams({ category: id }));
+  expect(filters.categoryId).toBe("");
+  expect(filterQuery({ ...filters, categoryId: id }).category).toBe(id);
+  expect(
+    filterQuery({ ...filters, categoryId: "pets" }).category,
+  ).toBeUndefined();
 });

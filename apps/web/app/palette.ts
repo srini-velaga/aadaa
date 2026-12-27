@@ -15,6 +15,7 @@ export const palette = {
   page: "#eef2f0",
   peach: "#ffd9bf",
   mist: "#6fb698",
+  estimate: "#35836b",
   sun: "#f26b21",
   // Fields on Accounts and Investments, after action and before ivory for cash.
   wheat: "#f2b92e",

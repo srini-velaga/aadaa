@@ -38,7 +38,7 @@ def explain(
         (ExclusionKind.PENDING, flow.pending),
         (ExclusionKind.UNSUPPORTED_CURRENCY, flow.unsupported),
         (ExclusionKind.UNCATEGORIZED, flow.unclassified),
-        (ExclusionKind.NOT_COUNTED_CATEGORY, flow.received),
+        (ExclusionKind.NOT_COUNTED_CATEGORY, flow.not_counted),
     ):
         found |= dict.fromkeys(row_ids, Exclusion(kind))
     for row_id in flow.one_sided:

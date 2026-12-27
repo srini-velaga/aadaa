@@ -102,6 +102,9 @@ EXPECTED: dict[str, set[Activity] | str] = {
     ),
     "PUT /v1/category-rules/{rule_id}": {Activity.CATEGORY_RULE_SET},
     "DELETE /v1/category-rules/{rule_id}": {Activity.CATEGORY_RULE_REMOVED},
+    "POST /v1/categories": {Activity.OWN_CATEGORY_ADDED},
+    "PUT /v1/categories/{category_id}": {Activity.OWN_CATEGORY_CHANGED},
+    "DELETE /v1/categories/{category_id}": {Activity.OWN_CATEGORY_REMOVED},
     "PUT /v1/transactions/{transaction_id}/left-out": {
         Activity.TRANSACTION_LEFT_OUT,
         Activity.TRANSACTION_BROUGHT_BACK,
@@ -407,6 +410,15 @@ def own_accounts(person: Person) -> str:
     person.once("PUT", path, 200, always, saved, rule)
     removed = (Activity.CATEGORY_RULE_REMOVED, rule)
     person.does("DELETE", path, 204, None, removed, agreed_changes=str(count))
+    person.does("DELETE", path, 204, None, agreed_changes="0")
+    name = {"name": "Orchid Reserve", "counts_as": "income"}
+    added = person.request("POST", "/v1/categories", 201, name)["id"]
+    event = person.log()[-1]
+    assert (event.action, str(event.record_id)) == ("own_category_added", added)
+    path, changed = f"/v1/categories/{added}", Activity.OWN_CATEGORY_CHANGED
+    person.once("PUT", path, 200, name | {"name": "Juniper note"}, changed, added)
+    removed = (Activity.OWN_CATEGORY_REMOVED, added)
+    person.does("DELETE", path, 204, None, removed, agreed_changes="0")
     person.does("DELETE", path, 204, None, agreed_changes="0")
     for left_out, action in (
         (True, Activity.TRANSACTION_LEFT_OUT),

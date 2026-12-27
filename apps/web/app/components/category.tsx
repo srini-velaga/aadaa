@@ -21,6 +21,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import type { TransactionCategoryOption } from "./transactions/transactions.types";
 
 type Category = components["schemas"]["Category"];
 
@@ -64,8 +65,25 @@ export function categoryColor(category: string | null): CategoryColor {
     : "other";
 }
 
-/** Always beside the category's name or a merchant, so it is hidden. */
-export function CategoryIcon({ category }: { category: string | null }) {
+/** The first letter or emoji, which can be several characters long. */
+function firstLetter(name: string) {
+  const [first] = new Intl.Segmenter("en-US").segment(name);
+  return first?.segment.toUpperCase();
+}
+
+/**
+ * Always beside the category's name or a merchant, so it is hidden. An own category has
+ * no icon that anyone chose, so it shows its first letter.
+ */
+export function CategoryIcon({
+  category,
+  categories = [],
+}: {
+  category: string | null;
+  /** To find the name of an own one. */
+  categories?: readonly TransactionCategoryOption[];
+}) {
+  const own = categories.find(({ id, own }) => own && id === category);
   const Icon =
     category !== null && Object.hasOwn(icons, category)
       ? icons[category as Category]
@@ -75,7 +93,11 @@ export function CategoryIcon({ category }: { category: string | null }) {
       aria-hidden="true"
       className={`grid size-10 shrink-0 place-items-center rounded-xl ${tiles[categoryColor(category)]}`}
     >
-      <Icon size={20} />
+      {own ? (
+        <span className="text-lg font-semibold">{firstLetter(own.label)}</span>
+      ) : (
+        <Icon size={20} />
+      )}
     </span>
   );
 }

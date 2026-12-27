@@ -95,7 +95,7 @@ function TransactionRow({
         <time dateTime={transaction.date}>{date}</time>
       </td>
       <td role="cell" className="flex min-w-0 items-center gap-3">
-        <CategoryIcon category={category} />
+        <CategoryIcon category={category} categories={categories} />
         <div className="min-w-0">
           <button
             type="button"

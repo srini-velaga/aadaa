@@ -1,4 +1,7 @@
-"""Net worth and monthly cash flow with their gaps. See ADRs 0007, 0011 and 0019."""
+"""Net worth and monthly cash flow with their gaps.
+
+See ADRs 0007, 0011, 0019 and 0038.
+"""
 
 import re
 from collections.abc import Collection, Iterable, Mapping
@@ -12,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from financial_core.accounts import Account, Money
 from financial_core.cash_flow import TransferDecision, TransferPair
+from financial_core.estimates import PostedTotal, estimated_history
 from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import (
     DatedBalance,
@@ -24,7 +28,11 @@ from financial_core.overview import (
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 from sqlalchemy import Connection
 
-from database.balances import accounts_on, shown_balances
+from database.balances import (
+    accounts_on,
+    posted_in_bank_accounts,
+    shown_balances,
+)
 from database.ledger import load_ledger
 from database.linking import Copy, possible_copies
 from database.sync import load_ledger_and_gaps, unsaved_transactions
@@ -170,6 +178,56 @@ class NetWorthPoint(BaseModel):
     )
 
 
+class EstimatedPointChange(PointChange):
+    estimated: bool = Field(description="True when either of the two days is.")
+
+
+class EstimatedPoint(NetWorthPoint):
+    estimated: bool = Field(
+        description="True when a balance in it is worked out from transactions."
+    )
+    change: EstimatedPointChange
+    change_to_end: EstimatedPointChange
+
+
+class EstimatedChange(EstimatedPointChange):
+    since: date = Field(description="The first day that has the same accounts.")
+    baseline: str
+
+
+class EstimatedHistory(BaseModel):
+    """The days before a bank's first balance, worked out from its transactions.
+
+    It follows the accounts that count on the last day. Where the reported history has
+    an amount, this one can differ, because it leaves other accounts out.
+    """
+
+    covers: Literal["net_worth", "cash_and_cards"] = Field(
+        description=(
+            "Cash minus cards when an account that is left out would start in the "
+            "middle, such as investments. Name it so, and never net worth."
+        )
+    )
+    left_out: list[UUID] = Field(
+        description=(
+            "Accounts that count on the last day and whose earlier balances are not "
+            "known. No day here includes them."
+        )
+    )
+    reported_from: date = Field(
+        description="From this day on, every balance is a reported one."
+    )
+    change: EstimatedChange | None = Field(
+        description="Null when no earlier day in range can be compared with the last."
+    )
+    history: list[EstimatedPoint] = Field(
+        description=(
+            "The same periods as the reported history. A change is null where an "
+            "account starts, so draw no line across that."
+        )
+    )
+
+
 class Overview(Report):
     day: date = Field(description="The day the totals apply to, the last in range.")
     oldest_balance: date | None = Field(
@@ -180,7 +238,13 @@ class Overview(Report):
     debts: Amount = Field(description="Positive when money is owed.")
     change: Change
     interval: Literal["day", "month"]
-    history: list[NetWorthPoint]
+    history: list[NetWorthPoint] = Field(description="From known balances only.")
+    estimated_history: EstimatedHistory | None = Field(
+        description=(
+            "To show in place of the history. Null when no period in range has an "
+            "estimate, and always in the demo."
+        )
+    )
 
 
 class ExcludedRow(LedgerRow):
@@ -201,7 +265,12 @@ class Transfer(BaseModel):
 
 
 class CategorySpending(BaseModel):
-    category: Category | None = Field(description="Null is uncategorized spending.")
+    category: Category | UUID | None = Field(
+        description=(
+            "Null is uncategorized spending. An ID is one of the owner's own "
+            "categories."
+        )
+    )
     amount: str = Field(description="Negative when refunds exceed purchases.")
 
 
@@ -386,6 +455,60 @@ def _change_warning(before: DayTotals, now: DayTotals) -> list[DataWarning]:
     return _warn(code, [change], message, message, account_ids=ids)
 
 
+def _estimated_change(earlier: DayTotals, later: DayTotals) -> EstimatedPointChange:
+    return EstimatedPointChange(
+        **_change(earlier, later).model_dump(),
+        estimated=bool(earlier.estimated or later.estimated),
+    )
+
+
+def _estimated_history(
+    owner: UUID,
+    accounts: list[Account],
+    balances: list[DatedBalance],
+    posted: Collection[PostedTotal],
+    since: date,
+    periods: Mapping[str, date],
+    gaps: Collection[UUID | None],
+) -> EstimatedHistory | None:
+    days = [since, *periods.values()]
+    found = estimated_history(owner, accounts, balances, posted, days)
+    if found is None:
+        return None
+    now, first, change = found.days[-1], found.since, None
+    if first is not None and (baseline := _text(first.total)) is not None:
+        compared = _estimated_change(first, now).model_dump()
+        change = EstimatedChange(since=first.day, baseline=baseline, **compared)
+    return EstimatedHistory(
+        covers=found.covers.value,
+        left_out=list(found.left_out),
+        reported_from=found.reported_from,
+        change=change,
+        history=[
+            EstimatedPoint(
+                **_point(period, total, gaps),
+                estimated=bool(total.estimated),
+                change=_estimated_change(previous, total),
+                change_to_end=_estimated_change(total, now),
+            )
+            for period, (previous, total) in zip(
+                periods, pairwise(found.days), strict=True
+            )
+        ],
+    )
+
+
+def _point(
+    period: str, total: DayTotals, gaps: Collection[UUID | None]
+) -> dict[str, Any]:
+    return {
+        "period": period,
+        "day": total.day,
+        "amount": _text(total.trend),
+        "partial": total.partial or not total.included.isdisjoint(gaps),
+    }
+
+
 def _overview(
     conn: Connection,
     owner: UUID,
@@ -404,6 +527,7 @@ def _overview(
         for row in conn.execute(shown_balances(owner))
     ]
     accounts = accounts_on(conn, owner, today(), demo=demo)
+    posted = [] if demo else posted_in_bank_accounts(conn, owner)
     start, end = _overview_range(query, accounts, balances)
     since = start - timedelta(days=1)
     periods = _periods(start, end, query.interval)
@@ -422,10 +546,7 @@ def _overview(
     incomplete = sorted(now.included & gaps)
     history = [
         NetWorthPoint(
-            period=period,
-            day=total.day,
-            amount=_text(total.trend),
-            partial=total.partial or not total.included.isdisjoint(gaps),
+            **_point(period, total, gaps),
             change=_change(previous, total),
             change_to_end=_change(total, now),
         )
@@ -483,6 +604,9 @@ def _overview(
         ),
         interval=query.interval,
         history=history,
+        estimated_history=_estimated_history(
+            owner, accounts, balances, posted, since, periods, gaps
+        ),
     )
 
 
@@ -573,14 +697,14 @@ def _cash_flow(
             ("unsupported_currency", period.unsupported),
             ("one_sided_transfer", period.one_sided),
             ("uncategorized", period.unclassified),
-            ("not_counted_category", period.received),
+            ("not_counted_category", period.not_counted),
             ("left_out_by_owner", period.left_out),
         )
         for row_id in row_ids
     ]
     excluded.sort(key=lambda row: (row.posted_on, row.id), reverse=True)
     chosen = [row.id for row in excluded if row.reason == "left_out_by_owner"]
-    # A category that does not count is no gap either.
+    # These two kinds do not count on purpose, so nothing is missing.
     settled = ("left_out_by_owner", "not_counted_category")
     uncounted = [row.id for row in excluded if row.reason not in settled]
 

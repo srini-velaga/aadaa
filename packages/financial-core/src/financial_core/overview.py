@@ -5,7 +5,7 @@ The rules and their reasons are in docs/adr/0011-overview-and-coverage.md.
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date
 from decimal import Decimal
@@ -53,6 +53,8 @@ class DayTotals:
     # Unavailable USD accounts whose balance was known on an earlier day.
     gaps: tuple[UUID, ...]
     oldest_balance: date | None
+    # Included accounts whose balance is worked out from transactions. See ADR 0038.
+    estimated: frozenset[UUID] = frozenset()
 
     @property
     def partial(self) -> bool:
@@ -85,6 +87,7 @@ def net_worth_by_day(
     accounts: Iterable[Account],
     balances: Iterable[DatedBalance],
     days: Sequence[date],
+    estimates: Iterable[DatedBalance] = (),
 ) -> list[DayTotals]:
     """Total the latest balance of every account on each day, in order.
 
@@ -92,12 +95,58 @@ def net_worth_by_day(
     each account carries. An archived account counts on the days before the UTC
     day it was archived. A typed-in account that a bank's account continues counts
     until the day of the first known balance there, and the other one from then on.
+
+    An estimate counts only before the first known balance of its account, and not on a
+    day for which the owner typed one in.
     """
     if any(a >= b for a, b in pairwise(days)):
         raise ValueError("Expected distinct days in order")
     owned = list(accounts)
     usd_net_worth(owner_id, owned)  # Rejects duplicates and other owners.
-    history: dict[UUID, list[DatedBalance]] = {a.id: [] for a in owned}
+    history = _by_account(owned, balances)
+    guesses = _by_account(owned, estimates)
+    for account_id, entries in guesses.items():
+        reported = _first_known(history[account_id])
+        if entries and entries[-1].as_of >= reported:
+            raise ValueError("Expected estimates before the first known balance")
+    # Per account, the first day that it counts and the first that it no longer does.
+    starts: dict[UUID, date] = {}
+    ends = {a.id: archived_on(a) for a in owned}
+    continued = continued_accounts({a.id: a for a in owned})
+    typed_in = {new_id: old_id for old_id, new_id in continued.items()}
+    for old_id, new_id in continued.items():
+        starts[new_id] = _first_known(history[new_id])
+        ends[old_id] = min(starts[new_id], ends[new_id])
+
+    totals = []
+    for day in days:
+        counted = {
+            a.id for a in owned if starts.get(a.id, date.min) <= day < ends[a.id]
+        }
+        estimated: dict[UUID, DatedBalance] = {}
+        for account_id, entries in guesses.items():
+            guess = _latest(entries, day)
+            if guess is None or day >= _first_known(history[account_id]):
+                continue
+            old = typed_in.get(account_id)
+            if old is not None and old in counted:
+                typed = _latest(history[old], day)
+                if typed is not None and typed.amount is not None:
+                    continue
+                counted.remove(old)
+            if day < ends[account_id]:
+                counted.add(account_id)
+                estimated[account_id] = guess
+        accounts_then = [a for a in owned if a.id in counted]
+        totals.append(_on(owner_id, accounts_then, history, day, estimated))
+    return totals
+
+
+def _by_account(
+    accounts: Iterable[Account], balances: Iterable[DatedBalance]
+) -> dict[UUID, list[DatedBalance]]:
+    """Each account's balances, oldest first."""
+    history: dict[UUID, list[DatedBalance]] = {a.id: [] for a in accounts}
     for entry in sorted(balances, key=attrgetter("as_of")):
         if entry.account_id not in history:
             raise ValueError("Expected balances in the owner's accounts")
@@ -105,22 +154,17 @@ def net_worth_by_day(
         if entries and entries[-1].as_of == entry.as_of:
             raise ValueError("Expected one balance per account and date")
         entries.append(entry)
-    # Per account, the first day that it counts and the first that it no longer does.
-    starts: dict[UUID, date] = {}
-    ends = {a.id: archived_on(a) for a in owned}
-    for old_id, new_id in continued_accounts({a.id: a for a in owned}).items():
-        known = (e.as_of for e in history[new_id] if e.amount is not None)
-        starts[new_id] = next(known, date.max)
-        ends[old_id] = min(starts[new_id], ends[new_id])
-    return [
-        _on(
-            owner_id,
-            [a for a in owned if starts.get(a.id, date.min) <= day < ends[a.id]],
-            history,
-            day,
-        )
-        for day in days
-    ]
+    return history
+
+
+def _first_known(entries: Iterable[DatedBalance]) -> date:
+    """The first day with a known balance, or the end of time."""
+    return next((e.as_of for e in entries if e.amount is not None), date.max)
+
+
+def _latest(entries: list[DatedBalance], day: date) -> DatedBalance | None:
+    position = bisect_right(entries, day, key=attrgetter("as_of"))
+    return entries[position - 1] if position else None
 
 
 def archived_on(account: Account) -> date:
@@ -134,20 +178,20 @@ def _on(
     accounts: Iterable[Account],
     history: dict[UUID, list[DatedBalance]],
     day: date,
+    estimated: Mapping[UUID, DatedBalance],
 ) -> DayTotals:
     counted: list[Account] = []
     gaps: list[UUID] = []
     dates: dict[UUID, date] = {}
     for account in accounts:
         entries = history[account.id]
-        position = bisect_right(entries, day, key=attrgetter("as_of"))
-        latest = entries[position - 1] if position else None
+        latest = estimated.get(account.id) or _latest(entries, day)
         amount = None if latest is None else latest.amount
         counted.append(replace(account, balance=amount, archived_at=None))
         if latest is not None and amount is not None:
             dates[account.id] = latest.as_of
         elif account.currency == "USD" and any(
-            entry.amount is not None for entry in entries[:position]
+            entry.amount is not None for entry in entries if entry.as_of <= day
         ):
             gaps.append(account.id)
     net: NetWorth = usd_net_worth(owner_id, counted)
@@ -169,6 +213,7 @@ def _on(
         unsupported=net.unsupported,
         gaps=tuple(gaps),
         oldest_balance=min((dates[i] for i in included), default=None),
+        estimated=included & estimated.keys(),
     )
 
 

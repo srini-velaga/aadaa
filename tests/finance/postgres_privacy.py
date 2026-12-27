@@ -32,6 +32,7 @@ from financial_core.connections import RETRY_DELAYS
 from financial_core.investments import HoldingsSnapshot, Position, Security
 from financial_core.jobs import JobCause
 from financial_core.ledger import Category
+from financial_core.own_categories import CountsAs
 from financial_core.privacy import Action
 from postgres import admin, runtime  # noqa: F401
 from postgres_jobs import Killed, System, running_system
@@ -73,6 +74,7 @@ from database.models import (
     Erasure,
     Identity,
     ImportRecord,
+    OwnCategory,
     Owner,
     Passkey,
     PasskeySession,
@@ -82,6 +84,7 @@ from database.models import (
     TransactionRow,
     UnreadableRow,
 )
+from database.own_categories import add_category
 from database.privacy import ask_to_confirm, request_erasure
 from database.private import private_engine
 from database.provision_private import provision_private
@@ -261,7 +264,8 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
     with owner_transaction(engine, owner) as conn:
         out = record(conn, owner, "out", merchant=SHOP, account_id=CHECKING)
         back = record(conn, owner, "back", "75", account_id=CARD)
-        assert set_category(conn, owner, out, Category.DINING)
+        trips = add_category(conn, owner, "Synthetic trips", CountsAs.SPENDING)
+        assert set_category(conn, owner, out, trips.id)
         assert set_left_out(conn, owner, out, True)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
@@ -984,9 +988,10 @@ def record_balance_for(conn: sa.Connection, owner: UUID) -> None:
 
 
 def test_rollback_and_upgrade(two: Owners) -> None:
-    # A rule stops the rollback as well, see postgres_category_rules.py.
+    # These stop the rollback as well, see their own tests.
     with two.admin.begin() as conn:
         conn.execute(sa.delete(CategoryRule))
+        conn.execute(sa.delete(OwnCategory))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])
     with pytest.raises(sa.exc.IntegrityError):

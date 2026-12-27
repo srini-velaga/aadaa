@@ -626,6 +626,27 @@ def test_a_rule_that_marks_both_sides_matches_them() -> None:
     assert_totals(result, "0", "0")
 
 
+def test_own_categories_split_spending_and_count_like_the_built_in_ones() -> None:
+    pets, trips = UUID(int=901), UUID(int=902)
+    rows = [
+        row(1, CHECKING, "-5", rule=Category.OTHER),
+        replace(row(2, CHECKING, "-7", rule=Category.OTHER), rule_own_category=pets),
+        replace(
+            row(3, CARD, "2", override=Category.OTHER, rule=INCOME),
+            user_own_category=pets,
+        ),
+        replace(row(4, CHECKING, "-9", override=TRANSFER), user_own_category=trips),
+    ]
+    result = flow(rows)
+    assert_totals(result, "0", "10")
+    # Equal amounts have a fixed order, too.
+    assert [(name, amount.amount) for name, amount in result.categories] == [
+        (pets, Decimal(5)),
+        (Category.OTHER, Decimal(5)),
+    ]
+    assert (result.not_counted, result.one_sided) == (ids(4), ())
+
+
 def test_money_moved_by_a_rule_waits_with_the_side_that_still_counts() -> None:
     """Else the same dollar is income when it is earned and again when it is moved."""
     before = [
@@ -730,7 +751,7 @@ def test_money_received_from_people_is_kept_apart() -> None:
     ]
     flow = cash_flow(OWNER, ACCOUNTS, rows)
     assert (flow.income.amount, flow.spending.amount) == (Decimal(1000), Decimal(0))
-    assert flow.received == ids(2, 3, 4)
+    assert flow.not_counted == ids(2, 3, 4)
     # It has a name, so nobody has to look at it.
     assert flow.unclassified == ()
 
@@ -755,7 +776,7 @@ def test_a_label_never_answers_for_a_possible_transfer() -> None:
     no = [TransferDecision(pair(1, 2), False), TransferDecision(pair(3, 4), False)]
     flow = cash_flow(OWNER, ACCOUNTS, rows, no)
     assert (flow.income.amount, flow.spending.amount) == (Decimal(25), Decimal(65))
-    assert flow.received == ids(2)
+    assert flow.not_counted == ids(2)
 
 
 def test_labels_never_change_a_match_or_what_is_spent() -> None:
@@ -787,4 +808,4 @@ def test_labels_never_change_a_match_or_what_is_spent() -> None:
             assert after.transfers == before.transfers
             assert after.spending == before.spending
             assert after.one_sided == before.one_sided
-            assert {*after.unclassified, *after.received} <= {*before.unclassified}
+            assert {*after.unclassified, *after.not_counted} <= {*before.unclassified}

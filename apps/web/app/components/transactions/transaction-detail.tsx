@@ -25,6 +25,7 @@ import {
 } from "./transactions.format";
 import { SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
+  AddCategory,
   CategorySaveStatus,
   LeftOutSaveStatus,
   RuleChoice,
@@ -46,6 +47,7 @@ export interface TransactionDetailProps {
   onSwitch?: (transaction: TransactionRecord) => void;
   accounts: readonly TransactionAccountOption[] | null;
   categories: readonly TransactionCategoryOption[];
+  onAddCategory?: AddCategory;
   /** Progress of this transaction's latest save, which can outlive the dialog. */
   save?: CategorySaveStatus;
   onSave?: (categoryOverride: string | null) => void;
@@ -93,6 +95,7 @@ export function TransactionDetail({
   onSwitch,
   accounts,
   categories,
+  onAddCategory,
   save,
   onSave,
   ruleSave,
@@ -214,6 +217,7 @@ export function TransactionDetail({
           <CategoryForm
             transaction={transaction}
             categories={categories}
+            onAdd={onAddCategory}
             save={save}
             onSave={onSave}
             ruleSave={ruleSave}

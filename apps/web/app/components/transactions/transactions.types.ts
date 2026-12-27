@@ -10,7 +10,21 @@ export interface TransactionCategoryOption {
   label: string;
   /** Whether money out in it counts as spending. */
   spending: boolean;
+  /** How it counts, for one that the person added. */
+  own?: CountsAs;
 }
+
+export type CountsAs = "spending" | "income" | "not_counted";
+
+export interface NewCategory {
+  name: string;
+  countsAs: CountsAs;
+}
+
+export type AddCategoryResult =
+  { ok: true; id: string } | { ok: false; error: string };
+
+export type AddCategory = (input: NewCategory) => Promise<AddCategoryResult>;
 
 /** Why a transaction is not in income and spending: a finance rule or the owner. */
 export interface TransactionExclusion {

@@ -214,6 +214,7 @@ ERASABLE = (
     "import_previews",
     "imports",
     "job_outbox",
+    "own_categories",
     "owners",
     "page_openings",
     "passkey_sessions",

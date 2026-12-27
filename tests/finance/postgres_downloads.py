@@ -7,24 +7,27 @@ import csv
 import io
 import json
 import logging
+import sys
 from base64 import b64encode
 from datetime import date
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from financial_core.ledger import Category
+from financial_core.own_categories import CountsAs, OwnCategory
 from postgres import admin, runtime  # noqa: F401
 from postgres_ledger import record
 from postgres_overview import owners  # noqa: F401
 from postgres_privacy import SHOP, Owners, owned, two  # noqa: F401
 from postgres_sync import CARD, CHECKING, worker  # noqa: F401
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from database.category_rules import save_rule
 from database.connection import owner_transaction
 from database.ledger import set_category
+from database.own_categories import add_category, own_categories, remove_category
 
 LIST = "/v1/transactions"
 DOWNLOAD = LIST + "/download"
@@ -92,6 +95,8 @@ def test_a_file_holds_exactly_the_filtered_list(
         record(conn, owner, "sent", merchant="Zelle to Sam", provider_category=None)
         own = record(conn, owner, "own", "0.123456789012345678")
         assert set_category(conn, owner, own, Category.TRAVEL)
+        pets = add_category(conn, owner, "=Pets", CountsAs.SPENDING)
+        assert set_category(conn, owner, record(conn, owner, "vet"), pets.id)
         kiosk = record(conn, owner, "kiosk", merchant="Synthetic kiosk")
         assert save_rule(conn, owner, kiosk, Category.HEALTH, "kiosk", 1)
     names = {a["id"]: a["name"] for a in two.call(1, "GET", "/v1/accounts", 200)}
@@ -105,6 +110,7 @@ def test_a_file_holds_exactly_the_filtered_list(
         {"category": "health"},
         {"category": "uncategorized"},
         {"category": "sent_to_people"},
+        {"category": str(pets.id)},
         {"status": "pending"},
         {"search": "  CAFÉ "},
         {"search": "synthetic", "status": "posted", "account_id": str(CHECKING)},
@@ -119,7 +125,9 @@ def test_a_file_holds_exactly_the_filtered_list(
                 "merchant": row["merchant"],
                 "amount": row["amount"],
                 "currency": row["currency"],
-                "category": row["category_override"]
+                "category": "=Pets"
+                if row["category_override"] == str(pets.id)
+                else row["category_override"]
                 or row["rule_category"]
                 or row["provider_category"]
                 or row["automatic_category"],
@@ -139,7 +147,11 @@ def test_a_file_holds_exactly_the_filtered_list(
             {name: value or None for name, value in row.items()} for row in cells
         ] == [
             row
-            | {"merchant": "'" + SHOP if row["merchant"] == SHOP else row["merchant"]}
+            | {
+                name: "'" + row[name]
+                for name, risky in (("merchant", SHOP), ("category", "=Pets"))
+                if row[name] == risky
+            }
             for row in expected
         ]
         assert found["content"].startswith('\ufeff"' + '","'.join(COLUMNS) + '"\r\n')
@@ -152,6 +164,28 @@ def test_a_file_holds_exactly_the_filtered_list(
     assert len(listed(two, category="sent_to_people")) == 1
     kinds = {row["exclusion"]["kind"] for row in listed(two) if row["exclusion"]}
     assert {"pending", "left_out_by_owner"} <= kinds
+
+
+def test_a_category_removed_meanwhile_does_not_stop_a_file(
+    two: Owners,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = two.ids[1]
+    with two.admin.begin() as conn:
+        pets = add_category(conn, owner, "Pets", CountsAs.INCOME)
+        row = record(conn, owner, "vet", merchant="Synthetic vet")
+        assert set_category(conn, owner, row, pets.id)
+
+    # Another tab removes it between the two reads.
+    def names(conn: Connection, owner_id: UUID) -> list[OwnCategory]:
+        with two.admin.begin() as other:
+            remove_category(other, owner, pets.id, 1)
+        return own_categories(conn, owner_id)
+
+    module = sys.modules["finance_api.downloads"]
+    monkeypatch.setattr(module, "own_categories", names)
+    found = download(two, "json", {"search": "Synthetic vet"})
+    assert [row["category"] for row in json.loads(found["content"])] == ["income"]
 
 
 def test_only_the_owners_own_rows_and_only_with_a_new_code(

@@ -20,6 +20,7 @@ from .imports import router as imports
 from .limits import BodyLimit
 from .linking import router as linking
 from .overview import router as overview
+from .own_categories import router as own_categories
 from .pages import router as pages
 from .passkeys import router as passkeys
 from .privacy import router as privacy
@@ -31,6 +32,7 @@ app.include_router(demo_router)
 app.include_router(transactions)
 app.include_router(downloads)
 app.include_router(category_rules)
+app.include_router(own_categories)
 app.include_router(holdings)
 app.include_router(overview)
 app.include_router(imports)
