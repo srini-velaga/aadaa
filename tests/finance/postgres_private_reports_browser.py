@@ -353,10 +353,10 @@ def test_browser_estimates_what_a_new_bank_did_not_report(
         expect(balances).to_contain_text(
             "+$150.00 (+17.65%) in cash minus cards since Dec 31, 2025, estimated"
         )
-        expect(balances).to_contain_text("without Maple, whose earlier balances")
         # Those speak of the reported balances alone.
         balances.locator("summary").first.press("Enter")
         expect(balances).to_contain_text("2 of 2 accounts included")
+        expect(balances).to_contain_text("past balances are not known: Maple.")
         expect(balances).not_to_contain_text("The change is left out")
         hills = balances.get_by_role("slider", name="Cash minus cards by month")
         hills.press("ArrowLeft")

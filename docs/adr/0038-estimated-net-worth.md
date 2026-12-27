@@ -74,7 +74,7 @@ as a transaction is.
 ## What can be wrong
 
 - **One missing transaction makes every earlier day wrong** by its amount. The page says so
-  below the hills. A transaction that [could not be saved](0016-transaction-sync.md#gaps)
+  behind the count of included accounts. A transaction that [could not be saved](0016-transaction-sync.md#gaps)
   also marks the account's days as partial.
 - **A transaction that posts on the day of the first balance, but after the bank was read,**
   is taken off although that balance did not have it. The next balance is right.

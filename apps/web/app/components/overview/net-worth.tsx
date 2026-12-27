@@ -9,11 +9,7 @@ import { Ground } from "../hills/ground";
 import { HillsScene } from "../hills/hills-scene";
 import { BESIDE_SUN, Sun } from "../hills/sun";
 import { scaleOf } from "../hills/hills";
-import {
-  accountName,
-  formatTransactionDate as date,
-} from "../transactions/transactions.format";
-import type { AccountNames } from "./coverage";
+import { formatTransactionDate as date } from "../transactions/transactions.format";
 import { money, signed } from "./format";
 import { SceneAmount } from "./tile";
 
@@ -151,39 +147,13 @@ function openMonth({ interval, day, as_of }: Overview) {
   return interval === "month" && as_of.slice(0, 7) <= month ? month : null;
 }
 
-/** Where the lighter hills come from, and what they leave out. */
-function AboutTheEstimate({
-  estimate: { covers, left_out, reported_from },
-  accounts,
-}: {
-  estimate: Schema["EstimatedHistory"];
-  accounts: AccountNames;
-}) {
-  const names = left_out.map((id) => accountName(id, accounts));
-  const without = accounts
-    ? `${new Intl.ListFormat("en-US").format(names)},`
-    : "the accounts";
-  return (
-    <p className="basis-full text-ink">
-      Every balance is reported from {date(reported_from)}. The dashed line
-      before that is estimated from your transactions, so one missing
-      transaction makes every earlier day wrong.
-      {covers === "cash_and_cards" &&
-        ` The hills show cash minus cards, without ${without} whose earlier balances are not known.`}
-    </p>
-  );
-}
-
 export function NetWorth({
   report,
-  accounts = null,
   announce = true,
   children,
 }: {
   /** Left out while loading. */
   report?: Overview;
-  /** To name the accounts that an estimate leaves out. */
-  accounts?: AccountNames;
   announce?: boolean;
   /** What the figure covers, below the tile. */
   children?: ReactNode;
@@ -322,10 +292,10 @@ export function NetWorth({
                   , not zero.
                 </>
               )}
+              {estimate &&
+                drawn &&
+                `${scale?.low === 0 ? "." : ""} The dashed line is an estimate.`}
             </p>
-            {estimate && drawn && (
-              <AboutTheEstimate estimate={estimate} accounts={accounts} />
-            )}
             {!known && report.net_worth === null && (
               <p className="basis-full">
                 No net worth is known for this period yet. The hills appear once

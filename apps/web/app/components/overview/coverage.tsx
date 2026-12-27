@@ -1,5 +1,6 @@
 import type { components } from "@finance/api-client";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { formatTimestamp } from "../account-format";
 import {
   accountName,
@@ -60,9 +61,12 @@ export function coverageText({
 export function Coverage({
   report,
   accounts,
+  children,
 }: {
   report: Report;
   accounts: AccountNames;
+  /** What else there is to know, before the rest. */
+  children?: ReactNode;
 }) {
   const read = formatTimestamp(report.as_of);
   const oldest = "oldest_balance" in report && report.oldest_balance;
@@ -71,6 +75,7 @@ export function Coverage({
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
         {coverageText(report)}
       </summary>
+      {children}
       {oldest && <p>Oldest included balance {date(oldest)}</p>}
       {read && (
         <p>

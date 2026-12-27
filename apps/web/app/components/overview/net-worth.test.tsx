@@ -1,6 +1,7 @@
 import type { components } from "@finance/api-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { Balances } from "./balances";
 import { NetWorth } from "./net-worth";
 
 type Report = components["schemas"]["Overview"];
@@ -185,7 +186,7 @@ const guess = (
   names: typeof accounts | null = accounts,
 ) =>
   renderToStaticMarkup(
-    <NetWorth
+    <Balances
       report={{
         ...report,
         ...over,
@@ -242,10 +243,35 @@ it("names the estimated months in the table", () => {
   expect(table.match(/>Complete<\/td>/g)).toHaveLength(1);
 });
 
-it("says what a missing transaction does", () => {
-  expect(guess()).toContain(
-    "Every balance is reported from Dec 26, 2025. The dashed line before that is estimated from your transactions, so one missing transaction makes every earlier day wrong.",
-  );
+it("says in a few words what the dashed line is, and the rest on request", () => {
+  const html = guess({ covers: "cash_and_cards", left_out: ["ira"] });
+  expect(html).toContain("</time>. The dashed line is an estimate.</p>");
+  const folded = /<details.*?<\/details>/.exec(html)![0];
+  expect(folded).toContain("1 of 1 accounts included</summary>");
+  for (const words of [
+    "worked out from your transactions up to Dec 26, 2025. A missing one makes every earlier day wrong.",
+    "Not in the hills, because past balances are not known: My IRA.",
+  ]) {
+    expect(html.split(words)).toHaveLength(2);
+    expect(folded).toContain(words);
+  }
+  expect(guess()).not.toContain("Not in the hills");
+});
+
+it("leaves out warnings about the reported balances alone", () => {
+  const warnings = [
+    {
+      code: "change_unavailable",
+      message: "Other accounts.",
+      account_ids: [],
+      transaction_ids: [],
+    },
+  ] as Report["warnings"];
+  expect(guess({}, { warnings })).not.toContain("Other accounts.");
+  const plain = { ...report, warnings };
+  expect(
+    renderToStaticMarkup(<Balances report={plain} accounts={accounts} />),
+  ).toContain("Other accounts.");
 });
 
 it("calls the hills cash minus cards without the investments", () => {
@@ -256,17 +282,8 @@ it("calls the hills cash minus cards without the investments", () => {
   expect(html).toContain(
     "</strong> in cash minus cards since Oct 31, 2025<span",
   );
-  expect(html).toContain(
-    "The hills show cash minus cards, without My IRA, whose earlier balances are not known.",
-  );
   expect(html).toContain("View cash minus cards as a table");
   expect(html).toContain(">Cash minus cards</th>");
-  const unnamed = guess(
-    { covers: "cash_and_cards", left_out: ["ira"] },
-    {},
-    null,
-  );
-  expect(unnamed).toContain("without the accounts whose earlier balances");
 });
 
 it("does not draw a line where another account starts", () => {

@@ -639,8 +639,9 @@ def test_estimated_months(
     word = top.get_by_text("estimated")
     expect(word).to_have_count(1)
     assert box(word)["width"] <= 1
-    note = ready.get_by_text("one missing transaction makes every earlier day wrong")
-    expect(note).to_contain_text("without Synthetic savings, whose earlier balances")
+    expect(ready.get_by_text("The dashed line is an estimate.")).to_be_visible()
+    note = ready.get_by_text("Not in the hills, because")
+    expect(note).to_be_hidden()
     # The lighter part ends at the first month with reported balances.
     hill = box(top.locator("[data-part=hill]"))
     light = box(top.locator("[data-part=estimate]"))
@@ -666,6 +667,9 @@ def test_estimated_months(
     assert box(top) == size and box(hills) == place
     assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
+    ready.get_by_text("1 of 2 accounts included").first.click()
+    expect(note).to_contain_text("not known: Synthetic savings.")
+    expect(ready.get_by_text("A missing one makes every earlier")).to_be_visible()
     table = ready.get_by_role("region", name="Cash minus cards table")
     ready.get_by_text("View cash minus cards as a table").click()
     expect(table.get_by_role("cell", name="Estimated", exact=True)).to_have_count(11)

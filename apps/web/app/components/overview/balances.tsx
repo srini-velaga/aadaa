@@ -2,6 +2,10 @@ import type { components } from "@finance/api-client";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
+  accountName,
+  formatTransactionDate as date,
+} from "../transactions/transactions.format";
+import {
   ABOUT_THE_RANGE,
   Coverage,
   PossibleCopies,
@@ -9,7 +13,8 @@ import {
 } from "./coverage";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 
-type Overview = components["schemas"]["Overview"];
+type Schema = components["schemas"];
+type Overview = Schema["Overview"];
 
 function Card({ children }: { children: ReactNode }) {
   return (
@@ -45,6 +50,31 @@ function FirstStep({
   );
 }
 
+/** Folded away, because the dashed line is enough at a glance. */
+function AboutTheEstimate({
+  estimate: { left_out, reported_from },
+  accounts,
+}: {
+  estimate: Schema["EstimatedHistory"];
+  accounts: AccountNames;
+}) {
+  const names = left_out.map((id) => accountName(id, accounts));
+  return (
+    <>
+      <p>
+        The dashed line is worked out from your transactions up to{" "}
+        {date(reported_from)}. A missing one makes every earlier day wrong.
+      </p>
+      {accounts && names.length > 0 && (
+        <p>
+          Not in the hills, because past balances are not known:{" "}
+          {new Intl.ListFormat("en-US").format(names)}.
+        </p>
+      )}
+    </>
+  );
+}
+
 export function Balances({
   report,
   accounts,
@@ -60,7 +90,7 @@ export function Balances({
       return (
         <>
           <FirstStep archived={past} warnings={report.warnings} />
-          {past && <NetWorth report={report} accounts={accounts} />}
+          {past && <NetWorth report={report} />}
         </>
       );
     }
@@ -72,18 +102,24 @@ export function Balances({
       </NetWorthFrame>
     );
   }
+  // An API from before RKI-188 does not send it.
+  const estimate = report.estimated_history ?? null;
   // Those speak of the known balances alone, and the hills show more than that.
   const warnings = report.warnings.filter(
     ({ code }) => !ABOUT_THE_RANGE.has(code),
   );
   return (
     <section aria-label="Balances" className="grid grid-cols-1 gap-4">
-      <NetWorth report={report} accounts={accounts}>
+      <NetWorth report={report}>
         <PossibleCopies warnings={report.warnings} />
         <Coverage
-          report={report.estimated_history ? { ...report, warnings } : report}
+          report={estimate ? { ...report, warnings } : report}
           accounts={accounts}
-        />
+        >
+          {estimate && (
+            <AboutTheEstimate estimate={estimate} accounts={accounts} />
+          )}
+        </Coverage>
       </NetWorth>
     </section>
   );
