@@ -246,6 +246,19 @@ def test_the_list_and_the_reasons_agree_with_the_totals() -> None:
         ("Payment to CRD 4321 Confirmation# 8812ab", "Payment to CRD 4321"),
         ("Payment to CRD 8765 Confirmation# abcdef", "Payment to CRD 8765"),
         ("SYNTH CARD x1234", "SYNTH CARD x1234"),
+        ("Payment to Card #1234", "Payment to Card #1234"),
+        ("Payment to Card# 1234", "Payment to Card# 1234"),
+        ("PMT VISA XXXX-XXXX-XXXX-1234", "PMT VISA XXXX-XXXX-XXXX-1234"),
+        ("PMT VISA XXXX XXXX XXXX 1234", "PMT VISA XXXX XXXX XXXX 1234"),
+        ("PMT VISA 4147XXXXXXXX1234 0105", "PMT VISA 4147XXXXXXXX1234"),
+        ("PMT VISA *1234", "PMT VISA *1234"),
+        ("Synth card ending in 51234", "Synth card ending in 51234"),
+        ("Synth card ending in #1234.", "Synth card ending in #1234."),
+        ("SYNTH E-PAYMENT 5678 WEB ID: 2510020270", "SYNTH E-PAYMENT 5678 WEB ID:"),
+        # A day, a year or a reference is not the number of a card.
+        ("SYNTH CARD 2024-01-15 PAYMENT 0115 2024", "SYNTH CARD PAYMENT"),
+        ("SYNTH EPAYMENT ACH PMT X1234", "SYNTH EPAYMENT ACH PMT"),
+        ("SYNTH CARD Transaction#: abcdefg", "SYNTH CARD"),
         # What follows a reference can be the card.
         ("BILL PMT 123456 SYNTH AIR CARD", "BILL PMT SYNTH AIR CARD"),
         ("BILL PMT 987654 SYNTH STORE CARD", "BILL PMT SYNTH STORE CARD"),
@@ -265,5 +278,12 @@ def test_telling_cards_apart_by_the_description(
     # The database compares small letters.
     lower = " ".join(description.lower().split())
     assert card_keyword(lower) == expected.lower()
-    long = card_keyword(f"{'a' * 300} ending in 1234")
-    assert len(long) <= 100 and long.endswith("1234")
+
+
+def test_a_very_long_name_keeps_the_digits_of_the_card() -> None:
+    long = card_keyword(f"{'a' * 300} ending in 1234 {'b' * 300}")
+    assert len(long) == 100 and long.endswith("1234")
+    # Any length is read in one go.
+    for odd in ("." * 50_000, "x" * 50_000 + "1", "* " * 20_000):
+        assert len(card_keyword(odd)) <= 100
+    assert card_keyword("\u00a0") == ""

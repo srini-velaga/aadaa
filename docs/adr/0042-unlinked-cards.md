@@ -43,9 +43,9 @@ it back restores the totals as they were.
 
 Those with the same description, without the numbers in it that differ each time, such as
 references and dates. The last digits of a card stay part of it, as in “ending in 1234”,
-“XXXX1234” or “CRD 1234”. All the other words have to be the same. Where a reference does not
-look like one, a card is asked about again. That is better than giving one card's answer to
-another card.
+“XXXX1234”, “CRD 1234” or a “1234” that can't be a day or a year. All the other words have to
+be the same. Where a reference does not look like one, a card is asked about again. That is
+better than giving one card's answer to another card.
 
 ## Limits
 

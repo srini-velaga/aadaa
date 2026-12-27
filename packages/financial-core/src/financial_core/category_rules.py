@@ -91,10 +91,30 @@ def suggested_keyword(description: str) -> str:
     return keyword[:MAX_KEYWORD].strip()
 
 
-# The last digits of a card, as in “ending in 1234”, “XXXX1234” or “CRD 1234”.
-_CARD_NUMBER = re.compile(
-    r"(\bending( in)?|\b(crd|card)|\bx+|\*+|\.{2,}|…) ?\d{4}\b", re.I
-)
+def _says_card(word: str) -> bool:
+    return word.casefold().rstrip("#:") in ("card", "crd")
+
+
+def _is_card_number(words: list[str], i: int) -> bool:
+    """Whether a word has the last digits of a card, as banks write them."""
+    word = words[i].casefold().rstrip(".,;:)")
+    before = [each.casefold() for each in words[max(i - 2, 0) : i]]
+    # “ending in 1234”, and American Express has five digits.
+    if before[-1:] == ["ending"] or before == ["ending", "in"]:
+        return re.fullmatch(r"[#*x]?(\d-)?\d{4,5}", word) is not None
+    if not re.fullmatch(r"\d{4}", word[-4:]):
+        return False
+    rest = word[:-4]
+    if before and _says_card(before[-1]) and rest in ("", "#", "x"):
+        return True
+    # “XXXX1234”, “4111********1234”, “...1234” or “XXXX 1234”.
+    mask = (rest or "".join(before[-1:])).rstrip("-")
+    if mask.endswith(("xx", "*", "•", "…", "..")):
+        return True
+    # “1234” alone, unless it looks like a day such as 0105, or a year.
+    return not rest and not re.fullmatch(
+        r"(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])|(19|20)\d\d", word
+    )
 
 
 def card_keyword(description: str) -> str:
@@ -103,23 +123,20 @@ def card_keyword(description: str) -> str:
     It leaves out only what differs each time. Where it leaves out too little, a card is
     asked about again. Too much would give one card's answer to another card.
     """
-    whole = " ".join(re.split(r"[ \t\r\n\f\v]+", description.strip()))
-    numbers = [found.span() for found in _CARD_NUMBER.finditer(whole)]
-    kept: list[str] = []
-    after_sign = False
-    for word in re.finditer(r"[^ ]+", whole):
-        of_card = any(
-            start < word.end() and word.start() < end for start, end in numbers
-        )
-        # “Confirmation# abcd” is a reference too.
-        if of_card or not (_is_number(word.group()) or after_sign):
-            kept.append(word.group())
-        after_sign = word.group().endswith("#")
-    name = " ".join(kept)
+    words = re.split(r"[ \t\r\n\f\v]+", description.strip())
+    name, needed, after_sign = "", 0, False
+    for i, word in enumerate(words):
+        of_card = not after_sign and _is_card_number(words, i)
+        if of_card or _says_card(word) or not (after_sign or _is_number(word)):
+            name = f"{name} {word}".strip()
+        if of_card:
+            needed = len(name)
+        # “Confirmation# abcd” is a reference, and “Card# 1234” is not.
+        after_sign = word.rstrip(":").endswith("#") and not _says_card(word)
     if len(name) < MIN_KEYWORD:
-        name = whole
+        name = " ".join(words)
     # A name that is too long loses its beginning rather than the digits of the card.
-    end = max([MAX_KEYWORD, *(found.end() for found in _CARD_NUMBER.finditer(name))])
+    end = max(MAX_KEYWORD, needed)
     return name[end - MAX_KEYWORD : end].strip()
 
 

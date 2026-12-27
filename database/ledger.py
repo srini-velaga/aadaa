@@ -1143,7 +1143,7 @@ def load_ledger(
                 else rules.rule_for(row.merchant_key, row.known_since, original)
             )
             card = (
-                card_keyword(row.merchant_key)
+                card_keyword(row.merchant_key) or None
                 if not demo and original == Category.CARD_PAYMENT and row.merchant_key
                 else None
             )
