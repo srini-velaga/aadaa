@@ -24,8 +24,10 @@ from financial_core.breakdown import (
     month_shift,
     vendor_key,
 )
+from financial_core.card_rewards import RateKind, RewardUnit
 from financial_core.cash_flow import TransferDecision
 from financial_core.connections import ConnectionState
+from financial_core.estimated_rewards import AddedRate, HeldCard, counts, stands_for
 from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.recurring import RecurringPayment, Rhythm
 
@@ -50,6 +52,8 @@ SPLIT = timedelta(days=3)
 SMALLEST_PAY = Decimal(100)
 # A recurring payment that went up by less than this is no news.
 SMALLEST_RISE = Decimal(1)
+# New bonus categories of a card are told this long before their quarter begins.
+AHEAD = timedelta(days=14)
 # Names that say what it is. The first that is found decides, so the short ones, which
 # can mean something else, come last.
 _NAMES = (
@@ -67,6 +71,7 @@ class AlertKind(StrEnum):
     USUAL_REACHED = "usual_reached"
     PAYCHECK = "paycheck"
     PRICE_RISE = "price_rise"
+    NEW_QUARTER = "new_quarter"
 
 
 @dataclass(frozen=True)
@@ -110,6 +115,18 @@ class PriceAlert:
     @property
     def rise(self) -> Money:
         return self.amount - self.before
+
+
+@dataclass(frozen=True)
+class QuarterAlert:
+    id: str
+    account_id: UUID
+    card: str
+    unit: RewardUnit
+    rate: Decimal
+    # The first and the last day of the quarter.
+    starts_on: date
+    ends_on: date
 
 
 @dataclass(frozen=True)
@@ -363,3 +380,47 @@ def _price_alert(payment: RecurringPayment, today: date) -> PriceAlert | None:
         before=before,
         amount=amount,
     )
+
+
+def quarter_alerts(
+    card: HeldCard, card_id: str, name: str, unit: RewardUnit, today: date
+) -> list[QuarterAlert]:
+    """Tell about the quarters of a rotating card that have no category yet.
+
+    The next quarter comes before the current one. The card list never says which
+    categories a quarter has, so only the owner can add them.
+    """
+    rotating = [d for d in card.rates if d.rate.kind == RateKind.ROTATING]
+    now = [d.rate.rate for d in rotating if counts(d, today)]
+    if not now:
+        return []
+    # Also at an earlier rate, because the list can change it during the quarter.
+    own = [a for a in card.added if any(stands_for(a, d) for d in rotating)]
+    this = date(today.year, (today.month - 1) // 3 * 3 + 1, 1)
+    found = []
+    for start in (month_shift(this, 3), this):
+        last = month_shift(start, 3) - timedelta(days=1)
+        if today < start - AHEAD or any(_is_for(a, start, last) for a in own):
+            continue
+        found.append(
+            QuarterAlert(
+                # The code stands for the account and the card without naming them.
+                id=f"{AlertKind.NEW_QUARTER}:{uuid5(card.account_id, card_id)}:{start}",
+                account_id=card.account_id,
+                card=name,
+                unit=unit,
+                rate=max(now),
+                starts_on=start,
+                ends_on=last,
+            )
+        )
+    return found
+
+
+def _is_for(own: AddedRate, start: date, last: date) -> bool:
+    """Whether it begins in the quarter or lasts until its end.
+
+    One that only runs into the first days was for the quarter before.
+    """
+    first, end = own.starts_on or date.min, own.ends_on or date.max
+    return start <= first <= last or first <= last <= end

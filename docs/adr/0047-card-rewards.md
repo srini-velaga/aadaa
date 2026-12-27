@@ -15,7 +15,9 @@ The owner of aadaa decided on 2026-12-27:
 - A point or a mile counts as one cent, for now.
 - Every rate is shown. One that we can't match, such as wholesale clubs, has no amount, and its
   purchases count at the card's normal rate.
-- Rotating categories count as activated. Nobody is asked.
+- Rotating categories count as activated. Nobody is asked. An
+  [alert](0043-alerts.md#new-categories-of-a-card) before each quarter reminds the owner to do it and
+  to add them.
 - Refunds lower what was earned. Payments, fees and cash advances earn nothing.
 - A rate that the person added wins over the list, also if it is lower. Otherwise the highest rate
   that fits counts, up to its limit. The rest goes to the next one that fits.

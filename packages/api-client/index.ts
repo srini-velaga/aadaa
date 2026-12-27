@@ -1753,7 +1753,7 @@ export interface components {
              * Alerts
              * @description The most important first, with those that were read.
              */
-            alerts: (components["schemas"]["SignInAlert"] | components["schemas"]["SpendingAlert"] | components["schemas"]["IncomeAlert"] | components["schemas"]["PriceRiseAlert"])[];
+            alerts: (components["schemas"]["SignInAlert"] | components["schemas"]["SpendingAlert"] | components["schemas"]["IncomeAlert"] | components["schemas"]["PriceRiseAlert"] | components["schemas"]["NewQuarterAlert"])[];
             /**
              * As Of
              * Format: date-time
@@ -3322,6 +3322,52 @@ export interface components {
              * @description Supabase's ID of the new passkey.
              */
             passkey_id: string;
+        };
+        /** NewQuarterAlert */
+        NewQuarterAlert: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Card
+             * @description The name of the card.
+             */
+            card: string;
+            /**
+             * Ends On
+             * Format: date
+             * @description The last day of the quarter.
+             */
+            ends_on: string;
+            /**
+             * Id
+             * @description Stays the same for as long as the alert says the same thing.
+             */
+            id: string;
+            /**
+             * @description New bonus categories of a card that the owner picked. Told from two weeks before a quarter until it ends, or until the owner adds a category for it. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "new_quarter";
+            /**
+             * Rate
+             * @description In percent, or in points or miles for each dollar, as the unit says. Use it and the two days for the category that the owner adds.
+             */
+            rate: string;
+            /**
+             * Read
+             * @description Always false in the demo, which stores nothing.
+             */
+            read: boolean;
+            /**
+             * Starts On
+             * Format: date
+             * @description The first day of the quarter.
+             */
+            starts_on: string;
+            unit: components["schemas"]["RewardUnit"];
         };
         /** Opening */
         Opening: {

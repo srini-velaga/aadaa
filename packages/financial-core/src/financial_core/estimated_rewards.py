@@ -207,7 +207,7 @@ class _Rate:
 
     def _limit(self, day: date) -> tuple[RateLimit, _Used] | None:
         for dated, used in self.limited_by:
-            if _counts(dated, day) and dated.rate.limit is not None:
+            if counts(dated, day) and dated.rate.limit is not None:
                 return dated.rate.limit, used
         return None
 
@@ -257,7 +257,7 @@ def _estimate(
         of_added = {
             own.id: _Rate(
                 own.rate,
-                [(d, used[d]) for d in listed if _stands_for(own, d)],
+                [(d, used[d]) for d in listed if stands_for(own, d)],
             )
             for own in added
         }
@@ -331,7 +331,7 @@ def _likeness(old: DatedRate, new: DatedRate) -> tuple[bool, bool, bool, date]:
     )
 
 
-def _stands_for(own: AddedRate, dated: DatedRate) -> bool:
+def stands_for(own: AddedRate, dated: DatedRate) -> bool:
     """Whether the owner filled in the categories of this rotating or chosen rate."""
     return dated.rate.kind != RateKind.FIXED and dated.rate.rate == own.rate
 
@@ -341,7 +341,7 @@ def _newest_day(own: AddedRate, today: date) -> date:
     return max(min(today, own.ends_on or date.max), own.starts_on or date.min)
 
 
-def _counts(dated: DatedRate, day: date) -> bool:
+def counts(dated: DatedRate, day: date) -> bool:
     return (dated.starts_on or date.min) <= day < (dated.ended_on or date.max)
 
 
@@ -366,7 +366,7 @@ def _go_through(
         of_list = [
             rate
             for d, rate in listed.items()
-            if (d.rate.label is None or d.rate.categories & kinds) and _counts(d, day)
+            if (d.rate.label is None or d.rate.categories & kinds) and counts(d, day)
         ]
         # The owner's come first, whatever the list says.
         fitting = [
