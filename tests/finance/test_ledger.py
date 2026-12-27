@@ -58,10 +58,24 @@ def test_an_automatic_label_comes_last() -> None:
 def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer(
     original: Category,
 ) -> None:
-    for category in Category:
+    for category in set(Category) - {Category.UNLINKED_CARDS}:
         assert transaction(rule_category=category).category == category
         with pytest.raises(ValueError, match="original category"):
             transaction(rule_category=category, provider_category=original)
+
+
+def test_only_a_card_payment_can_go_to_an_unlinked_card() -> None:
+    payment = {"provider_category": Category.CARD_PAYMENT, "card": "synth card"}
+    counted = {"rule_category": Category.UNLINKED_CARDS}
+    assert transaction(**payment).category == Category.CARD_PAYMENT
+    assert transaction(**payment, **counted).category == Category.UNLINKED_CARDS
+    # The owner's choice for this one still wins.
+    chosen = transaction(**payment, **counted, user_category=Category.HOUSING)
+    assert chosen.category == Category.HOUSING
+    with pytest.raises(ValueError, match="card payment"):
+        transaction(**counted)
+    with pytest.raises(ValueError, match="no card"):
+        transaction(card="synth card", provider_category=Category.DINING)
 
 
 def test_an_own_category_is_shown_but_counts_as_a_built_in_one() -> None:

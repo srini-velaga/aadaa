@@ -142,6 +142,10 @@ A choice that also changes past months first says how many transactions would ch
 
 A category that [we set ourselves](adr/0040-automatic-labels.md) has a small mint “Auto” beside its name, in the list and in the details. It goes away once the owner chooses. Nothing explains it on the page.
 
+### A card that isn't linked
+
+[The question](../apps/web/app/components/transactions/unlinked-card-choice.tsx) stands once per card, right below its newest payment, with one sentence and two buttons. It uses the caution color until it is answered. The answer then stays there in the calm color with “Take back” until the page is left. After that it is in the details of each payment to the card.
+
 ### A category for more than one
 
 - [The category in the details](../apps/web/app/components/transactions/category-form.tsx) is one form: the category, “Use it for” (only this one, new ones, past and new ones), and the keyword. It starts at “Only this one”, and the rest appears when it is needed. Where a rule can't be used, one sentence says why.
@@ -149,7 +153,7 @@ A category that [we set ourselves](adr/0040-automatic-labels.md) has a small min
 - Say in one sentence what the category does to income and spending. A keyword that matches several people or merchants gets a notice with examples. It never stops the save.
 - “New category…” is the last entry of the list. It asks for [a name and how it counts](../apps/web/app/components/transactions/category-fields.tsx), and nothing else. Adding it also gives it to the transaction.
 - Settings lists the categories that a person added, and nothing about them before there is one. Its button names the number of transactions when how one counts changes, or when it is removed.
-- The details and Settings name a rule by its keyword in quotes, such as “Dining, when the description contains “cafe””.
+- The details and Settings name a rule by its keyword in quotes, such as “Dining, when the description contains “cafe””. A card that isn't linked is there as “Card in “…””, and can only be removed.
 
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.
 

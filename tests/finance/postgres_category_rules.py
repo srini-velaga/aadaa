@@ -288,7 +288,9 @@ def test_a_rule_can_set_every_category_but_not_replace_every_one(
         call(1, "PUT", url, 422, json=bad)
     ask(call, rows[None], "health", "nothing like it", status=422)
 
-    for category in Category:
+    # Only the answer about a card gives this one. See ADR 0042.
+    call(1, "PUT", url, 422, json=body_of(Category.UNLINKED_CARDS, 1, name))
+    for category in sorted(set(Category) - {Category.UNLINKED_CARDS}):
         changes = ask(call, rows[None], category)["changes"]
         rule = call(1, "PUT", url, json=body_of(category, changes, name))
         assert rule["transactions"] == len(free)

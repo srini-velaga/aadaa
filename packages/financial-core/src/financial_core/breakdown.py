@@ -3,7 +3,7 @@
 from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -112,6 +112,9 @@ def _category(row: Transaction) -> Category | UUID | None:
 
 
 def _vendor(row: Transaction) -> str | None:
+    # Two cards of one bank can differ only in their digits.
+    if row.shown_category == Category.UNLINKED_CARDS:
+        return row.card
     return _key(row.merchant)
 
 
@@ -199,12 +202,14 @@ def breakdown(
 
     # The report moves rows of a typed-in account to the bank's account that goes on
     # with it. Here each keeps its own.
-    rows = {row.id: row for row in transactions}
+    own = {row.id: row.account_id for row in transactions}
     periods: list[PeriodFlow] = []
     for index, start in enumerate(starts):
         here = flows[index * size : (index + 1) * size]
         known = [month.flow for month in here if month.flow]
-        spent = tuple(rows[row.id] for flow in known for row in flow.spent)
+        spent = tuple(
+            replace(row, account_id=own[row.id]) for flow in known for row in flow.spent
+        )
         end, until, before = _shift(start, size), start, None
         if reached + timedelta(days=1) < end:
             until = min(start, _shift(reached, -size) + timedelta(days=1))

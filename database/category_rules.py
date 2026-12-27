@@ -34,6 +34,7 @@ from database.ledger import (
 )
 from database.models import CategoryOverride, TransactionRow, key_from
 from database.models import CategoryRule as RuleRow
+from database.unlinked_cards import counted_payments
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,9 @@ def rules_in_use(conn: Connection, owner_id: UUID) -> list[RuleUse]:
         for row in (_rows(conn, owner_id) if rules else ())
         if not row.user_category and (rule := _rule_for(book, row))
     )
+    if book.counted_cards:
+        payments = counted_payments(conn, owner_id)
+        used.update({rule.id: payments[rule.key] for rule in rules if rule.for_card})
     return [
         RuleUse(rule, used[rule.id])
         for rule in sorted(rules, key=lambda rule: (rule.key, rule.whole))
@@ -194,7 +198,9 @@ def preview_rule(
     stored = stored_category(conn, owner_id, category)
     rules = load_rules(conn, owner_id)
     now = RuleBook(rules)
-    same = next((r for r in rules if r.key == key and not r.whole), None)
+    same = next(
+        (r for r in rules if r.key == key and not (r.whole or r.for_card)), None
+    )
     then = RuleBook(
         [
             *(rule for rule in rules if rule is not same),
@@ -286,12 +292,15 @@ def change_rule(
 ) -> RuleUse | None:
     """Set another category, for the transactions that have theirs from this rule.
 
-    Raises ValueError for a merchant's rule with any but a built-in spending category.
+    Raises ValueError for a merchant's rule with any but a built-in spending category,
+    and for the answer about a card, which can only be removed.
     """
     lock_ledger(conn, owner_id)
     found = _in_use(conn, owner_id, rule_id)
     if found is None:
         return None
+    if found.rule.for_card:
+        raise ValueError("Expected a rule for a keyword or a merchant")
     if found.rule.whole and category not in SPENDING:
         raise ValueError("Expected a spending category for this rule")
     if found.rule.shown_category != category:

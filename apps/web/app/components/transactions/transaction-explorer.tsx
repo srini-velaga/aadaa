@@ -32,8 +32,11 @@ import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   AnsweredElsewhere,
   AddCategory,
+  AnswerCardInput,
+  AnswerCardResult,
   AnswerTransfer,
   AnswerTransferInput,
+  CardSaveStatus,
   CategorySaveStatus,
   DownloadTransactions,
   LeftOutSaveStatus,
@@ -42,6 +45,7 @@ import type {
   RuleSaveStatus,
   RuleSource,
   SaveRuleResult,
+  SettledChange,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionFilters,
@@ -74,6 +78,8 @@ export interface TransactionExplorerProps {
   ) => Promise<UpdateCategoryResult>;
   /** Without it, transactions cannot be left out here. */
   onUpdateLeftOut?: (input: UpdateLeftOutInput) => Promise<UpdateLeftOutResult>;
+  /** Without it, nothing asks about cards that aren't linked. */
+  onAnswerCard?: (input: AnswerCardInput) => Promise<AnswerCardResult>;
   /** Without it, the list cannot be downloaded. */
   onDownload?: DownloadTransactions;
   /** Without it, the details do not ask about transfers. */
@@ -83,6 +89,15 @@ export interface TransactionExplorerProps {
   rules?: RuleSource;
   /** For a link to part of the list, which is below the spending. */
   startAtResults?: boolean;
+}
+
+function settledChange({
+  exclusion,
+  transfers,
+  ruleCategory,
+  unlinkedCard,
+}: TransactionRecord): SettledChange {
+  return { exclusion, transfers, ruleCategory, unlinkedCard };
 }
 
 function without<T>(entries: Readonly<Record<string, T>>, key: string) {
@@ -190,6 +205,7 @@ export function TransactionExplorer({
   onAddCategory,
   onUpdateCategory,
   onUpdateLeftOut,
+  onAnswerCard,
   onDownload,
   onAnswerTransfer,
   changed,
@@ -212,6 +228,7 @@ export function TransactionExplorer({
   const leftOutSaves = useSaves<LeftOutSaveStatus>();
   const ruleSaves = useSaves<RuleSaveStatus>();
   const transferSaves = useSaves<TransferSaveStatus>();
+  const cardSaves = useSaves<CardSaveStatus>();
   const settleTransfer = transferSaves.settle;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -272,11 +289,11 @@ export function TransactionExplorer({
     if (!changed) return;
     // It replaces an earlier answer from the details, also one that failed.
     settleTransfer(transferKey(changed));
-    for (const { id, exclusion, transfers } of changed.transactions)
+    for (const transaction of changed.transactions)
       dispatch({
         type: "changeSaved",
-        transactionId: id,
-        change: { exclusion, transfers },
+        transactionId: transaction.id,
+        change: settledChange(transaction),
       });
   }, [changed, settleTransfer]);
 
@@ -328,8 +345,8 @@ export function TransactionExplorer({
   }
 
   function showChanged(transactions: readonly TransactionRecord[]) {
-    for (const { id, exclusion, transfers } of transactions)
-      showSaved(id, { exclusion, transfers });
+    for (const transaction of transactions)
+      showSaved(transaction.id, settledChange(transaction));
   }
 
   async function saveCategory(
@@ -396,8 +413,11 @@ export function TransactionExplorer({
       });
       return;
     }
-    const { exclusion } = result;
-    showSaved(id, { exclusion });
+    const { exclusion, unlinkedCard } = result;
+    showSaved(id, { exclusion, unlinkedCard });
+    // The other payments to its card say how many there are.
+    if (transaction.unlinkedCard || unlinkedCard)
+      void request(stateRef.current.applied, null);
     const total = totalName(transaction, categories);
     leftOutSaves.record(transaction, {
       status: "saved",
@@ -430,6 +450,34 @@ export function TransactionExplorer({
             unconfirmed: result.unconfirmed,
           },
       key,
+    );
+  }
+
+  async function answerCard(
+    transaction: TransactionRecord,
+    counted: boolean,
+    payments: number,
+  ) {
+    const { id } = transaction;
+    if (!onAnswerCard || cardSaves.saves[id]?.status === "saving") return;
+    cardSaves.record(transaction, { status: "saving" });
+    let result: AnswerCardResult;
+    try {
+      result = await onAnswerCard({ transactionId: id, counted, payments });
+    } catch {
+      result = {
+        ok: false,
+        error:
+          "We could not confirm that your answer was saved. Try it again to be sure.",
+      };
+    }
+    if (result.ok) showChanged(result.transactions);
+    else if (result.outdated) void request(stateRef.current.applied, null);
+    cardSaves.record(
+      transaction,
+      result.ok
+        ? { status: "saved" }
+        : { status: "failed", error: result.error },
     );
   }
 
@@ -531,6 +579,16 @@ export function TransactionExplorer({
         dismiss: () => transferSaves.dismiss(key),
       };
     }),
+    ...Object.entries(cardSaves.saves).map(([key, save]) => ({
+      key,
+      subject: "Your answer about the card in",
+      // On the list, the row says so itself.
+      status: state.items.some(({ id }) => id === key)
+        ? undefined
+        : save.status,
+      transaction: latestVersion(state, save.transaction),
+      dismiss: () => cardSaves.dismiss(key),
+    })),
   ].filter(
     ({ status, transaction }) =>
       status === "failed" && transaction.id !== selected?.id,
@@ -584,6 +642,13 @@ export function TransactionExplorer({
         onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
         onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
         onDownload={onDownload}
+        cardSaves={cardSaves.saves}
+        onAnswerCard={
+          onAnswerCard
+            ? (transaction, counted, payments) =>
+                void answerCard(transaction, counted, payments)
+            : undefined
+        }
       />
 
       {selected ? (
@@ -611,6 +676,13 @@ export function TransactionExplorer({
           onLeaveOut={
             onUpdateLeftOut
               ? (leftOut) => void saveLeftOut(selected, leftOut)
+              : undefined
+          }
+          cardSave={cardSaves.saves[selected.id]}
+          onAnswerCard={
+            onAnswerCard
+              ? (counted, payments) =>
+                  void answerCard(selected, counted, payments)
               : undefined
           }
           transferSaves={transferSaves.saves}

@@ -331,7 +331,9 @@ class CategoryOverride(Base):
         ),
         _of_own_category("override_own_category"),
         sa.CheckConstraint(
-            sa.column("category").in_([c.value for c in Category]),
+            sa.column("category").in_(
+                [c.value for c in Category if c != Category.UNLINKED_CARDS]
+            ),
             name="override_category",
         ),
     )
@@ -373,6 +375,7 @@ class CategoryRule(Base):
     """The category that the owner always wants for a merchant or a keyword.
 
     A row has one of the two. Only older rows have a merchant. See ADRs 0030 and 0037.
+    With the category unlinked_cards, the keyword is the name of a card, see ADR 0042.
     """
 
     __tablename__ = "category_rules"
@@ -397,7 +400,21 @@ class CategoryRule(Base):
     only_after: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.UniqueConstraint("owner_id", "merchant_key", name="one_rule_per_merchant"),
-        sa.UniqueConstraint("owner_id", "keyword_key", name="one_rule_per_keyword"),
+        # The same words can be a keyword and the name of a card. See ADR 0042.
+        sa.Index(
+            "one_rule_per_keyword",
+            "owner_id",
+            "keyword_key",
+            unique=True,
+            postgresql_where=sa.text("category <> 'unlinked_cards'"),
+        ),
+        sa.Index(
+            "one_answer_per_card",
+            "owner_id",
+            "keyword_key",
+            unique=True,
+            postgresql_where=sa.text("category = 'unlinked_cards'"),
+        ),
         sa.CheckConstraint(
             "num_nonnulls(merchant_key, keyword_key) = 1", name="merchant_or_keyword"
         ),

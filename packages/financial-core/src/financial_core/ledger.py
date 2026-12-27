@@ -31,6 +31,8 @@ class Category(StrEnum):
     SENT_TO_PEOPLE = "sent_to_people"
     CASH_AND_CHECKS = "cash_and_checks"
     LOAN_PAYMENTS = "loan_payments"
+    # Payments to a card that isn't linked, once the owner counts them. See ADR 0042.
+    UNLINKED_CARDS = "unlinked_cards"
     OTHER = "other"
 
 
@@ -53,16 +55,18 @@ CATEGORY_NAMES: Mapping[Category, str] = {
     Category.SENT_TO_PEOPLE: "Sent to people",
     Category.CASH_AND_CHECKS: "Cash and checks",
     Category.LOAN_PAYMENTS: "Loan payments",
+    Category.UNLINKED_CARDS: "Unlinked cards",
     Category.OTHER: "Other",
 }
 
 # What a rule may replace. It never changes what the source calls income, a transfer or
-# a card payment. See ADR 0037.
+# a card payment. See ADR 0037. An answer about a card is the one exception.
 SPENDING = frozenset(Category) - {
     Category.INCOME,
     Category.TRANSFER,
     Category.CARD_PAYMENT,
     Category.RECEIVED_FROM_PEOPLE,
+    Category.UNLINKED_CARDS,
 }
 
 # Only the owner or an automatic label gives these. No source reports them.
@@ -72,6 +76,7 @@ LABELS = frozenset(
         Category.SENT_TO_PEOPLE,
         Category.CASH_AND_CHECKS,
         Category.LOAN_PAYMENTS,
+        Category.UNLINKED_CARDS,
     }
 )
 
@@ -99,6 +104,11 @@ class Transaction:
     # category beside it is then the built-in one that it counts as. See ADR 0039.
     user_own_category: UUID | None = None
     rule_own_category: UUID | None = None
+    # Only for what its source calls a card payment: the card, as far as the description
+    # names it, and whether the owner counts payments to it while it isn't linked.
+    # Which of them do count depends on the whole ledger. See ADR 0042.
+    card: str | None = None
+    card_counts: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Money):
@@ -118,10 +128,15 @@ class Transaction:
         ):
             if category is not None and not isinstance(category, Category):
                 raise TypeError("Expected Category")
-        if self.rule_category is not None and (
+        if self.rule_category == Category.UNLINKED_CARDS:
+            if self.card is None:
+                raise ValueError("Expected a card payment")
+        elif self.rule_category is not None and (
             self.provider_category not in SPENDING | {None}
         ):
             raise ValueError("Expected no rule to change this original category")
+        if self.card is not None and self.provider_category != Category.CARD_PAYMENT:
+            raise ValueError("Expected no card beside another original category")
         if self.automatic_category is not None and self.provider_category is not None:
             raise ValueError("Expected no label beside an original category")
         if (self.user_own_category and self.user_category is None) or (

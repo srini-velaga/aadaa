@@ -40,7 +40,8 @@ class VendorsQuery(BaseModel):
     @field_validator("category")
     @classmethod
     def _spending(cls, category: Category | str | UUID) -> Category | str | UUID:
-        if isinstance(category, Category) and category not in SPENDING:
+        counts = SPENDING | {Category.UNLINKED_CARDS}
+        if isinstance(category, Category) and category not in counts:
             raise ValueError("Use a category that counts as spending")
         return category
 

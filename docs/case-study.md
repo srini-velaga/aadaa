@@ -45,7 +45,7 @@ The demo API gets one database login, which can read and not write. It receives 
 
 **The database enforces who owns what.** PostgreSQL row-level security filters everything the API reads and writes by owner, and foreign keys include the owner. The API refuses to run a query under a login that could bypass this. If application code forgets a filter, the database still returns nothing from another owner. The cost is that every query must run in a transaction that sets the owner first. ([Decision record](adr/0002-money-and-ownership.md))
 
-**Transfers are matched only when there is one possible answer.** Two rows pair automatically only if the amounts are exact opposites, the dates are close, the categories fit and no other row could match. Unclear pairs go to the owner for review. The cost is that a payment to a card the app doesn't track is left out of spending, so the app has to show it beside the total. ([Decision record](adr/0007-cash-flow-and-transfers.md))
+**Transfers are matched only when there is one possible answer.** Two rows pair automatically only if the amounts are exact opposites, the dates are close, the categories fit and no other row could match. Unclear pairs go to the owner for review. The cost is that a payment to a card the app doesn't track is left out of spending, so the app asks about that card once and counts its payments if the owner says so. ([Decision record](adr/0007-cash-flow-and-transfers.md))
 
 ## Failure recovery: the charge that changes its ID
 

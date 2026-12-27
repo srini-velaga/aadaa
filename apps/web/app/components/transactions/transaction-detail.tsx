@@ -12,6 +12,7 @@ import {
   TransactionSign,
 } from "./transaction-sign";
 import { TransferChoice, transferKey } from "./transfer-choice";
+import { UnlinkedCardChoice } from "./unlinked-card-choice";
 import {
   accountName,
   categoryLabel,
@@ -26,6 +27,7 @@ import {
 import { SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   AddCategory,
+  CardSaveStatus,
   CategorySaveStatus,
   LeftOutSaveStatus,
   RuleChoice,
@@ -58,6 +60,9 @@ export interface TransactionDetailProps {
   leftOutSave?: LeftOutSaveStatus;
   /** Without it, the detail only says whether the transaction is counted. */
   onLeaveOut?: (leftOut: boolean) => void;
+  cardSave?: CardSaveStatus;
+  /** Without it, the detail does not ask about a card that isn't linked. */
+  onAnswerCard?: (counted: boolean, payments: number) => void;
   /** By pair, because one transaction can have several. */
   transferSaves?: Readonly<Record<string, TransferSaveStatus>>;
   /** Without it, the detail does not ask about transfers. */
@@ -103,6 +108,8 @@ export function TransactionDetail({
   onSaveRule,
   leftOutSave,
   onLeaveOut,
+  cardSave,
+  onAnswerCard,
   transferSaves,
   onAnswerTransfer,
   onClose,
@@ -116,6 +123,8 @@ export function TransactionDetail({
   const pressedBackdropRef = useRef(false);
   const exclusion = describeExclusion(transaction, accounts, categories);
   const sign = transactionSign(transaction, accounts, categories, other);
+  const { unlinkedCard } = transaction;
+  const asksAboutCard = onAnswerCard && (unlinkedCard || cardSave);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -169,8 +178,18 @@ export function TransactionDetail({
         {sign ? (
           <div className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm leading-6">
             <TransactionSign sign={sign} />
-            <p>{exclusion}</p>
+            {/* The question below says why. */}
+            {asksAboutCard && unlinkedCard ? null : <p>{exclusion}</p>}
           </div>
+        ) : null}
+        {asksAboutCard ? (
+          <UnlinkedCardChoice
+            card={unlinkedCard}
+            name={transaction.merchant ?? "this payment"}
+            save={cardSave}
+            onAnswer={onAnswerCard}
+            className="mt-4"
+          />
         ) : null}
 
         {other && onSwitch && (
@@ -198,7 +217,7 @@ export function TransactionDetail({
             {categoryLabel(startingCategory(transaction), categories)}{" "}
             {transaction.automaticCategory ? <AutoMark /> : null}
           </Fact>
-          {transaction.ruleCategory ? (
+          {transaction.ruleCategory && !unlinkedCard ? (
             <Fact term="Your rule">
               {describeRule(transaction, categories)}{" "}
               <Link href="/settings#categories" className="underline">

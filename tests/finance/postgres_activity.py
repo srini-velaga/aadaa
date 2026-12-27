@@ -26,6 +26,7 @@ from financial_core.connections import RETRY_DELAYS, ConnectionState
 from financial_core.jobs import JobCause
 from postgres import ISSUER, admin  # noqa: F401
 from postgres_changed_accounts import food
+from postgres_ledger import record
 from postgres_linking import (  # noqa: F401
     BROKERAGE,
     CARD,
@@ -100,6 +101,11 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/transactions/{transaction_id}/category-rule/preview": (
         "Only counts what a rule would change. Its keyword must not be in an address."
     ),
+    # An answer about a card that isn't linked is a rule too.
+    "PUT /v1/transactions/{transaction_id}/unlinked-card": {
+        Activity.CATEGORY_RULE_SET,
+        Activity.CATEGORY_RULE_REMOVED,
+    },
     "PUT /v1/category-rules/{rule_id}": {Activity.CATEGORY_RULE_SET},
     "DELETE /v1/category-rules/{rule_id}": {Activity.CATEGORY_RULE_REMOVED},
     "POST /v1/categories": {Activity.OWN_CATEGORY_ADDED},
@@ -426,6 +432,25 @@ def own_accounts(person: Person) -> str:
     ):
         answer = {"left_out": left_out}
         person.once("PUT", f"{url_out}/left-out", 200, answer, action, out)
+    with person.engine.begin() as conn:
+        paid = record(
+            conn,
+            person.owner,
+            "card",
+            account_id=UUID(account_id),
+            merchant=SHOP,
+            provider_category="card_payment",
+        )
+    of_card = f"/v1/transactions/{paid}/unlinked-card"
+    asked = {"counted": True, "agreed_payments": 1}
+    person.request("PUT", of_card, 200, asked)
+    [stored] = person.request("GET", "/v1/category-rules", 200)
+    event = person.log()[-1]
+    assert (event.action, str(event.record_id)) == (saved, stored["id"])
+    person.does("PUT", of_card, 200, asked)
+    asked["counted"], removed = False, (Activity.CATEGORY_RULE_REMOVED, stored["id"])
+    person.does("PUT", of_card, 200, asked, removed)
+    person.does("PUT", of_card, 200, asked)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),

@@ -64,6 +64,7 @@ export function EditableRow({
   icon,
   busy,
   unchanged,
+  changeable = true,
   submitLabel,
   onSubmit,
   onReset,
@@ -77,6 +78,8 @@ export function EditableRow({
   busy: boolean;
   /** Whether there is nothing to save yet. */
   unchanged: boolean;
+  /** Without it, the row can only be removed. */
+  changeable?: boolean;
   submitLabel: (task: Task) => string;
   onSubmit: (task: Task) => void;
   onReset: () => void;
@@ -117,17 +120,19 @@ export function EditableRow({
           </div>
         </div>
         <div className="flex gap-2">
-          <button
-            type="button"
-            ref={changeRef}
-            aria-label={`Change ${name}`}
-            aria-expanded={task === "change"}
-            aria-disabled={busy}
-            onClick={() => press("change")}
-            className={SECONDARY_BUTTON_CLASS}
-          >
-            Change
-          </button>
+          {changeable ? (
+            <button
+              type="button"
+              ref={changeRef}
+              aria-label={`Change ${name}`}
+              aria-expanded={task === "change"}
+              aria-disabled={busy}
+              onClick={() => press("change")}
+              className={SECONDARY_BUTTON_CLASS}
+            >
+              Change
+            </button>
+          ) : null}
           <button
             type="button"
             ref={removeRef}

@@ -1,6 +1,7 @@
 """Cash flow by category, period and vendor. See ADR 0041."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from itertools import count
@@ -72,6 +73,34 @@ def spending(
         )
         for category, share in period.categories
     }
+
+
+def test_payments_to_an_unlinked_card_are_a_category() -> None:
+    def paid(day: str, amount: str, counts: bool) -> Transaction:
+        paid = row(day, amount, Category.CARD_PAYMENT, "Synth store card", CHECKING)
+        return replace(paid, card="synth store card", card_counts=counts)
+
+    days = (("2026-01-05", "-30"), ("2026-02-05", "-50"), ("2026-02-07", "-5"))
+    bought = [row("2026-01-02", "-8"), row("2026-02-02", "-9")]
+    asked = report([*bought, *(paid(*day, False) for day in days)])
+    assert spending(asked["2026-02"]) == {Category.GROCERIES: ("9", "8")}
+    counted = report([*bought, *(paid(*day, True) for day in days)])
+    february = counted["2026-02"]
+    assert spending(february)[Category.UNLINKED_CARDS] == ("55", "30")
+    assert february.spending == usd("64")
+    (card,) = vendors(february, Category.UNLINKED_CARDS)
+    assert (card.name, card.count) == ("Synth store card", 3)
+
+
+def test_two_unlinked_cards_of_one_bank_are_two_vendors() -> None:
+    def paid(amount: str, digits: str) -> Transaction:
+        name = f"Payment to Synth card ending in {digits}"
+        paid = row("2026-01-05", amount, Category.CARD_PAYMENT, name, CHECKING)
+        return replace(paid, card=name.lower(), card_counts=True)
+
+    january = report([paid("-30", "1234"), paid("-50", "5678")])["2026-01"]
+    cards = vendors(january, Category.UNLINKED_CARDS)
+    assert [card.share.amount for card in cards] == [usd("50"), usd("30")]
 
 
 def test_each_category_has_its_amount_the_month_before() -> None:
