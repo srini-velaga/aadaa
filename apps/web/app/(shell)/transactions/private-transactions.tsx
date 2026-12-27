@@ -2,6 +2,7 @@
 
 import { ImportLink } from "../../components/csv-import/import-link";
 import { useTransferAnswers } from "../../components/overview/transfers";
+import { CategoryList } from "../../components/category-list";
 import { useAnswer } from "../../components/report";
 import {
   MonthlySpending,
@@ -17,17 +18,28 @@ import { SessionStatus } from "../../session/session-status";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
-import { categories } from "./filters";
 import { takeOver } from "./handover";
+import {
+  ownCategorySource,
+  useOwnCategories,
+  withNames,
+} from "./own-categories";
 import { privateSource } from "./private";
 
 function load(session: Session) {
   const source = privateSource(session);
+  const own = ownCategorySource(session);
+  const initial = own.list();
+  const { flow, month } = loadSpending(source);
   return {
     source,
     filters: takeOver(session),
     accounts: source.loadAccounts(),
-    spending: loadSpending(source),
+    own: { source: own, initial },
+    spending: {
+      flow: withNames(flow, initial),
+      month: withNames(month, initial),
+    },
   };
 }
 
@@ -46,9 +58,11 @@ function Loaded({
   source,
   filters,
   accounts,
+  own,
   spending,
 }: ReturnType<typeof load>) {
   const names = useAnswer(accounts);
+  const { ready, categories, add } = useOwnCategories(own.source, own.initial);
   const { refresh, ...monthly } = useSpending(source, spending);
   const answers = useTransferAnswers(source.answerTransfer, refresh);
   // Each change can move money in or out of a month, so its figures are read again.
@@ -63,41 +77,44 @@ function Loaded({
       }
     };
   return (
-    <div className="relative">
-      <MonthlySpending
-        {...monthly}
-        accounts={names ?? null}
-        signedIn
-        answers={answers}
-      />
-      {/* Beside the page's title, and below the scene on phones. */}
-      <div className="mt-4 flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:mt-0 sm:pb-5">
-        <ImportLink className={SECONDARY_BUTTON_CLASS} />
+    <CategoryList value={categories}>
+      <div className="relative">
+        <MonthlySpending
+          {...monthly}
+          accounts={names ?? null}
+          signedIn
+          answers={answers}
+        />
+        {/* Beside the page's title, and below the scene on phones. */}
+        <div className="mt-4 flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:mt-0 sm:pb-5">
+          <ImportLink className={SECONDARY_BUTTON_CLASS} />
+        </div>
+        <div className="mt-8">
+          {names === undefined || !ready ? (
+            <p role="status">Loading transactions…</p>
+          ) : (
+            // Filters stay out of the address, which browsers and servers keep a record of.
+            <TransactionExplorer
+              accounts={names}
+              categories={categories}
+              onLoadPage={source.loadPage}
+              initialFilters={filters}
+              startAtResults={filters !== EMPTY_TRANSACTION_FILTERS}
+              onAddCategory={add}
+              onUpdateCategory={thenRefresh(source.updateCategory)}
+              onUpdateLeftOut={thenRefresh(source.updateLeftOut)}
+              onDownload={source.download}
+              onAnswerTransfer={answers?.answerElsewhere}
+              changed={answers?.changed}
+              rules={{
+                preview: source.previewRule,
+                save: thenRefresh(source.saveRule),
+              }}
+            />
+          )}
+        </div>
       </div>
-      <div className="mt-8">
-        {names === undefined ? (
-          <p role="status">Loading transactions…</p>
-        ) : (
-          // Filters stay out of the address, which browsers and servers keep a record of.
-          <TransactionExplorer
-            accounts={names}
-            categories={categories}
-            onLoadPage={source.loadPage}
-            initialFilters={filters}
-            startAtResults={filters !== EMPTY_TRANSACTION_FILTERS}
-            onUpdateCategory={thenRefresh(source.updateCategory)}
-            onUpdateLeftOut={thenRefresh(source.updateLeftOut)}
-            onDownload={source.download}
-            onAnswerTransfer={answers?.answerElsewhere}
-            changed={answers?.changed}
-            rules={{
-              preview: source.previewRule,
-              save: thenRefresh(source.saveRule),
-            }}
-          />
-        )}
-      </div>
-    </div>
+    </CategoryList>
   );
 }
 

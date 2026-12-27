@@ -7,7 +7,7 @@ import type { Session } from "../../session/session";
 import { SessionStatus } from "../../session/session-status";
 import { useSession } from "../../session/use-session";
 import { lastDeletion, useDeletion } from "./deletion";
-import { CategoryRules } from "./category-rules";
+import { Categories } from "./categories";
 import { privacySource } from "./private";
 import { YourData } from "./your-data";
 
@@ -17,7 +17,7 @@ function SignedInSettings({ session }: { session: Session }) {
   const [source] = useState(() => privacySource(session));
   return (
     <>
-      <CategoryRules session={session} />
+      <Categories session={session} />
       <YourData
         source={source}
         deletion={deletion}

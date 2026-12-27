@@ -4,12 +4,12 @@ import type { components } from "@finance/api-client";
 import { ListFilter } from "lucide-react";
 import Link from "next/link";
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { categories } from "../../(shell)/transactions/filters";
 import {
   addAmounts,
   rankByAmount,
   toPlotNumber,
 } from "../charts/charts-format";
+import { useCategories } from "../category-list";
 import { categoryColor, CategoryIcon, type CategoryColor } from "../category";
 import { UNCATEGORIZED_FILTER } from "../transactions/transactions.filters";
 import { categoryLabel } from "../transactions/transactions.format";
@@ -98,6 +98,7 @@ export function Categories({
   ) => Pick<ComponentProps<typeof Link>, "href" | "onNavigate">;
 }) {
   const [open, setOpen] = useState(false);
+  const categories = useCategories();
   const items = rankByAmount(unsorted);
   const named = items.length > NAMED + 1 ? items.slice(0, NAMED) : items;
   const rest = items.slice(named.length);
@@ -106,7 +107,7 @@ export function Categories({
     const id = category ?? UNCATEGORIZED_FILTER;
     const content = (
       <Entry
-        icon={<CategoryIcon category={category} />}
+        icon={<CategoryIcon category={category} categories={categories} />}
         name={categoryLabel(category, categories)}
         amount={money(amount)}
       />

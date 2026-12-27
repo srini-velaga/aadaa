@@ -31,7 +31,13 @@ from pydantic import (
 from sqlalchemy import Connection
 
 from database.balances import accounts_on
-from database.ledger import answer_transfer, load_ledger, set_category, set_left_out
+from database.ledger import (
+    UnknownCategory,
+    answer_transfer,
+    load_ledger,
+    set_category,
+    set_left_out,
+)
 from database.sync import load_ledger_and_gaps
 
 from .accounts import NOT_FOUND, Access, Day
@@ -42,6 +48,10 @@ SIGN_IN: dict[int | str, dict[str, Any]] = {
     401: {"description": "Invalid session"},
     403: {"description": "MFA required"},
 }
+
+
+# A built-in category, or the ID of one that the owner added. See ADR 0039.
+type AnyCategory = Category | UUID
 
 
 class Status(StrEnum):
@@ -81,7 +91,7 @@ class Filters(BaseModel):
     end: Day | None = Field(
         None, description="First date to leave out, after the range."
     )
-    category: Category | Literal["uncategorized"] | None = Field(
+    category: Category | Literal["uncategorized"] | UUID | None = Field(
         None,
         description="The category in effect, after overrides and rules.",
     )
@@ -105,7 +115,7 @@ class Filters(BaseModel):
             and (self.end is None or row.posted_on < self.end)
             and (
                 self.category is None
-                or (row.category or "uncategorized") == self.category
+                or (row.shown_category or "uncategorized") == self.category
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
             and self.search.casefold() in (row.merchant or "").casefold()
@@ -202,10 +212,10 @@ class TransactionItem(BaseModel):
     provider_category: Category | None = Field(
         description="What the source reported. Edits never change it."
     )
-    category_override: Category | None = Field(
-        description="The owner's own category for this one, which wins over the others."
+    category_override: AnyCategory | None = Field(
+        description="What the owner chose for this one, which wins over the others."
     )
-    rule_category: Category | None = Field(
+    rule_category: AnyCategory | None = Field(
         description=(
             "What one of the owner's rules sets, which wins over the original. Null "
             "when no rule applies here."
@@ -261,7 +271,7 @@ class OwnTransactionPage(TransactionPage):
 
 class CategoryChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    category: Category | None = Field(
+    category: AnyCategory | None = Field(
         description=(
             "Null removes the override. Then one of the owner's rules or the original "
             "category is in effect."
@@ -366,8 +376,8 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
         posted_on=row.posted_on,
         status=Status.PENDING if row.pending else Status.POSTED,
         provider_category=row.provider_category,
-        category_override=row.user_category,
-        rule_category=row.rule_category,
+        category_override=row.user_own_category or row.user_category,
+        rule_category=row.rule_own_category or row.rule_category,
         rule_keyword=row.rule_keyword,
         exclusion=TransactionExclusion(**asdict(reason)) if reason else None,
         transfers=[
@@ -482,7 +492,10 @@ def choose_category(
     transaction, so reload then.
     """
     conn, owner = access
-    saved = set_category(conn, owner, transaction_id, body.category)
+    try:
+        saved = set_category(conn, owner, transaction_id, body.category)
+    except UnknownCategory as error:
+        raise HTTPException(422, str(error)) from None
     return _saved(conn, owner, transaction_id, saved)
 
 

@@ -35,3 +35,20 @@ it("keeps five categories in their own color and every other one gray", () => {
   for (const [, color] of rest) expect(color).toBe("other");
   expect(categoryColor(null)).toBe("other");
 });
+
+it("shows the first letter of an own category", () => {
+  const icon = (label: string) =>
+    renderToStaticMarkup(
+      <CategoryIcon
+        category="own"
+        categories={[{ id: "own", label, spending: true, own: "spending" }]}
+      />,
+    );
+  expect(icon("pets")).toContain(">P<");
+  expect(icon("👩‍🌾 Garden")).toContain(">👩‍🌾<");
+  expect(icon("élan")).toContain(">É<");
+  // An ID without a name has no letter to show.
+  expect(
+    renderToStaticMarkup(<CategoryIcon category="own" categories={[]} />),
+  ).toContain("<svg");
+});

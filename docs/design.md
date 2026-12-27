@@ -35,7 +35,7 @@ Use ink for text on mint, peach, mist, wheat, stone and ivory, white on action, 
 
 ### Categories
 
-A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon.
+A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon. One that a person added is gray too, and its icon is the first letter or emoji of its name, so nobody has to pick anything.
 
 | Category | Fill | Icon and label text | Tint |
 | --- | --- | --- | --- |
@@ -122,6 +122,8 @@ A choice that also changes past months first says how many transactions would ch
 - [The category in the details](../apps/web/app/components/transactions/category-form.tsx) is one form: the category, “Use it for” (only this one, new ones, past and new ones), and the keyword. It starts at “Only this one”, and the rest appears when it is needed. Where a rule can't be used, one sentence says why.
 - The keyword is filled in from the description. While it is edited, [what it matches](../apps/web/app/components/transactions/rule-matches.tsx) stays below it, faded until the new answer arrives, and the button waits too. Those that change come first, and the others say “stays as it is”.
 - Say in one sentence what the category does to income and spending. A keyword that matches several people or merchants gets a notice with examples. It never stops the save.
+- “New category…” is the last entry of the list. It asks for [a name and how it counts](../apps/web/app/components/transactions/category-fields.tsx), and nothing else. Adding it also gives it to the transaction.
+- Settings lists the categories that a person added, and nothing about them before there is one. Its button names the number of transactions when how one counts changes, or when it is removed.
 - The details and Settings name a rule by its keyword in quotes, such as “Dining, when the description contains “cafe””.
 
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.

@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from financial_core.ledger import Category
+from financial_core.own_categories import CountsAs
 from postgres import admin, runtime  # noqa: F401
 from postgres_ledger import record
 from postgres_overview import owners  # noqa: F401
@@ -25,6 +26,7 @@ from sqlalchemy import Engine
 from database.category_rules import save_rule
 from database.connection import owner_transaction
 from database.ledger import set_category
+from database.own_categories import add_category
 
 LIST = "/v1/transactions"
 DOWNLOAD = LIST + "/download"
@@ -91,6 +93,8 @@ def test_a_file_holds_exactly_the_filtered_list(
             )
         own = record(conn, owner, "own", "0.123456789012345678")
         assert set_category(conn, owner, own, Category.TRAVEL)
+        pets = add_category(conn, owner, "=Pets", CountsAs.SPENDING)
+        assert set_category(conn, owner, record(conn, owner, "vet"), pets.id)
         kiosk = record(conn, owner, "kiosk", merchant="Synthetic kiosk")
         assert save_rule(conn, owner, kiosk, Category.HEALTH, "kiosk", 1)
     names = {a["id"]: a["name"] for a in two.call(1, "GET", "/v1/accounts", 200)}
@@ -103,6 +107,7 @@ def test_a_file_holds_exactly_the_filtered_list(
         {"category": "travel"},
         {"category": "health"},
         {"category": "uncategorized"},
+        {"category": str(pets.id)},
         {"status": "pending"},
         {"search": "  CAFÉ "},
         {"search": "synthetic", "status": "posted", "account_id": str(CHECKING)},
@@ -117,7 +122,9 @@ def test_a_file_holds_exactly_the_filtered_list(
                 "merchant": row["merchant"],
                 "amount": row["amount"],
                 "currency": row["currency"],
-                "category": row["category_override"]
+                "category": "=Pets"
+                if row["category_override"] == str(pets.id)
+                else row["category_override"]
                 or row["rule_category"]
                 or row["provider_category"],
                 "status": row["status"],
@@ -136,7 +143,11 @@ def test_a_file_holds_exactly_the_filtered_list(
             {name: value or None for name, value in row.items()} for row in cells
         ] == [
             row
-            | {"merchant": "'" + SHOP if row["merchant"] == SHOP else row["merchant"]}
+            | {
+                name: "'" + row[name]
+                for name, risky in (("merchant", SHOP), ("category", "=Pets"))
+                if row[name] == risky
+            }
             for row in expected
         ]
         assert found["content"].startswith('\ufeff"' + '","'.join(COLUMNS) + '"\r\n')

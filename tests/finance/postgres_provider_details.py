@@ -55,6 +55,7 @@ UPDATES = {
     "0029-free-bank-links.md": 1,
     "0030-category-rules.md": 2,
     "0037-keyword-rules.md": 1,
+    "0039-own-categories.md": 2,
 }
 DETAILS = {
     "merchant_entity_id": "synthetic-merchant",

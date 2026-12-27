@@ -72,7 +72,7 @@ def provision_private() -> None:
                 public.imports, public.provider_accounts, public.balance_snapshots,
                 public.left_out_transactions, public.unreadable_transactions,
                 public.category_rules, public.confirmations, public.erasures,
-                public.possible_copies
+                public.possible_copies, public.own_categories
                 TO finance_private
         """)
         # Linking, repairing and disconnecting a bank, ADRs 0021 and 0022. It cannot
@@ -157,8 +157,12 @@ def provision_private() -> None:
         """)
         # The owner's answers live beside the imported facts, which stay read-only.
         conn.execute("""
-            GRANT INSERT, DELETE, UPDATE (category)
+            GRANT INSERT, DELETE, UPDATE (category, own_category_id)
                 ON public.category_overrides TO finance_private
+        """)
+        conn.execute("""
+            GRANT INSERT (owner_id, id, name, counts_as), DELETE,
+                UPDATE (name, counts_as) ON public.own_categories TO finance_private
         """)
         conn.execute("""
             GRANT INSERT, DELETE, UPDATE (accepted)
@@ -168,9 +172,9 @@ def provision_private() -> None:
             GRANT INSERT, DELETE ON public.left_out_transactions TO finance_private
         """)
         conn.execute("""
-            GRANT INSERT (owner_id, id, merchant, keyword, category, only_after),
-                DELETE, UPDATE (category, only_after) ON public.category_rules
-                TO finance_private
+            GRANT INSERT (owner_id, id, merchant, keyword, category, own_category_id,
+                only_after), DELETE, UPDATE (category, own_category_id, only_after)
+                ON public.category_rules TO finance_private
         """)
         # Leaving out expires_at keeps the deadline of a raw file under the database.
         conn.execute("""

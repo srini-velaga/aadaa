@@ -9,6 +9,7 @@ from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import SPENDING, Category
+from financial_core.own_categories import MAX_NAME, STAND_INS
 from financial_core.privacy import Action
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -120,6 +121,12 @@ class BalanceSnapshot(Base):
 def key_of(text: str) -> str:
     """Two texts are the same if they differ only in letter case and spaces."""
     return rf"NULLIF(btrim(lower(regexp_replace({text}, '\s+', ' ', 'g'))), '')"
+
+
+def key_from(text: str) -> sa.ColumnElement[str]:
+    """The same for a text that is not stored. It is empty where that is null."""
+    single = sa.func.regexp_replace(sa.literal(text), r"\s+", " ", "g")
+    return sa.func.btrim(sa.func.lower(single))
 
 
 MERCHANT_KEY = key_of("merchant")
@@ -267,6 +274,46 @@ class ImportRecord(Base):
     )
 
 
+class OwnCategory(Base):
+    """A category that the owner added to the built-in ones. See ADR 0039.
+
+    What refers to it also holds what it counts as. The database keeps the two equal,
+    and removes both the choices and the rules together with it.
+    """
+
+    __tablename__ = "own_categories"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # As the owner wrote it.
+    name: Mapped[str]
+    name_key: Mapped[str] = mapped_column(sa.Computed(key_of("name"), persisted=True))
+    # The built-in category that the totals treat it like.
+    counts_as: Mapped[str]
+    __table_args__ = (
+        sa.UniqueConstraint("owner_id", "name_key", name="one_category_per_name"),
+        sa.UniqueConstraint("owner_id", "id", "counts_as", name="own_category_counts"),
+        sa.CheckConstraint(
+            f"char_length(name) <= {MAX_NAME}", name="own_category_name"
+        ),
+        sa.CheckConstraint(
+            sa.column("counts_as").in_([c.value for c in STAND_INS.values()]),
+            name="own_category_effect",
+        ),
+    )
+
+
+def _of_own_category(name: str) -> sa.ForeignKeyConstraint:
+    return sa.ForeignKeyConstraint(
+        ["owner_id", "own_category_id", "category"],
+        ["own_categories.owner_id", "own_categories.id", "own_categories.counts_as"],
+        name=name,
+        onupdate="CASCADE",
+        ondelete="CASCADE",
+    )
+
+
 class CategoryOverride(Base):
     """The owner's own category, kept apart so that a sync cannot replace it."""
 
@@ -274,10 +321,13 @@ class CategoryOverride(Base):
     owner_id: Mapped[UUID] = mapped_column(primary_key=True)
     transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
     category: Mapped[str]
+    # One of the owner's own. The category is then what it counts as.
+    own_category_id: Mapped[UUID | None]
     __table_args__ = (
         sa.ForeignKeyConstraint(
             ["owner_id", "transaction_id"], ["transactions.owner_id", "transactions.id"]
         ),
+        _of_own_category("override_own_category"),
         sa.CheckConstraint(
             sa.column("category").in_([c.value for c in Category]),
             name="override_category",
@@ -339,6 +389,8 @@ class CategoryRule(Base):
         sa.Computed(key_of("keyword"), persisted=True)
     )
     category: Mapped[str]
+    # As in category_overrides. A rule for a merchant has none.
+    own_category_id: Mapped[UUID | None]
     # Null if it also counts for the transactions that aadaa already had.
     only_after: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
@@ -346,6 +398,11 @@ class CategoryRule(Base):
         sa.UniqueConstraint("owner_id", "keyword_key", name="one_rule_per_keyword"),
         sa.CheckConstraint(
             "num_nonnulls(merchant_key, keyword_key) = 1", name="merchant_or_keyword"
+        ),
+        _of_own_category("rule_own_category"),
+        sa.CheckConstraint(
+            "own_category_id IS NULL OR keyword_key IS NOT NULL",
+            name="own_category_needs_keyword",
         ),
         # Older code reads the rules of merchants and fails on any other category.
         sa.CheckConstraint(

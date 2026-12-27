@@ -5,7 +5,8 @@ from uuid import UUID
 
 import pytest
 from financial_core.accounts import Money
-from financial_core.ledger import SPENDING, Category, Transaction
+from financial_core.ledger import CATEGORY_NAMES, SPENDING, Category, Transaction
+from financial_core.own_categories import STAND_INS, CountsAs, is_built_in
 
 
 def transaction(**changes: Any) -> Transaction:
@@ -48,6 +49,31 @@ def test_no_rule_changes_what_the_bank_calls_income_or_a_transfer(
         assert transaction(rule_category=category).category == category
         with pytest.raises(ValueError, match="original category"):
             transaction(rule_category=category, provider_category=original)
+
+
+def test_an_own_category_is_shown_but_counts_as_a_built_in_one() -> None:
+    own, other = UUID(int=8), UUID(int=9)
+    ruled = {"rule_category": Category.INCOME, "rule_own_category": own}
+    row = transaction(provider_category=Category.DINING, **ruled)
+    assert (row.category, row.shown_category) == ("income", own)
+    # The choice for this one wins, whether it is built in or not.
+    chosen = {"user_category": Category.OTHER, "user_own_category": other}
+    row = transaction(**ruled, **chosen)
+    assert (row.category, row.shown_category) == ("other", other)
+    row = transaction(**ruled, user_category=Category.HEALTH)
+    assert (row.category, row.shown_category) == ("health", "health")
+    assert transaction().shown_category is None
+    for alone in ({"user_own_category": own}, {"rule_own_category": own}):
+        with pytest.raises(ValueError, match="counts as"):
+            transaction(**alone)
+
+
+def test_every_category_has_a_name_that_nobody_else_can_take() -> None:
+    assert CATEGORY_NAMES.keys() == set(Category)
+    assert all(is_built_in(name.lower()) for name in CATEGORY_NAMES.values())
+    assert is_built_in("card payment") and is_built_in("uncategorized")
+    assert not is_built_in("pets")
+    assert STAND_INS.keys() == set(CountsAs)
 
 
 @pytest.mark.parametrize(

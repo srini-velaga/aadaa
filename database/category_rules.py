@@ -24,8 +24,14 @@ from financial_core.ledger import SPENDING, Category
 from sqlalchemy import Connection, Row, select
 
 from database.activity import record_activity
-from database.ledger import counts, load_rules, lock_ledger, set_category
-from database.models import CategoryOverride, TransactionRow
+from database.ledger import (
+    counts,
+    load_rules,
+    lock_ledger,
+    set_category,
+    stored_category,
+)
+from database.models import CategoryOverride, TransactionRow, key_from
 from database.models import CategoryRule as RuleRow
 
 
@@ -44,9 +50,9 @@ class Match:
     merchant: str
     amount: Money
     posted_on: date
-    # The category in effect, now and if the rule were saved for past ones too.
-    before: Category | None
-    after: Category | None
+    # The category to show, now and if the rule were saved for past ones too.
+    before: Category | UUID | None
+    after: Category | UUID | None
 
 
 @dataclass(frozen=True)
@@ -75,9 +81,14 @@ class KeywordMissing(ValueError):
 
 
 def _rows(
-    conn: Connection, owner_id: UUID, *conditions: sa.ColumnElement[bool]
+    conn: Connection,
+    owner_id: UUID,
+    *conditions: sa.ColumnElement[bool],
+    described: bool = True,
 ) -> Iterable[Row[Any]]:
-    """Current transactions with a description, and the owner's own category."""
+    """Current transactions with the owner's choice, only those with a description."""
+    if described:
+        conditions += (TransactionRow.merchant_key.is_not(None),)
     return conn.execute(
         select(
             TransactionRow.id,
@@ -89,6 +100,7 @@ def _rows(
             TransactionRow.currency,
             TransactionRow.posted_on,
             CategoryOverride.category.label("user_category"),
+            CategoryOverride.own_category_id,
         )
         .outerjoin(
             CategoryOverride,
@@ -99,7 +111,6 @@ def _rows(
         )
         .where(
             TransactionRow.owner_id == owner_id,
-            TransactionRow.merchant_key.is_not(None),
             counts(owner_id),
             *conditions,
         )
@@ -118,12 +129,13 @@ def _rule_for(book: RuleBook, row: Row[Any]) -> CategoryRule | None:
     )
 
 
-def _category(book: RuleBook, row: Row[Any]) -> Category | None:
-    """The category in effect, as Transaction.category has it."""
+def _category(book: RuleBook, row: Row[Any]) -> Category | UUID | None:
+    """The category in effect, as Transaction.shown_category has it."""
     if row.user_category:
-        return Category(row.user_category)
+        own: UUID | None = row.own_category_id
+        return own or Category(row.user_category)
     if rule := _rule_for(book, row):
-        return rule.category
+        return rule.shown_category
     return Category(row.provider_category) if row.provider_category else None
 
 
@@ -142,6 +154,14 @@ def rules_in_use(conn: Connection, owner_id: UUID) -> list[RuleUse]:
     ]
 
 
+def own_categories_in_use(conn: Connection, owner_id: UUID) -> Counter[UUID]:
+    """How many current transactions are in each of the owner's own categories."""
+    book = RuleBook(load_rules(conn, owner_id))
+    # One without a description follows no rule, but can have a choice of its own.
+    shown = (_category(book, row) for row in _rows(conn, owner_id, described=False))
+    return Counter(category for category in shown if isinstance(category, UUID))
+
+
 def _in_use(conn: Connection, owner_id: UUID, rule_id: UUID) -> RuleUse | None:
     uses = rules_in_use(conn, owner_id)
     return next((use for use in uses if use.rule.id == rule_id), None)
@@ -151,7 +171,7 @@ def preview_rule(
     conn: Connection,
     owner_id: UUID,
     transaction_id: UUID,
-    category: Category,
+    category: Category | UUID,
     keyword: str | None = None,
 ) -> RuleChange | None:
     """Find what would change. None if the row is not current or has no description.
@@ -164,17 +184,26 @@ def preview_rule(
         return None
     if keyword is None:
         keyword = suggested_keyword(chosen[0].merchant)
-    key = conn.scalar(select(_key(keyword)))
+    key = conn.scalar(select(key_from(keyword)))
     if not key or key not in chosen[0].merchant_key:
         raise KeywordMissing("The description does not contain this keyword")
 
+    stored = stored_category(conn, owner_id, category)
     rules = load_rules(conn, owner_id)
     now = RuleBook(rules)
     same = next((r for r in rules if r.key == key and not r.whole), None)
     then = RuleBook(
         [
             *(rule for rule in rules if rule is not same),
-            CategoryRule(uuid4(), keyword, key, False, category, None),
+            CategoryRule(
+                id=uuid4(),
+                written=keyword,
+                key=key,
+                whole=False,
+                category=stored["category"],
+                only_after=None,
+                own_category=stored["own_category_id"],
+            ),
         ]
     )
     matches: list[Match] = []
@@ -195,17 +224,11 @@ def preview_rule(
     return RuleChange(keyword, same, tuple(matches), tuple(parties.values()))
 
 
-def _key(text: str) -> sa.ColumnElement[str]:
-    """The same as the database derives for a stored text, see database.models."""
-    single = sa.func.regexp_replace(sa.literal(text), r"\s+", " ", "g")
-    return sa.func.btrim(sa.func.lower(single))
-
-
 def save_rule(
     conn: Connection,
     owner_id: UUID,
     transaction_id: UUID,
-    category: Category,
+    category: Category | UUID,
     keyword: str,
     agreed: int | None,
 ) -> RuleUse | None:
@@ -222,27 +245,28 @@ def save_rule(
     if change is None:
         return None
     if agreed is None:
-        if change.rule and change.rule.category != category:
+        if change.rule and change.rule.shown_category != category:
             # The transactions of the older rule cannot stay as they are without it.
             raise RuleConflict
     elif change.changes not in (0, agreed):
         raise RuleConflict
 
     rule_id = change.rule.id if change.rule else uuid4()
+    chosen = stored_category(conn, owner_id, category)
     if change.rule is None:
         conn.execute(
             sa.insert(RuleRow).values(
                 owner_id=owner_id,
                 id=rule_id,
                 keyword=keyword,
-                category=category,
+                **chosen,
                 # The lock came first, so this is later than every row it counted.
                 only_after=sa.func.clock_timestamp() if agreed is None else None,
             )
         )
         record_activity(conn, owner_id, Activity.CATEGORY_RULE_SET, rule_id)
     elif agreed is not None:
-        _update(conn, owner_id, rule_id, category=category, only_after=None)
+        _update(conn, owner_id, rule_id, **chosen, only_after=None)
 
     [row] = _rows(conn, owner_id, TransactionRow.id == transaction_id)
     if _category(RuleBook(load_rules(conn, owner_id)), row) != category:
@@ -251,11 +275,15 @@ def save_rule(
 
 
 def change_rule(
-    conn: Connection, owner_id: UUID, rule_id: UUID, category: Category, agreed: int
+    conn: Connection,
+    owner_id: UUID,
+    rule_id: UUID,
+    category: Category | UUID,
+    agreed: int,
 ) -> RuleUse | None:
     """Set another category, for the transactions that have theirs from this rule.
 
-    Raises ValueError for a merchant's rule with a category that is not spending.
+    Raises ValueError for a merchant's rule with any but a built-in spending category.
     """
     lock_ledger(conn, owner_id)
     found = _in_use(conn, owner_id, rule_id)
@@ -263,10 +291,10 @@ def change_rule(
         return None
     if found.rule.whole and category not in SPENDING:
         raise ValueError("Expected a spending category for this rule")
-    if found.rule.category != category:
+    if found.rule.shown_category != category:
         if found.transactions != agreed:
             raise RuleConflict
-        _update(conn, owner_id, rule_id, category=category)
+        _update(conn, owner_id, rule_id, **stored_category(conn, owner_id, category))
     return _in_use(conn, owner_id, rule_id)
 
 
