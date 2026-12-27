@@ -52,6 +52,7 @@ def client() -> Iterator[TestClient]:
         (VENDORS, "period=2026-1&category=dining", "period"),
         (VENDORS, "period=2026&category=income", "category"),
         (VENDORS, "period=2026&category=card_payment", "category"),
+        (VENDORS, "period=2026&category=received_from_people", "category"),
     ],
 )
 def test_invalid_ranges(client: TestClient, path: str, query: str, field: str) -> None:

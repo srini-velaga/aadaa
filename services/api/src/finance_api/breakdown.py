@@ -6,8 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from financial_core.breakdown import Interval, PeriodFlow, Share, breakdown, vendors
-from financial_core.cash_flow import INTERNAL
-from financial_core.ledger import Category
+from financial_core.ledger import SPENDING, Category
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection
 
@@ -41,7 +40,7 @@ class VendorsQuery(BaseModel):
     @field_validator("category")
     @classmethod
     def _spending(cls, category: Category | str | UUID) -> Category | str | UUID:
-        if category == Category.INCOME or category in INTERNAL:
+        if isinstance(category, Category) and category not in SPENDING:
             raise ValueError("Use a category that counts as spending")
         return category
 
