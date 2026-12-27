@@ -24,6 +24,7 @@ import {
   type TransactionTransfer,
   type TransferSaveStatus,
 } from ".";
+import { displayRows } from "./transaction-sign";
 import type { DownloadTransactions } from "./transactions.types";
 
 const noop = () => {};
@@ -132,6 +133,31 @@ it("shows matched moves once and keeps the direction in either order", () => {
   expect(renderResults(ready([incoming]))).toMatch(
     /From Pinecrest Household Checking.*Money in <\/span>\+\$300/,
   );
+});
+
+it.each([
+  ["-300.0", "300.00"],
+  ["-300", "300.000"],
+  ["-0.50", "0.5"],
+])("joins %s and %s, which differ only in trailing zeros", (sent, received) => {
+  const [out, incoming] = syntheticTransactions.slice(4, 6);
+  expect(
+    displayRows([
+      { ...out, amount: sent },
+      { ...incoming, amount: received },
+    ]),
+  ).toHaveLength(1);
+});
+
+it("keeps apart amounts that differ in a digit that counts", () => {
+  const [out, incoming] = syntheticTransactions.slice(4, 6);
+  for (const received of ["30", "3000", "300.01", "300.10"])
+    expect(
+      displayRows([
+        { ...out, amount: "-300" },
+        { ...incoming, amount: received },
+      ]),
+    ).toHaveLength(2);
 });
 
 it("keeps each account's signed details and a way back to the other side", () => {

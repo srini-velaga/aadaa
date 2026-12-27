@@ -48,6 +48,14 @@ export function displayRows(items: readonly TransactionRecord[]) {
   return rows;
 }
 
+/** The digits that count, because one bank can write 300.0 and another 300.00. */
+function size(amount: string) {
+  return amount
+    .replace(/^-/, "")
+    .replace(/(\.\d*?)0+$/, "$1")
+    .replace(/\.$/, "");
+}
+
 export function otherSide(
   transaction: TransactionRecord,
   loaded: ReadonlyMap<string, TransactionRecord>,
@@ -74,7 +82,7 @@ export function otherSide(
     incoming.id === pair.inflowId &&
     amountDirection(out.amount) === "out" &&
     amountDirection(incoming.amount) === "in" &&
-    out.amount.slice(1) === incoming.amount
+    size(out.amount) === size(incoming.amount)
   )
     return other;
 }
