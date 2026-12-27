@@ -28,6 +28,15 @@ const links = async () =>
   );
 const text = async () => (await html()).replace(/<[^>]*>/g, " ");
 
+it("shows signs from the static transactions and account names", async () => {
+  const page = await html();
+  expect(page).toMatch(/Pharmacy.*lucide-clock.*Pending.*Money out /);
+  expect(page).toMatch(
+    /Card payment.*lucide-repeat.*From Main checking.*Money in /,
+  );
+  expect(page).not.toContain("Not counted");
+});
+
 it("leads to the demo and says that its data is made up", async () => {
   expect(await html()).toMatch(/<h1[^>]*>Your money, in one clear view<\/h1>/);
   expect(await text()).toContain("Made-up data. No sign-in needed.");

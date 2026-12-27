@@ -4,13 +4,17 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { AlwaysUseControl } from "./always-use-control";
 import { LeaveOutControl } from "./leave-out-control";
-import { TransactionAmount } from "./transaction-results";
+import {
+  TransactionAmount,
+  transactionSign,
+  TransactionSign,
+} from "./transaction-sign";
 import { TransferChoice, transferKey } from "./transfer-choice";
 import {
   accountName,
   categoryLabel,
   describeExclusion,
-  exclusionLabel,
+  totalName,
   formatTransactionAmount,
   formatTransactionDate,
   isLeftOut,
@@ -37,6 +41,10 @@ import type {
 
 export interface TransactionDetailProps {
   transaction: TransactionRecord;
+  /** The other half of a move, when both share one row. */
+  other?: TransactionRecord;
+  /** Opens the other half in place of this one. */
+  onSwitch?: (transaction: TransactionRecord) => void;
   accounts: readonly TransactionAccountOption[] | null;
   categories: readonly TransactionCategoryOption[];
   /** Progress of this transaction's latest save, which can outlive the dialog. */
@@ -82,6 +90,8 @@ function withSettled(
 /** Native modal dialog, so the browser handles focus containment, Escape and focus return. */
 export function TransactionDetail({
   transaction,
+  other,
+  onSwitch,
   accounts,
   categories,
   save,
@@ -108,7 +118,8 @@ export function TransactionDetail({
   if (transfers.length > seen.length) setSeen(transfers);
   const pressedBackdropRef = useRef(false);
   const saving = save?.status === "saving";
-  const exclusion = describeExclusion(transaction, accounts);
+  const exclusion = describeExclusion(transaction, accounts, categories);
+  const sign = transactionSign(transaction, accounts, categories, other);
   const choiceIsListed =
     choice === "" || categories.some((category) => category.id === choice);
 
@@ -161,13 +172,22 @@ export function TransactionDetail({
         <p className="mt-3 text-3xl font-medium tracking-tight tabular-nums">
           <TransactionAmount transaction={transaction} />
         </p>
-        {exclusion ? (
+        {sign ? (
           <div className="mt-4 rounded-2xl bg-soft px-4 py-3 text-sm leading-6">
-            <p className="font-medium">{exclusionLabel(transaction)}</p>
+            <TransactionSign sign={sign} />
             <p>{exclusion}</p>
           </div>
         ) : null}
 
+        {other && onSwitch && (
+          <button
+            type="button"
+            className={`${SECONDARY_BUTTON_CLASS} mt-4`}
+            onClick={() => onSwitch(other)}
+          >
+            See the other side, {accountName(other.accountId, accounts)}
+          </button>
+        )}
         <dl className="mt-6 grid grid-cols-1 gap-4 border-y border-ink/10 py-5">
           <Fact term="Date">
             <time dateTime={transaction.date}>
@@ -321,6 +341,7 @@ export function TransactionDetail({
 
         {onLeaveOut ? (
           <LeaveOutControl
+            total={totalName(transaction, categories)}
             leftOut={isLeftOut(transaction)}
             save={leftOutSave}
             onLeaveOut={onLeaveOut}

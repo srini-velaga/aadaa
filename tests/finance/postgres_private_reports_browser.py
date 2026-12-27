@@ -599,11 +599,24 @@ def test_browser_answers_transfers(
         expect(scene).to_contain_text("Spent in Mar 2026 (partial)")
         expect(pairs).to_have_count(1)
         rows = main.locator("[data-transaction-id]")
-        expect(rows).to_have_count(6)
+        expect(rows).to_have_count(5)
         sent = main.get_by_role("row").filter(has_text="Sent")
-        expect(sent).to_contain_text("Not counted, own transfer")
+        expect(sent).to_contain_text("Own transfer")
         received = main.get_by_role("row").filter(has_text="Received in")
-        expect(received).not_to_contain_text("Not counted")
+        expect(received).to_contain_text("Money in +$40.00")
+        merged = main.get_by_role("row").filter(has_text="Moved $40.00")
+        detail = page.get_by_role("dialog")
+
+        def open_side(merchant: str, partner: str) -> None:
+            # Both rows have the same date. Either id can sort first.
+            button = main.get_by_role("button", name=merchant, exact=True)
+            if button.count():
+                button.click()
+            else:
+                main.get_by_role("button", name=partner, exact=True).click()
+                detail.get_by_role("button", name="See the other side").click()
+            expect(detail.get_by_role("heading", level=2)).to_have_text(merchant)
+
         # Its first response is lost. The answer is sent again for what else changed.
         page.route("**/api/private/v1/transfers/**", held.append)
         first.get_by_role("button", name=yes).click()
@@ -611,15 +624,14 @@ def test_browser_answers_transfers(
         lost.fetch()
         lost.abort()
         take(page, held).continue_()
-        expect(received).to_contain_text("Not counted, card payment")
+        expect(merged).to_contain_text("Synthetic manual 701 to Synthetic manual 702")
         page.unroute("**/api/private/v1/transfers/**")
         expect(scene).to_contain_text("$40.00 came in")
         expect(scene).not_to_contain_text("(partial)")
 
         # An answer in the list replaces one that failed in the details.
         page.route("**/api/private/v1/transfers/**", lambda route: route.abort())
-        main.get_by_role("button", name="Received in").click()
-        detail = page.get_by_role("dialog")
+        open_side("Received in", "Sent")
         detail.get_by_role("button", name=no).click()
         expect(detail.get_by_role("alert")).to_contain_text("could not confirm")
         page.keyboard.press("Escape")
@@ -640,17 +652,21 @@ def test_browser_answers_transfers(
             expect(pairs.filter(has_text="Until you answer")).to_have_count(listed)
         page.keyboard.press("Escape")
         first.get_by_role("button", name=yes).click()
-        expect(received).to_contain_text("Not counted")
+        expect(merged).to_contain_text("Synthetic manual 701 to Synthetic manual 702")
 
         # A match that nobody answered can be rejected from the details, and back.
-        bill = main.get_by_role("button", name="Card bill")
-        bill.click()
+        bill = (
+            main.get_by_role("row")
+            .filter(has_text="Moved $20.00")
+            .get_by_role("button")
+        )
+        open_side("Card bill", "Synthetic shop")
         expect(detail).to_contain_text("Matched automatically")
         expect(detail.get_by_role("button", name=yes)).to_have_count(0)
         assert fits(page)
         detail.get_by_role("button", name=no).click()
         expect(detail).to_contain_text("You said this is not a transfer.")
-        expect(detail).to_contain_text("No matching transaction is known.")
+        expect(detail).to_contain_text("no matching transaction is known.")
         expect(detail.get_by_role("button", name=no)).to_be_focused()
         detail.get_by_role("button", name="Take back").click()
         expect(detail).to_contain_text("Matched automatically")
@@ -661,12 +677,12 @@ def test_browser_answers_transfers(
             ("Groceries", 0),
             ("Use original (Card payment)", 1),
         ):
-            bill.click()
+            open_side("Card bill", "Synthetic shop")
             detail.get_by_label("Your category").select_option(label=category)
             detail.get_by_role("button", name="Save category").click()
             expect(detail).to_contain_text("Category saved.")
             page.keyboard.press("Escape")
-            main.get_by_role("button", name="Synthetic shop", exact=True).click()
+            open_side("Synthetic shop", "Card bill")
             expect(detail).to_contain_text("Your category")
             expect(detail.get_by_text("Matched automatically")).to_have_count(matched)
             page.keyboard.press("Escape")
@@ -683,7 +699,7 @@ def test_browser_answers_transfers(
         expect(second).to_contain_text("Two answers claim the same transaction")
         first.get_by_role("button", name=no).click()
         expect(first).to_contain_text("You said this is not a transfer.")
-        expect(received).not_to_contain_text("Not counted")
+        expect(received).to_contain_text("Money in +$40.00")
         assert fits(page)
 
         # Two pairs of one transaction can be answered without waiting.
@@ -703,7 +719,7 @@ def test_browser_answers_transfers(
 
         # After one side changes, the answer no longer holds and can only go.
         first.get_by_role("button", name=yes).click()
-        expect(received).to_contain_text("Not counted")
+        expect(merged).to_contain_text("Synthetic manual 701 to Synthetic manual 702")
         with admin.begin() as conn:
             conn.execute(
                 text("UPDATE transactions SET amount = 41 WHERE merchant = :name"),
