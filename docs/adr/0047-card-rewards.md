@@ -45,7 +45,7 @@ of its day. Any other added rate has no limit.
 ### Limits and refunds
 
 A limit starts again with each calendar month, quarter or year. It goes on when the list rewords a
-rate or changes it during the year.
+rate or changes it during the year. Two rates that a card has at the same time never share one.
 
 A refund first lowers what was above the limit, because that earned the least, and then makes room
 below it. This also holds when the card's rates changed since the purchase: the refund takes back

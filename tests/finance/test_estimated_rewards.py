@@ -186,6 +186,43 @@ def test_a_reached_limit_leaves_the_rest_to_the_next_rate() -> None:
     assert amounts(estimate(rows, monthly, BASE)) == ["390.00", "5.00", "395.00"]
 
 
+def test_two_rates_at_the_same_time_have_their_own_limits() -> None:
+    july = date(2026, 7, 1)
+    yearly = listed("Groceries", "6", 1000)
+    monthly = listed("Groceries", "3", 500, "month")
+    rows = [bought("01-05", "2000")]
+    assert amounts(estimate(rows, yearly, monthly, BASE)) == [
+        "60.00",
+        "15.00",
+        "5.00",
+        "80.00",
+    ]
+    # Each goes on with its own when both are reworded on one day.
+    old = [replace(rate, ended_on=july) for rate in (yearly, monthly)]
+    new = [
+        listed("U.S. groceries", "3", 500, "month", starts_on=july),
+        listed("U.S. groceries", "6", 1000, starts_on=july),
+    ]
+    rows = [bought("01-05", "900"), bought("08-01", "1000")]
+    for rates in ((*old, *new), (*reversed(new), *old)):
+        found = estimate(rows, *rates, BASE)
+        # 900 and 100 at 6%, 500 at 3% and 400 at 1%.
+        assert amounts(found)[-1] == "79.00"
+
+
+def test_a_limit_of_another_length_counts_what_was_spent_since_it_began() -> None:
+    may = date(2026, 5, 1)
+    old = listed("Groceries", "6", 1000, "month", ended_on=may)
+    new = listed("Groceries", "6", 1500, starts_on=may)
+    rows = [bought("02-01", "600"), bought("04-01", "600"), bought("05-01", "600")]
+    assert amounts(estimate(rows, old, new, BASE)) == [
+        "72.00",
+        "18.00",
+        "3.00",
+        "93.00",
+    ]
+
+
 def test_a_refund_takes_back_what_the_purchase_earned() -> None:
     yearly = (listed("Groceries", "6", 6000), BASE)
     rows = [bought("02-01", "100"), bought("02-03", "-40")]
@@ -259,6 +296,12 @@ def test_a_refund_takes_back_what_was_earned_before_the_rates_changed() -> None:
     rows = [bought("02-01", "1100"), bought("08-01", "-100")]
     found = estimate(rows, *rates, own=own)
     assert amounts(found) == [None, "0.00", "0.00", "50.00", "50.00"]
+    # A limit that the purchase never came to does not matter when it begins again.
+    monthly = listed("Groceries", "6", 1000, "month")
+    past = added("3", RewardCategory.GROCERIES, ends_on=date(2026, 2, 28))
+    rows = [bought("02-01", "100"), bought("03-01", "-100")]
+    found = estimate(rows, monthly, BASE, own=[past])
+    assert amounts(found) == ["0.00", "0.00", "0.00", "0.00"]
     # A purchase with the rates of today comes before one with earlier rates.
     old = listed("Groceries", "3", ended_on=july)
     new = listed("Groceries", "5", starts_on=july)

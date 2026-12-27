@@ -165,15 +165,19 @@ def _earns(row: Transaction) -> bool:
     ).startswith(_NO_PURCHASE_DETAILS)
 
 
+# What was spent since each month, quarter and year began.
+_Used = dict[tuple[LimitPeriod, date], Decimal]
+
+
 @dataclass(eq=False)
 class _Rate:
     """One rate while the purchases are gone through."""
 
     percent: Decimal
     # The list's rates that can limit it, each on its own days, with the spending that
-    # counts toward the limit by the start of its period. A rate that was only reworded,
-    # or that the owner added for the list's, goes on with the same spending.
-    limited_by: Sequence[tuple[DatedRate, dict[date, Decimal]]] = ()
+    # counts toward the limit. A rate that was only reworded, or that the owner added
+    # for the list's, goes on with the same spending.
+    limited_by: Sequence[tuple[DatedRate, _Used]] = ()
     spent: Decimal = Decimal(0)
 
     def limit(self, day: date) -> RateLimit | None:
@@ -185,13 +189,14 @@ class _Rate:
         if found is None:
             return None
         limit, used = found
-        return max(limit.amount - used[_period_start(limit.period, day)], Decimal(0))
+        spent = used[limit.period, _period_start(limit.period, day)]
+        return max(limit.amount - spent, Decimal(0))
 
     def add(self, amount: Decimal, day: date) -> None:
         self.spent += amount
         if (found := self._limit(day)) is not None:
-            limit, used = found
-            used[_period_start(limit.period, day)] += amount
+            for period in LimitPeriod:
+                found[1][period, _period_start(period, day)] += amount
 
     def earned(self) -> Money:
         # A percent, and as many points or miles for a dollar at one cent each.
@@ -200,7 +205,7 @@ class _Rate:
         )
         return Money(cents, "USD")
 
-    def _limit(self, day: date) -> tuple[RateLimit, dict[date, Decimal]] | None:
+    def _limit(self, day: date) -> tuple[RateLimit, _Used] | None:
         for dated, used in self.limited_by:
             if _counts(dated, day) and dated.rate.limit is not None:
                 return dated.rate.limit, used
@@ -214,7 +219,7 @@ class _Part:
     rate: _Rate
     amount: Decimal
     day: date
-    # All rates that fitted that day, and how long their limits last.
+    # All rates that fitted that day, and how long the limits last that led to this one.
     fitting: Sequence[_Rate]
     periods: frozenset[LimitPeriod]
 
@@ -247,16 +252,12 @@ def _estimate(
     added = [a for a in card.added if a.ends_on is None or a.ends_on >= start]
     # Exact for every amount that the database can hold in practice.
     with localcontext(prec=100):
-        limits: dict[object, dict[date, Decimal]] = defaultdict(
-            lambda: defaultdict(Decimal)
-        )
-        of_listed = {
-            d: _Rate(d.rate.rate, [(d, limits[_shared_limit(d)])]) for d in listed
-        }
+        used = _used(listed)
+        of_listed = {d: _Rate(d.rate.rate, [(d, used[d])]) for d in listed}
         of_added = {
             own.id: _Rate(
                 own.rate,
-                [(d, limits[_shared_limit(d)]) for d in listed if _stands_for(own, d)],
+                [(d, used[d]) for d in listed if _stands_for(own, d)],
             )
             for own in added
         }
@@ -293,8 +294,41 @@ def _usable(dated: DatedRate) -> bool:
     return dated.rate.label is None or bool(dated.rate.categories)
 
 
-def _shared_limit(dated: DatedRate) -> object:
-    return dated.rate.kind, dated.rate.categories
+def _used(listed: Iterable[DatedRate]) -> dict[DatedRate, _Used]:
+    """Room to count spending in. A rate goes on with that of the one it replaced."""
+    found: dict[DatedRate, _Used] = {}
+    # The newest of each line of rates that replaced each other.
+    newest: list[DatedRate] = []
+    for new in sorted(listed, key=lambda d: d.starts_on or date.min):
+        replaced = [old for old in newest if _replaced(old, new)]
+        if replaced:
+            old = max(replaced, key=lambda old: _likeness(old, new))
+            newest.remove(old)
+            found[new] = found[old]
+        else:
+            found[new] = defaultdict(Decimal)
+        newest.append(new)
+    return found
+
+
+def _replaced(old: DatedRate, new: DatedRate) -> bool:
+    """Whether one is for the same as the other and began when that one was over."""
+    return (
+        (old.rate.label is None) == (new.rate.label is None)
+        and old.rate.kind == new.rate.kind
+        and old.rate.categories == new.rate.categories
+        and (old.ended_on or date.max) <= (new.starts_on or date.min)
+    )
+
+
+def _likeness(old: DatedRate, new: DatedRate) -> tuple[bool, bool, bool, date]:
+    """Tells which one was replaced if a card had two for the same."""
+    return (
+        old.rate.label == new.rate.label,
+        old.rate.rate == new.rate.rate,
+        old.rate.limit_period == new.rate.limit_period,
+        old.ended_on or date.max,
+    )
 
 
 def _stands_for(own: AddedRate, dated: DatedRate) -> bool:
@@ -342,9 +376,10 @@ def _go_through(
         ]
         amount = -row.amount.amount
         if amount >= 0:
-            limits = (rate.limit(day) for rate in fitting)
-            periods = frozenset(limit.period for limit in limits if limit is not None)
+            periods: frozenset[LimitPeriod] = frozenset()
             for rate in fitting:
+                if (limit := rate.limit(day)) is not None:
+                    periods |= {limit.period}
                 room = rate.room(day)
                 part = amount if room is None else min(amount, room)
                 if part:
