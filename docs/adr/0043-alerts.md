@@ -10,6 +10,7 @@ read. A click opens the chart behind the alert. The code is `financial_core.aler
 | Above usual | A category is at least $50 and at least 20% over its usual month | The month ends |
 | Usual reached | A category has reached its usual month with a week or more left, and at least 20% of it usually comes later | The month ends, or it is above usual |
 | Paycheck | $100 or more of income came from a source that also paid 5 to 45 days before | A week later |
+| Price rise | A [recurring payment](0044-recurring-payments.md) that usually costs the same went up by $1 or more | A month later |
 
 They are listed in this order, the largest difference first.
 
@@ -47,6 +48,21 @@ The limits in the table are ours, not the owner's. They keep the list short:
   taken back in full is not told.
 - Interest and dividends are not pay. They are known by their names only.
 
+## A payment that went up
+
+Added for [RKI-197](https://linear.app/rkive15/issue/RKI-197). It uses the recurring payments of
+[0044](0044-recurring-payments.md) as they are. The details here are ours, not the owner's:
+
+- It has to go up by at least $1.
+- The old price has to have come twice in a row, because the first payment can be for a part of the
+  month. For a yearly payment that was made only twice, once is enough.
+- A bill that varies is never told. That is one whose last six payments do so in 0044, or one with a
+  new price in half or more of all its payments. So a power bill that costs the same all summer is
+  not said to go up in autumn.
+- Only the newest change of the price counts. If the payment got cheaper since, nothing is told.
+- One that was dropped or has stopped is not told.
+- The month begins on the day when the new price was first paid. A second rise is a new alert.
+
 ## Limits
 
 - Banks report transactions one to four times a day, so an alert can come hours later.
@@ -63,17 +79,17 @@ The limits in the table are ours, not the owner's. They keep the list short:
   only some of them have moved, the usual month of the new one is too small.
 - An account whose history has a gap, such as one from two CSV files, counts as zero in between.
 - Months are those of UTC, as in the breakdown.
-
-A recurring payment that went up is not told yet. [0044](0044-recurring-payments.md) finds
-recurring payments.
+- A power bill with less than a year of history can look steady, and then it is said to go up.
+- A yearly payment that goes up every year is told only the first time, because then it varies.
+- A rise that was read shows again if the bank lists that payment under another ID.
 
 ## What is stored
 
 An alert is worked out whenever it is read. Only its ID and the time are stored once the owner has
 read it, in `alert_reads`. The ID names the kind and then the category and month, a code for the
-source of pay and its first day, or the connection and when it last worked. It stays the same while
-the alert says the same thing, so a larger amount does not bring it back, and a bank that breaks
-again does.
+source of pay and its first day, the random ID of the first transaction with a new price, or the
+connection and when it last worked. It stays the same while the alert says the same thing, so a
+larger amount does not bring it back, and a bank that breaks again does.
 
 Rows older than 62 days are deleted when another alert is read, unless that alert is still
 there. Exports have them as `alerts_you_read`, and they are deleted with the account.

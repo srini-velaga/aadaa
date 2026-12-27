@@ -10,23 +10,28 @@ from financial_core.alerts import (
     BankAlert,
     CategoryAlert,
     PaycheckAlert,
+    PriceAlert,
     alerts,
     bank_alert,
+    price_alerts,
 )
 from financial_core.connections import ConnectionState
 from financial_core.ledger import Category
+from financial_core.recurring import recurring_payments
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 
 from database.alerts import forget_read, mark_read, read_alerts
 from database.balances import accounts_on
 from database.ledger import load_ledger
+from database.recurring import dropped_payments, heard_until
 from database.refresh import connections
 from database.sync import load_ledger_and_gaps
 
 from .accounts import Access, today
 from .demo import DemoAccess
 from .overview import _text
+from .recurring import PaymentId
 from .transactions import SIGN_IN
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
@@ -94,20 +99,46 @@ class IncomeAlert(_Alert):
     amount: str
 
 
+class PriceRiseAlert(_Alert):
+    kind: Literal[AlertKind.PRICE_RISE] = Field(
+        description=(
+            "A recurring payment that usually costs the same went up by $1 or more. "
+            "Told for a month."
+        )
+    )
+    payment_id: PaymentId = Field(
+        description="The ID that this payment has now in the recurring payments."
+    )
+    name: str
+    category: Category | UUID | None = Field(
+        description=(
+            "Null is uncategorized. An ID is one of the owner's own categories."
+        )
+    )
+    posted_on: date = Field(description="When the new price was first paid.")
+    amount_before: str
+    amount: str
+    rise: str = Field(description="How much more it costs each time.")
+
+
 class Alerts(BaseModel):
     as_of: datetime = Field(description="When these were worked out.")
     currency: Literal["USD"] = "USD"
     alerts: list[
         Annotated[
-            SignInAlert | SpendingAlert | IncomeAlert, Field(discriminator="kind")
+            SignInAlert | SpendingAlert | IncomeAlert | PriceRiseAlert,
+            Field(discriminator="kind"),
         ]
     ] = Field(description="The most important first, with those that were read.")
 
 
-type _Found = BankAlert | CategoryAlert | PaycheckAlert
+type _Found = BankAlert | CategoryAlert | PaycheckAlert | PriceAlert
+type _Item = SignInAlert | SpendingAlert | IncomeAlert | PriceRiseAlert
 
 
 def _own(conn: Connection, owner_id: UUID) -> list[_Found]:
+    # Before the ledger, as in the list of recurring payments.
+    heard = heard_until(conn, owner_id)
     ledger, decisions, unsaved = load_ledger_and_gaps(conn, owner_id)
     accounts, day = accounts_on(conn, owner_id, today()), datetime.now(UTC).date()
     banks = [
@@ -119,9 +150,20 @@ def _own(conn: Connection, owner_id: UUID) -> list[_Found]:
         )
         for row in conn.execute(connections(owner_id))
     ]
+    recurring = recurring_payments(
+        owner_id,
+        accounts,
+        ledger,
+        decisions,
+        day,
+        last_day=today(),
+        heard=heard,
+        dropped=dropped_payments(conn, owner_id),
+    )
     return [
         *(bank for bank in banks if bank),
         *alerts(owner_id, accounts, ledger, decisions, day, unsaved, last_day=today()),
+        *price_alerts(recurring, day),
     ]
 
 
@@ -130,10 +172,14 @@ def _sample(conn: Connection, owner_id: UUID) -> list[_Found]:
     accounts = accounts_on(conn, owner_id, today(), demo=True)
     # The sample ends on a fixed day, so that is its today.
     day = max((row.posted_on for row in ledger), default=today())
-    return [*alerts(owner_id, accounts, ledger, decisions, day)]
+    recurring = recurring_payments(owner_id, accounts, ledger, decisions, day)
+    return [
+        *alerts(owner_id, accounts, ledger, decisions, day),
+        *price_alerts(recurring, day),
+    ]
 
 
-def _item(alert: _Found, read: bool) -> SignInAlert | SpendingAlert | IncomeAlert:
+def _item(alert: _Found, read: bool) -> _Item:
     match alert:
         case BankAlert():
             return SignInAlert(
@@ -167,6 +213,21 @@ def _item(alert: _Found, read: bool) -> SignInAlert | SpendingAlert | IncomeAler
                     "posted_on": alert.posted_on,
                     "period": alert.period,
                     "amount": _text(alert.amount),
+                }
+            )
+        case PriceAlert():
+            return PriceRiseAlert.model_validate(
+                {
+                    "id": alert.id,
+                    "read": read,
+                    "kind": AlertKind.PRICE_RISE,
+                    "payment_id": alert.payment_id,
+                    "name": alert.name,
+                    "category": alert.category,
+                    "posted_on": alert.posted_on,
+                    "amount_before": _text(alert.before),
+                    "amount": _text(alert.amount),
+                    "rise": _text(alert.rise),
                 }
             )
 

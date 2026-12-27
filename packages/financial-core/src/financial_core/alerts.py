@@ -21,11 +21,13 @@ from financial_core.breakdown import (
     PeriodFlow,
     breakdown,
     first_days,
+    month_shift,
     vendor_key,
 )
 from financial_core.cash_flow import TransferDecision
 from financial_core.connections import ConnectionState
 from financial_core.ledger import Category, Transaction, Unsaved
+from financial_core.recurring import RecurringPayment, Rhythm
 
 # The usual month is the middle one of these, if enough of them are full.
 USUAL_MONTHS = 6
@@ -46,6 +48,8 @@ REGULAR = timedelta(days=45)
 NEXT_DAY = timedelta(days=1)
 SPLIT = timedelta(days=3)
 SMALLEST_PAY = Decimal(100)
+# A recurring payment that went up by less than this is no news.
+SMALLEST_RISE = Decimal(1)
 # Names that say what it is. The first that is found decides, so the short ones, which
 # can mean something else, come last.
 _NAMES = (
@@ -62,6 +66,7 @@ class AlertKind(StrEnum):
     ABOVE_USUAL = "above_usual"
     USUAL_REACHED = "usual_reached"
     PAYCHECK = "paycheck"
+    PRICE_RISE = "price_rise"
 
 
 @dataclass(frozen=True)
@@ -88,6 +93,23 @@ class PaycheckAlert:
     # The month, as the breakdown names it.
     period: str
     amount: Money
+
+
+@dataclass(frozen=True)
+class PriceAlert:
+    id: str
+    # As in the list of recurring payments. It can change, unlike the ID of the alert.
+    payment_id: UUID
+    name: str
+    category: Category | UUID | None
+    # When the new price was first paid.
+    posted_on: date
+    before: Money
+    amount: Money
+
+    @property
+    def rise(self) -> Money:
+        return self.amount - self.before
 
 
 @dataclass(frozen=True)
@@ -301,3 +323,43 @@ def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]
             )
         )
     return sorted(found, key=lambda a: (a.posted_on, a.id), reverse=True)
+
+
+def price_alerts(payments: Iterable[RecurringPayment], today: date) -> list[PriceAlert]:
+    """Tell which recurring payments went up in the last month, the largest rise first.
+
+    Give all the recurring payments there are, with those the owner dropped.
+    """
+    found = [alert for p in payments if (alert := _price_alert(p, today))]
+    return sorted(found, key=lambda a: (-a.rise.amount, a.id))
+
+
+def _price_alert(payment: RecurringPayment, today: date) -> PriceAlert | None:
+    if payment.dropped or payment.stopped or payment.varies:
+        return None
+    rows = payment.payments
+    costs = [ZERO - row.amount for row in rows]
+    changes = [at for at in range(1, len(rows)) if costs[at] != costs[at - 1]]
+    # A bill can cost the same for some months and still be one that varies.
+    if not changes or (len(rows) > 2 and 2 * len(changes) >= len(rows)):
+        return None
+    at = changes[-1]
+    # The first payment can be for a part of the month, so the old price has to come
+    # twice. A yearly one is known after two payments.
+    if at - 1 in changes or (at == 1 and payment.rhythm != Rhythm.YEARLY):
+        return None
+    new, before, amount = rows[at], costs[at - 1], costs[at]
+    if (amount - before).amount < SMALLEST_RISE:
+        return None
+    if today >= month_shift(new.posted_on, 1):
+        return None
+    return PriceAlert(
+        # Not the payment, whose ID changes when older history arrives.
+        id=f"{AlertKind.PRICE_RISE}:{new.id}",
+        payment_id=payment.id,
+        name=payment.name or "",
+        category=payment.category,
+        posted_on=new.posted_on,
+        before=before,
+        amount=amount,
+    )
