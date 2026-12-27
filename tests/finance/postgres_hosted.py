@@ -4,7 +4,10 @@ Hosted administrators are not superusers, and Supabase grants its own API roles
 access to every new table.
 """
 
+from datetime import date
+from decimal import Decimal
 from secrets import token_hex
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -16,13 +19,14 @@ from sqlalchemy import Engine
 
 from database.connection import maintenance_url
 from database.demo import DEMO, checking, reader_engine
-from database.history import seed_history
-from database.models import AccountRow, Base
+from database.history import seed_history, transactions
+from database.models import AccountRow, Base, Observation, TransactionRow
 from database.portfolio import BROKERAGE, seed_portfolio
 from database.provision_demo import provision
 from database.provision_worker import provision_worker
 from database.rename_samples import rename_samples
 from database.seed import ACCOUNTS, seed
+from database.update_samples import update_samples
 
 API_ROLES = ("anon", "authenticated", "service_role")
 PRIVILEGED = sa.text("""
@@ -150,7 +154,7 @@ def test_old_sample_names_become_readable(
                     source=source,
                 )
             )
-    assert rename_samples(hosted) == 7 + 254 + 4
+    assert rename_samples(hosted) == 7 + 307 + 4
     assert rename_samples(hosted) == 0
     with admin.begin() as conn:
         kept = conn.execute(
@@ -161,3 +165,105 @@ def test_old_sample_names_become_readable(
         assert set(kept) == {"Synthetic checking 101"}
     # Amounts, dates and IDs are the ones a new database gets.
     assert everything() == readable
+
+
+@pytest.mark.parametrize("revision", ["0005", "head"])
+def test_an_older_sample_becomes_the_current_one(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    revision: str,
+) -> None:
+    """The hosted demo is still at 0005. Its administrator is not a superuser."""
+    password = token_hex(16)
+    with admin.begin() as conn:
+        conn.exec_driver_sql(f"CREATE ROLE hosted LOGIN PASSWORD '{password}'")
+        conn.exec_driver_sql("ALTER SCHEMA public OWNER TO hosted")
+        conn.exec_driver_sql("GRANT CREATE ON DATABASE postgres TO hosted")
+    monkeypatch.setenv("POSTGRES_USER", "hosted")
+    monkeypatch.setenv("POSTGRES_PASSWORD", password)
+    command.upgrade(Config("database/alembic.ini"), revision)
+    hosted = sa.create_engine(maintenance_url(), poolclass=sa.NullPool)
+    with pytest.raises(SystemExit, match="no sample accounts"):
+        update_samples(hosted)
+    seed(hosted)
+    seed_history(hosted)
+    seed_portfolio(hosted)
+
+    def stored() -> list[list[Any]]:
+        """Without the time at which a row was written."""
+        with admin.connect() as conn:
+            return [
+                sorted(map(repr, conn.exec_driver_sql(f"SELECT {columns}").all()))
+                for columns in (
+                    "owner_id, id, account_id, source_id, currency, amount, posted_on, "
+                    "pending, merchant, provider_category FROM transactions",
+                    "* FROM balance_observations",
+                    "* FROM accounts",
+                    "* FROM holding_snapshots",
+                )
+            ]
+
+    current = stored()
+    assert update_samples(hosted) == (0, 0, 0)
+
+    first, second, third, *_ = transactions()
+    old = {
+        "owner_id": DEMO,
+        "account_id": first.account_id,
+        "currency": "USD",
+        "amount": Decimal(1300),
+        "posted_on": date(2025, 1, 1),
+        "pending": False,
+        "merchant": "Payroll",
+        "provider_category": "income",
+    }
+    row = sa.insert(TransactionRow)
+    with admin.begin() as conn:
+        conn.execute(sa.delete(TransactionRow).where(TransactionRow.id == first.id))
+        for changed, values in ((second, {"amount": -1}), (third, {"merchant": "Old"})):
+            conn.execute(
+                sa.update(TransactionRow)
+                .where(TransactionRow.id == changed.id)
+                .values(values)
+            )
+        conn.execute(row.values(**old, id=UUID(int=900), source_id="synthetic/900"))
+        conn.execute(
+            sa.update(Observation)
+            .where(
+                Observation.account_id == first.account_id,
+                Observation.as_of == date(2025, 6, 30),
+            )
+            .values(amount=1)
+        )
+    older = stored()
+    # Seeding again never mixes two samples.
+    seed(hosted)
+    seed_history(hosted)
+    assert stored() == older
+
+    # An answer about a row that has to go stops it, and nothing changes.
+    answer = {"owner": DEMO, "id": UUID(int=900)}
+    with admin.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO category_overrides (owner_id, transaction_id, category) "
+                "VALUES (:owner, :id, 'other')"
+            ),
+            answer,
+        )
+    with pytest.raises(sa.exc.IntegrityError):
+        update_samples(hosted)
+    assert stored() == older
+    with admin.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM category_overrides")
+
+    assert update_samples(hosted) == (1, 3, 1)
+    assert stored() == current
+    assert update_samples(hosted) == (0, 0, 0)
+
+    # What the sample did not write stays.
+    with admin.begin() as conn:
+        conn.execute(row.values(**old, id=UUID(int=901), source_id="upload/1"))
+    others = stored()
+    assert update_samples(hosted) == (0, 0, 0)
+    assert stored() == others != current

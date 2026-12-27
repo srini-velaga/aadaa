@@ -111,6 +111,11 @@ db-expire-imports:
 db-rename-samples:
 	uv run --no-sync --env-file $(ENV_FILE) python -m database.rename_samples
 
+# For databases seeded with an older sample year. Safe to repeat.
+.PHONY: db-update-samples
+db-update-samples:
+	uv run --no-sync --env-file $(ENV_FILE) python -m database.update_samples
+
 # Suites that start PostgreSQL have no test_ prefix, so plain pytest skips them.
 PROVIDER_TESTS = $(shell find tests/providers -name '*.py' 2>/dev/null)
 DATABASE_TESTS = tests/finance $(if $(PROVIDER_TESTS),tests/providers)

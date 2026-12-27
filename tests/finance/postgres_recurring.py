@@ -342,14 +342,20 @@ def test_the_demo_lists_its_bills(
             ("Apartment rent", "monthly", "1450.00", False, "2026-01-03"),
             ("Power company", "monthly", "87.13", True, "2026-01-09"),
             ("Internet", "monthly", "55.00", False, "2026-01-12"),
-            ("Streaming", "monthly", "15.99", False, "2026-01-10"),
+            ("Phone plan", "monthly", "45.00", False, "2026-01-20"),
+            ("Gym", "monthly", "35.00", False, "2026-01-17"),
+            ("Streaming", "monthly", "17.99", False, "2026-01-10"),
+            ("Music", "monthly", "10.99", False, "2026-01-14"),
         ]
-        assert report["a_month"] == "1608.12"
+        assert report["a_month"] == "1701.11"
         assert [p["due_on"] for p in report["upcoming"]] == [
             "2026-01-03",
             "2026-01-09",
             "2026-01-10",
             "2026-01-12",
+            "2026-01-14",
+            "2026-01-17",
+            "2026-01-20",
         ]
         url = f"/v1/demo/recurring-payments/{report['payments'][0]['id']}"
         assert client.put(url, json={"dropped": True}).status_code == 404

@@ -635,7 +635,7 @@ def test_demo_reads_only_the_synthetic_owner(
     assert {k: kinds.count(k) for k in set(kinds)} == {
         "pending": 3,
         "card_payment": 24,
-        "internal_transfer": 24,
+        "internal_transfer": 28,
     }
     cafe = call(1, "GET", DEMO_LIST, params={"search": "cafe", "status": "pending"})
     assert len(cafe["items"]) == 1 and cafe["next_cursor"] is None
