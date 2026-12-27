@@ -15,6 +15,7 @@ const session = {
     }),
   },
   authenticators: { check: vi.fn() },
+  hasJustSetUp: vi.fn(),
   call: async (send: (api: object, options: object) => Promise<unknown>) => {
     const request = (method: string) => async (path: string) => {
       steps.push(`${method} ${path}`);
@@ -34,6 +35,7 @@ beforeEach(() => {
     value: [KEPT, { ...KEPT, id: "two" }],
   });
   session.passkeys.create.mockResolvedValue({ value: "new" });
+  session.hasJustSetUp.mockReturnValue(false);
   session.authenticators.check.mockResolvedValue({ value: true });
   const items = new Map<string, string>();
   vi.stubGlobal("window", {
@@ -56,11 +58,19 @@ it("lists which passkeys can sign in", async () => {
   expect((await listPasskeys(mine)).problem).toBeDefined();
 });
 
-it("asks our API nothing for someone without a passkey", async () => {
+it("asks our API nothing during a first setup", async () => {
   // Before they have access, its refusal would end their first sign-in.
   session.passkeys.list.mockResolvedValue({ value: [] });
+  session.hasJustSetUp.mockReturnValue(true);
   expect(await listPasskeys(mine)).toEqual({ value: [] });
   expect(steps).toEqual([]);
+});
+
+it("hears that a session is over once its passkey is removed", async () => {
+  session.passkeys.list.mockResolvedValue({ value: [] });
+  answer = () => ({ response: { status: 200 }, data: [] });
+  expect(await listPasskeys(mine)).toEqual({ value: [] });
+  expect(steps).toEqual(["GET /v1/me/passkeys"]);
 });
 
 it("lets a new passkey in", async () => {
