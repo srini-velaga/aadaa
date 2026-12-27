@@ -154,6 +154,8 @@ def breakdown(
     interval: Interval,
     today: date,
     unsaved: Iterable[Unsaved] = (),
+    *,
+    last_day: date | None = None,
 ) -> list[PeriodFlow]:
     """Report every period from the first posted row to the latest, oldest first.
 
@@ -162,7 +164,11 @@ def breakdown(
     comparison when an account that was spent from has its first row later than a week
     into the earlier period: its earlier spending is not known, and would look like a
     rise.
+
+    Pass as last_day the latest date that a row can have by now. It can be after today,
+    because a day begins earlier in other time zones.
     """
+    last_day = last_day or today
     accounts, transactions = list(accounts), list(transactions)
     continued = continued_accounts({a.id: a for a in accounts})
     first: dict[UUID, date] = {}
@@ -170,15 +176,16 @@ def breakdown(
         if not row.pending:
             account_id = continued.get(row.account_id, row.account_id)
             first[account_id] = min(row.posted_on, first.get(account_id, row.posted_on))
-    if not first or min(first.values()) > today:
+    if not first or min(first.values()) > last_day:
         return []
-    latest = max(r.posted_on for r in transactions if not r.pending)
+    latest = min(max(r.posted_on for r in transactions if not r.pending), last_day)
+    reached = max(today, latest)
     size = interval.months
 
     def start_of(day: date) -> date:
         return date(day.year, (day.month - 1) // size * size + 1, 1)
 
-    starts = [start_of(min(latest, today))]
+    starts = [start_of(latest)]
     while starts[-1] > min(first.values()) and len(starts) < MAX_MONTHS // size:
         starts.append(_shift(starts[-1], -size))
     starts.reverse()
@@ -193,8 +200,8 @@ def breakdown(
         known = [month.flow for month in here if month.flow]
         spent = tuple(row for flow in known for row in flow.spent)
         end, until, before = _shift(start, size), start, None
-        if today + timedelta(days=1) < end:
-            until = min(start, _shift(today, -size) + timedelta(days=1))
+        if reached + timedelta(days=1) < end:
+            until = min(start, _shift(reached, -size) + timedelta(days=1))
         if known and periods:
             before = _comparable(periods[-1], until, spent, first)
         periods.append(

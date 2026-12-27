@@ -161,6 +161,22 @@ def test_an_unfinished_period_is_compared_with_the_same_days() -> None:
     assert quarter.compared_until == date(2025, 11, 28)
 
 
+def test_a_day_that_has_begun_somewhere_counts() -> None:
+    rows = [row("2026-02-01", "-5"), row("2026-02-20", "-7"), row("2026-03-01", "-9")]
+    day, tomorrow = date(2026, 2, 28), date(2026, 3, 1)
+
+    def on(rows: list[Transaction]) -> dict[str, PeriodFlow]:
+        found = breakdown(OWNER, ACCOUNTS, rows, (), By.MONTH, day, last_day=tomorrow)
+        return {period.label: period for period in found}
+
+    assert list(on(rows)) == ["2026-02", "2026-03"] and list(on(rows[2:]))
+    # March 1 is compared with February 1, and not with what UTC has reached.
+    assert spending(on(rows)["2026-03"]) == {Category.GROCERIES: ("9", "5")}
+    # A date that no calendar has reached opens no period.
+    assert list(on([*rows, row("2026-05-01", "-9")])) == ["2026-02", "2026-03"]
+    assert not on([row("2026-05-01", "-9")])
+
+
 def test_a_short_month_before_counts_in_full() -> None:
     rows = [row("2026-02-01", "-5"), row("2026-02-28", "-7"), row("2026-03-02", "-9")]
     march = report(rows, today=date(2026, 3, 30))["2026-03"]

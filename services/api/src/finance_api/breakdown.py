@@ -148,14 +148,25 @@ def _compared(share: Share) -> dict[str, str | None]:
 def _own(access: tuple[Connection, UUID], interval: Interval) -> list[PeriodFlow]:
     ledger, decisions, unsaved = load_ledger_and_gaps(*access)
     accounts, day = accounts_on(*access, today()), datetime.now(UTC).date()
-    return breakdown(access[1], accounts, ledger, decisions, interval, day, unsaved)
+    return breakdown(
+        access[1],
+        accounts,
+        ledger,
+        decisions,
+        interval,
+        day,
+        unsaved,
+        last_day=today(),
+    )
 
 
 def _sample(access: tuple[Connection, UUID], interval: Interval) -> list[PeriodFlow]:
     ledger, decisions = load_ledger(*access, demo=True)
     accounts = accounts_on(*access, today(), demo=True)
     day = datetime.now(UTC).date()
-    return breakdown(access[1], accounts, ledger, decisions, interval, day)
+    return breakdown(
+        access[1], accounts, ledger, decisions, interval, day, last_day=today()
+    )
 
 
 def _before(period: PeriodFlow, earlier: PeriodFlow | None) -> Before | None:
