@@ -136,6 +136,11 @@ def test_browser_private_reports(
         assert fits(page)
         assert page.url == url + "/overview"
         stored = "JSON.stringify([sessionStorage, localStorage])"
+        flow.get_by_role("button", name="Expand cash flow").click()
+        dialog = page.get_by_role("dialog", name="Cash flow")
+        expect(dialog).to_contain_text("$80.50")
+        dialog.get_by_role("button", name="Back to Overview").click()
+        expect(dialog).to_be_hidden()
         assert "80.50" not in page.evaluate(stored)
 
         costs.get_by_role("link", name="See transactions").click()

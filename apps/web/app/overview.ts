@@ -1,11 +1,33 @@
 "use server";
 
+import type { components } from "@finance/api-client";
+
 import {
   monthRange,
   type CashFlowRange,
   type OverviewRange,
 } from "./components/overview/period";
 import { read } from "./read";
+
+export async function loadBreakdown(
+  interval: components["schemas"]["Interval"],
+) {
+  return read((api, options) =>
+    api.GET("/v1/demo/cash-flow/breakdown", {
+      ...options,
+      params: { query: { interval } },
+    }),
+  );
+}
+
+export async function loadVendors(period: string, category: string) {
+  return read((api, options) =>
+    api.GET("/v1/demo/cash-flow/vendors", {
+      ...options,
+      params: { query: { period, category } },
+    }),
+  );
+}
 
 export async function loadOverview(range?: OverviewRange) {
   return read((api, options) =>

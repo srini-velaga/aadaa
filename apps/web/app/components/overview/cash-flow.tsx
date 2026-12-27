@@ -4,6 +4,7 @@ import type { components } from "@finance/api-client";
 import Link from "next/link";
 import { useMemo } from "react";
 import { CashFlowChart } from "../charts";
+import { ExpandCashFlow, type Source } from "../cash-flow-view";
 import { amountDirection } from "../transactions/transactions.format";
 import { Coverage, type AccountNames } from "./coverage";
 import { money } from "./format";
@@ -16,11 +17,13 @@ import {
 import { BigAmount, linkClass, Tile } from "./tile";
 
 export function CashFlow({
+  source,
   report,
   accounts,
   onOpen,
 }: {
   report: components["schemas"]["CashFlow"];
+  source?: Source;
   accounts: AccountNames;
   onOpen?: OpenTransactions;
 }) {
@@ -43,7 +46,12 @@ export function CashFlow({
   );
   const direction = total.net === null ? null : amountDirection(total.net);
   return (
-    <Tile name="Cash flow" note={coveredPeriod(report)} ink>
+    <Tile
+      name="Cash flow"
+      note={coveredPeriod(report)}
+      ink
+      action={source && <ExpandCashFlow source={source} />}
+    >
       <p className="mt-4">
         <BigAmount amount={total.net} className="text-4xl sm:text-5xl" />
       </p>

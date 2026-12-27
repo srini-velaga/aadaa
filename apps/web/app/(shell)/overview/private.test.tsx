@@ -20,6 +20,25 @@ function source(answer: () => Promise<{ data?: unknown; response: Response }>) {
   return { GET, options, ...privateSource(session) };
 }
 
+it("reads breakdowns and vendors through the session", async () => {
+  const api = source(async () => ({ data: {}, response: new Response() }));
+  await api.loadBreakdown("quarter");
+  await api.loadVendors("2025-Q4", "transport");
+  expect(api.GET.mock.calls).toEqual([
+    [
+      "/v1/cash-flow/breakdown",
+      { ...api.options, params: { query: { interval: "quarter" } } },
+    ],
+    [
+      "/v1/cash-flow/vendors",
+      {
+        ...api.options,
+        params: { query: { period: "2025-Q4", category: "transport" } },
+      },
+    ],
+  ]);
+});
+
 it("reads the signed-in owner's reports, never the demo ones", async () => {
   const data = [{ id: "a", name: "Reserve", kind: "savings" }];
   const { GET, options, loadOverview, loadCashFlow, loadAccounts } = source(

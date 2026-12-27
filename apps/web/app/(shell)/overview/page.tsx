@@ -1,6 +1,11 @@
 import { loadAccounts } from "../../accounts";
 import { Reports } from "../../components/overview/reports";
-import { loadOverview, loadCashFlow } from "../../overview";
+import {
+  loadOverview,
+  loadCashFlow,
+  loadBreakdown,
+  loadVendors,
+} from "../../overview";
 import { signInConfig } from "../../session/config";
 import { loadLatest } from "../../transactions";
 import { PrivateOverview } from "./private-overview";
@@ -17,7 +22,14 @@ export default function Overview() {
   if (config) return <PrivateOverview config={config} />;
   return (
     <Reports
-      source={{ loadOverview, loadCashFlow, loadAccounts, loadLatest }}
+      source={{
+        loadOverview,
+        loadCashFlow,
+        loadAccounts,
+        loadLatest,
+        loadBreakdown,
+        loadVendors,
+      }}
       balances={loadOverview()}
       flow={loadCashFlow()}
       accounts={loadAccounts()}
