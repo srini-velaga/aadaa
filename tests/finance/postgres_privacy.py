@@ -75,6 +75,7 @@ from database.models import (
     Erasure,
     Identity,
     ImportRecord,
+    NotRecurring,
     OwnCategory,
     Owner,
     Passkey,
@@ -90,6 +91,7 @@ from database.privacy import ask_to_confirm, request_erasure
 from database.private import private_engine
 from database.provision_private import provision_private
 from database.provision_worker import WORKER, provision_worker
+from database.recurring import drop_payment
 from database.refresh import record_revoked, resume_connection
 from database.usage import record_page
 
@@ -268,6 +270,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         trips = add_category(conn, owner, "Synthetic trips", CountsAs.SPENDING)
         assert set_category(conn, owner, out, trips.id)
         assert set_left_out(conn, owner, out, True)
+        drop_payment(conn, owner, out)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
@@ -994,6 +997,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
     with two.admin.begin() as conn:
         conn.execute(sa.delete(CategoryRule))
         conn.execute(sa.delete(OwnCategory))
+        conn.execute(sa.delete(NotRecurring))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])
     with pytest.raises(sa.exc.IntegrityError):

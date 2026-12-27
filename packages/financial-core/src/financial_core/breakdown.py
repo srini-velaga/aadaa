@@ -82,7 +82,7 @@ class Vendor:
     transactions: tuple[Transaction, ...]
 
 
-def _shift(day: date, months: int) -> date:
+def month_shift(day: date, months: int) -> date:
     """The same day some months away, or the last one of a shorter month."""
     year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
     return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
@@ -205,9 +205,9 @@ def breakdown(
 
     starts = [start_of(latest)]
     while starts[-1] > min(first.values()) and len(starts) < MAX_MONTHS // size:
-        starts.append(_shift(starts[-1], -size))
+        starts.append(month_shift(starts[-1], -size))
     starts.reverse()
-    months = [_shift(start, n) for start in starts for n in range(size)]
+    months = [month_shift(start, n) for start in starts for n in range(size)]
     flows = monthly_cash_flow(
         owner_id, accounts, transactions, decisions, months, today, unsaved
     ).months
@@ -223,9 +223,9 @@ def breakdown(
             replace(row, account_id=own[row.id]) for flow in known for row in flow.spent
         )
         earned = tuple(row for flow in known for row in flow.earned)
-        end, until, before = _shift(start, size), start, None
+        end, until, before = month_shift(start, size), start, None
         if reached + timedelta(days=1) < end:
-            until = min(start, _shift(reached, -size) + timedelta(days=1))
+            until = min(start, month_shift(reached, -size) + timedelta(days=1))
         if known and periods:
             before = _comparable(periods[-1], until, spent, first)
         periods.append(

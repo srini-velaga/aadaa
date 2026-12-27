@@ -882,6 +882,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/recurring-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Recurring
+         * @description The recurring payments of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_recurring_v1_demo_recurring_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/transactions": {
         parameters: {
             query?: never;
@@ -1140,6 +1160,50 @@ export interface paths {
          * @description Record that the signed-in person opened a page, by its name only.
          */
         post: operations["open_page_v1_page_openings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recurring-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recurring
+         * @description List the payments that come back, what they cost and when they are due.
+         */
+        get: operations["recurring_v1_recurring_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recurring-payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Dropped
+         * @description Say that a payment is not recurring, or take that back. Returns the list again.
+         *
+         *     It stays in the list as dropped, and counts in no figure of it. Income, spending
+         *     and the transactions never change. Repeating a save is safe. The ID of any of its
+         *     transactions works too. After a 404, read the list again.
+         */
+        put: operations["choose_dropped_v1_recurring_payments__payment_id__put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2151,6 +2215,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** DroppedChoice */
+        DroppedChoice: {
+            /** Dropped */
+            dropped: boolean;
+        };
         /** EstimatedChange */
         EstimatedChange: {
             /**
@@ -2296,6 +2365,22 @@ export interface components {
          * @enum {string}
          */
         ExclusionKind: "internal_transfer" | "card_payment" | "pending" | "unsupported_currency" | "uncategorized" | "not_counted_category" | "left_out_by_owner";
+        /** ExpectedPayment */
+        ExpectedPayment: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of its first transaction. It stays the same as it goes on.
+             */
+            id: string;
+        };
         /**
          * FileFormat
          * @enum {string}
@@ -3131,6 +3216,116 @@ export interface components {
              */
             id: string;
         };
+        /** RecurringItem */
+        RecurringItem: {
+            /**
+             * A Month
+             * @description The expected cost spread over the months. The rhythm says if it is due less often than that.
+             */
+            a_month: string;
+            /** A Year */
+            a_year: string;
+            /**
+             * Amount
+             * @description What the last one cost.
+             */
+            amount: string;
+            /**
+             * Amount Before
+             * @description The old price, if the last one had a new one. Null otherwise.
+             */
+            amount_before: string | null;
+            /**
+             * Category
+             * @description Of its newest transaction. Null is uncategorized. An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Dropped
+             * @description The owner said that it is not recurring. Always false in the demo.
+             */
+            dropped: boolean;
+            /**
+             * Expected
+             * @description What the next one probably costs: the last price, or for a bill that varies, the middle one of the last six.
+             */
+            expected: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of its first transaction. It stays the same as it goes on.
+             */
+            id: string;
+            /**
+             * Last On
+             * Format: date
+             */
+            last_on: string;
+            /**
+             * Name
+             * @description From its newest transaction.
+             */
+            name: string;
+            /**
+             * Next On
+             * @description The expected day. It can be a few days ago while the payment is late. Null when it seems to have stopped.
+             */
+            next_on: string | null;
+            rhythm: components["schemas"]["Rhythm"];
+            /**
+             * Stopped
+             * @description It did not come when it was due. It is listed for 90 days.
+             */
+            stopped: boolean;
+            /**
+             * Transactions
+             * @description The newest 12, newest first.
+             */
+            transactions: components["schemas"]["LedgerRow"][];
+            /**
+             * Varies
+             * @description It usually costs something else each time, such as a power bill.
+             */
+            varies: boolean;
+        };
+        /** RecurringPayments */
+        RecurringPayments: {
+            /**
+             * A Month
+             * @description What all of them cost, without those that stopped or were dropped.
+             */
+            a_month: string;
+            /** A Year */
+            a_year: string;
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Payments
+             * @description The most expensive first, with those that stopped or were dropped.
+             */
+            payments: components["schemas"]["RecurringItem"][];
+            /**
+             * Upcoming
+             * @description What is expected until the end of next month, soonest first. A weekly payment is in it several times. Nothing here is in any total of the cash flow.
+             */
+            upcoming: components["schemas"]["ExpectedPayment"][];
+            /**
+             * Upcoming Until
+             * Format: date
+             * @description First day after next month.
+             */
+            upcoming_until: string;
+        };
         /** RejectedLines */
         RejectedLines: {
             /**
@@ -3181,6 +3376,11 @@ export interface components {
              */
             valued: string | null;
         };
+        /**
+         * Rhythm
+         * @enum {string}
+         */
+        Rhythm: "weekly" | "every_two_weeks" | "monthly" | "quarterly" | "twice_a_year" | "yearly";
         /** SavedCategoryRule */
         SavedCategoryRule: {
             category: components["schemas"]["AnyCategory"];
@@ -6011,6 +6211,33 @@ export interface operations {
             };
         };
     };
+    demo_recurring_v1_demo_recurring_payments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringPayments"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_transactions_v1_demo_transactions_get: {
         parameters: {
             query?: {
@@ -6732,6 +6959,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recurring_v1_recurring_payments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringPayments"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_dropped_v1_recurring_payments__payment_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DroppedChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringPayments"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Unavailable */
             503: {

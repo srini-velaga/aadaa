@@ -1,7 +1,7 @@
 """Create the logins of the private sync worker and of the webhook receiver.
 
-The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028 and 0030
-to 0033.
+The reasons for each grant are in ADRs 0016 to 0019, 0021, 0022, 0025, 0028, 0030
+to 0033 and 0044.
 """
 
 import os
@@ -128,8 +128,9 @@ GRANT SELECT, INSERT, DELETE ON public.category_overrides,
     public.transfer_links TO finance_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
     TO finance_worker;
--- The owner's choice follows a row that is replaced, ADR 0019.
-GRANT SELECT, INSERT, DELETE ON public.left_out_transactions TO finance_worker;
+-- The owner's choices follow a row that is replaced, ADRs 0019 and 0044.
+GRANT SELECT, INSERT, DELETE ON public.left_out_transactions, public.not_recurring
+    TO finance_worker;
 -- Balance snapshots and connection state, ADR 0017.
 GRANT UPDATE (state, failures, next_attempt_at, last_success_at, access_expires_at)
     ON public.provider_connections TO finance_worker;

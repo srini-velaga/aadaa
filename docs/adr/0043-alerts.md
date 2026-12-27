@@ -57,14 +57,15 @@ The limits in the table are ours, not the owner's. They keep the list short:
   taken back, the newest one with that amount counts as the one.
 - Pay without a name, or with one that changes each time, is not recognized. A regular income
   that is not pay, such as a pension, is.
-- A bill that is paid once a year, or twice in one month, is above usual in its month.
+- A bill that is paid once a year, or twice in one month, is above usual in its month. If its
+  category is otherwise empty, that is so only when it costs more than before.
 - Transactions that moved to another category count for the month in which they were posted. While
   only some of them have moved, the usual month of the new one is too small.
 - An account whose history has a gap, such as one from two CSV files, counts as zero in between.
 - Months are those of UTC, as in the breakdown.
 
-A recurring payment that went up is not told yet. Finding recurring payments has its own
-ticket to come. Plaid sells that as an extra, and we would work it out ourselves.
+A recurring payment that went up is not told yet. [0044](0044-recurring-payments.md) finds
+recurring payments.
 
 ## What is stored
 

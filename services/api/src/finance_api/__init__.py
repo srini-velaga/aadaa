@@ -26,6 +26,7 @@ from .own_categories import router as own_categories
 from .pages import router as pages
 from .passkeys import router as passkeys
 from .privacy import router as privacy
+from .recurring import router as recurring
 from .transactions import router as transactions
 
 app = create_app("Finance api")
@@ -39,6 +40,7 @@ app.include_router(holdings)
 app.include_router(overview)
 app.include_router(breakdown)
 app.include_router(alerts)
+app.include_router(recurring)
 app.include_router(imports)
 app.include_router(connections)
 app.include_router(privacy)

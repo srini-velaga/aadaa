@@ -116,6 +116,7 @@ def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
         "/v1/demo/cash-flow",
         "/v1/demo/cash-flow/breakdown",
         "/v1/demo/alerts",
+        "/v1/demo/recurring-payments",
         "/v1/demo/cash-flow/vendors?period=2025&category=dining",
     ],
 )
