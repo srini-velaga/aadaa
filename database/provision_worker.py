@@ -216,6 +216,7 @@ CREATE POLICY worker_keeps ON public.card_list_refresh TO finance_worker
 ERASABLE = (
     "accounts",
     "activity_events",
+    "added_card_rates",
     "alert_reads",
     "balance_observations",
     "balance_snapshots",
@@ -232,6 +233,7 @@ ERASABLE = (
     "page_openings",
     "passkey_sessions",
     "passkeys",
+    "picked_cards",
     "possible_copies",
     "provider_accounts",
     "provider_connections",

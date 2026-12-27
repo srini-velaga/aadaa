@@ -14,6 +14,7 @@ from sqlalchemy import Connection, Select, func, select, text
 
 from database.models import (
     AccountRow,
+    AddedCardRate,
     Confirmation,
     ImportPreviewRow,
     Observation,
@@ -26,6 +27,7 @@ WAITING_FILES = 10
 ACCOUNTS = 200
 BALANCES = 20_000
 CATEGORIES = 100
+CARD_RATES = 200
 CONFIRMATIONS_AN_HOUR = 30
 
 
@@ -81,6 +83,12 @@ def check_categories(conn: Connection, owner: UUID) -> None:
     added = select(func.count()).where(OwnCategory.owner_id == owner)
     if _count(conn, added) > CATEGORIES:
         _refuse(f"You can add {CATEGORIES} categories")
+
+
+def check_card_rates(conn: Connection, owner: UUID) -> None:
+    added = select(func.count()).where(AddedCardRate.owner_id == owner)
+    if _count(conn, added) > CARD_RATES:
+        _refuse(f"You can add {CARD_RATES} rates to your cards")
 
 
 def check_confirmations(conn: Connection, owner: UUID) -> None:

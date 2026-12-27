@@ -59,6 +59,7 @@ UPDATES = {
     "0043-alerts.md": 2,
     "0044-recurring-payments.md": 2,
     "0046-card-list.md": 1,
+    "0047-card-rewards.md": 2,
 }
 DETAILS = {
     "merchant_entity_id": "synthetic-merchant",

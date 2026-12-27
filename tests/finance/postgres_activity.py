@@ -26,6 +26,7 @@ from financial_core.connections import RETRY_DELAYS, ConnectionState
 from financial_core.jobs import JobCause
 from postgres import ISSUER, admin  # noqa: F401
 from postgres_changed_accounts import food
+from postgres_ledger import CARD as CARD_ID
 from postgres_ledger import record
 from postgres_linking import (  # noqa: F401
     BROKERAGE,
@@ -59,6 +60,7 @@ from database.models import (
     AccountRow,
     ActivityEvent,
     Base,
+    CardProduct,
     Erasure,
     ProviderConnection,
 )
@@ -120,6 +122,12 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "PUT /v1/recurring-payments/{payment_id}": {
         Activity.NOT_RECURRING_CHOSEN,
         Activity.NOT_RECURRING_REMOVED,
+    },
+    "PUT /v1/accounts/{account_id}/card": {Activity.CARD_PICKED},
+    "DELETE /v1/accounts/{account_id}/card": {Activity.CARD_PICK_REMOVED},
+    "POST /v1/accounts/{account_id}/card/rates": {Activity.CARD_RATE_ADDED},
+    "DELETE /v1/accounts/{account_id}/card/rates/{rate_id}": {
+        Activity.CARD_RATE_REMOVED
     },
     "PUT /v1/transfers/{outflow_id}/{inflow_id}": {
         Activity.TRANSFER_ANSWERED,
@@ -491,6 +499,32 @@ def own_accounts(person: Person) -> str:
     return account_id
 
 
+def a_card(person: Person) -> None:
+    with person.engine.begin() as conn:
+        conn.execute(
+            sa.insert(CardProduct).values(
+                id="us-harbor",
+                name="Orchid Reserve",
+                issuer="Orchid Reserve Bank",
+                unit="percent",
+                listed=True,
+            )
+        )
+    url, card = f"/v1/accounts/{CARD_ID}/card", {"card_id": "us-harbor"}
+    person.once("PUT", url, 200, card, Activity.CARD_PICKED, CARD_ID)
+    rate: dict[str, Any] = {
+        "request_id": str(uuid4()),
+        "rate": "5",
+        "categories": ["dining"],
+    }
+    entry, added = rate["request_id"], Activity.CARD_RATE_ADDED
+    person.once("POST", f"{url}/rates", 201, rate, added, str(entry))
+    person.does("POST", f"{url}/rates", 409, rate | {"rate": "4"})
+    removed = Activity.CARD_RATE_REMOVED
+    person.once("DELETE", f"{url}/rates/{entry}", 204, None, removed, str(entry))
+    person.once("DELETE", url, 204, None, Activity.CARD_PICK_REMOVED, CARD_ID)
+
+
 def a_passkey(person: Person) -> None:
     passkey = str(uuid4())
     with person.engine.begin() as conn:
@@ -601,6 +635,7 @@ def test_everything_a_person_does_is_logged_once(
     """The whole story, from the first request to the deletion."""
     person.does("GET", "/v1/accounts", 200, None, (Activity.SIGNED_IN, None))
     own_accounts(person)
+    a_card(person)
     a_passkey(person)
     connection = banks(person, plaid, deliver)
 
