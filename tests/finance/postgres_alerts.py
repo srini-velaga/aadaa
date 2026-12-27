@@ -264,8 +264,19 @@ def test_the_demo_tells_what_its_last_month_shows(
         response = client.get("/v1/demo/alerts")
         assert response.status_code == 200, response.text
         found = response.json()["alerts"]
-        assert [(a["kind"], a["category"], a["over"], a["read"]) for a in found] == [
-            ("above_usual", "transport", "4122.80", False),
-            ("above_usual", "shopping", "145.20", False),
+        assert [
+            (
+                a["kind"],
+                a.get("category") or a["source"],
+                a.get("over") or a.get("rise"),
+            )
+            for a in found
+        ] == [
+            ("above_usual", "transport", "968.20"),
+            ("above_usual", "shopping", "109.65"),
+            ("usual_reached", "groceries", "7.96"),
+            ("paycheck", "Payroll", None),
+            ("price_rise", "entertainment", "2.00"),
         ]
+        assert not any(alert["read"] for alert in found)
         assert client.post("/v1/demo/alerts/read", json={"id": "x"}).status_code == 404

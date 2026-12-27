@@ -8,7 +8,7 @@ aadaa is a view-only personal finance web app for US accounts, so it can't move 
 
 Adding up bank data naively gives wrong answers. A card payment looks like spending even though the purchases were already counted. A missing balance looks like zero. A pending charge comes back later under a new ID and gets counted twice.
 
-In the demo's sample year, adding up every outflow gives $44,352.85. The app counts $29,719.04 as spending. The difference is transfers between the owner's own accounts, card payments, pending charges and refunds. The app's job is to get the second number, and to show why a row wasn't counted.
+In the demo's sample year, adding up every outflow gives $44,300.03. The app counts $30,195.33 as spending. The difference is transfers between the owner's own accounts, card payments, pending charges and refunds. The app's job is to get the second number, and to show why a row wasn't counted.
 
 I always needed a place where I can dive deep into my personal finances: my spending patterns, current savings, debt and custom alerts. I checked multiple sites that offer similar services, but none fully met my expectations, and most were restricted in one way or another. This was a good time to start the application I had long wanted.
 
@@ -65,11 +65,11 @@ This has been proven with synthetic data only.
 
 ## Measured results
 
-Measured on December 24, 2026. The commands assume a clone set up with the [README](../README.md). The browser tests also need `.venv/bin/playwright install chromium --only-shell`.
+Measured on December 24, 2026, except the spending, which is that of the sample year since December 27. The commands assume a clone set up with the [README](../README.md). The browser tests also need `.venv/bin/playwright install chromium --only-shell`.
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
-| Spending in the sample year | $29,719.04, against $44,352.85 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
+| Spending in the sample year | $30,195.33, against $44,300.03 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
 | Automated tests | 1,711 passed on commit `0790b4f`: 880 Python, 303 against PostgreSQL, 418 web and 110 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
 | Database outage | API and worker stay up, report "not ready", and recover without a restart | `make build-api build-worker smoke-services` |
 | Full check of the main branch | Median 7.0 minutes over the first 43 successful runs. It takes longer as tests are added: 10.9 minutes for commit `3abd67c` | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |

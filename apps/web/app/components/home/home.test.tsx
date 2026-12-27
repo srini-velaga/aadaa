@@ -89,7 +89,7 @@ it("shows what is unknown and what is partial", async () => {
   expect(await html()).toContain(
     'aria-label="Net worth from Jan 2025 to Jan 2026, with no data for Aug 2025"',
   );
-  expect(await text()).toContain("The hills start at $16K, not zero.");
+  expect(await text()).toContain("The hills start at $18K, not zero.");
   // So the picture has to end where the scale starts.
   expect(await html()).toContain(`viewBox="0 0 ${WIDTH} ${GROUND}"`);
   expect(await text()).toMatch(/Vacation savings\s+Unknown on Jan 1, 2026/);

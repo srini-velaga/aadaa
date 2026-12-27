@@ -813,7 +813,7 @@ def test_history_seeds_once(admin: Engine) -> None:  # noqa: F811
             .where(TransactionRow.owner_id != DEMO)
         )
         flow = cash_flow(DEMO, accounts_on(conn, DEMO, date(2026, 1, 1)), rows)
-        assert len(flow.transfers.matched) == 24 and len(flow.pending) == 3
+        assert len(flow.transfers.matched) == 26 and len(flow.pending) == 3
         gap = {a.id: a.balance for a in accounts_on(conn, DEMO, date(2025, 9, 1))}
         assert gap[UUID(int=102)] is None and gap[UUID(int=101)] is not None
         # Whatever someone changed while trying the demo survives another seed.

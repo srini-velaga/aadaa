@@ -109,6 +109,11 @@ and end at the existing 2026-01-01 balances. The savings balance for 2025-08-31
 is stored as unknown. Account 104 has no known balance at any time. The dates do
 not follow the clock, so screens should open on the latest data and not on today.
 
+Its last month has something for each alert of [0043](0043-alerts.md) that needs no bank.
+Seeding adds the year only where there is none, because two versions of it would add up to
+neither. `make db-update-samples` replaces an older version in one transaction, with the
+IDs of the rows that stay.
+
 ## Rollout and rollback
 
 Apply 0004 before deploying this code. The API refuses private requests with 503
