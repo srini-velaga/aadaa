@@ -56,9 +56,9 @@ export function SceneAmount({
 const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
 /** About as tall as with figures, so that a tile that loads or fails moves no other. */
 const heights: Record<string, string> = {
-  Spending: "min-h-152 sm:min-h-120",
+  Spending: "min-h-152 sm:min-h-104",
   Alerts: "min-h-[10rem] sm:min-h-[11rem] self-start",
-  "Looking ahead": "min-h-128",
+  "Looking ahead": "min-h-128 sm:min-h-129",
   "Cash flow": "min-h-152",
   Categories: "min-h-140 sm:min-h-83 lg:min-h-65",
 };
