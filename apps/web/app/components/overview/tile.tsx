@@ -58,7 +58,7 @@ const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
 const heights: Record<string, string> = {
   Spending: "min-h-152 sm:min-h-120",
   Alerts: "min-h-[10rem] sm:min-h-[11rem] self-start",
-  Latest: "min-h-134",
+  "Looking ahead": "min-h-128",
   "Cash flow": "min-h-152",
   Categories: "min-h-140 sm:min-h-83 lg:min-h-65",
 };

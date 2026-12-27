@@ -1,3 +1,4 @@
+import LoadingRecurring from "./(shell)/overview/recurring/loading";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import OverviewLayout from "./(shell)/overview/layout";
@@ -22,6 +23,7 @@ it.each([
     "Overview",
     "net worth",
   ],
+  [LoadingRecurring, "Recurring payments", "recurring payments"],
   [LoadingAccounts, "Accounts", "accounts"],
   [LoadingInvestments, "Investments", "investments"],
   [LoadingTransactions, "Transactions", "transactions"],

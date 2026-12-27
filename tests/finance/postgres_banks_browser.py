@@ -1459,6 +1459,7 @@ def test_browser_demo_loads_no_plaid_code() -> None:
         )
         for path in (
             "/overview",
+            "/overview/recurring",
             "/accounts",
             "/investments",
             "/transactions",

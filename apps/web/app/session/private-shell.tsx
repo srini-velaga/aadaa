@@ -8,7 +8,7 @@ import { shownDeletion, useDeletion } from "../(shell)/settings/deletion";
 import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { AppShell } from "../components/shell/app-shell";
-import { dropBank } from "../(shell)/accounts/handover";
+import { payment, dropBank } from "../(shell)/accounts/handover";
 import { dropHandOver } from "../(shell)/transactions/handover";
 import type { SignInConfig } from "./config";
 import { InactivityWarning } from "./inactivity-warning";
@@ -71,6 +71,7 @@ export function PrivateShell({
   useEffect(() => {
     if (pathname !== "/transactions") dropHandOver();
     if (pathname !== "/accounts") dropBank();
+    if (pathname !== "/overview/recurring") payment.drop();
   }, [pathname]);
   const signedIn = snapshot.sessionId !== null;
   const signedOut = !signedIn && (snapshot.flow ?? snapshot.error) !== null;

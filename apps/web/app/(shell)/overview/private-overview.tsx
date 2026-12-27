@@ -26,7 +26,7 @@ function load(session: Session) {
       balances: loadYear(source),
       flow: withNames(source.loadCashFlow(), initial),
       accounts: source.loadAccounts(),
-      latest: withNames(source.loadLatest(), initial),
+      ahead: withNames(source.loadAhead(), initial),
     },
   };
 }

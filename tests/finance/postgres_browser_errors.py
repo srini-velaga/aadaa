@@ -68,10 +68,10 @@ def test_browser_error_is_reported_without_what_the_page_held(
 
         # Trying again loads the page anew.
         page.unroute(overview)
-        transactions = "**/api/private/v1/transactions?*"
+        transactions = "**/api/private/v1/transactions*"
         page.route(transactions, break_text)
         with page.expect_response("**/v1/browser-errors") as answer:
-            page.goto(url + "/overview")
+            page.goto(url + "/transactions")
         assert answer.value.status == 204
         expect(failed).to_be_visible()
         page.unroute(transactions)

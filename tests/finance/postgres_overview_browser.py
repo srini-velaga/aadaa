@@ -87,7 +87,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
                 ("Balances", "Vacation savings"),
                 ("Spending", "Housing"),
                 ("Alerts", "Transport is $968 above usual"),
-                ("Latest", "Payroll"),
+                ("Looking ahead", "$2,319"),
                 ("Cash flow", "$31,200.00"),
             ):
                 region = tab.get_by_role("region", name=label, exact=True)
@@ -98,7 +98,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         costs = main.get_by_role("region", name="Spending", exact=True)
-        latest = main.get_by_role("region", name="Latest", exact=True)
+        ahead = main.get_by_role("region", name="Looking ahead", exact=True)
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$3,643.32")
         expect(headline.get_by_text("since Dec 31, 2024")).to_be_visible()
@@ -191,9 +191,19 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(entries.get_by_role("link").nth(5)).to_be_focused()
         more.press("Enter")
         expect(entries.get_by_role("link")).to_have_count(5)
-        expect(latest.get_by_role("listitem")).to_have_count(5)
-        expect(latest).to_contain_text("Main checking to Rewards card")
-        expect(latest).to_contain_text("Moved $528.67")
+        expect(ahead.locator(".figure")).to_have_text("$2,319")
+        expect(ahead.get_by_role("listitem").first).to_contain_text("Apartment rent")
+        saved = ahead.get_by_role(
+            "button", name=re.compile(r"Saved in November \(partial\)")
+        )
+        saved.press("Enter")
+        dialog = page.get_by_role("dialog", name="Cash flow")
+        expect(dialog).to_contain_text("November 2025")
+        expect(dialog.get_by_role("button", name="Flow", exact=True)).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        page.keyboard.press("Escape")
+        expect(saved).to_be_focused()
         groceries = entries.get_by_role("link", name=re.compile("^Groceries"))
         page.evaluate("window.overviewNavigation = true")
         groceries.press("Enter")
@@ -211,7 +221,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(headline).to_contain_text("$3,643.32")
         retry = main.get_by_role("button", name="Try again: Cash flow")
         expect(retry).to_be_visible()
-        for name in ("Spending", "Latest", "Alerts"):
+        for name in ("Spending", "Looking ahead", "Alerts"):
             again = main.get_by_role("button", name=f"Try again: {name}")
             expect(again).to_be_visible()
         with demo.begin() as conn:
@@ -219,11 +229,10 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         retry.press("Enter")
         expect(flow).to_contain_text("$31,200.00")
         expect(costs).to_contain_text("Housing")
-        expect(latest).to_have_count(0)
-        main.get_by_role("button", name="Try again: Latest").press("Enter")
-        expect(latest.get_by_role("listitem")).to_have_count(5)
-        expect(latest).to_contain_text("Main checking to Rewards card")
-        expect(latest).to_contain_text("Moved $528.67")
+        expect(ahead).to_have_count(0)
+        main.get_by_role("button", name="Try again: Looking ahead").press("Enter")
+        expect(ahead.locator(".figure")).to_have_text("$2,319")
+        expect(ahead.get_by_role("listitem").first).to_contain_text("Apartment rent")
 
         # Two assets and a card with a positive amount owed.
         def update(day: int, amounts: tuple[int | None, ...]) -> None:
@@ -284,7 +293,8 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         ):
             expect(tile).to_contain_text(text)
             cross.click()
-        # The API also has a kind that this page doesn't show yet.
+        expect(tile).to_contain_text("Streaming went up by $2")
+        cross.click()
         expect(tile).to_contain_text("All caught up")
         tile.get_by_role("button", name="Show the alerts again").click()
         front = tile.get_by_role("button", name="Transport is $968 above usual")
@@ -304,4 +314,23 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         assert all(post == url + "/overview" for post in posts)
         page.reload()
         expect(front).to_be_visible()
+        puts: list[str] = []
+        page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
+        page.emulate_media(reduced_motion="reduce")
+        for _ in range(4):
+            cross.click()
+        tile.get_by_role("link", name="Streaming went up by $2").click()
+        expect(page).to_have_title("Recurring payments · aadaa")
+        expect(page.get_by_role("link", name="Overview", exact=True)).to_have_attribute(
+            "aria-current", "true"
+        )
+        row = page.get_by_role("button", name=re.compile("^Streaming"))
+        expect(row).to_have_attribute("aria-expanded", "true")
+        expect(row).to_be_focused()
+        page.get_by_role("button", name="Not recurring").click()
+        expect(page.get_by_role("button", name="Bring back Streaming")).to_be_focused()
+        expect(row).to_have_count(0)
+        page.reload()
+        expect(row).to_be_visible()
+        assert not puts
         browser.close()

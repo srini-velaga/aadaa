@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadAccounts } from "./accounts";
 import { loadHoldings, loadInvestments } from "./investments";
-import { loadAlerts, loadCashFlow, loadMonth, loadOverview } from "./overview";
+import {
+  loadAhead,
+  loadRecurring,
+  loadAlerts,
+  loadCashFlow,
+  loadMonth,
+  loadOverview,
+} from "./overview";
 import * as transactions from "./transactions";
 import { loadBreakdown, loadVendors } from "./overview";
 
@@ -65,10 +72,11 @@ it("asks for no demo data on the private website", async () => {
     () => loadVendors("2025", "transport"),
     transactions.loadAccounts,
     () => transactions.loadTransactions(query),
-    transactions.loadLatest,
+    loadRecurring,
+    loadAhead,
   ];
   for (const action of actions) await action();
-  expect(fetch).toHaveBeenCalledTimes(actions.length);
+  expect(fetch).toHaveBeenCalledTimes(actions.length + 1);
   fetch.mockClear();
 
   vi.stubEnv("SUPABASE_ISSUER", "https://example.supabase.co/auth/v1");

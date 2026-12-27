@@ -10,11 +10,7 @@ import Overview from "../../(shell)/overview/page";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import { exactMoney, money } from "./format";
-import {
-  syntheticTransactions,
-  syntheticTransactionAccounts,
-} from "../transactions/transactions.fixtures";
-import { Latest } from "./latest";
+
 import type { TransferAnswers } from "./transfers";
 import { Spending } from "./spending";
 
@@ -255,9 +251,13 @@ const flow: components["schemas"]["CashFlow"] = {
     },
   ],
 };
-it.each([false, true])(
-  "keeps the first step alone unless a bank needs sign-in (%s)",
-  async (bank) => {
+it.each([
+  [false, false],
+  [true, false],
+  [false, true],
+])(
+  "hides the forecast without active accounts (bank %s, archived %s)",
+  async (bank, archived) => {
     const coverage = {
       included: 0,
       total: 0,
@@ -281,13 +281,17 @@ it.each([false, true])(
                 : [],
             }
           : request.url.endsWith("/accounts")
-            ? []
-            : request.url.includes("/transactions")
-              ? { items: [], next_cursor: null, limit: 6, unsaved: [] }
-              : {
-                  ...(request.url.endsWith("/overview") ? balances : flow),
-                  coverage,
-                },
+            ? archived
+              ? [{ id: "a", archived_at: "2025-11-30" }]
+              : []
+            : request.url.endsWith("/recurring-payments")
+              ? { payments: [], upcoming: [] }
+              : request.url.endsWith("/looking-ahead")
+                ? { expected: null }
+                : {
+                    ...(request.url.endsWith("/overview") ? balances : flow),
+                    coverage,
+                  },
       ),
     );
     const stream = await renderToReadableStream(
@@ -297,8 +301,9 @@ it.each([false, true])(
     );
     await stream.allReady;
     const html = await new Response(stream).text();
-    expect(html.match(/No accounts yet/g)).toHaveLength(1);
+    if (!archived) expect(html.match(/No accounts yet/g)).toHaveLength(1);
     expect(html.includes("A bank needs a new sign-in")).toBe(bank);
+    expect(html).not.toContain("Looking ahead");
     expect(html.includes('aria-label="Alerts"')).toBe(bank);
     expect(html.includes('href="/accounts"')).toBe(bank);
     expect(html).not.toMatch(
@@ -669,85 +674,6 @@ it("shows an answered pair only in a period that it touches", () => {
   expect(failed).toContain("Until you answer");
 });
 
-it("shows both sides once in Latest", () => {
-  const html = render(
-    <Latest
-      accounts={syntheticTransactionAccounts}
-      page={{
-        items: syntheticTransactions.slice(9, 11),
-        nextCursor: null,
-        coverageGaps: [],
-      }}
-    />,
-  );
-  expect(html).toContain("Pinecrest Household Checking to Harbor Rewards Card");
-  expect(html).toContain("Moved </span>$75.00");
-  expect(html).not.toContain("Payment received");
-});
-
-it("lists the newest transactions and why some are not counted", () => {
-  const item = {
-    id: "1",
-    accountId: "a",
-    date: "2025-12-27",
-    merchant: "Cafe",
-    providerCategory: "dining",
-    categoryOverride: null,
-    ruleCategory: null,
-    amount: "-31.75",
-    currency: "USD",
-    status: "posted" as const,
-    exclusion: null,
-  };
-  const page = { nextCursor: null, coverageGaps: [] };
-  const html = render(
-    <Latest
-      page={{
-        ...page,
-        coverageGaps: [{ accountId: "a", count: 2 }],
-        items: [
-          item,
-          {
-            ...item,
-            id: "2",
-            merchant: null,
-            providerCategory: null,
-            exclusion: {
-              kind: "left_out_by_owner",
-              counterpartAccountId: null,
-            },
-          },
-          ...(
-            [
-              ["Transit", "unsupported_currency"],
-              ["Savings", "internal_transfer"],
-              ["Rewards", "card_payment"],
-              ["Check", "uncategorized"],
-            ] as const
-          ).map(([merchant, kind]) => ({
-            ...item,
-            id: kind,
-            merchant,
-            exclusion: { kind, counterpartAccountId: null },
-          })),
-        ],
-      }}
-    />,
-  );
-  expect(html).toMatch(/Cafe.*Dec 27, 2025.*Dining.*-\$31\.75/);
-  expect(html).toMatch(
-    /Unknown merchant.*Uncategorized.*Not in spending, your choice/,
-  );
-  expect(html).toMatch(/Transit.*Other currency/);
-  expect(html).toMatch(/Savings.*Own transfer/);
-  expect(html).toMatch(/Rewards.*Card payment/);
-  expect(html).toMatch(/Check.*No category/);
-  expect(html).toContain("Some may be missing: 2");
-  expect(render(<Latest page={{ ...page, items: [] }} />)).toContain(
-    "No transactions have posted yet.",
-  );
-});
-
 it("says what is missing where nothing is known yet", () => {
   const unknown = { income: null, spending: null, net: null };
   const cashFlow = render(
@@ -862,19 +788,20 @@ it.each([
   ["/v1/demo/cash-flow", ["Spending", "Cash flow"], "$105<"],
   ["/v1/demo/accounts", [], ""],
   ["/v1/demo/alerts", ["Alerts"], "All caught up"],
-  ["/v1/demo/transactions", ["Latest"], "Cafe"],
+  ["/v1/demo/looking-ahead", ["Looking ahead"], "Likely costs"],
+  ["/v1/demo/recurring-payments", ["Looking ahead"], "Likely costs"],
 ])("keeps the other tiles when %s fails", async (failed, names, absent) => {
   const answers: Record<string, unknown> = {
     "/v1/demo/overview": balances,
     "/v1/demo/cash-flow": flow,
     "/v1/demo/accounts": accounts,
     "/v1/demo/alerts": { alerts: [] },
-    "/v1/demo/transactions": {
-      items: [{ ...row, merchant: "Cafe", status: "posted" }],
-      next_cursor: null,
-      limit: 6,
-      unsaved: [],
+    "/v1/demo/looking-ahead": {
+      next_month: "2026-01",
+      needed_months: 3,
+      full_months: 0,
     },
+    "/v1/demo/recurring-payments": { payments: [], upcoming: [] },
   };
   const timeout = vi.spyOn(AbortSignal, "timeout");
   const fetch = vi.fn(async (request: Request) => {
@@ -894,9 +821,9 @@ it.each([
   expect(
     [...html.matchAll(/Try again: ([^<"]*)/g)].map(([, name]) => name).sort(),
   ).toEqual([...names].sort());
-  for (const shown of ["$1,300<", "$105<", "Cafe", "All caught up"])
+  for (const shown of ["$1,300<", "$105<", "Likely costs", "All caught up"])
     expect(html.includes(shown), shown).toBe(shown !== absent);
-  expect(timeout.mock.calls).toEqual(Array(5).fill([10000]));
+  expect(timeout.mock.calls).toEqual(Array(6).fill([10000]));
   expect(
     fetch.mock.calls
       .map(([request]) => {
@@ -910,7 +837,8 @@ it.each([
     "/v1/demo/accounts",
     "/v1/demo/alerts",
     "/v1/demo/cash-flow",
+    "/v1/demo/looking-ahead",
     "/v1/demo/overview",
-    "/v1/demo/transactions?status=posted&limit=6",
+    "/v1/demo/recurring-payments",
   ]);
 });

@@ -1,3 +1,4 @@
+import { merchant, price } from "./payments";
 import type { components } from "@finance/api-client";
 import { whole, type Categories } from "../cash-flow-view/model";
 import {
@@ -11,6 +12,7 @@ const kinds = [
   "above_usual",
   "usual_reached",
   "paycheck",
+  "price_rise",
 ] as const;
 /** One that this page can show. */
 export type Alert = Extract<
@@ -29,6 +31,8 @@ export function unread(alerts: Alert[], hidden: readonly string[]) {
 }
 export function alertText(alert: Alert, categories: Categories) {
   switch (alert.kind) {
+    case "price_rise":
+      return merchant(alert.name) + " went up by " + price(alert.rise);
     case "bank_sign_in":
       return (alert.institution_name || "A bank") + " needs a new sign-in";
     case "paycheck":
@@ -48,6 +52,8 @@ export function destination(alert: Alert) {
   switch (alert.kind) {
     case "bank_sign_in":
       return { bank: alert.connection_id };
+    case "price_rise":
+      return { payment: alert.payment_id };
     case "paycheck":
       return { compare: false, period: alert.period };
     default:

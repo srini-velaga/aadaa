@@ -26,6 +26,7 @@ from database.seed import seed
 
 PAGES = {
     "/overview": "Overview",
+    "/overview/recurring": "Recurring payments",
     "/transactions": "Transactions",
     "/transactions/import": None,
     "/accounts": "Accounts",

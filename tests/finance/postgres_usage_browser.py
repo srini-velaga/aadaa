@@ -57,7 +57,9 @@ def test_browser_records_only_the_names_of_opened_pages(
         page.route("**" + PATH, lambda route: route.fulfill(status=503, json={}))
         with page.expect_response("**" + PATH):
             page.get_by_role("link", name="Overview").click()
-        expect(main).to_contain_text("Synthetic shop of owner 1")
+        expect(main.get_by_role("region", name="Looking ahead")).to_contain_text(
+            "Likely costs"
+        )
         expect(page.get_by_role("link", name="Signed in")).to_be_visible()
         expect(main.get_by_role("alert")).to_have_count(0)
         assert len(names()) == 3

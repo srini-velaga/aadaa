@@ -1,6 +1,7 @@
 import { loadAccounts } from "../../accounts";
 import { Reports } from "../../components/overview/reports";
 import {
+  loadAhead,
   loadOverview,
   loadAlerts,
   loadCashFlow,
@@ -8,7 +9,7 @@ import {
   loadVendors,
 } from "../../overview";
 import { signInConfig } from "../../session/config";
-import { loadLatest } from "../../transactions";
+import { PageTitle } from "../../components/shell";
 import { PrivateOverview } from "./private-overview";
 
 export const metadata = {
@@ -20,23 +21,31 @@ export const dynamic = "force-dynamic";
 
 export default function Overview() {
   const config = signInConfig();
-  if (config) return <PrivateOverview config={config} />;
   return (
-    <Reports
-      source={{
-        loadOverview,
-        loadAlerts,
-        loadCashFlow,
-        loadAccounts,
-        loadLatest,
-        loadBreakdown,
-        loadVendors,
-      }}
-      alerts={loadAlerts()}
-      balances={loadOverview()}
-      flow={loadCashFlow()}
-      accounts={loadAccounts()}
-      latest={loadLatest()}
-    />
+    <>
+      <PageTitle>Overview</PageTitle>
+      <div className="relative grid grid-cols-1 gap-4">
+        {config ? (
+          <PrivateOverview config={config} />
+        ) : (
+          <Reports
+            source={{
+              loadAhead,
+              loadOverview,
+              loadAlerts,
+              loadCashFlow,
+              loadAccounts,
+              loadBreakdown,
+              loadVendors,
+            }}
+            alerts={loadAlerts()}
+            balances={loadOverview()}
+            flow={loadCashFlow()}
+            accounts={loadAccounts()}
+            ahead={loadAhead()}
+          />
+        )}
+      </div>
+    </>
   );
 }
