@@ -115,10 +115,11 @@ def _is_card_number(words: list[str], i: int, after_sign: bool) -> bool:
     )
     if len(digits) == 5:
         # American Express has five. A masked reference often has them too.
-        return _follows_card(words, i) or (masked and not after_sign)
+        reference = after_sign or "id:" in head
+        return _follows_card(words, i) or (masked and not reference)
     if len(digits) != 4 or re.fullmatch(r"\d{1,2}[-/.](\d{1,2}[-/.])?\d{4}", word):
         return False
-    if masked:
+    if masked or head in ("card", "crd"):
         return True
     label = head.partition("#")[0].strip(_AROUND) if "#" in head else ""
     if after_sign or head[-1:].isalpha() or label not in ("", "card", "crd"):

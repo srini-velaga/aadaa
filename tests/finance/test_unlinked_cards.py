@@ -294,6 +294,8 @@ def test_telling_cards_apart_by_the_description(
         "Payment to CRD {} Confirmation# 88123",
         "Payment to CRD {}*",
         "Payment to CRD:{}",
+        "Payment to CRD{}",
+        "SYNTH DES:E-PAYMENT ID:{} INDN:SYNTH OWNER",
         "Payment to Card #{}",
         "Payment to Card# {}",
         "Payment to Card # {}",
@@ -349,6 +351,13 @@ def test_references_and_days_never_name_another_card(written: str) -> None:
         if "XXXXX" not in reference or "#" in written
     }
     assert len(found) == 1
+
+
+def test_a_masked_payment_id_is_a_reference() -> None:
+    # Five digits of it are left, and they differ each time.
+    written = "SYNTH CARD ONLINE DES:PAYMENT ID:{} INDN:SYNTH OWNER WEB"
+    ids = ("XXXXX67890", "XXXXX12345", "4760039224")
+    assert len({card_keyword(written.format(each)) for each in ids}) == 1
 
 
 def test_a_very_long_name_keeps_the_digits_of_the_card() -> None:
