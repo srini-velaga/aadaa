@@ -290,11 +290,12 @@ goes in.
 
 Supabase sends its codes and security notices through the aadaa Gmail account. That is free
 and reaches any address, which Resend only does with a domain of your own. It is meant for
-the first few invited people. With a domain, use a mail service again, because
-its key can only send, while an app password opens the whole mailbox.
+the first few invited people. With a domain, use a mail service again, because its key can
+only send, while an app password opens the whole mailbox.
 
-**To switch**, publish a website whose [privacy policy](../apps/web/app/privacy/policy.tsx)
-names Gmail first. Then change the SMTP settings and the rate limit as in
+**To switch**, email everyone who has an account, because the
+[privacy policy](../apps/web/app/privacy/policy.tsx) promises that. Publish a website whose
+policy names Gmail. Then change the SMTP settings and the rate limit as in
 [step 1](#1-accounts-and-sign-in-settings), and test:
 
 1. Sign out, or open a private window, and ask for a code for your own address. Entering
@@ -307,8 +308,8 @@ names Gmail first. Then change the SMTP settings and the rate limit as in
 **Limits.** Gmail blocks an account that sends more than
 [500 emails in a day](https://support.google.com/mail/answer/22839) for up to 24 hours.
 Supabase stops at 15 an hour for everyone together, which stays below that. Then nobody
-gets a new code until the hour is over, and the sign-in page doesn't say so. Passkeys and
-open sign-ins keep working.
+gets a new code or security notice until the hour is over, and the sign-in page doesn't
+say so. Passkeys and open sign-ins keep working.
 
 **If a code doesn't come,** look in the spam folder, then in the **Sent** folder of the
 Gmail account, then in Supabase under **Logs → Auth**:
@@ -319,16 +320,26 @@ Gmail account, then in Supabase under **Logs → Auth**:
 | `535` or `Username and Password not accepted` | Create a new app password. Changing the password of the Google account ends the old one |
 | `Daily user sending limit exceeded` | Wait up to a day |
 
-**Keep the mailbox clean.** Every email stays in **Sent**, with the address of the person.
-Delete old ones now and then. When someone tells you that they deleted their account, delete
-theirs too. The codes in them work for 10 minutes and open nothing without the authenticator.
+**Keep the mailbox clean and to yourself.** Every email stays in **Sent**, with the address
+of the person and the code, which works for 10 minutes. Once someone has an authenticator,
+a code alone opens nothing. But during an [invitation](deployment.md#invite-someone) or a
+[reset](deployment.md#reset-a-lost-authenticator), whoever can read this mailbox could be
+first. So nobody else may have its password or the app password. Delete old emails now and
+then, and empty the trash, which Gmail otherwise keeps for up to 30 days. When someone tells
+you that they deleted their account, do it for their emails at once.
 
-**To go back to Resend**, undo the change of the privacy policy and publish that first. Then
-set sender `onboarding@resend.dev`, host `smtp.resend.com`, port `465`, user `resend` and a
-key that can only send as the password. Without a domain it
-[reaches only your own address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain),
-so invited people need their passkey. Remove the
-[app password](https://myaccount.google.com/apppasswords) afterwards.
+**To go back to Resend**, in this order:
+
+1. Email everyone who has an account. Then publish a policy that names Resend too, and keeps
+   both lines about Gmail for now.
+2. In Supabase, set sender `onboarding@resend.dev`, host `smtp.resend.com`, port `465`,
+   user `resend` and a key that can only send as the password. Without a domain it
+   [reaches only your own address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain),
+   so invited people need their passkey.
+3. Delete the sent emails in Gmail, empty the trash and remove the
+   [app password](https://myaccount.google.com/apppasswords). Only then take Gmail out of
+   the policy, the [delete screen](<../apps/web/app/(shell)/settings/your-data.tsx>) and
+   [ADR 0022](adr/0022-export-and-deletion.md#what-is-left).
 
 ## Going back
 
