@@ -4,13 +4,17 @@ Create a branch such as `feature/RKI-2-bootstrap` from the latest main. Push tha
 
 ## Review and merge
 
-Codex reviews every PR on GitHub, using the code review rules in [AGENTS.md](AGENTS.md). It starts when a PR opens or leaves draft. It does not start on new pushes, so comment `@codex review` after the last fix.
+Codex reviews every PR on GitHub, using the code review rules in [AGENTS.md](AGENTS.md). It starts when a PR opens or leaves draft. If no summary comment appears, comment `@codex review`. That one review is enough: it does not have to be repeated after its findings are fixed.
+
+A PR that changes a money rule, sign-in or the database also gets a Claude review (`/code-review` in Claude Code) of the final commit. Say in the PR what it found.
 
 Merge a PR only when all of these are true:
 
-- Codex completed a review of the final commit. Its summary comment on the PR shows the commit.
-- No Codex finding is open. Fix each finding, or reply on the PR with why it does not apply.
+- Codex completed a review of it.
+- No finding is open, from Codex or Claude. Fix each finding, or reply on the PR with why it does not apply.
 - **Verify affected targets** passed on the final commit, and the branch is up to date with main.
+
+Squash merge.
 
 A failed, missing or usage-limited review does not count as clean. Ask the owner how to proceed. Do not replace it with another review without their agreement.
 

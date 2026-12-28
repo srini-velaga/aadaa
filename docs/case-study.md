@@ -10,6 +10,7 @@ Adding up bank data naively gives wrong answers. A card payment looks like spend
 
 In the demo's sample year, adding up every outflow gives $44,300.03. The app counts $30,195.33 as spending. The difference is transfers between the owner's own accounts, card payments, pending charges and refunds. The app's job is to get the second number, and to show why a row wasn't counted.
 
+<!-- The next paragraph is in the owner's own words. Don't reword it. -->
 I always needed a place where I can dive deep into my personal finances: my spending patterns, current savings, debt and custom alerts. I checked multiple sites that offer similar services, but none fully met my expectations, and most were restricted in one way or another. This was a good time to start the application I had long wanted.
 
 ## A two-minute walkthrough
@@ -95,6 +96,7 @@ Codex left 17 findings on 10 of the first 48 pull requests in this repository, a
 
 One of those findings would have mattered in production: the command that rolls back the local database could have run against the hosted one. It now always targets the local machine. ([Pull request](https://github.com/srini-velaga/aadaa/pull/13))
 
+<!-- The next paragraph is in the owner's own words. Don't reword it. -->
 I let the AI agents do the work. I decided which stack to use, and I suggested changes based on the user experience instead of diving through the code.
 
 ## What it does not do yet

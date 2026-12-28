@@ -223,6 +223,48 @@ worker logins). For 0012 and 0015, create the logins again as described in
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
+### Changing the database
+
+**Migrations**
+
+- Keep one open migration at a time, so two branches don't take the same revision or
+  ADR number.
+- Add the new revision to the table under [Rolling back](#rolling-back), and list the
+  ADR that has its grants below the table.
+- If a hosted environment needs new grants, add the ADR to `UPDATES` in
+  `tests/finance/postgres_provider_details.py`. Add the table's grant to the test logins
+  in `tests/finance/postgres.py`.
+- The demo's database is not migrated with each release. Code behind `/v1/demo` has to
+  work at revision 0005: name the columns in shared queries, and never select every
+  column of `transactions`. `tests/finance/postgres_hosted.py` checks this.
+
+**New tables**
+
+- A table with an `owner_id` goes into `database/export.py` (exported, or left out with
+  a reason), into `ERASABLE` in `database/provision_worker.py` and into `fill()` in
+  `tests/finance/postgres_privacy.py`.
+- Add its row security to the check in `database/private.py`.
+- A table that holds an owner's answers about transactions also belongs in
+  `_move_answers` and `load_ledger` in `database/ledger.py`, in undoing an import
+  (`database/imports.py`) and in the provision scripts. The demo must not read it.
+
+**The ledger**
+
+- Change transactions through `database/ledger.py`, never with a direct update.
+- A new total made from transactions loads them with `load_ledger_and_gaps` and passes
+  the gaps on, so it can say that it is partial. The demo reads no gaps.
+- Whatever starts to count as spending also goes into `CashFlow.spent`, or the breakdown
+  no longer adds up.
+- A new join on `provider_accounts` leaves out retired IDs.
+- Take locks in this order: ledger, connection, consent. Any other order can deadlock.
+
+**Sample data**
+
+Row IDs in `database/history.py` are made from the text `Synthetic <merchant>`, so don't
+change that text. `make db-update-samples` brings a seeded database up to date. The
+homepage's [excerpts](design.md#homepage) and the
+[case study's screenshots](case-study.md) follow the sample data.
+
 ### Start again with an empty database
 
 The database lives in a Docker volume that keeps the credentials from its first
@@ -278,6 +320,22 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
 
 [Contributing](../CONTRIBUTING.md#what-ci-selects) explains which checks CI runs.
 
+### Writing database and browser tests
+
+- Run the `postgres*.py` tests with `make check-database`. If one pytest command names
+  `tests/finance` and also those files, they are left out and the run still passes.
+- The demo's browser tests run one at a time. Don't run a browser while containers start
+  or stop: Chromium then drops open requests.
+- Wait with `wait_until` from `tests/finance/postgres.py`. Playwright's
+  `wait_for_function` uses `eval`, which our pages refuse.
+- Don't lose a response with `page.route(..., times=1)`, because the page repeats the
+  request while Playwright removes the route. Hold the routes and continue the second.
+- On a signed-in Overview, wait for `networkidle` before you pick a month.
+- With the pretend sign-in, leave 1.1 seconds between two codes. Install Playwright's
+  fake clock before the page opens, or the time of 1970 signs the test out.
+- A test that searches stored text for digits leaves out times and random IDs, which
+  match by chance.
+
 ### Updating dependencies
 
 Dependabot opens one pull request a month for each group: base images, Python packages,
@@ -296,6 +354,45 @@ Keep web data access behind `@finance/api-client`. After a Python contract chang
 run `make setup`, then `make generate-client`, and commit the updated
 `packages/api-client/index.ts`. `make check-client` compares it with the in-memory
 FastAPI schema without writing files or starting services.
+
+## Changing the API
+
+- Every endpoint that is not a `GET` records what changed in the
+  [activity log](adr/0031-activity-log.md), or is named there with a reason.
+- A 422 answer never repeats a submitted value, so keep values out of validator
+  messages. Use number types that refuse `NaN` and `Infinity`. A new path parameter or
+  body type also needs `body_fields()` in `tests/services/test_api_errors.py`.
+- Demo routes take `DemoAccess` from `finance_api/demo.py`.
+- Never log an error's text. Use `service_runtime.logs.describe(error)`. An `ERROR` line
+  of a hosted service emails the owner, so log expected trouble as `INFO` or `WARNING`.
+- Keep amounts, names, emails, addresses, keywords and session IDs out of logs and out
+  of request addresses. That is why a keyword preview is a `POST`.
+- The worker asks Plaid for holdings only after the owner agreed, because the first
+  request starts a monthly charge ([ADR 0025](adr/0025-brokerage-holdings.md)).
+
+## Changing the web app
+
+- Pages under `app/(shell)` don't render a `main` landmark, because the shell owns it.
+- A private page uses `useSession` and `session.call` from `app/session`, shows
+  `SessionStatus` while the sign-in flow isn't known, and keys its view by the session
+  ID. Load data with `readPrivate` and `useFirstLoad`. A request started while rendering
+  or in a `useState` initializer is sent many times.
+- Filters of a signed-in page never go into the address.
+- The demo must not receive the bank code. Pages it shares import
+  `accounts/bank-state.ts`, never `accounts/banks.ts`, and load the signed-in part with
+  `lazy()`.
+- A new outside host goes into `content-security-policy.ts`, and a script of ours needs
+  the nonce. Pages under `/preview` call `hideOnVercel()` themselves, because a crafted
+  request can skip a layout.
+- A new page behind the sign-in also needs its name in `Page`
+  (`financial_core/activity.py`) and in `app/session/page-name.ts`.
+- The `/api/private` proxy ends a request after 10 seconds. A slow download goes into
+  `FILES` in its route, which allows 30.
+- Don't add a `loading.tsx` beside the import page: the demo would answer 200, not 404.
+- After a wait, move the focus only if `wentOnFrom` (`components/focus.ts`) says no.
+- In charts, keep `axisTick.interval: 0`, or the shading of a gap lands on the wrong
+  days. Send unknown periods at the start or end of a range as `null`, because a chart
+  only sees gaps between the first and last period it gets.
 
 ## Code boundaries
 
