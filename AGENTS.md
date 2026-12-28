@@ -3,14 +3,37 @@
 Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30db7e8) for scope and [Notion](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363) for architecture.
 Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 
+## How to work
+
+- One session works on one Linear ticket at a time, and each ticket gets one pull request. Create the ticket first if there is none. Clear the context (`/clear`) before the next ticket. Don't start parallel sessions or subagents unless the owner asks.
+- Use Claude Sonnet 5.6 at high effort. Use Opus only for money rules, sign-in and database changes.
+- Screens and brand work go to Codex.
 - Start each feature chat with the issue, mode and base revision. Default to DISCUSS. Only IMPLEMENT changes product code.
 - Branch from the current default branch for each issue. Never commit or push directly to main or the current default branch. Open a PR for every change.
-- Merge only after Codex completes a review of the final commit with no open findings and CI passes. Codex does not review new pushes by itself, so comment `@codex review` after the last fix. A failed, missing or usage-limited review is not clean: ask the owner. See [review and merge](CONTRIBUTING.md#review-and-merge).
+- Codex reviews each PR once, when it opens. Money rules, sign-in and database changes also get a Claude review of the final commit. Merge with no open findings and CI passing. A failed, missing or usage-limited review is not clean: ask the owner. See [review and merge](CONTRIBUTING.md#review-and-merge).
 - Keep changes scoped to one issue. Report checks run, failures, skipped checks and the next dependency in the PR.
 - Use synthetic data only. Never commit secrets, exports or real statements. No paid operations, external deployments or live integrations without explicit approval.
 - A change that stores more about a person, keeps it longer or sends it to another company also changes the [privacy policy](apps/web/app/privacy/policy.tsx). The owner approves the new text and emails everyone with an account before it starts.
 - Gemini may help draft visuals and frontend components using synthetic inputs. Review accessibility, responsive behavior, missing values and types. Keep AI outside the v1 runtime.
-- Start with RKI-2 (local builds), RKI-4 (money and ownership), then RKI-6 (one synthetic account). Keep database access behind the API.
+- Keep database access behind the API.
+
+## Easy to get wrong
+
+- This repository is public. Never describe a security gap that is still open in a commit, branch or PR. Write it in Linear. Keep what providers charge this project out too.
+- A merge to main updates the demo website at once. The demo's API changes only when the owner runs the deploy script, and its database can be older than main's. A website change must work with the deployed API, or wait for the new one.
+- The private environment updates only by hand. Read [updating it](docs/private-environment.md#updating-it) first.
+- A PR title with a ticket number closes that ticket in Linear on merge, and Linear closes a parent when its last sub-issue is done. Check the parent's own criteria. Never delete a ticket.
+- Keep README.md to the steps that run the app. Other detail goes in [docs/development.md](docs/development.md).
+
+## Read before changing
+
+| What | Read |
+| --- | --- |
+| Tables, migrations or the ledger | [Changing the database](docs/development.md#changing-the-database) |
+| API endpoints, logging or the worker | [Changing the API](docs/development.md#changing-the-api) |
+| Web pages | [Changing the web app](docs/development.md#changing-the-web-app), [design guide](docs/design.md) |
+| Tests | [Writing database and browser tests](docs/development.md#writing-database-and-browser-tests) |
+| Hosted services | [Deployment](docs/deployment.md), [private environment](docs/private-environment.md) |
 
 ## Code Review Rules
 

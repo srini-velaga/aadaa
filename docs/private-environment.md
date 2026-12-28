@@ -341,6 +341,21 @@ you that they deleted their account, do it for their emails at once.
    the policy, the [delete screen](<../apps/web/app/(shell)/settings/your-data.tsx>) and
    [ADR 0022](adr/0022-export-and-deletion.md#what-is-left).
 
+## Updating it
+
+1. Take a backup before every deployment, migration or change by hand:
+   `gcloud run jobs execute aadaa-backup --region us-east5 --wait --project YOUR_PRIVATE_PROJECT`.
+2. If the [privacy policy](../apps/web/app/privacy/policy.tsx) changes, email everyone
+   who has an account first.
+3. Apply new migrations, then what each one's ADR lists for the private and the worker's
+   logins.
+4. Deploy the [bank worker](bank-updates.md), the [API](#3-the-api) and then the
+   [website](#4-the-website), unless a change's ADR gives another order.
+
+Check with test users of your own. Never open, ask for or take screenshots of another
+person's data. Don't test with real banks: Plaid's Trial allows ten connections in all,
+and removing one frees none.
+
 ## Going back
 
 On 2026-12-25 the API and the website each went back one version and forward again on the

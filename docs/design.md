@@ -191,6 +191,7 @@ The button to download a list stands beside its heading. It opens a panel betwee
 
 - **Unavailable** means a figure is missing or cannot be shown reliably. Show zero only for a known zero.
 - **Partial** means the figure covers only part of the whole. Give the count (“4 of 5 accounts included”) and explain exclusions.
+- Say “You can link 3 banks in total, for free.” Never say “lifetime” or “for life”.
 - **Stale** on Overview means an included balance predates the report day. Show the oldest included date separately from the time the data was read. A report can be both partial and stale.
 
 On net worth and cash flow, use one expandable count such as “Partial: 4 of 5 accounts included”. Unsupported currencies count as exclusions. When bank transactions could not be saved, start with “Partial” and end with “some transactions missing”, even with every account included. Do the same for possible copies, with “possible copies left out”. With no known balance, show “Unavailable” for the amount and change and count zero included accounts. Keep “Stale” beside “As of” even with full coverage or a partial count. For full coverage use a neutral count without “Partial”. Open the count for the oldest included balance, read time, the other warnings and affected account names. Keep visible outside it: “Transfers to review”, accounts left out as possible copies with a link to the question, and how many transactions the owner left out, which is their choice and not a warning.
@@ -256,6 +257,7 @@ Use the Ink kit artwork and [Wordmark](../apps/web/app/components/wordmark.tsx) 
 ## Before opening a UI PR
 
 - [ ] Capture 360px phone and desktop screenshots with made-up data only.
+- [ ] If the demo's Overview or Transactions look different, take the [case study](case-study.md)'s screenshots again (1280×1000 at 2x, saved 1600 wide).
 - [ ] Tab through controls, check focus and use chart arrows and tables.
 - [ ] Check contrast on actual backgrounds, including disabled and error states.
 - [ ] Enable reduced motion and verify that loading, the hills and the homepage landscape stay still.
