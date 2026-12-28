@@ -1,3 +1,4 @@
+import { day, unit } from "../card-rewards/model";
 import { merchant, price } from "./payments";
 import type { components } from "@finance/api-client";
 import { whole, type Categories } from "../cash-flow-view/model";
@@ -13,6 +14,7 @@ const kinds = [
   "usual_reached",
   "paycheck",
   "price_rise",
+  "new_quarter",
 ] as const;
 /** One that this page can show. */
 export type Alert = Extract<
@@ -31,6 +33,14 @@ export function unread(alerts: Alert[], hidden: readonly string[]) {
 }
 export function alertText(alert: Alert, categories: Categories) {
   switch (alert.kind) {
+    case "new_quarter":
+      return (
+        "New " +
+        alert.rate +
+        unit(alert) +
+        " categories " +
+        day(alert.starts_on)
+      );
     case "price_rise":
       return merchant(alert.name) + " went up by " + price(alert.rise);
     case "bank_sign_in":
@@ -52,6 +62,8 @@ export function destination(alert: Alert) {
   switch (alert.kind) {
     case "bank_sign_in":
       return { bank: alert.connection_id };
+    case "new_quarter":
+      return { quarter: alert };
     case "price_rise":
       return { payment: alert.payment_id };
     case "paycheck":

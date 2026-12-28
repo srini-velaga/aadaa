@@ -104,7 +104,7 @@ The recurring list shows monthly and yearly costs side by side, stacked on phone
 
 ### Alerts
 
-Show one short card on `page` with the edges of up to two more. Keep the tile the same height throughout. Pressing the card opens its bank, month or recurring payment and marks it as read. The cross only marks it as read. Slide the card 36px right and fade it out in 0.2 seconds. Replace it immediately under reduced motion.
+Show one short card on `page` with the edges of up to two more. Keep the tile the same height throughout. Pressing the card opens its bank, month, recurring payment or new quarter’s card categories and marks it as read. The cross only marks it as read. Slide the card 36px right and fade it out in 0.2 seconds. Replace it immediately under reduced motion.
 
 Show “All caught up” when the stack is empty. Offer the round reset button only when there are alerts to bring back. Without an active account or any alerts, leave the tile out.
 
@@ -128,6 +128,12 @@ The round button on Cash flow opens that tile full screen on ink, with the lates
 - The [bank links](adr/0029-free-bank-links.md) that are used are counted below “Your banks”, and the limit is the first thing in “Connect a bank”. Once none is left, that way stays in place, is off, and says why.
 - Without an open account or a bank, the page starts with that question. Leave out “Your banks” and “Accounts you keep by hand” while they are empty, instead of filling them with advice.
 - The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
+
+### Card rewards
+
+On Accounts, put one line below each open credit card’s balance. Start with **About $210 earned**, then the year, or the first day covered if that is after January, and the annual fee when known. These estimates never enter a total. Open one card at a time. Show every rate, highest first with “Everything else” last. Leave unknown amounts blank.
+
+Search names and issuers on the page and credit OpenCard DB in the picker. Use pressed chips for added categories and inclusive dates. A new quarter alert has a card icon on mint and opens the form with the rate and dates filled in. Demo additions last only for the visit.
 
 ### Period
 

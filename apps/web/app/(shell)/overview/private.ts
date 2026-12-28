@@ -1,5 +1,5 @@
 import type { AlertList } from "../../components/overview/alert-model";
-import { handOverBank, payment } from "../accounts/handover";
+import { handOverBank, payment, quarter } from "../accounts/handover";
 import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
 import { readPrivate } from "../../session/read";
@@ -19,6 +19,10 @@ export function privateSource(session: Session): OverviewSource {
       : Promise.resolve(null),
   );
   return {
+    openQuarter: (value) => {
+      if (owner && owner === session.getSnapshot().sessionId)
+        quarter.send(session, value);
+    },
     openBank: (id) => handOverBank(session, id),
     loadAlerts: () =>
       next(() =>

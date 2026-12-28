@@ -17,6 +17,7 @@ import {
   History,
   Pencil,
 } from "lucide-react";
+import { CardRewards } from "../card-rewards/rewards";
 import { AccountIcon } from "../account-icon";
 import { ImportLink } from "../csv-import/import-link";
 import { balanceLabel } from "../accounts/balance-label";
@@ -444,6 +445,9 @@ export function ManualAccountItem({
         ) : null}
       </div>
 
+      {account.accountType === "credit_card" && !isArchived && (
+        <CardRewards id={account.id} />
+      )}
       {account.archivedAt ? (
         <p className="mt-2 text-sm leading-6 text-muted">
           Archived on{" "}

@@ -61,6 +61,27 @@ it("shows loading while the accounts request is pending", () => {
   expect(html).not.toMatch(/\$|Unavailable/);
 });
 
+it("keeps the balance and reserves one line only for an open credit card while rewards load", async () => {
+  vi.mocked(read)
+    .mockResolvedValueOnce([
+      card,
+      { ...card, id: "2", archived_at: "2026-01-03T12:00:00Z" },
+      { ...card, id: "3", kind: "loan" },
+    ])
+    .mockResolvedValueOnce(report)
+    .mockReturnValueOnce(new Promise(() => {}));
+  const stream = await renderToReadableStream(<AccountsPage />);
+  await stream.allReady;
+  const html = await new Response(stream).text();
+  // The stream can include both the fallback group and the one with totals.
+  const groups =
+    html.match(/<ul aria-label="Cards and loans".*?<\/ul>/gs) ?? [];
+  expect(groups.length).toBeGreaterThan(0);
+  for (const group of groups)
+    expect(group.match(/aria-label="Loading rewards"/g)).toHaveLength(1);
+  expect(html).toContain("$642.18 owed");
+});
+
 it("groups accounts, and keeps archived ones and rounds to cents without a float", async () => {
   const wallet: Account = {
     ...card,

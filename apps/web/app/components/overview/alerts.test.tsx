@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { it, expect } from "vitest";
+import { QuarterLabel } from "./alerts";
+import { alert as quarter } from "../../preview/card-rewards/fixtures";
 import { categories } from "../../(shell)/transactions/filters";
 import {
   above,
@@ -34,6 +36,19 @@ it("names each alert, including unnamed banks and the owner's categories", () =>
   expect(alertText({ ...above, category: own.id }, [own])).toBe(
     own.label + " is $80 above usual",
   );
+});
+it("opens the quarter of the named card and uses the unit of its rate", () => {
+  const list = { ...fixture("all"), alerts: [quarter] };
+  expect(knownAlerts(list)).toEqual([quarter]);
+  expect(alertText(quarter, categories)).toBe("New 5% categories Jan 1");
+  expect(alertText({ ...quarter, unit: "miles" }, categories)).toBe(
+    "New 5x categories Jan 1",
+  );
+  const markup = renderToStaticMarkup(<QuarterLabel alert={quarter} />);
+  expect(markup).toContain("Quarterly Cash. Activate and add yours.");
+  expect(markup).toContain("bg-mint");
+  expect(markup).toContain("credit-card");
+  expect(destination(quarter)).toEqual({ quarter });
 });
 it("keeps API order and hides unknown, read and still saving alerts", () => {
   expect(knownAlerts(fixture("unknown"))).toEqual([pay]);
