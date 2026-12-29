@@ -67,17 +67,25 @@ class Service:
         found = [x for x in self.traffic if x.get("tag") == tag]
         return found[0] if found else {}
 
-    def commit(self, revision: str) -> str:
+    def commit(self, revision: str) -> str | None:
         """Read it from the name that stage gives. One published by hand has none."""
         if found := re.search(r"-c([0-9a-f]{12})-", revision):
             return found[1]
         if revision == self.data["status"]["latestCreatedRevisionName"]:
             return self.newest
+        return None
+
+    def live_image(self) -> str:
+        """Build it again, because old images are deleted, or download it."""
+        if commit := self.commit(self.live):
+            return build(commit)
+        # Google names the image of an older version by its content, not its commit.
         image = run(
-            *("gcloud", "run", "revisions", "describe", revision, *WHERE),
+            *("gcloud", "run", "revisions", "describe", self.live, *WHERE),
             *("--format", "value(spec.containers[0].image)"),
         )
-        return image.rpartition(":")[2]
+        run("docker", "pull", image)
+        return image
 
     def setting(self, name: str) -> str:
         (value,) = [x["value"] for x in self.container["env"] if x["name"] == name]
@@ -95,8 +103,10 @@ def send_visitors(revision: str) -> None:
         raise SystemExit(f"Visitors get {now.live} instead of {revision}.")
 
 
-def changed(newest: str) -> bool:
+def changed(newest: str | None) -> bool:
     """Whether this commit has another API than the newest version, and is not older."""
+    if newest is None:
+        return True
     older = subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", newest])
     if older.returncode == 0:
         return False
@@ -131,8 +141,8 @@ def stage(attempt: str, always: bool) -> bool:
     if not always and not changed(service.commit(ready)):
         print("The API is the same as in the newest version. Nothing to publish.")
         return False
-    live = service.commit(service.live)
-    images = [build(x) for x in dict.fromkeys((live, commit))]
+    # The new one comes last. It is tried once if it is live already.
+    images = list(dict.fromkeys((service.live_image(), build(commit))))
     rehearse(images)
     run("docker", "push", images[-1])
     # Every setting of the service stays as it is.
