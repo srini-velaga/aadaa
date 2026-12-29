@@ -66,6 +66,19 @@ describe("spending beside the usual pace", () => {
     expect(html).not.toContain('role="slider"');
   });
 
+  it("asks for nothing while the month has just begun", () => {
+    const early = { ...pace("unknown")!, as_of: "2026-12-01T00:30:00Z" };
+    const html = render(<PaceScene pace={early} accounts={accounts} />);
+    expect(html).toContain("Nothing is known yet about this month");
+    expect(html).not.toContain("Archive an account");
+  });
+
+  it("says when transactions may be missing", () => {
+    const sentence = "Some bank transactions could not be saved";
+    expect(show("above")).toContain(sentence);
+    expect(show("below")).not.toContain(sentence);
+  });
+
   it("explains an empty month and never calls it zero", () => {
     const html = show("empty");
     expect(text(html)).toContain("once an account has posted transactions");

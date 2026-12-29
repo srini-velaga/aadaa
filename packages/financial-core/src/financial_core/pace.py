@@ -1,6 +1,6 @@
 """What was spent so far this month, beside the usual pace. See ADR 0048."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -11,7 +11,7 @@ from financial_core.accounts import Account, Money
 from financial_core.alerts import NEEDED_MONTHS, usual_month
 from financial_core.breakdown import first_days, month_shift
 from financial_core.cash_flow import CashFlow, TransferDecision
-from financial_core.ledger import Transaction
+from financial_core.ledger import Transaction, Unsaved
 from financial_core.looking_ahead import LOOK_BACK, enough_months_in, full_months
 from financial_core.overview import monthly_cash_flow
 from financial_core.recurring import known_until
@@ -63,6 +63,8 @@ class SpendingPace:
     ready_in: date | None
     # The accounts that are known until that day only, if that is before today.
     held_back_by: tuple[UUID, ...]
+    # Whether a transaction that could not be stored may be missing from what is shown.
+    partial: bool
 
     @property
     def now(self) -> PaceDay | None:
@@ -76,6 +78,7 @@ def spending_pace(
     transactions: Iterable[Transaction],
     decisions: Iterable[TransferDecision],
     today: date,
+    unsaved: Iterable[Unsaved] = (),
     *,
     heard: Mapping[UUID, date] | None = None,
 ) -> SpendingPace:
@@ -85,6 +88,7 @@ def spending_pace(
     known. For the others, it is the day of their newest row.
     """
     accounts, transactions = list(accounts), list(transactions)
+    unsaved = list(unsaved)
     this_month = today.replace(day=1)
     *earlier, now = monthly_cash_flow(
         owner_id,
@@ -93,6 +97,7 @@ def spending_pace(
         decisions,
         [month_shift(this_month, ago) for ago in range(-LOOK_BACK, 1)],
         today,
+        unsaved,
     ).months
     first = first_days(accounts, transactions)
     full = full_months(earlier, now, first)
@@ -115,6 +120,7 @@ def spending_pace(
     spent = _by_day(now.flow, length)
     # The last day stands for the end of the other months too, however long they are.
     before = [_by_day(flow, length) for _, flow in full] if enough and through else []
+    shown = {this_month, *(month for (month, _), _ in zip(full, before, strict=False))}
     return SpendingPace(
         month=this_month,
         through=through,
@@ -140,7 +146,17 @@ def spending_pace(
         )
         if until and until < today
         else (),
+        partial=any(_touches(gap, shown, transactions) for gap in unsaved),
     )
+
+
+def _touches(
+    gap: Unsaved, months: Collection[date], transactions: Iterable[Transaction]
+) -> bool:
+    """Whether these months may lack it. Without a date, it can be in any of them."""
+    days = {day for _, day in gap.places}
+    days |= {row.posted_on for row in transactions if row.id in gap.stored}
+    return any(day is None or day.replace(day=1) in months for day in days)
 
 
 def _by_day(flow: CashFlow | None, length: int) -> list[Money]:

@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from financial_core.accounts import Account
 from financial_core.breakdown import Interval, breakdown
-from financial_core.ledger import Category, Transaction
+from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.pace import PaceDay, SpendingPace, spending_pace
 from test_breakdown import ACCOUNTS, CARD, CHECKING, OWNER, SAVINGS, row, usd
 
@@ -263,6 +263,30 @@ def test_a_late_import_changes_the_day_it_belongs_to() -> None:
     found = pace([*rows, late])
     assert now(found).usual == usd("2700.00")
     assert spent(pace([*rows, row("2026-12-02", "-7")]), 2) == "1507"
+
+
+@pytest.mark.parametrize(
+    ("day", "partial"),
+    [
+        (date(2026, 12, 4), True),
+        (date(2026, 10, 4), True),
+        (None, True),
+        # No month that is shown has it.
+        (date(2026, 7, 4), False),
+    ],
+)
+def test_it_tells_when_a_transaction_could_not_be_saved(
+    day: date | None, partial: bool
+) -> None:
+    rows = [*THREE, *month("2026-12", "2140")]
+    heard = {CHECKING: NOW, CARD: NOW}
+    gaps = [Unsaved(frozenset({(CARD, day)}))]
+    found = spending_pace(OWNER, ACCOUNTS, rows, (), NOW, gaps, heard=heard)
+    assert found.partial is partial
+    # An older version that is still stored can be wrong too.
+    stored = Unsaved(frozenset({(CARD, date(2026, 7, 4))}), frozenset({rows[0].id}))
+    found = spending_pace(OWNER, ACCOUNTS, rows, (), NOW, [stored], heard=heard)
+    assert found.partial
 
 
 def test_nothing_was_ever_spent() -> None:

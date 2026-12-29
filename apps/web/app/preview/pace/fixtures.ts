@@ -60,6 +60,7 @@ function build({
     needed_months: 3,
     ready_in: enough ? null : "2027-02",
     held_back_by: [],
+    partial: false,
   };
 }
 
@@ -81,7 +82,10 @@ export const FIXTURES = [
 export function pace(name: string): Pace | null {
   switch (name) {
     case "above":
-      return build({ spent: { 1: 150000, 6: 60000, 15: 98000 } });
+      return {
+        ...build({ spent: { 1: 150000, 6: 60000, 15: 98000 } }),
+        partial: true,
+      };
     case "refunds":
       return build({ spent: { 1: 150000, 5: 40000, 11: -90000 } });
     case "february":

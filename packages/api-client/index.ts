@@ -3738,6 +3738,11 @@ export interface components {
              */
             needed_months: number;
             /**
+             * Partial
+             * @description Whether a bank transaction that could not be saved may be missing from this month or the months behind the usual pace.
+             */
+            partial: boolean;
+            /**
              * Ready In
              * @description The month in which there will be enough. Null when there are, and when nothing was spent yet.
              */

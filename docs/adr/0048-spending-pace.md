@@ -47,9 +47,10 @@ stored.
 - Days are UTC days, as everywhere on the server.
 - A purchase counts on the day it was posted, and pending ones don't count. The last days can still
   grow, while the months before are complete. So the comparison can be a little too low.
-- The months are those of 0043 and 0045. So a bank transaction that could not be saved, an account
-  without transactions and other currencies are missing on both sides. The coverage below the figure
-  says so for this month.
+- When a bank transaction of one of the shown months could not be saved, the answer is marked
+  `partial` and the page says that the amounts can be wrong. The month still counts.
+- An account without transactions and other currencies are missing on both sides. The coverage below
+  the figure says so for this month.
 - An account that is no longer used and has no working bank link hides the comparison until it is
   archived, or for up to six months. That can be an upload, a typed-in one, or one whose bank was
   disconnected. Nothing tells it apart from one that waits for news, so the page says to archive it.

@@ -318,14 +318,17 @@ function note(
   const names = accounts
     ? pace.held_back_by.map((id) => accountName(id, accounts)).join(", ")
     : "an account";
+  const since = pace.through ?? pace.days[0].day;
   const late =
-    (Date.parse(pace.as_of) - Date.parse(pace.through ?? "")) / 86_400_000;
+    (Date.parse(pace.as_of) - Date.parse(since)) / 86_400_000 > LATE_DAYS;
   return [
     pace.held_back_by.length > 0 &&
       (pace.through === null
-        ? `Nothing is known yet about this month from ${names}. Archive an account that you no longer use.`
-        : late > LATE_DAYS &&
+        ? `Nothing is known yet about this month from ${names}.${late ? " Archive an account that you no longer use." : ""}`
+        : late &&
           `Nothing newer is known from ${names}, so the comparison ends there.`),
+    pace.partial &&
+      "Some bank transactions could not be saved, so these amounts can be wrong.",
     months.length === 0 &&
       ready_in &&
       `Your usual pace starts in ${periodName(ready_in)}. It takes ${needed_months} full months, and there ${full_months === 1 ? "is" : "are"} ${full_months || "none"} so far.`,

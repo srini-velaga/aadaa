@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from database.balances import accounts_on
 from database.ledger import load_ledger
 from database.recurring import heard_until
+from database.sync import load_ledger_and_gaps
 
 from .accounts import Access, today
 from .demo import DemoAccess
@@ -74,6 +75,12 @@ class Pace(BaseModel):
     held_back_by: list[UUID] = Field(
         description="The accounts that are known until that day only."
     )
+    partial: bool = Field(
+        description=(
+            "Whether a bank transaction that could not be saved may be missing from "
+            "this month or the months behind the usual pace."
+        )
+    )
 
 
 def _answer(found: SpendingPace) -> Pace:
@@ -103,6 +110,7 @@ def _answer(found: SpendingPace) -> Pace:
         needed_months=NEEDED_MONTHS,
         ready_in=label(found.ready_in) if found.ready_in else None,
         held_back_by=list(found.held_back_by),
+        partial=found.partial,
     )
 
 
@@ -111,11 +119,11 @@ def cash_flow_pace(access: Access) -> Pace:
     """Compare what was spent so far this month with the usual pace."""
     # Asked before the ledger is read, so that no day counts as known too early.
     heard = heard_until(*access)
-    ledger, decisions = load_ledger(*access)
+    ledger, decisions, unsaved = load_ledger_and_gaps(*access)
     accounts = accounts_on(*access, today())
     day = datetime.now(UTC).date()
     return _answer(
-        spending_pace(access[1], accounts, ledger, decisions, day, heard=heard)
+        spending_pace(access[1], accounts, ledger, decisions, day, unsaved, heard=heard)
     )
 
 

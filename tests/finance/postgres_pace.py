@@ -77,6 +77,7 @@ def test_the_pace_is_exact_and_private(
         "needed_months": 3,
         "ready_in": None,
         "held_back_by": [],
+        "partial": False,
     }
     assert days[0] == {
         "day": first,
