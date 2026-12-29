@@ -307,6 +307,9 @@ def test_one_that_was_missed_stays_late_until_a_deposit_arrives() -> None:
     assert due(late, "2027-02-01") == ["2027-01-19"]
     evening = only(income(THREE, payday, today=date(2027, 1, 20)))
     assert (evening.state, evening.late_on) == (late.state, late.late_on)
+    # Also once the next one is late.
+    second = only(income(THREE, payday, today=date(2027, 1, 24)))
+    assert (second.state, second.late_on) == (late.state, late.late_on)
     # While it is paused, no day is waited for.
     paused = only(income(THREE, replace(payday, paused_on=today), today=today))
     assert paused.late_on is None
@@ -534,6 +537,12 @@ def test_the_days_that_are_meant() -> None:
     # What the owner set before goes ahead of what was seen.
     moved = date(2027, 1, 11)
     assert calendar_on(TWICE, moved, ends, (10, 28)).month_days == (11, 28)
+    april = date(2027, 4, 30)
+    assert calendar_on(TWICE, april, THREE, (10, 25)).month_days == (10, 30)
+    assert calendar_on(TWICE, april, ends, (10, 25)).month_days == (10, 31)
+    for wrong in ((1,), (5, 9)):
+        with pytest.raises(ValueError):
+            calendar_on(TWICE, moved, ends, wrong)
     assert calendar_on(TWICE, feb, halves, (15, 30)).month_days == (15, 30)
     assert calendar_on(MONTHLY, feb, THREE, (31,)).month_days == (31,)
     assert calendar_on(MONTHLY, moved, THREE, (31,)).month_days == (11,)

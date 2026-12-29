@@ -485,7 +485,7 @@ def _status(
         state = PaydayState.PAUSED
     elif closed or len(missed) >= MISSED:
         state = PaydayState.STOPPED
-    elif late := sure or missed:
+    elif late := [*missed, *sure]:
         # After one that was missed, it is late until a deposit arrives.
         late_on = late[0]
         state = PaydayState.LATE if known > late_on else PaydayState.UNKNOWN
@@ -587,31 +587,35 @@ def calendar_on(
     rhythm: PayRhythm,
     next_on: date,
     rows: Iterable[Transaction],
-    month_days: Sequence[int] = (),
+    month_days: tuple[int, ...] = (),
 ) -> Calendar:
     """The days that are meant if the owner only says the rhythm and the next day.
 
-    Pass the days of the month that they set before, if any.
+    Pass the days of the month that they set before, if any. The next day can be on none
+    of them.
     """
     if not _RULES[rhythm].a_month:
         return Calendar(rhythm, next_on)
     rows = list(rows)
-    if not month_days and rhythm == PayRhythm.TWICE_A_MONTH:
+    if month_days:
+        # They have to go together.
+        _around(rhythm, month_days, next_on)
+    elif rhythm == PayRhythm.TWICE_A_MONTH:
         month_days = pattern(rows, next_on, rhythm).calendar.month_days
     last = _last_day(next_on)
     if any(min(day, last) == next_on.day for day in month_days):
-        return Calendar(rhythm, next_on, tuple(month_days))
+        return Calendar(rhythm, next_on, month_days)
     named = next_on.day
     if named == last and _means_the_end(next_on, rows):
         named = 31
     if rhythm == PayRhythm.MONTHLY:
         return Calendar(rhythm, next_on, (named,))
-    # Close to one of the two days, such as the Friday before, it replaces that one.
-    for one, other in (month_days, month_days[::-1]):
-        days = min(named, other), max(named, other)
-        if abs(named - one) <= _RULES[rhythm].regular.days and _paired(*days):
-            return Calendar(rhythm, next_on, days)
-    return Calendar(rhythm, next_on, _half_a_month(named))
+    # It takes the place of the closer one of the two days, and the other one stays.
+    other = max(month_days, key=lambda day: abs(day - named))
+    days = min(named, other), max(named, other)
+    if not _paired(*days):
+        days = _half_a_month(named)
+    return Calendar(rhythm, next_on, days)
 
 
 def _means_the_end(day: date, rows: Iterable[Transaction]) -> bool:

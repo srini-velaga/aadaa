@@ -236,22 +236,13 @@ export const otherDays = (next: number) =>
     return apart >= 10 && apart <= 21;
   });
 
-/** The days that the owner set, as far as they go with the next payday they chose. */
-export function setDays({ nextOn, monthDays }: PaydayDraft) {
-  if (!monthDays?.length || !nextOn) return monthDays;
-  const day = +nextOn.slice(8);
-  const end = monthEnd(nextOn);
-  if (monthDays.some((each) => Math.min(each, end) === day)) return monthDays;
-  const [first, second] = monthDays;
-  // The API knows whether the end of a short month is meant as that.
-  if (first === undefined || second === undefined || (day === end && end < 31))
-    return null;
-  // The one that is closer moves there, and the other one stays.
-  const other = Math.abs(first - day) > Math.abs(second - day) ? first : second;
-  return otherDays(day).includes(other)
-    ? [day, other].sort((a, b) => a - b)
+/** The two days that the owner set, if the next payday is on one of them. */
+export const setDays = ({ nextOn, monthDays }: PaydayDraft) =>
+  monthDays?.some(
+    (day) => nextOn && Math.min(day, monthEnd(nextOn)) === +nextOn.slice(8),
+  )
+    ? monthDays
     : null;
-}
 
 const ORDINAL = new Intl.PluralRules("en", { type: "ordinal" });
 const ENDINGS: Record<string, string> = { one: "st", two: "nd", few: "rd" };

@@ -118,7 +118,11 @@ class PaydayDraft(BaseModel):
     rhythm: PayRhythm | None = Field(None, description="Null asks for a suggestion.")
     next_on: Day | None = Field(None, description="Null asks for a suggestion.")
     month_days: MonthDays | None = Field(
-        None, description=MONTH_DAYS + " Null asks for a suggestion."
+        None,
+        description=(
+            f"{MONTH_DAYS} If the next day is on none of them, it takes the "
+            "place of the closer one. Null asks for a suggestion."
+        ),
     )
     varies: Annotated[bool, Field(strict=True)] | None = Field(
         None, description="Null asks for a suggestion."
@@ -422,10 +426,12 @@ def preview_payday(body: PaydayDraft, access: Access) -> PaydayPreview:
         # It keeps the days that the owner set.
         calendar = follow_payday(stored, picked, day)
         month_days = calendar.month_days
-    if body.next_on and body.month_days is None:
-        calendar = calendar_on(calendar.rhythm, body.next_on, picked, month_days)
-    elif body.next_on and body.month_days is not None:
-        calendar = _calendar(calendar.rhythm, body.next_on, body.month_days)
+    if body.next_on:
+        month_days = tuple(sorted(body.month_days or month_days))
+        try:
+            calendar = calendar_on(calendar.rhythm, body.next_on, picked, month_days)
+        except ValueError as error:
+            raise HTTPException(422, f"{error}") from None
     _check_day(calendar.due_on, picked)
     payday = Payday(
         # A new one gets its ID when it is saved.
@@ -482,7 +488,13 @@ def set_payday(payday_id: UUID, body: PaydayChoice, access: Access) -> Paydays:
     lock_ledger(conn, owner_id)
     found = known_income(conn, owner_id)
     picked = _picked(found, payday_id, body.deposits, body.not_deposits)
-    _check_day(body.next_on, picked)
+    stored = next((p for p in found.paydays if p.id == payday_id), None)
+    # A bank can move a deposit past the day. Then it can still be paused, for example.
+    if not stored or (stored.calendar.due_on, stored.chosen) != (
+        body.next_on,
+        set(body.deposits),
+    ):
+        _check_day(body.next_on, picked)
     calendar = _calendar(body.rhythm, body.next_on, body.month_days)
     payday = Payday(
         id=payday_id,
@@ -508,7 +520,6 @@ def set_payday(payday_id: UUID, body: PaydayChoice, access: Access) -> Paydays:
         if pay.id == payday_id
     )
     payday = replace(payday, skipped=frozenset(d for d in payday.skipped if d > newest))
-    stored = next((p for p in found.paydays if p.id == payday_id), None)
     # Those without a deposit that counts are not listed, so nobody can remove them.
     if not stored and len(found.current.paydays) >= MAX_PAYDAYS:
         raise HTTPException(409, "There are too many paydays")

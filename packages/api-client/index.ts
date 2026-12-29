@@ -4264,7 +4264,7 @@ export interface components {
             deposits: string[];
             /**
              * Month Days
-             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month. Null asks for a suggestion.
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month. If the next day is on none of them, it takes the place of the closer one. Null asks for a suggestion.
              */
             month_days?: number[] | null;
             /**

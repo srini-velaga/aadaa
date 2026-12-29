@@ -204,16 +204,12 @@ it("keeps the other payday when the next one moves", () => {
     { next: 15, other: 28 },
     "2027-01-15",
   );
-  const on = (day: string) => setDays(choosePayDay(start, day));
-  expect(on("2027-01-14")).toEqual([14, 28]);
-  expect(on("2027-01-28")).toEqual([15, 28]);
-  expect(on("2027-01-27")).toEqual([15, 27]);
-  // Too close to both, and the end of a short month can stand for the 31st.
-  expect(on("2027-01-22")).toBeNull();
-  expect(on("2027-04-30")).toBeNull();
-  // A day that is still being typed loses nothing.
-  const typing = choosePayDay(choosePayDay(start, ""), "2027-01-01");
-  expect(setDays(choosePayDay(typing, "2027-01-14"))).toEqual([14, 28]);
+  // The API works out which one it takes the place of.
+  const moved = choosePayDay(start, "2027-01-14");
+  expect(moved.monthDays).toEqual([15, 28]);
+  expect(setDays(moved)).toBeNull();
+  expect(setDays(choosePayDay(start, "2027-02-28"))).toEqual([15, 28]);
+  expect(setDays(start)).toEqual([15, 28]);
 });
 
 it("knows the other payday of the month", () => {

@@ -415,6 +415,28 @@ def test_a_next_day_that_nothing_can_be_expected_on(
         call(1, "POST", PREVIEW, 409, json=draft | {"next_on": day})
 
 
+def test_it_can_be_paused_after_the_bank_moved_a_deposit(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])
+    url = f"{PAYDAYS}/{uuid4()}"
+    choice = body(rows, next_on=soon(1))
+    call(1, "PUT", url, json=choice)
+    with admin.begin() as conn:
+        conn.execute(
+            sa.update(TransactionRow)
+            .where(TransactionRow.id == rows[2])
+            .values(posted_on=now() + timedelta(days=1))
+        )
+    [payday] = call(1, "PUT", url, json=choice | {"paused_on": soon(0)})["paydays"]
+    assert payday["state"] == "paused"
+    # Another day still has to be after it.
+    call(1, "PUT", url, 409, json=choice | {"next_on": soon(0)})
+
+
 def test_what_is_refused(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

@@ -43,8 +43,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   without any description belongs to a payday only when the owner picks it.
 - **The end of a month.** The 31st is the last day of a shorter month. If the next day is the last
   one of a short month, it is meant as that when it explains the deposits at least as well.
-- **Twice a month** has the two days that were seen. A next day of at most 3 days beside one of them
-  takes its place, and the other one stays. Days that the owner set go ahead of those that were seen.
+- **Twice a month** has the two days that the owner set, or those that were seen. Another next day takes
+  the place of the closer one, and the other one stays if they are still 10 to 21 days apart.
 - **A deposit that fits two paydays** belongs to the one that was saved first.
 - **Weekends and holidays** move no day. Pay that arrives early is the pay of its day.
 - **Late.** When the day has passed without a deposit, it is not counted on until it posts. The next
