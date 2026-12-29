@@ -104,7 +104,11 @@ def test_a_card_payment_is_planned_changed_and_removed(
         assert found["below_zero_on"] == soon(12) and found["recovers_on"] is None
         [plan] = answer["planned"]
         made = {"made_on": soon(0)}
-        assert plan == body() | made | {"id": plan_id, "state": "upcoming"}
+        assert plan == body() | made | {
+            "id": plan_id,
+            "state": "upcoming",
+            "moved": False,
+        }
     after = everything(admin)
     assert len(after.pop("planned_payments")) == 1
     # Neither a balance nor a transaction changed.
