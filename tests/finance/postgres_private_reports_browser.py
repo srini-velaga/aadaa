@@ -719,6 +719,18 @@ def test_browser_answers_transfers(
         first.get_by_role("button", name="Take back").click()
         expect(flow).to_contain_text("$80.00 came in")
 
+        # The questions can't be read after a saved answer. Focus moves to "Try again".
+        page.route("**/api/private/v1/review", lambda route: route.abort())
+        button.focus()
+        page.keyboard.press("Enter")
+        again = main.get_by_role("button", name="Try again: Questions to review")
+        expect(again).to_be_focused()
+        page.unroute("**/api/private/v1/review")
+        again.click()
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        first.get_by_role("button", name="Take back").click()
+        expect(flow).to_contain_text("$80.00 came in")
+
         # Without a connection the figures stay, and so does the reason.
         page.route("**/api/private/**", lambda route: route.abort())
         first.get_by_role("button", name=yes).click()

@@ -95,11 +95,28 @@ def test_one_queue_for_the_owner_only(
     assert waiting(call)[0] == []
     (kept,) = call(1, "GET", REVIEW)["answered"]
     assert (kept["outflow"]["id"], kept["accepted"]) == (pairs["out"], True)
+    assert kept["state"] == "matched"
     assert call(2, "GET", REVIEW)["answered"] == []
     call(1, "PUT", url, json={"accepted": None})
     assert len(waiting(call)[0]) == 2
     rows = call(1, "GET", LIST)["items"]
     assert {row["id"] for row in rows} >= set(pairs.values())
+
+    # A side that changes leaves the answer unused, and the list says so.
+    call(1, "PUT", url, json={"accepted": True})
+    with admin.begin() as conn:
+        record(
+            conn,
+            owners[1],
+            "first",
+            "301",
+            account_id=CARD,
+            merchant="Synthetic first",
+            posted_on=date(2026, 3, 2),
+            provider_category=Category.TRANSFER,
+        )
+    (kept,) = call(1, "GET", REVIEW)["answered"]
+    assert (kept["state"], kept["accepted"]) == ("separate", True)
 
 
 def test_it_needs_a_sign_in() -> None:

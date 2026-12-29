@@ -74,7 +74,7 @@ it("keeps an answered pair, so that it can be taken back", () => {
         // The list that was read again has it as answered.
         review={{
           transfers: [],
-          answered: [{ ...pair, accepted: true }],
+          answered: [{ ...pair, accepted: true, state: "matched" }],
           cards: [],
         }}
         accounts={accounts}
@@ -145,7 +145,7 @@ it("tells a lost response that was saved from one that was not", () => {
         answers={{ ...answers, answered: { "1/2": { pair, save: lost } } }}
       />,
     );
-  expect(show([{ ...pair, accepted: true }])).toMatch(
+  expect(show([{ ...pair, accepted: true, state: "matched" }])).toMatch(
     /You said this is the same money, moved.*Answer saved\./,
   );
   expect(show([])).toMatch(/role="alert".*Not confirmed\./);
@@ -173,4 +173,27 @@ it("drops a taken-back pair that the list no longer has", () => {
     );
     expect(html).toBe("");
   }
+});
+
+it("says when an answer no longer fits, and only offers to take it back", () => {
+  const input = { outflowId: "1", inflowId: "2", accepted: true };
+  const html = text(
+    render(
+      <NeedsReview
+        review={{
+          transfers: [],
+          answered: [{ ...pair, accepted: true, state: "separate" }],
+          cards: [],
+        }}
+        accounts={accounts}
+        answers={{
+          ...answers,
+          answered: { "1/2": { pair, save: { status: "saved", ...input } } },
+        }}
+      />,
+    ),
+  );
+  expect(html).toContain("One side changed after you answered");
+  expect(html).toContain("Take back");
+  expect(html).not.toMatch(/>Same money, moved<|>Not a transfer</);
 });

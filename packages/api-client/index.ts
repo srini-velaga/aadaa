@@ -4029,7 +4029,7 @@ export interface components {
              * Answered
              * @description Every pair with an answer of the owner, so that one whose response was lost can be told from one that was not saved.
              */
-            answered: components["schemas"]["Transfer"][];
+            answered: components["schemas"]["ReviewedPair"][];
             /**
              * Cards
              * @description For each card that isn't linked and has no answer, its newest payment. Its unlinked_card has how many payments an answer is about.
@@ -4040,6 +4040,18 @@ export interface components {
              * @description Pairs that may be one move between accounts, newest first.
              */
             transfers: components["schemas"]["Transfer"][];
+        };
+        /** ReviewedPair */
+        ReviewedPair: {
+            /**
+             * Accepted
+             * @description What the owner answered: true for a transfer, false for none. Null without an answer, so that a match is automatic.
+             */
+            accepted: boolean | null;
+            inflow: components["schemas"]["LedgerRow"];
+            outflow: components["schemas"]["LedgerRow"];
+            /** @description What the answer does now. One that no longer fits, because a side changed, leaves the pair separate. */
+            state: components["schemas"]["TransferState"];
         };
         /** RewardCard */
         RewardCard: {

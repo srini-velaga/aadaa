@@ -72,9 +72,10 @@ export function NeedsReview({
     // The list has no automatic matches, which taking an answer back can give again.
     if (!kept && now?.state === "matched" && now.accepted === null) return now;
     if (!kept && (now ? now.accepted : save?.accepted) === null) return null;
-    const accepted = kept?.accepted ?? null;
-    const state = accepted ? ("matched" as const) : ("separate" as const);
-    return { state, accepted };
+    // The API says what an answer does: one side may have changed since it was given.
+    return kept
+      ? { state: kept.state, accepted: kept.accepted }
+      : ({ state: "separate", accepted: null } as const);
   }
   const waiting =
     shown.filter(({ stands }) => stands.state === "review").length +

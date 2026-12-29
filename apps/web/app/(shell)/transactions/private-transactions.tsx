@@ -118,7 +118,11 @@ function Loaded({
         <div className="mt-8 space-y-6">
           {failed && <Retry name="Your own categories" retry={retry} />}
           {open === null && (
-            <Retry name="Questions to review" retry={questions.retry} />
+            <Retry
+              name="Questions to review"
+              retry={questions.retry}
+              refreshed={questions.refreshed}
+            />
           )}
           {open && (
             <NeedsReview

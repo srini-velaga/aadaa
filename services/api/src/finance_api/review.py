@@ -20,18 +20,29 @@ from .transactions import (
     Ledger,
     LedgerRow,
     TransactionItem,
+    TransferState,
     _item,
     _ledger,
+    _state,
 )
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
+
+
+class ReviewedPair(Transfer):
+    state: TransferState = Field(
+        description=(
+            "What the answer does now. One that no longer fits, because a side "
+            "changed, leaves the pair separate."
+        )
+    )
 
 
 class Review(BaseModel):
     transfers: list[Transfer] = Field(
         description="Pairs that may be one move between accounts, newest first."
     )
-    answered: list[Transfer] = Field(
+    answered: list[ReviewedPair] = Field(
         description=(
             "Every pair with an answer of the owner, so that one whose response was "
             "lost can be told from one that was not saved."
@@ -86,7 +97,7 @@ def _review(conn: Connection, owner_id: UUID) -> Review:
     return Review(
         transfers=[transfer(pair) for pair in pairs],
         answered=[
-            transfer(pair)
+            ReviewedPair(**dict(transfer(pair)), state=_state(ledger.flow, pair))
             for pair in answers
             # An answer can wait for a row that its source does not list now.
             if pair.outflow_id in known and pair.inflow_id in known
