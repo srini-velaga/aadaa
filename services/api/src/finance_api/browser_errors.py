@@ -64,6 +64,7 @@ class BrowserError(BaseModel):
         "transactions",
         "import",
         "investments",
+        "trends",
         "settings",
         "sign-in",
         "other",

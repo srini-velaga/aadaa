@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Session } from "../../session/session";
 import OverviewLayout from "./layout";
 import Overview from "./page";
+import TrendsPage from "../trends/page";
 import { loadYear, privateSource } from "./private";
 
 afterEach(() => {
@@ -108,9 +109,12 @@ it("asks for no sample figures where people sign in", () => {
   const html = renderToStaticMarkup(
     <OverviewLayout>
       <Overview />
+      <TrendsPage />
     </OverviewLayout>,
   );
   expect(html).toContain("Loading net worth…");
+  expect(html).toContain("Trends");
+  expect(html).toContain("Loading spending…");
   expect(html).not.toMatch(/\$\d|synthetic|sample/i);
   expect(fetch).not.toHaveBeenCalled();
 });

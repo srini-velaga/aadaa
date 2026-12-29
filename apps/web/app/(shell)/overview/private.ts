@@ -1,3 +1,4 @@
+import { ownCategorySource, withNames } from "../transactions/own-categories";
 import type { AlertList } from "../../components/overview/alert-model";
 import { handOverBank, payment, quarter } from "../accounts/handover";
 import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
@@ -93,4 +94,19 @@ export async function loadYear({
   // Where every balance is older, the API answers for the first day of the range. Only
   // without a range does it end with the latest balance.
   return report?.day === start ? loadOverview() : report;
+}
+
+export function loadReports(session: Session) {
+  const source = privateSource(session);
+  const own = ownCategorySource(session);
+  const initial = own.list();
+  return {
+    own: { source: own, initial },
+    reports: {
+      source,
+      alerts: withNames(source.loadAlerts(), initial),
+      flow: withNames(source.loadCashFlow(), initial),
+      accounts: source.loadAccounts(),
+    },
+  };
 }

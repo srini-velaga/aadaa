@@ -108,6 +108,7 @@ class Page(StrEnum):
     """The pages behind the sign-in. The same rule for names as above."""
 
     OVERVIEW = "overview"
+    TRENDS = "trends"
     ACCOUNTS = "accounts"
     TRANSACTIONS = "transactions"
     IMPORT = "import"

@@ -7,26 +7,17 @@ import type { SignInConfig } from "../../session/config";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
-import {
-  ownCategorySource,
-  useOwnCategories,
-  withNames,
-} from "../transactions/own-categories";
-import { loadYear, privateSource } from "./private";
+import { useOwnCategories, withNames } from "../transactions/own-categories";
+import { loadYear, loadReports } from "./private";
 
 function load(session: Session) {
-  const source = privateSource(session);
-  const own = ownCategorySource(session);
-  const initial = own.list();
+  const { own, reports } = loadReports(session);
   return {
-    own: { source: own, initial },
+    own,
     reports: {
-      source,
-      alerts: withNames(source.loadAlerts(), initial),
-      balances: loadYear(source),
-      flow: withNames(source.loadCashFlow(), initial),
-      accounts: source.loadAccounts(),
-      ahead: withNames(source.loadAhead(), initial),
+      ...reports,
+      balances: loadYear(reports.source),
+      ahead: withNames(reports.source.loadAhead(), own.initial),
     },
   };
 }

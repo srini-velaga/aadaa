@@ -1,0 +1,195 @@
+"use client";
+
+import { useState } from "react";
+import { useCashFlow, View } from "../../components/cash-flow-view";
+import type { Period } from "../../components/cash-flow-view/model";
+import { useAnswers } from "../../components/cash-flow-view/requests";
+import { knownAlerts } from "../../components/overview/alert-model";
+import { Balances } from "../../components/overview/balances";
+import { SpendingNotes } from "../../components/overview/spending";
+import {
+  Coverage,
+  PossibleCopies,
+  type AccountNames,
+} from "../../components/overview/coverage";
+import { LookingAhead } from "../../components/overview/looking-ahead";
+import { NetWorth, NetWorthFrame } from "../../components/overview/net-worth";
+import type {
+  OverviewSource,
+  OverviewRequests,
+} from "../../components/overview/reports";
+import { FailedTile, LoadingTile } from "../../components/overview/tile";
+import { Retry, Section, useAnswer, useRequest } from "../../components/report";
+import { PageTitle } from "../../components/shell";
+import {
+  Frame,
+  SpendingScene,
+} from "../../components/spending/monthly-spending";
+
+const sections = ["Spending", "Cash flow", "Forecast", "Net worth"] as const;
+type Choice = (typeof sections)[number];
+
+function Picker({
+  section,
+  choose,
+}: {
+  section: Choice;
+  choose?: (section: Choice) => void;
+}) {
+  return (
+    <>
+      <PageTitle inMenu={false}>Trends</PageTitle>
+      <div
+        role="group"
+        aria-label="Trends"
+        className="mb-4 grid grid-cols-2 gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
+      >
+        {sections.map((name) => (
+          <button
+            key={name}
+            disabled={!choose}
+            aria-pressed={name === section}
+            className="min-h-11 rounded-full px-4 font-semibold transition-colors hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
+            onClick={() => choose?.(name)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function PendingTrends() {
+  return (
+    <>
+      <Picker section="Spending" />
+      <SpendingScene announce={false} />
+      <LoadingTile name="Spending" announce={false} />
+    </>
+  );
+}
+
+export function Trends({
+  source,
+  flow,
+  accounts,
+  alerts,
+  signedIn = false,
+}: Pick<OverviewRequests, "flow" | "accounts" | "alerts"> & {
+  source: OverviewSource;
+  signedIn?: boolean;
+}) {
+  const [section, choose] = useState<Choice>("Spending");
+  const names = useAnswer(accounts) ?? null;
+  const list = useAnswer(alerts);
+  const known = list ? knownAlerts(list) : [];
+  const { dialog, show } = useCashFlow(source, known, "Forecast");
+  const history = useRequest(flow, source.loadCashFlow);
+  const forecast = useAnswers(
+    section === "Forecast" ? section : undefined,
+    source.loadAhead,
+  );
+  const worth = useAnswers(
+    section === "Net worth" ? section : undefined,
+    source.loadOverview,
+  );
+  const calendar = section === "Spending" || section === "Cash flow";
+  return (
+    <div className="wrap-anywhere">
+      <Picker section={section} choose={choose} />
+      <div hidden={!calendar} className="space-y-4">
+        <div hidden={section !== "Spending"}>
+          <Section
+            {...history}
+            name="Spending history"
+            fallback={<SpendingScene />}
+            failureWrapper={Frame}
+          >
+            {(report) => (
+              <SpendingScene trends report={report} accounts={names} />
+            )}
+          </Section>
+        </div>
+        <View
+          section={section === "Cash flow" ? section : "Spending"}
+          source={source}
+          alerts={known}
+          coverage={(period, asOf) => (
+            <PeriodCoverage
+              source={source}
+              accounts={names}
+              period={period}
+              asOf={asOf}
+            />
+          )}
+        />
+      </div>
+      {section === "Forecast" &&
+        (forecast.answer === undefined ? (
+          <LoadingTile name="Looking ahead" />
+        ) : forecast.answer ? (
+          <LookingAhead
+            forecast
+            {...forecast.answer}
+            open={source.openPayment}
+            show={show}
+          />
+        ) : (
+          <FailedTile name="Looking ahead">
+            <Retry name="Forecast" retry={forecast.retry} />
+          </FailedTile>
+        ))}
+      {section === "Net worth" &&
+        (worth.answer === undefined ? (
+          <NetWorth />
+        ) : worth.answer ? (
+          <Balances
+            report={worth.answer}
+            accounts={names}
+            signedIn={signedIn}
+          />
+        ) : (
+          <NetWorthFrame>
+            <Retry name="Net worth" retry={worth.retry} />
+          </NetWorthFrame>
+        ))}
+      {dialog}
+    </div>
+  );
+}
+
+// Coverage and exclusions belong to the selected calendar period, even outside the hills.
+function PeriodCoverage({
+  period,
+  asOf,
+  source,
+  accounts,
+}: {
+  period: Period;
+  asOf: string;
+  source: OverviewSource;
+  accounts: AccountNames;
+}) {
+  const { answer, retry } = useAnswers(period.period, () =>
+    source.loadCashFlow({
+      start: period.start.slice(0, 7),
+      // The API rejects a quarter or year ending in the future.
+      ...(period.end <= asOf.slice(0, 10) && { end: period.end.slice(0, 7) }),
+    }),
+  );
+  if (answer === undefined)
+    return (
+      <p role="status" className="min-h-11 text-sm text-muted">
+        Loading account coverage…
+      </p>
+    );
+  if (!answer) return <Retry name="Account coverage" retry={retry} />;
+  return (
+    <div className="space-y-2">
+      <PossibleCopies warnings={answer.warnings} />
+      <SpendingNotes report={answer} accounts={accounts} />
+      <Coverage report={answer} accounts={accounts} />
+    </div>
+  );
+}
