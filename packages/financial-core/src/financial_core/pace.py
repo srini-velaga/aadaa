@@ -171,8 +171,9 @@ def spending_pace(
 
 def _by_day(flow: CashFlow | None, length: int) -> list[Money]:
     """What was spent until the end of each day. The last one has all of the month."""
-    each = [Decimal(0)] * length
+    # Money adds exactly, however many digits there are.
+    each = [Money(Decimal(0), "USD")] * length
     for row in flow.spent if flow else ():
         # Refunds are inflows, so they lower it.
-        each[min(row.posted_on.day, length) - 1] -= row.amount.amount
-    return [Money(total, "USD") for total in accumulate(each)]
+        each[min(row.posted_on.day, length) - 1] -= row.amount
+    return list(accumulate(each))

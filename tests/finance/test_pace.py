@@ -114,6 +114,18 @@ def test_nothing_usual_by_now_is_a_known_zero() -> None:
     assert (now(found).spent, now(found).usual) == (usd("0"), usd("0.00"))
 
 
+def test_huge_amounts_keep_their_cents() -> None:
+    huge = "10000000000000000000000000000"
+    found = pace(
+        [
+            row("2026-12-01", f"-{huge}.10"),
+            row("2026-12-01", "-0.20"),
+            row("2026-12-02", "-0.03"),
+        ]
+    )
+    assert (spent(found, 1), spent(found, 2)) == (f"{huge}.30", f"{huge}.33")
+
+
 def test_only_the_newest_six_full_months_count() -> None:
     old = [row(f"2026-{m:02}-02", "-9000") for m in range(1, 6)]
     new = [row(f"2026-{m:02}-02", "-100") for m in range(6, 12)]
