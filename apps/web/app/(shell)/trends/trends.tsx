@@ -12,7 +12,6 @@ import {
 } from "../../components/cash-flow-view/return";
 import { useAnswers } from "../../components/cash-flow-view/requests";
 import { knownAlerts } from "../../components/overview/alert-model";
-import { Balances } from "../../components/overview/balances";
 import { SpendingNotes } from "../../components/overview/spending";
 import {
   Coverage,
@@ -20,7 +19,6 @@ import {
   type AccountNames,
 } from "../../components/overview/coverage";
 import { LookingAhead } from "../../components/overview/looking-ahead";
-import { NetWorth, NetWorthFrame } from "../../components/overview/net-worth";
 import { addMonths } from "../../components/overview/period";
 import type {
   OverviewSource,
@@ -40,7 +38,7 @@ type SpendingChoice = (typeof spendingViews)[number];
 
 type CashFlowReport = components["schemas"]["CashFlow"];
 
-const sections = ["Spending", "Cash flow", "Forecast", "Net worth"] as const;
+const sections = ["Spending", "Cash flow", "Forecast"] as const;
 type Choice = (typeof sections)[number];
 
 function Picker({
@@ -56,14 +54,14 @@ function Picker({
       <div
         role="group"
         aria-label="Trends"
-        className="mb-4 grid grid-cols-2 gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
+        className="mb-4 grid grid-cols-3 gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
       >
         {sections.map((name) => (
           <button
             key={name}
             disabled={!choose}
             aria-pressed={name === section}
-            className="min-h-11 rounded-full px-4 font-semibold transition-colors hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
+            className="min-h-11 rounded-full px-2 font-semibold transition-colors hover:bg-page sm:px-4 focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
             onClick={() => choose?.(name)}
           >
             {name}
@@ -116,11 +114,9 @@ export function Trends({
   accounts,
   alerts,
   pace,
-  signedIn = false,
 }: Pick<OverviewRequests, "flow" | "accounts" | "alerts"> & {
   pace: ReturnType<OverviewSource["loadPace"]>;
   source: OverviewSource;
-  signedIn?: boolean;
 }) {
   const [alert] = useState(() => arrivingAlert(source));
   useEffect(() => clearAlert(), []);
@@ -147,10 +143,6 @@ export function Trends({
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
-  );
-  const worth = useAnswers(
-    section === "Net worth" ? section : undefined,
-    source.loadOverview,
   );
   const thisMonth = useRequest(pace, source.loadPace);
   const paced = useAnswer(thisMonth.request);
@@ -257,20 +249,6 @@ export function Trends({
           <FailedTile name="Looking ahead">
             <Retry name="Forecast" retry={forecast.retry} />
           </FailedTile>
-        ))}
-      {section === "Net worth" &&
-        (worth.answer === undefined ? (
-          <NetWorth />
-        ) : worth.answer ? (
-          <Balances
-            report={worth.answer}
-            accounts={names}
-            signedIn={signedIn}
-          />
-        ) : (
-          <NetWorthFrame>
-            <Retry name="Net worth" retry={worth.retry} />
-          </NetWorthFrame>
         ))}
       {dialog}
     </div>

@@ -173,8 +173,10 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
                 main.get_by_text(re.compile("Likely costs in .* [0-9]{4}"))
             ).to_be_visible()
             expect(main.get_by_role("group", name="Period")).to_have_count(0)
-            main.get_by_role("button", name="Net worth", exact=True).click()
-            expect(main.get_by_role("slider")).to_be_visible()
+            # Net worth is on Overview alone.
+            expect(
+                main.get_by_role("group", name="Trends").get_by_role("button")
+            ).to_have_text(["Spending", "Cash flow", "Forecast"])
             expect(page).to_have_url(url + "/trends")
             page.close()
         browser.close()
