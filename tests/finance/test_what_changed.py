@@ -213,6 +213,10 @@ def test_a_text_that_only_says_how_it_was_paid_names_nobody(
         (("ANNA22 SEATTLE", "BEN77 SEATTLE"), None),
         (("MOBIL #1234", "Mobil #5678"), "Mobil"),
         (("NOODLE BAR", "NOODLE BAR 12"), "NOODLE BAR"),
+        (("TRADER JOES #55", "TRADER JOE'S #123"), "TRADER JOE'S"),
+        (("AT&T", "ATT"), "ATT"),
+        (("1234 SHELL OIL", "5678 SHELL OIL"), "SHELL OIL"),
+        (("CASH APP*ANNA22", "CASH APP*BEN77"), None),
     ],
 )
 def test_only_what_the_texts_have_in_common_is_named(

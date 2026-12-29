@@ -5,8 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from itertools import takewhile
-from os.path import commonprefix
+from itertools import dropwhile, takewhile
 from uuid import UUID
 
 from financial_core.accounts import Money
@@ -29,9 +28,9 @@ WORTH_SAYING = Decimal(50)
 MOST = 3
 # These can be part of the name of a shop, such as Bill.com or The Company Store.
 _FILLER = frozenset(
-    "a an at bank bill branch by card co com company corp customer for from "
-    "id image in inc llc made memo mobile money no of on person store the "
-    "to web www".split()
+    "a an app at bank bill branch by card co com company corp customer for "
+    "from id image in inc llc made memo mobile money no of on person store "
+    "the to web www".split()
 )
 # With one of these and nothing else than both, a text names nobody, in every category.
 # A check, cash or a deposit can be from or to anyone.
@@ -158,27 +157,36 @@ def _shared(party: Vendor) -> str | None:
 
     "PAYPAL *STEAM4029 CA" and "PAYPAL *EBAY9912 CA" only share "PAYPAL".
     """
-    texts = [" ".join((row.merchant or "").split()) for row in party.transactions]
-    if party.count > len(texts):
+    texts = [_words(row.merchant) for row in party.transactions]
+    complete = party.count == len(texts)
+    if complete and all(text == texts[0] for text in texts):
+        return party.name
+    if not complete:
         # The others are not listed. They can have other numbers.
-        words = takewhile(lambda word: not is_number(word), texts[0].split())
-        texts.append(" ".join(words))
-    newest = texts[0]
-    end = len(commonprefix([_plain(text) for text in texts]))
-    if any(text[end : end + 1].isalnum() for text in texts):
-        # Not a part of a word.
-        while end and newest[end - 1].isalnum():
-            end -= 1
-    found = newest[:end]
-    if any(len(text) > end for text in texts):
-        found = re.sub(r"[\W_]+$", "", found)
-        found = re.sub(r"\s+(to|from)$", "", found, flags=re.IGNORECASE)
-    return found or None
+        known = dropwhile(lambda word: not _letters(word), texts[0])
+        texts.append(list(takewhile(lambda word: not is_number(word), known)))
+    found = _start(texts) or _start(
+        # Some begin with the number of the store.
+        [list(dropwhile(lambda word: not _letters(word), text)) for text in texts]
+    )
+    while found and found[-1].casefold() in ("to", "from"):
+        found.pop()
+    return " ".join(found) or None
 
 
-def _plain(text: str) -> str:
-    """For comparing. It stays as long as it is, which a whole text may not."""
-    return "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+def _start(texts: list[list[str]]) -> list[str]:
+    """What they all begin with, whatever the punctuation, as the first one has it."""
+
+    def same(words: tuple[str, ...]) -> bool:
+        return len({re.sub(r"\W", "", word).casefold() for word in words}) == 1
+
+    return [words[0] for words in takewhile(same, zip(*texts, strict=False))]
+
+
+def _words(text: str | None) -> list[str]:
+    """A reference often follows a sign and no space, as in "AMAZON.COM*2K4RT81"."""
+    apart = re.sub(r"(?=[*#])", " ", text or "")
+    return [word for word in apart.split() if re.search(r"\w", word)]
 
 
 def _name(party: Vendor) -> str | None:
