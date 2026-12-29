@@ -125,7 +125,7 @@ def test_browser_private_reports(
         summary.press("Enter")
         expect(headline).to_contain_text("2 accounts have no known balance")
         expect(headline).to_contain_text("Accounts: Synthetic manual 702, Willow")
-        expect(headline.locator("strong").first).to_have_text("Change unavailable")
+        expect(headline).to_contain_text("History starts ")
         expect(alerts).to_contain_text("All caught up")
         expect(balances).not_to_contain_text("$0.00")
         expect(costs).to_contain_text(
@@ -361,6 +361,8 @@ def test_browser_estimates_what_a_new_bank_did_not_report(
         page.wait_for_load_state("networkidle")
         balances = main.get_by_role("region", name="Balances", exact=True)
         expect(balances).to_contain_text("Net worth$10,000.00")
+        # Cash minus cards is another figure, so it is only drawn when asked for.
+        balances.get_by_role("button", name="Cash minus cards").press("Enter")
         expect(balances).to_contain_text(
             "+$150.00 (+17.65%) in cash minus cards since Dec 31, 2025, estimated"
         )
@@ -372,8 +374,9 @@ def test_browser_estimates_what_a_new_bank_did_not_report(
         hills = balances.get_by_role("slider", name="Cash minus cards by month")
         hills.press("ArrowLeft")
         hills.press("ArrowLeft")
-        expect(balances.get_by_role("heading")).to_have_text(
-            "Cash minus cards, Jan 2026 (estimated)"
+        expect(balances.get_by_role("heading", level=2)).to_have_text("Net worth")
+        expect(balances.locator("[data-part=picked]")).to_contain_text(
+            "Jan 2026 (estimated):"
         )
         expect(balances).to_contain_text("$1,150.00")
         assert fits(page)
@@ -424,7 +427,7 @@ def test_browser_follows_a_period(
         year = "Apr 1, 2025 to Mar 31, 2026"
         expect(costs).to_contain_text(year)
         expect(flow).to_contain_text(year)
-        expect(headline).to_contain_text("since Mar 31, 2025")
+        expect(headline).to_contain_text("History starts Nov 2025")
         expect(costs).to_contain_text("$517.00")
         page.wait_for_load_state("networkidle")
 
@@ -442,7 +445,7 @@ def test_browser_follows_a_period(
         asked = {urlsplit(route.request.url).query: route for route in hold(page, held)}
         assert sorted(asked) == ["start=2026-01", "start=2026-01-01"]
         expect(costs).to_contain_text(year)
-        expect(headline).to_contain_text("since Mar 31, 2025")
+        expect(headline).to_contain_text("History starts Nov 2025")
         expect(main.get_by_text(re.compile("^Loading net"))).to_have_count(0)
         for route in asked.values():
             route.continue_()

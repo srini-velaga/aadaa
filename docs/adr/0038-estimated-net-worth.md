@@ -42,11 +42,15 @@ covers cash, checking, savings and cards only, is called **cash minus cards**, a
 what it left out. An account that is known since before the first estimated day does not
 cause this.
 
-The headline stays the net worth of the last day, with everything in it. Once every day of
-the chosen period has reported balances, the hills are net worth again, with the
-investments. In the period of one year that takes up to a year. We chose this over adding
-the investments on the day they start, because that would draw their whole value as a step
-and flatten everything before it.
+The headline stays the net worth of the last day, with everything in it. Cash minus cards is
+another figure than that, so the hills don't show it by themselves
+([RKI-209](https://linear.app/rkive15/issue/RKI-209)). They show the net worth of the
+reported balances, cut where another account starts, and a button draws cash minus cards
+under its own name. So someone whose investments have no past sees a short history of net
+worth at first. Once every day of the chosen period has reported balances, there is no
+estimate and no button. In the period of one year that takes up to a year. We chose this over
+adding the investments on the day they start, because that would draw their whole value as a
+step and flatten everything before it.
 
 ## Accounts that start on different days
 

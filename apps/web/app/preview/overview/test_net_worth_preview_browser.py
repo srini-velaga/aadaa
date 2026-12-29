@@ -110,6 +110,11 @@ def tile(tab: Page) -> Locator:
     return tab.locator(".scene > div").first
 
 
+def picked(tab: Page) -> Locator:
+    """The line about one month, below the total that stays."""
+    return tile(tab).locator("[data-part=picked]")
+
+
 def slider(tab: Page) -> Locator:
     return tab.get_by_role("slider", name="Net worth by month")
 
@@ -132,12 +137,12 @@ def test_pointing_at_a_month(ready: Page, width: int) -> None:
     place, size = box(sun), box(top)
 
     point_at(ready, 9)
-    expect(top.get_by_role("heading")).to_have_text("Net worth, Oct 2025 (partial)")
-    expect(top).to_contain_text("$24,467.59")
+    expect(picked(ready)).to_have_text("Oct 2025 (partial): $24,467.59")
+    expect(top).to_contain_text("$21,429.52")
     expect(top).to_contain_text("+$737.25 (+3.11%) from Sep 2025")
     expect(line).to_have_count(1)
     point_at(ready, 7)
-    expect(top.get_by_role("heading")).to_have_text("Net worth, Aug 2025")
+    expect(picked(ready)).to_have_text("Aug 2025: Unavailable")
     expect(top).to_contain_text("UnavailableNo data for Aug 2025")
     expect(line).to_have_count(1)
     point_at(ready, 8)
@@ -149,7 +154,7 @@ def test_pointing_at_a_month(ready: Page, width: int) -> None:
     assert box(sun) == place and box(top) == size
 
     ready.mouse.move(1, 1)
-    expect(top.get_by_role("heading")).to_have_text("Net worth")
+    expect(picked(ready)).to_have_count(0)
     expect(top).to_contain_text("$21,429.52")
     expect(line).to_have_count(0)
 
@@ -194,7 +199,7 @@ def test_nothing_covers_the_sun(
         ready.goto("/overview", wait_until="networkidle")
         assert ready.evaluate(TOUCHED) == []
         point_at(ready, 9)
-        expect(tile(ready).get_by_role("heading")).to_contain_text("Oct 2025")
+        expect(picked(ready)).to_contain_text("Oct 2025")
         assert ready.evaluate(TOUCHED) == []
         assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -383,11 +388,11 @@ def test_days_of_one_month(ready: Page) -> None:
     period(ready, "1M").click()
     hills = ready.get_by_role("slider", name="Net worth by day")
     hills.press("ArrowLeft")
-    expect(tile(ready).get_by_role("heading")).to_have_text("Net worth, Dec 31, 2025")
+    expect(picked(ready)).to_contain_text("Dec 31, 2025:")
     # A day that was picked is not one of the next period.
     period(ready, "3M").press("Enter")
     expect(slider(ready)).to_be_visible()
-    expect(tile(ready).get_by_role("heading")).to_have_text("Net worth")
+    expect(picked(ready)).to_have_count(0)
 
 
 def test_months_in_a_shorter_period(ready: Page) -> None:
@@ -396,9 +401,7 @@ def test_months_in_a_shorter_period(ready: Page) -> None:
     expect(slider(ready)).to_have_attribute("aria-valuemax", "4")
     slider(ready).focus()
     ready.keyboard.press("Home")
-    expect(tile(ready).get_by_role("heading")).to_have_text(
-        "Net worth, Oct 2025 (partial)"
-    )
+    expect(picked(ready)).to_contain_text("Oct 2025 (partial):")
     expect(tile(ready)).to_contain_text("$24,467.59+$737.25 (+3.11%) from Sep 30, 2025")
     expect(slider(ready)).to_have_attribute(
         "aria-valuetext",
@@ -430,7 +433,7 @@ def test_keyboard(ready: Page) -> None:
     top, hills = tile(ready), slider(ready)
     hills.focus()
     ready.keyboard.press("ArrowLeft")
-    expect(top.get_by_role("heading")).to_have_text("Net worth, Dec 2025")
+    expect(picked(ready)).to_contain_text("Dec 2025:")
     ready.keyboard.press("Home")
     expect(hills).to_have_attribute("aria-valuenow", "1")
     expect(hills).to_have_attribute(
@@ -441,13 +444,13 @@ def test_keyboard(ready: Page) -> None:
     ready.keyboard.press("ArrowLeft")
     expect(hills).to_have_attribute("aria-valuenow", "1")
     ready.keyboard.press("End")
-    expect(top.get_by_role("heading")).to_have_text("Net worth, Jan 2026")
+    expect(picked(ready)).to_contain_text("Jan 2026:")
     ready.keyboard.press("Escape")
-    expect(top.get_by_role("heading")).to_have_text("Net worth")
+    expect(picked(ready)).to_have_count(0)
     ready.keyboard.press("ArrowLeft")
     ready.keyboard.press("Tab")
     expect(hills).not_to_be_focused()
-    expect(top.get_by_role("heading")).to_have_text("Net worth")
+    expect(picked(ready)).to_have_count(0)
 
 
 def test_a_touched_month_stays_until_a_tap_elsewhere(ready: Page) -> None:
@@ -460,16 +463,16 @@ def test_a_touched_month_stays_until_a_tap_elsewhere(ready: Page) -> None:
     )
     tab = phone.new_page()
     tab.goto(address, wait_until="networkidle")
-    heading = tile(tab).get_by_role("heading")
+    heading = picked(tab)
     slider(tab).tap(position={"x": 351 * (0.09 + 0.81 * 9 / 12), "y": 60})
-    expect(heading).to_have_text("Net worth, Oct 2025 (partial)")
+    expect(heading).to_contain_text("Oct 2025 (partial):")
     tab.wait_for_timeout(300)
-    expect(heading).to_have_text("Net worth, Oct 2025 (partial)")
+    expect(heading).to_contain_text("Oct 2025 (partial):")
     # iOS keeps the focus when plain text is tapped, so stop it from moving here too.
     tab.evaluate("""document.addEventListener('mousedown', event =>
         event.preventDefault(), true)""")
     tab.get_by_text("As of Dec 31, 2025").first.tap()
-    expect(heading).to_have_text("Net worth")
+    expect(heading).to_have_count(0)
     phone.close()
 
 
@@ -632,6 +635,10 @@ def test_estimated_months(
     ready.goto("/overview", wait_until="networkidle")
     top = tile(ready)
     expect(top).to_contain_text("$61,200.12")
+    # Cash minus cards is another figure, so it is only drawn when asked for.
+    expect(top.locator("[data-part=estimate]")).to_have_count(0)
+    top.get_by_role("button", name="Cash minus cards").click()
+    expect(top.locator("[data-part=estimate]")).to_have_count(1)
     expect(top).to_contain_text(
         "+$980.12 (+6.08%) in cash minus cards since Jul 31, 2025, estimated"
     )
@@ -653,8 +660,11 @@ def test_estimated_months(
 
     hills.focus()
     ready.keyboard.press("ArrowLeft")
-    title = top.get_by_role("heading")
-    expect(title).to_have_text("Cash minus cards, Nov 2025 (estimated)")
+    expect(top.get_by_role("heading", level=2)).to_have_text("Net worth")
+    expect(top.get_by_role("button", name="Cash minus cards")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(picked(ready)).to_have_text("Nov 2025 (estimated): $17,350.25")
     expect(top).to_contain_text("+$450.40 (+4.02%) from Oct 2025")
     expect(top.get_by_text("estimated")).to_have_count(1)
     expect(hills).to_have_attribute(

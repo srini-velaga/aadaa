@@ -66,6 +66,36 @@ it("tells screen readers about the last month", () => {
   );
 });
 
+it("breaks the line where other accounts counted, also between reported days", () => {
+  const history = report.history.map((point, index) => ({
+    ...point,
+    amount: "5",
+    change: index === 2 ? { amount: null, percent: null } : same,
+  }));
+  const line = /data-part="line" d="([^"]*)"/.exec(render({ history }))![1];
+  expect(line.match(/M/g)).toHaveLength(2);
+});
+
+it("keeps the total, and says where a history without a change starts", () => {
+  const none = { amount: null, percent: null };
+  const history = report.history.map((point, index) => ({
+    ...point,
+    amount: "5",
+    change: none,
+    change_to_end: index < 3 ? none : { amount: "0", percent: "0.00" },
+  }));
+  const change = { ...report.change, ...none, baseline: null };
+  const html = render({ history, change });
+  expect(html).toContain("History starts Dec 2025</p>");
+  expect(html).not.toContain("Change unavailable");
+  expect(html).toContain("$21,429");
+  expect(html).toContain("Cash + investments − debt");
+});
+
+it.each(["0", "-642.18"])("shows a total of %s as it is", (net_worth) => {
+  expect(render({ net_worth })).toContain(net_worth === "0" ? "$0<" : "-$642<");
+});
+
 it("does not call a new account a gain", () => {
   const none = { amount: null, percent: null };
   const history = report.history.map((point) => ({
@@ -116,8 +146,7 @@ it("reads the last month's partial total where the hills have none", () => {
 });
 
 it.each<[string, Partial<Report>, string | null]>([
-  ["which has no figure", {}, null],
-  ["when other accounts counted", {}, "18000"],
+  ["which has no figure", { history: cut }, null],
   ["as the total is now partial", { history: cut }, "18000"],
   ["as there is no figure now", { history: cut, net_worth: null }, "18000"],
 ])("says that a change is unavailable, %s", (reason, changes, baseline) => {
@@ -218,9 +247,15 @@ it("tells screen readers that a change is estimated", () => {
   );
   const reported = { ...estimate.change!, estimated: false };
   expect(guess({ change: reported })).toMatch(/since Oct 31, 2025<\/p>/);
-  expect(guess({ change: null })).toContain(
+  const none = { amount: null, percent: null, estimated: true };
+  const history = estimate.history.map((point) => ({
+    ...point,
+    change_to_end: none,
+  }));
+  expect(guess({ change: null, history })).toContain(
     "Change unavailable</strong> since Aug 31, 2025, as no earlier day has the same accounts",
   );
+  expect(guess({ change: null })).toContain("History starts Sep 2025</p>");
 });
 
 it("names an estimated month to screen readers, also when it is partial", () => {
@@ -244,7 +279,7 @@ it("names the estimated months in the table", () => {
 });
 
 it("says in a few words what the dashed line is, and the rest on request", () => {
-  const html = guess({ covers: "cash_and_cards", left_out: ["ira"] });
+  const html = guess({ left_out: ["ira"] });
   expect(html).toContain("</time>. The dashed line is an estimate.</p>");
   const folded = /<details.*?<\/details>/.exec(html)![0];
   expect(folded).toContain("1 of 1 accounts included</summary>");
@@ -274,16 +309,19 @@ it("leaves out warnings about the reported balances alone", () => {
   ).toContain("Other accounts.");
 });
 
-it("calls the hills cash minus cards without the investments", () => {
+it("keeps cash minus cards off until it is asked for", () => {
   const html = guess({ covers: "cash_and_cards", left_out: ["ira"] });
-  expect(slider(html)).toContain('aria-label="Cash minus cards by month"');
-  // The figure is still the total with everything in it.
-  expect(html).toContain(">Net worth</h2>");
+  expect(slider(html)).toContain('aria-label="Net worth by month"');
+  expect(html).not.toContain('data-part="estimate"');
+  expect(html).not.toContain("The dashed line is an estimate.");
+  expect(html).not.toContain("Not in the hills");
+  expect(html).toContain('<button type="button" aria-pressed="false"');
+  // The change is that of net worth, from the reported balances.
   expect(html).toContain(
-    "</strong> in cash minus cards since Oct 31, 2025<span",
+    "+$3,429.52 (+19.05%)</strong> since Aug 31, 2025</p>",
   );
-  expect(html).toContain("View cash minus cards as a table");
-  expect(html).toContain(">Cash minus cards</th>");
+  expect(html).not.toContain("in cash minus cards");
+  expect(guess()).not.toContain("aria-pressed");
 });
 
 it("does not draw a line where another account starts", () => {
