@@ -29,6 +29,9 @@ declare global {
   }
 }
 
+/** The person opened another page meanwhile, so nothing went wrong. */
+export class PageLeft extends Error {}
+
 /** For the script to load, and then for an answer that needs nobody. */
 const LIMIT_MS = 20_000;
 
@@ -73,7 +76,7 @@ export async function robotCheck(
   let limit: ReturnType<typeof setTimeout> | undefined;
   const left = new Promise<never>((_, reject) => {
     watch = setInterval(() => {
-      if (!place.isConnected) reject(new Error("Page left"));
+      if (!place.isConnected) reject(new PageLeft("Page left"));
     }, 500);
   });
   try {

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { robotCheck } from "./robot-check";
+import { PageLeft, robotCheck } from "./robot-check";
 import { createSession } from "./session";
 import { ACTIVITY_KEY, IDLE_LIMIT_MS, SESSION_KEY } from "./snapshot";
 
-vi.mock("./robot-check", () => ({ robotCheck: vi.fn() }));
+vi.mock("./robot-check", async (original) => ({
+  ...(await original<typeof import("./robot-check")>()),
+  robotCheck: vi.fn(),
+}));
 
 const ISSUER = "https://synthetic.supabase.co/auth/v1";
 const ORIGIN = "https://web.example.test";
@@ -254,6 +257,19 @@ it("proves it before a passkey is asked for too", async () => {
     captcha_token: "token-1",
   });
   expect(session.getSnapshot().flow?.step).toBe("authenticated");
+});
+
+it("reports nothing when the person opens another page during it", async () => {
+  vi.mocked(robotCheck).mockRejectedValueOnce(new PageLeft());
+  const session = create(storages(), "1x00000000000000000000AA");
+  await vi.waitFor(() => expect(session.getSnapshot().flow).not.toBeNull());
+  await session.signIn({ email: EMAIL });
+  expect(calls).toEqual([]);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    pendingAction: null,
+    error: null,
+  });
 });
 
 it("asks for a reload in a tab from before the robot check", async () => {

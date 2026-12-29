@@ -19,7 +19,7 @@ import type {
 } from "../components/auth/auth.types";
 import type { SignInServer } from "./config";
 import { askForPasskey, makePasskey } from "./device";
-import { robotCheck } from "./robot-check";
+import { PageLeft, robotCheck } from "./robot-check";
 import {
   ACTIVITY_KEY,
   IDLE_LIMIT_MS,
@@ -457,7 +457,7 @@ export function createSession(
       result = await work(connection.client);
     } catch (error) {
       failed = true;
-      result = { error: describe(error) };
+      result = error instanceof PageLeft ? {} : { error: describe(error) };
     }
     if (mine !== generation) return;
     if (failed) retryAction = () => run(pendingAction, work);
@@ -650,7 +650,8 @@ export function createSession(
       return await robotCheck(turnstileSiteKey, () =>
         say("Confirm that you are not a robot to go on."),
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof PageLeft) throw error;
       throw new SessionProblem(
         "We could not check that you are not a robot. Check your connection and any content blocker, then try again.",
       );

@@ -290,10 +290,14 @@ def test_browser_asks_for_a_person_before_a_code(
         expect(question).to_be_visible()
         expect(page.get_by_role("status").first).to_contain_text("not a robot")
 
+        busy = page.locator("[aria-busy=true]")
+        expect(busy).to_have_count(0)
         # Whoever reads the privacy page first can start again afterwards.
         page.get_by_role("link", name="privacy policy").click()
         page.wait_for_url("**/privacy")
         page.go_back()
+        expect(page.get_by_label("Email address")).to_be_enabled()
+        expect(page.locator("main [role=alert]")).to_have_count(0)
         page.get_by_label("Email address").fill(next(iter(USERS)))
         expect(button).to_be_enabled()
         button.click()

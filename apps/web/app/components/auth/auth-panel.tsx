@@ -397,7 +397,8 @@ export function AuthPanel({
   return (
     <section
       aria-labelledby={headingId}
-      aria-busy={isBusy ? "true" : undefined}
+      // Not while something asks the person, because a screen reader may skip a busy part.
+      aria-busy={isBusy && !statusMessage ? "true" : undefined}
       onKeyDown={handlePanelKeyDown}
       className={`${TILE_CLASS} w-full min-w-0 text-ink`}
     >
