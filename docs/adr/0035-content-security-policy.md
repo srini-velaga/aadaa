@@ -20,6 +20,10 @@ The hosts for Plaid are exactly the ones in
 [its documentation](https://plaid.com/docs/link/web/#csp-directives). Only the API knows
 whether Plaid runs in Sandbox or production, so both are allowed.
 
+With the [robot check](0060-robot-check.md) set up, scripts and frames may also come from
+`challenges.cloudflare.com`, as in
+[Cloudflare's documentation](https://developers.cloudflare.com/turnstile/reference/content-security-policy/).
+
 - **Scripts inside a page need its nonce,** a random value that is new for each answer.
   Next.js adds it to its own. A script of ours needs `nonce` from the `x-nonce` header, as on
   the homepage. Without `'strict-dynamic'`, a script that is allowed can't bring in others.
@@ -41,7 +45,8 @@ opened aadaa in a new tab from sending that tab to another address later. The st
 ## Limits
 
 - Plaid's own script can still read the page. Plaid does not give it a fixed version, so we
-  can't pin it.
+  can't pin it. The same goes for Cloudflare's, which stays in the tab after a sign-in until
+  the page is loaded again.
 - A bad package that is built into our code still runs. The policy stops its ordinary
   requests to other hosts. It can still go to another page with the session in the address,
   connect to any host with WebRTC, send something to an allowed host, or use our own API while
