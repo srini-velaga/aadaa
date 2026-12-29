@@ -184,6 +184,52 @@ def test_a_second_bill_of_the_same_price_leaves_the_first_one_alone(
         assert schedules[str(new)]["schedule"]["all_payments"] == [str(second[0])]
 
 
+def test_stopping_a_long_bill_gives_none_of_its_payments_away(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    due = now() - timedelta(days=2)
+    with admin.begin() as conn:
+        old = [
+            record(
+                conn,
+                owners[1],
+                f"long {months}",
+                "-10",
+                merchant="LAKE GYM",
+                posted_on=month_shift(due, -months),
+            )
+            for months in range(14)
+        ]
+        # Close to the day of the last ones, so that these could be theirs too.
+        other = record(
+            conn,
+            owners[1],
+            "short",
+            "-10",
+            merchant="LAKE GYM",
+            posted_on=month_shift(due, -13) + timedelta(days=3),
+        )
+    first, second = (f"{BILLS}/{uuid4()}" for _ in range(2))
+    soon = f"{month_shift(due, 1)}"
+
+    def held(answer: dict[str, Any], url: str) -> set[str]:
+        [bill] = [p for p in answer["payments"] if url.endswith(p["id"])]
+        return set(bill["schedule"]["all_payments"])
+
+    call(1, "PUT", first, json=body(old[:1], next_on=soon))
+    found = call(1, "PUT", second, json=body([other], next_on=soon))
+    mine, theirs = held(found, first), held(found, second)
+    assert mine == {str(row) for row in old}
+    [bill] = [p for p in found["payments"] if first.endswith(p["id"])]
+    assert len(bill["transactions"]) < len(old)
+    # The website sends all of them, not only those that it lists.
+    stop = body(old, next_on=soon, stopped_on=f"{now()}")
+    found = call(1, "PUT", first, json=stop)
+    assert (held(found, first), held(found, second)) == (mine, theirs)
+
+
 def test_what_is_refused(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

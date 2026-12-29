@@ -52,7 +52,8 @@ const own: Payment = {
   varies: false,
   schedule: {
     payments: ["c"],
-    all_payments: ["c"],
+    // Only the newest are in the list of its transactions.
+    all_payments: ["a", "b", "c", "oldest"],
     not_payments: ["other"],
     due_on: "2027-01-12",
     amount: "140.00",
@@ -171,9 +172,10 @@ it("stops a schedule, and puts back what a change replaced", () => {
     save: async (input) => (sent.push(input), { ok: false, error: "" }),
     remove: async (id) => (sent.push(id), { ok: false, error: "" }),
   } as BillSource;
-  // Also those that joined by themselves, so that none is lost.
+  // Also those that joined by themselves, and the older ones that the list leaves out,
+  // so that none is lost to another schedule.
   const before = {
-    payments: ["c", "b", "a"],
+    payments: ["c", "b", "a", "oldest"],
     not_payments: ["other"],
     rhythm: "monthly",
     next_on: "2027-01-12",

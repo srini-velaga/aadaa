@@ -172,10 +172,13 @@ function currentSchedule(payment: Payment): BillSchedule | null {
   const { schedule, rhythm, varies } = payment;
   return (
     schedule && {
+      // Also the older ones that joined by themselves, so that no other schedule can
+      // take them. The newest come first.
       payments: [
         ...new Set([
           ...payment.transactions.map(({ id }) => id),
           ...schedule.payments,
+          ...schedule.all_payments,
         ]),
       ].slice(0, MAX_PICKED),
       not_payments: schedule.not_payments,
