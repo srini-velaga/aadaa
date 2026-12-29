@@ -250,6 +250,26 @@ def test_an_approval_of_an_older_version_changes_nothing(
         assert cloud.done == []
 
 
+@pytest.mark.parametrize("what", ["candidate", "live"])
+def test_a_change_from_elsewhere_stops_the_publishing(
+    cloud: Cloud, monkeypatch: pytest.MonkeyPatch, what: str
+) -> None:
+    """The owner can also publish by hand, which waits for no job on GitHub."""
+    deploy_demo.stage("7-1", False)
+
+    def meanwhile(_: str) -> None:
+        if what == "live":
+            cloud.live = "aadaa-api-00013-xyz"
+        else:
+            cloud.tags["candidate"] = f"aadaa-api-c{'c' * 12}-r8-1"
+
+    monkeypatch.setattr(deploy_demo, "migrate", meanwhile)
+    cloud.done.clear()
+    with pytest.raises(SystemExit, match="Something else"):
+        deploy_demo.promote()
+    assert not [x for x in cloud.done if "update-traffic" in x]
+
+
 def test_only_changes_of_the_api_are_published(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -292,9 +312,15 @@ def test_the_workflow_is_the_one_that_google_lets_in() -> None:
     # A fork's PR also completes CI, so only a push to main counts.
     assert "github.event.workflow_run.event == 'push'" in text
     assert "github.event.workflow_run.conclusion == 'success'" in text
+    parts = re.split(r"^  ([\w-]+):\n", text.split("\njobs:\n")[1], flags=re.MULTILINE)
+    jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
     # Publishing waits for the owner's approval, which this environment asks for.
-    promote = text.split("\n  promote:\n")[1].split("\n  go-back:\n")[0]
-    assert "environment:\n      name: demo\n" in promote
+    assert "    needs: approve\n" in jobs["promote"]
+    assert "    environment:\n      name: demo\n" in jobs["approve"]
+    # Whatever changes the demo waits for its turn, and waiting for the owner does not.
+    waiting = {name for name, body in jobs.items() if "    concurrency: " in body}
+    assert waiting == jobs.keys() - {"approve"}
+    assert "&one-at-a-time\n      group: demo\n      queue: max\n" in jobs["stage"]
     # Another company's action runs with these rights, so its code is fixed.
     for used in re.findall(r"uses: google-github-actions/\S+@(\S+)", text):
         assert re.fullmatch(r"[0-9a-f]{40}", used)

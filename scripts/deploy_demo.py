@@ -179,6 +179,9 @@ def promote() -> None:
     before = service.live
     update_database(service)
     check_demo(candidate["url"])
+    now = Service()
+    if now.live != before or now.tagged("candidate") != candidate:
+        raise SystemExit("Something else changed the demo. Nothing was published.")
     tags = () if before == revision else ("--update-tags", f"previous={before}")
     try:
         send_visitors(revision, *tags)
