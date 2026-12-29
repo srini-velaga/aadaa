@@ -42,6 +42,8 @@ The next month ([0045](0045-looking-ahead.md)) takes every payment of a schedule
 month and counts the expected ones instead, as for a recurring payment that was found. An account
 without news makes no difference here.
 
+A change saves every payment that is ticked as picked, so that saving again can't lose one.
+
 ## Limits
 
 - A payment more than ten days from a monthly day belongs to it only if the owner picks it.

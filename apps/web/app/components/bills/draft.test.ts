@@ -63,7 +63,7 @@ const own: Payment = {
 it("takes what is suggested, and what the owner chose instead", () => {
   const draft = newBill("c");
   expect(readSchedule(draft, preview)).toEqual({
-    payments: ["c"],
+    payments: ["c", "b", "a"],
     not_payments: [],
     rhythm: "monthly",
     next_on: "2027-01-12",
@@ -72,6 +72,12 @@ it("takes what is suggested, and what the owner chose instead", () => {
     stopped_on: null,
     month_day: null,
   });
+  // The day that is meant comes with the day that was worked out.
+  const again = { ...preview, payment: own };
+  expect(readSchedule(draft, again)?.month_day).toBe(31);
+  expect(
+    readSchedule(chooseDay(draft, "2027-02-28"), again)?.month_day,
+  ).toBeNull();
   const fixed = { ...draft, varies: false, amount: "$1,250.5" };
   expect(readSchedule(fixed, preview)?.amount).toBe("1250.5");
   expect(readSchedule({ ...fixed, amount: "soon" }, preview)).toBeNull();
@@ -156,8 +162,9 @@ it("stops a schedule, and puts back what a change replaced", () => {
     save: async (input) => (sent.push(input), { ok: false, error: "" }),
     remove: async (id) => (sent.push(id), { ok: false, error: "" }),
   } as BillSource;
+  // Also those that joined by themselves, so that none is lost.
   const before = {
-    payments: ["c"],
+    payments: ["c", "b", "a"],
     not_payments: ["other"],
     rhythm: "monthly",
     next_on: "2027-01-12",

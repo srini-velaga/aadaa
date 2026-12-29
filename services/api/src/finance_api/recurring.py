@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from functools import cached_property
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -182,10 +183,12 @@ class Known:
     dropped: set[UUID]
     schedules: list[Schedule]
 
-    def payments(
-        self, schedules: Iterable[Schedule] | None = None
-    ) -> list[RecurringPayment]:
-        """Give other schedules to see what they would change."""
+    @cached_property
+    def current(self) -> list[RecurringPayment]:
+        return self.payments(self.schedules)
+
+    def payments(self, schedules: Iterable[Schedule]) -> list[RecurringPayment]:
+        """What they would be with these schedules."""
         return recurring_payments(
             self.owner_id,
             self.accounts,
@@ -195,7 +198,7 @@ class Known:
             last_day=today(),
             heard=self.heard,
             dropped=self.dropped,
-            schedules=self.schedules if schedules is None else list(schedules),
+            schedules=list(schedules),
         )
 
 
@@ -224,7 +227,7 @@ def known(conn: Connection, owner_id: UUID) -> Known:
 
 def listed(conn: Connection, owner_id: UUID) -> RecurringPayments:
     found = known(conn, owner_id)
-    return _answer(found.payments(), found.day)
+    return _answer(found.current, found.day)
 
 
 def _row(row: Transaction) -> LedgerRow:
@@ -312,7 +315,7 @@ def choose_dropped(
     conn, owner_id = access
     # A sync that replaces one of its transactions waits until the choice is stored.
     lock_ledger(conn, owner_id)
-    for payment in known(conn, owner_id).payments():
+    for payment in known(conn, owner_id).current:
         ids = {payment.id, *(row.id for row in payment.payments)}
         if payment_id in ids:
             if payment.schedule:

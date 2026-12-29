@@ -13,7 +13,7 @@ from financial_core.cash_flow import cash_flow
 from financial_core.ledger import Transaction
 from financial_core.recurring import RecurringPayment
 from financial_core.rhythms import Rhythm
-from financial_core.schedules import Schedule, candidates, suggestion
+from financial_core.schedules import Schedule, candidates, follow, suggestion
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -27,12 +27,20 @@ from database.bill_schedules import remove_schedule, save_schedule
 from database.ledger import lock_ledger
 
 from .accounts import NOT_FOUND, Access, Day, today
-from .recurring import Known, RecurringItem, RecurringPayments, _item, _row, known
+from .recurring import (
+    Known,
+    RecurringItem,
+    RecurringPayments,
+    _answer,
+    _item,
+    _row,
+    known,
+)
 from .recurring import listed as recurring_list
 from .transactions import SIGN_IN, LedgerRow
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
-MAX_PICKED = 60
+MAX_PICKED = 200
 MAX_SCHEDULES = 100
 # A yearly bill that was just paid is due in a year.
 FURTHEST = timedelta(days=400)
@@ -162,7 +170,7 @@ def _picked(
     picked = list(picked)
     if not rows.keys() >= {*picked, *other}:
         raise HTTPException(404, "Transaction not found")
-    if not _elsewhere(found.payments(), schedule_id).isdisjoint(picked):
+    if not _elsewhere(found.current, schedule_id).isdisjoint(picked):
         raise HTTPException(409, "A payment belongs to another schedule")
     return [rows[row_id] for row_id in picked]
 
@@ -185,7 +193,7 @@ def _replaced(found: Known, schedule: Schedule) -> set[UUID]:
     None of their payments counts any more, such as after a refund, so they aren't
     listed.
     """
-    shown = {payment.id for payment in found.payments()}
+    shown = {payment.id for payment in found.current}
     return {
         other.id
         for other in found.schedules
@@ -221,19 +229,23 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
     guess = suggestion(picked, found.day)
     if body.rhythm and body.rhythm != guess.rhythm:
         guess = suggestion(picked, found.day, body.rhythm)
-    next_on = body.next_on or guess.due_on
+    next_on, month_day = body.next_on or guess.due_on, body.month_day
+    stored = next((s for s in found.schedules if s.id == body.schedule_id), None)
+    if stored and not body.next_on:
+        changed = replace(stored, rhythm=body.rhythm or stored.rhythm)
+        next_on, month_day = follow(changed, picked, found.day)
     _check_day(next_on, picked)
     schedule = Schedule(
         # A new one gets its ID when it is saved.
         id=body.schedule_id or UUID(int=0),
-        rhythm=body.rhythm or guess.rhythm,
+        rhythm=body.rhythm or (stored.rhythm if stored else guess.rhythm),
         due_on=next_on,
         varies=guess.varies if body.varies is None else body.varies,
         chosen=frozenset(body.payments),
         saved_on=found.day,
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
-        month_day=body.month_day,
+        month_day=month_day,
     )
     payments = _with(found, schedule)
     payment = next(p for p in payments if p.id == schedule.id)
@@ -289,11 +301,12 @@ def set_schedule(
     if not stored or replace(schedule, saved_on=stored.saved_on) != stored:
         if not stored and len(found.schedules) >= MAX_SCHEDULES:
             raise HTTPException(409, "There are too many schedules")
-        _with(found, schedule)
+        payments = _with(found, schedule)
         for other in _replaced(found, schedule):
             remove_schedule(conn, owner_id, other)
         save_schedule(conn, owner_id, schedule)
-    return recurring_list(conn, owner_id)
+        return _answer(payments, found.day)
+    return _answer(found.current, found.day)
 
 
 @router.delete("/bill-schedules/{schedule_id}", responses=SIGN_IN)

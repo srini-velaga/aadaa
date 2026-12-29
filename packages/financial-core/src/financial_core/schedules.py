@@ -130,7 +130,25 @@ def _month_day(schedule: Schedule, rows: Iterable[Transaction]) -> int:
     day = schedule.due_on
     if (day + timedelta(days=1)).day != 1:
         return day.day
-    return max(day.day, schedule.month_day or 0, *(row.posted_on.day for row in rows))
+    if schedule.month_day:
+        return max(day.day, schedule.month_day)
+    return max(day.day, *(row.posted_on.day for row in rows))
+
+
+def follow(
+    schedule: Schedule, rows: Collection[Transaction], today: date
+) -> tuple[date, int]:
+    """The next day after these payments, and the day of the month that is meant.
+
+    It keeps the day that the owner set, whenever the payments were posted.
+    """
+    month_day = _month_day(schedule, rows)
+    last = max(_nearest(schedule, month_day, row.posted_on) for row in rows)
+    return next(
+        (day, month_day)
+        for time in count(last + 1)
+        if (day := _day(schedule, month_day, time)) + schedule.rhythm.late >= today
+    )
 
 
 def _nearest(schedule: Schedule, month_day: int, day: date) -> int:
@@ -166,11 +184,8 @@ class _Payee:
         shared = frozenset.intersection(*words)
         self._words = {shared} if shared else set(words) - {frozenset()}
 
-    def fits(self, row: Transaction) -> bool:
-        if vendor_key(row.merchant) in self._names:
-            return True
-        words = payee_words(row.merchant)
-        return any(each <= words for each in self._words)
+    def fits(self, name: str | None, words: frozenset[str]) -> bool:
+        return name in self._names or any(each <= words for each in self._words)
 
 
 def ratio(one: Transaction, two: Transaction) -> Decimal:
@@ -211,7 +226,11 @@ def claims(
     if not schedules:
         return []
     known = {row.id: row for row in transactions}
-    spent = list(spent)
+    # Looked at once, because a long history has few descriptions but many rows.
+    merchants: dict[str | None, list[Transaction]] = {}
+    for row in spent:
+        merchants.setdefault(row.merchant, []).append(row)
+    names = {each: (vendor_key(each), payee_words(each)) for each in merchants}
     taken = {row_id for schedule in schedules for row_id in schedule.chosen}
     found = []
     for schedule in schedules:
@@ -220,8 +239,13 @@ def claims(
             continue
         payee = _Payee(chosen)
         # One that the owner picked by hand can have any description.
+        fitting = {name for name, facts in names.items() if payee.fits(*facts)}
+        own = {row.merchant for row in chosen} - fitting
         rows = without_refunds(
-            row for row in spent if row.id in schedule.chosen or payee.fits(row)
+            row
+            for name in fitting | (own & merchants.keys())
+            for row in merchants[name]
+            if name in fitting or row.id in schedule.chosen
         )
         claim = _claim(schedule, chosen, rows, taken)
         if claim:
@@ -250,7 +274,10 @@ def _claim(
     taken: Collection[UUID],
 ) -> Claim | None:
     month_day = _month_day(schedule, chosen)
-    times = {row.id: _nearest(schedule, month_day, row.posted_on) for row in rows}
+    nearest = {
+        day: _nearest(schedule, month_day, day) for day in {r.posted_on for r in rows}
+    }
+    times = {row.id: nearest[row.posted_on] for row in rows}
     held: dict[int, list[Transaction]] = {}
     for row in rows:
         if row.id in schedule.chosen:

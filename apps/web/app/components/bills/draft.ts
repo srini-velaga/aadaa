@@ -124,6 +124,8 @@ export function tick(
   };
 }
 
+/** The API takes no more. Older ones that fit belong to the bill anyway. */
+const MAX_PICKED = 200;
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 /** Null when it is not a price. */
 export function readAmount(typed: string): string | null {
@@ -134,22 +136,29 @@ export function readAmount(typed: string): string | null {
 /** What is saved, once everything is known. */
 export function readSchedule(
   draft: Draft,
-  { payment }: BillPreview,
+  preview: BillPreview,
 ): BillSchedule | null {
+  const { payment } = preview;
   const next_on = draft.nextOn ?? payment.next_on;
   const varies = draft.varies ?? payment.varies;
   const amount =
     varies || draft.amount === null ? null : readAmount(draft.amount);
   if (!next_on || (!varies && draft.amount !== null && !amount)) return null;
   return {
-    payments: [...draft.payments],
+    // All that are ticked, so that a later change can't lose one of them.
+    payments: [
+      ...new Set([...draft.payments, ...included(draft, preview)]),
+    ].slice(0, MAX_PICKED),
     not_payments: [...draft.notPayments],
     rhythm: draft.rhythm ?? payment.rhythm,
     next_on,
     varies,
     amount,
     stopped_on: null,
-    month_day: draft.monthDay,
+    month_day:
+      draft.nextOn === null
+        ? (payment.schedule?.month_day ?? null)
+        : draft.monthDay,
   };
 }
 
@@ -158,7 +167,12 @@ function currentSchedule(payment: Payment): BillSchedule | null {
   const { schedule, rhythm, varies } = payment;
   return (
     schedule && {
-      payments: schedule.payments,
+      payments: [
+        ...new Set([
+          ...payment.transactions.map(({ id }) => id),
+          ...schedule.payments,
+        ]),
+      ].slice(0, MAX_PICKED),
       not_payments: schedule.not_payments,
       rhythm,
       next_on: payment.next_on ?? schedule.due_on,

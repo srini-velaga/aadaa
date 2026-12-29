@@ -10,7 +10,7 @@ import pytest
 from financial_core.ledger import Category, Transaction
 from financial_core.recurring import RecurringPayment, due_payments, recurring_payments
 from financial_core.rhythms import Rhythm
-from financial_core.schedules import Schedule, candidates, suggestion
+from financial_core.schedules import Schedule, candidates, follow, suggestion
 from test_breakdown import CARD, CHECKING, OWNER, row, usd
 from test_looking_ahead import OWNED, ahead, parts, shops
 
@@ -290,6 +290,30 @@ def test_the_31st_stays_when_it_is_saved_in_a_short_month() -> None:
     ends = [date(2027, 2, 28), date(2027, 3, 31), date(2027, 4, 30)]
     for payment in (before, after):
         assert list(payment.due(date.min, date(2027, 5, 1))) == ends
+
+
+def test_a_late_payment_never_moves_the_day_that_is_kept() -> None:
+    picked = [bill("2026-12-30", "50")]
+    kept = replace(scheduled(picked, "2027-02-28"), month_day=28)
+    (payment,) = found(picked, kept, today=date(2027, 2, 10))
+    due = list(payment.due(date.min, date(2027, 5, 1)))
+    assert due == [date(2027, 2, 28), date(2027, 3, 28), date(2027, 4, 28)]
+
+
+def test_the_owners_day_is_followed_after_new_payments() -> None:
+    schedule = scheduled([bill("2026-10-12", "50")], "2026-12-01")
+    # The one for December came early, and the one for January late.
+    paid = [bill("2026-11-28", "50"), bill("2027-01-05", "50")]
+    assert follow(schedule, paid[:1], TODAY) == (date(2027, 1, 1), 1)
+    assert follow(schedule, paid, TODAY) == (date(2027, 2, 1), 1)
+    # After a long break, the next day is not one that has passed.
+    later = date(2027, 8, 20)
+    assert follow(schedule, paid, later) == (date(2027, 9, 1), 1)
+    yearly = replace(schedule, rhythm=Rhythm.YEARLY)
+    assert follow(yearly, paid[:1], TODAY) == (date(2027, 12, 1), 1)
+    ends = replace(schedule, due_on=date(2027, 2, 28), month_day=31)
+    last = [bill("2027-02-27", "50")]
+    assert follow(ends, last, date(2027, 3, 1)) == (date(2027, 3, 31), 31)
 
 
 def test_an_account_without_news_does_not_end_it() -> None:

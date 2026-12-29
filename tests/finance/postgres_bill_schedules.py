@@ -301,6 +301,25 @@ def test_answers_follow_a_replaced_payment_and_stay_with_their_owner(
         assert load_schedules(conn, SECOND) == [stored[SECOND]]
 
 
+def test_a_change_keeps_the_day_that_the_owner_set(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = bills(conn, owners[1])
+    due = month_shift(now().replace(day=1), 1)
+    schedule_id = uuid4()
+    draft = {"schedule_id": str(schedule_id), "payments": [str(row) for row in rows]}
+    saved = body(rows, next_on=f"{due}", rhythm="quarterly")
+    call(1, "PUT", f"{BILLS}/{schedule_id}", json=saved)
+    shown = call(1, "POST", PREVIEW, json=draft)["payment"]
+    assert shown["rhythm"] == "quarterly"
+    assert date.fromisoformat(shown["next_on"]).day == 1
+    shown = call(1, "POST", PREVIEW, json=draft | {"rhythm": "monthly"})["payment"]
+    assert date.fromisoformat(shown["next_on"]).day == 1
+
+
 def test_a_payment_that_went_away_does_not_block_a_change(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811
