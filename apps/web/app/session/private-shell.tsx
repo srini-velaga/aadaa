@@ -117,6 +117,12 @@ export function PrivateShell({
     if (pathname !== "/overview/recurring") payment.drop();
   }, [pathname]);
   const signedIn = snapshot.sessionId !== null;
+  // A later sign-in starts over: the failed sign-out before it is no longer waiting.
+  const [hadSession, setHadSession] = useState(signedIn);
+  if (hadSession !== signedIn) {
+    setHadSession(signedIn);
+    if (signedIn) setLeaving(false);
+  }
   const signedOut = !signedIn && (snapshot.flow ?? snapshot.error) !== null;
   // Also for someone who comes from the sign-in page, whose form is gone too.
   const moveFocus = useRef(signedIn);
