@@ -17,6 +17,7 @@ export function useSceneSlider({
   picked,
   nearest,
   onSelect,
+  onHover = onSelect,
 }: {
   /** -1 where the arrow keys start before the first part, at the whole. */
   first?: 0 | -1;
@@ -26,10 +27,16 @@ export function useSceneSlider({
   /** The part at a place from 0, the left edge, to 1. */
   nearest: (place: number) => number;
   onSelect: (index: number | null) => void;
+  /** Where a click keeps a part, what the mouse only passes over. */
+  onHover?: (index: number | null) => void;
 }) {
   function pick(event: PointerEvent) {
     const { left, width } = event.currentTarget.getBoundingClientRect();
-    onSelect(nearest((event.clientX - left) / width));
+    const hovers =
+      event.type === "pointermove" &&
+      event.pointerType !== "touch" &&
+      !event.buttons;
+    (hovers ? onHover : onSelect)(nearest((event.clientX - left) / width));
   }
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -76,7 +83,7 @@ export function useSceneSlider({
     onPointerMove: pick,
     // A finger always leaves when it lifts.
     onPointerLeave: (event: PointerEvent) => {
-      if (event.pointerType !== "touch") onSelect(null);
+      if (event.pointerType !== "touch") onHover(null);
     },
     onPointerCancel: () => onSelect(null),
     onBlur: (event: FocusEvent) => {

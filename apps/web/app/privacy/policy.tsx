@@ -3,7 +3,7 @@ import { CONTACT, PLAID_PORTAL, POLICIES } from "../components/links";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 
 /** The day of the last change to the text below. */
-const UPDATED = "2026-12-27";
+const UPDATED = "2026-12-29";
 
 const LIST_CLASS = "list-disc space-y-2 pl-5";
 const LINK_CLASS =
@@ -124,6 +124,11 @@ export function Policy() {
               "From files you upload, or your bank.",
             ],
             [
+              "Your plans",
+              "The recurring bills and paydays you set up, with how often, when and how much, the payments and transfers you plan, your savings goals with their name, amount, date and progress, and your monthly plan.",
+              "From you.",
+            ],
+            [
               "Investments",
               "The name, type, sector, quantity, price and value of each one, what you paid, your cash, and what you borrowed to invest.",
               "From your brokerage, if you agree to share them.",
@@ -239,6 +244,12 @@ export function Policy() {
               "Sends our sign-in and security emails. It handles your email address and the emails.",
             ],
             [
+              <Out key="link" alone to={POLICIES.cloudflare}>
+                Cloudflare
+              </Out>,
+              "Checks that you are not a robot when you sign in. It handles your internet address and technical details of your browser, and also uses them to improve that check.",
+            ],
+            [
               <Out key="link" alone to={POLICIES.plaid}>
                 Plaid
               </Out>,
@@ -295,7 +306,7 @@ export function Policy() {
           rows={[
             [
               "Correct it",
-              "You can rename the accounts you typed in and correct their balances, undo an upload, choose another category, or leave a transaction out of your totals. Only your bank can correct what it sends.",
+              "You can rename the accounts you typed in and correct their balances, undo an upload, choose another category, or leave a transaction out of your totals. Only your bank can correct what it sends. You can also change or remove your plans at any time.",
             ],
             [
               "Download it",

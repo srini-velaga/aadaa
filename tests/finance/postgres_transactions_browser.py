@@ -112,9 +112,15 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_label("To", exact=True)).to_have_value(str(day))
         expect(rows).to_have_count(sum(row.posted_on == day for row in ordered))
 
-        # Trends keeps the chart. Filter handoffs still focus results.
+        # Trends opens on the pace and keeps the history. Filter handoffs still focus
+        # results.
         page.goto(url + "/trends")
         scene = page.get_by_role("main").locator(".scene").first
+        expect(scene).to_contain_text("Spent by Dec 31, 2025")
+        expect(scene).to_contain_text("$3,283.13")
+        expect(scene).to_contain_text("the usual")
+        expect(scene.get_by_role("slider", name="Spending by day")).to_be_visible()
+        page.get_by_role("button", name="History", exact=True).click()
         expect(scene).to_contain_text("Spent in Dec 2025")
         expect(scene).to_contain_text("$3,283.13")
         expect(scene).to_contain_text("$2,600.00 came in")

@@ -27,6 +27,7 @@ from financial_core.recurring import (
     due_payments,
     recurring_and_ended,
 )
+from financial_core.schedules import Schedule
 
 # The full months are looked for among this many. Banks send at most two years.
 LOOK_BACK = 24
@@ -152,6 +153,7 @@ def looking_ahead(
     last_day: date | None = None,
     heard: Mapping[UUID, date] | None = None,
     dropped: Collection[UUID] = (),
+    schedules: Collection[Schedule] = (),
 ) -> LookingAhead:
     """Estimate next month, and tell what was saved in the month before this one.
 
@@ -172,7 +174,7 @@ def looking_ahead(
     ).months
     first = first_days(accounts, transactions)
 
-    full = _full_months(earlier, now, first)
+    full = full_months(earlier, now, first)
     expected = ready_in = None
     if len(full) >= NEEDED_MONTHS:
         listed, ended = recurring_and_ended(
@@ -184,6 +186,7 @@ def looking_ahead(
             last_day=last_day,
             heard=heard,
             dropped=dropped,
+            schedules=schedules,
         )
         due = due_payments(listed, next_month, month_shift(next_month, 1))
         # A payment is in one part only. One that ended is in none, because it was not
@@ -201,15 +204,8 @@ def looking_ahead(
             due=tuple(due),
             months=months,
         )
-    elif any(month.flow and month.flow.spent for month in (*earlier, now)):
-        missing = NEEDED_MONTHS - len(full)
-        # This month will be one of them, unless an account began too late in it.
-        begins = (
-            this_month
-            if _known(this_month, _spent(earlier[-1], now), first)
-            else next_month
-        )
-        ready_in = month_shift(begins, missing)
+    else:
+        ready_in = enough_months_in(earlier, now, first, len(full))
     return LookingAhead(
         next_month=next_month,
         expected=expected,
@@ -248,7 +244,22 @@ def _known(
     return all(first[row.account_id] < month + FIRST_DAYS for row in rows)
 
 
-def _full_months(
+def enough_months_in(
+    earlier: Sequence[MonthFlow],
+    now: MonthFlow,
+    first: Mapping[UUID, date],
+    full: int,
+) -> date | None:
+    """The first month that has enough full ones before it. None without spending."""
+    if not _spent(*earlier, now):
+        return None
+    # This month will be one of them, unless an account began too late in it.
+    known = _known(now.month, _spent(earlier[-1], now), first)
+    begins = now.month if known else month_shift(now.month, 1)
+    return month_shift(begins, NEEDED_MONTHS - full)
+
+
+def full_months(
     earlier: Sequence[MonthFlow], now: MonthFlow, first: Mapping[UUID, date]
 ) -> list[tuple[date, CashFlow]]:
     """The last six in which all spending is known, the newest first.

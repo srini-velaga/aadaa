@@ -1,4 +1,5 @@
 import { demoReports } from "../overview/demo";
+import { loadPace } from "../../overview";
 import { signInConfig } from "../../session/config";
 import { PrivateTrends } from "./private-trends";
 import { Trends } from "./trends";
@@ -10,6 +11,6 @@ export default function TrendsPage() {
   return config ? (
     <PrivateTrends config={config} />
   ) : (
-    <Trends {...demoReports()} />
+    <Trends {...demoReports()} pace={loadPace()} />
   );
 }

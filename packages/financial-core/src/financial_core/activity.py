@@ -38,6 +38,9 @@ class Activity(StrEnum):
     # The first payment of a recurring one that was dropped, or taken back.
     NOT_RECURRING_CHOSEN = "not_recurring_chosen"
     NOT_RECURRING_REMOVED = "not_recurring_removed"
+    # The record is the schedule. Never which bill it is.
+    BILL_SCHEDULE_SAVED = "bill_schedule_saved"
+    BILL_SCHEDULE_REMOVED = "bill_schedule_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.

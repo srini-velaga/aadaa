@@ -11,8 +11,10 @@ from database.demo import checking, reader_engine
 
 from .accounts import demo_router, router
 from .alerts import router as alerts
+from .bill_schedules import router as bill_schedules
 from .breakdown import router as breakdown
 from .browser_errors import router as browser_errors
+from .bulk_categories import router as bulk_categories
 from .card_rewards import demo_router as demo_card_rewards
 from .card_rewards import router as card_rewards
 from .category_rules import router as category_rules
@@ -26,6 +28,7 @@ from .linking import router as linking
 from .looking_ahead import router as looking_ahead
 from .overview import router as overview
 from .own_categories import router as own_categories
+from .pace import router as pace
 from .pages import router as pages
 from .passkeys import router as passkeys
 from .privacy import router as privacy
@@ -37,6 +40,7 @@ app = create_app("Finance api")
 app.include_router(router)
 app.include_router(demo_router)
 app.include_router(transactions)
+app.include_router(bulk_categories)
 app.include_router(downloads)
 app.include_router(category_rules)
 app.include_router(own_categories)
@@ -44,8 +48,10 @@ app.include_router(holdings)
 app.include_router(overview)
 app.include_router(review)
 app.include_router(breakdown)
+app.include_router(pace)
 app.include_router(alerts)
 app.include_router(recurring)
+app.include_router(bill_schedules)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)

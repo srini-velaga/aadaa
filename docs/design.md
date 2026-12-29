@@ -139,16 +139,18 @@ Overview asks for decisions only. Directly below net worth, one white strip has 
 
 ### Trends
 
-Show Spending, Cash flow, Forecast and Net worth as four visible choices.
+Show Spending, Cash flow and Forecast as three visible choices. Net worth and its history are only on Overview. Whatever leads to them leads there.
 
-- Spending opens with the peach monthly history. Below it, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
+- Spending has two scenes, “This month” and “History”. Both are peach. Below them, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
+- [This month](../apps/web/app/components/spending/pace.tsx) says “Spent by December 18”, the amount and “$320.00 below the usual $2,460.00”. The ink hill is what was spent and ends at the last known day. The dashed line is the [usual pace](adr/0051-spending-pace.md) for the whole month. Hover, tap or use the arrow keys to pick a day. A click, a tap and the keys keep it, because the link below opens the transactions until that day. Escape goes back. “Above” and “below” are facts, so neither has a color.
+- Without a usual pace, leave out the dashed line and say when it starts. Without a known day this month, or without an answer, open on History, and let “This month” say why.
 - “Period totals” below Spending opens the totals of the latest 1M, 3M, YTD or 1Y, with their own choice of period and the income and spending of each month.
 - Spending and Cash flow share one calendar choice. Start at the latest month with transactions. Show Month, Quarter and Year with earlier and later buttons and name the period beside them. Mark partial periods, keep gaps and show the selected period’s coverage, unless the history above it says exactly the same. A category opens the same detail as Flow. Back returns to the row in that period.
 - Spending and Flow share one category panel. Keep up to six periods ending at the opening row’s period. Draw a still line with the hills’ curve, a zero line, refunds below zero and shaded gaps with no connecting line. Underline the selected label and mark it with a vertical line. Hover, tap or use the arrow keys to change the period, amount, comparison and vendors together. Keep the selection when the pointer leaves.
 - Show “Groceries · December” with “$264.00” and “+$24.00 · 10% above November”. Use the report’s comparison, including its matched dates for an unfinished period. Leave out percentages for partial periods and baselines at or below zero. Say when no comparison is available. Keep exact amounts under “View data”.
 - “View 8 purchases” opens Transactions for the selected category and dates. Count only those purchases, use “transactions” when there are refunds and leave the count off when the vendor list is incomplete. Use the same private handover as Overview. Browser Back restores the category and selection. The panel’s Back returns focus to the original row.
 - Cash flow shows income, spending and the difference above the inline Flow or Compare view. Keep the ink ribbons on desktop. Below 700px list amounts with their names, spending first.
-- Forecast names its future month and year. Net worth has the mint history through the latest balance. Neither shows the calendar picker.
+- Forecast names its future month and year. It doesn’t show the calendar picker.
 
 ### The cash flow view
 
@@ -188,6 +190,8 @@ Search names and issuers on the page and credit OpenCard DB in the picker. Use p
 ### Repeating payments
 
 A transaction in a recurring series has a repeat icon and its rhythm beside the category, such as “Monthly”, with “Repeats” for screen readers. Its details say when the next one is due and about how much, and link to the payment history.
+
+[One form](../apps/web/app/components/bills/bill-form.tsx) says how often a bill comes, when it is next, whether the amount varies, and which payments belong to it. It opens in place, under “Make recurring” or “Change schedule” in a transaction’s details and in the recurring list, and everything in it is filled in from the payments. A payment stays where it was first shown when it is ticked. Those that only could belong are one press away. The line above “Save schedule” always says what will be expected, faded until the new answer arrives. Every save can be undone where it was made. A bill with a schedule offers “Stop” and “Remove schedule” in the list instead of “Not recurring”. On Trends, “Missing a bill?” leads to Transactions. The demo offers none of this.
 
 ### Needs review
 
@@ -241,6 +245,8 @@ Start with “Search merchants”. At 360 × 780 the first result must fit above
 - Keep pending separate and first. Group each table by day, newest first, with headings such as “Dec 23, 2026 · Posted”. Give each row one icon tile and a plain category name. Use neutral opposing arrows for transfers. Align signed amounts on the right, keep refunds positive and let long merchants wrap. The whole row opens details and takes focus again on return.
 
 With a filter on, “Spent”, “Income” and “Net” stand above the rows and cover every match, not only the loaded rows. Leave them out without a filter, in “Recurring” and where the API does not send them. “3 not counted” opens the reasons. When nothing counts, say so instead of showing zero. After a change, keep the old rows and totals, faded, until both can be replaced together, and keep the reader's place.
+
+“Select” stands at the end of the row of views. It puts a checkbox in place of each icon, and the whole row ticks it, except the merchant, which still opens the details. A bar above the menu keeps the count and “Change category” within reach. Show what will change, what stays and why before saving, such as “2 will change · 1 already Dining”. Clear the ticks with every other filter or view. Outside this mode the category opens a list where one key press or tap saves. On phones the icon opens it.
 
 The button to download a list stands beside its heading. It opens a panel between the heading and the rows, which says that the file has every match and not only the rows on screen.
 
