@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_hex
@@ -84,10 +85,12 @@ def sign_in_server(
     sign_ups: bool,
     digits: int = 8,
     passkeys_at: str = "",
+    robot_check: bool = False,
 ) -> Iterator[str]:
     """Supabase Auth, behind a stand-in for the gateway that checks API keys.
 
-    With passkeys_at, a web address on this computer, it takes passkeys made there.
+    With passkeys_at, a web address on this computer, it takes passkeys made there. With
+    robot_check it refuses whoever brings no token, and nobody brings one here.
     """
     key = ec.generate_private_key(ec.SECP256R1())
     to_jwk = jwt.algorithms.ECAlgorithm.to_jwk
@@ -129,6 +132,9 @@ def sign_in_server(
         "GOTRUE_SMTP_PORT": "1",
         "GOTRUE_SMTP_ADMIN_EMAIL": "sender@example.test",
         "GOTRUE_MAILER_NOTIFICATIONS_MFA_FACTOR_ENROLLED_ENABLED": "true",
+        "GOTRUE_SECURITY_CAPTCHA_ENABLED": str(robot_check).lower(),
+        "GOTRUE_SECURITY_CAPTCHA_PROVIDER": "turnstile",
+        "GOTRUE_SECURITY_CAPTCHA_SECRET": "synthetic",
     }
     if passkeys_at:
         settings |= {
@@ -289,11 +295,15 @@ def test_private_environment(
             assert after["accounts"] == before["accounts"]
 
 
+@pytest.mark.parametrize("robot_check", [False, True])
 def test_the_check_tries_passkeys_where_they_are_on(
-    hosted: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    hosted: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    robot_check: bool,
 ) -> None:
-    site = "https://localhost"
-    with sign_in_server(monkeypatch, sign_ups=False, passkeys_at=site) as auth:
+    server_with = partial(sign_in_server, passkeys_at="https://localhost")
+    with server_with(monkeypatch, sign_ups=False, robot_check=robot_check) as auth:
         command.upgrade(Config("database/alembic.ini"), "head")
         provision_private()
         before = counts(hosted)
@@ -307,6 +317,8 @@ def test_the_check_tries_passkeys_where_they_are_on(
         assert "A passkey that no code allowed opens no data" in shown
         assert "Removing it ends what it opened at once" in shown
         assert "A reset removes passkeys" in shown
+        proof = "Only a person can ask for a code or use a passkey"
+        assert (proof in shown) == robot_check
         assert counts(hosted) == before
 
 

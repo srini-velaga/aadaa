@@ -1,12 +1,13 @@
 """Explicitly run by make check-database, always against a fresh local container."""
 
 import os
+import random
 import re
 import socket
 import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
@@ -1441,11 +1442,25 @@ def test_demo_connections_are_reused_without_an_owner(
     engine.dispose()
 
 
+def server_port() -> int:
+    """Find a port that stays free until the server has started.
+
+    The system gives out ports from 32768 on Linux and 49152 on macOS, also to the
+    containers that Docker starts for other tests. One of those could be faster. Below
+    that, each of the processes that run tests has a thousand of its own.
+    """
+    process = int(os.getenv("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+    first = 20_000 + process % 10 * 1_000
+    for port in random.sample(range(first, first + 1_000), 100):
+        with socket.socket() as sock, suppress(OSError):
+            sock.bind(("127.0.0.1", port))
+            return port
+    pytest.fail("No free port for a test server")
+
+
 @contextmanager
 def server(cmd: list[str], env: dict[str, str]) -> Iterator[str]:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = server_port()
     with subprocess.Popen([*cmd, "--port", str(port)], env=env) as proc:
         try:
             for _ in range(100):

@@ -95,6 +95,10 @@ class Linked:
         report = self.send(1, "GET", "/v1/cash-flow", 200)
         return report["total"]["spending"], codes(report)
 
+    def reviewed(self) -> list[str]:
+        """What the reviews of the finished months warn about."""
+        return codes(self.send(1, "GET", "/v1/recaps", 200))
+
     def update(self) -> None:
         """Let the next planned update run."""
         make_due(self.engine)
@@ -227,6 +231,7 @@ def test_transactions_of_a_dropped_question_are_not_missing_for_ever(
     # The question says why, and the totals are marked as incomplete meanwhile.
     for found in (linked.total()[1], linked.spending()[1]):
         assert {"possible_copies", "unsaved_transactions"} <= set(found)
+    assert linked.reviewed() == ["possible_copies"]
     assert linked.unsaved()
 
     linked.report(*then)
@@ -238,6 +243,7 @@ def test_transactions_of_a_dropped_question_are_not_missing_for_ever(
     linked.deliver()
     for found in (linked.total()[1], linked.spending()[1]):
         assert not {"possible_copies", "unsaved_transactions"} & set(found)
+    assert linked.reviewed() == []
     assert linked.unsaved() == []
 
 

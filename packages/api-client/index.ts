@@ -1151,6 +1151,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Recaps
+         * @description The same for the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_recaps_v1_demo_recaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/recurring-payments": {
         parameters: {
             query?: never;
@@ -1568,6 +1588,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recaps
+         * @description Review each finished month: what came in, what was spent and what was kept.
+         */
+        get: operations["recaps_v1_recaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recurring-payments": {
         parameters: {
             query?: never;
@@ -1773,6 +1813,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transactions/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Categories
+         * @description Save one category as the owner's choice for each of these, or for none.
+         *
+         *     It sets no rule, so no other transaction changes. Repeating a save is safe. After a
+         *     409 nothing was saved, so read the transactions and ask for the preview again.
+         */
+        put: operations["choose_categories_v1_transactions_categories_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/categories/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description Say which of these would get another category. Nothing is saved.
+         */
+        post: operations["preview_v1_transactions_categories_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions/download": {
         parameters: {
             query?: never;
@@ -1952,6 +2035,16 @@ export interface components {
              * @description The first day it counts. Null is open.
              */
             starts_on: string | null;
+        };
+        /** AgreedChange */
+        AgreedChange: {
+            /** @description The one in effect when the owner agreed, from the preview. */
+            category: components["schemas"]["AnyCategory"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** Ahead */
         Ahead: {
@@ -2563,6 +2656,12 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
         };
+        /** CategoriesChoice */
+        CategoriesChoice: {
+            category: components["schemas"]["AnyCategory"];
+            /** Transactions */
+            transactions: components["schemas"]["AgreedChange"][];
+        };
         /** CategorizedTransaction */
         CategorizedTransaction: {
             /**
@@ -2618,6 +2717,14 @@ export interface components {
             transfers: components["schemas"]["PossibleTransfer"][];
             /** @description For a payment to a card whose purchases are missing here. Null for any other transaction, and where the description names no card. */
             unlinked_card: components["schemas"]["UnlinkedCardPayments"] | null;
+        };
+        /** CategorizedTransactions */
+        CategorizedTransactions: {
+            /**
+             * Transactions
+             * @description The chosen ones, and every other one that they can match or part as the two sides of a transfer.
+             */
+            transactions: components["schemas"]["TransactionItem"][];
         };
         /**
          * Category
@@ -2744,30 +2851,6 @@ export interface components {
              * @description Null is uncategorized. An ID is one of the owner's own categories.
              */
             category: components["schemas"]["Category"] | string | null;
-        };
-        /** Change */
-        Change: {
-            /**
-             * Amount
-             * @description Null unless both days are known and total the same accounts.
-             */
-            amount: string | null;
-            /**
-             * Baseline
-             * @description Exact decimal string. Null means unknown, not zero.
-             */
-            baseline: string | null;
-            /**
-             * Percent
-             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
-             */
-            percent: string | null;
-            /**
-             * Since
-             * Format: date
-             * @description The day before the range starts.
-             */
-            since: string;
         };
         /** ChangedCategoryRule */
         ChangedCategoryRule: {
@@ -3197,6 +3280,42 @@ export interface components {
          * @enum {string}
          */
         FileFormat: "csv" | "json";
+        /** Change */
+        finance_api__overview__Change: {
+            /**
+             * Amount
+             * @description Null unless both days are known and total the same accounts.
+             */
+            amount: string | null;
+            /**
+             * Baseline
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            baseline: string | null;
+            /**
+             * Percent
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
+             */
+            percent: string | null;
+            /**
+             * Since
+             * Format: date
+             * @description The day before the range starts.
+             */
+            since: string;
+        };
+        /**
+         * Change
+         * @description Positive when this month has more than the one before.
+         */
+        finance_api__recap__Change: {
+            /** Income */
+            income: string;
+            /** Kept */
+            kept: string;
+            /** Spending */
+            spending: string;
+        };
         /** FinishedLink */
         FinishedLink: {
             /**
@@ -3679,6 +3798,33 @@ export interface components {
              */
             transactions: components["schemas"]["LedgerRow"][];
         };
+        /** NetWorthMove */
+        NetWorthMove: {
+            /** Change */
+            change: string;
+            /**
+             * Day
+             * Format: date
+             * @description The last day of this month.
+             */
+            day: string;
+            /**
+             * Oldest Balance
+             * @description The date of the oldest balance behind either day. Null when none is older than its day.
+             */
+            oldest_balance: string | null;
+            /**
+             * Partial
+             * @description Whether an account is in neither day, because its balance is not known there or is in another currency.
+             */
+            partial: boolean;
+            /**
+             * Since
+             * Format: date
+             * @description The last day of the month before.
+             */
+            since: string;
+        };
         /** NetWorthPoint */
         NetWorthPoint: {
             /**
@@ -3980,6 +4126,11 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * Outcome
+         * @enum {string}
+         */
+        Outcome: "changes" | "same" | "transfer" | "card_payment" | "not_found";
         /** Overview */
         Overview: {
             /**
@@ -3993,7 +4144,7 @@ export interface components {
              * @description Exact decimal string. Null means unknown, not zero.
              */
             assets: string | null;
-            change: components["schemas"]["Change"];
+            change: components["schemas"]["finance_api__overview__Change"];
             coverage: components["schemas"]["Coverage"];
             /**
              * Currency
@@ -4664,6 +4815,93 @@ export interface components {
              */
             id: string;
         };
+        /** Recap */
+        Recap: {
+            /** @description From the month before. Null unless both months are complete, and for the oldest of the twelve. */
+            change: components["schemas"]["finance_api__recap__Change"] | null;
+            /**
+             * Income
+             * @description What is known of it.
+             */
+            income: string;
+            /**
+             * Kept
+             * @description Income minus spending. Negative when the month cost more. Null when an account is not known for all of the month.
+             */
+            kept: string | null;
+            /**
+             * Missing
+             * @description The accounts that are not known from its start to its end.
+             */
+            missing: string[];
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /** @description From reported balances only, and never part of what was kept. Null unless both days have balances of the same accounts. */
+            net_worth: components["schemas"]["NetWorthMove"] | null;
+            /**
+             * One Sided
+             * @description Transfers with only one side here, the newest first. They are in neither total.
+             */
+            one_sided: components["schemas"]["LedgerRow"][];
+            /**
+             * Other Currencies
+             * @description Whether transactions in another currency are left out of it.
+             */
+            other_currencies: boolean;
+            /**
+             * Percent
+             * @description What was kept of the income, rounded to two decimals, so 12.5% is 12.50. Null without income, when the month cost more, and when the month is not complete or can still change.
+             */
+            percent: string | null;
+            /**
+             * Rewards
+             * @description About how much the cards with rewards earned. In no other total. Null without such a card, and when an account is not known for all of the month.
+             */
+            rewards: string | null;
+            /**
+             * Spending
+             * @description What is known of it.
+             */
+            spending: string;
+            /**
+             * Undecided
+             * @description Whether transactions of it are pending or need a category or an answer, or an account may be a copy, so that its amounts can still change.
+             */
+            undecided: boolean;
+            /**
+             * Unsaved
+             * @description Whether a bank transaction that could not be saved may be missing.
+             */
+            unsaved: boolean;
+        };
+        /** Recaps */
+        Recaps: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Months
+             * @description Up to twelve finished months that have transactions, the newest first. Empty until there is one.
+             */
+            months: components["schemas"]["Recap"][];
+            /**
+             * Warnings
+             * @description Accounts that are left out because they may be copies.
+             */
+            warnings: components["schemas"]["DataWarning"][];
+        };
         /** RecurringItem */
         RecurringItem: {
             /**
@@ -4964,6 +5202,32 @@ export interface components {
             saved: string | null;
             /** Spending */
             spending: string;
+        };
+        /** SelectedTransaction */
+        SelectedTransaction: {
+            /** @description The one in effect now. Null without one, or when not found. */
+            category: components["schemas"]["AnyCategory"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description Only those that say changes would change. Same has the category already. Transfer and card_payment move money between accounts, or may do so, and are changed one at a time. Not_found was replaced by a newer version. */
+            outcome: components["schemas"]["Outcome"];
+        };
+        /** SelectionPreview */
+        SelectionPreview: {
+            /**
+             * Transactions
+             * @description Each one that was asked about, once and in the same order.
+             */
+            transactions: components["schemas"]["SelectedTransaction"][];
+        };
+        /** SelectionQuestion */
+        SelectionQuestion: {
+            category: components["schemas"]["AnyCategory"];
+            /** Transaction Ids */
+            transaction_ids: string[];
         };
         /** SignInAlert */
         SignInAlert: {
@@ -8457,6 +8721,33 @@ export interface operations {
             };
         };
     };
+    demo_recaps_v1_demo_recaps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recaps"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_recurring_v1_demo_recurring_payments_get: {
         parameters: {
             query?: never;
@@ -9609,6 +9900,47 @@ export interface operations {
             };
         };
     };
+    recaps_v1_recaps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recaps"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     recurring_v1_recurring_payments_get: {
         parameters: {
             query?: never;
@@ -10138,6 +10470,121 @@ export interface operations {
             };
             /** @description Another number of payments would change now */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_categories_v1_transactions_categories_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoriesChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategorizedTransactions"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description One of them is no longer as the owner saw it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_v1_transactions_categories_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionPreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

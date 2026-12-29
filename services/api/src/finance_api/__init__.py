@@ -14,6 +14,7 @@ from .alerts import router as alerts
 from .bill_schedules import router as bill_schedules
 from .breakdown import router as breakdown
 from .browser_errors import router as browser_errors
+from .bulk_categories import router as bulk_categories
 from .card_rewards import demo_router as demo_card_rewards
 from .card_rewards import router as card_rewards
 from .category_rules import router as category_rules
@@ -32,6 +33,7 @@ from .pages import router as pages
 from .passkeys import router as passkeys
 from .paydays import router as paydays
 from .privacy import router as privacy
+from .recap import router as recap
 from .recurring import router as recurring
 from .review import router as review
 from .transactions import router as transactions
@@ -40,6 +42,7 @@ app = create_app("Finance api")
 app.include_router(router)
 app.include_router(demo_router)
 app.include_router(transactions)
+app.include_router(bulk_categories)
 app.include_router(downloads)
 app.include_router(category_rules)
 app.include_router(own_categories)
@@ -49,6 +52,7 @@ app.include_router(review)
 app.include_router(breakdown)
 app.include_router(pace)
 app.include_router(alerts)
+app.include_router(recap)
 app.include_router(recurring)
 app.include_router(bill_schedules)
 app.include_router(paydays)

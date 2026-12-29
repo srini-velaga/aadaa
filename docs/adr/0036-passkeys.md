@@ -83,9 +83,8 @@ export. All of it goes with the account, and a removed passkey takes its rows wi
 - **Keep everything about passkeys ourselves.** Our own challenges and keys would need our own
   sessions too, and every private request relies on Supabase's.
 - **Stay signed in for longer.** Rejected, because an unlocked computer would show the money.
-- **A robot check** (Cloudflare Turnstile). Built and set aside in
-  [RKI-163](https://linear.app/rkive15/issue/RKI-163). It adds a step, and only invited people
-  can sign in.
+- **A robot check** (Cloudflare Turnstile) in place of a code. It proves that a person signs in,
+  not which one. As an addition it is in [0060](0060-robot-check.md).
 
 ## Rollout
 

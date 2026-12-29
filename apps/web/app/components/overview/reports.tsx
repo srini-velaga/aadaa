@@ -49,6 +49,8 @@ export interface OverviewSource extends DetailSource {
   ) => Promise<components["schemas"]["Breakdown"] | null>;
   /** This month beside the usual pace. */
   loadPace: () => Promise<components["schemas"]["Pace"] | null>;
+  /** The review of each finished month. */
+  loadRecaps: () => Promise<components["schemas"]["Recaps"] | null>;
   loadVendors: (
     period: string,
     category: string,

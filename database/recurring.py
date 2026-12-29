@@ -10,7 +10,12 @@ from sqlalchemy import Connection, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.activity import record_activity
-from database.models import NotRecurring, ProviderAccountRow, ProviderConnection
+from database.models import (
+    BankConsent,
+    NotRecurring,
+    ProviderAccountRow,
+    ProviderConnection,
+)
 
 
 def dropped_payments(conn: Connection, owner_id: UUID) -> set[UUID]:
@@ -65,4 +70,26 @@ def heard_until(conn: Connection, owner_id: UUID) -> dict[UUID, date]:
     return {
         row.account_id: row.last_success_at.astimezone(UTC).date()
         for row in conn.execute(query)
+    }
+
+
+def linked_without_answer(conn: Connection, owner_id: UUID) -> dict[UUID, date]:
+    """The day on which each account was linked whose bank never told anything."""
+    query = (
+        select(ProviderAccountRow.account_id, sa.func.min(BankConsent.granted_at))
+        .where(
+            ProviderAccountRow.owner_id == owner_id,
+            ProviderAccountRow.account_id.is_not(None),
+            ProviderAccountRow.retired.is_(False),
+            ProviderConnection.owner_id == ProviderAccountRow.owner_id,
+            ProviderConnection.id == ProviderAccountRow.connection_id,
+            ProviderConnection.last_success_at.is_(None),
+            BankConsent.owner_id == ProviderConnection.owner_id,
+            BankConsent.connection_id == ProviderConnection.id,
+        )
+        .group_by(ProviderAccountRow.account_id)
+    )
+    return {
+        account_id: granted_at.astimezone(UTC).date()
+        for account_id, granted_at in conn.execute(query)
     }

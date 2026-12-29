@@ -5,6 +5,7 @@ import { transactionUrl } from "../../(shell)/transactions/filters";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
 
 type CashFlow = components["schemas"]["CashFlow"];
+type Months = readonly Pick<CashFlow["months"][number], "period">[];
 type Covered = Pick<CashFlow, "months" | "as_of">;
 
 /** What Overview can show. Each one ends with the latest data, not with today. */
@@ -70,7 +71,7 @@ export function overviewRange(
 }
 
 /** Cash flow always returns a contiguous range, including unknown months. */
-export function range(months: CashFlow["months"]) {
+export function range(months: Months) {
   const last = new Date(months[months.length - 1].period + "-01");
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   return {
@@ -114,7 +115,7 @@ export type OpenTransactions = (filters: TransactionFilters) => void;
  * is not called for a new tab, which then shows every transaction.
  */
 export function linkTo(
-  months: CashFlow["months"],
+  months: Months,
   onOpen?: OpenTransactions,
   categoryId = "",
 ) {
@@ -133,5 +134,5 @@ export function ledgerLink(
   };
   return onOpen
     ? { href: "/transactions", onNavigate: () => onOpen(filters) }
-    : { href: transactionUrl(filters) };
+    : { href: transactionUrl(filters), onNavigate: undefined };
 }

@@ -11,5 +11,6 @@ export const POLICIES = {
   google: "https://cloud.google.com/terms/cloud-privacy-notice",
   vercel: "https://vercel.com/legal/privacy-notice",
   gmail: "https://policies.google.com/privacy",
+  cloudflare: "https://www.cloudflare.com/turnstile-privacy-policy/",
   plaid: "https://plaid.com/legal/#end-user-privacy-policy",
 };

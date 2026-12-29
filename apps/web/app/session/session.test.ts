@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PageLeft, robotCheck } from "./robot-check";
 import { createSession } from "./session";
 import { ACTIVITY_KEY, IDLE_LIMIT_MS, SESSION_KEY } from "./snapshot";
+
+vi.mock("./robot-check", async (original) => ({
+  ...(await original<typeof import("./robot-check")>()),
+  robotCheck: vi.fn(),
+}));
 
 const ISSUER = "https://synthetic.supabase.co/auth/v1";
 const ORIGIN = "https://web.example.test";
@@ -113,14 +119,19 @@ afterEach(() => {
   for (const timer of timers) clearInterval(timer);
   timers.clear();
   vi.restoreAllMocks();
+  vi.mocked(robotCheck).mockReset();
   vi.unstubAllGlobals();
 });
 
 const paths = () => calls.map((call) => call.path);
 
-function create(storage: Storages) {
+function create(storage: Storages, turnstileSiteKey?: string) {
   return createSession(
-    { issuer: ISSUER, publishableKey: "sb_publishable_synthetic" },
+    {
+      issuer: ISSUER,
+      publishableKey: "sb_publishable_synthetic",
+      turnstileSiteKey,
+    },
     { ...storage, origin: ORIGIN },
   );
 }
@@ -190,6 +201,95 @@ it.each([
     flow: { step: "verification_required", email: "nobody@example.test" },
     error: null,
   });
+});
+
+it("proves with each request for a code that a person sends it", async () => {
+  const SITE_KEY = "1x00000000000000000000AA";
+  const check = vi.mocked(robotCheck);
+  const session = create(storages(), SITE_KEY);
+  await vi.waitFor(() => expect(session.getSnapshot().flow).not.toBeNull());
+
+  check.mockRejectedValueOnce(new Error("Not loaded"));
+  await session.signIn({ email: EMAIL });
+  expect(calls).toEqual([]);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    error: { canRetry: true, message: expect.stringMatching(/not a robot/) },
+  });
+
+  const asked: (string | null)[] = [];
+  check.mockImplementationOnce(async (_, onAsked) => {
+    onAsked();
+    asked.push(session.getSnapshot().statusMessage);
+    return "token-1";
+  });
+  await session.retry();
+  expect(asked[0]).toMatch(/not a robot/);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "verification_required" },
+    statusMessage: null,
+  });
+  check.mockResolvedValueOnce("token-2");
+  await session.resendCode();
+  expect(check).toHaveBeenLastCalledWith(SITE_KEY, expect.any(Function));
+  expect(
+    calls.map((c) => JSON.parse(c.body).gotrue_meta_security.captcha_token),
+  ).toEqual(["token-1", "token-2"]);
+  await session.verifyEmail("246810");
+  expect(check).toHaveBeenCalledTimes(3);
+});
+
+it("proves it before a passkey is asked for too", async () => {
+  const get = device();
+  const check = vi.mocked(robotCheck);
+  const session = create(storages(), "1x00000000000000000000AA");
+  await vi.waitFor(() => expect(session.getSnapshot().flow).not.toBeNull());
+
+  check.mockRejectedValueOnce(new Error("Not loaded"));
+  await session.usePasskey();
+  expect(calls).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+  expect(session.getSnapshot().error?.message).toMatch(/not a robot/);
+
+  check.mockResolvedValueOnce("token-1");
+  await session.retry();
+  expect(JSON.parse(calls[0].body).gotrue_meta_security).toEqual({
+    captcha_token: "token-1",
+  });
+  expect(session.getSnapshot().flow?.step).toBe("authenticated");
+});
+
+it("reports nothing when the person opens another page during it", async () => {
+  vi.mocked(robotCheck).mockRejectedValueOnce(new PageLeft());
+  const session = create(storages(), "1x00000000000000000000AA");
+  await vi.waitFor(() => expect(session.getSnapshot().flow).not.toBeNull());
+  await session.signIn({ email: EMAIL });
+  expect(calls).toEqual([]);
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    pendingAction: null,
+    error: null,
+  });
+});
+
+it("asks for a reload in a tab from before the robot check", async () => {
+  answers["/auth/v1/otp"] = () => fail(400, "captcha_failed");
+  const { session } = await open();
+  await session.signIn({ email: EMAIL });
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    error: { canRetry: false, message: expect.stringMatching(/Reload/) },
+  });
+});
+
+it("asks nothing about robots where that is not set up", async () => {
+  const { session } = await open();
+  await session.signIn({ email: EMAIL });
+  expect(robotCheck).not.toHaveBeenCalled();
+  device();
+  await session.usePasskey();
+  expect(robotCheck).not.toHaveBeenCalled();
+  expect(calls.map((call) => call.body).join()).not.toContain("captcha_token");
 });
 
 it("keeps the step and offers a retry when the sign-in service fails", async () => {

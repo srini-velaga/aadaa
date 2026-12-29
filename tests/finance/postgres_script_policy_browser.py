@@ -3,6 +3,7 @@
 Plaid's script is a stand-in. The real one was tried by hand, see ADR 0035.
 """
 
+import json
 import os
 import re
 import sys
@@ -36,6 +37,20 @@ PAGES = {
 }
 LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
 LINK_WINDOW = "https://cdn.plaid.com/link/v2/stable/link.html"
+ROBOT_CHECK = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+# Asks once, and shows its question in a frame of its own address.
+ROBOT_CHECK_STAND_IN = """window.turnstile = {
+    render: (place, options) => {
+        const frame = document.createElement("iframe");
+        frame.src = "https://challenges.cloudflare.com/question";
+        frame.title = "Robot check " + options.sitekey;
+        place.append(frame);
+        options["before-interactive-callback"]();
+        window.answer = () => options.callback("synthetic-token");
+        return "check-1";
+    },
+    remove: () => {},
+};"""
 ELSEWHERE = "https://elsewhere.example.test"
 
 # Each tries one thing as an injected script would, and says whether it worked.
@@ -232,3 +247,65 @@ def test_browser_private_pages_load_only_known_code(
         assert_injected_code_is_stopped(page)
         # So the lists above were empty for the right reason.
         assert len(refused) >= 6
+
+
+def test_browser_asks_for_a_person_before_a_code(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, issuer = auth
+    site_key = "1x00000000000000000000AA"
+    monkeypatch.setenv("TURNSTILE_SITE_KEY", site_key)
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        context = playwright.chromium.launch().new_context()
+        answer_for_others(context)
+        page = context.new_page()
+        refused = watch(page)
+        loaded: list[str] = []
+        page.on("request", lambda request: loaded.append(request.url))
+        # The homepage already loads the sign-in code when an old session is left.
+        page.goto(url)
+        page.evaluate("localStorage.setItem('aadaa-session', '{}')")
+        page.reload()
+        page.get_by_role("link", name="Sign in").first.click()
+        button = page.get_by_role("button", name="Email me a code")
+        page.get_by_label("Email address").fill(next(iter(USERS)))
+        # Nothing comes from Cloudflare before somebody signs in.
+        assert ROBOT_CHECK not in loaded
+        context.route(ROBOT_CHECK, lambda route: route.abort())
+        button.click()
+        expect(page.get_by_role("alert").first).to_contain_text("not a robot")
+        assert not [x for x in loaded if x.endswith("/otp")]
+
+        context.unroute(ROBOT_CHECK)
+        context.route(
+            ROBOT_CHECK,
+            lambda route: route.fulfill(
+                content_type="text/javascript", body=ROBOT_CHECK_STAND_IN
+            ),
+        )
+        button.click()
+        question = page.get_by_title(f"Robot check {site_key}")
+        expect(question).to_be_visible()
+        expect(page.get_by_role("status").first).to_contain_text("not a robot")
+
+        busy = page.locator("[aria-busy=true]")
+        expect(busy).to_have_count(0)
+        # Whoever reads the privacy page first can start again afterwards.
+        page.get_by_role("link", name="privacy policy").click()
+        page.wait_for_url("**/privacy")
+        page.go_back()
+        expect(page.get_by_label("Email address")).to_be_enabled()
+        expect(page.locator("main [role=alert]")).to_have_count(0)
+        page.get_by_label("Email address").fill(next(iter(USERS)))
+        expect(button).to_be_enabled()
+        button.click()
+        expect(question).to_be_visible()
+        with page.expect_request("**/otp") as asked:
+            page.evaluate("window.answer()")
+        sent = json.loads(asked.value.post_data or "{}")
+        assert sent["gotrue_meta_security"] == {"captcha_token": "synthetic-token"}
+        expect(question).to_be_hidden()
+        expect(page.get_by_label("Code from the email")).to_be_visible()
+        assert refused == []

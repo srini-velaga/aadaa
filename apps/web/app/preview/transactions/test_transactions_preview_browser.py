@@ -111,7 +111,7 @@ def summary(page: Page, text: str) -> None:
     expect(results.get_by_role("status").first).to_have_text(text)
 
 
-def rows(page: Page) -> Locator:
+def rows(page: Page | Locator) -> Locator:
     return page.locator("button[data-transaction-id]")
 
 
@@ -292,7 +292,7 @@ def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
 def test_keyboard_changes_what_counts_in_spending(page: Page) -> None:
     posted = page.get_by_role("region", name="Posted", exact=True)
     row = posted.get_by_role("row").filter(has_text="Cedar Market").first
-    row.get_by_role("button").focus()
+    rows(row).focus()
     page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Cedar Market")
     choice = dialog.get_by_role(
@@ -315,7 +315,7 @@ def test_keyboard_changes_what_counts_in_spending(page: Page) -> None:
     summary(page, "Showing all 5 transactions.")
     marked = page.get_by_role("row").filter(has_text="Not in spending, your choice")
     expect(marked).to_have_count(1)
-    marked.get_by_role("button").click()
+    rows(marked).click()
     choice.click()
     expect(status).to_have_text("Counted in spending again.")
     page.keyboard.press("Escape")
@@ -370,7 +370,7 @@ def test_a_lost_response_is_settled_by_the_reloaded_list(page: Page) -> None:
     row = page.get_by_role("row").filter(has_text="Not in spending, your choice")
     expect(row).to_have_count(1)
     expect(alert).to_have_count(0)
-    row.get_by_role("button").click()
+    rows(row).click()
     expect(dialog.get_by_role("button", name="Count in spending")).to_be_visible()
     expect(dialog.get_by_role("alert")).to_have_count(0)
     page.keyboard.press("Escape")
@@ -586,6 +586,9 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
     page.keyboard.press("Tab")
     expect(toggle).to_be_focused()
     page.keyboard.press("Tab")
+    icon = page.get_by_role("button", name="Change category").first
+    expect(icon).to_be_focused()
+    page.keyboard.press("Tab")
     expect(rows(page).first).to_be_focused()
 
     toggle.press("Enter")
@@ -602,8 +605,8 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
     expect(long_name).to_be_visible()
     refund = page.get_by_role("row").filter(has_text="Fernhill Books refund")
     expect(refund).to_contain_text("Money in +$20.00")
-    expect(refund.locator(".lucide-shopping-bag")).to_be_visible()
-    expect(page.locator(".lucide-heart-pulse")).to_be_visible()
+    expect(refund.locator(".lucide-shopping-bag:visible")).to_be_visible()
+    expect(page.locator(".lucide-heart-pulse:visible")).to_be_visible()
     assert long_name.evaluate("el => el.scrollWidth <= el.clientWidth")
     long_name.evaluate("el => el.scrollIntoView({block:'center'})")
     position = page.evaluate("scrollY")

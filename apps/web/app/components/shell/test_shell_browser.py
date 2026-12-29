@@ -108,6 +108,22 @@ def test_large_text_does_not_scroll_sideways(page: Page, width: int) -> None:
         assert page.evaluate("document.documentElement.scrollWidth") <= width, path
 
 
+def test_large_text_fits_while_a_page_loads(browser: Browser, base_url: str) -> None:
+    # Without scripts, what stands in for the page stays on screen.
+    context = browser.new_context(
+        base_url=base_url,
+        viewport={"width": 320, "height": 800},
+        java_script_enabled=False,
+    )
+    page = context.new_page()
+    for path, _ in ROUTES + OTHERS:
+        page.goto(path)
+        # A style tag would wait for a script.
+        page.evaluate("document.documentElement.style.fontSize = '200%'")
+        assert page.evaluate("document.documentElement.scrollWidth") <= 320, path
+    context.close()
+
+
 @pytest.mark.parametrize("width", [360, 1280])
 def test_current_page_is_visible_in_forced_colors(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})

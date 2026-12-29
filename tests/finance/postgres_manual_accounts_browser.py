@@ -18,6 +18,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
     auth,
+    opening_recorded,
     sign_in,
     sign_out,
 )
@@ -446,7 +447,8 @@ def test_browser_manual_accounts(
         account = main.get_by_label("Account", exact=True)
         expect(account).to_be_visible()
         assert account.evaluate(chosen) == "Second owner"
-        page.goto(url + "/accounts")
+        with opening_recorded(page, "accounts"):
+            page.goto(url + "/accounts")
         other = main.get_by_role("article", name="Second owner")
         expect(other).to_be_visible()
         expect(main).to_contain_text("accounts included")
