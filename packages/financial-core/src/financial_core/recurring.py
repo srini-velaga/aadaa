@@ -6,43 +6,44 @@ dropped is stored. What is expected never enters income, spending or net worth.
 
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from enum import IntEnum, StrEnum
+from enum import IntEnum
+from functools import partial
 from itertools import count
 from statistics import median, median_low
 from uuid import UUID
 
 from financial_core.accounts import Account, Money, continued_accounts
-from financial_core.breakdown import month_shift, vendor_key
+from financial_core.breakdown import vendor_key
 from financial_core.cash_flow import TransferDecision, cash_flow
 from financial_core.ledger import Category, Transaction
+from financial_core.rhythms import RULES, Rhythm
+from financial_core.schedules import (
+    BILLS,
+    CENT,
+    CHANGED,
+    RECENT,
+    SIMILAR,
+    Claim,
+    Schedule,
+    claims,
+    cost,
+    ratio,
+    without_refunds,
+)
 
-CENT = Decimal("0.01")
 # How often a merchant has to be paid. The owner approved three on 2026-12-27.
 NEEDED = 3
 NEEDED_YEARLY = 2
-# Two amounts this close are similar, such as a price in another currency.
-SIMILAR = Decimal("1.1")
-# A new price, or the next bill, is at most this many times the one before.
-CHANGED = Decimal(2)
-# The next date and the usual bill come from this many of the newest payments.
-RECENT = 6
-# Banks can report a payment this much later than it usually comes.
-LATE = timedelta(days=5)
 # One that stopped is listed this long after it was due.
 LISTED = timedelta(days=90)
 # Without news from the account for longer than this, nothing is said about it.
 SILENT = timedelta(days=62)
 # So many rounds look for the payments of one merchant. Two or three are usual.
 ROUNDS = 12
-# Money back within this time undoes a payment of the same amount.
-REFUNDED = timedelta(days=30)
-
-# Their amounts vary from bill to bill.
-BILLS = frozenset({Category.HOUSING, Category.UTILITIES, Category.LOAN_PAYMENTS})
 # People go back to the same shop without having agreed to, so only one price counts.
 SHOPPING = frozenset(
     {
@@ -55,52 +56,6 @@ SHOPPING = frozenset(
 )
 # These do not say whom the money went to.
 NO_PAYEE = frozenset({Category.CASH_AND_CHECKS, Category.UNLINKED_CARDS})
-
-
-class Rhythm(StrEnum):
-    WEEKLY = "weekly"
-    EVERY_TWO_WEEKS = "every_two_weeks"
-    MONTHLY = "monthly"
-    QUARTERLY = "quarterly"
-    TWICE_A_YEAR = "twice_a_year"
-    YEARLY = "yearly"
-
-    @property
-    def a_year(self) -> int:
-        return _RULES[self].a_year
-
-    @property
-    def late(self) -> timedelta:
-        """How long after the expected day it has not come."""
-        return _RULES[self].slack + LATE
-
-    def after(self, day: date, times: int = 1) -> date:
-        """The same day of the week or month, some times later."""
-        rule = _RULES[self]
-        if rule.months:
-            return month_shift(day, rule.months * times)
-        return day + timedelta(days=rule.days * times)
-
-
-@dataclass(frozen=True)
-class _Rule:
-    a_year: int
-    # How far from the expected day it can come.
-    slack: timedelta
-    # How many payments a merchant can have each time before it is more like a shop.
-    most: Decimal
-    months: int = 0
-    days: int = 0
-
-
-_RULES = {
-    Rhythm.WEEKLY: _Rule(52, timedelta(days=2), Decimal("1.25"), days=7),
-    Rhythm.EVERY_TWO_WEEKS: _Rule(26, timedelta(days=3), Decimal("1.25"), days=14),
-    Rhythm.MONTHLY: _Rule(12, timedelta(days=5), Decimal(3), months=1),
-    Rhythm.QUARTERLY: _Rule(4, timedelta(days=10), Decimal(2), months=3),
-    Rhythm.TWICE_A_YEAR: _Rule(2, timedelta(days=10), Decimal(2), months=6),
-    Rhythm.YEARLY: _Rule(1, timedelta(days=10), Decimal(2), months=12),
-}
 
 
 @dataclass(frozen=True)
@@ -116,13 +71,18 @@ class RecurringPayment:
     next_on: date | None
     # The rows by which the owner dropped it, or an earlier part of it.
     dropped_by: frozenset[UUID]
-    # Which time each payment was, because one can be missed.
-    _times: tuple[int, ...]
+    # The expected day of the next time after the last payment, the second and so on.
+    _day: Callable[[int], date] = field(compare=False, repr=False)
+    # Set when the owner said how often it comes. See ADR 0048.
+    schedule: Schedule | None = None
 
     @property
     def id(self) -> UUID:
-        """The ID of its first payment, which stays the same as it goes on."""
-        return self.payments[0].id
+        """The ID of its first payment, which stays the same as it goes on.
+
+        One with a schedule has the ID of that.
+        """
+        return self.schedule.id if self.schedule else self.payments[0].id
 
     @property
     def name(self) -> str | None:
@@ -135,12 +95,14 @@ class RecurringPayment:
     @property
     def amount(self) -> Money:
         """What the last one cost."""
-        return _cost(self.payments[-1])
+        return cost(self.payments[-1])
 
     @property
     def before(self) -> Money | None:
         """The price before the last payment, if that one had a new price."""
-        earlier = _cost(self.payments[-2])
+        if len(self.payments) == 1:
+            return None
+        earlier = cost(self.payments[-2])
         return None if self.varies or earlier == self.amount else earlier
 
     @property
@@ -165,7 +127,7 @@ class RecurringPayment:
         if self.next_on is None:
             return
         for time in count(1):
-            day = _expected(self.rhythm, self.payments, self._times, time)
+            day = self._day(time)
             if day >= end:
                 return
             if day >= max(start, self.next_on):
@@ -193,13 +155,14 @@ def recurring_payments(
     last_day: date | None = None,
     heard: Mapping[UUID, date] | None = None,
     dropped: Collection[UUID] = (),
+    schedules: Collection[Schedule] = (),
 ) -> list[RecurringPayment]:
     """Find the payments that come back, the most expensive first.
 
     Pass the whole ledger. Only rows that count as spending are looked at. Pass as
     heard the day until which each linked account is known. For the others, it is the
     day of their newest row. Pass as dropped one row of each payment that the owner
-    dropped.
+    dropped. What belongs to a schedule of the owner is not looked at.
     """
     listed, _ = recurring_and_ended(
         owner_id,
@@ -210,6 +173,7 @@ def recurring_payments(
         last_day=last_day,
         heard=heard,
         dropped=dropped,
+        schedules=schedules,
     )
     return listed
 
@@ -224,6 +188,7 @@ def recurring_and_ended(
     last_day: date | None = None,
     heard: Mapping[UUID, date] | None = None,
     dropped: Collection[UUID] = (),
+    schedules: Collection[Schedule] = (),
 ) -> tuple[list[RecurringPayment], list[RecurringPayment]]:
     """The payments that recurring_payments lists, and those that ended before them.
 
@@ -236,24 +201,37 @@ def recurring_and_ended(
     # Nothing more can come from a closed account.
     known |= {account.id: date.max for account in accounts if account.archived_at}
 
+    # The report moves rows of a typed-in account to the bank's account that goes on
+    # with it. In the answer each keeps its own.
+    own = {row.id: row.account_id for row in transactions}
+    found: list[RecurringPayment] = []
+    ended: list[RecurringPayment] = []
+    claimed: set[UUID] = set()
+    for claim in claims(schedules, transactions, spent):
+        claimed |= {row.id for row in claim.rows}
+        until = known[claim.rows[-1].account_id]
+        found.append(_scheduled(claim, own, until, today))
+
     merchants: dict[str, list[Transaction]] = defaultdict(list)
     for row in spent:
+        if row.id in claimed:
+            continue
         key = vendor_key(row.merchant)
         if key and row.category not in NO_PAYEE:
             merchants[key].append(row)
     # These can be left out of spending since then.
     choices: dict[str, list[Transaction]] = defaultdict(list)
     for row in transactions:
-        if row.id in dropped and (key := vendor_key(row.merchant)):
+        # One with a schedule is recurring, whatever the owner said before.
+        if (
+            row.id in dropped
+            and row.id not in claimed
+            and (key := vendor_key(row.merchant))
+        ):
             choices[key].append(row)
-    # The report moves rows of a typed-in account to the bank's account that goes on
-    # with it. In the answer each keeps its own.
-    own = {row.id: row.account_id for row in transactions}
-    found: list[RecurringPayment] = []
-    ended: list[RecurringPayment] = []
     for key, rows in merchants.items():
         here: list[RecurringPayment] = []
-        every = list(_all_series(_without_refunds(rows)))
+        every = list(_all_series(without_refunds(rows)))
         drops = _drops(every, choices[key])
         for series, dropped_by in zip(every, drops, strict=True):
             until = known[series.rows[-1].account_id]
@@ -263,14 +241,12 @@ def recurring_and_ended(
                 continue
             payment = RecurringPayment(
                 rhythm=series.rhythm,
-                payments=tuple(
-                    replace(row, account_id=own[row.id]) for row in series.rows
-                ),
+                payments=_with_own_accounts(series.rows, own),
                 varies=series.varies,
                 expected=series.expected,
                 next_on=None if stopped else _next(series, today),
                 dropped_by=dropped_by,
-                _times=tuple(series.times),
+                _day=partial(_expected, series.rhythm, series.rows, series.times),
             )
             (ended if stopped and due < today - LISTED else here).append(payment)
         for payment in here:
@@ -285,12 +261,38 @@ def recurring_and_ended(
     return found, ended
 
 
+def _with_own_accounts(
+    rows: Iterable[Transaction], own: Mapping[UUID, UUID]
+) -> tuple[Transaction, ...]:
+    return tuple(replace(row, account_id=own[row.id]) for row in rows)
+
+
+def _scheduled(
+    claim: Claim, own: Mapping[UUID, UUID], until: date, today: date
+) -> RecurringPayment:
+    """The owner says how it goes on, whatever the ledger looks like."""
+    schedule, first = claim.schedule, claim.next_time
+    next_on = None
+    if not schedule.stopped_on and not claim.missed(until):
+        next_on = next(
+            day
+            for time in count(first)
+            if (day := claim.day(time)) + schedule.rhythm.late >= today
+        )
+    return RecurringPayment(
+        rhythm=schedule.rhythm,
+        payments=_with_own_accounts(claim.rows, own),
+        varies=schedule.varies,
+        expected=claim.expected,
+        next_on=next_on,
+        dropped_by=frozenset(),
+        _day=lambda time: claim.day(first + time - 1),
+        schedule=schedule,
+    )
+
+
 def _usd(amount: Decimal) -> Money:
     return Money(amount.quantize(CENT, ROUND_HALF_UP), "USD")
-
-
-def _cost(row: Transaction) -> Money:
-    return Money(-row.amount.amount, "USD")
 
 
 def _known_until(
@@ -309,23 +311,6 @@ def _known_until(
                 newest = known.get(account_id, row.posted_on)
                 known[account_id] = max(newest, row.posted_on)
     return {account_id: min(day, today) for account_id, day in known.items()}
-
-
-def _without_refunds(rows: Iterable[Transaction]) -> list[Transaction]:
-    """The payments of one merchant, without those that it paid back in full."""
-    paid: list[Transaction] = []
-    # On the same day, the money can only have come back after it was paid.
-    for row in sorted(rows, key=lambda r: (r.posted_on, r.amount.amount > 0)):
-        if row.amount.amount < 0:
-            paid.append(row)
-            continue
-        for index in range(len(paid) - 1, -1, -1):
-            if paid[index].posted_on < row.posted_on - REFUNDED:
-                break
-            if _cost(paid[index]) == row.amount:
-                del paid[index]
-                break
-    return paid
 
 
 class _Link(IntEnum):
@@ -359,7 +344,7 @@ class _Series:
     def expected(self) -> Money:
         if self.varies and self.bill:
             return _usd(median(-r.amount.amount for r in self.rows[-RECENT:]))
-        return _cost(self.rows[-1])
+        return cost(self.rows[-1])
 
 
 def _expected(
@@ -423,25 +408,18 @@ def _drops(
     return [frozenset(ids) for ids in drops]
 
 
-def _ratio(one: Transaction, two: Transaction) -> Decimal:
-    first, second = -one.amount.amount, -two.amount.amount
-    if min(first, second) <= 0:
-        return Decimal("Infinity")
-    return max(first, second) / min(first, second)
-
-
 def _goes_on(series: _Series, row: Transaction) -> bool:
     """Whether a later payment is still this one, although it is in another series.
 
     One that begins before this one is due again is something else.
     """
     due = _expected(series.rhythm, series.rows, series.times, 1)
-    slack = _RULES[series.rhythm].slack
-    ratio = _ratio(series.rows[-1], row)
-    if ratio <= series.similar:
+    slack = RULES[series.rhythm].slack
+    change = ratio(series.rows[-1], row)
+    if change <= series.similar:
         return due - slack <= row.posted_on <= due + LISTED
     # Another new price, right after the last one.
-    return ratio <= CHANGED and abs(row.posted_on - due) <= slack
+    return change <= CHANGED and abs(row.posted_on - due) <= slack
 
 
 def _lost(row: Transaction, series: _Series) -> tuple[Decimal, timedelta] | None:
@@ -450,14 +428,14 @@ def _lost(row: Transaction, series: _Series) -> tuple[Decimal, timedelta] | None
     at = bisect_right(days, row.posted_on)
     if at == len(days) or (at and series.times[at] - series.times[at - 1] == 1):
         return None
-    ratio = _ratio(row, series.rows[at])
+    change = ratio(row, series.rows[at])
     # The next one can be missing too.
     apart = min(
         abs(series.rhythm.after(row.posted_on, time) - days[at]) for time in (1, 2)
     )
-    if ratio > series.similar or apart > _RULES[series.rhythm].slack:
+    if change > series.similar or apart > RULES[series.rhythm].slack:
         return None
-    return ratio, apart
+    return change, apart
 
 
 def _all_series(rows: list[Transaction]) -> Iterator[_Series]:
@@ -479,7 +457,7 @@ def _all_series(rows: list[Transaction]) -> Iterator[_Series]:
 
 
 def _series(rows: Sequence[Transaction], rhythm: Rhythm) -> Iterator[_Series]:
-    rule = _RULES[rhythm]
+    rule = RULES[rhythm]
     span = rows[-1].posted_on - rows[0].posted_on
     each_time = Decimal(span.days * rule.a_year) / 365 + 1
     # At a shop, chance finds equal amounts at almost any distance.
@@ -564,7 +542,7 @@ class _Chains:
         """Link those that fit, the ones closest to the expected day first."""
         if len(starts) == 1 and starts == ends:
             return
-        slack = _RULES[self._rhythm].slack
+        slack = RULES[self._rhythm].slack
         days = [self._rows[i].posted_on for i in starts]
         pairs = []
         for one in ends:

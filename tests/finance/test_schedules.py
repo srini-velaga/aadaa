@@ -1,0 +1,311 @@
+"""Bills whose schedule the owner set. See ADR 0048."""
+
+from collections.abc import Collection, Iterable
+from dataclasses import replace
+from datetime import date
+from itertools import count
+from uuid import UUID
+
+import pytest
+from financial_core.ledger import Category, Transaction
+from financial_core.recurring import RecurringPayment, due_payments, recurring_payments
+from financial_core.rhythms import Rhythm
+from financial_core.schedules import Schedule, candidates, suggestion
+from test_breakdown import CARD, CHECKING, OWNER, row, usd
+from test_looking_ahead import OWNED, ahead, parts, shops
+
+TODAY = date(2026, 11, 21)
+POWER = Category.UTILITIES
+ids = count(9001)
+
+
+def bill(day: str, amount: str, merchant: str | None = "City Power") -> Transaction:
+    return row(day, f"-{amount}", POWER, merchant, CHECKING)
+
+
+def scheduled(
+    chosen: Iterable[Transaction],
+    due_on: str = "2026-12-12",
+    rhythm: Rhythm = Rhythm.MONTHLY,
+    *,
+    varies: bool = True,
+    amount: str | None = None,
+    refused: Iterable[Transaction] = (),
+    saved_on: date = TODAY,
+    stopped_on: date | None = None,
+) -> Schedule:
+    return Schedule(
+        id=UUID(int=next(ids)),
+        rhythm=rhythm,
+        due_on=date.fromisoformat(due_on),
+        varies=varies,
+        chosen=frozenset(r.id for r in chosen),
+        saved_on=saved_on,
+        refused=frozenset(r.id for r in refused),
+        amount=usd(amount) if amount else None,
+        stopped_on=stopped_on,
+    )
+
+
+def found(
+    rows: Iterable[Transaction],
+    *schedules: Schedule,
+    today: date = TODAY,
+    dropped: Collection[UUID] = (),
+) -> list[RecurringPayment]:
+    # An ordinary purchase shows that both accounts are up to date.
+    fresh = [
+        row(f"{today}", "-1", Category.OTHER, None, account)
+        for account in (CARD, CHECKING)
+    ]
+    return recurring_payments(
+        OWNER,
+        OWNED,
+        [*rows, *fresh],
+        (),
+        today,
+        schedules=schedules,
+        dropped=dropped,
+    )
+
+
+def days(payment: RecurringPayment) -> list[str]:
+    return [f"{paid.posted_on}" for paid in payment.payments]
+
+
+# The first case of RKI-222.
+CHANGING = [
+    bill("2026-09-08", "120", "CITY POWER SEP 88123"),
+    bill("2026-10-19", "160", "CTY PWR E-BILL 5512"),
+    bill("2026-11-12", "140", "City Power November"),
+]
+
+
+def test_a_bill_with_changing_descriptions_gets_one_next_estimate() -> None:
+    assert found(CHANGING) == []
+    schedule = scheduled(CHANGING)
+    (payment,) = found(CHANGING, schedule)
+    assert payment.id == schedule.id
+    assert payment.varies and payment.expected == usd("140.00")
+    assert payment.next_on == date(2026, 12, 12)
+    assert days(payment) == ["2026-09-08", "2026-10-19", "2026-11-12"]
+    due = due_payments([payment], date(2026, 12, 1), date(2027, 1, 1))
+    assert [(f"{day}", p.expected) for day, p in due] == [("2026-12-12", usd("140.00"))]
+
+
+def test_the_next_one_joins_when_the_descriptions_share_nothing() -> None:
+    schedule = scheduled(CHANGING)
+    for merchant in ("CITY POWER DEC 90021", "CTY PWR E-BILL 5513"):
+        rows = [*CHANGING, bill("2026-12-14", "150", merchant)]
+        (payment,) = found(rows, schedule, today=date(2026, 12, 20))
+        assert payment.payments == tuple(rows)
+    rows = [*CHANGING, bill("2026-12-14", "150", "City Water")]
+    (payment,) = found(rows, schedule, today=date(2026, 12, 20))
+    assert payment.payments == tuple(CHANGING)
+
+
+def test_the_estimate_counts_the_bill_exactly_once() -> None:
+    paid = row("2026-08-01", "900", Category.INCOME, "Employer", CHECKING)
+    rows = [paid, *shops("100", "100", "100"), *CHANGING]
+    before = ahead(rows)
+    assert parts(before) == ("220.00", "0", "220.00")
+    after = ahead(rows, schedules=[scheduled(CHANGING)])
+    # The other part is a usual month without the bill.
+    assert parts(after) == ("240.00", "140.00", "100.00")
+
+
+def test_later_payments_join_and_detection_finds_nothing_more() -> None:
+    rows = [bill(f"2026-{month:02}-12", "50") for month in range(5, 12)]
+    (automatic,) = found(rows)
+    assert automatic.schedule is None
+    # Three were picked. The others fit, also the older ones.
+    (payment,) = found(rows, scheduled(rows[2:5]))
+    assert payment.payments == automatic.payments
+    assert payment.next_on == automatic.next_on
+    # The next one takes the place of the one that was expected.
+    rows.append(bill("2026-12-15", "71", "CITY POWER DEC 1"))
+    (payment,) = found(rows, scheduled(rows[2:5]), today=date(2026, 12, 20))
+    assert payment.payments[-1] == rows[-1]
+    assert payment.next_on == date(2027, 1, 12)
+
+
+def test_other_subscriptions_of_the_payee_stay_apart() -> None:
+    ten = [bill(f"2026-{m:02}-05", "10", "Cloudbox") for m in (8, 9, 10, 11)]
+    fifteen = [bill(f"2026-{m:02}-08", "15", "Cloudbox") for m in (8, 9, 10, 11)]
+    schedule = scheduled(ten[:2], "2026-12-05", varies=False)
+    mine, other = sorted(
+        found([*ten, *fifteen], schedule), key=lambda p: p.a_year.amount
+    )
+    assert mine.payments == tuple(ten) and mine.schedule == schedule
+    assert other.payments == tuple(fifteen) and other.schedule is None
+    # Without the one of this month, the other subscription does not stand for it.
+    mine, other = sorted(
+        found([*ten[:3], *fifteen], schedule), key=lambda p: p.a_year.amount
+    )
+    assert mine.payments == tuple(ten[:3])
+    assert other.payments == tuple(fifteen)
+
+
+def test_one_that_does_not_belong_can_be_refused() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (8, 9, 10, 11)]
+    (payment,) = found(rows, scheduled(rows[2:], refused=[rows[1]]))
+    assert days(payment) == ["2026-08-12", "2026-10-12", "2026-11-12"]
+
+
+def test_two_that_fit_give_the_closest_amount() -> None:
+    rows = [
+        bill("2026-09-12", "100"),
+        bill("2026-10-10", "180"),
+        bill("2026-10-15", "110"),
+        bill("2026-11-12", "120"),
+    ]
+    (payment,) = found(rows, scheduled([rows[0], rows[3]]))
+    assert payment.payments == (rows[0], rows[2], rows[3])
+
+
+def test_a_payment_belongs_to_one_schedule_only() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (8, 9, 10, 11)]
+    schedules = scheduled(rows[:1]), scheduled(rows[3:])
+    payments = found(rows, *schedules)
+    held = [paid.id for payment in payments for paid in payment.payments]
+    assert sorted(held) == sorted(r.id for r in rows)
+
+
+@pytest.mark.parametrize(
+    ("due_on", "expected"),
+    [
+        # The 31st is the last day of a shorter month, and then the 31st again.
+        ("2027-01-31", ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]),
+        ("2027-02-28", ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]),
+        ("2027-01-30", ["2027-01-30", "2027-02-28", "2027-03-30", "2027-04-30"]),
+    ],
+)
+def test_the_end_of_a_month(due_on: str, expected: list[str]) -> None:
+    rows = [bill("2026-10-31", "50"), bill("2026-11-30", "50")]
+    (payment,) = found(rows, scheduled(rows, due_on))
+    due = payment.due(date(2027, 1, 1), date(2027, 6, 1))
+    assert [f"{day}" for day in due][:4] == expected
+
+
+@pytest.mark.parametrize(
+    ("rhythm", "due_on", "then"),
+    [
+        (Rhythm.WEEKLY, "2026-11-24", "2026-12-01"),
+        (Rhythm.EVERY_TWO_WEEKS, "2026-11-24", "2026-12-08"),
+        (Rhythm.QUARTERLY, "2027-02-12", "2027-05-12"),
+        (Rhythm.TWICE_A_YEAR, "2027-05-12", "2027-11-12"),
+        (Rhythm.YEARLY, "2027-11-12", "2028-11-12"),
+    ],
+)
+def test_one_payment_is_enough_at_any_rhythm(
+    rhythm: Rhythm, due_on: str, then: str
+) -> None:
+    rows = [bill("2026-11-12", "600")]
+    assert found(rows) == []
+    (payment,) = found(rows, scheduled(rows, due_on, rhythm, varies=False))
+    due = payment.due(TODAY, date(2030, 1, 1))
+    assert [f"{next(due)}", f"{next(due)}"] == [due_on, then]
+    assert payment.expected == usd("600") and payment.before is None
+
+
+def test_a_typed_amount_counts_until_the_next_payment() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (9, 10, 11)]
+    schedule = scheduled(rows, varies=False, amount="55")
+    (payment,) = found(rows, schedule)
+    assert payment.expected == usd("55")
+    rows.append(bill("2026-12-12", "56"))
+    (payment,) = found(rows, schedule, today=date(2026, 12, 14))
+    assert payment.expected == usd("56")
+    # One that varies has the middle of what was paid.
+    (payment,) = found(CHANGING[:2], scheduled(CHANGING[:2]))
+    assert payment.expected == usd("140.00")
+
+
+def test_a_late_bill_is_still_expected_and_a_missed_one_goes_on() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (9, 10, 11)]
+    schedule = scheduled(rows)
+    (payment,) = found(rows, schedule, today=date(2026, 12, 20))
+    assert payment.next_on == date(2026, 12, 12)
+    (payment,) = found(rows, schedule, today=date(2026, 12, 30))
+    assert payment.next_on == date(2027, 1, 12)
+    # After two in a row it is not expected any more.
+    (payment,) = found(rows, schedule, today=date(2027, 1, 22))
+    assert payment.next_on
+    (payment,) = found(rows, schedule, today=date(2027, 1, 24))
+    assert payment.stopped and list(payment.due(date.min, date.max)) == []
+    # It is expected again when it comes.
+    rows.append(bill("2027-02-11", "52"))
+    (payment,) = found(rows, schedule, today=date(2027, 2, 13))
+    assert payment.next_on == date(2027, 3, 12)
+
+
+def test_an_account_without_news_does_not_end_it() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (5, 6, 7)]
+    schedule = scheduled(rows, "2026-08-12", saved_on=date(2026, 7, 20))
+    (payment,) = recurring_payments(OWNER, OWNED, rows, (), TODAY, schedules=[schedule])
+    assert payment.next_on == date(2026, 11, 12)
+
+
+def test_a_stopped_one_keeps_its_history() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (9, 10, 11)]
+    schedule = scheduled(rows, stopped_on=TODAY)
+    (payment,) = found(rows, schedule)
+    assert payment.stopped and len(payment.payments) == 3
+    # What comes later is not part of it, and is found again when it is regular.
+    later = [bill(f"2027-{m:02}-12", "50") for m in (3, 4, 5)]
+    again, stopped = sorted(
+        found([*rows, *later], schedule, today=date(2027, 5, 20)),
+        key=lambda p: p.stopped,
+    )
+    assert again.payments == tuple(later)
+    assert stopped.payments == tuple(rows)
+
+
+def test_refunds_pending_rows_and_transfers_are_no_payments() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (9, 10)]
+    back = row("2026-10-20", "50", POWER, "City Power", CHECKING)
+    pending = row("2026-11-12", "-50", POWER, "City Power", CHECKING, pending=True)
+    moved = row("2026-11-12", "-50", Category.TRANSFER, "City Power", CHECKING)
+    (payment,) = found([*rows, back, pending, moved], scheduled(rows, "2026-11-12"))
+    assert payment.payments == (rows[0],)
+    # Nothing is left of one whose only payment does not count.
+    left_out = replace(rows[0], left_out=True)
+    assert found([left_out], scheduled(rows[:1])) == []
+    assert found([], scheduled(rows)) == []
+
+
+def test_the_owner_drops_one_and_then_sets_its_schedule() -> None:
+    rows = [bill(f"2026-{m:02}-12", "50") for m in (8, 9, 10, 11)]
+    (payment,) = found(rows, scheduled(rows), dropped=[rows[0].id])
+    assert not payment.dropped
+
+
+def test_what_is_suggested() -> None:
+    first = suggestion(CHANGING, TODAY)
+    assert (first.rhythm, first.varies) == (Rhythm.MONTHLY, True)
+    assert first.due_on == date(2026, 12, 12)
+    one = suggestion([bill("2026-10-31", "50")], TODAY)
+    assert (one.rhythm, one.due_on, one.varies) == (
+        Rhythm.MONTHLY,
+        date(2026, 11, 30),
+        False,
+    )
+    ends = [bill(day, "50") for day in ("2026-08-31", "2026-09-30", "2026-10-31")]
+    assert suggestion(ends, date(2026, 12, 15)).due_on == date(2026, 12, 31)
+    for rhythm in Rhythm:
+        pair = [
+            bill(f"{rhythm.after(date(2026, 11, 12), -ago)}", "9") for ago in (1, 0)
+        ]
+        assert suggestion(pair, TODAY).rhythm == rhythm
+
+
+def test_what_could_belong_to_it() -> None:
+    same = bill("2026-08-10", "130", "Cty Power Co")
+    other = bill("2026-08-11", "60", "Waterworks")
+    shop = row("2026-08-11", "-60", Category.SHOPPING, "Power tools", CHECKING)
+    cafe = row("2026-08-11", "-60", Category.DINING, "Cafe", CHECKING)
+    refund = row("2026-08-12", "60", POWER, "City Power", CHECKING)
+    old = bill("2024-08-10", "130")
+    rows = [*CHANGING, same, other, shop, cafe, refund, old]
+    listed = candidates(CHANGING[2:], rows, {CHANGING[0].id}, TODAY)
+    assert [r.id for r in listed] == [r.id for r in (CHANGING[1], shop, other, same)]

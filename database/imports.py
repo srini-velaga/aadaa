@@ -14,6 +14,7 @@ from financial_core.imports import ImportRow
 from sqlalchemy import Connection, Engine, Row, create_engine, select, text
 
 from database.activity import record_activity
+from database.bill_schedules import forget_payments
 from database.connection import maintenance_url
 from database.ledger import lock_ledger
 from database.models import (
@@ -193,6 +194,7 @@ def undo_import(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
                 table.owner_id == owner_id, table.transaction_id.in_(rows)
             )
         )
+    forget_payments(conn, owner_id, rows)
     conn.execute(
         sa.delete(TransferLink).where(
             TransferLink.owner_id == owner_id,

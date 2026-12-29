@@ -34,6 +34,8 @@ from financial_core.jobs import JobCause
 from financial_core.ledger import Category
 from financial_core.own_categories import CountsAs
 from financial_core.privacy import Action
+from financial_core.rhythms import Rhythm
+from financial_core.schedules import Schedule
 from postgres import admin, runtime  # noqa: F401
 from postgres_jobs import Killed, System, running_system
 from postgres_ledger import add_long_history, record, state
@@ -44,6 +46,7 @@ from sqlalchemy import Engine, select, text
 
 from database.alerts import mark_read
 from database.balances import record_balance
+from database.bill_schedules import save_schedule
 from database.category_rules import save_rule
 from database.connection import owner_transaction, service_engine
 from database.credentials import KeyRing, store_credential
@@ -70,6 +73,7 @@ from database.models import (
     AddedCardRate,
     BankConsent,
     Base,
+    BillSchedule,
     CardProduct,
     CategoryRule,
     Confirmation,
@@ -284,6 +288,10 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         assert set_category(conn, owner, out, trips.id)
         assert set_left_out(conn, owner, out, True)
         drop_payment(conn, owner, out)
+        day = date(2026, 3, 1)
+        chosen = frozenset({out})
+        bill = Schedule(UUID(int=904), Rhythm.MONTHLY, day, False, chosen, day)
+        save_schedule(conn, owner, bill)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
@@ -1021,6 +1029,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(CategoryRule))
         conn.execute(sa.delete(OwnCategory))
         conn.execute(sa.delete(NotRecurring))
+        conn.execute(sa.delete(BillSchedule))
         conn.execute(sa.delete(PickedCard))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])

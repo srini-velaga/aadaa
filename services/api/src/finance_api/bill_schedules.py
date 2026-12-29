@@ -1,0 +1,255 @@
+"""Bills whose schedule the owner sets. See ADR 0048."""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from financial_core.accounts import Money
+from financial_core.cash_flow import cash_flow
+from financial_core.ledger import Transaction
+from financial_core.recurring import RecurringPayment
+from financial_core.rhythms import Rhythm
+from financial_core.schedules import Schedule, candidates, suggestion
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+from database.bill_schedules import remove_schedule, save_schedule
+from database.ledger import lock_ledger
+
+from .accounts import NOT_FOUND, Access, Day, today
+from .recurring import Known, RecurringItem, RecurringPayments, _item, _row, known
+from .recurring import listed as recurring_list
+from .transactions import SIGN_IN, LedgerRow
+
+router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
+MAX_PICKED = 60
+MAX_SCHEDULES = 100
+# A yearly bill that was just paid is due in a year.
+FURTHEST = timedelta(days=400)
+CONFLICT: dict[int | str, dict[str, Any]] = {
+    409: {
+        "description": (
+            "No picked payment counts as spending, one belongs to another schedule, "
+            "the next one is not after them or too far ahead, or there are too many "
+            "schedules"
+        )
+    }
+}
+
+
+def _positive(value: str) -> str:
+    if not Decimal(value):
+        raise ValueError("A bill costs more than nothing")
+    return value
+
+
+Cost = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9]{1,12}(\.[0-9]{1,2})?$"),
+    AfterValidator(_positive),
+    Field(
+        description=(
+            "What the next one costs in USD. It counts until a payment arrives after "
+            "the save."
+        )
+    ),
+]
+Picked = Annotated[
+    list[UUID],
+    Field(min_length=1, max_length=MAX_PICKED, description="Payments of this bill."),
+]
+Refused = Annotated[
+    list[UUID],
+    Field(
+        max_length=MAX_PICKED,
+        description="Payments that would fit, but do not belong to it.",
+    ),
+]
+
+
+class BillSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payments: Picked
+    not_payments: Refused
+    rhythm: Rhythm
+    next_on: Day = Field(
+        description=(
+            "When the next one is expected. All later days follow from it. The last "
+            "day of a short month stands for the 31st if a picked payment was then."
+        )
+    )
+    varies: Annotated[bool, Field(strict=True)] = Field(
+        description="It costs something else each time, so the middle one counts."
+    )
+    amount: Cost | None = Field(description="Null is the last price.")
+    stopped: Annotated[bool, Field(strict=True)] = Field(
+        description="Expect nothing more. The payments until then stay in its history."
+    )
+
+
+class BillDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schedule_id: UUID | None = Field(
+        None, description="Of the one that is being changed. Null for a new one."
+    )
+    payments: Picked
+    not_payments: Refused = []
+    rhythm: Rhythm | None = Field(None, description="Null asks for a suggestion.")
+    next_on: Day | None = Field(None, description="Null asks for a suggestion.")
+    varies: Annotated[bool, Field(strict=True)] | None = Field(
+        None, description="Null asks for a suggestion."
+    )
+    amount: Cost | None = None
+
+
+class BillMatch(LedgerRow):
+    picked: bool = Field(description="By the owner. The others were found to fit.")
+
+
+class BillPreview(BaseModel):
+    payment: RecurringItem = Field(
+        description="As it would be in the list. Nothing is stored."
+    )
+    matches: list[BillMatch] = Field(
+        description="Every payment that would belong to it, newest first."
+    )
+    others: list[LedgerRow] = Field(
+        description=(
+            "Payments that could belong to it but don't, newest first, also those that "
+            "the owner took out. For housing, utilities and loans, that is every one "
+            "of the category."
+        )
+    )
+
+
+def _picked(
+    found: Known,
+    schedule_id: UUID | None,
+    picked: Iterable[UUID],
+    other: Iterable[UUID],
+) -> list[Transaction]:
+    """The picked rows. Refuse what is not the owner's or belongs to another bill."""
+    rows = {row.id: row for row in found.ledger}
+    picked = list(picked)
+    if not rows.keys() >= {*picked, *other}:
+        raise HTTPException(404, "Transaction not found")
+    if any(
+        not schedule.chosen.isdisjoint(picked)
+        for schedule in found.schedules
+        if schedule.id != schedule_id
+    ):
+        raise HTTPException(409, "A payment belongs to another schedule")
+    return [rows[row_id] for row_id in picked]
+
+
+def _one(found: Known, schedule: Schedule) -> RecurringPayment:
+    """This schedule beside the others that there are."""
+    others = [s for s in found.schedules if s.id != schedule.id]
+    for payment in found.payments([*others, schedule]):
+        if payment.id == schedule.id:
+            return payment
+    raise HTTPException(409, "None of these payments counts as spending")
+
+
+def _check_day(next_on: date, picked: Sequence[Transaction]) -> None:
+    last = max(row.posted_on for row in picked)
+    if not last < next_on <= today() + FURTHEST:
+        raise HTTPException(409, "The next one has to be after the last one")
+
+
+@router.post("/bill-schedules/preview", responses=SIGN_IN | NOT_FOUND | CONFLICT)
+def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
+    """Show what a schedule would do, without storing anything.
+
+    What the draft leaves out is worked out from the picked payments.
+    """
+    found = known(*access)
+    picked = _picked(found, body.schedule_id, body.payments, body.not_payments)
+    guess = suggestion(picked, found.day)
+    if body.rhythm and body.rhythm != guess.rhythm:
+        guess = suggestion(picked, found.day, body.rhythm)
+    next_on = body.next_on or guess.due_on
+    _check_day(next_on, picked)
+    schedule = Schedule(
+        # A new one gets its ID when it is saved.
+        id=body.schedule_id or UUID(int=0),
+        rhythm=body.rhythm or guess.rhythm,
+        due_on=next_on,
+        varies=guess.varies if body.varies is None else body.varies,
+        chosen=frozenset(body.payments),
+        saved_on=found.day,
+        refused=frozenset(body.not_payments) - set(body.payments),
+        amount=Money(Decimal(body.amount), "USD") if body.amount else None,
+    )
+    payment = _one(found, schedule)
+    spent = cash_flow(
+        found.owner_id,
+        found.accounts,
+        found.ledger,
+        found.decisions,
+        end=today() + timedelta(days=1),
+    ).spent
+    taken = {row.id for row in payment.payments}
+    taken |= {r for s in found.schedules if s.id != schedule.id for r in s.chosen}
+    return BillPreview(
+        payment=_item(payment),
+        matches=[
+            BillMatch(**dict(_row(row)), picked=row.id in schedule.chosen)
+            for row in reversed(payment.payments)
+        ],
+        others=[_row(row) for row in candidates(picked, spent, taken, found.day)],
+    )
+
+
+@router.put("/bill-schedules/{schedule_id}", responses=SIGN_IN | NOT_FOUND | CONFLICT)
+def set_schedule(
+    schedule_id: UUID, body: BillSchedule, access: Access
+) -> RecurringPayments:
+    """Say how often a bill comes, or change that. Returns the recurring payments.
+
+    Create an ID for a new one and send the same one again when retrying. It takes the
+    place of what is found automatically. Transactions, income and spending never
+    change.
+    """
+    conn, owner_id = access
+    # A sync that replaces a picked payment waits until the choice is stored.
+    lock_ledger(conn, owner_id)
+    found = known(conn, owner_id)
+    picked = _picked(found, schedule_id, body.payments, body.not_payments)
+    _check_day(body.next_on, picked)
+    schedule = Schedule(
+        id=schedule_id,
+        rhythm=body.rhythm,
+        due_on=body.next_on,
+        varies=body.varies,
+        chosen=frozenset(body.payments),
+        saved_on=found.day,
+        refused=frozenset(body.not_payments) - set(body.payments),
+        amount=Money(Decimal(body.amount), "USD") if body.amount else None,
+        stopped_on=found.day if body.stopped else None,
+    )
+    stored = next((s for s in found.schedules if s.id == schedule_id), None)
+    if stored and stored.stopped_on and body.stopped:
+        schedule = replace(schedule, stopped_on=stored.stopped_on)
+    # A retry on a later day keeps the first one.
+    if not stored or replace(schedule, saved_on=stored.saved_on) != stored:
+        if not stored and len(found.schedules) >= MAX_SCHEDULES:
+            raise HTTPException(409, "There are too many schedules")
+        _one(found, schedule)
+        save_schedule(conn, owner_id, schedule)
+    return recurring_list(conn, owner_id)
+
+
+@router.delete("/bill-schedules/{schedule_id}", responses=SIGN_IN)
+def delete_schedule(schedule_id: UUID, access: Access) -> RecurringPayments:
+    """Remove a schedule. Its payments are looked at automatically again.
+
+    One that is gone is fine. Returns the recurring payments.
+    """
+    conn, owner_id = access
+    lock_ledger(conn, owner_id)
+    remove_schedule(conn, owner_id, schedule_id)
+    return recurring_list(conn, owner_id)
