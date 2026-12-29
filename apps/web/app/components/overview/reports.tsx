@@ -3,7 +3,6 @@
 import type { components } from "@finance/api-client";
 import { use, useEffect, useRef, useState, useTransition } from "react";
 import { Section, useAnswer, useLatestAnswer, useRequest } from "../report";
-import type { AnswerTransfer } from "../transactions/transactions.types";
 import type { Quarter } from "../card-rewards/model";
 import { useAlerts } from "./alerts";
 import type { AlertList } from "./alert-model";
@@ -25,7 +24,6 @@ import {
 import { PeriodChoice } from "./period-choice";
 import { Spending } from "./spending";
 import { FailedTile, LoadingTile } from "./tile";
-import { useTransferAnswers } from "./transfers";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource {
@@ -53,8 +51,6 @@ export interface OverviewSource {
   loadAhead: () => Promise<Forecast | null>;
   /** The purchases behind one month of the estimate. */
   loadAheadMonth: LoadMonth;
-  /** Left out in the demo, where nothing can be saved. */
-  answerTransfer?: AnswerTransfer;
   /** Left out in the demo, where the address says which transactions to show. */
   openTransactions?: OpenTransactions;
 }
@@ -214,11 +210,6 @@ export function Reports({
   const stack = useAlerts(source, alerts, accounts);
   const forecast = useRequest(ahead, source.loadAhead);
   const names = useAnswer(accounts) ?? null;
-  const answers = useTransferAnswers(source.answerTransfer, (saved) => {
-    cashFlow.refresh(saved);
-    forecast.refresh(saved);
-    void stack.refresh();
-  });
   return (
     <>
       <PeriodChoice
@@ -251,7 +242,6 @@ export function Reports({
               report={report}
               accounts={names}
               onOpen={source.openTransactions}
-              answers={answers}
             />
           )}
         </Section>

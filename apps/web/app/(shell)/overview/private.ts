@@ -6,7 +6,7 @@ import type { OverviewSource } from "../../components/overview/reports";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
-import { answerTransfer, inTurn } from "../transactions/private";
+import { inTurn } from "../transactions/private";
 import { together } from "../../components/overview/payments";
 import { loadRecurring } from "./recurring/private";
 
@@ -46,7 +46,6 @@ export function privateSource(session: Session): OverviewSource {
           api.POST("/v1/alerts/reset", options),
         ),
       ),
-    answerTransfer: inTurn()(answerTransfer(session)),
     openTransactions: (filters) => handOver(session, filters),
     loadBreakdown: (interval) =>
       readPrivate(session, (api, options) =>
