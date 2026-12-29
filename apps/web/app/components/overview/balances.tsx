@@ -102,24 +102,26 @@ export function Balances({
       </NetWorthFrame>
     );
   }
-  // An API from before RKI-188 does not send it.
-  const estimate = report.estimated_history ?? null;
-  // Those speak of the known balances alone, and the hills show more than that.
+  // Those speak of the known balances alone, and an estimate shows more than that.
   const warnings = report.warnings.filter(
     ({ code }) => !ABOUT_THE_RANGE.has(code),
   );
   return (
     <section aria-label="Balances" className="grid grid-cols-1 gap-4">
       <NetWorth report={report}>
-        <PossibleCopies warnings={report.warnings} />
-        <Coverage
-          report={estimate ? { ...report, warnings } : report}
-          accounts={accounts}
-        >
-          {estimate && (
-            <AboutTheEstimate estimate={estimate} accounts={accounts} />
-          )}
-        </Coverage>
+        {(estimate) => (
+          <>
+            <PossibleCopies warnings={report.warnings} />
+            <Coverage
+              report={estimate ? { ...report, warnings } : report}
+              accounts={accounts}
+            >
+              {estimate && (
+                <AboutTheEstimate estimate={estimate} accounts={accounts} />
+              )}
+            </Coverage>
+          </>
+        )}
       </NetWorth>
     </section>
   );

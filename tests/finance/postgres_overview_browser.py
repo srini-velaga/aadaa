@@ -148,7 +148,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         trend.press("Home")
         trend.press("ArrowRight")
         expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
-        expect(headline.locator("h2")).to_have_text(re.compile("Net worth, Feb 2025"))
+        expect(headline.locator("h2")).to_have_text("Net worth")
+        expect(headline.locator("[data-part=picked]")).to_contain_text("Feb 2025")
         trend.press("Escape")
         chart.press("Home")
         tip = chart.locator("strong").first
