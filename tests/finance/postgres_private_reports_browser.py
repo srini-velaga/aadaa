@@ -20,7 +20,15 @@ from postgres import (  # noqa: F401
 from postgres_alerts import break_bank
 from postgres_ledger import CARD, CHECKING, record
 from postgres_recurring import subscribe
-from postgres_sign_in_browser import USERS, PretendAuth, auth, running, sign_in  # noqa: F401
+from postgres_sign_in_browser import (  # noqa: F401
+    USERS,
+    PretendAuth,
+    auth,
+    profile,
+    running,
+    sign_in,
+    sign_out,
+)
 from sqlalchemy import Engine, text
 
 from database.balances import record_balance
@@ -148,7 +156,8 @@ def test_browser_private_reports(
         expect(main.locator("[data-transaction-id]")).to_have_count(3)
         assert page.url == url + "/transactions"
 
-        page.get_by_role("link", name="Investments", exact=True).click()
+        page.get_by_role("link", name="Overview", exact=True).click()
+        main.get_by_role("link", name="View investments").click()
         maple = main.get_by_role("region", name="Maple", exact=True)
         willow = main.get_by_role("region", name="Willow", exact=True)
         expect(maple).to_contain_text("$500.00")
@@ -166,7 +175,7 @@ def test_browser_private_reports(
         # Each figure is asked for once, also when a click opens the page.
         for link, figure, expected in (
             (
-                "Investments",
+                "View investments",
                 "$500.00",
                 "accounts connections holdings holdings".split(),
             ),
@@ -179,8 +188,11 @@ def test_browser_private_reports(
                 ).split(),
             ),
         ):
-            page.goto(url + "/settings")
-            expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+            # Only Overview links to Investments, so that one starts there.
+            start = "/overview" if link == "View investments" else "/settings"
+            page.goto(url + start)
+            expect(profile(page)).to_be_visible()
+            page.wait_for_load_state("networkidle")
             asked: list[str] = []
 
             def note_request(request: Request, asked: list[str] = asked) -> None:
@@ -198,7 +210,8 @@ def test_browser_private_reports(
             if asked.count("overview") == 2:
                 asked.remove("overview")
             assert sorted(asked) == expected
-        page.get_by_role("link", name="Investments", exact=True).click()
+        page.get_by_role("link", name="Overview", exact=True).click()
+        main.get_by_role("link", name="View investments").click()
         expect(maple).to_contain_text("$500.00")
 
         # Signing out in one tab clears both pages, also one that is still loading.
@@ -215,9 +228,7 @@ def test_browser_private_reports(
         assert_stable_layout(ready)
         expect(waiting.get_by_text("$80.50").first).to_be_visible()
         expect(maple).to_contain_text("$500.00")
-        leaving.get_by_role("link", name="Signed in").click()
-        leaving.get_by_role("button", name="Sign out").click()
-        leaving.get_by_role("button", name="Confirm sign out").click()
+        sign_out(leaving)
         for tab in (page, ready, waiting):
             expect(tab.get_by_label("Email address")).to_be_visible()
             expect(tab.get_by_role("main")).not_to_contain_text("$")
@@ -237,7 +248,7 @@ def test_browser_private_reports(
         expect(alerts).to_have_count(0)
         expect(main).not_to_contain_text(re.compile(r"\$|Unavailable"))
         assert fits(page)
-        page.get_by_role("link", name="Investments", exact=True).click()
+        page.goto(url + "/investments")
         expect(main).to_contain_text("No investment accounts")
         expect(main).not_to_contain_text("$")
         main.get_by_role("link", name="Add an investment account").click()
@@ -484,7 +495,7 @@ def test_browser_follows_a_period(
                 dining = costs.get_by_role("link", name=re.compile("^Dining"))
                 dining.evaluate(
                     "link => { link.click();"
-                    " document.querySelector('nav a[href=\"/accounts\"]').click() }"
+                    " document.querySelector('main a[href=\"/accounts\"]').click() }"
                 )
                 expect(page).to_have_url(url + "/accounts")
             page.get_by_role("link", name="Transactions", exact=True).click()
@@ -510,7 +521,7 @@ def test_browser_follows_a_period(
         expect(costs).to_contain_text("Mar 1, 2026 to Mar 31, 2026")
         assert fits(page)
 
-        main.get_by_role("link", name="Trends").click()
+        page.get_by_role("link", name="Trends", exact=True).click()
         period.get_by_role("button", name="Quarter").click()
         result = main.get_by_role("region", name="Result")
         expect(result).to_contain_text("Q1 2026")

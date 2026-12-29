@@ -41,7 +41,7 @@ export function PasskeyOffer({ session }: { session: Session }) {
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Link href="/sign-in" onClick={close} className={PRIMARY_BUTTON_CLASS}>
+        <Link href="/settings" onClick={close} className={PRIMARY_BUTTON_CLASS}>
           Set up a passkey
         </Link>
         <button

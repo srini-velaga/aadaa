@@ -4,7 +4,7 @@ import { PageTitle } from "../../components/shell";
 export default function Loading() {
   return (
     <>
-      <PageTitle>Accounts</PageTitle>
+      <PageTitle inMenu={false}>Accounts</PageTitle>
       <LoadingAccounts announce={false} />
     </>
   );

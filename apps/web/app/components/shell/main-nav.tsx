@@ -2,20 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  ArrowLeftRight,
-  ChartLine,
-  House,
-  Landmark,
-  Settings,
-} from "lucide-react";
+import { ArrowLeftRight, House, TrendingUp } from "lucide-react";
 
 const ROUTES = [
   { href: "/overview", label: "Overview", icon: House },
-  { href: "/accounts", label: "Accounts", icon: Landmark },
+  { href: "/trends", label: "Trends", icon: TrendingUp },
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
-  { href: "/investments", label: "Investments", icon: ChartLine },
-  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 /** "page" for the route itself, "true" for the section holding a nested route. */
@@ -31,13 +23,13 @@ export function MainNav() {
     // pill in the header of a wide one. globals.css places it.
     <nav
       aria-label="Main"
-      className="main-menu w-full border-t border-ink/10 bg-white lg:w-auto lg:rounded-[1.75rem] lg:border-0 lg:p-1"
+      className="main-menu w-full max-lg:order-last border-t border-ink/10 bg-white lg:w-auto lg:rounded-[1.75rem] lg:border-0 lg:p-1"
     >
       <ul className="mx-auto flex max-w-xl lg:max-w-none lg:flex-wrap lg:justify-center lg:gap-1">
         {ROUTES.map(({ href, label, icon: Icon }) => (
-          // Longer names get more room, so that all five fit in any font.
+          // Longer names get more room, so that all of them fit in any font.
           <li key={href} className="min-w-11 flex-auto lg:flex-none">
-            {/* The label stops growing where five of them would no longer fit. */}
+            {/* The label stops growing where they would no longer fit. */}
             <Link
               href={href}
               aria-current={currentState(pathname, href)}

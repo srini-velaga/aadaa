@@ -16,9 +16,12 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    choose_settings,
     email_code,
+    profile,
     running,
     sign_in,
+    sign_out,
 )
 from sqlalchemy import Engine, select
 
@@ -140,8 +143,8 @@ def test_browser_export_and_deletion(
         page.route("**/api/private/v1/me?*", held.append, times=1)
         with page.expect_request("**/api/private/v1/me?*"):
             page.keyboard.press("Enter")
-        page.get_by_role("link", name="Signed in").click()
-        expect(main.get_by_role("heading", name="You are signed in")).to_be_visible()
+        page.get_by_role("link", name="Read the privacy policy").click()
+        expect(page).to_have_url(url + "/privacy")
         held[0].continue_()
         done = main.get_by_role("heading", name="Your data is being deleted")
         expect(done).to_be_focused()
@@ -173,10 +176,10 @@ def test_browser_export_and_deletion(
             page.keyboard.press("Enter")
 
         def come_back_while_waiting() -> None:
-            page.get_by_role("link", name="Investments").click()
-            title = main.get_by_role("heading", name="Investments").first
-            expect(title).to_be_visible()
-            page.get_by_role("link", name="Settings").click()
+            page.get_by_role("link", name="Transactions", exact=True).click()
+            title = main.get_by_role("heading", name="Transactions").first
+            expect(title).to_be_attached()
+            choose_settings(page)
             expect(main).to_contain_text("asking for the deletion")
             delete = main.get_by_role("button", name="Delete everything", exact=True)
             expect(delete).to_be_disabled()
@@ -204,20 +207,18 @@ def test_browser_export_and_deletion(
         fail(held.pop())
         expect(unsure).to_be_focused()
         page.go_back()
-        expect(page).to_have_url(url + "/investments")
+        expect(page).to_have_url(url + "/transactions")
         expect(unsure).to_be_focused()
 
         # Whoever signs in next is neither told about it nor moved to another page.
         main.get_by_role("link", name="sign in").click()
         sign_in(page, second)
-        page.get_by_role("link", name="Settings").click()
+        choose_settings(page)
         page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
         with page.expect_request("**/api/private/v1/me?*"):
             try_to_delete()
-        page.get_by_role("link", name="Signed in").click()
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("button", name="Confirm sign out").click()
+        sign_out(page)
         expect(waiting).to_be_focused()
         page.get_by_role("link", name="Sign in", exact=True).click()
         email_code(page, second)
@@ -229,7 +230,7 @@ def test_browser_export_and_deletion(
         expect(mfa).to_be_visible()
         mfa.fill(MFA_CODE)
         page.get_by_role("button", name="Verify code").click()
-        expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        expect(profile(page)).to_be_visible()
         # The record of this page comes a second later. After the deletion it would be
         # refused, which ends the session.
         with page.expect_response("**/api/private/v1/page-openings"):

@@ -262,7 +262,7 @@ def test_browser_import_and_undo(
         expect(main).not_to_contain_text("Birch Books")
 
         # From a manual account, which is then chosen already.
-        page.get_by_role("link", name="Accounts", exact=True).click()
+        main.get_by_role("link", name="Add or manage accounts and banks").click()
         card = main.get_by_role("article", name=CARD)
         card.get_by_role("link", name="Import transactions").click()
         chosen = page.get_by_label("Account", exact=True).locator("option:checked")

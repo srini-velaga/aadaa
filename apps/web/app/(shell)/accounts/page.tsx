@@ -20,7 +20,7 @@ export default function AccountsPage() {
   );
   return (
     <>
-      <PageTitle>Accounts</PageTitle>
+      <PageTitle inMenu={false}>Accounts</PageTitle>
       {config ? (
         <PrivateAccounts config={config} />
       ) : (

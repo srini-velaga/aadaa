@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import ShellLayout, { generateMetadata } from "./layout";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/overview" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/overview",
+  useRouter: () => ({}),
+}));
 
 afterEach(() => {
   vi.unstubAllEnvs();

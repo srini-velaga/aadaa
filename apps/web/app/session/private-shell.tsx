@@ -1,10 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AfterDeletion } from "../(shell)/settings/after-deletion";
-import { shownDeletion, useDeletion } from "../(shell)/settings/deletion";
+import {
+  lastDeletion,
+  shownDeletion,
+  useDeletion,
+} from "../(shell)/settings/deletion";
 import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { AppShell } from "../components/shell/app-shell";
@@ -14,7 +25,6 @@ import type { SignInConfig } from "./config";
 import { InactivityWarning } from "./inactivity-warning";
 import { PasskeyOffer } from "./passkey-offer";
 import { recordPage } from "./record-page";
-import { SessionLink } from "./session-link";
 import { SessionStatus } from "./session-status";
 import { useSession } from "./use-session";
 
@@ -27,7 +37,15 @@ const SignInSteps = lazy(() =>
   import("../sign-in/sign-in-steps").catch(() => ({ default: NotLoaded })),
 );
 
-function SignedOut({ config }: { config: SignInConfig }) {
+function SignedOut({
+  config,
+  leaving,
+  onSignedOut,
+}: {
+  config: SignInConfig;
+  leaving: boolean;
+  onSignedOut: () => void;
+}) {
   const deletion = shownDeletion(useDeletion());
   if (deletion)
     return (
@@ -49,7 +67,11 @@ function SignedOut({ config }: { config: SignInConfig }) {
   return (
     <PublicFrame title="Sign in">
       <Suspense fallback={<SessionStatus error={null} />}>
-        <SignInSteps config={config} />
+        <SignInSteps
+          config={config}
+          leaving={leaving}
+          onSignedOut={onSignedOut}
+        />
       </Suspense>
     </PublicFrame>
   );
@@ -68,6 +90,24 @@ export function PrivateShell({
 }) {
   const { snapshot, session } = useSession(config);
   const pathname = usePathname();
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+  function leave() {
+    // Settings says what is known about a deletion they asked for.
+    router.push(shownDeletion(lastDeletion()) ? "/settings" : "/");
+  }
+  async function signOut() {
+    if (!session) return;
+    const from = window.location.pathname;
+    // The sign-in step that takes this page's place finishes a sign-out that failed.
+    setLeaving(true);
+    await session.signOut();
+    const { flow, pendingAction, error } = session.getSnapshot();
+    const ended = flow?.step === "signed_out" && flow.reason;
+    // A failure stays on this page, where the sign-in step offers to try again.
+    if (ended !== "user_signed_out" || pendingAction || error) return;
+    if (window.location.pathname === from) leave();
+  }
   useEffect(() => {
     if (pathname !== "/transactions") dropHandOver();
     if (pathname !== "/accounts") {
@@ -93,9 +133,10 @@ export function PrivateShell({
   useEffect(() => {
     if (signedIn && session) return recordPage(session, pathname);
   }, [signedIn, session, pathname]);
-  if (signedOut) return <SignedOut config={config} />;
+  if (signedOut)
+    return <SignedOut config={config} leaving={leaving} onSignedOut={leave} />;
   return (
-    <AppShell session={<SessionLink />} hideMenu={!signedIn}>
+    <AppShell signOut={() => void signOut()} hideMenu={!signedIn}>
       {config.passkeys && signedIn && session ? (
         <PasskeyOffer key={snapshot.sessionId} session={session} />
       ) : null}

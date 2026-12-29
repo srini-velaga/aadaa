@@ -22,8 +22,12 @@ from tests.finance.postgres import web_server
 
 ROUTES = [
     ("/overview", "Overview"),
-    ("/accounts", "Accounts"),
+    ("/trends", "Trends"),
     ("/transactions", "Transactions"),
+]
+# Pages that the menu does not name.
+OTHERS = [
+    ("/accounts", "Accounts"),
     ("/investments", "Investments"),
     ("/settings", "Settings"),
 ]
@@ -80,7 +84,7 @@ def box(locator: Locator) -> FloatRect:
 @pytest.mark.parametrize("width", [320, 360, 768, 1280])
 def test_every_route_fits_the_viewport(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
-    for path, title in ROUTES:
+    for path, title in ROUTES + OTHERS:
         page.goto(path)
         expect(page.get_by_role("heading", level=1)).to_have_text(title)
         expect(page).to_have_title(f"{title} · aadaa")
@@ -98,7 +102,7 @@ def test_every_route_fits_the_viewport(page: Page, width: int) -> None:
 @pytest.mark.parametrize("width", [320, 1024])
 def test_large_text_does_not_scroll_sideways(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
-    for path, _ in ROUTES[1:]:
+    for path, _ in ROUTES[1:] + OTHERS:
         page.goto(path)
         page.add_style_tag(content="html { font-size: 200% }")
         assert page.evaluate("document.documentElement.scrollWidth") <= width, path
@@ -108,7 +112,7 @@ def test_large_text_does_not_scroll_sideways(page: Page, width: int) -> None:
 def test_current_page_is_visible_in_forced_colors(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.emulate_media(forced_colors="active")
-    page.goto("/accounts")
+    page.goto("/transactions")
     background = page.evaluate("getComputedStyle(document.body).backgroundColor")
     for link in main_nav(page).get_by_role("link").all():
         color = link.evaluate("e => getComputedStyle(e).borderTopColor")
@@ -117,13 +121,13 @@ def test_current_page_is_visible_in_forced_colors(page: Page, width: int) -> Non
 
 
 def test_menu_is_across_the_top_on_desktop(page: Page) -> None:
-    page.goto("/accounts")
+    page.goto("/transactions")
     nav, main = main_nav(page), page.get_by_role("main")
     assert box(nav)["y"] + box(nav)["height"] <= box(main)["y"]
     links = nav.get_by_role("link").all()
     assert len({box(link)["y"] for link in links}) == 1, "one row"
     colors = "e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]"
-    current = nav.get_by_role("link", name="Accounts")
+    current = nav.get_by_role("link", name="Transactions")
     assert current.evaluate(colors) == ["rgb(11, 11, 11)", "rgb(255, 255, 255)"]
     assert nav.evaluate(colors)[0] == "rgb(255, 255, 255)"
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == (
@@ -158,7 +162,7 @@ def test_menu_never_covers_the_focused_control(page: Page) -> None:
     down = box(nav)["y"] + 8 - box(link)["y"]
     page.add_style_tag(content=f"main {{ padding: {down}px 0 600px }}")
     assert box(link)["y"] + box(link)["height"] > box(nav)["y"]
-    for _ in range(len(ROUTES) + 3):
+    for _ in range(len(ROUTES) + 4):
         page.keyboard.press("Tab")
     expect(link).to_be_focused()
     assert box(link)["y"] + box(link)["height"] <= box(nav)["y"]
@@ -207,6 +211,8 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
         expect(link).to_be_focused()
         assert link.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
     page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Profile")).to_be_focused()
+    page.keyboard.press("Tab")
     expect(built).to_be_focused()
     page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
@@ -232,9 +238,9 @@ def test_check_api_on_settings(page: Page, width: int) -> None:
     button = page.get_by_role("button", name="Check API")
     assert box(button)["height"] >= 44
 
-    # The skip link, the logo, the navigation, the links to the introduction and the
-    # privacy policy, then the button.
-    for _ in range(len(ROUTES) + 5):
+    # The skip link, the logo, the navigation, the profile button, the links to the
+    # introduction and the privacy policy, then the button.
+    for _ in range(len(ROUTES) + 6):
         page.keyboard.press("Tab")
     expect(button).to_be_focused()
     outline = """e => {
@@ -268,7 +274,44 @@ def test_current_page_follows_client_navigation(page: Page) -> None:
     assert page.evaluate("window.sameDocument") is True, "layout must be shared"
 
     page.go_back()
-    expect(current).to_have_text("Settings")
+    expect(current).to_have_text("Transactions")
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_profile_menu_in_the_demo(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 640})
+    page.goto("/overview", wait_until="networkidle")
+    button = page.get_by_role("button", name="Profile")
+    assert min(box(button)["width"], box(button)["height"]) >= 44
+    settings = page.get_by_role("link", name="Settings", exact=True)
+    privacy = page.get_by_role("link", name="Privacy", exact=True)
+
+    button.press("Enter")
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(privacy).to_be_visible()
+    expect(page.get_by_role("button", name="Sign out")).to_have_count(0)
+    for entry in (settings, privacy):
+        bounds = box(entry)
+        assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width
+        assert bounds["height"] >= 44
+    page.keyboard.press("Tab")
+    page.keyboard.press("Escape")
+    expect(settings).to_have_count(0)
+    expect(button).to_be_focused()
+
+    button.click()
+    page.mouse.click(5, 400)
+    expect(settings).to_have_count(0)
+
+    button.click()
+    settings.click()
+    heading = page.get_by_role("heading", level=1)
+    expect(heading).to_have_text("Settings")
+    expect(settings).to_have_count(0)
+    button.click()
+    page.go_back()
+    expect(heading).to_have_text("Overview")
+    expect(settings).to_have_count(0)
 
 
 def test_an_installed_copy_opens_on_overview(page: Page) -> None:

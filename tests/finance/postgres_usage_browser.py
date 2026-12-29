@@ -8,6 +8,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
     auth,
+    profile,
     running,
     sign_in,
 )
@@ -44,11 +45,11 @@ def test_browser_records_only_the_names_of_opened_pages(
         with page.expect_response("**" + PATH):
             sign_in(page, next(iter(USERS)))
         with page.expect_response("**" + PATH):
-            page.get_by_role("link", name="Accounts").click()
+            page.get_by_role("link", name="Trends", exact=True).click()
         with page.expect_response("**" + PATH) as answer:
             page.reload()
         assert answer.value.status == 204
-        assert names() == ["transactions", "accounts", "accounts"]
+        assert names() == ["transactions", "trends", "trends"]
         assert [request.post_data_json for request in sent] == [
             {"page": name} for name in names()
         ]
@@ -60,7 +61,7 @@ def test_browser_records_only_the_names_of_opened_pages(
         expect(main.get_by_role("region", name="Looking ahead")).to_contain_text(
             "Likely costs"
         )
-        expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        expect(profile(page)).to_be_visible()
         expect(main.get_by_role("alert")).to_have_count(0)
         assert len(names()) == 3
         browser.close()

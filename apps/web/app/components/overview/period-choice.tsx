@@ -1,11 +1,6 @@
-import Link from "next/link";
-import { TrendingUp } from "lucide-react";
 import { PERIODS, type Period } from "./period";
 
-/**
- * One choice for net worth, cash flow and categories. It is beside the page's title, and
- * above the scene on phones.
- */
+/** For net worth and its history. Beside the page's title, above the scene on phones. */
 export function PeriodChoice({
   period,
   hidden = false,
@@ -24,14 +19,7 @@ export function PeriodChoice({
   onChoose?: (period: Period) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 sm:absolute sm:right-0 sm:bottom-full sm:pb-4">
-      <Link
-        href="/trends"
-        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full text-action hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-3"
-      >
-        <TrendingUp aria-hidden size={20} />
-        <span className="max-sm:sr-only font-semibold">Trends</span>
-      </Link>
+    <div className="flex items-center justify-end gap-2 sm:absolute sm:right-0 sm:bottom-full sm:pb-4">
       <div
         role="group"
         aria-label="Period"

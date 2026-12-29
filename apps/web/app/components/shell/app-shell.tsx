@@ -3,18 +3,19 @@ import Link from "next/link";
 import { CASE_STUDY } from "../links";
 import { Wordmark } from "../wordmark";
 import { MainNav } from "./main-nav";
+import { ProfileMenu } from "./profile-menu";
 
 export const demoIntroduction =
   "See your accounts, spending and investments in one place. This demo uses made-up data.";
 
 export function AppShell({
   children,
-  session,
+  signOut,
   hideMenu = false,
 }: {
   children: React.ReactNode;
-  /** Replaces the demo label and introduction where people sign in. */
-  session?: React.ReactNode;
+  /** Given where people sign in, which has no demo label or introduction. */
+  signOut?: () => void;
   /** Keeps the menu's place until it is known that someone is signed in. */
   hideMenu?: boolean;
 }) {
@@ -27,7 +28,7 @@ export function AppShell({
         Skip to main content
       </a>
       <header className="wrap flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-5 lg:pt-6">
-        {session ? (
+        {signOut ? (
           <Wordmark />
         ) : (
           <Link
@@ -38,18 +39,21 @@ export function AppShell({
           </Link>
         )}
         <div className={`contents ${hideMenu ? "invisible" : ""}`}>
-          {session || (
-            <span className="flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm lg:order-last">
-              <Monitor size={15} aria-hidden />
-              Demo
-            </span>
-          )}
           <MainNav />
+          <div className="flex items-center gap-2">
+            {!signOut && (
+              <span className="flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm">
+                <Monitor size={15} aria-hidden />
+                Demo
+              </span>
+            )}
+            <ProfileMenu signOut={signOut} />
+          </div>
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="pb-8 outline-none">
         <div className="wrap">
-          {!session && (
+          {!signOut && (
             <p className="mt-4 text-sm text-muted">
               {demoIntroduction}{" "}
               {/* The padding makes the target 44px high without moving the text. */}

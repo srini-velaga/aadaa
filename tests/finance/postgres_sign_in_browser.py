@@ -286,7 +286,23 @@ def running(
 
 
 def menu(page: Page) -> Locator:
-    return page.get_by_role("link", name="Settings")
+    return page.get_by_role("navigation", name="Main")
+
+
+def profile(page: Page) -> Locator:
+    """The button of the person who is signed in."""
+    return page.get_by_role("button", name="Profile")
+
+
+def choose_settings(page: Page) -> None:
+    profile(page).click()
+    page.get_by_role("link", name="Settings").click()
+
+
+def sign_out(page: Page) -> None:
+    profile(page).click()
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    page.get_by_role("button", name="Confirm sign out").click()
 
 
 def email_code(page: Page, email: str) -> None:
@@ -300,7 +316,7 @@ def sign_in(page: Page, email: str) -> None:
     email_code(page, email)
     page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
     page.get_by_role("button", name="Verify code").click()
-    expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+    expect(profile(page)).to_be_visible()
 
 
 def assert_fits(page: Page, name: str) -> None:
@@ -385,7 +401,7 @@ def test_browser_sign_in(
         expect(rows).to_contain_text("Synthetic shop of owner 1")
         expect(page.get_by_text("Demo", exact=True)).to_have_count(0)
         page.goto(url + "/settings")
-        expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        expect(profile(page)).to_be_visible()
         page.get_by_role("link", name="Transactions").click()
         rows.click()
         detail = page.get_by_role("dialog")
@@ -431,16 +447,15 @@ def test_browser_sign_in(
         other.goto(url + "/transactions")
         expect(other.locator("[data-transaction-id]")).to_have_count(1)
 
-        page.get_by_role("link", name="Signed in").click()
         pretend.logout_status = 500
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("button", name="Confirm sign out").click()
+        sign_out(page)
         expect(alert).to_contain_text("did not confirm that the session ended")
         assert page.evaluate(STORED) == 0
         expect(other.get_by_label("Email address")).to_be_visible()
         expect(other.locator("[data-transaction-id]")).to_have_count(0)
         expect(menu(other)).to_have_count(0)
-        expect(page).to_have_url(url + "/sign-in")
+        # It stays on the page, which offers to try again.
+        expect(page).to_have_url(url + "/transactions")
         with admin.connect() as conn:
             left = text("SELECT count(*) FROM auth.sessions WHERE id NOT IN (:a, :b)")
             seeded = {"a": UUID(int=101), "b": UUID(int=102)}
@@ -451,8 +466,6 @@ def test_browser_sign_in(
             expect(page).to_have_url(url + "/")
             assert conn.scalar(left, seeded) == 0
 
-        page.go_back()
-        expect(page).to_have_url(url + "/sign-in")
         page.go_back()
         expect(page).to_have_url(url + "/transactions")
         expect(email).to_be_visible()
@@ -577,9 +590,7 @@ def test_browser_tabs_share_one_sign_in(
         assert open_sessions(admin) == 1
 
         # Signing out in one tab ends all of them.
-        home.get_by_role("link", name="Signed in").click()
-        home.get_by_role("button", name="Sign out").click()
-        home.get_by_role("button", name="Confirm sign out").click()
+        sign_out(home)
         for tab in (page, other):
             signed_out(tab, "You have signed out")
         expect(home).to_have_url(url + "/")
@@ -834,7 +845,7 @@ def test_browser_private_homepage(
                 .some(e => e.checkVisibility({ visibilityProperty: true }));
             (function look() {
                 if (seen("#demo")) drew("homepage");
-                if (seen("nav a[href='/settings']")) drew("menu");
+                if (seen("nav.main-menu")) drew("menu");
                 requestAnimationFrame(look);
             })();
         """)
@@ -879,16 +890,14 @@ def test_browser_private_homepage(
         page.goto(url)
         page.wait_for_url(url + "/overview")
         expect(title).to_have_text("Overview")
-        page.get_by_role("link", name="Signed in").click()
-        expect(page.get_by_role("heading", name="You are signed in")).to_be_visible()
-        page.get_by_role("link", name="aadaa", exact=True).click()
+        choose_settings(page)
+        expect(page.get_by_role("heading", name="Authenticator apps")).to_be_visible()
+        page.get_by_role("link", name="Overview", exact=True).click()
         expect(title).to_have_text("Overview")
         expect(menu(page)).to_be_visible()
         assert drawn == {"menu"}
 
-        page.get_by_role("link", name="Signed in").click()
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("button", name="Confirm sign out").click()
+        sign_out(page)
         expect(title).to_have_text(HOME)
         expect(page).to_have_url(url + "/")
         assert page.evaluate(STORED) == 0
@@ -903,10 +912,11 @@ def test_browser_private_homepage(
         # Someone who opens another page while signing out stays there.
         page.goto(url + "/overview")
         sign_in(page, next(iter(USERS)))
-        page.get_by_role("link", name="Signed in").click()
+        choose_settings(page)
         held: list[Route] = []
         page.route("**/auth/sign-out", held.append)
-        page.get_by_role("button", name="Sign out").click()
+        profile(page).click()
+        page.get_by_role("button", name="Sign out", exact=True).click()
         with page.expect_request("**/auth/sign-out"):
             page.get_by_role("button", name="Confirm sign out").click()
         page.go_back()
@@ -1040,7 +1050,7 @@ def test_browser_authenticator_setup_backup_and_reset(
             pretend.codes[second["id"]]
         )
         page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("link", name="Signed in").click()
+        choose_settings(page)
         page.get_by_role("button", name=f"Remove {first['friendly_name']}").click()
         keep = page.get_by_label("Code from the one you are keeping")
         expect(keep).to_be_focused()
@@ -1062,7 +1072,7 @@ def test_browser_authenticator_setup_backup_and_reset(
         old = lost.pages[0]
         old.get_by_role("link", name="Go to Overview").click()
         expect(old.get_by_label("Email address")).to_be_visible()
-        page.get_by_role("link", name="Go to Overview").click()
+        page.get_by_role("link", name="Overview", exact=True).click()
         page.get_by_role("link", name="Transactions", exact=True).click()
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(1)

@@ -12,6 +12,8 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    choose_settings,
+    profile,
     running,
     sign_in,
 )
@@ -62,7 +64,7 @@ def test_browser_error_is_reported_without_what_the_page_held(
             page.set_viewport_size({"width": 1280, "height": 800})
             page.screenshot(path=f"{shots}/error-desktop.png")
         # The menu still works.
-        page.get_by_role("link", name="Settings").click()
+        choose_settings(page)
         expect(main.get_by_role("heading", name="Settings")).to_be_attached()
         expect(failed).to_have_count(0)
 
@@ -84,7 +86,7 @@ def test_browser_error_is_reported_without_what_the_page_held(
         guide = Path("docs/alerts.md").read_text()
         made_up = guide.split("```js\n")[1].split("```")[0]
         page.goto(url + "/settings")
-        expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+        expect(profile(page)).to_be_visible()
         # The code that listens for errors may arrive after the session.
         page.wait_for_load_state("networkidle")
         with page.expect_response("**/v1/browser-errors") as answer:

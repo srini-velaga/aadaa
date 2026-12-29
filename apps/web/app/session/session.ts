@@ -49,7 +49,7 @@ const NO_MATCH =
   "That code did not match. Check your authenticator app and try again.";
 
 const UNKNOWN_PASSKEY =
-  "This passkey can't open aadaa. Sign in with your email, then set up a new one under “Signed in”.";
+  "This passkey can't open aadaa. Sign in with your email, then set up a new one in Settings.";
 
 function unwrap<R extends { data: unknown; error: unknown }>(result: R) {
   if (result.error) throw result.error;
