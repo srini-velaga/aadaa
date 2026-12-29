@@ -9,6 +9,7 @@ import {
 } from "../../components/spending/monthly-spending";
 import type { SpendingRequests } from "../../components/spending/source";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
+import type { Recurring } from "../../components/overview/payments";
 import type { TransactionAccountOption } from "../../components/transactions/transactions.types";
 import { loadCashFlow, loadMonth } from "../../overview";
 import { loadTransactions } from "../../transactions";
@@ -36,9 +37,13 @@ export function DemoSpending({
 
 export function TransactionsClient({
   accounts,
+  recurring,
 }: {
   accounts: readonly TransactionAccountOption[] | null;
+  /** The list does not wait for it. */
+  recurring: Promise<Recurring | null>;
 }) {
+  const repeating = useAnswer(recurring);
   const params = useSearchParams();
   const [entry, setEntry] = useState(() => ({
     filters: readFilters(params),
@@ -69,6 +74,7 @@ export function TransactionsClient({
         history.pushState(null, "", appliedUrl.current);
       }}
       onLoadPage={(query) => loadTransactions(query)}
+      recurring={repeating}
       startAtResults={transactionUrl(entry.filters) !== "/transactions"}
     />
   );

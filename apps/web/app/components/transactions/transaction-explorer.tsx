@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { AlertCircle } from "lucide-react";
 import { TransactionDetail } from "./transaction-detail";
 import {
@@ -12,6 +19,8 @@ import {
 import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, otherSide } from "./transaction-sign";
 import { TransactionResults } from "./transaction-results";
+import { repeatsOf } from "./repeats";
+import type { OpenPayment, Recurring } from "../overview/payments";
 import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
@@ -85,6 +94,9 @@ export interface TransactionExplorerProps {
   /** Without it, the details do not ask about transfers. */
   onAnswerTransfer?: AnswerTransfer;
   changed?: AnsweredElsewhere;
+  /** Marks the payments that repeat. Left out until it is known. */
+  recurring?: Recurring | null;
+  onOpenPayment?: OpenPayment;
   /** Without it, a category cannot be used for similar transactions. */
   rules?: RuleSource;
   /** For a link to part of the list, which is below the spending. */
@@ -211,6 +223,8 @@ export function TransactionExplorer({
   changed,
   rules,
   startAtResults = false,
+  recurring,
+  onOpenPayment,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
   const [settledDateProblem, setSettledDateProblem] =
@@ -594,6 +608,8 @@ export function TransactionExplorer({
       status === "failed" && transaction.id !== selected?.id,
   );
 
+  const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
+
   return (
     <div ref={explorerRef} className="scroll-mt-4 space-y-6">
       <TransactionFiltersForm
@@ -626,6 +642,7 @@ export function TransactionExplorer({
 
       <TransactionResults
         state={state}
+        repeats={repeats}
         accounts={accounts}
         categories={categories}
         headingRef={headingRef}
@@ -654,6 +671,8 @@ export function TransactionExplorer({
       {selected ? (
         <TransactionDetail
           key={selected.id}
+          repeat={repeats.get(selected.id)}
+          onOpenPayment={onOpenPayment}
           other={other}
           onSwitch={openTransaction}
           transaction={selected}

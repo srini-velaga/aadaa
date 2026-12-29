@@ -7,19 +7,21 @@ import {
 } from "../cash-flow-view/model";
 import { categoryColor, fills } from "../category";
 import { formatTransactionDate } from "../transactions/transactions.format";
+import { rhythmNames } from "../transactions/repeats";
 import { price, type Payment } from "./payments";
 
-const rhythms = {
-  weekly: ["Weekly", 6],
-  every_two_weeks: ["Every two weeks", 6],
-  monthly: ["", 8],
-  quarterly: ["Quarterly", 4],
-  twice_a_year: ["Twice a year", 4],
-  yearly: ["Yearly", 3],
+/** How many payments of each rhythm the history draws. */
+const drawn = {
+  weekly: 6,
+  every_two_weeks: 6,
+  monthly: 8,
+  quarterly: 4,
+  twice_a_year: 4,
+  yearly: 3,
 } as const;
 export function schedule({ rhythm, next_on, last_on }: Payment) {
   if (!next_on) return "Stopped, last paid " + dayLabel(last_on);
-  const [name] = rhythms[rhythm];
+  const name = rhythm === "monthly" ? "" : rhythmNames[rhythm];
   return (name ? name + ", next " : "Next ") + dayLabel(next_on);
 }
 function label(date: string, rhythm: Payment["rhythm"]) {
@@ -31,7 +33,7 @@ function label(date: string, rhythm: Payment["rhythm"]) {
 }
 export function History({ payment }: { payment: Payment }) {
   const { rhythm, transactions, varies, category } = payment;
-  const rows = transactions.slice(0, rhythms[rhythm][1]).reverse();
+  const rows = transactions.slice(0, drawn[rhythm]).reverse();
   const high = Math.max(...rows.map((row) => size(row.amount)), 0.01);
   const color = categoryColor(category);
   return (
