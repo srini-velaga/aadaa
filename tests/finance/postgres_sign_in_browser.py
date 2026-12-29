@@ -6,7 +6,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from secrets import token_hex
@@ -305,6 +305,19 @@ def sign_out(page: Page) -> None:
     page.get_by_role("button", name="Confirm sign out").click()
 
 
+def opening_recorded(page: Page, name: str) -> AbstractContextManager[object]:
+    """Waits for the last request that a page sends by itself, a second after it opens.
+
+    After it, only what the test does can find out that the server ended the session.
+    """
+    return page.expect_response(
+        lambda response: (
+            response.url.endswith("/v1/page-openings")
+            and response.request.post_data_json == {"page": name}
+        )
+    )
+
+
 def email_code(page: Page, email: str) -> None:
     page.get_by_label("Email address").fill(email)
     page.get_by_role("button", name="Email me a code").click()
@@ -467,7 +480,11 @@ def test_browser_sign_in(
         expect(page).to_have_url(url + "/transactions")
         expect(email).to_be_visible()
         expect(rows).to_have_count(0)
-        sign_in(page, "sam.rivera@example.test")
+        # The other tabs would sign in too, and send requests of their own.
+        listener.close()
+        other.close()
+        with opening_recorded(page, "transactions"):
+            sign_in(page, "sam.rivera@example.test")
         expect(rows).to_have_count(1)
         expect(rows).to_contain_text("Synthetic shop of owner 2")
 
@@ -1070,7 +1087,8 @@ def test_browser_authenticator_setup_backup_and_reset(
         old.get_by_role("link", name="Go to Overview").click()
         expect(old.get_by_label("Email address")).to_be_visible()
         page.get_by_role("link", name="Overview", exact=True).click()
-        page.get_by_role("link", name="Transactions", exact=True).click()
+        with opening_recorded(page, "transactions"):
+            page.get_by_role("link", name="Transactions", exact=True).click()
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(1)
 

@@ -56,7 +56,7 @@ function Picker({
       <div
         role="group"
         aria-label="Trends"
-        className="mb-4 grid grid-cols-2 gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
+        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(max(5.5rem,40%),1fr))] gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
       >
         {sections.map((name) => (
           <button
@@ -83,7 +83,11 @@ function SpendingPicker({
   choose?: (view: SpendingChoice) => void;
 }) {
   return (
-    <div role="group" aria-label="Spending view" className="mb-2 flex gap-1">
+    <div
+      role="group"
+      aria-label="Spending view"
+      className="mb-2 flex flex-wrap gap-1"
+    >
       {spendingViews.map((name) => (
         <button
           key={name}
