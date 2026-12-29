@@ -31,7 +31,7 @@ describe("the review of a month", () => {
       "Net worth change +$1,920.00 Nov 30 to Dec 31, 2025",
     );
     expect(found).toContain("Card rewards About $23.10 Estimate");
-    expect(found).toContain("kept $1,840.00 $1,420.00 +$420.00");
+    expect(found).toContain("Kept $1,840.00 $1,420.00 +$420.00");
   });
 
   it("names a shortfall and gives it no percentage", () => {
@@ -102,6 +102,66 @@ describe("the review of a month", () => {
       "Some transactions of November are pending or need an answer from you, so the comparison can still change.",
     );
     expect(found).toContain("vs November");
+  });
+
+  it("says what changed, with exact amounts", () => {
+    const found = text(show("normal"));
+    expect(found).toContain(
+      "What changed You kept $420.00 more See breakdown Income +$300.00, spending -$120.00",
+    );
+    expect(found).toContain(
+      "Income rose $300.00 See breakdown Synthetic Employer accounted for all of it",
+    );
+    expect(found).toContain(
+      "Dining rose $145.00 See both months Corner Café accounted for $112.00",
+    );
+    // The details have the rest of it, and what is too small or too many to say.
+    expect(found).toContain(
+      "Dining Corner Café +$112.00, others +$33.00 $305.00 $160.00 +$145.00",
+    );
+    expect(found).toContain("Groceries $2,655.00 $2,780.00 -$125.00");
+  });
+
+  it("says that nothing was kept in a month that cost more", () => {
+    const found = text(show("overspent"));
+    expect(found).toContain("Income fell $7,700.00");
+    expect(found).toContain("Dining fell $5,767.66");
+    expect(found).toContain("$1,932.34 less was left over");
+    expect(found).not.toContain("You kept");
+
+    const mixed = structuredClone(recaps("normal")!);
+    mixed.months[0].change!.parts!.headlines[1].party!.alone = false;
+    expect(text(show("normal", { recaps: mixed }))).toContain(
+      "Synthetic Employer accounted for $300.00",
+    );
+
+    const better = structuredClone(recaps("overspent")!);
+    better.months[1].kept = "-812.34";
+    const { change } = better.months[0];
+    change!.income = "0.00";
+    change!.parts!.headlines[2].change = "300.00";
+    const shown = text(show("overspent", { recaps: better }));
+    expect(shown).toContain(
+      "You overspent $300.00 less See breakdown Income unchanged, spending -$5,767.66",
+    );
+
+    const kept = structuredClone(recaps("normal")!);
+    kept.months[1].kept = "-420.00";
+    expect(text(show("normal", { recaps: kept }))).toContain(
+      "$420.00 more was left over",
+    );
+  });
+
+  it("says when nothing changed much, and nothing without a comparison", () => {
+    expect(text(show("quiet"))).toContain(
+      "No single change of $50.00 or more from November.",
+    );
+    for (const name of ["missing", "unsaved", "old-parts"])
+      expect(text(show(name))).not.toContain("What changed");
+    expect(text(show("normal", { month: "2025-11" }))).not.toContain(
+      "What changed",
+    );
+    expect(text(show("old-parts"))).toContain("Kept $1,840.00 $1,420.00");
   });
 
   it("dates an older balance", () => {

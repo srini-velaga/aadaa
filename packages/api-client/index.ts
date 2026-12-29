@@ -2852,6 +2852,30 @@ export interface components {
              */
             category: components["schemas"]["Category"] | string | null;
         };
+        /** ChangedCategory */
+        ChangedCategory: {
+            /**
+             * Amount
+             * @description Negative when refunds exceed purchases.
+             */
+            amount: string;
+            /**
+             * Before
+             * @description In the period before. Null when the two cannot be compared.
+             */
+            before: string | null;
+            /**
+             * Category
+             * @description Null is uncategorized spending. An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Change
+             * @description Positive when more was spent than before.
+             */
+            change: string | null;
+            party: components["schemas"]["ChangeParty"] | null;
+        };
         /** ChangedCategoryRule */
         ChangedCategoryRule: {
             /**
@@ -2876,6 +2900,96 @@ export interface components {
              * @description Unique among the owner's own categories and the built-in ones. Letter case and extra spaces make no difference.
              */
             name: string;
+        };
+        /** ChangedSource */
+        ChangedSource: {
+            /**
+             * Amount
+             * @description Negative when more was taken back than paid.
+             */
+            amount: string;
+            /**
+             * Before
+             * @description In the month before.
+             */
+            before: string;
+            /**
+             * Change
+             * @description Positive when more came in than before.
+             */
+            change: string;
+            /**
+             * Name
+             * @description From its newest transaction.
+             */
+            name: string | null;
+        };
+        /** ChangeHeadline */
+        ChangeHeadline: {
+            /**
+             * Category
+             * @description Only for spending, where null is uncategorized.
+             */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Change
+             * @description Positive when this month has more.
+             */
+            change: string;
+            part: components["schemas"]["ChangePart"];
+            /** @description Null when nobody made up half of it, or some have no name. */
+            party: components["schemas"]["ChangeParty"] | null;
+        };
+        /**
+         * ChangePart
+         * @enum {string}
+         */
+        ChangePart: "kept" | "income" | "spending";
+        /** ChangeParts */
+        ChangeParts: {
+            /**
+             * Categories
+             * @description Adds up to the spending.
+             */
+            categories: components["schemas"]["ChangedCategory"][];
+            /**
+             * Headlines
+             * @description Up to 3 changes that reach the threshold, the largest first. What was kept is left out when another change is about all of it.
+             */
+            headlines: components["schemas"]["ChangeHeadline"][];
+            /**
+             * Sources
+             * @description Adds up to the income.
+             */
+            sources: components["schemas"]["ChangedSource"][];
+            /**
+             * Threshold
+             * @description The smallest change that is a headline.
+             */
+            threshold: string;
+        };
+        /**
+         * ChangeParty
+         * @description The payer or merchant that made up at least half of a change.
+         */
+        ChangeParty: {
+            /**
+             * Alone
+             * @description Whether nobody else changed.
+             */
+            alone: boolean;
+            /**
+             * Change
+             * @description In the direction of the whole change.
+             */
+            change: string;
+            /** Name */
+            name: string;
+            /**
+             * Rest
+             * @description What everyone else changed by.
+             */
+            rest: string;
         };
         /** Choices */
         Choices: {
@@ -3313,6 +3427,8 @@ export interface components {
             income: string;
             /** Kept */
             kept: string;
+            /** @description Where it came from, as in the cash flow breakdown. */
+            parts: components["schemas"]["ChangeParts"] | null;
             /** Spending */
             spending: string;
         };

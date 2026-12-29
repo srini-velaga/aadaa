@@ -8,8 +8,15 @@ from uuid import UUID
 from fastapi import APIRouter
 from financial_core.accounts import Money
 from financial_core.breakdown import Interval
-from financial_core.ledger import Transaction
+from financial_core.ledger import Category, Transaction
 from financial_core.recap import MonthRecap, NetWorthMonth, RecapChange, month_recaps
+from financial_core.what_changed import (
+    MOST,
+    WORTH_SAYING,
+    ChangePart,
+    Party,
+    WhatChanged,
+)
 from pydantic import BaseModel, Field
 
 from database import sample_card
@@ -22,6 +29,7 @@ from database.refresh import last_readings
 from database.sync import load_ledger_and_gaps
 
 from .accounts import Access, today
+from .breakdown import SpentCategory, _compared
 from .demo import DemoAccess
 from .overview import (
     Amount,
@@ -39,12 +47,58 @@ UNLISTED_AFTER = timedelta(days=7)
 Month = Annotated[str, Field(description="YYYY-MM, as the cash flow breakdown has it.")]
 
 
+class ChangeParty(BaseModel):
+    """The payer or merchant that made up at least half of a change."""
+
+    name: str
+    change: str = Field(description="In the direction of the whole change.")
+    rest: str = Field(description="What everyone else changed by.")
+    alone: bool = Field(description="Whether nobody else changed.")
+
+
+class ChangeHeadline(BaseModel):
+    part: ChangePart
+    category: Category | UUID | None = Field(
+        description="Only for spending, where null is uncategorized."
+    )
+    change: str = Field(description="Positive when this month has more.")
+    party: ChangeParty | None = Field(
+        description="Null when nobody made up half of it, or some have no name."
+    )
+
+
+class ChangedSource(BaseModel):
+    name: str | None = Field(description="From its newest transaction.")
+    amount: str = Field(description="Negative when more was taken back than paid.")
+    before: str = Field(description="In the month before.")
+    change: str = Field(description="Positive when more came in than before.")
+
+
+class ChangedCategory(SpentCategory):
+    party: ChangeParty | None
+
+
+class ChangeParts(BaseModel):
+    threshold: str = Field(description="The smallest change that is a headline.")
+    headlines: list[ChangeHeadline] = Field(
+        description=(
+            f"Up to {MOST} changes that reach the threshold, the largest first. What "
+            "was kept is left out when another change is about all of it."
+        )
+    )
+    sources: list[ChangedSource] = Field(description="Adds up to the income.")
+    categories: list[ChangedCategory] = Field(description="Adds up to the spending.")
+
+
 class Change(BaseModel):
     """Positive when this month has more than the one before."""
 
     income: str
     spending: str
     kept: str
+    parts: ChangeParts | None = Field(
+        description="Where it came from, as in the cash flow breakdown."
+    )
 
 
 class NetWorthMove(BaseModel):
@@ -144,11 +198,52 @@ def _known(amount: Money) -> str:
     return _text(amount) or ""
 
 
+def _party(party: Party | None) -> ChangeParty | None:
+    if party is None:
+        return None
+    return ChangeParty(
+        name=party.name,
+        change=_known(party.change),
+        rest=_known(party.rest),
+        alone=party.alone,
+    )
+
+
+def _parts(parts: WhatChanged) -> ChangeParts:
+    return ChangeParts(
+        threshold=str(WORTH_SAYING),
+        headlines=[
+            ChangeHeadline(
+                part=headline.part,
+                category=headline.category,
+                change=_known(headline.change),
+                party=_party(headline.party),
+            )
+            for headline in parts.headlines
+        ],
+        sources=[
+            ChangedSource.model_validate({"name": name, **_compared(share)})
+            for name, share in parts.sources
+        ],
+        categories=[
+            ChangedCategory.model_validate(
+                {
+                    "category": found.category,
+                    "party": _party(found.party),
+                    **_compared(found.share),
+                }
+            )
+            for found in parts.categories
+        ],
+    )
+
+
 def _change(change: RecapChange) -> Change:
     return Change(
         income=_known(change.income),
         spending=_known(change.spending),
         kept=_known(change.kept),
+        parts=_parts(change.parts) if change.parts else None,
     )
 
 

@@ -29,7 +29,7 @@ export type Line = {
 
 export const magnitude = (amount: string) => amount.replace(/^-/, "");
 export const size = (amount: string) => Math.abs(toPlotNumber(amount) ?? 0);
-const nonzero = (amount: string) => amountDirection(amount) !== "none";
+export const nonzero = (amount: string) => amountDirection(amount) !== "none";
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",

@@ -3,6 +3,8 @@
 import type { components } from "@finance/api-client";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { Fragment, useRef, type Ref } from "react";
+import { useCategories } from "../category-list";
 import {
   dayLabel,
   magnitude,
@@ -17,8 +19,10 @@ import { BigAmount, linkClass } from "../overview/tile";
 import {
   accountName,
   amountDirection,
+  categoryLabel,
   formatTransactionDate as date,
 } from "../transactions/transactions.format";
+import { both, WhatChanged } from "./what-changed";
 
 export type Recaps = components["schemas"]["Recaps"];
 export type Recap = Recaps["months"][number];
@@ -127,13 +131,63 @@ function Notes({
   );
 }
 
-const cell = "py-2 pl-3 text-right whitespace-nowrap tabular-nums";
+const cell = "py-2 pl-2 text-right whitespace-nowrap tabular-nums sm:pl-3";
 
-function Details({ recap, before }: { recap: Recap; before?: Recap }) {
+function Row({
+  name,
+  note,
+  amount,
+  before,
+  change,
+  part = false,
+}: {
+  name: string;
+  note?: string;
+  amount: string | null;
+  /** Left out where there is no comparison. */
+  before?: string | null;
+  change?: string | null;
+  /** Whether it is one of those that make up the row above them. */
+  part?: boolean;
+}) {
+  const weight = part ? "font-normal" : "font-semibold";
+  return (
+    <tr className="border-b border-ink/10 align-top">
+      <th
+        scope="row"
+        className={`min-w-20 py-2 break-words ${weight} ${part ? "pl-2 sm:pl-3" : ""}`}
+      >
+        {name}
+        {note && <span className="block font-normal text-muted">{note}</span>}
+      </th>
+      <td className={`${cell} ${weight}`}>{exactMoney(amount)}</td>
+      {before != null && change != null && (
+        <>
+          <td className={`${cell} ${weight}`}>{exactMoney(before)}</td>
+          <td className={`${cell} ${weight}`}>
+            {signed(change, exactMoney(change))}
+          </td>
+        </>
+      )}
+    </tr>
+  );
+}
+
+function Details({
+  recap,
+  before,
+  ref,
+}: {
+  recap: Recap;
+  before?: Recap;
+  ref: Ref<HTMLDetailsElement>;
+}) {
+  const categories = useCategories();
   const { change: changes, net_worth: worth } = recap;
+  const parts = changes?.parts;
   const compared = changes ? before : undefined;
   return (
-    <details className="mt-3 border-t border-ink/10 pt-2">
+    <details ref={ref} className="mt-3 border-t border-ink/10 pt-2">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 leading-6 font-semibold focus-visible:outline-2 focus-visible:outline-ink">
         View details
       </summary>
@@ -166,23 +220,35 @@ function Details({ recap, before }: { recap: Recap; before?: Recap }) {
           </thead>
           <tbody>
             {(["income", "spending", "kept"] as const).map((name) => (
-              <tr key={name} className="border-b border-ink/10">
-                <th
-                  scope="row"
-                  className="py-2 font-normal whitespace-nowrap capitalize"
-                >
-                  {name}
-                </th>
-                <td className={cell}>{exactMoney(recap[name])}</td>
-                {compared && changes && (
-                  <>
-                    <td className={cell}>{exactMoney(compared[name])}</td>
-                    <td className={cell}>
-                      {signed(changes[name], exactMoney(changes[name]))}
-                    </td>
-                  </>
-                )}
-              </tr>
+              <Fragment key={name}>
+                <Row
+                  name={name[0].toUpperCase() + name.slice(1)}
+                  amount={recap[name]}
+                  before={compared && compared[name]}
+                  change={changes?.[name]}
+                />
+                {compared &&
+                  name === "income" &&
+                  parts?.sources.map((source, index) => (
+                    <Row
+                      key={index}
+                      {...source}
+                      name={source.name ?? "No name"}
+                      part
+                    />
+                  ))}
+                {compared &&
+                  name === "spending" &&
+                  parts?.categories.map(({ category, party, ...amounts }) => (
+                    <Row
+                      key={category}
+                      {...amounts}
+                      name={categoryLabel(category, categories)}
+                      note={party && !party.alone ? both(party) : undefined}
+                      part
+                    />
+                  ))}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -243,6 +309,7 @@ export function Review({
   /** Called before the page is left, so that Back comes to this month. */
   remember: (month: string) => void;
 }) {
+  const details = useRef<HTMLDetailsElement>(null);
   const at = Math.max(
     months.findIndex((each) => each.month === month),
     0,
@@ -266,6 +333,11 @@ export function Review({
     changes && before ? ` vs ${periodName(before.month, true)}` : "";
   const open = (button: HTMLButtonElement) =>
     show({ period: recap.month, compare: false }, () => button.focus());
+  function openDetails() {
+    if (!details.current) return;
+    details.current.open = true;
+    details.current.querySelector("summary")?.focus();
+  }
   const step = (by: number) => () => choose(months[at + by].month);
   return (
     <section
@@ -359,8 +431,16 @@ export function Review({
           </li>
         )}
       </ul>
+      {before && (
+        <WhatChanged
+          recap={recap}
+          before={before}
+          show={show}
+          openDetails={openDetails}
+        />
+      )}
       <TransactionsLink recap={recap} onOpen={onOpen} remember={remember} />
-      <Details key={recap.month} recap={recap} before={before} />
+      <Details key={recap.month} ref={details} recap={recap} before={before} />
     </section>
   );
 }

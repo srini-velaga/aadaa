@@ -170,10 +170,22 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             expect(result).to_contain_text("more spent than November")
             main.get_by_role("button", name="Review", exact=True).click()
             review = main.get_by_role("region", name="Monthly review")
-            heading = review.get_by_role("heading")
+            heading = review.get_by_role("heading", level=2)
             expect(heading).to_have_text("December 2025 in review")
             expect(review).to_contain_text("You overspent$683.13")
             expect(review).to_contain_text("vs November")
+            # The same comparison, with the merchants and purchases of both months.
+            car = review.get_by_role("button", name=re.compile("^Transport rose"))
+            expect(car).to_contain_text("See both months")
+            car.click()
+            view = page.get_by_role("dialog", name="Cash flow")
+            expect(view.get_by_role("button", name="Compare")).to_have_attribute(
+                "aria-pressed", "true"
+            )
+            both = view.get_by_role("region", name="Transport")
+            expect(both).to_contain_text("in November")
+            view.get_by_role("button", name="Back to Review").click()
+            expect(car).to_be_focused()
             review.get_by_role("button", name="Earlier month").click()
             expect(heading).to_have_text("November 2025 in review")
             # Leaving for each of the figures and going back keeps the month.
@@ -188,8 +200,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
                 page.go_back()
                 expect(heading).to_have_text("November 2025 in review")
             # The full screen view can move to a year, but it was opened for November.
-            review.get_by_role("button", name="Spending").click()
-            view = page.get_by_role("dialog", name="Cash flow")
+            review.get_by_role("button", name=re.compile("^Spending")).click()
             view.get_by_role("button", name="Year", exact=True).click()
             view.get_by_role("button", name=re.compile("^Transport")).click()
             view.get_by_role("link", name=re.compile("^View .*purchases?")).click()
