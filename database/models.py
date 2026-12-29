@@ -567,6 +567,56 @@ class PlannedPaymentRow(Base):
     )
 
 
+class SavingsGoal(Base):
+    """What its owner wants to save for, in USD. See ADR 0057."""
+
+    __tablename__ = "savings_goals"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    target: Mapped[Decimal]
+    # What there was before the first progress.
+    start_amount: Mapped[Decimal]
+    # The first day of a month.
+    starts_on: Mapped[date]
+    due_on: Mapped[date | None]
+    # The owner's own amount for each month, instead of the suggestion.
+    monthly: Mapped[Decimal | None]
+    paused: Mapped[bool]
+    __table_args__ = (
+        sa.CheckConstraint("target > 0 AND target < 'Infinity'", name="goal_target"),
+        sa.CheckConstraint(
+            "start_amount >= 0 AND start_amount < 'Infinity'", name="goal_start"
+        ),
+        sa.CheckConstraint("monthly > 0 AND monthly < 'Infinity'", name="goal_monthly"),
+        sa.CheckConstraint("extract(day FROM starts_on) = 1", name="goal_starts_on"),
+    )
+
+
+class GoalProgress(Base):
+    """What the owner says they added to a goal, or took out if below zero."""
+
+    __tablename__ = "goal_progress"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    goal_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    amount: Mapped[Decimal]
+    made_on: Mapped[date]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "goal_id"],
+            ["savings_goals.owner_id", "savings_goals.id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint(
+            "amount <> 0 AND amount > '-Infinity' AND amount < 'Infinity'",
+            name="goal_progress_amount",
+        ),
+    )
+
+
 class CategoryRule(Base):
     """The category that the owner always wants for a merchant or a keyword.
 

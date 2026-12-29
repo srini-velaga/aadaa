@@ -84,6 +84,8 @@ def _verified(
                 AND row_security_active('public.payday_deposits')
                 AND row_security_active('public.not_paydays')
                 AND row_security_active('public.planned_payments')
+                AND row_security_active('public.savings_goals')
+                AND row_security_active('public.goal_progress')
                 AND row_security_active('public.category_rules')
                 AND row_security_active('public.own_categories')
                 AND row_security_active('public.securities')

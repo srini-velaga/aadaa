@@ -12,6 +12,7 @@ import { handOver } from "../transactions/handover";
 import { inTurn } from "../transactions/private";
 import { together } from "../../components/overview/payments";
 import { cashAheadSource } from "../trends/cash-ahead";
+import { goalSource } from "../trends/goals";
 import { paydaySource } from "../trends/paydays";
 import { sendToForecast } from "../../components/cash-flow-view/return";
 import { loadRecurring } from "./recurring/private";
@@ -29,6 +30,7 @@ export function privateSource(session: Session): OverviewSource {
     rewards: rewardsSource(session),
     paydays: paydaySource(session),
     cashAhead: cashAheadSource(session),
+    goals: goalSource(session),
     openCashAhead: (id) => sendToForecast({ sessionId: owner }, id),
     loadHistory: (id) =>
       current() ? loadHistory(session, id) : Promise.resolve(null),

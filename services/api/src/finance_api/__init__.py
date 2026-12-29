@@ -22,6 +22,7 @@ from .category_rules import router as category_rules
 from .connections import router as connections
 from .downloads import router as downloads
 from .errors import handle_errors
+from .goals import router as goals
 from .holdings import router as holdings
 from .imports import router as imports
 from .limits import BodyLimit
@@ -58,6 +59,7 @@ app.include_router(recurring)
 app.include_router(bill_schedules)
 app.include_router(paydays)
 app.include_router(cash_ahead)
+app.include_router(goals)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)
