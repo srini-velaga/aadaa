@@ -1,5 +1,6 @@
 import type { components } from "@finance/api-client";
 import {
+  ArrowRightLeft,
   Banknote,
   Car,
   CircleQuestionMark,
@@ -11,7 +12,6 @@ import {
   Landmark,
   Percent,
   Plane,
-  Repeat,
   Send,
   Shapes,
   ShoppingBag,
@@ -29,7 +29,7 @@ type Category = components["schemas"]["Category"];
 // A category that the API adds has to get an icon here before this compiles.
 const icons: Record<Category, LucideIcon> = {
   income: Banknote,
-  transfer: Repeat,
+  transfer: ArrowRightLeft,
   card_payment: CreditCard,
   received_from_people: HandCoins,
   housing: House,
@@ -56,6 +56,8 @@ const tiles = {
   groceries: "bg-groceries-tint text-groceries-text",
   utilities: "bg-utilities-tint text-utilities-text",
   dining: "bg-dining-tint text-dining-text",
+  health: "bg-health-tint text-health-text",
+  shopping: "bg-shopping-tint text-shopping-text",
   other: "bg-other-tint text-other-text",
 };
 export type CategoryColor = keyof typeof tiles;
@@ -67,6 +69,8 @@ export const fills: Record<CategoryColor, string> = {
   groceries: "bg-groceries",
   utilities: "bg-utilities",
   dining: "bg-dining",
+  health: "bg-health",
+  shopping: "bg-shopping",
   other: "bg-other",
 };
 
@@ -119,23 +123,6 @@ export function AutoMark() {
   return (
     <span className="inline-block rounded-full bg-mint px-2 text-xs leading-5 font-medium text-ink">
       Auto
-    </span>
-  );
-}
-
-/** Its name on its own color. */
-export function CategoryChip({
-  category,
-  label,
-}: {
-  category: string | null;
-  label: string;
-}) {
-  return (
-    <span
-      className={`inline-block rounded-full px-3 py-0.5 text-sm font-medium ${tiles[categoryColor(category)]}`}
-    >
-      {label}
     </span>
   );
 }

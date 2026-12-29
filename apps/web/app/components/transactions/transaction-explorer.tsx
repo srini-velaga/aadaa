@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -8,7 +9,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { AlertCircle } from "lucide-react";
+import Link from "next/link";
+import { Retry } from "../report";
+import { AlertCircle, Check } from "lucide-react";
 import { TransactionDetail } from "./transaction-detail";
 import {
   explorerReducer,
@@ -20,7 +23,11 @@ import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, otherSide } from "./transaction-sign";
 import { TransactionResults } from "./transaction-results";
 import { repeatsOf } from "./repeats";
-import type { OpenPayment, Recurring } from "../overview/payments";
+import {
+  recurringPath,
+  type OpenPayment,
+  type Recurring,
+} from "../overview/payments";
 import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
@@ -101,7 +108,11 @@ export interface TransactionExplorerProps {
   onOpenPayment?: OpenPayment;
   /** Without it, a category cannot be used for similar transactions. */
   rules?: RuleSource;
-  /** For a link to part of the list, which is below the spending. */
+  importLink?: ReactNode;
+  review?: ReactNode;
+  reviewCount?: number;
+  retryRecurring?: () => void;
+  /** For a link to part of the list. */
   startAtResults?: boolean;
 }
 
@@ -226,6 +237,10 @@ export function TransactionExplorer({
   answeredCard,
   rules,
   startAtResults = false,
+  importLink,
+  review,
+  reviewCount,
+  retryRecurring,
   recurring,
   onOpenPayment,
 }: TransactionExplorerProps) {
@@ -329,6 +344,17 @@ export function TransactionExplorer({
       });
   }, [answeredCard, request]);
 
+  const [view, setView] = useState<"All" | "Needs review" | "Recurring">("All");
+  const reviewing = view === "Needs review";
+  const recurringOnly = view === "Recurring";
+  useEffect(() => {
+    function followLink() {
+      setView(location.hash === "#review" ? "Needs review" : "All");
+    }
+    followLink();
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, []);
   const explorerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!startAtResults) return;
@@ -629,7 +655,7 @@ export function TransactionExplorer({
   const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
 
   return (
-    <div ref={explorerRef} className="scroll-mt-4 space-y-6">
+    <div ref={explorerRef} className="scroll-mt-4 space-y-3">
       <TransactionFiltersForm
         filters={draft}
         accounts={accounts}
@@ -645,6 +671,61 @@ export function TransactionExplorer({
         onClear={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
       />
 
+      {(review || retryRecurring || recurring) && (
+        <div
+          role="group"
+          aria-label="Transaction views"
+          className="flex flex-wrap gap-1"
+        >
+          {(["All", "Needs review", "Recurring"] as const).map((choice) => {
+            if (choice === "Needs review" && !review) return null;
+            if (choice === "Recurring" && !retryRecurring && !recurring)
+              return null;
+            const active = view === choice;
+            return (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  if (location.hash === "#review" && choice !== "Needs review")
+                    history.replaceState(
+                      history.state,
+                      "",
+                      location.pathname + location.search,
+                    );
+                  setView(choice);
+                }}
+                className={`inline-flex cursor-pointer min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4 ${active ? "bg-ink text-white" : "text-ink hover:bg-white"}`}
+              >
+                {active && <Check size={14} aria-hidden />}
+                {choice}
+                {choice === "Needs review" &&
+                  !!reviewCount &&
+                  ` ${reviewCount}`}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {/* Keep the queue mounted so a saved answer can still be taken back. */}
+      {review && <div hidden={!reviewing}>{review}</div>}
+      {recurringOnly &&
+        (recurring === null && retryRecurring ? (
+          <Retry name="Recurring payments" retry={retryRecurring} />
+        ) : !recurring ? (
+          <p role="status">Loading recurring payments…</p>
+        ) : (
+          <p className="text-sm text-muted">
+            Loaded rows only · Up to 12 per payment.{" "}
+            <Link
+              href={recurringPath}
+              className="inline-flex min-h-11 items-center text-action underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              All recurring payments
+            </Link>
+          </p>
+        ))}
       {unseenFailures.map(({ key, subject, transaction, dismiss }) => (
         <UnsavedChange
           key={subject + key}
@@ -658,26 +739,30 @@ export function TransactionExplorer({
         />
       ))}
 
-      <TransactionResults
-        state={state}
-        repeats={repeats}
-        accounts={accounts}
-        categories={categories}
-        headingRef={headingRef}
-        onOpen={openTransaction}
-        onLoadMore={() => {
-          if (state.more !== "loading") {
-            void request(state.applied, state.nextCursor);
-          }
-        }}
-        onRetry={() => {
-          void request(state.applied, null);
-          headingRef.current?.focus();
-        }}
-        onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
-        onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
-        onDownload={onDownload}
-      />
+      {(!recurringOnly || recurring) && (
+        <TransactionResults
+          importLink={importLink}
+          recurringOnly={recurringOnly}
+          state={state}
+          repeats={repeats}
+          accounts={accounts}
+          categories={categories}
+          headingRef={headingRef}
+          onOpen={openTransaction}
+          onLoadMore={() => {
+            if (state.more !== "loading") {
+              void request(state.applied, state.nextCursor);
+            }
+          }}
+          onRetry={() => {
+            void request(state.applied, null);
+            headingRef.current?.focus();
+          }}
+          onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
+          onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
+          onDownload={recurringOnly ? undefined : onDownload}
+        />
+      )}
 
       {selected ? (
         <TransactionDetail

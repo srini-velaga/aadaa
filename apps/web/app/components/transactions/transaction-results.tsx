@@ -1,7 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, type RefObject } from "react";
-import { AlertCircle, TriangleAlert } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  AlertCircle,
+  ChevronRight,
+  CircleCheck,
+  Clock,
+  TriangleAlert,
+} from "lucide-react";
 import {
   displayRows,
   rowCategory,
@@ -10,7 +22,7 @@ import {
   TransactionAmount,
   type DisplayRow,
 } from "./transaction-sign";
-import { AutoMark, CategoryChip, CategoryIcon } from "../category";
+import { AutoMark, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
 import { RepeatMark, type Repeats } from "./repeats";
@@ -47,6 +59,8 @@ interface Labels {
 
 export interface TransactionResultsProps extends Labels {
   state: ExplorerState;
+  importLink?: ReactNode;
+  recurringOnly?: boolean;
   repeats?: Repeats;
   /** Receives focus when the control that had it goes away. */
   headingRef?: RefObject<HTMLHeadingElement | null>;
@@ -60,7 +74,7 @@ export interface TransactionResultsProps extends Labels {
 
 // Whole class names, because Tailwind only finds those.
 const columns =
-  "lg:grid-cols-[7.5rem_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_11.5rem]";
+  "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_11.5rem]";
 /** Below lg these columns, and why it does not count, are one text under the merchant. */
 const column = "max-lg:sr-only";
 
@@ -85,22 +99,31 @@ function TransactionRow({
   // The one line on phones has no room for the same words twice.
   const shortLabel = rowCategory(transaction, categories, sign);
   const repeat = repeats?.get(transaction.id);
+  const transfer =
+    transaction.exclusion?.kind === "internal_transfer" ||
+    transaction.exclusion?.kind === "card_payment";
   const account =
     other && sign ? (
-      <TransactionSign sign={sign} />
+      <span className="block text-muted">{sign.label}</span>
     ) : (
       accountName(transaction.accountId, accounts)
     );
   return (
     <tr
       role="row"
-      className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] hover:bg-page lg:min-h-16 lg:py-2 ${columns}`}
+      className={`relative grid grid-cols-[minmax(0,1fr)_fit-content(46%)] items-center gap-x-2 lg:gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] border-b border-ink/8 last:border-0 hover:bg-page lg:min-h-16 lg:py-2 ${columns}`}
     >
-      <td role="cell" id={`${id}-date`} className={`${column} text-sm`}>
+      <td role="cell" id={`${id}-date`} className="sr-only">
         <time dateTime={transaction.date}>{date}</time>
       </td>
-      <td role="cell" className="flex min-w-0 items-center gap-3">
-        <CategoryIcon category={category} categories={categories} />
+      <td
+        role="cell"
+        className="flex min-w-0 items-start gap-2 lg:items-center lg:gap-3"
+      >
+        <CategoryIcon
+          category={transfer ? "transfer" : category}
+          categories={categories}
+        />
         <div className="min-w-0">
           <button
             type="button"
@@ -117,27 +140,35 @@ function TransactionRow({
             {transaction.merchant ?? "Unknown merchant"}
           </button>
           <p aria-hidden="true" className="text-sm text-muted lg:hidden">
-            {date}
-            {shortLabel && ` · ${shortLabel}`}{" "}
-            {shortLabel && automatic ? <AutoMark /> : null}
+            {shortLabel}
+            {shortLabel && automatic ? (
+              <>
+                {" "}
+                <AutoMark />
+              </>
+            ) : null}
             {repeat && (
               <>
                 {" · "}
                 <RepeatMark payment={repeat} />
               </>
             )}
-            <span className="block">{account}</span>
+            {shortLabel && !other && " · "}
+            {account}
           </p>
           {sign && !other && (
             <span id={`${id}-sign`}>
-              <TransactionSign sign={sign} />
+              {transfer ? (
+                <span className="block text-sm text-muted">{sign.label}</span>
+              ) : (
+                <TransactionSign sign={sign} />
+              )}
             </span>
           )}
         </div>
       </td>
-      <td role="cell" id={`${id}-category`} className={column}>
-        <CategoryChip category={category} label={label} />{" "}
-        {automatic ? <AutoMark /> : null}{" "}
+      <td role="cell" id={`${id}-category`} className={`${column} text-sm`}>
+        {label} {automatic ? <AutoMark /> : null}{" "}
         {repeat && (
           <span className="text-sm text-muted">
             <RepeatMark payment={repeat} />
@@ -150,9 +181,14 @@ function TransactionRow({
       <td
         role="cell"
         id={`${id}-amount`}
-        className={`text-right tabular-nums ${sign ? "font-normal text-muted" : "font-semibold"}`}
+        className={`relative pointer-events-none pr-4 text-right tabular-nums ${sign ? "font-normal text-muted" : "font-semibold"}`}
       >
         <TransactionAmount transaction={transaction} moved={!!other} />
+        <ChevronRight
+          aria-hidden
+          size={14}
+          className="absolute right-0 top-1/2 -translate-y-1/2 text-muted"
+        />
       </td>
     </tr>
   );
@@ -164,7 +200,7 @@ function TransactionSection({
   items,
   ...rowProps
 }: Labels & {
-  title: string;
+  title: "Posted" | "Pending";
   note?: string;
   items: readonly DisplayRow[];
   repeats?: Repeats;
@@ -172,18 +208,15 @@ function TransactionSection({
 }) {
   const headingId = useId();
   if (items.length === 0) return null;
+  const Status = title === "Pending" ? Clock : CircleCheck;
   return (
     <section aria-labelledby={headingId} className={TILE_CLASS}>
-      <h3 id={headingId} className="text-xl font-bold tracking-tight">
+      <h3 id={headingId} className="sr-only">
         {title}
       </h3>
       {note ? <p className="text-sm leading-6 text-muted">{note}</p> : null}
       {/* The roles stay when the rows are laid out as grids. */}
-      <table
-        role="table"
-        aria-labelledby={headingId}
-        className="mt-3 block w-full"
-      >
+      <table role="table" aria-labelledby={headingId} className="block w-full">
         <thead role="rowgroup" className={`${column} lg:block`}>
           <tr
             role="row"
@@ -195,7 +228,7 @@ function TransactionSection({
                   key={name}
                   role="columnheader"
                   scope="col"
-                  className="font-normal last:text-right"
+                  className="font-normal first:sr-only last:pr-4 last:text-right"
                 >
                   {name}
                 </th>
@@ -203,18 +236,53 @@ function TransactionSection({
             )}
           </tr>
         </thead>
-        <tbody role="rowgroup" className="block divide-y divide-ink/8">
-          {items.map(({ transaction, other }) => (
-            <TransactionRow
-              key={transaction.id}
-              transaction={transaction}
-              other={other}
-              {...rowProps}
-            />
-          ))}
-        </tbody>
+        {Array.from(
+          Map.groupBy(items, ({ transaction }) => transaction.date),
+          ([day, rows]) => (
+            <tbody key={day} role="rowgroup" className="block [&+tbody]:pt-4">
+              <tr role="row" className="block">
+                <th
+                  role="rowheader"
+                  scope="rowgroup"
+                  colSpan={5}
+                  className="block py-1 text-left text-sm font-semibold text-muted tabular-nums"
+                >
+                  <Status
+                    aria-hidden
+                    size={14}
+                    className="mr-1 inline align-[-2px]"
+                  />
+                  <time dateTime={day}>{formatTransactionDate(day)}</time> ·{" "}
+                  {title}
+                </th>
+              </tr>
+              {rows.map((row) => (
+                <TransactionRow
+                  key={row.transaction.id}
+                  {...row}
+                  {...rowProps}
+                />
+              ))}
+            </tbody>
+          ),
+        )}
       </table>
     </section>
+  );
+}
+
+export function PendingTransactions({
+  announce = true,
+}: {
+  announce?: boolean;
+}) {
+  return (
+    <div className="space-y-4">
+      <p role={announce ? "status" : undefined} className="min-h-28">
+        Loading transactions…
+      </p>
+      <LoadingRows />
+    </div>
   );
 }
 
@@ -236,12 +304,21 @@ function LoadingRows() {
   );
 }
 
-function summarize(state: ExplorerState): string {
+function summarize(state: ExplorerState, recurringOnly: boolean): string {
   if (state.phase === "loading") return "Loading transactions…";
   if (state.phase === "failed") return "Transactions did not load.";
   if (state.more === "loading") return "Loading more transactions…";
   const count = state.items.length;
   const missing = state.coverageGaps.length > 0;
+  if (recurringOnly) {
+    const found =
+      count === 1
+        ? "1 recurring transaction"
+        : `${count} recurring transactions`;
+    return state.nextCursor === null
+      ? found
+      : found + ". Load more to keep looking.";
+  }
   if (count === 0) {
     return state.nextCursor === null
       ? "Showing 0 transactions."
@@ -256,7 +333,9 @@ function summarize(state: ExplorerState): string {
 }
 
 export function TransactionResults({
-  state,
+  state: loaded,
+  importLink,
+  recurringOnly = false,
   accounts,
   categories,
   headingRef,
@@ -269,6 +348,10 @@ export function TransactionResults({
   repeats,
 }: TransactionResultsProps) {
   const headingId = useId();
+  // Keep the cursor and coverage of the server query while narrowing the visible rows.
+  const state = recurringOnly
+    ? { ...loaded, items: loaded.items.filter((item) => repeats?.has(item.id)) }
+    : loaded;
   const activeFilters = describeActiveFilters(
     state.applied,
     accounts,
@@ -315,8 +398,8 @@ export function TransactionResults({
       aria-busy={state.phase === "loading" || state.more === "loading"}
       className="space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+        <div className="grow max-sm:basis-full">
           <h2
             id={headingId}
             ref={headingRef}
@@ -326,7 +409,7 @@ export function TransactionResults({
             Results
           </h2>
           <p role="status" className="mt-1 text-sm text-muted">
-            {summarize(state)}
+            {summarize(state, recurringOnly)}
             {moves > 0 &&
               state.more !== "loading" &&
               (moves === 1
@@ -334,6 +417,7 @@ export function TransactionResults({
                 : ` ${moves} moves between your accounts are one row each.`)}
           </p>
         </div>
+        {importLink}
         {onDownload ? (
           <DownloadControl
             filters={state.applied}
@@ -382,7 +466,9 @@ export function TransactionResults({
 
       {isEmpty ? (
         <div className={TILE_CLASS}>
-          {activeFilters.length === 0 ? (
+          {recurringOnly ? (
+            <h3 className="font-semibold">No matching recurring payments</h3>
+          ) : activeFilters.length === 0 ? (
             <>
               <h3 className="text-lg font-semibold text-ink">
                 No transactions yet
@@ -429,7 +515,7 @@ export function TransactionResults({
 
       <TransactionSection
         title="Pending"
-        note="Not final yet. The amount or date can change when it posts."
+        note="Pending amounts and dates can change."
         items={rows.filter(
           ({ transaction }) => transaction.status === "pending",
         )}

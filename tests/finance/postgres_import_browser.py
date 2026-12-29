@@ -129,7 +129,7 @@ def test_browser_import_and_undo(
 
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(1)
-        expect(main.locator(".scene")).to_contain_text("$75.00")
+        expect(main.get_by_role("row").filter(has=rows)).to_contain_text("-$75.00")
         main.get_by_role("link", name="Import transactions").click()
         expect(page).to_have_url(url + "/transactions/import")
         expect(heading(page, "Import transactions")).to_be_visible()
@@ -220,7 +220,7 @@ def test_browser_import_and_undo(
         # Transactions and Overview have the new figures.
         main.get_by_role("link", name="See your transactions").click()
         expect(rows).to_have_count(5)
-        expect(main.locator(".scene")).to_contain_text("$123.00")
+        expect(rows.filter(has_text="Birch Books").first).to_be_visible()
         page.get_by_role("link", name="Overview").click()
         expect(main).to_contain_text("Birch Books")
 
@@ -256,7 +256,7 @@ def test_browser_import_and_undo(
         shot("import-undone")
         page.get_by_role("link", name="Transactions").click()
         expect(rows).to_have_count(1)
-        expect(main.locator(".scene")).to_contain_text("$75.00")
+        expect(main.get_by_role("row").filter(has=rows)).to_contain_text("-$75.00")
         page.get_by_role("link", name="Overview").click()
         expect(main).to_contain_text("Synthetic shop of owner 1")
         expect(main).not_to_contain_text("Birch Books")

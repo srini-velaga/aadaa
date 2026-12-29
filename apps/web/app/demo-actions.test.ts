@@ -6,7 +6,6 @@ import {
   loadRecurring,
   loadAlerts,
   loadCashFlow,
-  loadMonth,
   loadOverview,
 } from "./overview";
 import * as transactions from "./transactions";
@@ -66,7 +65,6 @@ it("asks for no demo data on the private website", async () => {
     loadInvestments,
     loadOverview,
     loadAlerts,
-    () => loadMonth("2025-12"),
     loadCashFlow,
     () => loadBreakdown("month"),
     () => loadVendors("2025", "transport"),

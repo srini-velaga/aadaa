@@ -69,11 +69,6 @@ export function overviewRange(
   };
 }
 
-/** The range of one month, for the API. */
-export function monthRange(period: string) {
-  return { start: period, end: addMonths(period, 1) };
-}
-
 /** Cash flow always returns a contiguous range, including unknown months. */
 export function range(months: CashFlow["months"]) {
   const last = new Date(months[months.length - 1].period + "-01");

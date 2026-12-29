@@ -29,7 +29,7 @@ export function repeatsOf(list?: Recurring | null): Repeats {
 
 export function RepeatMark({ payment }: { payment: Payment }) {
   return (
-    <span className="whitespace-nowrap">
+    <span>
       <Repeat size={12} aria-hidden className="mr-0.5 inline align-[-1px]" />
       <span className="sr-only">Repeats </span>
       {rhythmNames[payment.rhythm]}

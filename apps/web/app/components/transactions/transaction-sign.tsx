@@ -1,4 +1,4 @@
-import { CircleMinus, Clock, Coins, Repeat, Tag } from "lucide-react";
+import { CircleMinus, Clock, Coins, ArrowRightLeft, Tag } from "lucide-react";
 import {
   amountDirection,
   categoryLabel,
@@ -114,7 +114,7 @@ export function transactionSign(
     case "uncategorized":
       // Our own label is no answer to whether it is a transfer.
       return isAutomatic(transaction)
-        ? { Icon: Repeat, label: "Possible transfer" }
+        ? { Icon: ArrowRightLeft, label: "Possible transfer" }
         : { Icon: Tag, label: "No category" };
     case "not_counted_category":
       return {
@@ -139,7 +139,7 @@ export function transactionSign(
         label = direction === "out" ? `${own} to ${name}` : `${name} to ${own}`;
       else if (!other && name && (direction === "in" || direction === "out"))
         label = direction === "in" ? `From ${name}` : `To ${name}`;
-      return { Icon: Repeat, label };
+      return { Icon: ArrowRightLeft, label };
     }
   }
 }
