@@ -7,7 +7,9 @@ import { BillForm } from "./bill-form";
 import { changeBill, newBill, undoBill, type BillSource } from "./draft";
 
 type State =
-  | { step: "closed" | "open" | "undoing" | "undone" }
+  | { step: "closed" | "undoing" | "undone" }
+  // As it was before the form, also if a save without an answer changed it since.
+  | { step: "open"; before?: Payment }
   | { step: "saved"; id: string; before?: Payment; error?: string };
 
 /** Makes a transaction recurring, or changes the schedule that it is part of. */
@@ -35,10 +37,10 @@ export function BillControl({
   if (state.step === "open")
     return (
       <BillForm
-        start={payment ? changeBill(payment) : newBill(transactionId)}
+        start={state.before ? changeBill(state.before) : newBill(transactionId)}
         source={source}
         onSaved={(_, id) => {
-          setState({ step: "saved", id, before: payment });
+          setState({ step: "saved", id, before: state.before });
         }}
         onCancel={() => {
           setState({ step: "closed" });
@@ -54,7 +56,7 @@ export function BillControl({
           type="button"
           aria-disabled={waiting}
           onClick={() => {
-            if (!waiting) setState({ step: "open" });
+            if (!waiting) setState({ step: "open", before: payment });
           }}
           className={SECONDARY_BUTTON_CLASS}
         >

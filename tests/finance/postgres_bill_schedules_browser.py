@@ -96,6 +96,22 @@ def test_a_bill_is_corrected_from_a_transaction(
         save.click()
         expect(form.get_by_role("alert")).to_contain_text("could not confirm")
         page.unroute("**/api/private/v1/**")
+
+        # Then it is stored, but the answer does not arrive. It can still be changed.
+        def lose(route: Route) -> None:
+            if route.request.method == "PUT":
+                route.fetch()
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/api/private/v1/bill-schedules/*", lose)
+        save.click()
+        expect(form.get_by_role("alert")).to_contain_text("could not confirm")
+        page.unroute("**/api/private/v1/bill-schedules/*")
+        due.fill(f"{month_shift(day(0), 1) + timedelta(days=2)}")
+        expect(form.get_by_role("alert")).to_have_count(0)
+        expect(save).to_have_attribute("aria-disabled", "false")
         form.get_by_role("button", name="Save schedule").click()
         undo = details.get_by_role("button", name="Undo")
         expect(undo).to_be_focused()

@@ -145,10 +145,15 @@ def follow(
     It keeps the day that the owner set, whenever the payments were posted.
     """
     month_day = _month_day(schedule, rows)
-    last = max(_nearest(schedule, month_day, row.posted_on) for row in rows)
+    times = [
+        # What was paid when it was saved is not the one that was due next.
+        min(time, -1) if row.posted_on <= schedule.saved_on else time
+        for row in rows
+        for time in [_nearest(schedule, month_day, row.posted_on)]
+    ]
     return next(
         (day, month_day)
-        for time in count(last + 1)
+        for time in count(max(times) + 1)
         if (day := _day(schedule, month_day, time)) + schedule.rhythm.late >= today
     )
 
@@ -279,14 +284,26 @@ def _claim(
     nearest = {
         day: _nearest(schedule, month_day, day) for day in {r.posted_on for r in rows}
     }
-    times = {row.id: nearest[row.posted_on] for row in rows}
+    apart = {
+        day: abs(day - _day(schedule, month_day, time)) for day, time in nearest.items()
+    }
+    # What was paid when it was saved is not the next one. If one that was picked is
+    # closest to that day, it was for the one before, and so on for the older ones.
+    early = [
+        nearest[row.posted_on]
+        for row in rows
+        if row.id in schedule.chosen and row.posted_on <= schedule.saved_on
+    ]
+    moved = max([0, *(time + 1 for time in early)])
+    times = {
+        row.id: nearest[row.posted_on]
+        - (moved if row.posted_on <= schedule.saved_on else 0)
+        for row in rows
+    }
     held: dict[int, list[Transaction]] = {}
     for row in rows:
         if row.id in schedule.chosen:
-            # What was paid when it was saved is not the next one.
-            early = row.posted_on <= schedule.saved_on
-            time = min(times[row.id], -1) if early else times[row.id]
-            held.setdefault(time, []).append(row)
+            held.setdefault(times[row.id], []).append(row)
     if not held:
         return None
     others: dict[int, list[Transaction]] = {}
@@ -296,19 +313,18 @@ def _claim(
 
     def fit(time: int, before: Transaction) -> Transaction | None:
         """The payment for this time, if one fits. The closest amount comes first."""
-        day = _day(schedule, month_day, time)
         beside = [row for at in others.keys() & held for row in others[at]]
         beside = [row for row in beside if row.id not in own]
         fits = [
-            (apart, abs(row.posted_on - day), row.id, row)
+            (changed, apart[row.posted_on], row.id, row)
             for row in others[time]
             if row.id not in taken
             and row.id not in schedule.refused
-            and abs(row.posted_on - day) <= _SLACK[schedule.rhythm]
+            and apart[row.posted_on] <= _SLACK[schedule.rhythm]
             and not (schedule.stopped_on and row.posted_on > schedule.stopped_on)
-            and (apart := _apart(schedule, row, before)) <= CHANGED
+            and (changed := _apart(schedule, row, before)) <= CHANGED
             # What the payee also charged beside this bill is something else.
-            and all(ratio(row, other) >= apart for other in beside)
+            and all(ratio(row, other) >= changed for other in beside)
         ]
         return min(fits)[-1] if fits else None
 
@@ -343,6 +359,11 @@ class Suggestion:
     varies: bool
 
 
+def differ(rows: Iterable[Transaction]) -> bool:
+    """Whether a bill with these payments seems to vary."""
+    return len({row.amount.amount for row in rows}) > 1
+
+
 def suggestion(
     rows: Iterable[Transaction], today: date, rhythm: Rhythm | None = None
 ) -> Suggestion:
@@ -364,7 +385,7 @@ def suggestion(
     for time in count(1):
         due_on = median_low(rhythm.after(day, ago + time) for day, ago in recent)
         if due_on + rhythm.late >= today:
-            return Suggestion(rhythm, due_on, len({r.amount.amount for r in rows}) > 1)
+            return Suggestion(rhythm, due_on, differ(rows))
     raise AssertionError
 
 

@@ -13,7 +13,7 @@ from financial_core.cash_flow import cash_flow
 from financial_core.ledger import Transaction
 from financial_core.recurring import RecurringPayment
 from financial_core.rhythms import Rhythm
-from financial_core.schedules import Schedule, candidates, follow, suggestion
+from financial_core.schedules import Schedule, candidates, differ, follow, suggestion
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -255,6 +255,10 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
     )
     payments = _with(found, schedule)
     payment = next(p for p in payments if p.id == schedule.id)
+    if body.varies is None and differ(payment.payments) != schedule.varies:
+        # One payment was picked, and the others that were found tell more.
+        payments = _with(found, replace(schedule, varies=not schedule.varies))
+        payment = next(p for p in payments if p.id == schedule.id)
     spent = cash_flow(
         found.owner_id,
         found.accounts,

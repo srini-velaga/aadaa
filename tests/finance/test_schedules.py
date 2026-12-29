@@ -292,6 +292,23 @@ def test_the_31st_stays_when_it_is_saved_in_a_short_month() -> None:
         assert list(payment.due(date.min, date(2027, 5, 1))) == ends
 
 
+def test_a_next_day_soon_after_the_last_payment_keeps_the_older_ones() -> None:
+    rows = [bill(f"2026-{m}-10", "50") for m in (10, 11, 12)]
+    today = date(2026, 12, 12)
+    schedule = scheduled(rows[2:], "2026-12-20", saved_on=today)
+    (payment,) = found(rows, schedule, today=today)
+    assert payment.payments == tuple(rows)
+    assert payment.next_on == date(2026, 12, 20)
+    # Starting it again expects the same day, not the one after it.
+    assert follow(schedule, rows, today) == (date(2026, 12, 20), 20)
+    assert follow(schedule, rows[:2], today) == (date(2026, 12, 20), 20)
+    rows.append(bill("2026-12-21", "50"))
+    assert follow(schedule, rows, date(2026, 12, 22)) == (date(2027, 1, 20), 20)
+    (payment,) = found(rows, schedule, today=date(2026, 12, 22))
+    assert payment.payments == tuple(rows)
+    assert payment.next_on == date(2027, 1, 20)
+
+
 def test_a_late_payment_never_moves_the_day_that_is_kept() -> None:
     picked = [bill("2026-12-30", "50")]
     kept = replace(scheduled(picked, "2027-02-28"), month_day=28)

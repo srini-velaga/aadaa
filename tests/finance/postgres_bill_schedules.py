@@ -87,6 +87,9 @@ def test_a_bill_is_previewed_saved_changed_and_removed(
     shown = call(1, "POST", PREVIEW, json={"payments": [str(rows[2])]})
     assert [m["id"] for m in shown["matches"]] == [str(rows[2]), str(rows[0])]
     assert [m["picked"] for m in shown["matches"]] == [True, False]
+    # The other one had another price, although only one was picked.
+    assert shown["payment"]["varies"] is True
+    assert shown["payment"]["expected"] == "130.00"
     assert [row["id"] for row in shown["others"]] == [str(rows[1])]
     picked = [str(row) for row in rows]
     shown = call(1, "POST", PREVIEW, json={"payments": picked})

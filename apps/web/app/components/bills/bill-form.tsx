@@ -197,6 +197,8 @@ export function BillForm({
     !draft.varies && draft.amount !== null && !readAmount(draft.amount);
   const asked: Draft = {
     ...draft,
+    // A save without an answer may have stored it, and then it is this one.
+    id: scheduleId,
     amount:
       draft.varies || draft.amount === null ? null : readAmount(draft.amount),
   };
