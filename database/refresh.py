@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -264,10 +264,10 @@ def _point(
     )
 
 
-def linked_balances(owner_id: UUID) -> Select[Any]:
+def linked_balances(owner_id: UUID, *, archived: bool = False) -> Select[Any]:
     """Select each linked account with its last reading, if there is one.
 
-    Archived accounts are left out, because no total counts them.
+    Archived accounts are left out unless asked for, because no total counts them.
     """
     last = (
         select(
@@ -301,10 +301,27 @@ def linked_balances(owner_id: UUID) -> Select[Any]:
         .where(
             ProviderAccountRow.owner_id == owner_id,
             ~ProviderAccountRow.retired,
-            AccountRow.archived_at.is_(None),
+            sa.true() if archived else AccountRow.archived_at.is_(None),
         )
         .order_by(ProviderAccountRow.account_id)
     )
+
+
+def last_readings(conn: Connection, owner_id: UUID) -> dict[UUID, tuple[date, date]]:
+    """The day of the last reading of each linked account that has one.
+
+    With it comes the newest such day of the accounts of the same connection.
+    """
+    rows = [
+        row
+        for row in conn.execute(linked_balances(owner_id, archived=True))
+        if row.as_of
+    ]
+    newest: dict[UUID, date] = {}
+    for row in rows:
+        so_far = newest.get(row.connection_id, row.as_of)
+        newest[row.connection_id] = max(so_far, row.as_of)
+    return {row.account_id: (row.as_of, newest[row.connection_id]) for row in rows}
 
 
 def connections(owner_id: UUID) -> Select[Any]:

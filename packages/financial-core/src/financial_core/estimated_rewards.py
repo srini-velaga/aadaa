@@ -4,14 +4,14 @@ It is an estimate from the purchases and the card's rates, and is in no other to
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from uuid import UUID
 
-from financial_core.accounts import Account, Money
-from financial_core.breakdown import ZERO, first_days
+from financial_core.accounts import Account, Money, continued_accounts
+from financial_core.breakdown import ZERO, first_days, month_shift
 from financial_core.card_rewards import (
     DatedRate,
     LimitPeriod,
@@ -142,13 +142,9 @@ def card_rewards(
     """
     accounts, transactions = list(accounts), list(transactions)
     start, end = date(today.year, 1, 1), date(today.year + 1, 1, 1)
-    flow = cash_flow(owner_id, accounts, transactions, decisions, start=start, end=end)
+    bought = _bought(owner_id, accounts, transactions, decisions, today.year)
     first = first_days(accounts, transactions)
     dollars = {a.id for a in accounts if a.currency == "USD"}
-    bought: dict[UUID, list[Transaction]] = defaultdict(list)
-    for row in flow.spent:
-        if _earns(row):
-            bought[row.account_id].append(row)
     found = []
     for card in cards:
         known = first.get(card.account_id) if card.account_id in dollars else None
@@ -157,6 +153,69 @@ def card_rewards(
         since = None if known is None else max(known, start)
         found.append(_estimate(card, bought[card.account_id], since, start, today))
     return found
+
+
+def rewards_by_month(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    transactions: Iterable[Transaction],
+    decisions: Iterable[TransferDecision],
+    cards: Iterable[HeldCard],
+    months: Collection[date],
+) -> dict[date, Money]:
+    """What all of the cards earned in each month, given as its first day.
+
+    It is what a year's estimate grew by in that month, so the months of a year add up
+    to card_rewards on its last day. A refund can make a month negative. Months in
+    which nothing is known of any card are left out.
+    """
+    accounts, transactions = list(accounts), list(transactions)
+    # What was bought with a typed-in card that goes on as a bank's account is filed
+    # under the bank's.
+    continued = continued_accounts({a.id: a for a in accounts})
+    cards = [card for card in cards if card.account_id not in continued]
+    decisions = list(decisions)
+    first = first_days(accounts, transactions)
+    dollars = {a.id for a in accounts if a.currency == "USD"}
+    bought = {
+        year: _bought(owner_id, accounts, transactions, decisions, year)
+        for year in ({month.year for month in months} if cards else ())
+    }
+
+    def until(card: HeldCard, year: int, end: date) -> Money | None:
+        """What it earned in this year before that day."""
+        known = first.get(card.account_id) if card.account_id in dollars else None
+        if known is None or known >= end:
+            return None
+        start, last = date(year, 1, 1), end - timedelta(days=1)
+        rows = [r for r in bought[year][card.account_id] if r.posted_on < end]
+        return _estimate(card, rows, max(known, start), start, last).earned
+
+    found: dict[date, Money] = {}
+    for month in months:
+        for card in cards:
+            earned = until(card, month.year, month_shift(month, 1))
+            if earned is not None:
+                before = until(card, month.year, month) if month.month > 1 else None
+                found[month] = found.get(month, ZERO) + earned - (before or ZERO)
+    return found
+
+
+def _bought(
+    owner_id: UUID,
+    accounts: Iterable[Account],
+    transactions: Iterable[Transaction],
+    decisions: Iterable[TransferDecision],
+    year: int,
+) -> dict[UUID, list[Transaction]]:
+    """The purchases and refunds of each account that can earn something."""
+    start, end = date(year, 1, 1), date(year + 1, 1, 1)
+    flow = cash_flow(owner_id, accounts, transactions, decisions, start=start, end=end)
+    bought: dict[UUID, list[Transaction]] = defaultdict(list)
+    for row in flow.spent:
+        if _earns(row):
+            bought[row.account_id].append(row)
+    return bought
 
 
 def _earns(row: Transaction) -> bool:

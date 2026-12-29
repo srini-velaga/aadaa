@@ -498,6 +498,7 @@ export function View({
                         interval,
                         section,
                         from: returnTo,
+                        opened: target?.period ?? saved?.opened,
                         compare,
                         period: p.period,
                         selected: detail.period,

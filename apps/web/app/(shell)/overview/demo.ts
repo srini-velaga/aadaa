@@ -8,6 +8,7 @@ import {
   loadCashFlow,
   loadBreakdown,
   loadPace,
+  loadRecaps,
   loadVendors,
 } from "../../overview";
 
@@ -22,6 +23,7 @@ export function demoReports() {
     loadCashFlow,
     loadBreakdown,
     loadPace,
+    loadRecaps,
     loadVendors,
   };
   return {
