@@ -2,15 +2,15 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { dayLabel } from "../cash-flow-view/model";
-import { useAnswers } from "../cash-flow-view/requests";
 import { useSceneSlider } from "../hills/use-scene-slider";
 import { money, signed } from "../overview/format";
 import { BigAmount, linkClass, Tile } from "../overview/tile";
 import { actionClass, Outcome } from "../planning/outcome";
 import { localToday } from "../bills/draft";
 import { useChanges } from "../planning/use-changes";
+import { useNewVersion, useVersionedAnswers } from "../planning/use-version";
 import { Retry } from "../report";
 import {
   INPUT_CLASS,
@@ -56,6 +56,7 @@ export function CashAheadTile({
   first,
   onArrived,
   version,
+  onChange,
 }: {
   source: CashAheadSource;
   accounts: Accounts;
@@ -65,18 +66,10 @@ export function CashAheadTile({
   onArrived: () => void;
   /** Another one when something changed that these figures use. */
   version: number;
+  /** Something was planned that other figures may use. */
+  onChange?: () => void;
 }) {
-  // The answer is about the version when it was asked, which can change meanwhile.
-  const latest = useRef(version);
-  useEffect(() => {
-    latest.current = version;
-  }, [version]);
-  const load = useCallback(async () => {
-    const asked = latest.current;
-    const list = await source.load();
-    return list && { list, asked };
-  }, [source]);
-  const { answer, retry } = useAnswers(NAME, load);
+  const { answer, retry } = useVersionedAnswers(NAME, source.load, version);
   if (answer?.list === "none") return null;
   if (!answer)
     return (
@@ -98,7 +91,8 @@ export function CashAheadTile({
       first={first}
       onArrived={onArrived}
       version={version}
-      about={answer.asked}
+      about={answer.about}
+      onChange={onChange}
     />
   );
 }
@@ -320,6 +314,7 @@ function Ahead({
   onArrived,
   version,
   about,
+  onChange,
 }: {
   initial: CashAhead;
   source: CashAheadSource;
@@ -329,17 +324,16 @@ function Ahead({
   version: number;
   /** The version that `initial` is about. */
   about: number;
+  onChange?: () => void;
 }) {
   const id = useId();
   const changes = useChanges(initial, source.load);
   const { list, place, editing, edit, close, saveForm, readAgain, button } =
     changes;
-  const read = useRef(about);
   useEffect(() => {
-    if (read.current === version) return;
-    read.current = version;
-    void readAgain();
-  }, [version, readAgain]);
+    if (list !== initial) onChange?.();
+  }, [list, initial, onChange]);
+  useNewVersion(version, about, readAgain);
   const [account, setAccount] = useState(first);
   const [day, setDay] = useState<string>();
   const [open, setOpen] = useState<string>();

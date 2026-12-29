@@ -283,7 +283,7 @@ def cash_ahead(
         for row in rows
         if row.amount.amount < 0 and (row.pending or row.id not in income.spent)
     ]
-    due = _without_paid(due_payments(bills, date.min, end), leaves)
+    due = without_paid(due_payments(bills, date.min, end), leaves)
 
     events: dict[UUID, list[Event]] = {}
 
@@ -445,7 +445,7 @@ def _as_seen(side: _Side) -> PlannedPayment:
     return replace(side.plan, from_account=side.account_id, to_account=end)
 
 
-def _without_paid(
+def without_paid(
     due: Sequence[tuple[date, RecurringPayment]], rows: Iterable[Transaction]
 ) -> Iterator[tuple[date, RecurringPayment]]:
     """Leave out each bill that one of these is already, from whichever account."""

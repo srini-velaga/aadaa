@@ -1,0 +1,377 @@
+"""What is left of a month after its bills and goals. See ADR 0058."""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from datetime import date, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from financial_core.cash_flow import TransferDecision, TransferPair, cash_flow
+from financial_core.goals import Goal, Progress, goal_ahead
+from financial_core.ledger import Category, Transaction, Unsaved
+from financial_core.monthly_plan import (
+    Bank,
+    Checked,
+    Missing,
+    MonthlyPlan,
+    month_after,
+    monthly_plan,
+)
+from financial_core.paydays import Payday
+from financial_core.recurring import recurring_payments
+from financial_core.rhythms import Rhythm
+from financial_core.schedules import Schedule
+from test_breakdown import CARD, CHECKING, OWNER, SAVINGS, row, usd
+from test_looking_ahead import OWNED
+from test_paydays import TWICE, confirmed, income, pay
+
+TODAY = date(2027, 1, 10)
+CHECKED = Checked(TODAY)
+
+
+def goal(monthly: str = "700", *added: tuple[str, str], paused: bool = False) -> Goal:
+    return Goal(
+        id=uuid4(),
+        name="Emergency fund",
+        target=usd("9000"),
+        start=usd("0"),
+        starts_on=date(2026, 11, 1),
+        monthly=usd(monthly),
+        paused=paused,
+        progress=tuple(
+            Progress(uuid4(), usd(amount), date.fromisoformat(day))
+            for amount, day in added
+        ),
+    )
+
+
+def plan(
+    rows: Iterable[Transaction],
+    *paydays: Payday,
+    goals: Iterable[Goal] = (),
+    today: date = TODAY,
+    checked: Checked | None = CHECKED,
+    banks: Sequence[Bank] | None = None,
+    decisions: Iterable[TransferDecision] = (),
+    gaps: Iterable[Unsaved] = (),
+    dropped: Iterable[UUID] = (),
+    heard: dict[UUID, date] | None = None,
+    schedules: Iterable[Schedule] = (),
+) -> MonthlyPlan:
+    rows, decisions = list(rows), list(decisions)
+    fresh = heard or dict.fromkeys((CHECKING, SAVINGS, CARD), today)
+    start = today.replace(day=1)
+    return monthly_plan(
+        cash_flow(OWNER, OWNED, rows, decisions, start=start, end=month_after(today)),
+        rows,
+        income(rows, *paydays, today=today, heard=fresh),
+        recurring_payments(
+            OWNER,
+            OWNED,
+            rows,
+            decisions,
+            today,
+            heard=fresh,
+            dropped=set(dropped),
+            schedules=list(schedules),
+        ),
+        [goal_ahead(each, today) for each in goals],
+        [Bank(uuid4(), "First Bank", today)] if banks is None else banks,
+        today,
+        checked=checked,
+        gaps=gaps,
+    )
+
+
+# $3,000 on the 1st and the 15th.
+EARLIER = [
+    pay(day, "3000") for day in ("2026-11-01", "2026-11-15", "2026-12-01", "2026-12-15")
+]
+FIRST, SECOND = pay("2027-01-01", "3000"), pay("2027-01-15", "3000")
+PAID = [*EARLIER, FIRST]
+
+
+def bill(amount: str, day: int, name: str, months: Iterable[int]) -> list[Transaction]:
+    return [
+        row(
+            f"{2027 if month == 1 else 2026}-{month:02}-{day:02}",
+            amount,
+            Category.HOUSING,
+            name,
+        )
+        for month in months
+    ]
+
+
+RENT = bill("-1700", 20, "Oak Homes", (10, 11, 12))
+PHONE = bill("-100", 25, "Tall Tower Mobile", (10, 11, 12))
+PHONE_PAID = row("2027-01-24", "-100", Category.HOUSING, "Tall Tower Mobile")
+SPENT = [row("2027-01-04", "-1100"), row("2027-01-08", "-400", merchant="Cafe Uno")]
+MONTH = [*PAID, *RENT, *PHONE, *SPENT]
+
+
+def twice() -> Payday:
+    return confirmed(EARLIER, "2027-01-01", TWICE, 1, 15)
+
+
+def lines(found: MonthlyPlan) -> tuple[str, ...]:
+    """Income that came, that is expected, spent, bills, savings and what is left."""
+    each = (found.earned, found.expected, found.spent, found.due, found.reserved)
+    return tuple(f"{amount.amount:.0f}" for amount in each) + (
+        "none" if found.remaining is None else f"{found.remaining.amount:.0f}",
+    )
+
+
+def test_what_is_left_of_january() -> None:
+    # The first case of RKI-233.
+    found = plan(MONTH, twice(), goals=[goal()])
+    assert (found.start, found.until) == (date(2027, 1, 1), date(2027, 1, 31))
+    assert found.income == usd("6000")
+    assert lines(found) == ("3000", "3000", "1500", "1800", "700", "2000")
+    assert not found.missing
+    # Each line has what it adds up.
+    assert [r.id for r in found.earned_rows] == [FIRST.id]
+    assert [(day.day, p.name) for day, p in found.pay] == [(15, "ACME CORP PAYROLL")]
+    assert {r.id for r in found.spent_rows} == {r.id for r in SPENT}
+    assert [(day.day, b.name) for day, b in found.bills] == [
+        (20, "Oak Homes"),
+        (25, "Tall Tower Mobile"),
+    ]
+    assert [g.goal.name for g in found.goals] == ["Emergency fund"]
+
+
+def test_a_bill_that_posts_moves_to_spent() -> None:
+    late = date(2027, 1, 24)
+    rows = [*MONTH, SECOND, *bill("-1700", 20, "Oak Homes", [1])]
+    before = plan(rows, twice(), goals=[goal()], today=late)
+    after = plan([*rows, PHONE_PAID], twice(), goals=[goal()], today=late)
+    assert lines(before) == ("6000", "0", "3200", "100", "700", "2000")
+    assert lines(after) == ("6000", "0", "3300", "0", "700", "2000")
+
+
+def test_a_bill_with_a_new_price_changes_what_is_left() -> None:
+    late = date(2027, 1, 24)
+    rows = [*MONTH, SECOND, *bill("-1700", 20, "Oak Homes", [1])]
+    dearer = replace(PHONE_PAID, amount=usd("-130"))
+    found = plan([*rows, dearer], twice(), goals=[goal()], today=late)
+    assert lines(found) == ("6000", "0", "3330", "0", "700", "1970")
+
+
+def test_expected_pay_that_arrives_leaves_the_total() -> None:
+    for day in ("2027-01-14", "2027-01-15"):
+        # It can come a day early.
+        came = replace(SECOND, posted_on=date.fromisoformat(day))
+        found = plan([*MONTH, came], twice(), goals=[goal()], today=date(2027, 1, 15))
+        assert lines(found) == ("6000", "0", "1500", "1800", "700", "2000")
+
+
+def test_pending_pay_and_pending_charges_count_when_they_post() -> None:
+    moved = row("2027-01-14", "-900", Category.CARD_PAYMENT, "Card", CHECKING)
+    waiting = [replace(each, pending=True) for each in (SECOND, PHONE_PAID, moved)]
+    found = plan([*MONTH, *waiting], twice(), today=date(2027, 1, 15))
+    assert lines(found)[:4] == ("3000", "3000", "1500", "1800")
+    assert [r.id for r in found.pending] == [PHONE_PAID.id]
+
+
+def test_late_pay_does_not_count_until_it_posts() -> None:
+    found = plan(MONTH, twice(), today=date(2027, 1, 17))
+    assert lines(found)[:2] == ("3000", "0")
+    assert [p.late_on for p in found.late_pay] == [date(2027, 1, 15)]
+    # It is only late, so there still is an amount.
+    assert found.remaining == usd("-300")
+
+
+def test_skipped_and_paused_pay_does_not_count() -> None:
+    payday = twice()
+    skipped = replace(payday, skipped=frozenset({date(2027, 1, 15)}))
+    paused = replace(payday, paused_on=TODAY)
+    for each in (skipped, paused):
+        found = plan(MONTH, each)
+        assert lines(found) == ("3000", "0", "1500", "1800", "0", "-300")
+        assert not found.missing
+
+
+def test_a_bonus_counts_once_it_posted() -> None:
+    bonus = pay("2027-01-07", "500", "Bonus")
+    found = plan([*MONTH, bonus], twice(), goals=[goal()])
+    assert found.income == usd("6500")
+    assert found.remaining == usd("2500")
+
+
+def test_refunds_card_payments_and_transfers() -> None:
+    refund = row("2027-01-09", "40")
+    settled = [
+        row("2027-01-05", "-900", Category.CARD_PAYMENT, "Card", CHECKING),
+        row("2027-01-05", "900", Category.CARD_PAYMENT, "Card", CARD),
+    ]
+    moved = [
+        row("2027-01-06", "-700", Category.TRANSFER, "To savings", CHECKING),
+        row("2027-01-06", "700", Category.TRANSFER, "From checking", SAVINGS),
+    ]
+    pairs = [
+        TransferDecision(TransferPair(out.id, into.id), True)
+        for out, into in (settled, moved)
+    ]
+    # What was moved to savings was also added to the goal.
+    found = plan(
+        [*MONTH, refund, *settled, *moved],
+        twice(),
+        goals=[goal("700", ("700", "2027-01-06"))],
+        decisions=pairs,
+    )
+    assert lines(found) == ("3000", "3000", "1460", "1800", "700", "2040")
+
+
+def test_a_goal_keeps_its_amount_when_something_is_added() -> None:
+    for added in ([], [("300", "2027-01-05")], [("700", "2027-01-05")]):
+        assert plan(MONTH, twice(), goals=[goal("700", *added)]).reserved == usd("700")
+    # What was added last month belongs to last month, and paused ones need nothing.
+    other = goal("700", ("700", "2026-12-05"))
+    assert plan(MONTH, goals=[other, goal(paused=True)]).reserved == usd("700")
+    assert plan(MONTH, goals=[other, goal(paused=True)]).goals[0].goal == other
+    assert len(plan(MONTH, goals=[other, goal(paused=True)]).goals) == 1
+
+
+def test_a_new_month_starts_from_nothing() -> None:
+    for today in (date(2027, 1, 31), date(2027, 2, 1)):
+        found = plan([*MONTH, SECOND], twice(), goals=[goal()], today=today)
+        assert found.start == today.replace(day=1)
+    # Nothing of January is carried over.
+    assert found.earned == found.spent == usd("0")
+    assert [day for day, _ in found.pay] == [date(2027, 2, 1), date(2027, 2, 15)]
+    assert found.until == date(2027, 2, 28)
+
+
+def test_december_ends_before_the_new_year() -> None:
+    found = plan(MONTH, twice(), today=date(2026, 12, 31))
+    assert (found.start, found.until) == (date(2026, 12, 1), date(2026, 12, 31))
+    assert not found.pay
+
+
+def test_a_late_bill_is_still_due() -> None:
+    found = plan(MONTH, twice(), today=date(2027, 1, 22))
+    assert [(day.day, b.name) for day, b in found.bills] == [
+        (20, "Oak Homes"),
+        (25, "Tall Tower Mobile"),
+    ]
+
+
+def test_a_dropped_bill_is_not_due() -> None:
+    found = plan(MONTH, twice(), dropped=[PHONE[0].id])
+    assert found.due == usd("1700")
+
+
+def test_off_until_the_owner_turns_it_on() -> None:
+    found = plan(MONTH, twice(), goals=[goal()], checked=None)
+    assert found.remaining is None
+    # What there is to look over.
+    assert lines(found) == ("3000", "3000", "1500", "1800", "700", "none")
+
+
+def test_no_amount_without_pay_unless_none_is_expected() -> None:
+    found = plan(MONTH)
+    assert found.missing == (Missing.PAYDAY,)
+    assert lines(found) == ("3000", "0", "1500", "1800", "0", "none")
+    none = plan([*RENT, *SPENT], checked=Checked(TODAY, no_income=True))
+    assert not none.missing
+    assert lines(none) == ("0", "0", "1500", "1700", "0", "-3200")
+
+
+def test_no_amount_when_pay_stopped() -> None:
+    today = date(2027, 2, 20)
+    found = plan(MONTH, twice(), today=today)
+    assert found.missing == (Missing.PAY_STOPPED,)
+    assert [p.name for p in found.stopped] == ["ACME CORP PAYROLL"]
+    assert found.remaining is None
+    # Saying that no income is expected is no answer to that.
+    checked = Checked(TODAY, no_income=True)
+    assert plan(MONTH, twice(), today=today, checked=checked).remaining is None
+
+
+@pytest.mark.parametrize(
+    ("days", "silent"), [(0, False), (2, False), (3, True), (None, True)]
+)
+def test_no_amount_when_a_bank_is_silent(days: int | None, silent: bool) -> None:
+    last = None if days is None else TODAY - timedelta(days=days)
+    good, other = Bank(uuid4(), "One", TODAY), Bank(uuid4(), "Two", last)
+    found = plan(MONTH, twice(), banks=[good, other])
+    assert found.silent == ((other,) if silent else ())
+    assert found.missing == ((Missing.BANK_NEWS,) if silent else ())
+    assert (found.remaining is None) == silent
+
+
+def test_accounts_without_a_bank_are_fine() -> None:
+    assert plan(MONTH, twice(), banks=[]).remaining is not None
+
+
+def test_over_plan() -> None:
+    more = row("2027-01-09", "-2150", merchant="Air North")
+    found = plan([*MONTH, more], twice(), goals=[goal()])
+    assert found.remaining == usd("-150")
+
+
+def test_says_what_it_does_not_know() -> None:
+    unknown = row("2027-01-09", "80", None, "Someone")
+    gap = Unsaved(frozenset({(CHECKING, date(2027, 1, 3))}))
+    earlier = Unsaved(frozenset({(CHECKING, date(2026, 12, 3))}))
+    undated = Unsaved(frozenset({(CHECKING, None)}))
+    assert plan([*MONTH, unknown], twice()).to_review == 1
+    assert plan(MONTH, twice(), gaps=[gap]).incomplete
+    assert plan(MONTH, twice(), gaps=[undated]).incomplete
+    assert not plan(MONTH, twice(), gaps=[earlier]).incomplete
+    found = plan(MONTH)
+    assert [p.name for p in found.unconfirmed] == ["ACME CORP PAYROLL"]
+
+
+def test_every_month_ends_before_the_next() -> None:
+    assert month_after(date(2026, 12, 31)) == date(2027, 1, 1)
+    assert month_after(date(2028, 2, 29)) == date(2028, 3, 1)
+
+
+def test_pay_of_yesterday_is_named_too() -> None:
+    for day in (16, 17):
+        found = plan(MONTH, twice(), today=date(2027, 1, day))
+        assert not found.pay
+        assert [p.late_on for p in found.late_pay] == [date(2027, 1, 15)]
+
+
+def test_what_does_not_count_any_more_is_named() -> None:
+    late = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    for day, due, given_up in ((15, ["1700"], []), (16, [], ["Oak Homes"])):
+        found = plan([*PAID, *late], twice(), today=date(2027, 1, day))
+        assert [f"{b.expected.amount:.0f}" for _, b in found.bills] == due
+        assert [b.name for _, b in found.given_up] == given_up
+    # In the next month, it is no news any more.
+    found = plan([*PAID, *late], twice(), today=date(2027, 2, 2))
+    assert not found.given_up
+    paused = replace(twice(), paused_on=date(2027, 1, 2))
+    found = plan(MONTH, paused)
+    assert len(found.paused_pay) == 1 and not found.pay
+
+
+def test_each_time_that_a_bill_did_not_come_is_named_in_its_month() -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    schedule = Schedule(
+        UUID(int=1),
+        Rhythm.MONTHLY,
+        date(2027, 1, 5),
+        False,
+        frozenset(row.id for row in old),
+    )
+    for today, due, given_up in (
+        (date(2027, 1, 16), [], [date(2027, 1, 5)]),
+        (date(2027, 2, 15), [date(2027, 2, 5)], []),
+        (date(2027, 2, 16), [], [date(2027, 2, 5)]),
+        (date(2027, 3, 6), [], []),
+    ):
+        found = plan(old, today=today, schedules=[schedule])
+        assert [day for day, _ in found.bills] == due
+        assert [day for day, _ in found.given_up] == given_up
+
+
+@pytest.mark.parametrize("day", [10, 20])
+def test_a_bill_that_posted_as_no_spending_is_not_due(day: int) -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    paid = row("2027-01-05", "-1700", Category.TRANSFER, "Oak Homes")
+    found = plan([*old, paid], today=date(2027, 1, day))
+    assert not found.bills and not found.given_up

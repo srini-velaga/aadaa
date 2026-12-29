@@ -138,6 +138,20 @@ class RecurringPayment:
             if day >= max(start, self.next_on):
                 yield day
 
+    def given_up(self, today: date) -> Iterator[date]:
+        """The expected days on which it never came, so that nobody waits any more."""
+        for time in count(1):
+            day = self._day(time)
+            if day + self.rhythm.late >= today:
+                return
+            if self.next_on is None:
+                # One with a schedule stops at the second one, and others at the first.
+                if time > (2 if self.schedule else 1):
+                    return
+            elif day >= self.next_on:
+                return
+            yield day
+
 
 def due_payments(
     payments: Iterable[RecurringPayment], start: date, end: date

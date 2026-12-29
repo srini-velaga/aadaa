@@ -28,6 +28,7 @@ from .imports import router as imports
 from .limits import BodyLimit
 from .linking import router as linking
 from .looking_ahead import router as looking_ahead
+from .monthly_plan import router as monthly_plan
 from .overview import router as overview
 from .own_categories import router as own_categories
 from .pace import router as pace
@@ -60,6 +61,7 @@ app.include_router(bill_schedules)
 app.include_router(paydays)
 app.include_router(cash_ahead)
 app.include_router(goals)
+app.include_router(monthly_plan)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)

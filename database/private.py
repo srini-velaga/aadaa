@@ -86,6 +86,7 @@ def _verified(
                 AND row_security_active('public.planned_payments')
                 AND row_security_active('public.savings_goals')
                 AND row_security_active('public.goal_progress')
+                AND row_security_active('public.monthly_plans')
                 AND row_security_active('public.category_rules')
                 AND row_security_active('public.own_categories')
                 AND row_security_active('public.securities')

@@ -147,6 +147,8 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "DELETE /v1/savings-goals/{goal_id}/progress/{progress_id}": {
         Activity.GOAL_PROGRESS_REMOVED
     },
+    "PUT /v1/monthly-plan": {Activity.MONTHLY_PLAN_CHECKED},
+    "DELETE /v1/monthly-plan": {Activity.MONTHLY_PLAN_REMOVED},
     "PUT /v1/payday-suggestions/{deposit_id}": {
         Activity.PAYDAY_DISMISSED,
         Activity.PAYDAY_DISMISSAL_REMOVED,
@@ -595,6 +597,9 @@ def own_accounts(person: Person) -> str:
     person.once("PUT", step, 200, more, Activity.GOAL_PROGRESS_SAVED, bill)
     person.once("DELETE", step, 200, None, Activity.GOAL_PROGRESS_REMOVED, bill)
     person.once("DELETE", path, 200, None, Activity.SAVINGS_GOAL_REMOVED, bill)
+    path, none = "/v1/monthly-plan", {"no_income": True}
+    person.once("PUT", path, 200, none, Activity.MONTHLY_PLAN_CHECKED, None)
+    person.once("DELETE", path, 200, None, Activity.MONTHLY_PLAN_REMOVED, None)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),

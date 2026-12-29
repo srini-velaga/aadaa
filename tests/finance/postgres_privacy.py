@@ -34,6 +34,7 @@ from financial_core.goals import Goal, Progress
 from financial_core.investments import HoldingsSnapshot, Position, Security
 from financial_core.jobs import JobCause
 from financial_core.ledger import Category
+from financial_core.monthly_plan import Checked
 from financial_core.own_categories import CountsAs
 from financial_core.paydays import Calendar, Payday, PayRhythm
 from financial_core.privacy import Action
@@ -85,6 +86,7 @@ from database.models import (
     Erasure,
     Identity,
     ImportRecord,
+    MonthlyPlanRow,
     NotPayday,
     NotRecurring,
     OwnCategory,
@@ -101,6 +103,7 @@ from database.models import (
     TransactionRow,
     UnreadableRow,
 )
+from database.monthly_plan import save_plan
 from database.own_categories import add_category
 from database.paydays import dismiss_deposit, save_payday
 from database.planned_payments import save_planned
@@ -314,6 +317,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         save_goal(conn, owner, Goal(UUID(int=907), "Synthetic", five, five, first))
         step = Progress(UUID(int=908), five, day)
         save_progress(conn, owner, UUID(int=907), step)
+        save_plan(conn, owner, Checked(day))
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
@@ -1056,6 +1060,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(NotPayday))
         conn.execute(sa.delete(PlannedPaymentRow))
         conn.execute(sa.delete(SavingsGoal))
+        conn.execute(sa.delete(MonthlyPlanRow))
         conn.execute(sa.delete(PickedCard))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])

@@ -28,6 +28,7 @@ import type {
   OverviewRequests,
 } from "../../components/overview/reports";
 import { SavingsGoals } from "../../components/goals/goals";
+import { MonthlyPlanTile } from "../../components/monthly-plan/monthly-plan";
 import { CashAheadTile } from "../../components/cash-ahead/cash-ahead";
 import { ExpectedIncome } from "../../components/paydays/expected-income";
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
@@ -135,6 +136,9 @@ export function Trends({
   const paydaysChanged = useCallback(() => countPaydays((n) => n + 1), []);
   const [cashAccount, setCashAccount] = useState(() => arrivingAccount(source));
   const arrived = useCallback(() => setCashAccount(undefined), []);
+  // The same for all that the monthly plan uses.
+  const [planned, countPlanned] = useState(0);
+  const planChanged = useCallback(() => countPlanned((n) => n + 1), []);
   useEffect(() => {
     clearAlert();
     clearAccount();
@@ -316,6 +320,7 @@ export function Trends({
             first={cashAccount}
             onArrived={arrived}
             version={paydays}
+            onChange={planChanged}
           />
         </div>
       )}
@@ -330,7 +335,16 @@ export function Trends({
       )}
       {section === "Forecast" && source.goals && (
         <div className="mt-4">
-          <SavingsGoals source={source.goals} />
+          <SavingsGoals source={source.goals} onChange={planChanged} />
+        </div>
+      )}
+      {section === "Forecast" && source.monthlyPlan && (
+        <div className="mt-4">
+          <MonthlyPlanTile
+            source={source.monthlyPlan}
+            accounts={names}
+            version={paydays + planned}
+          />
         </div>
       )}
       {dialog}
