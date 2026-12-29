@@ -594,6 +594,21 @@ def test_pay_before_a_holiday_is_that_of_its_day(
     assert kept.next_on == calendar.due_on and kept.state == PaydayState.EXPECTED
 
 
+def test_early_pay_does_not_tell_the_rhythm() -> None:
+    rows = [pay(day) for day in ("2026-09-01", "2026-09-15", "2026-09-30")]
+    for more in ([], [pay("2026-10-09")]):
+        [found] = income([*rows, *more], today=date(2026, 10, 10)).suggested
+        assert (found.pattern.calendar.rhythm, found.other) == (TWO_WEEKS, TWICE)
+
+
+def test_a_suggestion_whose_day_has_passed_is_late_once_confirmed() -> None:
+    today = date(2027, 1, 7)
+    [found] = income(THREE, today=today).suggested
+    assert found.pattern.calendar.due_on == date(2027, 1, 5)
+    saved = only(income(THREE, confirmed(THREE, "2027-01-05"), today=today))
+    assert saved.state == PaydayState.LATE and saved.late_on == date(2027, 1, 5)
+
+
 def test_the_usual_amount_fits_after_a_bonus_that_was_picked() -> None:
     rows = [*THREE[:2], pay("2026-12-22", "5000")]
     # Going on after a pause keeps no typed amount.

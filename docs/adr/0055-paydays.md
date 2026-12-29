@@ -18,7 +18,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 
   A deposit on the Friday before a weekend is on time. Only the newest six are looked at, and at
   most one in three can be something else, such as a bonus. Each is at least $100, and at most twice
-  or half the one before. The next one must not be overdue. Deposits on the same day or the next are
+  or half the one before. If the next one is overdue for so long that it was missed, nothing is
+  suggested. Deposits on the same day or the next are
   one payday, and the one that is most like the usual amount counts.
 - **What counts** is what [0007](0007-cash-flow-and-transfers.md) counts as income. So transfers,
   card payments, refunds, pending rows and money from people don’t. A deposit that the same source

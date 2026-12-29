@@ -584,6 +584,11 @@ def _suggest(
         return None
     best = min(fits, key=lambda fit: fit.rank)
     calendar = best.calendar
+    others = [
+        fit.calendar.rhythm
+        for fit in fits
+        if fit.rank == best.rank and fit.calendar.rhythm != calendar.rhythm
+    ]
     if early := _came_early(best, paid):
         best = replace(best, rows=(*best.rows, early))
     newest = best.rows[-1].posted_on
@@ -591,15 +596,13 @@ def _suggest(
     due = calendar.day(calendar.nearest(newest) + 1)
     if due + _RULES[calendar.rhythm].slack + LATE < today:
         return None
-    others = [
-        fit.calendar.rhythm
-        for fit in fits
-        if fit.rank == best.rank and fit.calendar.rhythm != calendar.rhythm
-    ]
+    # One whose day has passed is still the next one, so it is late once confirmed.
+    found = _pattern(best, today)
+    found = replace(found, calendar=replace(calendar, due_on=due))
     return SuggestedPay(
         account_id=account_id,
         deposits=best.rows,
-        pattern=_pattern(best, today),
+        pattern=found,
         other=others[0] if others else None,
     )
 

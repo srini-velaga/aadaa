@@ -2,6 +2,7 @@
 
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { localToday } from "../bills/draft";
 import { useAnswers } from "../cash-flow-view/requests";
 import { dayLabel } from "../cash-flow-view/model";
 import type { AccountNames } from "../overview/coverage";
@@ -269,7 +270,12 @@ function Income({
               {about(s)}
               {into && ` into ${into}`}
             </p>
-            {!either && <p className="text-sm">Next {dayLabel(s.next_on)}</p>}
+            {!either && (
+              <p className="text-sm">
+                {s.next_on < localToday() ? "Expected" : "Next"}{" "}
+                {dayLabel(s.next_on)}
+              </p>
+            )}
             <details className="group">
               <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1 text-sm text-muted focus-visible:outline-2">
                 From {s.deposits.length} deposits
