@@ -14,7 +14,7 @@ const REASONS: Record<string, string> = {
   "These deposits went into different accounts":
     "Choose deposits into one account. Each account has its own payday.",
   "The next payday has to be after the last one":
-    "Choose a day after the last deposit, within two months.",
+    "Choose a day after the last deposit, within a year.",
   "There are too many paydays": "You have 50 paydays. Remove one first.",
 };
 const GONE =

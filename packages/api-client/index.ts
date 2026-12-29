@@ -4230,6 +4230,11 @@ export interface components {
             skipped: string[];
             /** @description Late means that the day has passed without a deposit, and unknown that the account has had no news since then. Neither is counted on. It has stopped after two in a row did not come, or if its account is closed. */
             state: components["schemas"]["PaydayState"];
+            /**
+             * Typed Amount
+             * @description The same, also after a deposit arrived. Send it back to change something else, because it says which deposit was the first to fit.
+             */
+            typed_amount: string | null;
             /** Varies */
             varies: boolean;
         };

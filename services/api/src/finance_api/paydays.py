@@ -49,8 +49,8 @@ MAX_PICKED = 200
 MAX_PAYDAYS = 50
 MAX_SKIPPED = 60
 MAX_SOURCES = 12
-# Monthly pay that just arrived can come late the next time.
-FURTHEST = timedelta(days=62)
+# After some skipped days, the next one of monthly pay is far ahead.
+FURTHEST = timedelta(days=366)
 CONFLICT: dict[int | str, dict[str, Any]] = {
     409: {
         "description": (
@@ -162,6 +162,12 @@ class PaydayItem(BaseModel):
     )
     amount: str | None = Field(
         description="What the owner typed, until a deposit arrives. Null otherwise."
+    )
+    typed_amount: str | None = Field(
+        description=(
+            "The same, also after a deposit arrived. Send it back to change something "
+            "else, because it says which deposit was the first to fit."
+        )
     )
     due_on: date = Field(description="The next day when it was saved.")
     paused_on: date | None
@@ -282,6 +288,7 @@ def _item(pay: ExpectedPay) -> PaydayItem:
         following=pay.following,
         late_on=pay.late_on,
         amount=_amount(pay.typed) if pay.typed else None,
+        typed_amount=_amount(payday.amount) if payday.amount else None,
         due_on=payday.calendar.due_on,
         paused_on=payday.paused_on,
         skipped=sorted(payday.skipped),

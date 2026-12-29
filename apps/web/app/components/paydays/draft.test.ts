@@ -16,6 +16,7 @@ import {
   resume,
   skipNext,
   status,
+  stored,
   tickDeposit,
   type Payday,
   type PaydayPreview,
@@ -44,6 +45,7 @@ const payday: Payday = {
   following: "2027-01-05",
   late_on: null,
   amount: null,
+  typed_amount: null,
   due_on: "2026-12-22",
   paused_on: null,
   skipped: [],
@@ -131,6 +133,15 @@ it("asks for another day unless the owner chose it", () => {
   expect(tickDeposit(start, preview, "b")?.nextOn).toBe("2027-01-05");
   const last = { ...newPayday("c"), notDeposits: ["b"] };
   expect(tickDeposit(last, preview, "c")).toBeNull();
+});
+
+it("keeps an amount that has already found its deposit", () => {
+  const arrived = { ...payday, typed_amount: "5000.00" };
+  expect(skipNext(arrived, "2027-01-19").amount).toBe("5000.00");
+  expect(stored(arrived).amount).toBe("5000.00");
+  // It is not meant for the days after a pause.
+  expect(resume({ ...arrived, paused_on: "2026-12-28" }).amount).toBeNull();
+  expect(changePayday(arrived).amount).toBeNull();
 });
 
 it("changes one thing about what is stored", () => {

@@ -11,9 +11,10 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from financial_core.accounts import Money
+from financial_core.breakdown import month_shift
 from financial_core.ledger import Category
 from financial_core.paydays import Calendar, Payday, PayRhythm
-from postgres import admin, runtime  # noqa: F401
+from postgres import add_account, admin, runtime  # noqa: F401
 from postgres_ledger import CARD, CHECKING, CONFIG, add_accounts, everything, record
 from postgres_transactions import Call, call, owners  # noqa: F401
 from sqlalchemy import Connection, Engine
@@ -240,6 +241,111 @@ def test_two_jobs_of_one_source_stay_apart(
     assert held == {str(kept): set(map(str, rows)), str(new): {str(other)}}
 
 
+def test_deposits_that_count_for_no_payday_can_make_another(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    # Two accounts were one when the payday was saved, and are not any more.
+    old = UUID(int=790)
+    with admin.begin() as conn:
+        add_account(conn, owners[1], old.int, kind="checking")
+        rows = paychecks(conn, owners[1])
+        earlier = [
+            record(
+                conn,
+                owners[1],
+                f"old {ago}",
+                "1500",
+                account_id=old,
+                merchant=NAME,
+                posted_on=now() - timedelta(days=ago),
+                provider_category=Category.INCOME,
+            )
+            for ago in (36, 22, 8)
+        ]
+        calendar = Calendar(PayRhythm.EVERY_TWO_WEEKS, now() + timedelta(days=7))
+        both = Payday(uuid4(), calendar, False, frozenset(rows + earlier))
+        save_payday(conn, owners[1], both)
+    found = call(1, "GET", PAYDAYS)
+    [suggestion] = found["suggestions"]
+    assert suggestion["account_id"] == str(old)
+    choice = body([UUID(row["id"]) for row in suggestion["deposits"]], next_on=soon(6))
+    url = f"{PAYDAYS}/{uuid4()}"
+    for _ in range(2):
+        saved = call(1, "PUT", url, json=choice)
+        assert {p["account_id"] for p in saved["paydays"]} == {
+            str(CHECKING),
+            str(old),
+        }
+    assert call(1, "GET", PAYDAYS)["paydays"] == saved["paydays"]
+
+
+def test_skipping_keeps_a_deposit_that_only_the_typed_amount_fits(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])
+    url = f"{PAYDAYS}/{uuid4()}"
+    # The last one was $5,000, more than twice the others.
+    with admin.begin() as conn:
+        conn.execute(
+            sa.update(TransactionRow)
+            .where(TransactionRow.id == rows[2])
+            .values(amount=5000)
+        )
+        calendar = Calendar(PayRhythm.EVERY_TWO_WEEKS, now() - timedelta(days=7))
+        typed = Payday(
+            UUID(url.rsplit("/", 1)[1]),
+            calendar,
+            False,
+            frozenset(rows[:2]),
+            amount=Money(Decimal(5000), "USD"),
+        )
+        save_payday(conn, owners[1], typed)
+    [payday] = call(1, "GET", PAYDAYS)["paydays"]
+    assert (payday["state"], payday["expected"]) == ("expected", "5000.00")
+    assert (payday["amount"], payday["typed_amount"]) == (None, "5000")
+    choice = body(
+        [UUID(row) for row in payday["picked"]],
+        next_on=payday["due_on"],
+        amount=payday["typed_amount"],
+        skipped=[payday["next_on"]],
+    )
+    [skipped] = call(1, "PUT", url, json=choice)["paydays"]
+    assert (skipped["state"], skipped["expected"]) == ("expected", "5000.00")
+    assert skipped["next_on"] == soon(21)
+
+
+def test_monthly_pay_can_be_changed_after_two_skipped_days(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])
+    first = now() + timedelta(days=25)
+    days = [month_shift(first.replace(day=1), n).replace(day=5) for n in range(1, 4)]
+    choice = body(rows, rhythm="monthly", next_on=str(days[0]), month_days=[5]) | {
+        "skipped": [str(day) for day in days[:2]]
+    }
+    url = f"{PAYDAYS}/{uuid4()}"
+    [payday] = call(1, "PUT", url, json=choice)["paydays"]
+    assert payday["following"] == str(days[2])
+    draft = {
+        "payday_id": payday["id"],
+        "deposits": payday["picked"],
+        "rhythm": "monthly",
+        "next_on": payday["following"],
+        "month_days": [5],
+    }
+    shown = call(1, "POST", PREVIEW, json=draft)
+    assert shown["payday"]["due_on"] == str(days[2])
+    call(1, "PUT", url, 409, json=choice | {"next_on": soon(400)})
+
+
 def test_what_is_refused(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811
@@ -274,7 +380,7 @@ def test_what_is_refused(
         body(rows[2:]),
         body([bought]),
         body([elsewhere], next_on=soon(-7)),
-        body([elsewhere], next_on=soon(90)),
+        body([elsewhere], next_on=soon(400)),
     ):
         call(1, "PUT", other, 409, json=refused)
     call(1, "PUT", saved, 409, json=body([rows[0], elsewhere]))

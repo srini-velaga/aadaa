@@ -52,10 +52,17 @@ def load_paydays(conn: Connection, owner_id: UUID) -> list[Payday]:
 def save_payday(conn: Connection, owner_id: UUID, payday: Payday) -> None:
     """Add a payday, or put it in the place of the one with its ID.
 
-    Hold the ledger lock, and check first that its deposits are the owner's and belong
-    to no other payday.
+    Hold the ledger lock, and check first that its deposits are the owner's and count
+    for no other payday. One that has them without counting them loses them.
     """
     _delete(conn, owner_id, payday.id)
+    conn.execute(
+        sa.delete(PaydayDeposit).where(
+            PaydayDeposit.owner_id == owner_id,
+            PaydayDeposit.belongs,
+            PaydayDeposit.transaction_id.in_(payday.chosen),
+        )
+    )
     conn.execute(
         sa.insert(PaydayRow).values(
             owner_id=owner_id,

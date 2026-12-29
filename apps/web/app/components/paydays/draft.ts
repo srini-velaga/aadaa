@@ -98,7 +98,8 @@ export const stored = (p: Payday): PaydayChoice => ({
   next_on: p.due_on,
   month_days: p.month_days,
   varies: p.varies,
-  amount: p.amount,
+  // It says which deposit fits, so without it one that arrived could go.
+  amount: p.typed_amount,
   paused_on: p.paused_on,
   skipped: p.skipped,
 });
@@ -126,6 +127,8 @@ export const comingSkips = (p: Payday, today = localToday()) =>
 export const resume = (p: Payday, today = localToday()): PaydayChoice => ({
   ...stored(p),
   deposits: unique(ids(p.deposits), p.picked),
+  // Only one that still waits for its deposit is meant for the next day.
+  amount: p.amount,
   // A skipped day before that one can still be expected again.
   next_on: [p.following, ...comingSkips(p, today)].sort()[0] ?? p.following,
   paused_on: null,
