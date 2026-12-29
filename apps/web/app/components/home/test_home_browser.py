@@ -20,14 +20,9 @@ SIGN_IN = "https://private.example/sign-in"
 LINKS: list[tuple[str, str | re.Pattern[str]]] = [
     ("Sign in", SIGN_IN),
     ("Try the demo", "/overview"),
-    ("Try the demo", "/overview"),
-    ("Open the demo", "/overview"),
-    ("Overview", "/overview"),
-    ("Transactions", "/transactions"),
-    ("Accounts", "/accounts"),
-    ("Investments", "/investments"),
-    ("Sign in", SIGN_IN),
-    ("Try the demo", "/overview"),
+    ("What do I own?", "/overview"),
+    ("Where did it go?", "/trends"),
+    ("What was that charge?", "/transactions"),
     ("Privacy policy", "/privacy"),
     ("How it was built", re.compile("docs/case-study.md$")),
     ("Code on GitHub", re.compile("^https://github.com/")),
@@ -100,7 +95,9 @@ def test_homepage_fits_and_has_no_app_menu(page: Page, width: int) -> None:
     expect(page).to_have_title("aadaa · Your money, in one clear view")
     expect(page.get_by_role("heading", level=1)).to_have_count(1)
     expect(page.get_by_role("link", name="Settings")).to_have_count(0)
-    expect(page.get_by_role("link", name="Try the demo").nth(1)).to_be_in_viewport()
+    # One invitation, whole on the first screen, also of a small phone.
+    page.set_viewport_size({"width": width, "height": 640})
+    expect(page.get_by_role("link", name="Try the demo")).to_be_in_viewport(ratio=1)
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     # Nothing is cut off, and rows do not run into each other.
     cut = "e => [...e.querySelectorAll('p, h1, h2, h3, a')]"
@@ -122,7 +119,7 @@ def test_large_text_does_not_scroll_sideways(page: Page) -> None:
     assert page.evaluate("document.documentElement.scrollWidth") <= 320
     # A card clips what does not fit.
     cards = page.get_by_role("article")
-    expect(cards).to_have_count(4)
+    expect(cards).to_have_count(3)
     clipped = "cards => cards.filter(e => e.scrollWidth > e.clientWidth).length"
     assert cards.evaluate_all(clipped) == 0
 
@@ -197,14 +194,14 @@ def test_keyboard_reaches_every_link_in_order(page: Page, width: int) -> None:
 
 def test_a_card_opens_its_page_anywhere(page: Page) -> None:
     page.goto("/", wait_until="networkidle")
-    page.get_by_role("article").filter(has_text="Every charge").click(
+    page.get_by_role("article").filter(has_text="What was that charge?").click(
         position={"x": 40, "y": 200}
     )
     expect(page.get_by_role("heading", level=1)).to_have_text("Transactions")
     assert page.url.endswith("/transactions")
     page.get_by_role("link", name="aadaa", exact=True).click()
     expect(page.get_by_role("heading", level=1)).to_have_text(
-        "Your money, in one clear view"
+        "Your money, in one clear view."
     )
 
 
