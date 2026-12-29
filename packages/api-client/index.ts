@@ -1435,6 +1435,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payday-suggestions/{deposit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Dismissed
+         * @description Suggest no payday for the source and account of this deposit, or do so again.
+         *
+         *     Repeating a save is safe. Returns all of the expected income.
+         */
+        put: operations["choose_dismissed_v1_payday_suggestions__deposit_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/paydays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Paydays
+         * @description List the confirmed paydays, and regular income that could be one.
+         */
+        get: operations["paydays_v1_paydays_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/paydays/{payday_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Payday
+         * @description Confirm when income is expected, or change that. Returns all of it.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. Transactions
+         *     and income never change.
+         */
+        put: operations["set_payday_v1_paydays__payday_id__put"];
+        post?: never;
+        /**
+         * Delete Payday
+         * @description Remove a payday. Its deposits stay, and can make a suggestion again.
+         *
+         *     One that is gone is fine. Returns all of the expected income.
+         */
+        delete: operations["delete_payday_v1_paydays__payday_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/paydays/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Payday
+         * @description Show what a payday would do, without storing anything.
+         *
+         *     What the draft leaves out is worked out from the picked deposits.
+         */
+        post: operations["preview_payday_v1_paydays_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recurring-payments": {
         parameters: {
             query?: never;
@@ -2797,6 +2890,43 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** DepositMatch */
+        DepositMatch: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money out is negative.
+             */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Picked
+             * @description By the owner. The others were found to fit.
+             */
+            picked: boolean;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+        };
+        /** DismissedChoice */
+        DismissedChoice: {
+            /** Dismissed */
+            dismissed: boolean;
+        };
         /** DroppedChoice */
         DroppedChoice: {
             /** Dropped */
@@ -3940,6 +4070,259 @@ export interface components {
             /** Signature */
             signature: string;
         };
+        /** PaydayChoice */
+        PaydayChoice: {
+            /**
+             * Amount
+             * @description Null is the last amount.
+             */
+            amount: string | null;
+            /**
+             * Deposits
+             * @description Deposits of this payday.
+             */
+            deposits: string[];
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month.
+             */
+            month_days: number[];
+            /**
+             * Next On
+             * Format: date
+             * @description The next payday. All later ones follow from it.
+             */
+            next_on: string;
+            /**
+             * Not Deposits
+             * @description Deposits that would fit, but do not belong to it.
+             */
+            not_deposits: string[];
+            /**
+             * Paused On
+             * @description Set while nothing is expected. Its history stays.
+             */
+            paused_on: string | null;
+            rhythm: components["schemas"]["PayRhythm"];
+            /**
+             * Skipped
+             * @description Expected days on which nothing will come.
+             */
+            skipped: string[];
+            /**
+             * Varies
+             * @description It is another amount each time, so the middle one counts.
+             */
+            varies: boolean;
+        };
+        /** PaydayDraft */
+        PaydayDraft: {
+            /** Amount */
+            amount?: string | null;
+            /** Deposits */
+            deposits: string[];
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month. Null asks for a suggestion.
+             */
+            month_days?: number[] | null;
+            /**
+             * Next On
+             * @description Null asks for a suggestion.
+             */
+            next_on?: string | null;
+            /**
+             * Not Deposits
+             * @description Deposits that would fit, but do not belong to it.
+             * @default []
+             */
+            not_deposits: string[];
+            /**
+             * Payday Id
+             * @description Of the one that is being changed. Null for a new one.
+             */
+            payday_id?: string | null;
+            /** @description Null asks for a suggestion. */
+            rhythm?: components["schemas"]["PayRhythm"] | null;
+            /**
+             * Varies
+             * @description Null asks for a suggestion.
+             */
+            varies?: boolean | null;
+        };
+        /** PaydayItem */
+        PaydayItem: {
+            /**
+             * Account Id
+             * Format: uuid
+             * @description Where it arrives.
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description What the owner typed, until a deposit arrives. Null otherwise.
+             */
+            amount: string | null;
+            /**
+             * Deposits
+             * @description The newest 12, newest first.
+             */
+            deposits: components["schemas"]["LedgerRow"][];
+            /**
+             * Due On
+             * Format: date
+             * @description The next day when it was saved.
+             */
+            due_on: string;
+            /**
+             * Expected
+             * @description How much the next one probably is: the last amount or what the owner typed, or if it varies, the middle one of the last six. It is no income.
+             */
+            expected: string;
+            /**
+             * Following
+             * Format: date
+             * @description The next day that follows from it, also while it is paused.
+             */
+            following: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Late On
+             * @description The day that has passed, if it is late or unknown.
+             */
+            late_on: string | null;
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month.
+             */
+            month_days: number[];
+            /**
+             * Name
+             * @description From its newest deposit.
+             */
+            name: string;
+            /**
+             * Next On
+             * @description From today on. Null while it is paused or has stopped.
+             */
+            next_on: string | null;
+            /**
+             * Not Deposits
+             * @description Those that seemed to fit, but do not belong to it.
+             */
+            not_deposits: string[];
+            /** Paused On */
+            paused_on: string | null;
+            /**
+             * Picked
+             * @description The deposits that the owner picked.
+             */
+            picked: string[];
+            rhythm: components["schemas"]["PayRhythm"];
+            /**
+             * Skipped
+             * @description Days that the owner left out.
+             */
+            skipped: string[];
+            /** @description Late means that the day has passed without a deposit, and unknown that the account has had no news since then. Neither is counted on. It has stopped after two in a row did not come, or if its account is closed. */
+            state: components["schemas"]["PaydayState"];
+            /** Varies */
+            varies: boolean;
+        };
+        /** PaydayPreview */
+        PaydayPreview: {
+            /**
+             * Matches
+             * @description Every deposit that would belong to it, newest first.
+             */
+            matches: components["schemas"]["DepositMatch"][];
+            /**
+             * Others
+             * @description Other income in the same account, newest first.
+             */
+            others: components["schemas"]["LedgerRow"][];
+            /** @description As it would be in the list. Nothing is stored. */
+            payday: components["schemas"]["PaydayItem"];
+        };
+        /** Paydays */
+        Paydays: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Paydays
+             * @description Those that the owner confirmed, the next one first. Nothing here is in any total of the cash flow.
+             */
+            paydays: components["schemas"]["PaydayItem"][];
+            /**
+             * Sources
+             * @description The newest deposit of up to 12 other sources of income, to set up a payday that was not found.
+             */
+            sources: components["schemas"]["LedgerRow"][];
+            /**
+             * Suggestions
+             * @description Regular income that is not expected until the owner confirms it.
+             */
+            suggestions: components["schemas"]["PaydaySuggestion"][];
+        };
+        /**
+         * PaydayState
+         * @enum {string}
+         */
+        PaydayState: "expected" | "late" | "unknown" | "paused" | "stopped";
+        /** PaydaySuggestion */
+        PaydaySuggestion: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Deposits
+             * @description What it was found from, newest first.
+             */
+            deposits: components["schemas"]["LedgerRow"][];
+            /** Expected */
+            expected: string;
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month.
+             */
+            month_days: number[];
+            /**
+             * Name
+             * @description From its newest deposit.
+             */
+            name: string;
+            /**
+             * Next On
+             * Format: date
+             */
+            next_on: string;
+            /** @description Another one that fits as well, so only the owner can tell. */
+            other_rhythm: components["schemas"]["PayRhythm"] | null;
+            rhythm: components["schemas"]["PayRhythm"];
+            /** Varies */
+            varies: boolean;
+        };
+        /**
+         * PayRhythm
+         * @enum {string}
+         */
+        PayRhythm: "weekly" | "every_two_weeks" | "twice_a_month" | "monthly";
         /** PickedCard */
         PickedCard: {
             /**
@@ -8703,6 +9086,300 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_dismissed_v1_payday_suggestions__deposit_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deposit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissedChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    paydays_v1_paydays_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_payday_v1_paydays__payday_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payday_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaydayChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picked deposit counts as income, one belongs to another payday or account, the next payday is not after them or too far ahead, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_payday_v1_paydays__payday_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payday_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_payday_v1_paydays_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaydayDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaydayPreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picked deposit counts as income, one belongs to another payday or account, the next payday is not after them or too far ahead, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Unavailable */
             503: {

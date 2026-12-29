@@ -11,6 +11,7 @@ import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
 import { inTurn } from "../transactions/private";
 import { together } from "../../components/overview/payments";
+import { paydaySource } from "../trends/paydays";
 import { loadRecurring } from "./recurring/private";
 
 /** Reads the signed-in owner's reports from the browser. */
@@ -24,6 +25,7 @@ export function privateSource(session: Session): OverviewSource {
   return {
     sessionId: owner,
     rewards: rewardsSource(session),
+    paydays: paydaySource(session),
     loadHistory: (id) =>
       current() ? loadHistory(session, id) : Promise.resolve(null),
     loadHoldings: (id) =>

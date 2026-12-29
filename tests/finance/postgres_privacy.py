@@ -33,6 +33,7 @@ from financial_core.investments import HoldingsSnapshot, Position, Security
 from financial_core.jobs import JobCause
 from financial_core.ledger import Category
 from financial_core.own_categories import CountsAs
+from financial_core.paydays import Calendar, Payday, PayRhythm
 from financial_core.privacy import Action
 from financial_core.rhythms import Rhythm
 from financial_core.schedules import Schedule
@@ -81,11 +82,13 @@ from database.models import (
     Erasure,
     Identity,
     ImportRecord,
+    NotPayday,
     NotRecurring,
     OwnCategory,
     Owner,
     Passkey,
     PasskeySession,
+    PaydayRow,
     PickedCard,
     PossibleCopy,
     ProviderConnection,
@@ -94,6 +97,7 @@ from database.models import (
     UnreadableRow,
 )
 from database.own_categories import add_category
+from database.paydays import dismiss_deposit, save_payday
 from database.privacy import ask_to_confirm, request_erasure
 from database.private import private_engine
 from database.provision_private import provision_private
@@ -292,6 +296,9 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         chosen = frozenset({out})
         bill = Schedule(UUID(int=904), Rhythm.MONTHLY, day, False, chosen)
         save_schedule(conn, owner, bill)
+        calendar = Calendar(PayRhythm.MONTHLY, day, (1,))
+        save_payday(conn, owner, Payday(UUID(int=905), calendar, False, chosen))
+        dismiss_deposit(conn, owner, out)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
@@ -1030,6 +1037,8 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(OwnCategory))
         conn.execute(sa.delete(NotRecurring))
         conn.execute(sa.delete(BillSchedule))
+        conn.execute(sa.delete(PaydayRow))
+        conn.execute(sa.delete(NotPayday))
         conn.execute(sa.delete(PickedCard))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])

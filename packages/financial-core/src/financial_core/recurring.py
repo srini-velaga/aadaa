@@ -202,7 +202,7 @@ def recurring_and_ended(
     accounts, transactions = list(accounts), list(transactions)
     end = (last_day or today) + timedelta(days=1)
     spent = cash_flow(owner_id, accounts, transactions, decisions, end=end).spent
-    known = _known_until(accounts, transactions, today, heard or {})
+    known = known_until(accounts, transactions, today, heard or {})
     # Nothing more can come from a closed account.
     known |= {account.id: date.max for account in accounts if account.archived_at}
 
@@ -302,7 +302,7 @@ def _usd(amount: Decimal) -> Money:
     return Money(amount.quantize(CENT, ROUND_HALF_UP), "USD")
 
 
-def _known_until(
+def known_until(
     accounts: Iterable[Account],
     transactions: Iterable[Transaction],
     today: date,

@@ -29,6 +29,7 @@ from .overview import router as overview
 from .own_categories import router as own_categories
 from .pages import router as pages
 from .passkeys import router as passkeys
+from .paydays import router as paydays
 from .privacy import router as privacy
 from .recurring import router as recurring
 from .review import router as review
@@ -48,6 +49,7 @@ app.include_router(breakdown)
 app.include_router(alerts)
 app.include_router(recurring)
 app.include_router(bill_schedules)
+app.include_router(paydays)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)

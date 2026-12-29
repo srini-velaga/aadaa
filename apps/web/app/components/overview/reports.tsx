@@ -18,7 +18,7 @@ import {
   type DetailSource,
 } from "./account-groups";
 import { Balances } from "./balances";
-
+import type { PaydaySource } from "../paydays/draft";
 import type { Forecast, OpenPayment } from "./payments";
 import type { LoadMonth } from "./expected-detail";
 
@@ -59,6 +59,8 @@ export interface OverviewSource extends DetailSource {
   ) => Promise<components["schemas"]["CashFlow"] | null>;
   loadAccounts: () => Promise<components["schemas"]["DemoAccount"][] | null>;
   openPayment?: OpenPayment;
+  /** Without it, no payday can be set, as in the demo. */
+  paydays?: PaydaySource;
   loadAhead: () => Promise<Forecast | null>;
   /** The purchases behind one month of the estimate. */
   loadAheadMonth: LoadMonth;

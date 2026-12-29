@@ -1,5 +1,6 @@
 import type { components } from "@finance/api-client";
 import type { Payment, Recurring } from "../overview/payments";
+import type { PreviewAnswer } from "./form-parts";
 
 type Schema = components["schemas"];
 export type Rhythm = Payment["rhythm"];
@@ -23,15 +24,7 @@ export interface Draft {
   dayChosen: boolean;
 }
 
-export type PreviewBill = (draft: Draft) => Promise<
-  | { ok: true; preview: BillPreview }
-  | {
-      ok: false;
-      error: string;
-      /** The same question gets the same answer. */
-      refused?: boolean;
-    }
->;
+export type PreviewBill = (draft: Draft) => Promise<PreviewAnswer<BillPreview>>;
 export type BillResult =
   { ok: true; list: Recurring } | { ok: false; error: string };
 export type SaveBillInput = { id: string; schedule: BillSchedule };
@@ -125,7 +118,7 @@ export function tick(
 }
 
 /** The API takes no more. Older ones that fit belong to the bill anyway. */
-const MAX_PICKED = 200;
+export const MAX_PICKED = 200;
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 /** Null when it is not a price. */
 export function readAmount(typed: string): string | null {
@@ -193,7 +186,8 @@ function currentSchedule(payment: Payment): BillSchedule | null {
 }
 
 /** The day where the owner is. */
-const localToday = () => new Intl.DateTimeFormat("en-CA").format(new Date());
+export const localToday = () =>
+  new Intl.DateTimeFormat("en-CA").format(new Date());
 
 export function stopBill(source: BillSource, payment: Payment) {
   const schedule = currentSchedule(payment);

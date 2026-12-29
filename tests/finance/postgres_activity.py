@@ -128,6 +128,15 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/bill-schedules/preview": (
         "Only shows what a schedule would do. It has too many IDs for an address."
     ),
+    "PUT /v1/paydays/{payday_id}": {Activity.PAYDAY_SAVED},
+    "DELETE /v1/paydays/{payday_id}": {Activity.PAYDAY_REMOVED},
+    "POST /v1/paydays/preview": (
+        "Only shows what a payday would do. It has too many IDs for an address."
+    ),
+    "PUT /v1/payday-suggestions/{deposit_id}": {
+        Activity.PAYDAY_DISMISSED,
+        Activity.PAYDAY_DISMISSAL_REMOVED,
+    },
     "PUT /v1/accounts/{account_id}/card": {Activity.CARD_PICKED},
     "DELETE /v1/accounts/{account_id}/card": {Activity.CARD_PICK_REMOVED},
     "POST /v1/accounts/{account_id}/card/rates": {Activity.CARD_RATE_ADDED},
@@ -503,6 +512,38 @@ def own_accounts(person: Person) -> str:
     person.once("PUT", path, 200, schedule, set_up, bill)
     person.does("PUT", path, 409, schedule | {"next_on": "2020-01-01"})
     person.once("DELETE", path, 200, None, Activity.BILL_SCHEDULE_REMOVED, bill)
+    with person.engine.begin() as conn:
+        paid = record(
+            conn,
+            person.owner,
+            "paid",
+            "900",
+            account_id=UUID(account_id),
+            merchant=SHOP,
+            posted_on=datetime.now(UTC).date() - timedelta(days=1),
+            provider_category="income",
+        )
+    payday = {
+        "deposits": [str(paid)],
+        "not_deposits": [],
+        "rhythm": "weekly",
+        "next_on": str(tomorrow),
+        "month_days": [],
+        "varies": False,
+        "amount": None,
+        "paused_on": None,
+        "skipped": [],
+    }
+    path = f"/v1/paydays/{bill}"
+    person.once("PUT", path, 200, payday, Activity.PAYDAY_SAVED, bill)
+    person.does("PUT", path, 409, payday | {"next_on": "2020-01-01"})
+    person.once("DELETE", path, 200, None, Activity.PAYDAY_REMOVED, bill)
+    for dismissed, action in (
+        (True, Activity.PAYDAY_DISMISSED),
+        (False, Activity.PAYDAY_DISMISSAL_REMOVED),
+    ):
+        path = f"/v1/payday-suggestions/{paid}"
+        person.once("PUT", path, 200, {"dismissed": dismissed}, action, paid)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),
