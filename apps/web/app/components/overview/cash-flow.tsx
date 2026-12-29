@@ -16,13 +16,13 @@ import {
 import { BigAmount, linkClass, Tile } from "./tile";
 
 export function CashFlow({
-  expand,
+  expand,sharedCoverage=false,
   report,
   accounts,
   onOpen,
 }: {
   report: components["schemas"]["CashFlow"];
-  expand?: ReactNode;
+  expand?: ReactNode; sharedCoverage?: boolean;
   accounts: AccountNames;
   onOpen?: OpenTransactions;
 }) {
@@ -67,9 +67,9 @@ export function CashFlow({
           message="No income or spending is known for these months yet. They appear here once an account has posted transactions in USD."
         />
       )}
-      <div className="mt-auto">
+      {!sharedCoverage && <div className="mt-auto">
         <Coverage report={report} accounts={accounts} />
-      </div>
+      </div>}
     </Tile>
   );
 }

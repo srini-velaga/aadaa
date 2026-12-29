@@ -1,4 +1,4 @@
-import { Monitor } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { CASE_STUDY } from "../links";
 import { Wordmark } from "../wordmark";
@@ -42,10 +42,15 @@ export function AppShell({
           <MainNav />
           <div className="flex items-center gap-2">
             {!signOut && (
-              <span className="flex items-center gap-2 rounded-full bg-mint px-3 py-1.5 text-sm">
-                <Monitor size={15} aria-hidden />
-                Demo
-              </span>
+              <>
+                <button type="button" popoverTarget="demo-details" title="About the demo and how it was built" className="flex min-h-11 cursor-pointer items-center gap-1 rounded-full bg-mint px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
+                  Demo <ChevronDown size={16} aria-hidden/>
+                </button>
+                <div id="demo-details" popover="auto" className="fixed inset-auto top-20 right-[max(5vw,calc(50vw-37.5rem))] m-0 w-[min(90vw,20rem)] rounded-3xl bg-white px-5 pt-5 pb-2 text-sm leading-6 text-ink shadow-lg">
+                  <p>{demoIntroduction}</p>
+                  <a href={CASE_STUDY} className="inline-flex min-h-11 items-center font-semibold text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">How it was built</a>
+                </div>
+              </>
             )}
             <ProfileMenu signOut={signOut} />
           </div>
@@ -53,18 +58,6 @@ export function AppShell({
       </header>
       <main id="main-content" tabIndex={-1} className="pb-8 outline-none">
         <div className="wrap">
-          {!signOut && (
-            <p className="mt-4 text-sm text-muted">
-              {demoIntroduction}{" "}
-              {/* The padding makes the target 44px high without moving the text. */}
-              <a
-                href={CASE_STUDY}
-                className="py-3.5 whitespace-nowrap text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-              >
-                How it was built
-              </a>
-            </p>
-          )}
           {children}
         </div>
       </main>

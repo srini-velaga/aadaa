@@ -2,7 +2,7 @@
 
 import type { components } from "@finance/api-client";
 import { useMemo, useState, type ReactNode } from "react";
-import { ChartTable } from "../charts/chart-panel";
+import { ChartHelp, ChartTable } from "../charts/chart-panel";
 import { axisFormatter, toPlotNumber } from "../charts/charts-format";
 import { readNetWorth } from "../charts/charts-views";
 import { Ground } from "../hills/ground";
@@ -409,6 +409,7 @@ export function NetWorth({
                 className="text-ink"
               />
             )}
+{drawn && <ChartHelp title={name}>History changes. The total stays the same.</ChartHelp>}
           </>
         )}
       </div>

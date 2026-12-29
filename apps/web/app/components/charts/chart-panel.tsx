@@ -39,8 +39,8 @@ export function ChartTable({
 }) {
   return (
     <details open={open} className={className}>
-      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm leading-6 font-semibold focus-visible:outline-2 focus-visible:outline-ink">
-        View {title.toLocaleLowerCase("en-US")} as a table
+      <summary aria-label={`View data for ${title}`} className="min-h-11 cursor-pointer rounded-md py-2.5 text-sm leading-6 font-semibold focus-visible:outline-2 focus-visible:outline-ink">
+        View data
       </summary>
       {notes.length > 0 && <p className="pb-2 text-sm">{notes.join(" ")}</p>}
       <div
@@ -222,6 +222,7 @@ export function ChartPanel<
             : "No values are available to draw."}
         </p>
       )}
+      {drawable && !drawingFailed && <ChartHelp title={title}/>}
       <ChartTable
         view={view}
         title={title}
@@ -230,4 +231,11 @@ export function ChartPanel<
       />
     </>,
   );
+}
+
+export function ChartHelp({title,children}: {title:string; children?:ReactNode}){
+ return <details className="text-sm leading-6 text-muted">
+   <summary aria-label={`Help with ${title}`} className="w-fit min-h-11 min-w-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">Help</summary>
+   <p className="max-w-prose pb-2">Point, tap or use the arrow keys to read each value. {children}</p>
+ </details>;
 }

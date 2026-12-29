@@ -2,7 +2,7 @@
 
 import type { components } from "@finance/api-client";
 import { useMemo, useState, type ReactNode } from "react";
-import { ChartTable } from "../charts/chart-panel";
+import { ChartHelp, ChartTable } from "../charts/chart-panel";
 import { toPlotNumber } from "../charts/charts-format";
 import { buildCashFlowView } from "../charts/charts-views";
 import { Ground } from "../hills/ground";
@@ -152,6 +152,7 @@ export function SpendingScene({
                 className="text-ink"
               />
             )}
+{drawn && <ChartHelp title="Monthly spending">The hills show spending and what came in each month.</ChartHelp>}
           </>
         )}
       </div>

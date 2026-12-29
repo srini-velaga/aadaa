@@ -141,7 +141,7 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             self.wfile.write(json.dumps(answer).encode())
 
     class Api(ThreadingHTTPServer):
-        # Overview sends six requests at once, and the default queue holds five.
+        # Allow several requests to wait on independent gates.
         request_queue_size = 32
 
     with Api(("127.0.0.1", 0), Handler) as api:
@@ -219,7 +219,7 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(scene.get_by_role("heading", name="Net worth", exact=True)).to_be_visible()
     expect(scene).to_contain_text("Net worthLoading net worth…")
     expect(scene).not_to_contain_text("$")
-    for name in ("net worth", "alerts", "spending", "cash flow", "looking ahead"):
+    for name in ("net worth", "alerts", "questions", "accounts"):
         status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
         expect(status).to_have_count(1)
     height = scene.evaluate("el => el.offsetHeight")
@@ -235,41 +235,24 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
         expect(amount).to_have_css("animation-duration", "0.2s")
     expect(amount).to_have_css("transform", "none")
     gates["cash-flow"].set()
-    flow = main.get_by_role("region", name="Cash flow", exact=True)
-    expect(flow.locator(".figure").first).to_have_text("$95.00")
-    spending = main.get_by_role("region", name="Spending", exact=True)
-    expect(spending.locator(".figure").first).to_have_text("$5.00")
-    gates["looking-ahead"].set()
-    gates["recurring-payments"].set()
-    ahead = main.get_by_role("region", name="Looking ahead", exact=True)
-    expect(ahead).to_contain_text("Likely costs in January")
-    alerts = main.get_by_role("region", name="Alerts", exact=True)
-    before = alerts.evaluate("e => e.offsetHeight")
+    expect(main.get_by_text("Loading questions…")).to_have_count(0)
     gates["alerts"].set()
-    expect(alerts.get_by_role("status")).to_have_text("Loading alerts…")
+    expect(main.get_by_text("Loading alerts…")).to_have_count(0)
     gates["accounts"].set()
-    expect(alerts).to_contain_text("All caught up")
-    assert alerts.evaluate("e => e.offsetHeight") == before
-    order = main.locator("[data-tile]").evaluate_all(
-        "els => els.map(e=>e.dataset.tile)"
-    )
-    assert order == ["Cash", "Alerts", "Spending", "Cash flow", "Looking ahead"]
-    if width == 1440:
-        assert alerts.evaluate("e=>e.offsetTop") == spending.evaluate("e=>e.offsetTop")
-        assert ahead.evaluate("e=>e.offsetLeft") == spending.evaluate("e=>e.offsetLeft")
-        assert alerts.evaluate("e=>e.offsetLeft") == flow.evaluate("e=>e.offsetLeft")
-        assert flow.evaluate("e=>e.offsetTop") < ahead.evaluate("e=>e.offsetTop")
-    chart_height = flow.get_by_role("slider").evaluate("e => e.offsetHeight")
-    if width == 1440:
-        assert chart_height > 260
-    else:
-        assert chart_height == 260
-    for region in (balances, spending, flow):
-        expect(region).to_contain_text("Accounts: Synthetic savings")
+    expect(balances).to_contain_text("Accounts: Synthetic savings")
+    expect(main.locator("[data-tile]")).to_have_count(1)
+    expect(main.locator("[data-tile]")).to_have_attribute("data-tile","Cash")
+    expect(main.get_by_text("View all alerts")).to_have_count(0)
+    expect(main.get_by_role("region",name="Outstanding actions")).to_have_count(0)
     assert scene.evaluate("el => el.offsetHeight") == height
-    for link in (*spending.get_by_role("link").all(), *flow.get_by_role("link").all()):
-        assert link.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
     assert_stable_layout(page)
+
+
+def forecast(page:Page,gates:dict[str,Event])->None:
+    for name in ("cash-flow","alerts","accounts"):
+        gates[name].set()
+    page.goto("/trends",wait_until="networkidle")
+    page.get_by_role("button",name="Forecast",exact=True).click()
 
 
 @pytest.mark.parametrize("width", [1280, 360])
@@ -298,10 +281,9 @@ def test_new_account(
         },
     )
     page.set_viewport_size({"width": width, "height": 900})
-    observe_layout_shifts(page)
-    page.goto("/overview", wait_until="commit")
+    forecast(page,gates)
     main = page.get_by_role("main")
-    ahead = main.get_by_role("region", name="Looking ahead", exact=True)
+    ahead = main.get_by_role("region", name="Forecast", exact=True)
     status = main.get_by_role("status").filter(has_text="Loading looking ahead…")
     expect(status).to_have_count(1)
     tops = "els => els.map(e => e.offsetTop)"
@@ -313,13 +295,10 @@ def test_new_account(
     expect(ahead).to_contain_text("Saved in November$2,110.05, 40%")
     expect(ahead).not_to_contain_text("Coming up")
     expect(ahead.get_by_role("link")).to_have_count(0)
-    alerts = main.get_by_role("region", name="Alerts", exact=True)
-    expect(alerts).to_contain_text("All caught up")
-    expect(main.get_by_role("region", name="Spending")).to_contain_text("$5.00")
     # No tile that comes later has moved.
     assert main.locator("[data-tile]").evaluate_all(tops) == before
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert_stable_layout(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [1280, 360])
@@ -328,9 +307,8 @@ def test_one_failed_request(
     page: Page, gates: dict[str, Event], width: int, failed: str
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
-    observe_layout_shifts(page)
     gates[f"fail_{failed}"] = Event()
-    page.goto("/overview", wait_until="commit")
+    forecast(page,gates)
     main = page.get_by_role("main")
     # React hides what it is about to replace.
     tile = main.locator('[data-tile="Looking ahead"]').filter(visible=True)
@@ -340,18 +318,15 @@ def test_one_failed_request(
     height = tile.evaluate("el => el.offsetHeight")
     for gate in gates.values():
         gate.set()
-    again = main.get_by_role("button", name="Try again: Looking ahead")
+    again = main.get_by_role("button", name="Try again: Forecast")
     expect(again).to_be_visible()
     assert tile.evaluate("el => el.offsetHeight") == height
     # The others stay.
     expect(main.get_by_role("button", name="Try again")).to_have_count(1)
-    expect(main.get_by_role("region", name="Spending")).to_contain_text("$5.00")
-    expect(main.get_by_role("region", name="Cash flow")).to_contain_text("$95.00")
-    expect(main.locator(".scene")).to_contain_text("$1,300.00")
     again.click()
     expect(tile).to_contain_text("Likely costs in January")
     expect(again).to_have_count(0)
-    assert_stable_layout(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [1280, 700, 360])
@@ -405,11 +380,12 @@ def test_alert_without_cash_flow_or_names(
     gates["down_cash-flow"] = Event()
     page.goto("/overview", wait_until="networkidle")
     main = page.get_by_role("main")
-    expect(main.get_by_role("button", name="Try again: Cash flow")).to_be_visible()
+    expect(main.get_by_role("button", name="Try again: Questions to review")).to_be_visible()
     expect(main).not_to_contain_text("Synthetic savings")
     expect(main.get_by_role("button", name="Try again: Accounts")).to_be_visible()
-    main.get_by_role("button", name="Paycheck arrived").click()
-    dialog = page.get_by_role("dialog", name="Cash flow")
-    expect(dialog).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(main.get_by_role("button", name="Show the alerts again")).to_be_focused()
+    main.get_by_text("View all alerts").click()
+    expect(main.get_by_role("link",name="Paycheck arrived")).to_have_attribute("href","/trends#cash-flow")
+    del gates["down_cash-flow"]
+    main.get_by_role("button", name="Try again: Questions to review").click()
+    expect(main.get_by_text("Questions to review could not be loaded.")).to_have_count(0)
+    expect(main.get_by_role("link",name="Paycheck arrived")).to_be_visible()

@@ -46,145 +46,75 @@ def fits(page: Page) -> None:
 
 
 @pytest.mark.parametrize("width", [360, 1280])
-def test_stack(page: Page, preview_url: str, width: int) -> None:
+def test_decisions(page: Page, preview_url: str, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     tile = visit(page, preview_url, "all")
-    height = tile.evaluate("e => e.offsetHeight")
+    strip = page.get_by_role("region", name="Outstanding actions")
+    links = strip.get_by_role("link")
+    expect(links).to_have_count(2)
+    expect(links.first).to_have_attribute("href", "/accounts")
+    expect(links.last).to_have_attribute("href", "/transactions#review")
+    expect(links.last).to_contain_text("2 items need review")
+    expect(tile).to_be_hidden()
+    page.get_by_text("View all alerts").press("Enter")
     bank = tile.get_by_role("link", name="Chase needs a new sign-in")
-    expect(bank).to_have_attribute("href", "/accounts")
-    cross = button(tile, "Mark as read")
-    assert cross.evaluate("e => e.offsetHeight >= 44 && e.offsetWidth >= 44")
-    fits(page)
     bank.focus()
     page.keyboard.press("Tab")
+    cross = button(tile, "Mark as read").first
     expect(cross).to_be_focused()
+    assert cross.evaluate("e => e.offsetHeight >= 44 && e.offsetWidth >= 44")
     page.keyboard.press("Enter")
-    page.keyboard.press("Enter")
-    dining = button(tile, "Dining is $80 above usual")
-    expect(dining).to_be_visible()
-    expect(cross).to_be_focused()
-    page.keyboard.press("Shift+Tab")
-    page.keyboard.press("Enter")
-    view = page.get_by_role("dialog", name="Cash flow")
-    expect(button(view, "Compare")).to_have_attribute("aria-pressed", "true")
-    expect(view.get_by_role("region", name="Dining")).to_contain_text("Usual")
-    if width == 360:
-        expect(button(view, "Back")).to_be_focused()
+    expect(button(tile,"Read")).to_be_focused()
+    expect(links.first).to_contain_text("Reconnect Chase")
+    expect(tile.get_by_role("link",name="Dining is $80 above usual")).to_have_attribute("href","/trends#cash-flow")
+    button(tile,"Restore alerts").press("Enter")
+    expect(button(tile,"Mark as read")).to_have_count(4)
     fits(page)
-    assert view.evaluate("e => e.scrollWidth <= e.clientWidth")
-    page.go_back()
-    groceries = button(tile, "Groceries hit its usual month")
-    expect(groceries).to_be_focused()
-    page.go_forward()
-    expect(view.get_by_role("region", name="Dining")).to_contain_text("Usual")
-    button(view, "Flow").press("Enter")
-    view.locator('[data-line="dining"]').press("Enter")
-    panel = view.get_by_role("region", name="Dining")
-    expect(panel).to_contain_text("Usual")
-    panel.get_by_role("slider").press("ArrowLeft")
-    expect(panel).not_to_contain_text("Usual")
-    page.keyboard.press("Escape")
-    expect(groceries).to_be_focused()
-    page.keyboard.press("Enter")
-    expect(view.get_by_role("region", name="Groceries")).to_contain_text("Usual")
-    expect(button(view, "Compare")).to_have_attribute("aria-pressed", "true")
-    button(view, "Back to Overview").click()
-    pay = button(tile, "Paycheck arrived")
-    expect(pay).to_be_focused()
-    pay.press("Enter")
-    expect(view).to_contain_text("November 2025")
-    expect(button(view, "Flow")).to_have_attribute("aria-pressed", "true")
-    page.keyboard.press("Escape")
-    reset = button(tile, "Show the alerts again")
-    expect(reset).to_be_focused()
-    expect(tile).to_contain_text("All caught up")
-    assert tile.evaluate("e => e.offsetHeight") == height
-    page.keyboard.press("Enter")
-    expect(bank).to_be_focused()
-    bank.press("Enter")
-    expect(page).to_have_url(preview_url.removesuffix("/preview/alerts") + "/accounts")
 
 
-@pytest.mark.parametrize("width", [360, 1280])
-def test_height_and_retry(page: Page, preview_url: str, width: int) -> None:
-    page.set_viewport_size({"width": width, "height": 800})
-    # The server sends the rest of the page only once this list has arrived.
-    page.goto(f"{preview_url}?fixture=loading", wait_until="commit")
-    tile = page.get_by_role("region", name="Alerts")
-    expect(tile).to_contain_text("Loading alerts")
-    height = tile.evaluate("e => e.offsetHeight")
-    for name, text in [
-        ("all", "Chase"),
-        ("one", "Paycheck arrived"),
-        ("none", "All caught up"),
-        ("read", "All caught up"),
-        ("unknown", "Paycheck arrived"),
-        ("long", "financial institution needs a new sign-in"),
-        ("fail-load", "Alerts could not be loaded."),
-    ]:
-        visit(page, preview_url, name)
-        expect(tile).to_contain_text(text)
-        assert tile.evaluate("e => e.offsetHeight") == height
+@pytest.mark.parametrize("width",[360,1280])
+def test_empty_read_long_and_failed(page:Page,preview_url:str,width:int)->None:
+    page.set_viewport_size({"width":width,"height":800})
+    page.goto(f"{preview_url}?fixture=loading",wait_until="commit")
+    expect(page.get_by_text("Loading alerts…")).to_be_visible()
+    tile=visit(page,preview_url,"none")
+    expect(page.get_by_text("View all alerts")).to_have_count(0)
+    expect(page.get_by_role("region",name="Outstanding actions")).to_have_count(0)
+    for name in ("read","long","unknown","fail-load"):
+        visit(page,preview_url,name)
+        if name=="fail-load":
+            button(page,"Try again: Alerts").click()
+        page.get_by_text("View all alerts").click()
+        if name=="long":
+            expect(tile).to_contain_text("financial institution needs a new sign-in")
+        elif name=="read":
+            expect(button(tile,"Read")).to_have_count(4)
+            expect(page.get_by_role("link",name="Reconnect Chase Fix")).to_be_visible()
+        elif name=="unknown":
+            expect(tile.get_by_role("link")).to_have_count(1)
+        else:
+            expect(tile).to_contain_text("Chase")
         fits(page)
-        if name in ("none", "read"):
-            expect(tile.get_by_role("button")).to_have_count(int(name == "read"))
-        if name == "long":
-            expect(
-                tile.get_by_role(
-                    "link",
-                    name="The very long synthetic name of a financial institution "
-                    "needs a new sign-in",
-                )
-            ).to_be_visible()
-            assert tile.locator("[aria-live]").evaluate("e => e.offsetHeight <= 40")
-    button(tile, "Try again: Alerts").click()
-    expect(tile).to_contain_text("Chase")
-    assert tile.evaluate("e => e.offsetHeight") == height
 
 
-def test_read_failure_and_reset_failure(page: Page, preview_url: str) -> None:
+@pytest.mark.parametrize("fixture,name",[("fail-save","Mark as read"),("fail-reset","Restore alerts")])
+def test_write_failure(page:Page,preview_url:str,fixture:str,name:str)->None:
     page.emulate_media(reduced_motion="reduce")
-    tile = visit(page, preview_url, "fail-save")
-    height = tile.evaluate("e=>e.offsetHeight")
-    cross = button(tile, "Mark as read")
-    cross.focus()
-    page.keyboard.press("Enter")
-    assert "All caught up" in tile.inner_text()
-    reset = button(tile, "Show the alerts again")
-    expect(reset).to_be_focused()
-    expect(tile.get_by_role("alert")).to_have_text("Could not be saved")
-    expect(button(tile, "Paycheck arrived")).to_be_focused()
-    assert tile.evaluate("e=>e.offsetHeight") == height
-    cross.click()
-    expect(tile.get_by_role("alert")).to_have_count(0)
-    visit(page, preview_url, "fail-reset")
-    reset.press("Enter")
-    expect(reset).to_have_attribute("aria-busy", "true")
-    reset.press("Enter")
-    expect(tile.get_by_role("alert")).to_have_text("Could not be saved")
-    expect(reset).to_be_focused()
-    expect(reset).to_have_attribute("aria-busy", "false")
+    tile=visit(page,preview_url,fixture)
+    page.get_by_text("View all alerts").click()
+    button(tile,name).press("Enter")
+    expect(tile).to_have_attribute("aria-busy","true")
+    expect(tile.get_by_role("alert")).to_contain_text("Could not be saved")
+    expect(button(tile,name)).to_be_enabled()
 
 
-def test_overlapping_reads(page: Page, preview_url: str) -> None:
-    page.clock.install()
-    tile = visit(page, preview_url, "slow")
-    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
-    cross = button(tile, "Mark as read")
-    cross.press("Enter")
-    page.clock.fast_forward(250)
-    expect(tile).to_contain_text("Groceries")
-    cross.press("Enter")
-    page.clock.fast_forward(250)
-    expect(tile).to_contain_text("Paycheck")
-    page.clock.fast_forward(250)
-    expect(tile).to_contain_text("Paycheck")
-    cross.press("Enter")
-    page.clock.fast_forward(250)
-    reset = button(tile, "Show the alerts again")
-    expect(reset).to_be_focused()
-    reset.press("Enter")
-    expect(reset).to_have_attribute("aria-busy", "true")
-    for _ in range(3):
-        page.clock.fast_forward(800)
-    expect(button(tile, "Dining is $80 above usual")).to_be_focused()
+def test_slow_read(page:Page,preview_url:str)->None:
+    tile=visit(page,preview_url,"slow")
+    page.get_by_text("View all alerts").click()
+    cross=button(tile,"Mark as read")
+    cross.first.press("Enter")
+    expect(cross.last).to_be_disabled()
+    expect(button(tile,"Read")).to_have_count(1)
+    expect(cross).to_have_count(2)
+    button(tile,"Restore alerts").click()
+    expect(cross).to_have_count(3)

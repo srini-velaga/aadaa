@@ -252,23 +252,3 @@ body {
   }
 }
 
-@media (width >= 64rem) {
-  .overview-tiles:has(> [data-tile="Alerts"]) {
-    grid-template-rows: auto 1fr auto;
-  }
-  .overview-tiles > [data-tile="Alerts"] {
-    grid-area: 1 / 2;
-  }
-  .overview-tiles > [data-tile="Spending"] {
-    grid-area: 1 / 1 / 3;
-  }
-  .overview-tiles > [data-tile="Cash flow"] {
-    grid-area: 2 / 2 / 4;
-  }
-  .overview-tiles > [data-tile="Looking ahead"] {
-    grid-area: 3 / 1;
-  }
-  .overview-tiles:not(:has(> [data-tile="Alerts"])) > [data-tile="Cash flow"] {
-    grid-row-start: 1;
-  }
-}

@@ -1,3 +1,4 @@
+import { ChartHelp } from "../charts/chart-panel";
 import type { ReactNode } from "react";
 import { toPlotNumber } from "../charts/charts-format";
 import { drawHills, scaleOf, WIDTH, GROUND, yOf } from "../hills/hills";
@@ -152,6 +153,7 @@ export function Trend({
         </div>
       </div>
       {ledger}
+      <ChartHelp title={line.name}>The purchases follow the selected period.</ChartHelp>
       <details className="text-sm">
         <summary className="min-h-11 cursor-pointer py-3 text-muted focus-visible:outline-2 focus-visible:outline-offset-2">
           View data

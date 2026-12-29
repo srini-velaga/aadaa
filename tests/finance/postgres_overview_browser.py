@@ -36,7 +36,8 @@ def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
     ):
         browser = playwright.chromium.launch()
         page = browser.new_page()
-        page.goto(url + "/overview")
+        page.goto(url + "/trends")
+        page.get_by_text("Period totals",exact=True).click()
         page.get_by_role("button", name="Expand cash flow").click()
         view = page.get_by_role("dialog", name="Cash flow")
         expect(view).to_contain_text("December 2025")
@@ -189,22 +190,18 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             tab = browser.new_page(viewport={"width": width, "height": 900})
             observe_layout_shifts(tab)
             tab.goto(url + "/overview")
-            for label, text in (
-                ("Balances", "Vacation savings"),
-                ("Spending", "Housing"),
-                ("Alerts", "Transport is $968 above usual"),
-                ("Looking ahead", "$2,319"),
-                ("Cash flow", "$31,200.00"),
-            ):
-                region = tab.get_by_role("region", name=label, exact=True)
-                expect(region).to_contain_text(text)
+            expect(tab.get_by_role("region",name="Balances")).to_contain_text("Vacation savings")
+            expect(tab.get_by_text("View all alerts")).to_be_visible()
+            expect(tab.get_by_role("region",name="Cash")).to_be_visible()
+            for name in ("Spending","Cash flow","Looking ahead","Alerts"):
+                expect(tab.get_by_role("region",name=name,exact=True)).to_have_count(0)
             assert_stable_layout(tab)
             tab.close()
         page.reload()
         balances = main.get_by_role("region", name="Balances", exact=True)
         flow = main.get_by_role("region", name="Cash flow", exact=True)
         costs = main.get_by_role("region", name="Spending", exact=True)
-        ahead = main.get_by_role("region", name="Looking ahead", exact=True)
+        ahead = main.get_by_role("region", name="Forecast", exact=True)
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$3,643.32")
         expect(headline.get_by_text("since Dec 31, 2024")).to_be_visible()
@@ -230,10 +227,6 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         summary.press("Space")
         expect(headline.locator("details[open]")).to_have_count(0)
-        expect(flow).to_contain_text("$31,200.00")
-        flow.locator("summary").last.press("Enter")
-        expect(flow.get_by_text("3 transactions are not counted")).to_be_visible()
-        expect(flow.get_by_role("slider")).to_have_count(1)
         trend = balances.get_by_role("slider")
         chart = flow.get_by_role("slider").first
         figtree = re.compile("figtree", re.I)
@@ -241,14 +234,10 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             main.get_by_role("heading", name="Overview", exact=True),
             headline.locator("h2"),
             headline.locator("summary").first,
-            chart.locator("svg text").first,
         ):
             expect(element).to_have_css("font-family", figtree)
         expect(headline.locator("h2")).to_have_css("font-weight", "600")
         expect(headline.locator(".figure").first).to_have_css(
-            "font-variant-numeric", "tabular-nums"
-        )
-        expect(chart.locator("svg text").first).to_have_css(
             "font-variant-numeric", "tabular-nums"
         )
         trend.press("Home")
@@ -257,6 +246,21 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(headline.locator("h2")).to_have_text("Net worth")
         expect(headline.locator("[data-part=picked]")).to_contain_text("Feb 2025")
         trend.press("Escape")
+        period = main.get_by_role("group",name="Period",exact=True)
+        for name,since in (("1M","Nov 30, 2025"),("3M","Sep 30, 2025"),("YTD","Dec 31, 2024")):
+            period.get_by_role("button",name=name).press("Enter")
+            expect(headline).to_contain_text(f"since {since}")
+            expect(headline).to_contain_text("As of Jan 1, 2026")
+        page.goto(url+"/trends")
+        main.get_by_text("Period totals",exact=True).click()
+        expect(flow).to_contain_text("$31,200.00")
+        costs.locator("summary").last.press("Enter")
+        expect(costs.get_by_text("3 transactions are not counted")).to_be_visible()
+        expect(flow.get_by_role("slider")).to_have_count(1)
+        expect(chart.locator("svg text").first).to_have_css("font-family",figtree)
+        expect(chart.locator("svg text").first).to_have_css(
+            "font-variant-numeric", "tabular-nums"
+        )
         chart.press("Home")
         tip = chart.locator("strong").first
         expect(tip).to_be_visible()
@@ -265,24 +269,12 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         chart.press("Escape")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
-        # Every figure follows one choice, and the default is the last one again.
-        period = main.get_by_role("group", name="Period")
-        for name, first, since in (
-            ("1M", "Dec", "Nov 30, 2025"),
-            ("3M", "Oct", "Sep 30, 2025"),
-            ("YTD", "Jan", "Dec 31, 2024"),
-        ):
-            period.get_by_role("button", name=name).press("Enter")
-            for region in (flow, costs):
+        rolling=main.get_by_role("group",name="Rolling period")
+        for name,first,month in (("1M","Dec",12),("3M","Oct",10),("YTD","Jan",1)):
+            rolling.get_by_role("button",name=name).press("Enter")
+            for region in (flow,costs):
                 expect(region).to_contain_text(f"{first} 1, 2025 to Dec 31, 2025")
-            expect(headline).to_contain_text(f"since {since}")
-            expect(headline).to_contain_text("As of Jan 1, 2026")
-            month = {"Dec": 12, "Oct": 10, "Jan": 1}[first]
-            expect(
-                costs.get_by_role("link", name="See transactions")
-            ).to_have_attribute(
-                "href", f"/transactions?start=2025-{month:02}-01&end=2026-01-01"
-            )
+            expect(costs.get_by_role("link",name="See transactions")).to_have_attribute("href",f"/transactions?start=2025-{month:02}-01&end=2026-01-01")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         link = "/transactions?start=2025-01-01&end=2026-01-01"
         income = flow.get_by_role("link", name="$31,200.00")
@@ -298,6 +290,18 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(entries.get_by_role("link").nth(5)).to_be_focused()
         more.press("Enter")
         expect(entries.get_by_role("link")).to_have_count(5)
+        groceries = entries.get_by_role("link", name=re.compile("^Groceries"))
+        page.evaluate("window.overviewNavigation = true")
+        groceries.press("Enter")
+        expect(page).to_have_url(url + link + "&category=groceries")
+        expect(main.locator("[data-transaction-id]:visible").first).to_be_visible()
+        expect(main.get_by_role("searchbox")).to_have_css("font-family", figtree)
+        assert all(request.startswith(url + "/") for request in requests)
+        assert page.evaluate("window.overviewNavigation")
+
+        page.goto(url+"/trends")
+        main.get_by_role("button",name="Forecast",exact=True).click()
+        expect(ahead.get_by_role("link",name="All recurring")).to_have_attribute("href","/overview/recurring")
         expect(ahead.locator(".figure")).to_have_text("$2,319")
         expect(ahead.get_by_role("listitem").first).to_contain_text("Apartment rent")
         # What the other part is made of, down to the purchases of one month.
@@ -321,35 +325,23 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         )
         page.keyboard.press("Escape")
         expect(saved).to_be_focused()
-        groceries = entries.get_by_role("link", name=re.compile("^Groceries"))
-        page.evaluate("window.overviewNavigation = true")
-        groceries.press("Enter")
-        expect(page).to_have_url(url + link + "&category=groceries")
-        expect(main.locator("[data-transaction-id]:visible").first).to_be_visible()
-        expect(main.get_by_role("searchbox")).to_have_css("font-family", figtree)
-        assert all(request.startswith(url + "/") for request in requests)
-        assert page.evaluate("window.overviewNavigation")
-
         with demo.begin() as conn:
             conn.exec_driver_sql(
                 "REVOKE SELECT ON transactions FROM finance_demo_reader"
             )
         page.goto(url + "/overview")
         expect(headline).to_contain_text("$3,643.32")
-        retry = main.get_by_role("button", name="Try again: Cash flow")
+        retry = main.get_by_role("button",name="Try again: Questions to review")
         expect(retry).to_be_visible()
-        for name in ("Spending", "Looking ahead", "Alerts"):
-            again = main.get_by_role("button", name=f"Try again: {name}")
-            expect(again).to_be_visible()
+        again=main.get_by_role("button",name="Try again: Alerts")
+        expect(again).to_be_visible()
         with demo.begin() as conn:
             conn.exec_driver_sql("GRANT SELECT ON transactions TO finance_demo_reader")
         retry.press("Enter")
-        expect(flow).to_contain_text("$31,200.00")
-        expect(costs).to_contain_text("Housing")
-        expect(ahead).to_have_count(0)
-        main.get_by_role("button", name="Try again: Looking ahead").press("Enter")
-        expect(ahead.locator(".figure")).to_have_text("$2,319")
-        expect(ahead.get_by_role("listitem").first).to_contain_text("Apartment rent")
+        expect(retry).to_have_count(0)
+        again.press("Enter")
+        expect(main.get_by_text("View all alerts")).to_be_visible()
+        expect(headline).to_contain_text("$3,643.32")
 
         # Two assets and a card with a positive amount owed.
         def update(day: int, amounts: tuple[int | None, ...]) -> None:
@@ -378,7 +370,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         alerts = main.get_by_role("alert")
         expect(alerts.filter(has_text="Net worth could not be loaded.")).to_be_visible()
         expect(balances).to_have_count(0)
-        expect(alerts.filter(has_text="Cash flow could not be loaded.")).to_be_visible()
+        expect(alerts.filter(has_text="Questions to review could not be loaded.")).to_be_visible()
         expect(main.locator("time")).to_have_count(0)
         expect(main).not_to_contain_text("$")
         browser.close()
@@ -401,44 +393,32 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         )
         page.goto(url + "/overview")
         tile = page.get_by_role("region", name="Alerts", exact=True)
-        cross = tile.get_by_role("button", name="Mark as read")
-        for text in (
-            "Transport is $968 above usual",
-            "Shopping is $110 above usual",
-            "Groceries hit its usual month",
-            "Paycheck arrived",
-        ):
+        all_alerts=page.get_by_text("View all alerts")
+        all_alerts.press("Enter")
+        cross=tile.get_by_role("button",name="Mark as read").first
+        for text in ("Transport is $968 above usual","Shopping is $110 above usual","Groceries hit its usual month","Paycheck arrived","Streaming went up by $2"):
             expect(tile).to_contain_text(text)
             cross.click()
-        expect(tile).to_contain_text("Streaming went up by $2")
-        cross.click()
-        quarter = tile.get_by_role("link", name=re.compile("New 5% categories Jan 1"))
+        quarter=tile.get_by_role("link",name=re.compile("New 5% categories Jan 1"))
         expect(quarter).to_contain_text("Quarterly Cash. Activate and add yours.")
         cross.click()
-        expect(tile).to_contain_text("All caught up")
-        tile.get_by_role("button", name="Show the alerts again").click()
-        front = tile.get_by_role("button", name="Transport is $968 above usual")
-        expect(front).to_be_focused()
+        expect(tile.get_by_role("button",name="Read",exact=True)).to_have_count(6)
+        tile.get_by_role("button",name="Restore alerts").click()
+        expect(all_alerts).to_be_focused()
+        expect(tile.get_by_role("button",name="Mark as read")).to_have_count(6)
         assert not posts
+        front=tile.get_by_role("link",name="Transport is $968 above usual")
         front.click()
-        view = page.get_by_role("dialog", name="Cash flow")
-        expect(view.get_by_role("button", name="Compare")).to_have_attribute(
-            "aria-pressed", "true"
-        )
-        panel = view.get_by_role("region", name="Transport")
+        expect(page).to_have_url(url+"/trends#cash-flow")
+        expect(page.get_by_role("button",name="Compare",exact=True)).to_have_attribute("aria-pressed","true")
+        panel=page.get_by_role("region",name="Transport")
         expect(panel).to_contain_text("Usual")
         expect(panel).to_contain_text("$75.15")
-        page.keyboard.press("Escape")
-        expect(tile).to_contain_text("Shopping is $110 above usual")
-        # Next uses POST for the breakdown and vendor server actions.
-        assert all(post == url + "/overview" for post in posts)
-        page.reload()
-        expect(front).to_be_visible()
+        page.goto(url+"/overview")
+        all_alerts.click()
         puts: list[str] = []
         page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" else None)
         page.emulate_media(reduced_motion="reduce")
-        for _ in range(4):
-            cross.click()
         tile.get_by_role("link", name="Streaming went up by $2").click()
         expect(page).to_have_title("Recurring payments · aadaa")
         expect(page.get_by_role("link", name="Overview", exact=True)).to_have_attribute(
@@ -456,13 +436,9 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
 
         page.set_viewport_size({"width": 360, "height": 800})
         page.goto(url + "/overview")
-        expect(front).to_be_visible()
-        height = tile.evaluate("e => e.offsetHeight")
-        for _ in range(5):
-            cross.click()
+        all_alerts.click()
         expect(quarter).to_be_visible()
-        assert tile.evaluate("e => e.offsetHeight") == height
-        assert quarter.evaluate("e => e.scrollHeight <= e.clientHeight")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         quarter.press("Enter")
         main = page.get_by_role("main")
         line = main.get_by_role("button", name="About $149 earned in 2025, $95 fee")

@@ -1,5 +1,5 @@
 import { Reports } from "../../components/overview/reports";
-import { loadOverview, loadAhead } from "../../overview";
+import { loadOverview } from "../../overview";
 import { demoReports } from "./demo";
 import { signInConfig } from "../../session/config";
 import { PageTitle } from "../../components/shell";
@@ -24,7 +24,7 @@ export default function Overview() {
           <Reports
             {...demoReports()}
             balances={loadOverview()}
-            ahead={loadAhead()}
+
           />
         )}
       </div>

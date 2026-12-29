@@ -488,7 +488,7 @@ def test_a_touched_month_stays_until_a_tap_elsewhere(ready: Page) -> None:
 def test_exact_figures_stay_in_a_table(ready: Page) -> None:
     ready.set_viewport_size({"width": 360, "height": 800})
     ready.goto("/overview", wait_until="networkidle")
-    summary = ready.get_by_text("View net worth as a table")
+    summary = ready.get_by_text("View data")
     assert box(summary)["height"] >= 44
     summary.press("Enter")
     table = ready.get_by_role("table").filter(has_text="Aug 2025").first
@@ -690,5 +690,5 @@ def test_estimated_months(
     expect(note).to_contain_text("not known: Synthetic savings.")
     expect(ready.get_by_text("A missing one makes every earlier")).to_be_visible()
     table = ready.get_by_role("region", name="Cash minus cards table")
-    ready.get_by_text("View cash minus cards as a table").click()
+    ready.get_by_text("View data").click()
     expect(table.get_by_role("cell", name="Estimated", exact=True)).to_have_count(11)

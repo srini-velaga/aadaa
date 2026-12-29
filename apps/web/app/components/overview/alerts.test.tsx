@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { it, expect } from "vitest";
-import { QuarterLabel } from "./alerts";
+import { QuarterLabel, Decisions } from "./alerts";
 import { alert as quarter } from "../../preview/card-rewards/fixtures";
 import { categories } from "../../(shell)/transactions/filters";
 import {
@@ -149,4 +149,18 @@ it.each([
   expect(knownAlerts({ ...fixture("none"), alerts: [alert] })).toEqual([alert]);
   expect(alertText(alert, categories)).toBe("Netflix went up by " + label);
   expect(destination(alert)).toEqual({ payment: "stream" });
+});
+
+it("keeps one fix per connection even after reading, ahead of one review link", () => {
+  const html = renderToStaticMarkup(
+    <Decisions alerts={[pay, {...bank, read:true}, {...bank, id:"again"}]} count={2} />
+  );
+  expect(html.match(/Reconnect/g)).toHaveLength(1);
+  expect(html).toMatch(/Reconnect.*transactions#review.*2 items need review/);
+  expect(html).not.toContain("Paycheck");
+});
+it("leaves no empty strip for informational alerts or no alerts", () => {
+  for (const alerts of [[], [pay, above]]) {
+    expect(renderToStaticMarkup(<Decisions alerts={alerts} count={0} />)).toBe("");
+  }
 });

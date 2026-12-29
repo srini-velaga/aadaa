@@ -29,3 +29,16 @@ export function returningSelection(source: Source) {
     return;
   return last.selection;
 }
+
+// The fragment identifies only the tab. The category and date stay in this tab's memory.
+let pending: {owner: Source["sessionId"]; target:Target} | undefined;
+export function sendToTrends(source:Pick<Source,"sessionId">, target:Target){
+  pending={owner:source.sessionId,target};
+}
+export function arrivingAlert(source:Source){
+  if(typeof window==="undefined" || location.hash!=="#cash-flow" || !pending || pending.owner!==source.sessionId) return;
+  return pending.target;
+}
+export function clearAlert(){
+  pending=undefined;
+}

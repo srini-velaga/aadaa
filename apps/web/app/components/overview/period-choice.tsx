@@ -2,13 +2,13 @@ import { PERIODS, type Period } from "./period";
 
 /** For net worth and its history. Beside the page's title, above the scene on phones. */
 export function PeriodChoice({
-  period,
+  period, inline=false,
   hidden = false,
   changing = false,
   message = "",
   onChoose,
 }: {
-  period: Period;
+  period: Period; inline?:boolean;
   /** Without an account there is nothing to choose. It keeps its place on the page. */
   hidden?: boolean;
   /** While the old figures are still on screen. */
@@ -19,10 +19,10 @@ export function PeriodChoice({
   onChoose?: (period: Period) => void;
 }) {
   return (
-    <div className="flex items-center justify-end gap-2 sm:absolute sm:right-0 sm:bottom-full sm:pb-4">
+    <div className={"flex items-center justify-end gap-2 "+(inline?"":"sm:absolute sm:right-0 sm:bottom-full sm:pb-4")}>
       <div
         role="group"
-        aria-label="Period"
+        aria-label={inline?"Rolling period":"Period"}
         className={`flex flex-wrap gap-1 rounded-[1.75rem] bg-white p-1 ${hidden ? "invisible" : ""}`}
       >
         {PERIODS.map((option) => (
