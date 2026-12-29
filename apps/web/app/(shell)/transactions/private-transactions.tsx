@@ -18,6 +18,7 @@ import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
 import { payment } from "../accounts/handover";
+import { billSource } from "../overview/recurring/bills";
 import { loadRecurring } from "../overview/recurring/private";
 import { takeOver } from "./handover";
 import { ownCategorySource, useOwnCategories } from "./own-categories";
@@ -32,6 +33,7 @@ function load(session: Session) {
     readPrivate(session, (api, options) => api.GET("/v1/review", options));
   return {
     source,
+    bills: billSource(session),
     review: { initial: review(), load: review },
     recurring: {
       initial: loadRecurring(session),
@@ -50,6 +52,7 @@ function Loaded({
   accounts,
   own,
   recurring,
+  bills,
   review,
 }: ReturnType<typeof load>) {
   const names = useAnswer(accounts);
@@ -124,6 +127,11 @@ function Loaded({
             onLoadPage={source.loadPage}
             recurring={list}
             onOpenPayment={recurring.open}
+            bills={{
+              preview: bills.preview,
+              save: thenRefresh(bills.save),
+              remove: thenRefresh(bills.remove),
+            }}
             initialFilters={filters}
             startAtResults={filters !== EMPTY_TRANSACTION_FILTERS}
             onAddCategory={add}

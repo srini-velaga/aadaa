@@ -64,6 +64,7 @@ function item(
       amount: "-" + cost,
       posted_on: date(i),
     })),
+    schedule: null,
   };
 }
 export function recurring(name = "normal"): Recurring {

@@ -128,9 +128,9 @@ GRANT SELECT, INSERT, DELETE ON public.category_overrides,
     public.transfer_links TO finance_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
     TO finance_worker;
--- The owner's choices follow a row that is replaced, ADRs 0019 and 0044.
-GRANT SELECT, INSERT, DELETE ON public.left_out_transactions, public.not_recurring
-    TO finance_worker;
+-- The owner's choices follow a row that is replaced, ADRs 0019, 0044 and 0048.
+GRANT SELECT, INSERT, DELETE ON public.left_out_transactions, public.not_recurring,
+    public.bill_payments TO finance_worker;
 -- Balance snapshots and connection state, ADR 0017.
 GRANT UPDATE (state, failures, next_attempt_at, last_success_at, access_expires_at)
     ON public.provider_connections TO finance_worker;
@@ -221,6 +221,7 @@ ERASABLE = (
     "balance_observations",
     "balance_snapshots",
     "bank_consents",
+    "bill_schedules",
     "category_rules",
     "confirmations",
     "holding_snapshots",

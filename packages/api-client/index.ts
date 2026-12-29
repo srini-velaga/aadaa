@@ -342,6 +342,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bill-schedules/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Schedule
+         * @description Say how often a bill comes, or change that. Returns the recurring payments.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. It takes the
+         *     place of what is found automatically. Transactions, income and spending never
+         *     change.
+         */
+        put: operations["set_schedule_v1_bill_schedules__schedule_id__put"];
+        post?: never;
+        /**
+         * Delete Schedule
+         * @description Remove a schedule. Its payments are looked at automatically again.
+         *
+         *     One that is gone is fine. Returns the recurring payments.
+         */
+        delete: operations["delete_schedule_v1_bill_schedules__schedule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bill-schedules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Schedule
+         * @description Show what a schedule would do, without storing anything.
+         *
+         *     What the draft leaves out is worked out from the picked payments.
+         */
+        post: operations["preview_schedule_v1_bill_schedules_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/browser-errors": {
         parameters: {
             query?: never;
@@ -2017,6 +2069,164 @@ export interface components {
             /** Spending */
             spending: string;
         };
+        /** BillDraft */
+        BillDraft: {
+            /** Amount */
+            amount?: string | null;
+            /** Month Day */
+            month_day?: number | null;
+            /**
+             * Next On
+             * @description Null asks for a suggestion.
+             */
+            next_on?: string | null;
+            /**
+             * Not Payments
+             * @description Payments that would fit, but do not belong to it.
+             * @default []
+             */
+            not_payments: string[];
+            /** Payments */
+            payments: string[];
+            /** @description Null asks for a suggestion. */
+            rhythm?: components["schemas"]["Rhythm"] | null;
+            /**
+             * Schedule Id
+             * @description Of the one that is being changed. Null for a new one.
+             */
+            schedule_id?: string | null;
+            /**
+             * Varies
+             * @description Null asks for a suggestion.
+             */
+            varies?: boolean | null;
+        };
+        /** BillMatch */
+        BillMatch: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money out is negative.
+             */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Picked
+             * @description By the owner. The others were found to fit.
+             */
+            picked: boolean;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+        };
+        /** BillPreview */
+        BillPreview: {
+            /**
+             * Matches
+             * @description Every payment that would belong to it, newest first.
+             */
+            matches: components["schemas"]["BillMatch"][];
+            /**
+             * Others
+             * @description Payments that could belong to it but don't, newest first, also those that the owner took out. For housing, utilities and loans, that is every one of the category.
+             */
+            others: components["schemas"]["LedgerRow"][];
+            /** @description As it would be in the list. Nothing is stored. */
+            payment: components["schemas"]["RecurringItem"];
+        };
+        /** BillSchedule */
+        BillSchedule: {
+            /**
+             * Amount
+             * @description Null is the last price.
+             */
+            amount: string | null;
+            /** Month Day */
+            month_day?: number | null;
+            /**
+             * Next On
+             * Format: date
+             * @description When the next one is expected. All later days follow from it.
+             */
+            next_on: string;
+            /**
+             * Not Payments
+             * @description Payments that would fit, but do not belong to it.
+             */
+            not_payments: string[];
+            /**
+             * Payments
+             * @description Payments of this bill.
+             */
+            payments: string[];
+            rhythm: components["schemas"]["Rhythm"];
+            /**
+             * Stopped On
+             * @description Expect nothing after this day. Its history until then stays.
+             */
+            stopped_on: string | null;
+            /**
+             * Varies
+             * @description It costs something else each time, so the middle one counts.
+             */
+            varies: boolean;
+        };
+        /**
+         * BillScheduleItem
+         * @description What the owner set. The payments that fit it are in the item that has this.
+         */
+        BillScheduleItem: {
+            /**
+             * All Payments
+             * @description Every transaction of it, also those older than the newest 12.
+             */
+            all_payments: string[];
+            /**
+             * Amount
+             * @description What the next one costs, if the owner said so.
+             */
+            amount: string | null;
+            /**
+             * Due On
+             * Format: date
+             * @description The next day that follows from it, also while it is stopped. Saving a schedule that was removed with this day brings it back.
+             */
+            due_on: string;
+            /**
+             * Month Day
+             * @description The day of the month that is meant, also after a shorter one.
+             */
+            month_day: number;
+            /**
+             * Not Payments
+             * @description Those that seemed to fit, but do not belong to it.
+             */
+            not_payments: string[];
+            /**
+             * Payments
+             * @description The transactions that they picked.
+             */
+            payments: string[];
+            /**
+             * Stopped On
+             * @description When the owner stopped it.
+             */
+            stopped_on: string | null;
+        };
         /** Breakdown */
         Breakdown: {
             /**
@@ -2808,7 +3018,7 @@ export interface components {
             /**
              * Id
              * Format: uuid
-             * @description Of its first transaction. It stays the same as it goes on.
+             * @description Of its first transaction, or of its schedule. It stays the same as it goes on.
              */
             id: string;
         };
@@ -3957,7 +4167,7 @@ export interface components {
             /**
              * Id
              * Format: uuid
-             * @description Of its first transaction. It stays the same as it goes on.
+             * @description Of its first transaction, or of its schedule. It stays the same as it goes on.
              */
             id: string;
             /**
@@ -3976,9 +4186,11 @@ export interface components {
              */
             next_on: string | null;
             rhythm: components["schemas"]["Rhythm"];
+            /** @description Set when the owner said how often it comes. Then the ID is that of the schedule, and it can't be dropped. Always null in the demo. */
+            schedule: components["schemas"]["BillScheduleItem"] | null;
             /**
              * Stopped
-             * @description It did not come when it was due. It is listed for 90 days.
+             * @description It did not come when it was due. It is listed for 90 days, and always if it has a schedule.
              */
             stopped: boolean;
             /**
@@ -5573,6 +5785,196 @@ export interface operations {
                 content?: never;
             };
             /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_schedule_v1_bill_schedules__schedule_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillSchedule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringPayments"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picked payment counts as spending, one belongs to another schedule, the next one is not after them or too far ahead, or there are too many schedules */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_schedule_v1_bill_schedules__schedule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringPayments"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_schedule_v1_bill_schedules_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillPreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picked payment counts as spending, one belongs to another schedule, the next one is not after them or too far ahead, or there are too many schedules */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8392,6 +8794,13 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The payment has a schedule. Change or remove that instead */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
