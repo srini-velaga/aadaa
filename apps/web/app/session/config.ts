@@ -3,6 +3,8 @@ export interface SignInServer {
   issuer: string;
   /** Public by design. It identifies the project and grants nothing by itself. */
   publishableKey: string;
+  /** Turns on Cloudflare's check for robots. Public too. See ADR 0053. */
+  turnstileSiteKey?: string;
 }
 
 export interface SignInConfig extends SignInServer {
@@ -13,6 +15,8 @@ export interface SignInConfig extends SignInServer {
 const ISSUER =
   /^(https:\/\/[a-z0-9-]+\.supabase\.co|http:\/\/127\.0\.0\.1:\d+)\/auth\/v1$/;
 const PUBLISHABLE_KEY = /^sb_publishable_[\w-]+$/;
+// Its secret key looks the same but is longer, and must never be sent to a browser.
+const SITE_KEY = /^\dx[\w-]{20,26}$/;
 
 /**
  * Null means sign-in is off, as on the public demo. A partial setup stops the
@@ -28,5 +32,13 @@ export function signInConfig(): SignInConfig | null {
       "Set SUPABASE_ISSUER to https://PROJECT.supabase.co/auth/v1 and " +
         "SUPABASE_PUBLISHABLE_KEY to its publishable key, or leave both unset.",
     );
-  return { issuer, publishableKey, passkeys: process.env.PASSKEYS === "on" };
+  const passkeys = process.env.PASSKEYS === "on";
+  const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY;
+  if (!turnstileSiteKey) return { issuer, publishableKey, passkeys };
+  if (!SITE_KEY.test(turnstileSiteKey))
+    throw new Error(
+      "Set TURNSTILE_SITE_KEY to the widget's site key, not its secret key, or " +
+        "leave it unset.",
+    );
+  return { issuer, publishableKey, passkeys, turnstileSiteKey };
 }

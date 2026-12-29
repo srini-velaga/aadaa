@@ -19,6 +19,7 @@ import type {
 } from "../components/auth/auth.types";
 import type { SignInServer } from "./config";
 import { askForPasskey, makePasskey } from "./device";
+import { robotCheck } from "./robot-check";
 import {
   ACTIVITY_KEY,
   IDLE_LIMIT_MS,
@@ -171,6 +172,13 @@ function describe(error: unknown): AuthErrorState {
         "That code is wrong or has expired. Check it, or ask for a new one.",
       canRetry: false,
     };
+  // Also in a tab from before the robot check was turned on, which knows nothing of it.
+  if (isAuthError(error) && error.code === "captcha_failed")
+    return {
+      kind: "transient",
+      message: "Reload this page, then sign in again.",
+      canRetry: false,
+    };
   // Also when the person closed the window, or let it wait for too long.
   if (error instanceof DOMException && error.name === "NotAllowedError")
     return {
@@ -207,7 +215,7 @@ function signedOut(reason?: SignedOutReason): AuthFlowState {
  * The API receives only the access token. See ADR 0015.
  */
 export function createSession(
-  { issuer, publishableKey }: SignInServer,
+  { issuer, publishableKey, turnstileSiteKey }: SignInServer,
   { own, shared, origin }: { own: Storage; shared: Storage; origin: string },
 ) {
   const listeners = new Set<() => void>();
@@ -629,10 +637,32 @@ export function createSession(
     keepTrying(async () => idOf(session) !== idOf(inShared()) && end());
   }
 
+  /**
+   * Once this is turned on at Supabase, it sends no code and begins no passkey sign-in
+   * without it. See ADR 0053.
+   */
+  async function provePerson() {
+    if (!turnstileSiteKey) return undefined;
+    const mine = generation;
+    const say = (statusMessage: string | null) =>
+      mine === generation && emit({ statusMessage });
+    try {
+      return await robotCheck(turnstileSiteKey, () =>
+        say("Confirm that you are not a robot to go on."),
+      );
+    } catch {
+      throw new SessionProblem(
+        "We could not check that you are not a robot. Check your connection and any content blocker, then try again.",
+      );
+    } finally {
+      say(null);
+    }
+  }
+
   async function sendCode(auth: GoTrueClient, email: string) {
     const { error } = await auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: false },
+      options: { shouldCreateUser: false, captchaToken: await provePerson() },
     });
     // An unknown address must look the same as a known one, and only a known one can
     // be asked for too often.
@@ -805,11 +835,13 @@ export function createSession(
     await run("using_passkey", async () => {
       const mine = generation;
       const { passkey } = apart();
+      const captchaToken = await provePerson();
+      // The person may have begun with an email instead.
+      if (mine !== generation) return {};
       const { challenge_id: challengeId, options } = unwrap(
-        await passkey.startAuthentication(),
+        await passkey.startAuthentication({ options: { captchaToken } }),
       );
       const credential = await askForPasskey(options);
-      // The person may have begun with an email instead.
       if (mine !== generation) return {};
       const unknown = {
         error: {

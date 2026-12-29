@@ -3,7 +3,7 @@ import { CONTACT, PLAID_PORTAL, POLICIES } from "../components/links";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 
 /** The day of the last change to the text below. */
-const UPDATED = "2026-12-27";
+const UPDATED = "2026-12-29";
 
 const LIST_CLASS = "list-disc space-y-2 pl-5";
 const LINK_CLASS =
@@ -237,6 +237,12 @@ export function Policy() {
                 Google (Gmail)
               </Out>,
               "Sends our sign-in and security emails. It handles your email address and the emails.",
+            ],
+            [
+              <Out key="link" alone to={POLICIES.cloudflare}>
+                Cloudflare
+              </Out>,
+              "Checks that you are not a robot when you sign in. It handles your internet address and technical details of your browser, and also uses them to improve that check.",
             ],
             [
               <Out key="link" alone to={POLICIES.plaid}>

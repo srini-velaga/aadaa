@@ -49,6 +49,22 @@ describe("content security policy", () => {
     expect(found["frame-src"]).toEqual(["https://cdn.plaid.com/"]);
   });
 
+  it("adds Cloudflare's check for robots only where it is set up", () => {
+    const TURNSTILE = "https://challenges.cloudflare.com";
+    const off = directives(contentSecurityPolicy("abc", SIGN_IN));
+    const on = directives(
+      contentSecurityPolicy("abc", {
+        ...SIGN_IN,
+        turnstileSiteKey: "1x00000000000000000000AA",
+      }),
+    );
+    expect(on).toEqual({
+      ...off,
+      "script-src": [...off["script-src"], TURNSTILE],
+      "frame-src": [...off["frame-src"], TURNSTILE],
+    });
+  });
+
   it.each([null, SIGN_IN])("never allows eval or unknown inline code", (on) => {
     const { "script-src": scripts } = directives(
       contentSecurityPolicy("abc", on),

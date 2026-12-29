@@ -82,11 +82,12 @@ function getInlineStatusAnnouncement(
   state: AuthFlowState,
   copy: typeof LIVE_COPY,
 ): string {
-  if (pendingAction) {
-    return copy.pending[pendingAction];
-  }
+  // Also while something runs, because that can wait for the person.
   if (statusMessage) {
     return statusMessage;
+  }
+  if (pendingAction) {
+    return copy.pending[pendingAction];
   }
   if (state.step === "signed_out" && state.reason === "user_signed_out") {
     return copy.signedOut.announcement;
@@ -442,6 +443,8 @@ export function AuthPanel({
           </>
         ) : null}
       </div>
+
+      {live ? <div data-robot-check /> : null}
 
       {/* Recoverable error / retry banner */}
       {error ? (

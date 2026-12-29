@@ -60,16 +60,20 @@ export function reportError(error: unknown) {
 const getSnapshot = () =>
   shared?.getSnapshot() ?? (unavailable ? UNAVAILABLE : LOADING);
 
-export function useSession({ issuer, publishableKey }: SignInServer) {
+export function useSession({
+  issuer,
+  publishableKey,
+  turnstileSiteKey,
+}: SignInServer) {
   // Not left to the effect, which never runs if the app around the page can't be drawn.
   // That error would then be reported nowhere.
   if (typeof window !== "undefined")
-    open({ issuer, publishableKey }).catch(() => {});
+    open({ issuer, publishableKey, turnstileSiteKey }).catch(() => {});
   const subscribe = useCallback(
     (listener: () => void) => {
       let stop: (() => void) | null = null;
       let mounted = true;
-      open({ issuer, publishableKey }).then(
+      open({ issuer, publishableKey, turnstileSiteKey }).then(
         (session) => {
           if (!mounted) return;
           stop = session.subscribe(listener);
@@ -85,7 +89,7 @@ export function useSession({ issuer, publishableKey }: SignInServer) {
         stop?.();
       };
     },
-    [issuer, publishableKey],
+    [issuer, publishableKey, turnstileSiteKey],
   );
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => LOADING);
   // Null until a stored session has been looked for.
