@@ -29,8 +29,10 @@ export function PeriodTotals({
   const [period, setPeriod] = useState<Period>(YEAR);
   const [changing, start] = useTransition();
   async function load(next: Period) {
+    // Something may have been imported since the page opened.
+    if (next === YEAR) return source.loadCashFlow();
     const initial = (await flow) ?? (await source.loadCashFlow());
-    if (!initial || next === YEAR) return initial;
+    if (!initial) return initial;
     const month = initial.months.at(-1)?.period;
     if (!month) return initial;
     const report = await source.loadCashFlow({

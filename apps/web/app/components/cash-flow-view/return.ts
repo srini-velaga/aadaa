@@ -43,9 +43,10 @@ export function sendToTrends(
 export function arrivingAlert(source: Source) {
   if (
     typeof window === "undefined" ||
-    location.hash !== "#cash-flow" ||
     !pending ||
-    pending.owner !== source.sessionId
+    pending.owner !== source.sessionId ||
+    // Trends can be drawn just before the address changes to it.
+    (location.pathname === "/trends" && location.hash !== "#cash-flow")
   )
     return;
   return pending.target;

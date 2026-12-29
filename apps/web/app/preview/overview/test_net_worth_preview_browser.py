@@ -268,7 +268,7 @@ def with_january() -> Any:
     december = answers()["cash-flow"]
 
     def january(query: dict[str, str]) -> dict[str, Any]:
-        if query["start"] == "2026-01":
+        if query.get("start") == "2026-01":
             report = december({"start": "2025-12"})
             return report | {"months": [report["months"][0] | {"period": "2026-01"}]}
         report = december(query)
@@ -332,6 +332,9 @@ def test_totals_keep_their_length_when_data_arrives(
     monkeypatch.setitem(RESPONSES, "cash-flow", with_january())
     group.get_by_role("button", name="YTD").click()
     expect(flow).to_contain_text("Jan 1, 2026 to Jan 1, 2026. January is not over.")
+    # The year is read again too, and not from when the page opened.
+    group.get_by_role("button", name="1Y").click()
+    expect(flow).to_contain_text(re.compile("2025 to Jan 1, 2026. January is not over"))
 
 
 def test_a_period_that_failed_can_be_tried_again(
