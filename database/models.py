@@ -12,6 +12,7 @@ from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import LABELS, SPENDING, Category
 from financial_core.own_categories import MAX_NAME, STAND_INS
 from financial_core.privacy import Action
+from financial_core.rhythms import Rhythm
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -385,6 +386,65 @@ class NotRecurring(Base):
             ["owner_id", "transaction_id"],
             ["transactions.owner_id", "transactions.id"],
             ondelete="CASCADE",
+        ),
+    )
+
+
+class BillSchedule(Base):
+    """How often a bill comes, as its owner said. See ADR 0048."""
+
+    __tablename__ = "bill_schedules"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    rhythm: Mapped[str]
+    # When the next one was expected on the day it was saved.
+    due_on: Mapped[date]
+    varies: Mapped[bool]
+    # In USD. Null if the owner did not say what the next one costs.
+    amount: Mapped[Decimal | None]
+    # A payment that fits two of them belongs to the one with the lower turn.
+    turn: Mapped[int]
+    stopped_on: Mapped[date | None]
+    # The day that is meant if due_on is the last one of a shorter month.
+    month_day: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    __table_args__ = (
+        sa.CheckConstraint("month_day BETWEEN 1 AND 31", name="bill_month_day"),
+        sa.CheckConstraint(
+            "rhythm IN (" + ", ".join(f"'{rhythm.value}'" for rhythm in Rhythm) + ")",
+            name="bill_rhythm",
+        ),
+        sa.CheckConstraint("amount > 0 AND amount < 'Infinity'", name="bill_amount"),
+    )
+
+
+class BillPayment(Base):
+    """A payment that the owner said is one of a bill, or is not. See ADR 0048."""
+
+    __tablename__ = "bill_payments"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    schedule_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    belongs: Mapped[bool]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "schedule_id"],
+            ["bill_schedules.owner_id", "bill_schedules.id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"],
+            ["transactions.owner_id", "transactions.id"],
+            ondelete="CASCADE",
+        ),
+        # A payment is one of a single bill.
+        sa.Index(
+            "one_bill",
+            "owner_id",
+            "transaction_id",
+            unique=True,
+            postgresql_where=sa.text("belongs"),
         ),
     )
 

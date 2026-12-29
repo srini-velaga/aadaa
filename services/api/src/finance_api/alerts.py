@@ -29,6 +29,7 @@ from sqlalchemy import Connection
 from database import sample_card
 from database.alerts import forget_read, mark_read, read_alerts
 from database.balances import accounts_on
+from database.bill_schedules import load_schedules
 from database.ledger import load_ledger
 from database.picked_cards import Product, held_cards
 from database.recurring import dropped_payments, heard_until
@@ -205,6 +206,7 @@ def _own(conn: Connection, owner_id: UUID) -> list[_Found]:
         last_day=today(),
         heard=heard,
         dropped=dropped_payments(conn, owner_id),
+        schedules=load_schedules(conn, owner_id),
     )
     in_use = {account.id for account in accounts if account.archived_at is None}
     held = held_cards(conn, owner_id)

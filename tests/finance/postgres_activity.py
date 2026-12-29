@@ -127,6 +127,11 @@ EXPECTED: dict[str, set[Activity] | str] = {
         Activity.NOT_RECURRING_CHOSEN,
         Activity.NOT_RECURRING_REMOVED,
     },
+    "PUT /v1/bill-schedules/{schedule_id}": {Activity.BILL_SCHEDULE_SAVED},
+    "DELETE /v1/bill-schedules/{schedule_id}": {Activity.BILL_SCHEDULE_REMOVED},
+    "POST /v1/bill-schedules/preview": (
+        "Only shows what a schedule would do. It has too many IDs for an address."
+    ),
     "PUT /v1/accounts/{account_id}/card": {Activity.CARD_PICKED},
     "DELETE /v1/accounts/{account_id}/card": {Activity.CARD_PICK_REMOVED},
     "POST /v1/accounts/{account_id}/card/rates": {Activity.CARD_RATE_ADDED},
@@ -495,6 +500,21 @@ def own_accounts(person: Person) -> str:
     person.once("PUT", path, 200, together, chosen, str(first))
     several = {"category": "travel", "transaction_ids": [str(first)]}
     person.does("POST", f"{path}/preview", 200, several)
+    bill, tomorrow = uuid4(), datetime.now(UTC).date() + timedelta(days=1)
+    schedule = {
+        "payments": [str(first)],
+        "not_payments": [],
+        "rhythm": "weekly",
+        "next_on": str(tomorrow),
+        "varies": False,
+        "amount": None,
+        "stopped_on": None,
+    }
+    path = f"/v1/bill-schedules/{bill}"
+    set_up = Activity.BILL_SCHEDULE_SAVED
+    person.once("PUT", path, 200, schedule, set_up, bill)
+    person.does("PUT", path, 409, schedule | {"next_on": "2020-01-01"})
+    person.once("DELETE", path, 200, None, Activity.BILL_SCHEDULE_REMOVED, bill)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),

@@ -21,6 +21,8 @@ FILES = {
     "transfers_you_answered": "transfer_links",
     "transactions_you_left_out": "left_out_transactions",
     "payments_not_recurring": "not_recurring",
+    "bills_you_set_up": "bill_schedules",
+    "bill_payments_you_chose": "bill_payments",
     "transactions_not_readable": "unreadable_transactions",
     "securities": "securities",
     "holding_dates": "holding_snapshots",

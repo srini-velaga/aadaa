@@ -25,6 +25,7 @@ from sqlalchemy.orm import aliased
 
 from database.activity import record_activity
 from database.models import (
+    BillPayment,
     CategoryOverride,
     LeftOutTransaction,
     NotRecurring,
@@ -976,6 +977,7 @@ def answered_transactions(conn: Connection, owner_id: UUID) -> set[UUID]:
         (CategoryOverride.owner_id, CategoryOverride.transaction_id),
         (LeftOutTransaction.owner_id, LeftOutTransaction.transaction_id),
         (NotRecurring.owner_id, NotRecurring.transaction_id),
+        (BillPayment.owner_id, BillPayment.transaction_id),
         (TransferLink.owner_id, TransferLink.outflow_id),
         (TransferLink.owner_id, TransferLink.inflow_id),
     )
@@ -1011,6 +1013,17 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
                 .values(owner_id=owner_id, transaction_id=new_id)
                 .on_conflict_do_nothing()
             )
+    bills = conn.execute(
+        sa.delete(BillPayment)
+        .where(BillPayment.owner_id == owner_id, BillPayment.transaction_id == old_id)
+        .returning(BillPayment.schedule_id, BillPayment.belongs)
+    ).all()
+    for bill in bills:
+        conn.execute(
+            insert(BillPayment)
+            .values(owner_id=owner_id, transaction_id=new_id, **bill._mapping)
+            .on_conflict_do_nothing()
+        )
     links = conn.execute(
         sa.delete(TransferLink)
         .where(

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
 from database.balances import accounts_on
+from database.bill_schedules import load_schedules
 from database.ledger import load_ledger
 from database.recurring import dropped_payments, heard_until
 from database.sync import load_ledger_and_gaps
@@ -228,6 +229,7 @@ def _own(conn: Connection, owner_id: UUID) -> LookingAhead:
         last_day=today(),
         heard=heard,
         dropped=dropped_payments(conn, owner_id),
+        schedules=load_schedules(conn, owner_id),
     )
 
 

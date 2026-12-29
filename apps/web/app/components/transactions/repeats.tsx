@@ -14,15 +14,18 @@ export const rhythmNames: Record<Payment["rhythm"], string> = {
 };
 
 /**
- * Only the payments that the API put in a series, never a guess from the name. It lists
- * the newest 12 of each, and one that the owner dropped repeats no more.
+ * Only the payments that the API put in a series, never a guess from the name. Without a
+ * schedule it lists the newest 12, and one that the owner dropped repeats no more.
  */
 export function repeatsOf(list?: Recurring | null): Repeats {
   return new Map(
     (list?.payments ?? [])
       .filter((payment) => !payment.dropped)
       .flatMap((payment) =>
-        payment.transactions.map(({ id }) => [id, payment] as const),
+        [
+          ...payment.transactions.map(({ id }) => id),
+          ...(payment.schedule?.all_payments ?? []),
+        ].map((id) => [id, payment] as const),
       ),
   );
 }

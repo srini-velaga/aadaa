@@ -164,6 +164,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0031 | The bills whose schedule people set. The payments stay | Any schedule is stored |
 | 0030 | Which cards people picked, and the rates they added. The list of cards stays | Any card is picked |
 | 0029 | The list of credit cards. The worker fetches it again, but not what a rate was before it changed | Never |
 | 0028 | Which payments people said are not recurring. The payments stay | Any such choice is stored |
@@ -219,7 +220,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0037](adr/0037-keyword-rules.md#rollout) has the one for 0023 (private login only), and
 [ADR 0039](adr/0039-own-categories.md#rollout) those for 0024 (private and worker logins).
 [ADR 0046](adr/0046-card-list.md#rollout) has those for 0029 (worker login only), and
-[ADR 0047](adr/0047-card-rewards.md#rollout) those for 0030 (private and worker logins). After
+[ADR 0047](adr/0047-card-rewards.md#rollout) those for 0030 (private and worker logins).
+[ADR 0048](adr/0048-bill-schedules.md#rollout) has those for 0031 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 
@@ -234,9 +236,14 @@ rolling back 0002 or 0001, drop the logins and create them again as described in
 - If a hosted environment needs new grants, add the ADR to `UPDATES` in
   `tests/finance/postgres_provider_details.py`. Add the table's grant to the test logins
   in `tests/finance/postgres.py`.
-- The demo's database is not migrated with each release. Code behind `/v1/demo` has to
-  work at revision 0005: name the columns in shared queries, and never select every
-  column of `transactions`. `tests/finance/postgres_hosted.py` checks this.
+- Each new version of the API migrates the demo's database before visitors get it. So a
+  migration must leave the version before it working, also for the private environment:
+  add first, and remove in a later release. Name the columns in shared queries, and never
+  select every column of `transactions`. The [deployment](deployment.md#updates) tries both
+  versions.
+- The demo's login keeps the rights it got at revision 0005. Code behind `/v1/demo` can't
+  read a newer table. `tests/finance/postgres_hosted.py` checks this. A demo address with a
+  new required value also needs a line in `scripts/check_demo.py`.
 
 **New tables**
 
