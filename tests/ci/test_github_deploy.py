@@ -108,6 +108,7 @@ def test_setup_refuses_every_project_but_the_demo(tmp_path: Path) -> None:
 OLD, NEW_COMMIT = "a" * 12, "b" * 12
 CANDIDATE = f"aadaa-api-c{NEW_COMMIT}-r7-1"
 BY_HAND = "aadaa-api-00012-abc"
+BY_HAND_IMAGE = f"registry/api@sha256:{'d' * 64}"
 
 
 class Cloud:
@@ -148,7 +149,7 @@ class Cloud:
         if "services describe" in line:
             return self.describe()
         if "revisions describe" in line:
-            return f"registry/api:{OLD}"
+            return BY_HAND_IMAGE
         if "rev-parse" in line:
             return NEW_COMMIT
         if "secrets versions" in line:
@@ -207,8 +208,11 @@ def test_a_new_version_gets_no_visitors_before_the_approval(cloud: Cloud) -> Non
     cloud.done.clear()
     assert not deploy_demo.stage("8-1", False) and not cloud.done
     assert deploy_demo.stage("9-1", True)
-    # The live version is still the one published by hand.
-    assert cloud.done[0] == f"rehearse {[OLD, NEW_COMMIT]}"
+    # The live version is still the one published by hand. Its commit is not known now.
+    assert cloud.done[:2] == [
+        f"docker pull {BY_HAND_IMAGE}",
+        f"rehearse {[BY_HAND_IMAGE, NEW_COMMIT]}",
+    ]
 
 
 def test_publishing_checks_before_and_after_and_can_be_undone(cloud: Cloud) -> None:
@@ -287,6 +291,18 @@ def test_a_change_from_elsewhere_stops_the_publishing(
     with pytest.raises(SystemExit, match="Something else"):
         deploy_demo.promote()
     assert not [x for x in cloud.done if "update-traffic" in x]
+
+
+def test_a_version_that_visitors_left_can_be_published_again(cloud: Cloud) -> None:
+    deploy_demo.stage("7-1", False)
+    deploy_demo.promote()
+    deploy_demo.go_back()
+    # It does not come back by itself with the next merge.
+    assert not deploy_demo.stage("8-1", False)
+    assert deploy_demo.stage("9-1", True)
+    deploy_demo.promote()
+    assert cloud.live == f"aadaa-api-c{NEW_COMMIT}-r9-1"
+    assert cloud.tags["previous"] == BY_HAND
 
 
 def test_only_changes_of_the_api_are_published(
