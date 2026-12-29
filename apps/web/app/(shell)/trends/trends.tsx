@@ -1,6 +1,7 @@
 "use client";
 
 import { PeriodTotals } from "./period-totals";
+import type { components } from "@finance/api-client";
 import { useEffect, useState } from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
 import type { Period } from "../../components/cash-flow-view/model";
@@ -31,6 +32,8 @@ import {
   Frame,
   SpendingScene,
 } from "../../components/spending/monthly-spending";
+
+type CashFlowReport = components["schemas"]["CashFlow"];
 
 const sections = ["Spending", "Cash flow", "Forecast", "Net worth"] as const;
 type Choice = (typeof sections)[number];
@@ -99,6 +102,7 @@ export function Trends({
   const known = list ? knownAlerts(list) : [];
   const { dialog, show, expand } = useCashFlow(source, known, "Forecast");
   const history = useRequest(flow, source.loadCashFlow);
+  const shown = useAnswer(history.request);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
@@ -133,6 +137,7 @@ export function Trends({
               accounts={names}
               period={period}
               asOf={asOf}
+              above={section === "Spending" ? (shown ?? undefined) : undefined}
             />
           )}
         />
@@ -193,11 +198,14 @@ function PeriodCoverage({
   asOf,
   source,
   accounts,
+  above,
 }: {
   period: Period;
   asOf: string;
   source: OverviewSource;
   accounts: AccountNames;
+  /** The history over it already says what it covers, so the same is not said twice. */
+  above?: CashFlowReport;
 }) {
   const { answer, retry } = useAnswers(period.period, () =>
     source.loadCashFlow({
@@ -217,7 +225,23 @@ function PeriodCoverage({
     <div className="space-y-2">
       <PossibleCopies warnings={answer.warnings} />
       <SpendingNotes report={answer} accounts={accounts} />
-      <Coverage report={answer} accounts={accounts} />
+      {!(above && sameCoverage(above, answer)) && (
+        <Coverage report={answer} accounts={accounts} />
+      )}
     </div>
   );
+}
+
+function sameCoverage(one: CashFlowReport, other: CashFlowReport) {
+  const said = ({ coverage, warnings }: CashFlowReport) =>
+    JSON.stringify([
+      coverage.included,
+      coverage.total,
+      warnings
+        .map(({ code, message, account_ids }) =>
+          [code, message, ...account_ids].join(),
+        )
+        .sort(),
+    ]);
+  return said(one) === said(other);
 }

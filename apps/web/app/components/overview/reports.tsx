@@ -249,7 +249,7 @@ export function Reports({
         accounts={list.request}
       />
       {queue === undefined && (
-        <p role="status" className="min-h-11 text-sm text-muted">
+        <p role="status" className="sr-only">
           Loading questions…
         </p>
       )}

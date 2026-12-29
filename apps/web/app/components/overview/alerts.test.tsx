@@ -13,13 +13,7 @@ import {
 import { breakdown, own } from "../../preview/cash-flow/fixtures";
 import { categoryLine, opening } from "../cash-flow-view/model";
 import { Panel } from "../cash-flow-view/panel";
-import {
-  alertText,
-  destination,
-  knownAlerts,
-  unread,
-  usualMonth,
-} from "./alert-model";
+import { alertText, destination, knownAlerts, usualMonth } from "./alert-model";
 
 it("names each alert, including unnamed banks and the owner's categories", () => {
   expect(
@@ -50,12 +44,8 @@ it("opens the quarter of the named card and uses the unit of its rate", () => {
   expect(markup).toContain("credit-card");
   expect(destination(quarter)).toEqual({ quarter });
 });
-it("keeps API order and hides unknown, read and still saving alerts", () => {
+it("leaves out kinds that it does not know", () => {
   expect(knownAlerts(fixture("unknown"))).toEqual([pay]);
-  expect(
-    unread([{ ...bank, read: true }, pay, above, reached], ["above"]),
-  ).toEqual([pay, reached]);
-  expect(unread(knownAlerts(fixture("read")), [])).toEqual([]);
 });
 it("chooses a bank, a category in Compare, or the month of pay", () => {
   expect(destination(bank)).toEqual({ bank: bank.connection_id });

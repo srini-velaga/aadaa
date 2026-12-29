@@ -12,8 +12,7 @@ export const palette = {
   caution: "#fff1df",
   danger: "#fdf2f0",
   // See docs/design.md for where each one goes.
-  "alert-middle": "#e0e8e4",
-  "alert-back": "#d3ddd8",
+  hairline: "#e0e8e4",
   page: "#eef2f0",
   peach: "#ffd9bf",
   mist: "#6fb698",

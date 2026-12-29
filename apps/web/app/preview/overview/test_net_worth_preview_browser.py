@@ -209,7 +209,7 @@ def period(tab: Page, name: str) -> Locator:
 
 
 @pytest.mark.parametrize("width", [1280, 640, 360])
-def test_every_report_follows_the_period(ready: Page, width: int) -> None:
+def test_net_worth_follows_the_period(ready: Page, width: int) -> None:
     ready.set_viewport_size({"width": width, "height": 900})
     ready.emulate_media(reduced_motion="reduce")
     ready.goto("/overview", wait_until="networkidle")
@@ -221,11 +221,11 @@ def test_every_report_follows_the_period(ready: Page, width: int) -> None:
         assert box(title)["y"] < box(group)["y"] + box(group)["height"]
         assert box(group)["y"] + box(group)["height"] <= box(tile(ready))["y"]
     place, size = box(ready.locator(".hills-sun")), box(tile(ready))
-    for name, points, change, first in (
-        ("1M (latest month)", 32, "(-12.42%) since Nov 30, 2025", "Dec"),
-        ("3M (latest 3 months)", 4, "(-12.42%) since Sep 30, 2025", "Oct"),
-        ("YTD (year to date)", 13, "+$300.00 (+30.00%) since Dec 31, 2024", "Jan"),
-        ("1Y (latest 12 months)", 13, "+$300.00 (+30.00%) since Dec 31", "Jan"),
+    for name, points, change in (
+        ("1M (latest month)", 32, "(-12.42%) since Nov 30, 2025"),
+        ("3M (latest 3 months)", 4, "(-12.42%) since Sep 30, 2025"),
+        ("YTD (year to date)", 13, "+$300.00 (+30.00%) since Dec 31, 2024"),
+        ("1Y (latest 12 months)", 13, "+$300.00 (+30.00%) since Dec 31"),
     ):
         button = group.get_by_role("button", name=name, exact=True)
         assert box(button)["height"] >= 44 and box(button)["width"] >= 44
@@ -237,10 +237,6 @@ def test_every_report_follows_the_period(ready: Page, width: int) -> None:
         expect(group.locator("[aria-pressed=true]")).to_have_count(1)
         hills = ready.get_by_role("slider", name=re.compile("Net worth by"))
         expect(hills).to_have_attribute("aria-valuemax", str(points))
-        for report in ("Spending", "Cash flow"):
-            expect(
-                ready.get_by_role("region", name=report, exact=True)
-            ).to_contain_text(f"{first} 1, 2025 to Dec 31, 2025")
         assert box(ready.locator(".hills-sun")) == place
         assert box(tile(ready)) == size
         assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -252,24 +248,90 @@ def test_the_old_figures_stay_until_the_new_ones_arrive(
 ) -> None:
     ready.set_viewport_size({"width": 360, "height": 800})
     ready.goto("/overview", wait_until="networkidle")
-    for name in ("overview", "cash-flow"):
-        gates[name].clear()
-    flow = ready.get_by_role("region", name="Cash flow", exact=True)
+    gates["overview"].clear()
     ready.evaluate("scrollTo(0, 40)")
     period(ready, "3M").click()
     expect(period(ready, "3M")).to_have_attribute("aria-pressed", "true")
     status = ready.get_by_role("status").filter(has_text="latest 3 months")
     expect(status).to_have_text("Loading the latest 3 months…")
-    gates["overview"].set()
     ready.wait_for_timeout(300)
     expect(tile(ready)).to_contain_text("since Dec 31, 2024")
-    expect(flow).to_contain_text("Jan 1, 2025 to Dec 31, 2025")
     expect(ready.get_by_role("main").get_by_text("Loading net")).to_have_count(0)
+    gates["overview"].set()
+    expect(tile(ready)).to_contain_text("since Sep 30, 2025")
+    expect(status).to_have_text("Net worth is for the latest 3 months.")
+    assert ready.evaluate("scrollY") == 40
+
+
+def with_january() -> Any:
+    """Cash flow once January has begun, which the page did not know at first."""
+    december = answers()["cash-flow"]
+
+    def january(query: dict[str, str]) -> dict[str, Any]:
+        if query["start"] == "2026-01":
+            report = december({"start": "2025-12"})
+            return report | {"months": [report["months"][0] | {"period": "2026-01"}]}
+        report = december(query)
+        months = report["months"]
+        return report | {"months": [*months, months[0] | {"period": "2026-01"}]}
+
+    return january
+
+
+def totals(tab: Page) -> tuple[Locator, Locator]:
+    """Opens the rolling totals of Trends, with their own choice of period."""
+    tab.goto("/trends", wait_until="networkidle")
+    tab.get_by_text("Period totals", exact=True).click()
+    group = tab.get_by_role("group", name="Rolling period")
+    return group, tab.get_by_role("region", name="Cash flow", exact=True)
+
+
+@pytest.mark.parametrize("width", [1280, 360])
+def test_totals_follow_their_period(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+    width: int,
+) -> None:
+    ready.set_viewport_size({"width": width, "height": 900})
+    group, flow = totals(ready)
+    spending = ready.get_by_role("region", name="Spending", exact=True)
+    for name, first in (("1M", "Dec"), ("3M", "Oct"), ("YTD", "Jan"), ("1Y", "Jan")):
+        button = group.get_by_role("button", name=name)
+        assert box(button)["height"] >= 44 and box(button)["width"] >= 44
+        button.press("Enter")
+        for region in (spending, flow):
+            expect(region).to_contain_text(f"{first} 1, 2025 to Dec 31, 2025")
+        assert ready.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    gates["cash-flow"].clear()
+    group.get_by_role("button", name="3M").click()
+    status = ready.get_by_role("status").filter(has_text="latest 3 months")
+    expect(status).to_have_text("Loading the latest 3 months…")
+    expect(flow).to_contain_text("Jan 1, 2025 to Dec 31, 2025")
     gates["cash-flow"].set()
     expect(flow).to_contain_text("Oct 1, 2025 to Dec 31, 2025")
-    expect(tile(ready)).to_contain_text("since Sep 30, 2025")
-    expect(status).to_contain_text("are for the latest 3 months.")
-    assert ready.evaluate("scrollY") == 40
+
+
+def test_totals_can_be_tried_again(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+) -> None:
+    group, flow = totals(ready)
+    gates["down_cash-flow"] = Event()
+    group.get_by_role("button", name="1M").click()
+    again = ready.get_by_role("button", name="Try again: Period totals")
+    expect(again).to_be_visible()
+    del gates["down_cash-flow"]
+    again.click()
+    expect(flow).to_contain_text("Dec 1, 2025 to Dec 31, 2025")
+
+
+def test_totals_keep_their_length_when_data_arrives(
+    ready: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    group, flow = totals(ready)
+    monkeypatch.setitem(RESPONSES, "cash-flow", with_january())
+    group.get_by_role("button", name="YTD").click()
+    expect(flow).to_contain_text("Jan 1, 2026 to Jan 1, 2026. January is not over.")
 
 
 def test_a_period_that_failed_can_be_tried_again(
@@ -281,8 +343,6 @@ def test_a_period_that_failed_can_be_tried_again(
     period(ready, "1M").click()
     again = ready.get_by_role("button", name="Try again: Net worth", exact=True)
     expect(again).to_be_visible()
-    flow = ready.get_by_role("region", name="Cash flow", exact=True)
-    expect(flow).to_contain_text("Dec 1, 2025 to Dec 31, 2025")
     gates["overview"].set()
     again.click()
     expect(tile(ready)).to_contain_text("since Nov 30, 2025")
@@ -295,19 +355,18 @@ def test_a_period_without_the_first_cash_flow(
 ) -> None:
     gates["fail_cash-flow"] = Event()
     ready.goto("/overview", wait_until="networkidle")
-    flow = ready.get_by_role("region", name="Cash flow", exact=True)
-    expect(ready.get_by_role("button", name="Try again: Cash flow")).to_be_visible()
-    expect(flow).to_have_count(0)
+    again = ready.get_by_role("button", name="Try again: Questions to review")
+    expect(again).to_be_visible()
     # The latest month is asked for, and not guessed from a balance in January.
     period(ready, "1M").click()
-    expect(flow).to_contain_text("Dec 1, 2025 to Dec 31, 2025")
+    expect(tile(ready)).to_contain_text("since Nov 30, 2025")
     status = ready.get_by_role("status").filter(has_text="latest month")
-    expect(status).to_contain_text("are for the latest month.")
+    expect(status).to_have_text("Net worth is for the latest month.")
     period(ready, "3M").click()
-    expect(flow).to_contain_text("Oct 1, 2025 to Dec 31, 2025")
+    expect(tile(ready)).to_contain_text("since Sep 30, 2025")
 
 
-def test_net_worth_starts_with_a_cash_flow_that_came_late(
+def test_net_worth_knows_the_latest_month_once_it_can_be_read(
     ready: Page,
     gates: dict[str, Event],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -321,9 +380,9 @@ def test_net_worth_starts_with_a_cash_flow_that_came_late(
     period(ready, "YTD").click()
     expect(tile(ready)).to_contain_text("since Dec 31, 2025")
     del gates["down_cash-flow"]
-    ready.get_by_role("button", name="Try again: Cash flow").click()
-    flow = ready.get_by_role("region", name="Cash flow", exact=True)
-    expect(flow).to_contain_text("Jan 1, 2025 to Dec 31, 2025")
+    period(ready, "3M").click()
+    expect(tile(ready)).to_contain_text("since Sep 30, 2025")
+    period(ready, "YTD").click()
     expect(tile(ready)).to_contain_text("since Dec 31, 2024")
 
 
@@ -331,28 +390,16 @@ def test_a_period_keeps_its_length_when_data_arrives(
     ready: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ready.goto("/overview", wait_until="networkidle")
-    december = answers()["cash-flow"]
-
-    def january(query: dict[str, str]) -> dict[str, Any]:
-        if query["start"] == "2026-01":
-            report = december({"start": "2025-12"})
-            return report | {"months": [report["months"][0] | {"period": "2026-01"}]}
-        report = december(query)
-        months = report["months"]
-        return report | {"months": [*months, months[0] | {"period": "2026-01"}]}
-
     worth = answers()["overview"]
-    monkeypatch.setitem(RESPONSES, "cash-flow", january)
+    monkeypatch.setitem(RESPONSES, "cash-flow", with_january())
     monkeypatch.setitem(
         RESPONSES, "overview", lambda query: worth(query) | {"day": "2026-01-01"}
     )
     period(ready, "YTD").click()
-    flow = ready.get_by_role("region", name="Cash flow", exact=True)
-    expect(flow).to_contain_text("Jan 1, 2026 to Jan 1, 2026. January is not over.")
     # Net worth had asked for the year before, because it knew of nothing newer.
     expect(tile(ready)).to_contain_text("since Dec 31, 2025")
     status = ready.get_by_role("status").filter(has_text="year to date")
-    expect(status).to_contain_text("are for the year to date.")
+    expect(status).to_have_text("Net worth is for the year to date.")
 
 
 def test_older_balances_are_asked_for_once(

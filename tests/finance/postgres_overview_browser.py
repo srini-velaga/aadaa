@@ -82,6 +82,13 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             main = page.get_by_role("main")
             result = main.get_by_role("region", name="Result")
             expect(result).to_contain_text("$3,283.13")
+            # The history and December cover the same accounts, so it is said once.
+            covered = main.get_by_text("3 of 5 accounts included").filter(visible=True)
+            expect(main.get_by_text("Loading account coverage…")).to_have_count(0)
+            expect(covered).to_have_count(1)
+            main.get_by_role("button", name="Cash flow", exact=True).click()
+            expect(covered).to_have_count(1)
+            main.get_by_role("button", name="Spending", exact=True).click()
             for interval, latest, earlier in (
                 ("Month", "December 2025", "November 2025"),
                 ("Quarter", "Q4 2025", "Q3 2025"),

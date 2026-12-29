@@ -298,7 +298,6 @@ def test_new_account(
     # No tile that comes later has moved.
     assert main.locator("[data-tile]").evaluate_all(tops) == before
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [1280, 360])

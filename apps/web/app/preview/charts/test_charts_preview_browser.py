@@ -153,6 +153,8 @@ def test_keyboard_opens_a_table_with_the_same_values(
     chart = page.get_by_role("slider", name="Monthly cash flow chart")
     expect(chart.locator("svg")).to_be_visible()
     chart.focus()
+    # Help comes before the table.
+    page.keyboard.press("Tab")
     page.keyboard.press("Tab")
     page.keyboard.press("Enter")
     table = page.get_by_role("table", name=re.compile("Monthly cash flow"))
