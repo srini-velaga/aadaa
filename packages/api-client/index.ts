@@ -2038,7 +2038,7 @@ export interface components {
              * Page
              * @enum {string}
              */
-            page: "home" | "overview" | "accounts" | "transactions" | "import" | "investments" | "settings" | "sign-in" | "other";
+            page: "home" | "overview" | "accounts" | "transactions" | "import" | "investments" | "trends" | "settings" | "sign-in" | "other";
             /**
              * Places
              * @description File, line and column in the published code, innermost first.
@@ -3502,7 +3502,7 @@ export interface components {
          * @description The pages behind the sign-in. The same rule for names as above.
          * @enum {string}
          */
-        Page: "overview" | "accounts" | "transactions" | "import" | "investments" | "settings";
+        Page: "overview" | "trends" | "accounts" | "transactions" | "import" | "investments" | "settings";
         /**
          * PasskeyProof
          * @description What the device signed for this sign-in. Supabase has checked the same answer.

@@ -3,7 +3,7 @@ import type { OverviewSource } from "../overview/reports";
 
 export type Source = Pick<OverviewSource, "loadBreakdown" | "loadVendors">;
 
-/** One cache per open dialog. An answer only fills the slot that requested it. */
+/** One cache per mounted view. An answer only fills the slot that requested it. */
 export function useAnswers<T>(
   key: string | undefined,
   read: () => Promise<T | null>,
@@ -32,15 +32,17 @@ export function useAnswers<T>(
 }
 
 export function Pending({
+  name = "Cash flow",
   failed,
   retry,
 }: {
+  name?: string;
   failed: boolean;
   retry: () => void;
 }) {
   return failed ? (
     <div className="flex flex-wrap items-center gap-2">
-      <p role="alert">Cash flow could not be loaded.</p>
+      <p role="alert">{name} could not be loaded.</p>
       <button
         className="min-h-11 rounded-full border border-muted px-4 font-semibold"
         onClick={retry}
@@ -50,7 +52,7 @@ export function Pending({
     </div>
   ) : (
     <p className="text-muted" role="status">
-      Loading cash flow…
+      Loading {name.toLowerCase()}…
     </p>
   );
 }

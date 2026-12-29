@@ -47,7 +47,7 @@ function monthState({ as_of }: CashFlow, { period, partial, spending }: Month) {
   return partial && spending !== null ? " (partial)" : "";
 }
 
-function Frame({ children }: { children: ReactNode }) {
+export function Frame({ children }: { children: ReactNode }) {
   return (
     <div className={tile}>
       <div className={head + " max-w-xl"}>{children}</div>
@@ -63,7 +63,9 @@ export function SpendingScene({
   accounts = null,
   announce = true,
   answers,
+  trends = false,
 }: {
+  trends?: boolean;
   /** Left out while loading. */
   report?: CashFlow;
   accounts?: AccountNames;
@@ -149,8 +151,8 @@ export function SpendingScene({
         {report && (
           <>
             <p className="basis-full">
-              {coveredDates(report)}, all accounts. The search and filters below
-              do not change it.
+              {coveredDates(report)}, all accounts.
+              {!trends && " The search and filters below do not change it."}
               {!drawn &&
                 " No spending is known for these months yet. The hills appear once an account has posted transactions in USD."}
             </p>

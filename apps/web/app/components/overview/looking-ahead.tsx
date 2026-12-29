@@ -230,11 +230,13 @@ export function LookingAhead({
   recurring,
   open,
   show,
-}: Forecast & { open?: OpenPayment; show: Show }) {
+  forecast = false,
+}: Forecast & { open?: OpenPayment; show: Show; forecast?: boolean }) {
   return (
     <Tile
-      name="Looking ahead"
-      note={"Likely costs in " + periodName(ahead.next_month, true)}
+      name={forecast ? "Forecast" : "Looking ahead"}
+      size="Looking ahead"
+      note={"Likely costs in " + periodName(ahead.next_month, !forecast)}
       link={
         recurring.payments.length
           ? { href: recurringPath, label: "All recurring" }
