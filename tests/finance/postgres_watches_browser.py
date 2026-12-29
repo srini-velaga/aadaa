@@ -2,6 +2,7 @@
 
 import os
 from datetime import date
+from uuid import uuid4
 
 import pytest
 from playwright.sync_api import Route, expect, sync_playwright
@@ -16,6 +17,8 @@ from postgres_sign_in_browser import (  # noqa: F401
     sign_in,
 )
 from sqlalchemy import Engine
+
+from database.watches import remove_watch, save_watch
 
 SHOTS = os.getenv("SCREENSHOTS")
 CAFE = "Corner Cafe"
@@ -182,6 +185,27 @@ def test_browser_watches(
         page.get_by_role("button", name="Later").evaluate("(later) => later.click()")
         expect(section).to_contain_text("Watching · June")
         assert page.evaluate("document.activeElement === document.body")
+
+        # A watch that is full says so, and takes nothing more.
+        full = uuid4()
+        shops = [
+            f"Synthetic shop {chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(30)
+        ]
+        with admin.begin() as conn:
+            save_watch(conn, owner, full, "Full", None, shops, [], new=True)
+        page.goto(url + "/trends")
+        ranking.get_by_role("button", name="Dining").click()
+        page.get_by_role("button", name="Night Noodles").click()
+        page.get_by_role("button", name="Watch Night Noodles").click()
+        window.get_by_label("Add to").select_option("Full")
+        window.get_by_role("button", name="Save").click()
+        expect(window.get_by_role("alert")).to_contain_text("up to 30")
+        page.keyboard.press("Escape")
+        expect(windows).to_have_count(1)
+        with admin.begin() as conn:
+            remove_watch(conn, owner, full)
+        page.goto(url + "/trends")
+        expect(rows).to_have_count(2)
 
         # Stopping leaves no trace, and the focus stays where the list was.
         for name in (CAFE, "Food"):

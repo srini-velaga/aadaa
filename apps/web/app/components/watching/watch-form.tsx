@@ -91,6 +91,11 @@ function Fields({
       });
     if (!members.length)
       return setProblem({ on: "", text: "Add a category to watch." });
+    if (members.length > MAX_MEMBERS)
+      return setProblem({
+        on: "",
+        text: `It can include up to ${MAX_MEMBERS}. Leave something out first.`,
+      });
     const ids = (kind: Member["kind"]) =>
       members.filter((one) => one.kind === kind).map((one) => one.id);
     const choice = {
