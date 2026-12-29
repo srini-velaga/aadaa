@@ -23,7 +23,7 @@ function Loaded({ own, reports }: ReturnType<typeof loadTrends>) {
   return (
     <CategoryList value={categories}>
       {failed && <Retry name="Your own categories" retry={retry} />}
-      {ready ? <Trends {...reports} signedIn /> : <PendingTrends />}
+      {ready ? <Trends {...reports} /> : <PendingTrends />}
     </CategoryList>
   );
 }

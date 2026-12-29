@@ -139,7 +139,7 @@ Overview asks for decisions only. Directly below net worth, one white strip has 
 
 ### Trends
 
-Show Spending, Cash flow, Forecast and Net worth as four visible choices.
+Show Spending, Cash flow and Forecast as three visible choices. Net worth and its history are only on Overview. Whatever leads to them leads there.
 
 - Spending has two scenes, “This month” and “History”. Both are peach. Below them, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
 - [This month](../apps/web/app/components/spending/pace.tsx) says “Spent by December 18”, the amount and “$320.00 below the usual $2,460.00”. The ink hill is what was spent and ends at the last known day. The dashed line is the [usual pace](adr/0051-spending-pace.md) for the whole month. Hover, tap or use the arrow keys to pick a day. A click, a tap and the keys keep it, because the link below opens the transactions until that day. Escape goes back. “Above” and “below” are facts, so neither has a color.
@@ -150,7 +150,7 @@ Show Spending, Cash flow, Forecast and Net worth as four visible choices.
 - Show “Groceries · December” with “$264.00” and “+$24.00 · 10% above November”. Use the report’s comparison, including its matched dates for an unfinished period. Leave out percentages for partial periods and baselines at or below zero. Say when no comparison is available. Keep exact amounts under “View data”.
 - “View 8 purchases” opens Transactions for the selected category and dates. Count only those purchases, use “transactions” when there are refunds and leave the count off when the vendor list is incomplete. Use the same private handover as Overview. Browser Back restores the category and selection. The panel’s Back returns focus to the original row.
 - Cash flow shows income, spending and the difference above the inline Flow or Compare view. Keep the ink ribbons on desktop. Below 700px list amounts with their names, spending first.
-- Forecast names its future month and year. Net worth has the mint history through the latest balance. Neither shows the calendar picker.
+- Forecast names its future month and year. It doesn’t show the calendar picker.
 
 ### The cash flow view
 
