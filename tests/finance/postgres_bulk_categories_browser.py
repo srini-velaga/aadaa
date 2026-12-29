@@ -199,6 +199,7 @@ def test_browser_bulk_categories(
         )
         shot("inline-category-desktop")
         page.keyboard.press("Escape")
+        expect(window).to_have_count(0)
         expect(cell).to_be_focused()
         page.keyboard.press("Enter")
         held: list[Route] = []

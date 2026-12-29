@@ -793,7 +793,7 @@ def test_browser_answers_transfers(
         # A category rules a pair out and brings it back. The list above follows.
         first.get_by_role("button", name="Take back").click()
         expect(first).to_contain_text("Until you answer")
-        main.get_by_role("button", name="Received in").click()
+        main.get_by_role("button", name="Received in", exact=True).click()
         for category, listed in (("Groceries", 0), ("Use original (Income)", 1)):
             detail.get_by_label("Your category").select_option(label=category)
             detail.get_by_role("button", name="Save category").click()
@@ -838,7 +838,7 @@ def test_browser_answers_transfers(
             page.keyboard.press("Escape")
 
         # A pair that was rejected is on no list, but its details still have it.
-        main.get_by_role("button", name="Received again").click()
+        main.get_by_role("button", name="Received again", exact=True).click()
         expect(detail).to_contain_text("You said this is not a transfer.")
         # Two answers for one transaction go back to review, and no longer count.
         detail.get_by_role("button", name=yes).click()
@@ -876,7 +876,7 @@ def test_browser_answers_transfers(
                 {"name": "Received in"},
             )
         page.reload()
-        main.get_by_role("button", name="Received in").click()
+        main.get_by_role("button", name="Received in", exact=True).click()
         expect(detail).to_contain_text("One side changed after you answered")
         expect(detail.get_by_role("button", name=yes)).to_have_count(0)
         expect(detail.get_by_role("button", name=no)).to_have_count(0)
