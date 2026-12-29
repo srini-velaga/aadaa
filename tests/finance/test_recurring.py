@@ -686,3 +686,55 @@ def test_the_most_expensive_comes_first() -> None:
     ]
     assert names(rows) == ["Rent", "Club", "Small"]
     assert found([]) == []
+
+
+def power(
+    days: Iterable[str],
+    merchants: Iterable[str] = ("Synthetic Power",) * 3,
+    amounts: Iterable[str] = ("70", "95", "82"),
+    category: Category | None = Category.UTILITIES,
+) -> list[Transaction]:
+    return [
+        row(day, f"-{amount}", category, merchant, CHECKING)
+        for day, merchant, amount in zip(days, merchants, amounts, strict=True)
+    ]
+
+
+THREE_MONTHS = ("2026-09-09", "2026-10-09", "2026-11-09")
+
+
+def test_a_utility_bill_that_varies_is_listed_and_due_next_month() -> None:
+    (payment,) = found(power(THREE_MONTHS))
+    assert (payment.rhythm, payment.next_on) == (Rhythm.MONTHLY, date(2026, 12, 9))
+    assert str(payment.expected.amount) == "82.00"
+    due = due_payments([payment], date(2026, 12, 1), date(2027, 1, 1))
+    assert [day for day, _ in due] == [date(2026, 12, 9)]
+    # Reference numbers in the description do not make it another payee.
+    words = ("POWER CO 004411", "POWER CO 004512", "POWER CO 004699")
+    assert len(found(power(THREE_MONTHS, words))) == 1
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # The day moves by more than five days.
+        power(("2026-09-05", "2026-10-12", "2026-11-08")),
+        # A word that changes each month makes another payee.
+        power(THREE_MONTHS, ("Power SEP", "Power OCT", "Power NOV")),
+        # No three in a row, with a month missing.
+        power(("2026-08-09", "2026-10-09", "2026-11-09")),
+        # More than double the bill before.
+        power(THREE_MONTHS, amounts=("40", "95", "82")),
+        # Without a category, only similar amounts are one payment.
+        power(THREE_MONTHS, category=None),
+    ],
+    ids=["dates", "description", "gap", "amount", "category"],
+)
+def test_why_a_utility_bill_can_be_left_out(rows: list[Transaction]) -> None:
+    assert found(rows) == []
+
+
+def test_a_yearly_payment_is_listed_without_being_due_next_month() -> None:
+    (payment,) = found(pays("2025-03-10", "2026-03-10", amount="120"))
+    assert str(payment.a_month.amount) == "10.00"
+    assert due_payments([payment], date(2026, 12, 1), date(2027, 1, 1)) == []

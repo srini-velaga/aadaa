@@ -3,7 +3,7 @@
 import { ImportLink } from "../../components/csv-import/import-link";
 import { useTransferAnswers } from "../../components/overview/transfers";
 import { CategoryList } from "../../components/category-list";
-import { Retry, useAnswer } from "../../components/report";
+import { Retry, useAnswer, useRequest } from "../../components/report";
 import {
   MonthlySpending,
   PendingSpending,
@@ -18,6 +18,8 @@ import { SessionStatus } from "../../session/session-status";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
+import { payment } from "../accounts/handover";
+import { loadRecurring } from "../overview/recurring/private";
 import { takeOver } from "./handover";
 import {
   ownCategorySource,
@@ -33,6 +35,11 @@ function load(session: Session) {
   const { flow, month } = loadSpending(source);
   return {
     source,
+    recurring: {
+      initial: loadRecurring(session),
+      load: () => loadRecurring(session),
+      open: (id: string) => payment.send(session, id),
+    },
     filters: takeOver(session),
     accounts: source.loadAccounts(),
     own: { source: own, initial },
@@ -60,6 +67,7 @@ function Loaded({
   accounts,
   own,
   spending,
+  recurring,
 }: ReturnType<typeof load>) {
   const names = useAnswer(accounts);
   const { ready, failed, retry, categories, add } = useOwnCategories(
@@ -67,7 +75,12 @@ function Loaded({
     own.initial,
   );
   const { refresh, ...monthly } = useSpending(source, spending);
-  const answers = useTransferAnswers(source.answerTransfer, refresh);
+  const repeating = useRequest(recurring.initial, recurring.load);
+  const answers = useTransferAnswers(source.answerTransfer, (saved) => {
+    refresh(saved);
+    repeating.refresh(saved);
+  });
+  const list = useAnswer(repeating.request);
   // Each change can move money in or out of a month, so its figures are read again.
   const thenRefresh =
     <Input, Result>(update: (input: Input) => Promise<Result>) =>
@@ -77,6 +90,7 @@ function Loaded({
       } finally {
         // Even after a failure, because the change may have been saved without an answer.
         refresh();
+        repeating.refresh(true);
       }
     };
   return (
@@ -102,6 +116,8 @@ function Loaded({
               accounts={names}
               categories={categories}
               onLoadPage={source.loadPage}
+              recurring={list}
+              onOpenPayment={recurring.open}
               initialFilters={filters}
               startAtResults={filters !== EMPTY_TRANSACTION_FILTERS}
               onAddCategory={add}

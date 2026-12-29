@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Loading } from "../../../components/report";
 import { PageTitle } from "../../../components/shell";
 import { loadSpending } from "../../../components/spending/source";
-import { loadCashFlow, loadMonth } from "../../../overview";
+import { loadCashFlow, loadMonth, loadRecurring } from "../../../overview";
 import { signInConfig } from "../../../session/config";
 import { loadAccounts } from "../../../transactions";
 import { PrivateTransactions } from "../private-transactions";
@@ -16,7 +16,9 @@ export const metadata = {
 type Accounts = ReturnType<typeof loadAccounts>;
 
 async function Transactions({ accounts }: { accounts: Accounts }) {
-  return <TransactionsClient accounts={await accounts} />;
+  return (
+    <TransactionsClient accounts={await accounts} recurring={loadRecurring()} />
+  );
 }
 
 export const dynamic = "force-dynamic";

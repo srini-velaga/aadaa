@@ -80,6 +80,27 @@ differ.
 Plaid sells recurring payments as an extra. Working them out ourselves costs nothing and also
 covers uploaded files.
 
+### Why a bill can be missing
+
+Looked into for [RKI-211](https://linear.app/rkive15/issue/RKI-211) with made-up utility bills.
+The rule above did what it says, from the ledger to the list and the next month. A bill is left
+out when:
+
+- it was not paid three times in a row, such as with a month missing among the first ones;
+- its day moves by more than 5 days from one month to the next;
+- its description has a word that changes each time, such as the month;
+- it more than doubles or halves from one bill to the next;
+- it has no category, so only amounts within 10% count;
+- its account has had no news for 62 days.
+
+Changing any of these is a change of the rule, which the owner approves first.
+
+## On Transactions
+
+A payment that the API lists in a series has a repeat mark, and its details say when the next
+one is due and link to its history, where it can be dropped. A matching name alone never marks a
+row. The list carries the newest 12 payments of each series, so older ones have no mark.
+
 ## What is stored
 
 Only that the owner dropped one: the random ID of its first payment, in `not_recurring`. The

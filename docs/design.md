@@ -154,6 +154,10 @@ Search names and issuers on the page and credit OpenCard DB in the picker. Use p
 - The old figures and their dates stay until the new ones arrive, and nothing moves. Screen readers hear both steps.
 - A figure links to its transactions. In the demo the address has the filters. Where people sign in, the address is only `/transactions` and the filters go along [in the memory of the tab](<../apps/web/app/(shell)/transactions/handover.ts>), once and for the same session. A new tab shows every transaction.
 
+### Repeating payments
+
+A transaction in a recurring series has a repeat icon and its rhythm beside the category, such as “Monthly”, with “Repeats” for screen readers. Its details say when the next one is due and about how much, and link to the payment history.
+
 ### Transfers to review
 
 - Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Transfers with only one known side need no answer, so a single expandable count such as “3 one-sided transfers left out” holds them all. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).

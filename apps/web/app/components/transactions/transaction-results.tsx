@@ -13,6 +13,7 @@ import {
 import { AutoMark, CategoryChip, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
+import { RepeatMark, type Repeats } from "./repeats";
 import {
   describeActiveFilters,
   type ActiveFilter,
@@ -58,6 +59,7 @@ interface CardQuestions {
 
 export interface TransactionResultsProps extends Labels, CardQuestions {
   state: ExplorerState;
+  repeats?: Repeats;
   /** Receives focus when the control that had it goes away. */
   headingRef?: RefObject<HTMLHeadingElement | null>;
   onOpen: (transaction: TransactionRecord) => void;
@@ -80,8 +82,10 @@ function TransactionRow({
   accounts,
   categories,
   onOpen,
+  repeats,
 }: Labels &
   DisplayRow & {
+    repeats?: Repeats;
     onOpen: (transaction: TransactionRecord) => void;
   }) {
   const id = useId();
@@ -92,6 +96,7 @@ function TransactionRow({
   const label = categoryLabel(category, categories);
   // The one line on phones has no room for the same words twice.
   const shortLabel = rowCategory(transaction, categories, sign);
+  const repeat = repeats?.get(transaction.id);
   const account =
     other && sign ? (
       <TransactionSign sign={sign} />
@@ -127,6 +132,12 @@ function TransactionRow({
             {date}
             {shortLabel && ` · ${shortLabel}`}{" "}
             {shortLabel && automatic ? <AutoMark /> : null}
+            {repeat && (
+              <>
+                {" · "}
+                <RepeatMark payment={repeat} />
+              </>
+            )}
             <span className="block">{account}</span>
           </p>
           {sign && !other && (
@@ -138,7 +149,12 @@ function TransactionRow({
       </td>
       <td role="cell" id={`${id}-category`} className={column}>
         <CategoryChip category={category} label={label} />{" "}
-        {automatic ? <AutoMark /> : null}
+        {automatic ? <AutoMark /> : null}{" "}
+        {repeat && (
+          <span className="text-sm text-muted">
+            <RepeatMark payment={repeat} />
+          </span>
+        )}
       </td>
       <td role="cell" id={`${id}-account`} className={`${column} text-sm`}>
         {account}
@@ -166,6 +182,7 @@ function TransactionSection({
     title: string;
     note?: string;
     items: readonly DisplayRow[];
+    repeats?: Repeats;
     onOpen: (transaction: TransactionRecord) => void;
   }) {
   const headingId = useId();
@@ -290,6 +307,7 @@ export function TransactionResults({
   onDownload,
   cardSaves,
   onAnswerCard,
+  repeats,
 }: TransactionResultsProps) {
   const headingId = useId();
   const activeFilters = describeActiveFilters(
@@ -299,7 +317,14 @@ export function TransactionResults({
   );
   const rows = displayRows(state.items);
   const moves = state.items.length - rows.length;
-  const rowProps = { accounts, categories, onOpen, cardSaves, onAnswerCard };
+  const rowProps = {
+    accounts,
+    categories,
+    repeats,
+    onOpen,
+    cardSaves,
+    onAnswerCard,
+  };
   const isEmpty =
     state.phase === "ready" &&
     state.items.length === 0 &&

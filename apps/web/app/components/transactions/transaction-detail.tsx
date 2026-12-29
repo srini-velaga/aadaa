@@ -6,6 +6,13 @@ import { X } from "lucide-react";
 import { AutoMark } from "../category";
 import { CategoryForm } from "./category-form";
 import { LeaveOutControl } from "./leave-out-control";
+import { money } from "../overview/format";
+import { schedule } from "../overview/history";
+import {
+  paymentLink,
+  type OpenPayment,
+  type Payment,
+} from "../overview/payments";
 import {
   TransactionAmount,
   transactionSign,
@@ -65,6 +72,10 @@ export interface TransactionDetailProps {
   onAnswerCard?: (counted: boolean, payments: number) => void;
   /** By pair, because one transaction can have several. */
   transferSaves?: Readonly<Record<string, TransferSaveStatus>>;
+  /** The series that this payment is in, if the API put it in one. */
+  repeat?: Payment;
+  /** Without it, the address says which payment to show, as in the demo. */
+  onOpenPayment?: OpenPayment;
   /** Without it, the detail does not ask about transfers. */
   onAnswerTransfer?: (input: AnswerTransferInput) => void;
   onClose: () => void;
@@ -112,6 +123,8 @@ export function TransactionDetail({
   onAnswerCard,
   transferSaves,
   onAnswerTransfer,
+  repeat,
+  onOpenPayment,
   onClose,
 }: TransactionDetailProps) {
   const id = useId();
@@ -217,6 +230,21 @@ export function TransactionDetail({
             {categoryLabel(startingCategory(transaction), categories)}{" "}
             {transaction.automaticCategory ? <AutoMark /> : null}
           </Fact>
+          {repeat && (
+            <Fact term="Repeats">
+              {/* The schedule names every other rhythm itself. */}
+              {repeat.rhythm === "monthly" && "Monthly. "}
+              {schedule(repeat)}
+              {!repeat.stopped &&
+                `, ${repeat.varies ? "about " : ""}${money(repeat.expected)}`}
+              <Link
+                {...paymentLink(repeat.id, onOpenPayment)}
+                className="flex min-h-11 w-fit items-center underline"
+              >
+                Payment history
+              </Link>
+            </Fact>
+          )}
           {transaction.ruleCategory && !unlinkedCard ? (
             <Fact term="Your rule">
               {describeRule(transaction, categories)}{" "}
