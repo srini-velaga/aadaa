@@ -69,7 +69,7 @@ class RuleBook:
         return None
 
 
-def _is_number(word: str) -> bool:
+def is_number(word: str) -> bool:
     """Whether it looks like a reference, a date or a store number."""
     return "#" in word or sum(map(str.isdigit, word)) > 1
 
@@ -79,10 +79,10 @@ def suggested_keyword(description: str) -> str:
     # Other kinds of space are part of a word here, so that this is always in it.
     words = re.split(r"[ \t\r\n\f\v]+", description.strip())
     whole = " ".join(words)
-    start = next((i for i, word in enumerate(words) if not _is_number(word)), None)
+    start = next((i for i, word in enumerate(words) if not is_number(word)), None)
     if start is not None:
         words = words[start:]
-        end = next((i for i, word in enumerate(words) if _is_number(word)), None)
+        end = next((i for i, word in enumerate(words) if is_number(word)), None)
         words = words[:end]
     keyword = " ".join(words)
     # A single letter would match almost everything, and is refused as a keyword.
@@ -144,7 +144,7 @@ def card_keyword(description: str) -> str:
     for i, word in enumerate(words):
         of_card = _is_card_number(words, i, after_sign)
         label = word.rstrip("#:") in ("card", "crd")
-        if of_card or label or not (after_sign or _is_number(word)):
+        if of_card or label or not (after_sign or is_number(word)):
             name = f"{name} {written[i]}".strip()
         if of_card:
             needed = len(name)
@@ -166,6 +166,6 @@ def party(description: str) -> str:
     words = [
         re.sub(r"\W", "", word)
         for word in description.split()
-        if not _is_number(word) and word not in ("to", "from")
+        if not is_number(word) and word not in ("to", "from")
     ]
     return " ".join(filter(None, words)) or description

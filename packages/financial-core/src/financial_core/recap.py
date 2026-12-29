@@ -9,7 +9,13 @@ from itertools import pairwise
 from uuid import UUID
 
 from financial_core.accounts import Account, AccountType, Money, continued_accounts
-from financial_core.breakdown import FIRST_DAYS, first_days, month_shift
+from financial_core.breakdown import (
+    FIRST_DAYS,
+    Interval,
+    breakdown,
+    first_days,
+    month_shift,
+)
 from financial_core.cash_flow import TransferDecision, cash_flow
 from financial_core.estimated_rewards import HeldCard, rewards_by_month
 from financial_core.ledger import Transaction, Unsaved
@@ -22,6 +28,7 @@ from financial_core.overview import (
     net_worth_change,
 )
 from financial_core.recurring import known_until
+from financial_core.what_changed import WhatChanged, what_changed
 
 # How many finished months can be read back.
 MONTHS = 12
@@ -37,6 +44,8 @@ class RecapChange:
     income: Money
     spending: Money
     kept: Money
+    # Where it came from.
+    parts: WhatChanged | None = None
 
 
 @dataclass(frozen=True)
@@ -210,7 +219,22 @@ def month_recaps(
         )
         before, found = found, _compared(found, before)
         recaps.append(found)
-    return recaps[::-1]
+    # The same comparison as in Cash flow, so that the two always agree.
+    periods = breakdown(
+        owner_id, accounts, transactions, decisions, Interval.MONTH, today, unsaved
+    )
+    compared = {recap.month for recap in recaps if recap.change}
+    parts = {
+        month.start: what_changed(month, earlier)
+        for earlier, month in pairwise(periods)
+        if month.start in compared
+    }
+    return [
+        replace(r, change=replace(r.change, parts=parts.get(r.month)))
+        if r.change
+        else r
+        for r in reversed(recaps)
+    ]
 
 
 def _oldest(*days: DayTotals) -> date | None:

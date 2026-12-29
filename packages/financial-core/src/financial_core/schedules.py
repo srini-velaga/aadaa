@@ -45,12 +45,12 @@ _SLACK = {
     Rhythm.TWICE_A_YEAR: timedelta(days=20),
     Rhythm.YEARLY: timedelta(days=20),
 }
-_MONTHS = re.compile(
+MONTHS = re.compile(
     r"jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?"
     r"|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?"
 )
 # They say how something was paid, and never to whom.
-_ANYONE = frozenset(
+HOW_PAID = frozenset(
     "ach autopay bill billpay card check checkcard co com company corp debit des "
     "direct ebill epay id inc llc mobile monthly of on online pay paymt payment "
     "payments pmt pos ppd purchase recurring the web withdrawal www".split()
@@ -223,13 +223,13 @@ def payee_words(merchant: str | None) -> frozenset[str]:
     return frozenset(
         word
         for word in (vendor_key(merchant) or "").split()
-        if len(word) > 2 and word not in _ANYONE and not _MONTHS.fullmatch(word)
+        if len(word) > 2 and word not in HOW_PAID and not MONTHS.fullmatch(word)
     )
 
 
 def _names_nobody(name: str) -> bool:
     """Such as a check, whose number is all that tells it apart from the others."""
-    return all(word in _ANYONE or _MONTHS.fullmatch(word) for word in name.split())
+    return all(word in HOW_PAID or MONTHS.fullmatch(word) for word in name.split())
 
 
 class _Payee:
