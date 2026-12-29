@@ -398,29 +398,45 @@ def fill(
     def ratio_of(one: Transaction, two: Transaction) -> Decimal:
         return _times_as_much(paid(one), paid(two))
 
-    def change(row: Transaction, before: Transaction, first: bool) -> Decimal:
-        """How far the amount is from the one before, or from what the owner typed."""
-        change = ratio_of(row, before)
+    typed = None if said.varies or not said.amount else said.amount.amount
+
+    def known(time: int, near: int) -> list[Decimal]:
+        """The amounts that the payment for this time can be like."""
+        last = held[near][-1]
+        amounts = [paid(last)]
+        if typed is None:
+            return amounts
         # A later payment takes the place of the typed amount.
-        if not first or said.varies or not said.amount:
-            return change
-        return min(change, _times_as_much(paid(row), said.amount.amount))
+        if near < 0 <= time:
+            amounts.append(typed)
+        # What fit only because the owner typed it can be a single one, such as a
+        # bonus. So the usual amount before it counts too.
+        usual = max((t for t in held if t < near), default=None)
+        if usual is not None and _times_as_much(paid(last), typed) <= CHANGED:
+            before = held[usual][-1]
+            if ratio_of(last, before) > CHANGED:
+                amounts.append(paid(before))
+        return amounts
 
     def fit(time: int, near: int) -> Transaction | None:
         """The payment for this time, if one fits. The closest amount comes first."""
-        before = held[near][-1]
+        amounts = known(time, near)
         beside = [row for at in others.keys() & held for row in others[at]]
         beside = [row for row in beside if row.id not in own]
+
+        def changed(row: Transaction) -> Decimal:
+            return min(_times_as_much(paid(row), amount) for amount in amounts)
+
         fits = [
-            (changed, apart[row.posted_on], row.id, row)
+            (changed(row), apart[row.posted_on], row.id, row)
             for row in others[time]
             if row.id not in taken
             and row.id not in said.refused
             and apart[row.posted_on] <= slack
             and not (until and row.posted_on > until)
-            and (changed := change(row, before, near < 0 <= time)) <= CHANGED
+            and changed(row) <= CHANGED
             # What the payee also charged beside this bill is something else.
-            and all(ratio_of(row, other) >= changed for other in beside)
+            and all(ratio_of(row, other) >= changed(row) for other in beside)
         ]
         return min(fits)[-1] if fits else None
 

@@ -409,6 +409,8 @@ def preview_payday(body: PaydayDraft, access: Access) -> PaydayPreview:
     day = found.ledger.day
     picked = _picked(found, body.payday_id, body.deposits, body.not_deposits)
     picked_ids = set(body.deposits)
+    if body.next_on:
+        _check_day(body.next_on, picked)
     guess = pattern(picked, day, body.rhythm)
     calendar = guess.calendar
     stored = next((p for p in found.paydays if p.id == body.payday_id), None)
@@ -486,9 +488,21 @@ def set_payday(payday_id: UUID, body: PaydayChoice, access: Access) -> Paydays:
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
         paused_on=body.paused_on,
         # With another schedule, a skipped day can be no payday any more.
-        skipped=frozenset(filter(calendar.has, body.skipped)),
+        skipped=frozenset(
+            day
+            for day in body.skipped
+            if picked[-1].posted_on < day <= today() + 2 * FURTHEST
+            and calendar.has(day)
+        ),
         turn=_last_turn(found),
     )
+    # The days up to the newest deposit don't matter any more.
+    newest = next(
+        pay.deposits[-1].posted_on
+        for pay in _with(found, payday).paydays
+        if pay.id == payday_id
+    )
+    payday = replace(payday, skipped=frozenset(d for d in payday.skipped if d > newest))
     stored = next((p for p in found.paydays if p.id == payday_id), None)
     if not stored and len(found.paydays) >= MAX_PAYDAYS:
         raise HTTPException(409, "There are too many paydays")

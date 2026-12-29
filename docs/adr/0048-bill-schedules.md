@@ -23,7 +23,9 @@ is. Instead, the owner can say which payments are one bill and how often it come
 - **A payment that fits two bills** belongs to the one that was saved first. Each save goes behind
   the others, so a new bill takes none of theirs.
 - **A typed amount** counts beside the one before, for the first payment after the save. So the first
-  full price after a trial is recognized.
+  full price after a trial is recognized. If only that let it in, the payment after it can also be
+  like the one before it, because a single bill can be much higher or lower. The closest amount
+  counts.
 - **The next amount** is the last price, or what the owner typed until the next payment joins, on
   whichever day that was posted. For a bill that varies it is the middle one of the last six, from the first payment on.
 - **The end of a month.** The 31st is the last day of a shorter month, and the 31st again after it.

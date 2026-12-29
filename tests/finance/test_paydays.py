@@ -283,6 +283,51 @@ def test_late_pay_is_not_counted_on() -> None:
     assert due(paid, "2027-02-01") == ["2027-01-19"]
 
 
+def test_one_that_was_missed_stays_late_until_a_deposit_arrives() -> None:
+    payday = confirmed(THREE, "2027-01-05")
+    # The day it can still arrive is over, and the next payday is not here yet.
+    today = date(2027, 1, 18)
+    late = only(income(THREE, payday, today=today))
+    assert late.state == PaydayState.LATE
+    assert late.late_on == date(2027, 1, 5)
+    assert due(late, "2027-02-01") == ["2027-01-19"]
+    # The next one arrives, and nothing is late any more.
+    paid = only(income([*THREE, pay("2027-01-19")], payday, today=date(2027, 1, 19)))
+    assert paid.state == PaydayState.EXPECTED and paid.late_on is None
+
+
+def test_the_usual_amount_fits_again_after_a_bonus() -> None:
+    bonus = pay("2027-01-05", "5000")
+    later = [pay("2027-01-19"), pay("2027-02-02")]
+    today = date(2027, 2, 2)
+    typed = confirmed(THREE, "2027-01-05", amount="5000")
+    found = only(income([*THREE, bonus, *later], typed, today=today))
+    assert found.deposits == (*THREE, bonus, *later)
+    assert found.expected == usd("1500") and found.state == PaydayState.EXPECTED
+    # The bonus can also be the new amount.
+    raised = pay("2027-01-19", "5000")
+    found = only(income([*THREE, bonus, raised], typed, today=today))
+    assert found.deposits == (*THREE, bonus, raised)
+    # It is about one single amount, so the usual one lets no bonus in after it.
+    more = pay("2027-02-02", "5000")
+    found = only(income([*THREE, bonus, later[0], more], typed, today=today))
+    assert more not in found.deposits
+    # Nothing else changes: without a typed amount, a bonus is no payday.
+    plain = confirmed(THREE, "2027-01-05")
+    assert bonus not in only(income([*THREE, bonus], plain, today=today)).deposits
+
+
+@pytest.mark.parametrize(
+    "day", ["2026-11-24", "2026-12-21", "2026-12-22", "2026-12-23"]
+)
+def test_a_bonus_beside_the_pay_hides_no_suggestion(day: str) -> None:
+    rows = [pay(f"{date(2026, 10, 13) + timedelta(days=14 * n)}") for n in range(6)]
+    found = income([*rows, pay(day, "5000")])
+    assert [s.pattern.calendar.due_on for s in found.suggested] == [date(2027, 1, 5)]
+    assert found.suggested[0].deposits == tuple(rows)
+    assert found.suggested[0].pattern.expected == usd("1500")
+
+
 def test_two_missed_in_a_row_stop_it() -> None:
     payday = confirmed(THREE, "2027-01-05")
     today = date(2027, 1, 30)
@@ -373,6 +418,21 @@ def test_dismissed_income_can_still_be_set_up() -> None:
     # It stays dismissed as more arrives.
     more = income([*THREE, pay("2027-01-05")], dismissed=[THREE[0].id])
     assert not more.suggested
+
+
+def test_a_dismissal_stays_when_its_deposit_stops_counting() -> None:
+    more = [*THREE, pay("2027-01-05")]
+    today = date(2027, 1, 5)
+    undone = pay("2027-01-05", "-1500")
+    for rows, stands_for in (
+        ([*more, undone], more[-1].id),
+        ([replace(THREE[0], left_out=True), *more[1:]], THREE[0].id),
+    ):
+        found = income(rows, today=today, dismissed=[stands_for])
+        assert not found.suggested and len(found.dismissed) == 1
+        # Taking it back finds the one that it was saved for.
+        assert stands_for in found.like(found.dismissed[0].deposits[0].id)
+        assert found.like(stands_for) == found.like(THREE[1].id)
 
 
 def test_what_the_owner_picks() -> None:

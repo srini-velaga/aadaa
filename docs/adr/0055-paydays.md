@@ -18,7 +18,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 
   A deposit on the Friday before a weekend is on time. Only the newest six are looked at, and at
   most one in three can be something else, such as a bonus. Each is at least $100, and at most twice
-  or half the one before. The next one must not be overdue.
+  or half the one before. The next one must not be overdue. Deposits on the same day or the next are
+  one payday, and the one that is most like the usual amount counts.
 - **What counts** is what [0007](0007-cash-flow-and-transfers.md) counts as income. So transfers,
   card payments, refunds, pending rows and money from people don’t. A deposit that the same source
   took back, interest and dividends don’t either. The names are those of
@@ -33,7 +34,9 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   twice or half the one before, and is within 3 days of the expected day for weekly pay, 5 for every
   two weeks or twice a month, and 10 for monthly. Each day takes one deposit, and a deposit belongs
   to one payday. This is the matching of [0048](0048-bill-schedules.md), with the same choice of the
-  closest amount and then the closest day.
+  closest amount and then the closest day. The first deposit after a save can also be like the typed
+  amount. If only that let it in, such as a bonus, the one after it can be like the usual amount
+  again.
 - **The same source** means the same description without numbers, or one with all the words that the
   picked ones share. Words that only say that it is pay, such as “payroll”, name nobody.
 - **The end of a month.** The 31st is the last day of a shorter month. If the next day is the last
@@ -41,12 +44,15 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **A deposit that fits two paydays** belongs to the one that was saved first.
 - **Weekends and holidays** move no day. Pay that arrives early is the pay of its day.
 - **Late.** When the day has passed without a deposit, it is not counted on until it posts. The next
-  one still is. Without news from the account since that day, nobody can tell, and it says so.
+  one still is. It stays late until a deposit arrives or it has stopped. Without news from the account
+  since that day, nobody can tell, and it says so.
 - **Stopped.** After two in a row did not come, 5 days beyond how far off they can be. Without news
   from the account, nothing is missed. A payday whose account is closed has stopped too. If a deposit
   arrives after all, it goes on.
-- **Skipped days** are neither expected nor missed. **Paused** means that nothing is expected.
-- **Dismissed.** Nothing is suggested for that source and account, until the owner takes it back.
+- **Skipped days** are neither expected nor missed. A save drops those up to the newest deposit and
+  those that are no payday any more. **Paused** means that nothing is expected.
+- **Dismissed.** Nothing is suggested for that source and account, until the owner takes it back. This
+  stays when the deposit that stands for it stops counting as income.
 
 Nothing here changes a transaction, income, spending, what was saved, or the typical month of
 [0045](0045-looking-ahead.md).
@@ -57,6 +63,8 @@ Nothing here changes a transaction, income, spending, what was saved, or the typ
 - When a description changes completely, or pay goes into another account, it is a new payday.
 - Pay that is split between two accounts is two paydays.
 - A public holiday is not known, so pay that came earlier shows only once it posts.
+- Taking back a change makes the payday the one that was saved last. So if a deposit fits two, it can
+  then belong to the other one.
 - An account without a bank connection has news until its newest transaction.
 
 ## What is stored

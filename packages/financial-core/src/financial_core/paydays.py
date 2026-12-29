@@ -14,7 +14,7 @@ from itertools import count
 from statistics import median
 from uuid import UUID
 
-from financial_core.accounts import Account, Money
+from financial_core.accounts import Account, Money, continued_accounts
 from financial_core.breakdown import month_shift, vendor_key
 from financial_core.cash_flow import TransferDecision, cash_flow
 from financial_core.ledger import Transaction
@@ -56,6 +56,9 @@ _ANY_PAY = frozenset(
     "credit dep deposit dir earnings income pay paycheck payroll salary sal wage "
     "wages".split()
 )
+
+# The account that a deposit went into, and who paid it.
+type _Source = tuple[UUID, str | None]
 
 
 class PayRhythm(StrEnum):
@@ -279,18 +282,22 @@ class Income:
     # Every deposit that counts as income, oldest first. Those of a typed-in account
     # that goes on as a bank's are in that one.
     earned: tuple[Transaction, ...]
+    # The source of each deposit that stands for a dismissal, also if it doesn't count
+    # any more.
+    _dismissed: Mapping[UUID, _Source]
 
     def like(self, deposit_id: UUID) -> frozenset[UUID]:
         """The deposits of the same source and account, with this one."""
-        one = next((row for row in self.earned if row.id == deposit_id), None)
-        if not one:
-            return frozenset()
-        source = one.account_id, vendor_key(one.merchant)
-        return frozenset(
-            row.id
-            for row in self.earned
-            if (row.account_id, vendor_key(row.merchant)) == source
-        )
+        sources = {
+            **{row.id: _source(row) for row in self.earned},
+            **self._dismissed,
+        }
+        source = sources.get(deposit_id)
+        return frozenset(i for i, one in sources.items() if source and one == source)
+
+
+def _source(row: Transaction) -> _Source:
+    return row.account_id, vendor_key(row.merchant)
 
 
 def is_pay(name: str) -> bool:
@@ -335,11 +342,20 @@ def expected_income(
     known = known_until(accounts, transactions, today, heard or {})
     closed = {account.id for account in accounts if account.archived_at}
     own = {row.id: row.account_id for row in transactions}
+    # The one that stands for a source can stop counting, such as after a reversal.
+    goes_on = continued_accounts({account.id: account for account in accounts})
+    declines = {
+        row.id: _source(
+            replace(row, account_id=goes_on.get(row.account_id, row.account_id))
+        )
+        for row in transactions
+        if row.id in dismissed
+    }
 
     # A reversal belongs to the same source and account.
-    sources: dict[tuple[UUID, str | None], list[Transaction]] = {}
+    sources: dict[_Source, list[Transaction]] = {}
     for row in earned:
-        sources.setdefault((row.account_id, vendor_key(row.merchant)), []).append(row)
+        sources.setdefault(_source(row), []).append(row)
     sources = {key: without_reversals(rows) for key, rows in sources.items()}
     deposits = sorted(
         (row for rows in sources.values() for row in rows),
@@ -350,7 +366,7 @@ def expected_income(
     taken = {row_id for payday in paydays for row_id in payday.chosen}
     found = []
     # Those of a payday are not suggested again, also not after it stopped.
-    covered: set[tuple[UUID, str | None]] = set()
+    covered: set[_Source] = set()
     for payday in paydays:
         picked = [row for row in deposits if row.id in payday.chosen]
         if not picked:
@@ -380,7 +396,7 @@ def expected_income(
         )
         belongs = [row for row, _ in pairs]
         taken |= {row.id for row in belongs}
-        covered |= {(account_id, vendor_key(row.merchant)) for row in rows}
+        covered |= {_source(row) for row in rows}
         found.append(
             _status(
                 payday,
@@ -403,7 +419,7 @@ def expected_income(
         if not rows or account_id in closed:
             continue
         newest = rows[-1]
-        said_no = any(row.id in dismissed for row in rows)
+        said_no = (account_id, name) in declines.values()
         new = name and (account_id, name) not in covered
         pay = _suggest(account_id, rows, today) if new else None
         if pay:
@@ -420,6 +436,7 @@ def expected_income(
         dismissed=tuple(declined),
         sources=tuple(offered),
         earned=tuple(deposits),
+        _dismissed=declines,
     )
 
 
@@ -454,8 +471,9 @@ def _status(
         state = PaydayState.PAUSED
     elif closed or len(missed) >= MISSED:
         state = PaydayState.STOPPED
-    elif waiting:
-        late_on = waiting[0]
+    elif passed:
+        # After one that was missed, it is late until a deposit arrives.
+        late_on = (waiting or missed)[0]
         state = PaydayState.LATE if known > late_on else PaydayState.UNKNOWN
     else:
         state = PaydayState.EXPECTED
@@ -604,14 +622,25 @@ def _pattern(fit: "_Fit", today: date) -> Pattern:
 
 
 def _whole(rows: Iterable[Transaction]) -> list[Transaction]:
-    """The largest of those that came on the same day or the next, oldest first."""
-    whole: list[Transaction] = []
+    """One of those that came on the same day or the next, oldest first.
+
+    Pay that is split has its largest part, and pay with a bonus the usual amount.
+    """
+    groups: list[list[Transaction]] = []
     for row in sorted(rows, key=lambda r: (r.posted_on, r.id)):
-        if whole and row.posted_on - whole[-1].posted_on <= NEXT_DAY:
-            whole[-1] = max(whole[-1], row, key=lambda r: r.amount.amount)
+        if groups and row.posted_on - groups[-1][0].posted_on <= NEXT_DAY:
+            groups[-1].append(row)
         else:
-            whole.append(row)
-    return whole
+            groups.append([row])
+    if not groups:
+        return []
+    usual = median(max(row.amount.amount for row in group) for group in groups)
+
+    def rank(row: Transaction) -> tuple[Decimal, Decimal]:
+        one, two = sorted((row.amount.amount, usual))
+        return two / one, -row.amount.amount
+
+    return [min(group, key=rank) for group in groups]
 
 
 @dataclass(frozen=True)

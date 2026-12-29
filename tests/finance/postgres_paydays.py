@@ -391,6 +391,28 @@ def test_a_skipped_day_goes_with_its_schedule(
     moved = body(rows, next_on=soon(6), skipped=[soon(7), soon(20)])
     [payday] = call(1, "PUT", url, json=moved)["paydays"]
     assert (payday["next_on"], payday["skipped"]) == (soon(6), [soon(20)])
+    # Neither do days that no payday can be, nor those before the newest deposit.
+    odd = ["0001-01-01", soon(-22), soon(-8), soon(20), "9999-12-31"]
+    [payday] = call(1, "PUT", url, json=moved | {"skipped": odd})["paydays"]
+    assert payday["skipped"] == [soon(20)]
+    # The newest one can also be a deposit that joined by itself.
+    fewer = body(rows[:1], next_on=soon(-21), skipped=[soon(-7), soon(7)])
+    [payday] = call(1, "PUT", url, json=fewer)["paydays"]
+    assert len(payday["deposits"]) == 3 and payday["skipped"] == [soon(7)]
+
+
+@pytest.mark.parametrize("rhythm", ["weekly", "twice_a_month", "monthly"])
+def test_a_next_day_that_nothing_can_be_expected_on(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+    rhythm: str,
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])
+    draft = {"deposits": body(rows)["deposits"], "rhythm": rhythm}
+    for day in ("0001-01-01", "9999-12-31", soon(-7), soon(400)):
+        call(1, "POST", PREVIEW, 409, json=draft | {"next_on": day})
 
 
 def test_what_is_refused(

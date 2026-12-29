@@ -212,7 +212,8 @@ export function PaydayForm({
           <select
             id={`${id}-other`}
             value={days.other}
-            disabled={saving}
+            // Which day the other one goes with is known once the preview has it.
+            disabled={saving || (!draft.monthDays && nextOn !== payday.due_on)}
             onChange={(event) =>
               change(
                 chooseOtherDay(
