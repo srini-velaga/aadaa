@@ -1788,6 +1788,8 @@ export interface paths {
         /**
          * Add
          * @description Watch one or more merchants or categories. Repeating it is safe.
+         *
+         *     After a 409 it was already added, and has changed since or was sent differently.
          */
         post: operations["add_v1_watches_post"];
         delete?: never;
@@ -10151,6 +10153,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description It is not as the owner saw it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -10214,7 +10223,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description It is no longer as the owner saw it */
+            /** @description It is not as the owner saw it */
             409: {
                 headers: {
                     [name: string]: unknown;

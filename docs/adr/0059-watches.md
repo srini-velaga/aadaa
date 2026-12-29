@@ -46,7 +46,7 @@ worked out each time and not stored.
 | Request | Answer |
 | --- | --- |
 | `GET /v1/watches?period=2026-12` | Every watch with its amount, the month before and what is left. Without a month it is the latest one |
-| `POST /v1/watches` | Adds one with `request_id`, `name`, `target`, `merchants` and `categories`. Sending it again never adds a second one |
+| `POST /v1/watches` | Adds one with `request_id`, `name`, `target`, `merchants` and `categories`. Sending it again never adds a second one, and answers 409 if the first one has changed since |
 | `PUT /v1/watches/{id}` | Replaces all but its ID. It repeats the `version` from the list, and answers 409 without saving if the watch changed since, such as on another device |
 | `GET /v1/cash-flow/vendors` | Also has the `key` of each merchant, which a watch repeats in `merchant_keys`. So the page knows what is watched already, whatever store number the name has |
 | `DELETE /v1/watches/{id}` | Stops watching |

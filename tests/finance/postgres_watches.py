@@ -234,6 +234,10 @@ def test_adding_can_be_sent_again(
     saved = everything(admin)
     assert call(1, "POST", WATCHES, 201, json=new) == first
     assert everything(admin) == saved
+    # Trying again never undoes what was changed elsewhere since.
+    changed = change(call, first["id"], target="400")
+    call(1, "POST", WATCHES, 409, json=new)
+    assert read(call)["watches"][0]["target"] == changed["target"]
     # The same ID of someone else is another watch.
     call(2, "POST", WATCHES, 201, json=new | {"name": "Theirs"})
     assert [w["name"] for w in read(call)["watches"]] == ["Coffee"]

@@ -20,7 +20,7 @@ export function watchSource(session: Session): WatchSource {
           response.status === 404
             ? "You no longer watch this. Close this window to see the list."
             : response.status === 409
-              ? "This was changed somewhere else. Close this window to see it as it is now."
+              ? "This was saved or changed in the meantime. Close this window to see it as it is now."
               : response.status >= 500
                 ? UNCONFIRMED
                 : (limitReached(error) ??

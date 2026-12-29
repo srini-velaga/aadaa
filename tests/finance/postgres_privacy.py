@@ -296,7 +296,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
             Decimal(40),
             ["Synthetic shop"],
             [trips.id],
-            new=True,
+            seen=None,
         )
         assert set_left_out(conn, owner, out, True)
         drop_payment(conn, owner, out)

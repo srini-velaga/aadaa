@@ -293,6 +293,7 @@ function Fields({
 export function WatchForm({
   asked: { watch, member },
   known,
+  loading,
   source,
   onSaved,
   onClose,
@@ -300,6 +301,8 @@ export function WatchForm({
   asked: Asked;
   /** Every watch there is, for adding something to one of them. */
   known: readonly Watched[];
+  /** Whether newer ones are on their way, such as after the last change. */
+  loading: boolean;
   source: WatchSource;
   onSaved: (message: string) => void;
   /** With whether a change failed, which may have been saved all the same. */
@@ -310,12 +313,16 @@ export function WatchForm({
   const [newId] = useState(() => crypto.randomUUID());
   const [failed, setFailed] = useState(false);
   // What is watched already opens where it is.
-  const [chosen, choose] = useState(
-    () => (watch ?? (member && known.find((one) => has(one, member))))?.id,
-  );
+  const [chosen, choose] = useState<string>();
+  // The fields start from the newest list, and then keep what is typed.
+  const [ready, setReady] = useState(false);
+  if (!ready && !loading) {
+    setReady(true);
+    choose((watch ?? (member && known.find((one) => has(one, member))))?.id);
+  }
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
-  const edited = watch ?? known.find((one) => one.id === chosen);
+  const edited = known.find((one) => one.id === chosen) ?? watch;
   return (
     <PickerWindow
       title={edited ? `Edit ${edited.name}` : "Watch"}
@@ -323,7 +330,8 @@ export function WatchForm({
       busy={saving}
       onClose={() => onClose(failed && !done)}
     >
-      {member && known.length > 0 && (
+      {!ready && <p role="status">Loading…</p>}
+      {ready && member && known.length > 0 && (
         <div>
           <label htmlFor={id} className={LABEL_CLASS}>
             Add to
@@ -344,20 +352,22 @@ export function WatchForm({
           </select>
         </div>
       )}
-      <Fields
-        key={edited?.id ?? ""}
-        newId={newId}
-        watch={edited}
-        member={member}
-        source={source}
-        saving={saving}
-        setSaving={setSaving}
-        onFailed={() => setFailed(true)}
-        onSaved={(message) => {
-          setDone(true);
-          onSaved(message);
-        }}
-      />
+      {ready && (
+        <Fields
+          key={edited?.id ?? ""}
+          newId={newId}
+          watch={edited}
+          member={member}
+          source={source}
+          saving={saving}
+          setSaving={setSaving}
+          onFailed={() => setFailed(true)}
+          onSaved={(message) => {
+            setDone(true);
+            onSaved(message);
+          }}
+        />
+      )}
     </PickerWindow>
   );
 }

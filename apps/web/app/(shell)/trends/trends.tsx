@@ -310,6 +310,7 @@ export function Trends({
         <WatchForm
           asked={asked}
           known={watchList}
+          loading={watches.loading}
           source={source.watches}
           onSaved={(message) => {
             say(message);

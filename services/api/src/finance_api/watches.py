@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
@@ -26,6 +26,10 @@ from .transactions import SIGN_IN, AnyCategory
 router = APIRouter(
     prefix="/v1/watches", responses=SIGN_IN | {503: {"description": "Unavailable"}}
 )
+
+CHANGED: dict[int | str, dict[str, Any]] = {
+    409: {"description": "It is not as the owner saw it"}
+}
 
 WatchName = Annotated[
     str,
@@ -198,7 +202,7 @@ def _save(
     access: tuple[Connection, UUID],
     watch_id: UUID,
     body: WatchChoice,
-    seen: str | None = None,
+    seen: str | None,
 ) -> WatchItem | None:
     try:
         saved = save_watch(
@@ -208,7 +212,6 @@ def _save(
             body.target,
             body.merchants,
             body.categories,
-            new=seen is None,
             seen=seen,
         )
     except WatchChanged as error:
@@ -221,22 +224,19 @@ def _save(
     return _item(saved) if saved else None
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, responses=CHANGED)
 def add(body: NewWatch, access: Access) -> WatchItem:
-    """Watch one or more merchants or categories. Repeating it is safe."""
-    added = _save(access, body.request_id, body)
+    """Watch one or more merchants or categories. Repeating it is safe.
+
+    After a 409 it was already added, and has changed since or was sent differently.
+    """
+    added = _save(access, body.request_id, body, None)
     assert added
     check_watches(*access)
     return added
 
 
-@router.put(
-    "/{watch_id}",
-    responses={
-        **NOT_FOUND,
-        409: {"description": "It is no longer as the owner saw it"},
-    },
-)
+@router.put("/{watch_id}", responses={**NOT_FOUND, **CHANGED})
 def change(watch_id: UUID, body: ChangedWatch, access: Access) -> WatchItem:
     """Replace the name, the target and everything in a watch. Repeating it is safe.
 

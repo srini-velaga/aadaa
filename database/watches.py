@@ -63,12 +63,11 @@ def save_watch(
     merchants: Iterable[str],
     categories: Iterable[Category | UUID],
     *,
-    new: bool,
-    seen: str | None = None,
+    seen: str | None,
 ) -> Watch | None:
-    """Replace the watch with this ID, or add it if it is new. None if there is none.
+    """Replace the version that the owner saw, or add a watch if they saw none.
 
-    With the version that the owner saw, a watch that changed since stays as it is.
+    None if it is gone. One that is not as they saw it stays as it is.
 
     Two spellings of one vendor are one member, the first of them.
     """
@@ -76,7 +75,7 @@ def save_watch(
     lock_ledger(conn, owner_id)
     before = {watch.id: watch for watch in load_watches(conn, owner_id)}
     exists = watch_id in before
-    if not exists and not new:
+    if not exists and seen is not None:
         return None
     by_vendor: dict[str | None, str] = {}
     for merchant in merchants:
@@ -93,7 +92,7 @@ def save_watch(
     )
     if saved == before.get(saved.id):
         return saved
-    if exists and seen is not None and before[saved.id].version != seen:
+    if exists and before[saved.id].version != seen:
         raise WatchChanged("This watch changed since it was read")
     _check_categories(conn, owner_id, chosen)
     values: dict[str, Any] = {"name": name, "target": target}

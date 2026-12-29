@@ -212,12 +212,30 @@ def test_browser_watches(
         with admin.begin() as conn:
             [now] = [one for one in load_watches(conn, owner) if one.name == "Food"]
             members = (now.merchants, now.categories)
-            save_watch(conn, owner, now.id, "Food", Decimal(780), *members, new=False)
+            other = (now.id, "Food", Decimal(780), *members)
+            save_watch(conn, owner, *other, seen=now.version)
         window.get_by_role("button", name="Save").click()
-        expect(window.get_by_role("alert")).to_contain_text("changed somewhere else")
+        expect(window.get_by_role("alert")).to_contain_text("in the meantime")
         page.keyboard.press("Escape")
         expect(windows).to_have_count(1)
         expect(food).to_contain_text("of $780")
+
+        # Right after a change, the form waits for it instead of showing what was.
+        held: list[Route] = []
+        page.route("**/v1/watches?**", held.append)
+        section.get_by_role("button", name="Edit Food").click()
+        window.get_by_label("Monthly target").fill("790")
+        window.get_by_role("button", name="Save").click()
+        expect(windows).to_have_count(1)
+        section.get_by_role("button", name="Edit Food").click()
+        expect(window.get_by_role("status")).to_have_text("Loading…")
+        expect(window.get_by_label("Monthly target")).to_have_count(0)
+        for request in held:
+            request.continue_()
+        page.unroute("**/v1/watches?**")
+        expect(window.get_by_label("Monthly target")).to_have_value("790")
+        page.keyboard.press("Escape")
+        expect(windows).to_have_count(1)
 
         # A watch that is full says so, and takes nothing more.
         full = uuid4()
@@ -225,7 +243,7 @@ def test_browser_watches(
             f"Synthetic shop {chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(30)
         ]
         with admin.begin() as conn:
-            save_watch(conn, owner, full, "Full", None, shops, [], new=True)
+            save_watch(conn, owner, full, "Full", None, shops, [], seen=None)
         page.goto(url + "/trends")
         ranking.get_by_role("button", name="Dining").click()
         page.get_by_role("button", name="Night Noodles").click()
