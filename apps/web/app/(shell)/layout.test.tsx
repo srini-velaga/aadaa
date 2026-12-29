@@ -19,7 +19,9 @@ it("introduces the demo on the page and in a shared link", () => {
   vi.stubEnv("SUPABASE_ISSUER", undefined);
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", undefined);
   expect(page()).toContain(introduction);
-  expect(page()).toMatch(/<button[^>]*popover[Tt]arget="demo-details".*Demo.*popover="auto".*made-up data.*How it was built/);
+  expect(page()).toMatch(
+    /<button[^>]*popover[Tt]arget="demo-details".*Demo.*popover="auto".*made-up data.*How it was built/,
+  );
   expect(page().split("<main")[1]).not.toContain(introduction);
   expect(page()).toMatch(
     /<a href="https:\/\/github\.com\/srini-velaga\/aadaa\/[^"]+"[^>]*>How it was built<\/a>/,

@@ -153,7 +153,9 @@ export function Trend({
         </div>
       </div>
       {ledger}
-      <ChartHelp title={line.name}>The purchases follow the selected period.</ChartHelp>
+      <ChartHelp title={line.name}>
+        The purchases follow the selected period.
+      </ChartHelp>
       <details className="text-sm">
         <summary className="min-h-11 cursor-pointer py-3 text-muted focus-visible:outline-2 focus-visible:outline-offset-2">
           View data

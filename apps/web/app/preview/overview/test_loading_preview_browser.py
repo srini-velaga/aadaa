@@ -241,18 +241,18 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     gates["accounts"].set()
     expect(balances).to_contain_text("Accounts: Synthetic savings")
     expect(main.locator("[data-tile]")).to_have_count(1)
-    expect(main.locator("[data-tile]")).to_have_attribute("data-tile","Cash")
+    expect(main.locator("[data-tile]")).to_have_attribute("data-tile", "Cash")
     expect(main.get_by_text("View all alerts")).to_have_count(0)
-    expect(main.get_by_role("region",name="Outstanding actions")).to_have_count(0)
+    expect(main.get_by_role("region", name="Outstanding actions")).to_have_count(0)
     assert scene.evaluate("el => el.offsetHeight") == height
     assert_stable_layout(page)
 
 
-def forecast(page:Page,gates:dict[str,Event])->None:
-    for name in ("cash-flow","alerts","accounts"):
+def forecast(page: Page, gates: dict[str, Event]) -> None:
+    for name in ("cash-flow", "alerts", "accounts"):
         gates[name].set()
-    page.goto("/trends",wait_until="networkidle")
-    page.get_by_role("button",name="Forecast",exact=True).click()
+    page.goto("/trends", wait_until="networkidle")
+    page.get_by_role("button", name="Forecast", exact=True).click()
 
 
 @pytest.mark.parametrize("width", [1280, 360])
@@ -281,7 +281,7 @@ def test_new_account(
         },
     )
     page.set_viewport_size({"width": width, "height": 900})
-    forecast(page,gates)
+    forecast(page, gates)
     main = page.get_by_role("main")
     ahead = main.get_by_role("region", name="Forecast", exact=True)
     status = main.get_by_role("status").filter(has_text="Loading looking ahead…")
@@ -308,7 +308,7 @@ def test_one_failed_request(
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     gates[f"fail_{failed}"] = Event()
-    forecast(page,gates)
+    forecast(page, gates)
     main = page.get_by_role("main")
     # React hides what it is about to replace.
     tile = main.locator('[data-tile="Looking ahead"]').filter(visible=True)
@@ -380,12 +380,18 @@ def test_alert_without_cash_flow_or_names(
     gates["down_cash-flow"] = Event()
     page.goto("/overview", wait_until="networkidle")
     main = page.get_by_role("main")
-    expect(main.get_by_role("button", name="Try again: Questions to review")).to_be_visible()
+    expect(
+        main.get_by_role("button", name="Try again: Questions to review")
+    ).to_be_visible()
     expect(main).not_to_contain_text("Synthetic savings")
     expect(main.get_by_role("button", name="Try again: Accounts")).to_be_visible()
     main.get_by_text("View all alerts").click()
-    expect(main.get_by_role("link",name="Paycheck arrived")).to_have_attribute("href","/trends#cash-flow")
+    expect(main.get_by_role("link", name="Paycheck arrived")).to_have_attribute(
+        "href", "/trends#cash-flow"
+    )
     del gates["down_cash-flow"]
     main.get_by_role("button", name="Try again: Questions to review").click()
-    expect(main.get_by_text("Questions to review could not be loaded.")).to_have_count(0)
-    expect(main.get_by_role("link",name="Paycheck arrived")).to_be_visible()
+    expect(main.get_by_text("Questions to review could not be loaded.")).to_have_count(
+        0
+    )
+    expect(main.get_by_role("link", name="Paycheck arrived")).to_be_visible()

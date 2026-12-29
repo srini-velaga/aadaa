@@ -43,12 +43,26 @@ export function AppShell({
           <div className="flex items-center gap-2">
             {!signOut && (
               <>
-                <button type="button" popoverTarget="demo-details" title="About the demo and how it was built" className="flex min-h-11 cursor-pointer items-center gap-1 rounded-full bg-mint px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
-                  Demo <ChevronDown size={16} aria-hidden/>
+                <button
+                  type="button"
+                  popoverTarget="demo-details"
+                  title="About the demo and how it was built"
+                  className="flex min-h-11 cursor-pointer items-center gap-1 rounded-full bg-mint px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  Demo <ChevronDown size={16} aria-hidden />
                 </button>
-                <div id="demo-details" popover="auto" className="fixed inset-auto top-20 right-[max(5vw,calc(50vw-37.5rem))] m-0 w-[min(90vw,20rem)] rounded-3xl bg-white px-5 pt-5 pb-2 text-sm leading-6 text-ink shadow-lg">
+                <div
+                  id="demo-details"
+                  popover="auto"
+                  className="fixed inset-auto top-20 right-[max(5vw,calc(50vw-37.5rem))] m-0 w-[min(90vw,20rem)] rounded-3xl bg-white px-5 pt-5 pb-2 text-sm leading-6 text-ink shadow-lg"
+                >
                   <p>{demoIntroduction}</p>
-                  <a href={CASE_STUDY} className="inline-flex min-h-11 items-center font-semibold text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">How it was built</a>
+                  <a
+                    href={CASE_STUDY}
+                    className="inline-flex min-h-11 items-center font-semibold text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    How it was built
+                  </a>
                 </div>
               </>
             )}
@@ -57,9 +71,7 @@ export function AppShell({
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="pb-8 outline-none">
-        <div className="wrap">
-          {children}
-        </div>
+        <div className="wrap">{children}</div>
       </main>
     </div>
   );

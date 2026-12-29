@@ -152,7 +152,11 @@ export function SpendingScene({
                 className="text-ink"
               />
             )}
-{drawn && <ChartHelp title="Monthly spending">The hills show spending and what came in each month.</ChartHelp>}
+            {drawn && (
+              <ChartHelp title="Monthly spending">
+                The hills show spending and what came in each month.
+              </ChartHelp>
+            )}
           </>
         )}
       </div>

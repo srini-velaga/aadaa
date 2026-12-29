@@ -4,7 +4,11 @@ import { PeriodTotals } from "./period-totals";
 import { useEffect, useState } from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
 import type { Period } from "../../components/cash-flow-view/model";
-import { arrivingAlert,clearAlert,returningSelection } from "../../components/cash-flow-view/return";
+import {
+  arrivingAlert,
+  clearAlert,
+  returningSelection,
+} from "../../components/cash-flow-view/return";
 import { useAnswers } from "../../components/cash-flow-view/requests";
 import { knownAlerts } from "../../components/overview/alert-model";
 import { Balances } from "../../components/overview/balances";
@@ -82,11 +86,11 @@ export function Trends({
   source: OverviewSource;
   signedIn?: boolean;
 }) {
-  const [alert] = useState(()=>arrivingAlert(source));
-  useEffect(()=>clearAlert(),[]);
-  const [expanded, expandTotals]=useState(false);
+  const [alert] = useState(() => arrivingAlert(source));
+  useEffect(() => clearAlert(), []);
+  const [expanded, expandTotals] = useState(false);
   const [section, choose] = useState<Choice>(() => {
-    if(alert) return "Cash flow";
+    if (alert) return "Cash flow";
     const saved = returningSelection(source);
     return saved ? (saved.section ?? "Forecast") : "Spending";
   });
@@ -132,10 +136,21 @@ export function Trends({
             />
           )}
         />
-        {section==="Spending" && <details onToggle={e=>expandTotals(e.currentTarget.open)}>
-          <summary className="min-h-11 w-fit cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2">Period totals</summary>
-          {expanded && <PeriodTotals source={source} flow={history.request} accounts={names} expand={expand}/>}
-        </details>}
+        {section === "Spending" && (
+          <details onToggle={(e) => expandTotals(e.currentTarget.open)}>
+            <summary className="min-h-11 w-fit cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2">
+              Period totals
+            </summary>
+            {expanded && (
+              <PeriodTotals
+                source={source}
+                flow={history.request}
+                accounts={names}
+                expand={expand}
+              />
+            )}
+          </details>
+        )}
       </div>
       {section === "Forecast" &&
         (forecast.answer === undefined ? (

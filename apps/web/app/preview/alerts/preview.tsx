@@ -49,7 +49,14 @@ function Example({ name }: { name: string }) {
     <CategoryList value={[...categories, own]}>
       <main className="wrap py-8">
         <h1 className="mb-4 text-2xl font-bold">Alerts preview</h1>
-        <div className="max-w-[29.25rem]"><Alerts source={source} initial={first} accounts={accounts} count={name==="all"?2:0}/></div>
+        <div className="max-w-[29.25rem]">
+          <Alerts
+            source={source}
+            initial={first}
+            accounts={accounts}
+            count={name === "all" ? 2 : 0}
+          />
+        </div>
         <nav className="mt-5 flex flex-wrap gap-4">
           {[
             "all",
@@ -69,7 +76,6 @@ function Example({ name }: { name: string }) {
             </a>
           ))}
         </nav>
-        
       </main>
     </CategoryList>
   );

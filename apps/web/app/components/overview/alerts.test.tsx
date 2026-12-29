@@ -153,7 +153,10 @@ it.each([
 
 it("keeps one fix per connection even after reading, ahead of one review link", () => {
   const html = renderToStaticMarkup(
-    <Decisions alerts={[pay, {...bank, read:true}, {...bank, id:"again"}]} count={2} />
+    <Decisions
+      alerts={[pay, { ...bank, read: true }, { ...bank, id: "again" }]}
+      count={2}
+    />,
   );
   expect(html.match(/Reconnect/g)).toHaveLength(1);
   expect(html).toMatch(/Reconnect.*transactions#review.*2 items need review/);
@@ -161,6 +164,8 @@ it("keeps one fix per connection even after reading, ahead of one review link", 
 });
 it("leaves no empty strip for informational alerts or no alerts", () => {
   for (const alerts of [[], [pay, above]]) {
-    expect(renderToStaticMarkup(<Decisions alerts={alerts} count={0} />)).toBe("");
+    expect(renderToStaticMarkup(<Decisions alerts={alerts} count={0} />)).toBe(
+      "",
+    );
   }
 });

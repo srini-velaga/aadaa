@@ -409,7 +409,11 @@ export function NetWorth({
                 className="text-ink"
               />
             )}
-{drawn && <ChartHelp title={name}>History changes. The total stays the same.</ChartHelp>}
+            {drawn && (
+              <ChartHelp title={name}>
+                History changes. The total stays the same.
+              </ChartHelp>
+            )}
           </>
         )}
       </div>

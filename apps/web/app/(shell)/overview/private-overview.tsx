@@ -14,7 +14,9 @@ import { loadYear, loadReports } from "./private";
 function load(session: Session) {
   const { own, reports } = loadReports(session);
   async function count() {
-    const review = await readPrivate(session, (api, options) => api.GET("/v1/review", options));
+    const review = await readPrivate(session, (api, options) =>
+      api.GET("/v1/review", options),
+    );
     return review ? review.transfers.length + review.cards.length : null;
   }
   return {
@@ -22,7 +24,7 @@ function load(session: Session) {
     reports: {
       ...reports,
       balances: loadYear(reports.source),
-      review: {initial: count(), load: count},
+      review: { initial: count(), load: count },
     },
   };
 }

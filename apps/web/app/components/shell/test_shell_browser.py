@@ -215,7 +215,9 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.keyboard.press("Tab")
     expect(demo).to_be_focused()
     page.keyboard.press("Enter")
-    expect(page.get_by_text("This demo uses made-up data.",exact=False)).to_be_visible()
+    expect(
+        page.get_by_text("This demo uses made-up data.", exact=False)
+    ).to_be_visible()
     assert box(built)["height"] >= 44
     page.keyboard.press("Tab")
     expect(built).to_be_focused()

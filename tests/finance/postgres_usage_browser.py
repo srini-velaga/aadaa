@@ -58,7 +58,7 @@ def test_browser_records_only_the_names_of_opened_pages(
         page.route("**" + PATH, lambda route: route.fulfill(status=503, json={}))
         with page.expect_response("**" + PATH):
             page.get_by_role("link", name="Overview").click()
-        expect(main.get_by_role("region",name="Balances")).to_be_visible()
+        expect(main.get_by_role("region", name="Balances")).to_be_visible()
         page.wait_for_load_state("networkidle")
         expect(profile(page)).to_be_visible()
         expect(main.get_by_role("alert")).to_have_count(0)

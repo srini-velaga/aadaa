@@ -2,7 +2,13 @@
 
 import type { components } from "@finance/api-client";
 import { use, useEffect, useRef, useState, useTransition } from "react";
-import { Retry, Section, useAnswer, useLatestAnswer, useRequest } from "../report";
+import {
+  Retry,
+  Section,
+  useAnswer,
+  useLatestAnswer,
+  useRequest,
+} from "../report";
 import type { Quarter } from "../card-rewards/model";
 import { Alerts } from "./alerts";
 import type { AlertList } from "./alert-model";
@@ -66,7 +72,10 @@ export interface OverviewRequests {
   balances: ReturnType<OverviewSource["loadOverview"]>;
   flow: ReturnType<OverviewSource["loadCashFlow"]>;
   accounts: ReturnType<OverviewSource["loadAccounts"]>;
-  review?: {initial: Promise<number | null>; load: () => Promise<number | null>};
+  review?: {
+    initial: Promise<number | null>;
+    load: () => Promise<number | null>;
+  };
 }
 
 export function PendingReports() {
@@ -207,10 +216,12 @@ export function Reports({
   const list = useRequest(accounts, source.loadAccounts);
   // Always count the same queue as Transactions, independent of the chosen range.
   const questions = useRequest<number | components["schemas"]["CashFlow"]>(
-    review?.initial ?? flow, review?.load ?? source.loadCashFlow
+    review?.initial ?? flow,
+    review?.load ?? source.loadCashFlow,
   );
   const queue = useAnswer(questions.request);
-  const count = typeof queue === "number" ? queue : queue?.transfers_to_review.length;
+  const count =
+    typeof queue === "number" ? queue : queue?.transfers_to_review.length;
   const names = useAnswer(list.request) ?? null;
   return (
     <>
@@ -231,9 +242,20 @@ export function Reports({
           <Balances report={report} accounts={names} signedIn={signedIn} />
         )}
       </Section>
-      <Alerts source={source} initial={alerts} count={count} accounts={list.request}/>
-      {queue === undefined && <p role="status" className="min-h-11 text-sm text-muted">Loading questions…</p>}
-      {queue === null && <Retry name="Questions to review" retry={questions.retry}/>}
+      <Alerts
+        source={source}
+        initial={alerts}
+        count={count}
+        accounts={list.request}
+      />
+      {queue === undefined && (
+        <p role="status" className="min-h-11 text-sm text-muted">
+          Loading questions…
+        </p>
+      )}
+      {queue === null && (
+        <Retry name="Questions to review" retry={questions.retry} />
+      )}
       <Section
         {...list}
         name="Accounts"

@@ -21,11 +21,7 @@ export default function Overview() {
         {config ? (
           <PrivateOverview config={config} />
         ) : (
-          <Reports
-            {...demoReports()}
-            balances={loadOverview()}
-
-          />
+          <Reports {...demoReports()} balances={loadOverview()} />
         )}
       </div>
     </>

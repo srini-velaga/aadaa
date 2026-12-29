@@ -710,7 +710,9 @@ it.each([
     [...html.matchAll(/Try again: ([^<"]*)/g)].map(([, name]) => name).sort(),
   ).toEqual([...names].sort());
   expect(html.includes("$1,300<")).toBe(absent !== "$1,300<");
-  expect(html).not.toMatch(/Likely costs|\$105<|data-tile="(Spending|Cash flow|Alerts)"/);
+  expect(html).not.toMatch(
+    /Likely costs|\$105<|data-tile="(Spending|Cash flow|Alerts)"/,
+  );
   expect(html).toContain("Loading questions…");
   if (failed !== "/v1/demo/accounts") {
     expect(html).toContain('aria-label="Cash"');
@@ -734,8 +736,21 @@ it.each([
   ]);
 });
 
-it("keeps distinct coverage and stale dates with their own values",()=>{
- const html=render(<><Balances report={balances} accounts={accounts}/><Spending report={{...flow,coverage:{...flow.coverage,total:4,included:3}}} accounts={accounts}/></>);
- expect(html).toMatch(/Stale.*Partial: 1 of 2 accounts included.*Spending.*Partial: 3 of 4 accounts included/);
- expect(html.match(/Stale/g)).toHaveLength(1);
+it("keeps distinct coverage and stale dates with their own values", () => {
+  const html = render(
+    <>
+      <Balances report={balances} accounts={accounts} />
+      <Spending
+        report={{
+          ...flow,
+          coverage: { ...flow.coverage, total: 4, included: 3 },
+        }}
+        accounts={accounts}
+      />
+    </>,
+  );
+  expect(html).toMatch(
+    /Stale.*Partial: 1 of 2 accounts included.*Spending.*Partial: 3 of 4 accounts included/,
+  );
+  expect(html.match(/Stale/g)).toHaveLength(1);
 });
