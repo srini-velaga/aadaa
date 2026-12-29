@@ -506,7 +506,8 @@ function Income({
             <span role="status" tabIndex={-1} data-focus="done">
               {changed.done}
             </span>
-            {changed.undo && (
+            {/* A form would save what it was opened with, over the undo. */}
+            {changed.undo && !editing && (
               <button
                 data-focus="undo"
                 className={action}

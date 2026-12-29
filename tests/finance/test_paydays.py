@@ -190,6 +190,9 @@ def test_rhythms(days: list[str], expected: str) -> None:
         ["2026-11-02", "2026-11-19", "2026-11-24", "2026-12-17"],
         # It ended.
         ["2026-09-01", "2026-09-15", "2026-09-29"],
+        # Every four weeks, also with a holiday, is not monthly.
+        ["2026-10-06", "2026-11-03", "2026-12-01", "2026-12-29"],
+        ["2026-10-05", "2026-11-03", "2026-12-01", "2026-12-29"],
         # Almost every day.
         [f"2026-12-{day:02}" for day in range(1, 29, 2)],
     ],
@@ -435,6 +438,27 @@ def test_a_dismissal_stays_when_its_deposit_stops_counting() -> None:
         assert found.like(stands_for) == found.like(THREE[1].id)
 
 
+def test_pay_that_is_no_part_of_a_payday_is_suggested() -> None:
+    # The first one was for a part of the time, so the usual amount never fit.
+    first = pay("2026-12-22", "400")
+    usual = [pay(day) for day in ("2027-01-05", "2027-01-19", "2027-02-02")]
+    payday = confirmed([first], "2027-01-05")
+    found = income([first, *usual], payday, today=date(2027, 2, 3))
+    assert only(found).state == PaydayState.STOPPED
+    [new] = found.suggested
+    assert new.deposits == tuple(usual)
+    # Those that the owner took out are not suggested.
+    without = replace(payday, refused=frozenset(row.id for row in usual))
+    assert not income([first, *usual], without, today=date(2027, 2, 3)).suggested
+    # One that was picked from another employer hides none of its others.
+    days = ("2026-11-20", "2026-12-04", "2026-12-18")
+    other = [pay(day, "900", "BETA LLC PAYROLL") for day in days]
+    extra = pay("2026-11-10", "900", "BETA LLC PAYROLL")
+    payday = confirmed([extra, *THREE], "2027-01-05")
+    found = income([*THREE, extra, *other], payday)
+    assert [s.deposits for s in found.suggested] == [tuple(other)]
+
+
 def test_what_the_owner_picks() -> None:
     alone = pattern(THREE[:1], TODAY)
     assert alone.calendar == Calendar(TWO_WEEKS, date(2027, 1, 5))
@@ -463,6 +487,10 @@ def test_the_days_that_are_meant() -> None:
     assert calendar_on(TWICE, date(2027, 1, 15), ends).month_days == (15, 31)
     assert calendar_on(TWICE, date(2027, 1, 8), ends).month_days == (8, 23)
     assert calendar_on(WEEKLY, feb, ends).month_days == ()
+    # The Friday before the 30th leaves the other day as it is.
+    halves = [pay(d) for d in ("2026-11-15", "2026-11-30", "2026-12-15", "2026-12-30")]
+    friday = date(2027, 1, 29)
+    assert calendar_on(TWICE, friday, halves).month_days == (15, 29)
 
 
 def test_most_deposits_tell_whether_the_end_of_a_month_is_meant() -> None:

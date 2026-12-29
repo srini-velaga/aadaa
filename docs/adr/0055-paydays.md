@@ -41,6 +41,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   picked ones share. Words that only say that it is pay, such as “payroll”, name nobody.
 - **The end of a month.** The 31st is the last day of a shorter month. If the next day is the last
   one of a short month, it is meant as that when it explains the deposits at least as well.
+- **Twice a month** has the two days that were seen. A next day of at most 3 days beside one of them
+  takes its place, and the other one stays.
 - **A deposit that fits two paydays** belongs to the one that was saved first.
 - **Weekends and holidays** move no day. Pay that arrives early is the pay of its day.
 - **Late.** When the day has passed without a deposit, it is not counted on until it posts. The next
@@ -51,6 +53,9 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   arrives after all, it goes on.
 - **Skipped days** are neither expected nor missed. A save drops those up to the newest deposit and
   those that are no payday any more. **Paused** means that nothing is expected.
+- **More from the same source.** While a payday goes on, the rest of its source is not suggested. Once
+  it has stopped, regular deposits that never fit can be a new one, such as after a much higher amount.
+  Those that the owner took out are not suggested.
 - **Dismissed.** Nothing is suggested for that source and account, until the owner takes it back. This
   stays when the deposit that stands for it stops counting as income.
 

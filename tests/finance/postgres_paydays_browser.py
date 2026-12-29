@@ -136,6 +136,9 @@ def test_paydays_are_confirmed_and_changed(
         form = tile.get_by_role("form", name="Payday")
         rhythm = form.get_by_label("How often")
         expect(rhythm).to_be_focused()
+        # The form would save what it was opened with, so the undo waits for it.
+        expect(tile.get_by_text("goes on.")).to_be_visible()
+        expect(undo).to_have_count(0)
         expect(rhythm).to_have_value("every_two_weeks")
         rhythm.select_option("twice_a_month")
         other = form.get_by_label("Other payday of the month")

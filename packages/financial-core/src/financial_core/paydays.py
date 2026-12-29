@@ -5,6 +5,7 @@ never enters income, spending or net worth.
 """
 
 import re
+from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -38,6 +39,8 @@ SMALLEST_PAY = Decimal(100)
 NEEDED = 3
 # What comes from one source on two days in a row is one payday.
 NEXT_DAY = timedelta(days=1)
+# Monthly pay has more days between two than this on average, also over February.
+FOUR_WEEKS = 28.5
 # The two paydays of a month are at least this far apart, on either side.
 APART = 10
 # Sources that paid this recently are offered for a new payday.
@@ -365,7 +368,7 @@ def expected_income(
     paydays = sorted(paydays, key=lambda p: (p.turn, p.id))
     taken = {row_id for payday in paydays for row_id in payday.chosen}
     found = []
-    # Those of a payday are not suggested again, also not after it stopped.
+    # What a payday already stands for makes no suggestion, until it has stopped.
     covered: set[_Source] = set()
     for payday in paydays:
         picked = [row for row in deposits if row.id in payday.chosen]
@@ -396,7 +399,6 @@ def expected_income(
         )
         belongs = [row for row, _ in pairs]
         taken |= {row.id for row in belongs}
-        covered |= {_source(row) for row in rows}
         found.append(
             _status(
                 payday,
@@ -409,19 +411,26 @@ def expected_income(
             )
         )
 
+        if found[-1].state != PaydayState.STOPPED:
+            # A deposit that was picked from someone else says nothing about the others.
+            [(source, _)] = Counter(map(_source, belongs)).most_common(1)
+            covered.add(source)
+    used = {row.id for pay in found for row in pay.deposits}
+    refused = {row_id for payday in paydays for row_id in payday.refused}
+
     suggested: list[SuggestedPay] = []
     declined: list[SuggestedPay] = []
     offered: list[Transaction] = []
     for (account_id, name), rows in sources.items():
-        if (account_id, name) in covered:
-            # Someone else can be paid by the same source.
-            rows = [row for row in rows if row.id not in taken]
+        # Someone else can be paid by the same source.
+        rows = [row for row in rows if row.id not in used]
         if not rows or account_id in closed:
             continue
         newest = rows[-1]
         said_no = (account_id, name) in declines.values()
         new = name and (account_id, name) not in covered
-        pay = _suggest(account_id, rows, today) if new else None
+        free = [row for row in rows if row.id not in refused]
+        pay = _suggest(account_id, free, today) if new else None
         if pay:
             (declined if said_no else suggested).append(pay)
         if (not pay or said_no) and newest.posted_on >= today - OFFERED:
@@ -516,7 +525,11 @@ def _suggest(
         if row.amount.amount >= SMALLEST_PAY and is_pay(row.merchant or "")
     ]
     fits = [fit for rhythm in PayRhythm for fit in _fits(_whole(paid), rhythm)]
-    fits = [fit for fit in fits if len(fit.rows) >= NEEDED and fit.steady]
+    fits = [
+        fit
+        for fit in fits
+        if len(fit.rows) >= NEEDED and fit.steady and not fit.four_weekly
+    ]
     if not fits:
         return None
     best = min(fits, key=lambda fit: fit.rank)
@@ -572,8 +585,14 @@ def calendar_on(
     if rhythm == PayRhythm.MONTHLY:
         return Calendar(rhythm, next_on, (named,))
     seen = pattern(rows, next_on, rhythm).calendar.month_days
-    days = seen if named in seen else _half_a_month(named)
-    return Calendar(rhythm, next_on, days)
+    if named in seen:
+        return Calendar(rhythm, next_on, seen)
+    # Close to one of those that were seen, such as the Friday before, it replaces it.
+    for one, other in (seen, seen[::-1]):
+        days = min(named, other), max(named, other)
+        if abs(named - one) <= _RULES[rhythm].regular.days and _paired(*days):
+            return Calendar(rhythm, next_on, days)
+    return Calendar(rhythm, next_on, _half_a_month(named))
 
 
 def _means_the_end(day: date, rows: Iterable[Transaction]) -> bool:
@@ -662,6 +681,14 @@ class _Fit:
     @property
     def steady(self) -> bool:
         return self.extra * NEEDED <= len(self.rows)
+
+    @property
+    def four_weekly(self) -> bool:
+        """Whether it only looks monthly, and moves ahead by days each time."""
+        if self.calendar.rhythm != PayRhythm.MONTHLY:
+            return False
+        days = (self.rows[-1].posted_on - self.rows[0].posted_on).days
+        return days <= FOUR_WEEKS * (len(self.rows) - 1)
 
 
 def _fits(rows: Sequence[Transaction], rhythm: PayRhythm) -> Iterator[_Fit]:
