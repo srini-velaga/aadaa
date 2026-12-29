@@ -1,10 +1,18 @@
-"""Run the setup of the demo's automatic deployment with stand-ins for the tools."""
+"""Set up and run the demo's automatic deployment with stand-ins for the cloud."""
 
 import json
+import os
+import re
+import subprocess
 from pathlib import Path
 
-from test_deploy import HOST, run
+import pytest
+from test_deploy import HOST, INFRASTRUCTURE, run
 from test_worker_hosting import flag, lines
+
+from scripts import deploy_demo
+
+WORKFLOW = INFRASTRUCTURE.parent / ".github/workflows/deploy-demo.yml"
 
 PASSWORD = "synthetic-admin-password"
 SERVICE = {
@@ -95,3 +103,198 @@ def test_setup_refuses_every_project_but_the_demo(tmp_path: Path) -> None:
         code, log, _ = setup(tmp_path, "", *absent)
         assert code != 0
         assert not lines(log, "enable") and not lines(log, "add-iam-policy-binding")
+
+
+OLD, NEW_COMMIT = "a" * 12, "b" * 12
+CANDIDATE = f"aadaa-api-c{NEW_COMMIT}-r7-1"
+BY_HAND = "aadaa-api-00012-abc"
+
+
+class Cloud:
+    """A Cloud Run service that keeps what the commands change."""
+
+    def __init__(self, live: str = BY_HAND, newest: str = OLD) -> None:
+        self.live, self.newest, self.latest = live, newest, live
+        self.tags: dict[str, str] = {}
+        self.done: list[str] = []
+        self.broken: set[str] = set()
+
+    def describe(self) -> str:
+        traffic: list[dict[str, object]] = [{"revisionName": self.live, "percent": 100}]
+        for tag, name in self.tags.items():
+            url = f"https://{tag}.example"
+            traffic.append({"revisionName": name, "tag": tag, "url": url})
+        env = [
+            {"name": "POSTGRES_HOST", "value": HOST},
+            {"name": "POSTGRES_USER", "value": "finance_demo_reader.syntheticref"},
+        ]
+        container = {"image": f"registry/api:{self.newest}", "env": env}
+        return json.dumps(
+            {
+                "spec": {"template": {"spec": {"containers": [container]}}},
+                "status": {
+                    "url": "https://live.example",
+                    "latestCreatedRevisionName": self.latest,
+                    "traffic": traffic,
+                },
+            }
+        )
+
+    def run(self, *args: str) -> str:
+        line = " ".join(args)
+        if "services describe" in line:
+            return self.describe()
+        if "revisions describe" in line:
+            return f"registry/api:{OLD}"
+        if "rev-parse" in line:
+            return NEW_COMMIT
+        if "secrets versions" in line:
+            return PASSWORD if "demo-admin-password" in line else "certificate"
+        self.done.append(line)
+        if "run deploy" in line:
+            self.latest = f"aadaa-api-{args[args.index('--revision-suffix') + 1]}"
+            self.newest, self.tags["candidate"] = NEW_COMMIT, self.latest
+        if "update-traffic" in line:
+            self.live = args[args.index("--to-revisions") + 1].removesuffix("=100")
+            if "--update-tags" in args:
+                tag, name = args[args.index("--update-tags") + 1].split("=")
+                self.tags[tag] = name
+        return ""
+
+    def check(self, url: str) -> None:
+        serves = self.tags["candidate"] if "candidate" in url else self.live
+        self.done.append(f"check {serves}")
+        if url in self.broken:
+            raise SystemExit("broken")
+
+
+def connect(cloud: Cloud, monkeypatch: pytest.MonkeyPatch) -> Cloud:
+    monkeypatch.setattr(deploy_demo, "run", cloud.run)
+    monkeypatch.setattr(deploy_demo, "check_demo", cloud.check)
+    monkeypatch.setattr(deploy_demo, "build", lambda commit: commit)
+    monkeypatch.setattr(deploy_demo, "changed", lambda newest: newest != NEW_COMMIT)
+    for step in ("rehearse", "migrate", "python"):
+
+        def note(what: object, step: str = step) -> None:
+            cloud.done.append(f"{step} {what}")
+
+        monkeypatch.setattr(deploy_demo, step, note)
+    monkeypatch.setattr("os.environ", {})
+    return cloud
+
+
+@pytest.fixture
+def cloud(monkeypatch: pytest.MonkeyPatch) -> Cloud:
+    return connect(Cloud(), monkeypatch)
+
+
+def test_a_new_version_gets_no_visitors_before_the_approval(cloud: Cloud) -> None:
+    assert deploy_demo.stage("7-1", False)
+    # The live version is tried on the new tables too, then the new one is uploaded.
+    assert cloud.done[0] == f"rehearse {[OLD, NEW_COMMIT]}"
+    (deploy,) = [x for x in cloud.done if "run deploy" in x]
+    assert "--no-traffic" in deploy
+    assert cloud.live == BY_HAND and cloud.tags == {"candidate": CANDIDATE}
+
+    # The same API again is not published again, unless the owner asks.
+    cloud.done.clear()
+    assert not deploy_demo.stage("8-1", False) and not cloud.done
+    assert deploy_demo.stage("9-1", True)
+    # The live version is still the one published by hand.
+    assert cloud.done[0] == f"rehearse {[OLD, NEW_COMMIT]}"
+
+
+def test_publishing_checks_before_and_after_and_can_be_undone(cloud: Cloud) -> None:
+    deploy_demo.stage("7-1", False)
+    cloud.done.clear()
+    deploy_demo.promote()
+    assert cloud.live == CANDIDATE and cloud.tags["previous"] == BY_HAND
+    steps = [x for x in cloud.done if "gcloud" not in x]
+    assert steps == [
+        "migrate head",
+        "python database.update_samples",
+        f"check {CANDIDATE}",
+        f"check {CANDIDATE}",
+    ]
+    assert os.environ["POSTGRES_USER"] == "postgres.syntheticref"
+    assert os.environ["PGSSLMODE"] == "verify-full"
+
+    deploy_demo.go_back()
+    assert cloud.live == BY_HAND
+    assert cloud.done[-1] == f"check {BY_HAND}"
+    with pytest.raises(SystemExit, match="no version"):
+        deploy_demo.go_back()
+
+
+def test_a_bad_version_never_keeps_the_visitors(cloud: Cloud) -> None:
+    deploy_demo.stage("7-1", False)
+    cloud.broken = {"https://candidate.example"}
+    with pytest.raises(SystemExit, match="broken"):
+        deploy_demo.promote()
+    assert not [x for x in cloud.done if "update-traffic" in x]
+
+    cloud.broken = {"https://live.example"}
+    with pytest.raises(SystemExit, match="broken"):
+        deploy_demo.promote()
+    assert cloud.live == BY_HAND
+
+
+def test_an_approval_of_an_older_version_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for tags in ({}, {"candidate": f"aadaa-api-c{'c' * 12}-r8-1"}):
+        cloud = connect(Cloud(newest="c" * 12), monkeypatch)
+        cloud.tags = tags
+        with pytest.raises(SystemExit, match="newer version"):
+            deploy_demo.promote()
+        assert cloud.done == []
+
+
+def test_only_changes_of_the_api_are_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args: str) -> str:
+        who = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+        return subprocess.check_output(["git", *who, *args], text=True).strip()
+
+    def commit(name: str) -> str:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("changed")
+        git("add", "-A")
+        git("commit", "-qm", name)
+        return git("rev-parse", "--short=12", "HEAD")
+
+    git("init", "-q")
+    first = commit("services/api/a.py")
+    for name in ("apps/web/a.ts", "docs/a.md", "packages/api-client/a.ts"):
+        commit(name)
+        assert not deploy_demo.changed(first), name
+    second = commit("database/versions/0031.py")
+    assert deploy_demo.changed(first) and deploy_demo.changed("0" * 12)
+    # CI that runs again for an older commit never brings the older API back.
+    git("checkout", "-q", first)
+    assert not deploy_demo.changed(second)
+
+
+def test_the_workflow_is_the_one_that_google_lets_in() -> None:
+    text = WORKFLOW.read_text()
+    setup_script = (INFRASTRUCTURE / "setup-github-deploy.sh").read_text()
+    assert f"/.github/workflows/{WORKFLOW.name}@refs/heads/main" in setup_script
+    triggers = text.split("\non:\n")[1].split("\npermissions:\n")[0]
+    names = re.findall(r"^  (\w+):$", triggers, re.MULTILINE)
+    assert names == ["workflow_run", "workflow_dispatch"]
+    for name in names:
+        assert f"'{name}'" in setup_script
+
+    # A fork's PR also completes CI, so only a push to main counts.
+    assert "github.event.workflow_run.event == 'push'" in text
+    assert "github.event.workflow_run.conclusion == 'success'" in text
+    # Publishing waits for the owner's approval, which this environment asks for.
+    promote = text.split("\n  promote:\n")[1].split("\n  go-back:\n")[0]
+    assert "environment:\n      name: demo\n" in promote
+    # Another company's action runs with these rights, so its code is fixed.
+    for used in re.findall(r"uses: google-github-actions/\S+@(\S+)", text):
+        assert re.fullmatch(r"[0-9a-f]{40}", used)

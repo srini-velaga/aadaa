@@ -1,0 +1,96 @@
+# Publishes the API to the demo. See docs/deployment.md.
+name: Deploy the demo's API
+on:
+  # After CI passed on main. This always runs the file on main, never one from a PR.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      go_back:
+        description: Send visitors to the version before this one
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+  PROVIDER: projects/506200652194/locations/global/workloadIdentityPools/github/providers/deploy-demo
+  ACCOUNT: github-deploy@aadaa-demo.iam.gserviceaccount.com
+
+jobs:
+  stage:
+    name: Try the new version
+    # A PR from a fork can have a branch named main too. Its CI run is not a push.
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.go_back &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # One at a time. A newer merge replaces one that has not started.
+    concurrency:
+      group: stage-demo
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      ready: ${{ steps.stage.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.ACCOUNT }}
+      - run: gcloud auth configure-docker us-east5-docker.pkg.dev --quiet
+      - id: stage
+        env:
+          ATTEMPT: ${{ github.run_number }}-${{ github.run_attempt }}
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' }}
+        run: .venv/bin/python -m scripts.deploy_demo stage "$ATTEMPT" "$ALWAYS"
+
+  promote:
+    name: Publish it
+    needs: stage
+    if: needs.stage.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # This environment's rules on GitHub make the owner approve first.
+    environment:
+      name: demo
+      url: https://aadaa-seven.vercel.app
+    permissions:
+      contents: read
+      id-token: write
+    steps: &publish
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.ACCOUNT }}
+      - run: .venv/bin/python -m scripts.deploy_demo "$STEP"
+        env:
+          STEP: ${{ github.job == 'promote' && 'promote' || 'go-back' }}
+
+  go-back:
+    name: Go back one version
+    if: github.ref == 'refs/heads/main' && inputs.go_back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps: *publish
