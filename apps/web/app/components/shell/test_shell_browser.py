@@ -156,13 +156,13 @@ def test_menu_stays_at_the_bottom_of_a_phone(page: Page, text: str) -> None:
 def test_menu_never_covers_the_focused_control(page: Page) -> None:
     page.set_viewport_size({"width": 360, "height": 640})
     page.goto("/settings", wait_until="networkidle")
-    link = page.get_by_role("main").get_by_role("link", name="How it was built")
+    link = page.get_by_role("link", name="Read the privacy policy")
     nav = main_nav(page)
     # Inside the window but behind the menu, so a browser alone sees no need to scroll.
     down = box(nav)["y"] + 8 - box(link)["y"]
     page.add_style_tag(content=f"main {{ padding: {down}px 0 600px }}")
     assert box(link)["y"] + box(link)["height"] > box(nav)["y"]
-    for _ in range(len(ROUTES) + 4):
+    for _ in range(len(ROUTES) + 5):
         page.keyboard.press("Tab")
     expect(link).to_be_focused()
     assert box(link)["y"] + box(link)["height"] <= box(nav)["y"]
@@ -191,10 +191,12 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/settings", wait_until="networkidle")
     skip = page.get_by_role("link", name="Skip to main content")
-    built = page.get_by_role("main").get_by_role("link", name="How it was built")
+    demo = page.get_by_role("button", name="Demo", exact=True)
+    built = page.get_by_role("link", name="How it was built")
     privacy = page.get_by_role("link", name="Read the privacy policy")
     expect(skip).not_to_be_in_viewport()
-    assert box(built)["height"] >= 44
+    expect(built).to_be_hidden()
+    assert box(demo)["height"] >= 44
     assert box(privacy)["height"] >= 44
 
     page.keyboard.press("Tab")
@@ -211,9 +213,19 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
         expect(link).to_be_focused()
         assert link.evaluate("e => getComputedStyle(e).outlineStyle") != "none"
     page.keyboard.press("Tab")
-    expect(page.get_by_role("button", name="Profile")).to_be_focused()
+    expect(demo).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(
+        page.get_by_text("This demo uses made-up data.", exact=False)
+    ).to_be_visible()
+    assert box(built)["height"] >= 44
     page.keyboard.press("Tab")
     expect(built).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(built).to_be_hidden()
+    expect(demo).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Profile")).to_be_focused()
     page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
     page.keyboard.press("Tab")
@@ -223,8 +235,6 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.keyboard.press("Enter")
     expect(page.get_by_role("main")).to_be_focused()
     expect(skip).not_to_be_in_viewport()
-    page.keyboard.press("Tab")
-    expect(built).to_be_focused()
     page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
     page.keyboard.press("Tab")
@@ -238,8 +248,8 @@ def test_check_api_on_settings(page: Page, width: int) -> None:
     button = page.get_by_role("button", name="Check API")
     assert box(button)["height"] >= 44
 
-    # The skip link, the logo, the navigation, the profile button, the links to the
-    # introduction and the privacy policy, then the button.
+    # The skip link, the logo, the navigation, the Demo and profile buttons,
+    # the privacy policy, then the button.
     for _ in range(len(ROUTES) + 6):
         page.keyboard.press("Tab")
     expect(button).to_be_focused()

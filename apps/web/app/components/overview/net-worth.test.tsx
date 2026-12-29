@@ -120,9 +120,7 @@ it("claims no reason when an older API sends no monthly change", () => {
 
 it("keeps the exact figures and the unknown month in a table", () => {
   const html = render();
-  expect(html).toMatch(
-    /View net worth as a table<\/summary><p[^>]*>No data for Nov 2025\./,
-  );
+  expect(html).toMatch(/View data<\/summary><p[^>]*>No data for Nov 2025\./);
   const table = /<table.*<\/table>/.exec(html)![0];
   expect(table).toContain("$19,012.52");
   expect(table).toContain("Unavailable");

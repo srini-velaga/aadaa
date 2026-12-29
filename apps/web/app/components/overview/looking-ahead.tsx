@@ -259,7 +259,7 @@ function Saved({ data, show }: { data: SavedMonth; show: Show }) {
     <div className="mt-auto pt-6">
       <button
         aria-haspopup="dialog"
-        className="w-full border-t border-alert-middle pt-4.5 text-left tabular-nums focus-visible:outline-2"
+        className="w-full border-t border-hairline pt-4.5 text-left tabular-nums focus-visible:outline-2"
         onClick={(event) => {
           const button = event.currentTarget;
           show({ compare: false, period: month }, () => button.focus());

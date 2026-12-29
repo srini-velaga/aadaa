@@ -48,7 +48,7 @@ describe("spending by month", () => {
     expect(text(html)).toContain("$20.50$200.00 came in");
     expect(html).toContain(", all accounts.");
     expect(html).toContain("2 of 2 accounts included");
-    expect(html).toContain("View monthly cash flow as a table");
+    expect(html).toContain("View data");
   });
 
   it("leaves an unknown month as a gap", () => {

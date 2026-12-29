@@ -1021,9 +1021,12 @@ def test_browser_possible_copies(
             page.goto(url + "/overview")
             headline = main.locator(".scene")
             expect(headline).to_contain_text(amount)
-            costs = main.get_by_role("region", name="Spending", exact=True)
-            for part in (headline, costs):
-                expect(part.get_by_role("link", name=ask)).to_have_count(int(warned))
+            expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
+            page.goto(url + "/trends")
+            expect(headline).to_contain_text("accounts included")
+            expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
+            page.goto(url + "/overview")
+            expect(headline).to_contain_text(amount)
 
         pick(page, "Connect a bank")
         main.get_by_role("button", name="I agree").click()

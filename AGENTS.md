@@ -6,8 +6,7 @@ Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 ## How to work
 
 - One session works on one Linear ticket at a time, and each ticket gets one pull request. Create the ticket first if there is none. Clear the context (`/clear`) before the next ticket. Don't start parallel sessions or subagents unless the owner asks.
-- Use Claude Sonnet 5.6 at high effort. Use Opus only for money rules, sign-in and database changes.
-- Screens and brand work go to Codex.
+- Use Claude Opus 5.6, in the cloud. Claude builds the screens too. Codex reviews and does not build for now.
 - Start each feature chat with the issue, mode and base revision. Default to DISCUSS. Only IMPLEMENT changes product code.
 - Branch from the current default branch for each issue. Never commit or push directly to main or the current default branch. Open a PR for every change.
 - Codex reviews each PR once, when it opens. Money rules, sign-in and database changes also get a Claude review of the final commit. Merge with no open findings and CI passing. A failed, missing or usage-limited review is not clean: ask the owner. See [review and merge](CONTRIBUTING.md#review-and-merge).
