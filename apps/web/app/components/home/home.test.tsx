@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GROUND, WIDTH } from "../hills/hills";
 import HomePage, { generateMetadata } from "../../page";
 
 vi.mock("next/navigation", () => ({
@@ -32,23 +31,21 @@ it("shows signs from the static transactions and account names", async () => {
   const page = await html();
   expect(page).toMatch(/Pharmacy.*lucide-clock.*Pending.*Money out /);
   expect(page).toMatch(
-    /Card payment.*lucide-arrow-right-left.*From Main checking.*Money in /,
+    /Card payment.*lucide-arrow-right-left.*Main checking to Rewards card.*Moved .*>\$528\.67</,
   );
   expect(page).not.toContain("Not counted");
 });
 
-it("leads to the demo and says that its data is made up", async () => {
-  expect(await html()).toMatch(/<h1[^>]*>Your money, in one clear view<\/h1>/);
-  expect(await text()).toContain("Made-up data. No sign-in needed.");
+it("invites once to the demo and says that its data is made up", async () => {
+  expect(await html()).toMatch(
+    /<h1[^>]*>Your money, in one clear view\.<\/h1>/,
+  );
+  expect(await text()).toContain("Made-up data · No sign-in needed");
   expect(await links()).toEqual([
     ["Try the demo", "/overview"],
-    ["Try the demo", "/overview"],
-    ["Open the demo", "/overview"],
-    ["Overview", "/overview"],
-    ["Transactions", "/transactions"],
-    ["Accounts", "/accounts"],
-    ["Investments", "/investments"],
-    ["Try the demo", "/overview"],
+    ["What do I own?", "/overview"],
+    ["Where did it go?", "/trends"],
+    ["What was that charge?", "/transactions"],
     ["Privacy policy", "/privacy"],
     ["How it was built", expect.stringContaining("docs/case-study.md")],
     ["Code on GitHub", expect.stringContaining("https://github.com/")],
@@ -59,7 +56,6 @@ it("links to the private site's sign-in only when it is set", async () => {
   expect(await text()).not.toMatch(/sign in\b/i);
   vi.stubEnv("SIGN_IN_URL", SIGN_IN);
   expect((await links()).filter(([, href]) => href === SIGN_IN)).toEqual([
-    ["Sign in", SIGN_IN],
     ["Sign in", SIGN_IN],
   ]);
 });
@@ -79,27 +75,22 @@ it.each([
 
 it("offers accounts by invitation only", async () => {
   vi.stubEnv("SIGN_IN_URL", SIGN_IN);
-  expect(await text()).toContain("Accounts are by invitation");
+  expect(await html()).toMatch(/By invitation<\/p><a [^>]*>Sign in</);
+  expect(await text()).toContain("by invitation while it is being tested");
   expect(await text()).not.toMatch(/sign up|create an account|waitlist/i);
 });
 
 it("shows what is unknown and what is partial", async () => {
-  expect(await text()).toContain("As of Jan 1, 2026");
-  expect(await text()).toContain("Partial: 4 of 5 accounts included");
-  expect(await html()).toContain(
-    'aria-label="Net worth from Jan 2025 to Jan 2026, with no data for Aug 2025"',
-  );
-  expect(await text()).toContain("The hills start at $18K, not zero.");
-  // So the picture has to end where the scale starts.
-  expect(await html()).toContain(`viewBox="0 0 ${WIDTH} ${GROUND}"`);
-  expect(await text()).toMatch(/Vacation savings\s+Unknown on Jan 1, 2026/);
-  expect((await text()).match(/Unavailable/g)).toHaveLength(1);
-  expect(await text()).toContain("Positions and cash as of Dec 31, 2025.");
-  expect(await text()).toContain(
-    "91.5% of it has a price. Private note has none, so it is not in the shares.",
-  );
-  expect(await html()).toContain(
-    'aria-label="Total market fund 66.7%, Bond fund 18.4%, and Cash 14.9%"',
+  const page = (await text()).replace(/\s+/g, " ");
+  expect(page).toContain("Net worth, as of Jan 1, 2026");
+  expect(page).toContain("Partial: 4 of 5 accounts included");
+  expect(page).toMatch(/Vacation savings Unavailable/);
+  expect(page.match(/Unavailable/g)).toHaveLength(1);
+  expect(page).toContain("Spent in December 2025 (partial)");
+  expect(page).toContain("Partial: 3 of 5 accounts included");
+  // The rows add up to the total above them.
+  expect(page).toContain(
+    "Housing $1,450.00 Transport $1,043.35 Groceries $264.70 Utilities $190.55 4 more $334.53",
   );
 });
 
@@ -130,12 +121,11 @@ describe("the private site", () => {
         "/sign-in",
         "/privacy",
         "https://demo.example/overview",
+        "https://demo.example/trends",
         "https://demo.example/transactions",
-        "https://demo.example/accounts",
-        "https://demo.example/investments",
       ]),
     );
-    expect(await text()).toContain("Made-up data.");
+    expect(await text()).toContain("Made-up data");
   });
 
   it.each([undefined, "http://demo.example", "https://demo.example/x", "/"])(
@@ -143,7 +133,6 @@ describe("the private site", () => {
     async (address) => {
       vi.stubEnv("DEMO_URL", address);
       expect((await links()).map(([label]) => label)).toEqual([
-        "Sign in",
         "Sign in",
         "Sign in",
         "Privacy policy",

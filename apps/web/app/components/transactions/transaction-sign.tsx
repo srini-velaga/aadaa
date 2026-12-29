@@ -102,7 +102,7 @@ export function transactionSign(
   transaction: SignInput,
   accounts: Accounts,
   categories: Categories,
-  other?: TransactionRecord,
+  other?: Pick<TransactionRecord, "accountId">,
 ) {
   const { exclusion, amount } = transaction;
   if (!exclusion) return null;
