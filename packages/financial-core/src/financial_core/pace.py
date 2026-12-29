@@ -61,7 +61,8 @@ class SpendingPace:
     full_months: int
     # The first day of the month in which there will be enough, if there aren't yet.
     ready_in: date | None
-    # The accounts that are known until that day only, if that is before today.
+    # The accounts that are known until that day only, if that is before today. Without
+    # such a day, those that nothing is known about in this month.
     held_back_by: tuple[UUID, ...]
     # Whether a transaction that could not be stored may be missing from what is shown.
     partial: bool
@@ -141,7 +142,16 @@ def spending_pace(
         full_months=len(full),
         ready_in=None if enough else enough_months_in(earlier, now, first, len(full)),
         held_back_by=tuple(
-            sorted(account_id for account_id in used if known[account_id] == until)
+            sorted(
+                account_id
+                for account_id in used
+                # Without a day in this month, each of these has to be heard from.
+                if (
+                    known[account_id] == until
+                    if through
+                    else known[account_id] < this_month
+                )
+            )
         )
         if until and until < today
         else (),

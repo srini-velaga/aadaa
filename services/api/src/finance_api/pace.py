@@ -73,7 +73,10 @@ class Pace(BaseModel):
         )
     )
     held_back_by: list[UUID] = Field(
-        description="The accounts that are known until that day only."
+        description=(
+            "The accounts that are known until that day only. When it is null, those "
+            "that nothing is known about in this month."
+        )
     )
     partial: bool = Field(
         description=(

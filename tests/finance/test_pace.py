@@ -226,6 +226,9 @@ def test_a_card_that_went_quiet_still_holds_it_back() -> None:
     assert (found.through, found.held_back_by) == (None, (CARD,))
     # There are enough months, so no date is promised for more.
     assert (found.months, found.full_months, found.ready_in) == ((), 6, None)
+    # Each account without news from this month is named, not only the quietest.
+    both = {CHECKING: date(2026, 11, 20), CARD: date(2026, 9, 28)}
+    assert set(pace(rows, heard=both).held_back_by) == {CARD, CHECKING}
     # The bank still answers, so the card wasn't used.
     found = pace(rows, heard={CHECKING: NOW, CARD: NOW})
     assert (found.through, now(found).usual) == (NOW, usd("1600.00"))
