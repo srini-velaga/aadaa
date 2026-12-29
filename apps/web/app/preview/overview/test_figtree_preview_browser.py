@@ -22,8 +22,8 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
     expect(scene.get_by_text("Accounts: Synthetic savings")).to_have_count(0)
     gates["accounts"].set()
     expect(scene.get_by_text("Accounts: Synthetic savings")).to_be_visible()
-    tile = page.get_by_role("region", name="Alerts", exact=True)
-    expect(tile).to_contain_text("All caught up")
+    tile = page.get_by_role("region", name="Cash", exact=True)
+    expect(tile).to_contain_text("Synthetic savings")
     height = tile.evaluate("e => e.offsetHeight")
     assert fonts
     page.unroute("**/*.woff2")
@@ -33,6 +33,10 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
         "/figtree/i.test(f.family) && f.status === 'loaded')"
     )
     assert tile.evaluate("e => e.offsetHeight") == height
+    expect(scene.locator("details[open]")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.goto("/trends", wait_until="networkidle")
+    page.get_by_text("Period totals", exact=True).click()
     chart = page.get_by_role("region", name="Cash flow").get_by_role("slider").first
     labels = chart.locator("svg text")
     expect(labels.first).to_be_visible()
@@ -42,5 +46,4 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
         return /figtree/i.test(getComputedStyle(node).fontFamily)
             && box.left >= svg.left - 1 && box.right <= svg.right + 1;
     })""")
-    expect(scene.locator("details[open]")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

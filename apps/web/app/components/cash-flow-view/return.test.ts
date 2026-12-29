@@ -1,5 +1,11 @@
 import { expect, it, vi } from "vitest";
-import { rememberSelection, returningSelection } from "./return";
+import {
+  arrivingAlert,
+  clearAlert,
+  rememberSelection,
+  returningSelection,
+  sendToTrends,
+} from "./return";
 
 it("keeps private selections in the same tab, history entry and session", () => {
   const history = {
@@ -22,6 +28,7 @@ it("keeps private selections in the same tab, history entry and session", () => 
       selected: "2025-11",
       category: "transport",
       compare: false,
+      from: "Trends",
     } as const;
     rememberSelection(source, selection);
     expect(returningSelection(source)).toEqual(selection);
@@ -34,6 +41,32 @@ it("keeps private selections in the same tab, history entry and session", () => 
     ).toBeUndefined();
     history.state = { cashFlow: false };
     expect(returningSelection(source)).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens the alert that was pressed, also before the address changes", () => {
+  const source = {
+    sessionId: "first",
+    loadBreakdown: vi.fn(),
+    loadVendors: vi.fn(),
+  };
+  const target = { period: "2025-12", category: "transport", compare: true };
+  const location = { pathname: "/overview", hash: "" };
+  vi.stubGlobal("window", { location });
+  vi.stubGlobal("location", location);
+  try {
+    expect(arrivingAlert(source)).toBeUndefined();
+    sendToTrends(source, target);
+    expect(arrivingAlert(source)).toEqual(target);
+    location.pathname = "/trends";
+    expect(arrivingAlert(source)).toBeUndefined();
+    location.hash = "#cash-flow";
+    expect(arrivingAlert(source)).toEqual(target);
+    expect(arrivingAlert({ ...source, sessionId: "second" })).toBeUndefined();
+    clearAlert();
+    expect(arrivingAlert(source)).toBeUndefined();
   } finally {
     vi.unstubAllGlobals();
   }

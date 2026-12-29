@@ -6,6 +6,8 @@ type Selection = Target & {
   interval: components["schemas"]["Interval"];
   selected: string;
   section?: "Spending" | "Cash flow";
+  /** Where the full screen view was opened, which has no section. */
+  from?: string;
 };
 
 // Only an opaque marker goes in history. Resolve the periods against fresh data
@@ -28,4 +30,27 @@ export function returningSelection(source: Source) {
   )
     return;
   return last.selection;
+}
+
+// The fragment identifies only the tab. The category and date stay in this tab's memory.
+let pending: { owner: Source["sessionId"]; target: Target } | undefined;
+export function sendToTrends(
+  source: Pick<Source, "sessionId">,
+  target: Target,
+) {
+  pending = { owner: source.sessionId, target };
+}
+export function arrivingAlert(source: Source) {
+  if (
+    typeof window === "undefined" ||
+    !pending ||
+    pending.owner !== source.sessionId ||
+    // Trends can be drawn just before the address changes to it.
+    (location.pathname === "/trends" && location.hash !== "#cash-flow")
+  )
+    return;
+  return pending.target;
+}
+export function clearAlert() {
+  pending = undefined;
 }

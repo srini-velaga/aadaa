@@ -7,17 +7,24 @@ import type { SignInConfig } from "../../session/config";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
 import { useSession } from "../../session/use-session";
-import { useOwnCategories, withNames } from "../transactions/own-categories";
+import { readPrivate } from "../../session/read";
+import { useOwnCategories } from "../transactions/own-categories";
 import { loadYear, loadReports } from "./private";
 
 function load(session: Session) {
   const { own, reports } = loadReports(session);
+  async function count() {
+    const review = await readPrivate(session, (api, options) =>
+      api.GET("/v1/review", options),
+    );
+    return review ? review.transfers.length + review.cards.length : null;
+  }
   return {
     own,
     reports: {
       ...reports,
       balances: loadYear(reports.source),
-      ahead: withNames(reports.source.loadAhead(), own.initial),
+      review: { initial: count(), load: count },
     },
   };
 }
