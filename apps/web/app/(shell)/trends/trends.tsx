@@ -2,11 +2,13 @@
 
 import { PeriodTotals } from "./period-totals";
 import type { components } from "@finance/api-client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
 import type { Period } from "../../components/cash-flow-view/model";
 import {
+  arrivingAccount,
   arrivingAlert,
+  clearAccount,
   clearAlert,
   rememberSelection,
   returningSelection,
@@ -25,6 +27,7 @@ import type {
   OverviewSource,
   OverviewRequests,
 } from "../../components/overview/reports";
+import { CashAheadTile } from "../../components/cash-ahead/cash-ahead";
 import { ExpectedIncome } from "../../components/paydays/expected-income";
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
 import { Retry, Section, useAnswer, useRequest } from "../../components/report";
@@ -126,7 +129,15 @@ export function Trends({
   source: OverviewSource;
 }) {
   const [alert] = useState(() => arrivingAlert(source));
-  useEffect(() => clearAlert(), []);
+  // Counts the changes of paydays, which the next 30 days use.
+  const [paydays, countPaydays] = useState(0);
+  const paydaysChanged = useCallback(() => countPaydays((n) => n + 1), []);
+  const [cashAccount, setCashAccount] = useState(() => arrivingAccount(source));
+  const arrived = useCallback(() => setCashAccount(undefined), []);
+  useEffect(() => {
+    clearAlert();
+    clearAccount();
+  }, []);
   const [saved] = useState(() => returningSelection(source));
   // The full screen view opens from the totals, a review or the forecast.
   const [expanded, expandTotals] = useState(
@@ -137,6 +148,7 @@ export function Trends({
   );
   const [section, choose] = useState<Choice>(() => {
     if (alert) return "Cash flow";
+    if (cashAccount) return "Forecast";
     if (saved && !expanded)
       return saved.section ?? (saved.from === "Review" ? "Review" : "Forecast");
     return "Spending";
@@ -295,9 +307,24 @@ export function Trends({
             <Retry name="Forecast" retry={forecast.retry} />
           </FailedTile>
         ))}
+      {section === "Forecast" && source.cashAhead && (
+        <div className="mt-4">
+          <CashAheadTile
+            source={source.cashAhead}
+            accounts={names}
+            first={cashAccount}
+            onArrived={arrived}
+            version={paydays}
+          />
+        </div>
+      )}
       {section === "Forecast" && source.paydays && (
         <div className="mt-4">
-          <ExpectedIncome source={source.paydays} accounts={names} />
+          <ExpectedIncome
+            source={source.paydays}
+            accounts={names}
+            onChange={paydaysChanged}
+          />
         </div>
       )}
       {dialog}

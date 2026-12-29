@@ -27,6 +27,7 @@ from finance_api.export import write_zip
 from finance_worker.bank import stored_access
 from financial_core.accounts import Money
 from financial_core.activity import Page
+from financial_core.cash_ahead import PlannedPayment
 from financial_core.cash_flow import TransferPair
 from financial_core.connections import RETRY_DELAYS
 from financial_core.investments import HoldingsSnapshot, Position, Security
@@ -90,6 +91,7 @@ from database.models import (
     PasskeySession,
     PaydayRow,
     PickedCard,
+    PlannedPaymentRow,
     PossibleCopy,
     ProviderConnection,
     SyncJob,
@@ -98,6 +100,7 @@ from database.models import (
 )
 from database.own_categories import add_category
 from database.paydays import dismiss_deposit, save_payday
+from database.planned_payments import save_planned
 from database.privacy import ask_to_confirm, request_erasure
 from database.private import private_engine
 from database.provision_private import provision_private
@@ -299,6 +302,10 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         calendar = Calendar(PayRhythm.MONTHLY, day, (1,))
         save_payday(conn, owner, Payday(UUID(int=905), calendar, False, chosen))
         dismiss_deposit(conn, owner, out)
+        plan = PlannedPayment(
+            UUID(int=906), Money(Decimal(5), "USD"), day, CHECKING, CARD, day
+        )
+        save_planned(conn, owner, plan)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
@@ -1039,6 +1046,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(BillSchedule))
         conn.execute(sa.delete(PaydayRow))
         conn.execute(sa.delete(NotPayday))
+        conn.execute(sa.delete(PlannedPaymentRow))
         conn.execute(sa.delete(PickedCard))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])

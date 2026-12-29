@@ -539,6 +539,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cash-projections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Projections
+         * @description What each cash account will hold on each of the next 30 days.
+         *
+         *     It adds only movements that have a date to the last balance: pending charges,
+         *     recurring payments, confirmed paydays and what the owner planned.
+         */
+        get: operations["cash_projections_v1_cash_projections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/categories": {
         parameters: {
             query?: never;
@@ -1588,6 +1611,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/planned-payments/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Planned Payment
+         * @description Plan a payment or a transfer, or change one. It never moves money.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. Returns all
+         *     of the projections.
+         */
+        put: operations["set_planned_payment_v1_planned_payments__plan_id__put"];
+        post?: never;
+        /**
+         * Delete Planned Payment
+         * @description Remove a planned payment. One that is gone is fine. Transactions stay.
+         */
+        delete: operations["delete_planned_payment_v1_planned_payments__plan_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recaps": {
         parameters: {
             query?: never;
@@ -1959,6 +2009,75 @@ export interface components {
             currency: string;
             /** @description Null when never fully reported, which is not the same as empty. */
             holdings: components["schemas"]["ReportedHoldings"] | null;
+        };
+        /** AccountProjection */
+        AccountProjection: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Balance
+             * @description The last one that is known.
+             */
+            balance: string | null;
+            /** Balance On */
+            balance_on: string | null;
+            /**
+             * Below Zero On
+             * @description The first day below zero.
+             */
+            below_zero_on: string | null;
+            /**
+             * Days
+             * @description At the end of today and of each of the next 30 days.
+             */
+            days: components["schemas"]["ClosingBalance"][];
+            /**
+             * Incomplete
+             * @description The bank's transactions may not all be here, so a payment can be missing or count twice.
+             */
+            incomplete: boolean;
+            /**
+             * Late Pay
+             * @description It does not count until it posts.
+             */
+            late_pay: components["schemas"]["LatePay"][];
+            /** @description The first day with the lowest balance. */
+            lowest: components["schemas"]["ClosingBalance"] | null;
+            /**
+             * Movements
+             * @description What is expected, soonest first. A day has no order within it.
+             */
+            movements: components["schemas"]["ExpectedMovement"][];
+            /**
+             * Pending In
+             * @description Money on its way in. It does not count until it posts.
+             */
+            pending_in: components["schemas"]["LedgerRow"][];
+            /**
+             * Recovers On
+             * @description The first day after it that is not below zero.
+             */
+            recovers_on: string | null;
+            /**
+             * Since
+             * @description What posted after the balance.
+             */
+            since: components["schemas"]["LedgerRow"][];
+            /**
+             * Today
+             * @description The balance and what posted after it. Null if it is withheld.
+             */
+            today: string | null;
+            /**
+             * Unconfirmed Pay
+             * @description Who seems to pay regularly. It does not count until confirmed.
+             */
+            unconfirmed_pay: string[];
+            /** @description Why there is no projection. A bank's balance can be 2 days old, and one that the owner typed in 7 days. */
+            withheld: components["schemas"]["Withheld"] | null;
         };
         /**
          * AccountType
@@ -2656,6 +2775,36 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
         };
+        /** CashProjections */
+        CashProjections: {
+            /**
+             * Accounts
+             * @description Every open checking, savings and cash account, each on its own. Everyday spending is in none of them.
+             */
+            accounts: components["schemas"]["AccountProjection"][];
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Planned
+             * @description What the owner planned and has not posted yet, soonest first.
+             */
+            planned: components["schemas"]["PlannedItem"][];
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
         /** CategoriesChoice */
         CategoriesChoice: {
             category: components["schemas"]["AnyCategory"];
@@ -3006,6 +3155,16 @@ export interface components {
              */
             skip_lines: number[];
         };
+        /** ClosingBalance */
+        ClosingBalance: {
+            /** Balance */
+            balance: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
         /** ConfirmedExport */
         ConfirmedExport: {
             /**
@@ -3302,6 +3461,11 @@ export interface components {
              */
             percent: string | null;
         };
+        /**
+         * EventKind
+         * @enum {string}
+         */
+        EventKind: "pending" | "bill" | "pay" | "planned";
         /** ExcludedMatches */
         ExcludedMatches: {
             /** Count */
@@ -3372,6 +3536,50 @@ export interface components {
              * @description Both parts together. It is in no other total.
              */
             total: string;
+        };
+        /** ExpectedMovement */
+        ExpectedMovement: {
+            /**
+             * About
+             * @description The amount is about what it will be.
+             */
+            about: boolean;
+            /**
+             * Amount
+             * @description Below zero when it leaves the account.
+             */
+            amount: string;
+            /**
+             * Day
+             * Format: date
+             * @description The day on which it counts.
+             */
+            day: string;
+            /**
+             * Due On
+             * Format: date
+             * @description The day it was expected. It is earlier when it is late.
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the pending transaction, recurring payment, payday or planned payment.
+             */
+            id: string;
+            kind: components["schemas"]["EventKind"];
+            /** Late */
+            late: boolean;
+            /**
+             * Name
+             * @description Null for a planned payment.
+             */
+            name: string | null;
+            /**
+             * Other Account Id
+             * @description The other account of a planned payment.
+             */
+            other_account_id: string | null;
         };
         /** ExpectedPayment */
         ExpectedPayment: {
@@ -3686,6 +3894,24 @@ export interface components {
          * @enum {string}
          */
         Interval: "month" | "quarter" | "year";
+        /** LatePay */
+        LatePay: {
+            /** Amount */
+            amount: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the payday.
+             */
+            id: string;
+            /**
+             * Late On
+             * Format: date
+             */
+            late_on: string;
+            /** Name */
+            name: string;
+        };
         /** LedgerRow */
         LedgerRow: {
             /**
@@ -4759,6 +4985,69 @@ export interface components {
              */
             card_id: string;
         };
+        /** PlannedChoice */
+        PlannedChoice: {
+            /**
+             * Amount
+             * @description In USD. A transaction of exactly this amount is it.
+             */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * From Account Id
+             * Format: uuid
+             */
+            from_account_id: string;
+            /**
+             * Made On
+             * @description The first day on which it can post, to undo a change. Null is today, or stays if only the day is another one.
+             */
+            made_on?: string | null;
+            /**
+             * To Account Id
+             * @description Where it goes, such as a card or savings. Null if that is not one of the owner's accounts.
+             */
+            to_account_id: string | null;
+        };
+        /** PlannedItem */
+        PlannedItem: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * From Account Id
+             * Format: uuid
+             */
+            from_account_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Made On
+             * Format: date
+             * @description The first day on which it can post. That is when it was planned, or the day after if there already was a transaction like it.
+             */
+            made_on: string;
+            /** @description Late means that its day has passed. It counts as due today for 5 days, and then it is missed: it does not count, and the owner has to say what happened. Left means that the other account still waits for it. */
+            state: components["schemas"]["PlanState"];
+            /** To Account Id */
+            to_account_id: string | null;
+        };
+        /**
+         * PlanState
+         * @enum {string}
+         */
+        PlanState: "upcoming" | "pending" | "late" | "left" | "missed" | "done";
         /** PointChange */
         PointChange: {
             /**
@@ -5677,6 +5966,12 @@ export interface components {
              */
             vendors: components["schemas"]["SpentVendor"][];
         };
+        /**
+         * Withheld
+         * @description Why an account has no projection.
+         * @enum {string}
+         */
+        Withheld: "unknown_balance" | "old_balance" | "currency";
     };
     responses: never;
     parameters: never;
@@ -7241,6 +7536,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cash_projections_v1_cash_projections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashProjections"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {
@@ -10003,6 +10339,128 @@ export interface operations {
             };
             /** @description No picked deposit counts as income, one belongs to another payday or account, the next payday is not after them or too far ahead, or there are too many */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_planned_payment_v1_planned_payments__plan_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashProjections"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An account is closed, not in USD or the same twice, money can't leave it, the day has passed or is too far ahead, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_planned_payment_v1_planned_payments__plan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashProjections"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

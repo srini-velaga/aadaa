@@ -47,6 +47,9 @@ class Activity(StrEnum):
     # The deposit by which a suggestion was dismissed, or taken back.
     PAYDAY_DISMISSED = "payday_dismissed"
     PAYDAY_DISMISSAL_REMOVED = "payday_dismissal_removed"
+    # The record is the planned payment. Never how much or between which accounts.
+    PLANNED_PAYMENT_SAVED = "planned_payment_saved"
+    PLANNED_PAYMENT_REMOVED = "planned_payment_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.

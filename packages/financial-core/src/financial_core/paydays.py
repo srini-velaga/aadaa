@@ -297,6 +297,8 @@ class Income:
     # Every deposit that counts as income, oldest first. Those of a typed-in account
     # that goes on as a bank's are in that one.
     earned: tuple[Transaction, ...]
+    # The transactions that count as spending.
+    spent: frozenset[UUID]
     # The source of each deposit that stands for a dismissal, also if it doesn't count
     # any more.
     _dismissed: Mapping[UUID, _Source]
@@ -353,7 +355,7 @@ def expected_income(
     """
     accounts, transactions = list(accounts), list(transactions)
     end = (last_day or today) + timedelta(days=1)
-    earned = cash_flow(owner_id, accounts, transactions, decisions, end=end).earned
+    flow = cash_flow(owner_id, accounts, transactions, decisions, end=end)
     known = known_until(accounts, transactions, today, heard or {})
     closed = {account.id for account in accounts if account.archived_at}
     own = {row.id: row.account_id for row in transactions}
@@ -369,7 +371,7 @@ def expected_income(
 
     # A reversal belongs to the same source and account.
     sources: dict[_Source, list[Transaction]] = {}
-    for row in earned:
+    for row in flow.earned:
         sources.setdefault(_source(row), []).append(row)
     sources = {key: without_reversals(rows) for key, rows in sources.items()}
     deposits = sorted(
@@ -457,6 +459,7 @@ def expected_income(
         dismissed=tuple(declined),
         sources=tuple(offered),
         earned=tuple(deposits),
+        spent=frozenset(row.id for row in flow.spent),
         _dismissed=declines,
     )
 

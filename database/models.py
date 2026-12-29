@@ -535,6 +535,38 @@ class NotPayday(Base):
     )
 
 
+class PlannedPaymentRow(Base):
+    """A payment or transfer that its owner plans. See ADR 0056."""
+
+    __tablename__ = "planned_payments"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    from_account_id: Mapped[UUID]
+    # Null if it leaves for something that is not one of the owner's accounts.
+    to_account_id: Mapped[UUID | None]
+    # In USD, and always above zero.
+    amount: Mapped[Decimal]
+    due_on: Mapped[date]
+    # When it was planned. An older transaction can't be it.
+    made_on: Mapped[date]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "from_account_id"],
+            ["accounts.owner_id", "accounts.id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "to_account_id"],
+            ["accounts.owner_id", "accounts.id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("amount > 0 AND amount < 'Infinity'", name="planned_amount"),
+        sa.CheckConstraint("from_account_id <> to_account_id", name="planned_accounts"),
+    )
+
+
 class CategoryRule(Base):
     """The category that the owner always wants for a merchant or a keyword.
 

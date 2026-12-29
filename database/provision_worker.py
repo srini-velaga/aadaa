@@ -180,6 +180,9 @@ CREATE POLICY worker_adds_copies ON public.accounts AS RESTRICTIVE
 GRANT UPDATE (account_id) ON public.transactions TO finance_worker;
 GRANT UPDATE (account_id, retired, link_number) ON public.provider_accounts
     TO finance_worker;
+-- What the owner planned follows an account that turned out to be another, ADR 0056.
+GRANT SELECT, UPDATE (from_account_id, to_account_id) ON public.planned_payments
+    TO finance_worker;
 GRANT SELECT, UPDATE (answered_at, same_as, holdings_until, change_asked_at, change_to)
     ON public.possible_copies TO finance_worker;
 CREATE POLICY worker_ends_changes ON public.possible_copies AS RESTRICTIVE
@@ -237,6 +240,7 @@ ERASABLE = (
     "passkeys",
     "paydays",
     "picked_cards",
+    "planned_payments",
     "possible_copies",
     "provider_accounts",
     "provider_connections",

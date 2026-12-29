@@ -17,6 +17,7 @@ from .browser_errors import router as browser_errors
 from .bulk_categories import router as bulk_categories
 from .card_rewards import demo_router as demo_card_rewards
 from .card_rewards import router as card_rewards
+from .cash_ahead import router as cash_ahead
 from .category_rules import router as category_rules
 from .connections import router as connections
 from .downloads import router as downloads
@@ -56,6 +57,7 @@ app.include_router(recap)
 app.include_router(recurring)
 app.include_router(bill_schedules)
 app.include_router(paydays)
+app.include_router(cash_ahead)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)

@@ -38,7 +38,7 @@ LOOK_BACK = 24
 MAX_CANDIDATES = 60
 
 # How far from the expected day a payment can come.
-_SLACK = {
+SLACK = {
     Rhythm.WEEKLY: timedelta(days=3),
     Rhythm.EVERY_TWO_WEEKS: timedelta(days=5),
     Rhythm.MONTHLY: timedelta(days=10),
@@ -340,7 +340,7 @@ def _claim(
         taken,
         day=lambda time: _day(schedule, month_day, time),
         nearest=lambda day: _nearest(schedule, month_day, day),
-        slack=_SLACK[schedule.rhythm],
+        slack=SLACK[schedule.rhythm],
         paid=lambda row: -row.amount.amount,
         until=schedule.stopped_on,
     )

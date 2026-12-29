@@ -56,3 +56,23 @@ export function arrivingAlert(source: Source) {
 export function clearAlert() {
   pending = undefined;
 }
+
+/** The same for one account in Forecast. */
+let account: { owner: Source["sessionId"]; id: string } | undefined;
+export const FORECAST = "/trends#next-30-days";
+export function sendToForecast(source: Pick<Source, "sessionId">, id: string) {
+  account = { owner: source.sessionId, id };
+}
+export function arrivingAccount(source: Pick<Source, "sessionId">) {
+  if (
+    typeof window === "undefined" ||
+    !account ||
+    account.owner !== source.sessionId ||
+    (location.pathname === "/trends" && location.hash !== "#next-30-days")
+  )
+    return;
+  return account.id;
+}
+export function clearAccount() {
+  account = undefined;
+}

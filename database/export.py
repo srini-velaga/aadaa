@@ -26,6 +26,7 @@ FILES = {
     "paydays_you_set_up": "paydays",
     "payday_deposits_you_chose": "payday_deposits",
     "paydays_you_dismissed": "not_paydays",
+    "payments_you_planned": "planned_payments",
     "transactions_not_readable": "unreadable_transactions",
     "securities": "securities",
     "holding_dates": "holding_snapshots",
