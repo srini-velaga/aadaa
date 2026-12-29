@@ -1,4 +1,6 @@
 import { Figtree } from "next/font/google";
+import { headers } from "next/headers";
+import { followBeforeDrawing } from "./appearance";
 import "./globals.css";
 
 const figtree = Figtree({ subsets: ["latin"], variable: "--font-figtree" });
@@ -11,9 +13,23 @@ export const metadata = {
   title: "aadaa",
   description: "aadaa personal finance tracker.",
 };
-export default function Layout({ children }: { children: React.ReactNode }) {
+export default async function Layout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={figtree.variable}>
+    // The script below can add this browser's appearance before React sees the page.
+    <html lang="en" className={figtree.variable} suppressHydrationWarning>
+      <head>
+        <script
+          nonce={nonce}
+          // The server and the browser can print the function differently.
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: followBeforeDrawing }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   );

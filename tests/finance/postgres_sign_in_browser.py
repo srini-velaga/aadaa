@@ -1150,7 +1150,7 @@ def test_browser_sign_in_scene(monkeypatch: pytest.MonkeyPatch) -> None:
             "Emulation.setSafeAreaInsetsOverride",
             {"insets": {"left": 59, "right": 59, "bottom": 21}},
         )
-        logo = page.get_by_alt_text("aadaa")
+        logo = page.get_by_role("img", name="aadaa")
         for path in ("/transactions", "/sign-in"):
             page.goto(url + path)
             expect(email).to_be_visible()

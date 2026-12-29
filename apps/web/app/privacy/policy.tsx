@@ -358,7 +358,9 @@ export function Policy() {
           address stay on that computer until aadaa is opened there again. After
           30 minutes without use, aadaa asks you to sign in again. On a shared
           computer, always sign out. Your browser also remembers that you have
-          answered our question about passkeys, so that we ask only once.
+          answered our question about passkeys, so that we ask only once. If you
+          choose a light or dark appearance in Settings, only your browser
+          remembers it.
         </p>
         <p>
           Plaid’s own window loads only after you agree to connect a bank. What
@@ -369,7 +371,8 @@ export function Policy() {
       <Section title="The demo">
         <p>
           The demo shows made-up data and needs no sign-in. The only trace of a
-          visit is in the server logs described above.
+          visit is in the server logs described above, and in your browser if
+          you choose an appearance.
         </p>
       </Section>
 
