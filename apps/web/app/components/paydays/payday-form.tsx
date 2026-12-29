@@ -24,6 +24,7 @@ import {
   otherDays,
   payRhythms,
   readPayday,
+  setDays,
   status,
   tickDeposit,
   type Payday,
@@ -69,6 +70,7 @@ export function PaydayForm({
     ...draft,
     // A save without an answer may have stored it, and then it is this one.
     id: paydayId,
+    monthDays: setDays(draft),
     amount:
       draft.varies || draft.amount === null ? null : readAmount(draft.amount),
   };
@@ -130,7 +132,7 @@ export function PaydayForm({
   const nextOn = draft.nextOn ?? payday.due_on;
   const days =
     rhythm === "twice_a_month" && rhythm === payday.rhythm
-      ? bothDays(nextOn, draft.monthDays ?? payday.month_days)
+      ? bothDays(nextOn, asked.monthDays ?? payday.month_days)
       : null;
   const choice = readPayday(draft, preview, before);
   const blocked =
@@ -213,7 +215,7 @@ export function PaydayForm({
             id={`${id}-other`}
             value={days.other}
             // Which day the other one goes with is known once the preview has it.
-            disabled={saving || (!draft.monthDays && nextOn !== payday.due_on)}
+            disabled={saving || (!asked.monthDays && nextOn !== payday.due_on)}
             onChange={(event) =>
               change(
                 chooseOtherDay(

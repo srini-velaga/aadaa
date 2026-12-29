@@ -358,6 +358,19 @@ def test_a_name_that_says_nothing_is_still_the_same_source() -> None:
         assert found.deposits == (*rows, new)
 
 
+@pytest.mark.parametrize("extra", ["300", "5000"])
+def test_two_deposits_on_one_payday_keep_the_usual_amount(extra: str) -> None:
+    for first in (0, 1):
+        # The one with the higher ID is the last one of the day.
+        both = [pay("2026-12-22", ("1500", extra)[(n + first) % 2]) for n in (0, 1)]
+        rows = [*THREE[:2], *both]
+        new = pay("2027-01-05")
+        payday = confirmed(rows, "2027-01-05")
+        assert only(income(rows, payday)).expected == usd("1500")
+        found = only(income([*rows, new], payday, today=date(2027, 1, 5)))
+        assert found.deposits[-1] == new and len(found.deposits) == 5
+
+
 def test_two_missed_in_a_row_stop_it() -> None:
     payday = confirmed(THREE, "2027-01-05")
     today = date(2027, 1, 30)

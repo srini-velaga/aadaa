@@ -138,6 +138,8 @@ function Income({
   /** After a change without an answer, because it may have been stored. */
   async function readAgain() {
     unsure.current = false;
+    // An undo writes all of a payday, so it could take this change back too.
+    setChanged(undefined);
     // Of two that overlap, only the later one knows the last change.
     const asked = ++answers.current;
     const next = await source.load();

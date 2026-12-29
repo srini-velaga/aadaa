@@ -29,6 +29,7 @@ from financial_core.schedules import (
     MISSED,
     RECENT,
     Payee,
+    closest_to_usual,
     expected_times,
     fill,
     payee_words,
@@ -491,6 +492,11 @@ def _status(
     else:
         late_on = waiting[0] if waiting else None
         state = PaydayState.EXPECTED
+    # A payday can have more than one, if the owner picked them.
+    each: dict[int, list[Transaction]] = {}
+    for row, time in zip(deposits, times, strict=True):
+        each.setdefault(time, []).append(row)
+    main = closest_to_usual(each.values(), lambda row: row.amount.amount)
     # What the owner typed counts until a deposit arrives.
     typed = None
     if not payday.varies and times[-1] < 0:
@@ -499,7 +505,7 @@ def _status(
         payday=payday,
         account_id=account_id,
         deposits=tuple(deposits),
-        expected=typed or _expected(deposits, payday.varies),
+        expected=typed or _expected(main, payday.varies),
         typed=typed,
         state=state,
         late_on=late_on,
@@ -654,25 +660,14 @@ def _pattern(fit: "_Fit", today: date) -> Pattern:
 
 
 def _whole(rows: Iterable[Transaction]) -> list[Transaction]:
-    """One of those that came on the same day or the next, oldest first.
-
-    Pay that is split has its largest part, and pay with a bonus the usual amount.
-    """
+    """One of those that came on the same day or the next, oldest first."""
     groups: list[list[Transaction]] = []
     for row in sorted(rows, key=lambda r: (r.posted_on, r.id)):
         if groups and row.posted_on - groups[-1][0].posted_on <= NEXT_DAY:
             groups[-1].append(row)
         else:
             groups.append([row])
-    if not groups:
-        return []
-    usual = median(max(row.amount.amount for row in group) for group in groups)
-
-    def rank(row: Transaction) -> tuple[Decimal, Decimal]:
-        one, two = sorted((row.amount.amount, usual))
-        return two / one, -row.amount.amount
-
-    return [min(group, key=rank) for group in groups]
+    return closest_to_usual(groups, lambda row: row.amount.amount)
 
 
 @dataclass(frozen=True)

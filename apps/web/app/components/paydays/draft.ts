@@ -150,7 +150,7 @@ export const changePayday = (p: Payday): PaydayDraft => ({
 export const choosePayDay = (
   draft: PaydayDraft,
   nextOn: string,
-): PaydayDraft => ({ ...draft, nextOn, monthDays: null, dayChosen: true });
+): PaydayDraft => ({ ...draft, nextOn, dayChosen: true });
 
 export const chooseOtherDay = (
   draft: PaydayDraft,
@@ -236,6 +236,23 @@ export const otherDays = (next: number) =>
     return apart >= 10 && apart <= 21;
   });
 
+/** The days that the owner set, as far as they go with the next payday they chose. */
+export function setDays({ nextOn, monthDays }: PaydayDraft) {
+  if (!monthDays?.length || !nextOn) return monthDays;
+  const day = +nextOn.slice(8);
+  const end = monthEnd(nextOn);
+  if (monthDays.some((each) => Math.min(each, end) === day)) return monthDays;
+  const [first, second] = monthDays;
+  // The API knows whether the end of a short month is meant as that.
+  if (first === undefined || second === undefined || (day === end && end < 31))
+    return null;
+  // The one that is closer moves there, and the other one stays.
+  const other = Math.abs(first - day) > Math.abs(second - day) ? first : second;
+  return otherDays(day).includes(other)
+    ? [day, other].sort((a, b) => a - b)
+    : null;
+}
+
 const ORDINAL = new Intl.PluralRules("en", { type: "ordinal" });
 const ENDINGS: Record<string, string> = { one: "st", two: "nd", few: "rd" };
 export const monthDay = (day: number) =>
@@ -295,7 +312,7 @@ export function readPayday(
     not_deposits: [...draft.notDeposits],
     rhythm: draft.rhythm ?? payday.rhythm,
     next_on,
-    month_days: [...(draft.monthDays ?? payday.month_days)],
+    month_days: [...(setDays(draft) ?? payday.month_days)],
     varies,
     amount,
     paused_on: before?.paused_on ?? null,

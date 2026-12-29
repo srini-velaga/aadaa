@@ -29,7 +29,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **Nothing is expected until the owner confirms it.** They see the deposits, and set how often, the
   next day, and whether the amount varies. They can also start from any income deposit.
 - **The amount** is the last one, or what the owner typed until the next deposit arrives. If it varies, it
-  is the middle one of the last six.
+  is the middle one of the last six. If the owner picked more than one for the same day, the one most
+  like the others counts.
 - **What belongs to a payday** later comes from the same source into the same account, is at most
   twice or half the one before, and is within 3 days of the expected day for weekly pay, 5 for every
   two weeks or twice a month, and 10 for monthly. Each day takes one deposit, and a deposit belongs
@@ -70,6 +71,8 @@ Nothing here changes a transaction, income, spending, what was saved, or the typ
 - When a description changes completely, or pay goes into another account, it is a new payday.
 - Pay that is split between two accounts is two paydays.
 - A public holiday is not known, so pay that came earlier shows only once it posts.
+- Weekly pay that is 4 days late is closer to the next payday, and counts as that until another one
+  arrives.
 - Taking back a change makes the payday the one that was saved last. So if a deposit fits two, it can
   then belong to the other one.
 - An account without a bank connection has news until its newest transaction.

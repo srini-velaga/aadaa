@@ -367,6 +367,23 @@ class Chosen(Protocol):
     def amount(self) -> Money | None: ...
 
 
+def closest_to_usual(
+    groups: Collection[Sequence[Transaction]], paid: Callable[[Transaction], Decimal]
+) -> list[Transaction]:
+    """One of each group, which has what was paid at one time.
+
+    What is split has its largest part, and with something else beside it, such as a
+    bonus, it is the one that is most like the others.
+    """
+    if not groups:
+        return []
+    usual = median(max(map(paid, group)) for group in groups)
+    return [
+        min(group, key=lambda row: (_times_as_much(paid(row), usual), -paid(row)))
+        for group in groups
+    ]
+
+
 def fill(
     rows: Sequence[Transaction],
     chosen: Iterable[Transaction],
@@ -394,6 +411,8 @@ def fill(
         group.setdefault(times[row.id], []).append(row)
     if not held:
         return []
+    # The one that says how much it is, where the owner picked more for one time.
+    main = dict(zip(held, closest_to_usual(held.values(), paid), strict=True))
 
     def ratio_of(one: Transaction, two: Transaction) -> Decimal:
         return _times_as_much(paid(one), paid(two))
@@ -402,7 +421,7 @@ def fill(
 
     def known(time: int, near: int) -> list[Decimal]:
         """The amounts that the payment for this time can be like."""
-        last = held[near][-1]
+        last = main[near]
         amounts = [paid(last)]
         if typed is None:
             return amounts
@@ -413,7 +432,7 @@ def fill(
         # bonus, or the new price. So the amounts on both sides of that change count.
         earlier = max((t for t in held if t < near), default=None)
         if earlier is not None:
-            before = held[earlier][-1]
+            before = main[earlier]
             like_typed = min(_times_as_much(paid(row), typed) for row in (last, before))
             if ratio_of(last, before) > CHANGED >= like_typed:
                 amounts.append(paid(before))
@@ -452,6 +471,7 @@ def fill(
         near = max(t for t in held if t < time) if time > start else min(held)
         if best := fit(time, near):
             held[time] = [best]
+            main[time] = best
             own.add(best.id)
     return sorted(
         ((row, time) for time, here in held.items() for row in here),
