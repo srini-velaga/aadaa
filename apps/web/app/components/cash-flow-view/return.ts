@@ -6,6 +6,8 @@ type Selection = Target & {
   interval: components["schemas"]["Interval"];
   selected: string;
   section?: "Spending" | "Cash flow";
+  /** Where the full screen view was opened, which has no section. */
+  from?: string;
 };
 
 // Only an opaque marker goes in history. Resolve the periods against fresh data

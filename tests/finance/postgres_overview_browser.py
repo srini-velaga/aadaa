@@ -58,6 +58,13 @@ def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
         expect(
             view.get_by_role("button", name=re.compile("^Transport.*more"))
         ).to_be_visible()
+        view.get_by_role("button", name=re.compile("^Transport.*more")).click()
+        view.get_by_role("link", name=re.compile("^View .*purchases?")).click()
+        expect(page).to_have_url(re.compile("/transactions"))
+        page.go_back()
+        expect(view).to_contain_text("Transport")
+        view.get_by_role("button", name="Back to Trends").click()
+        expect(page.get_by_role("group", name="Rolling period")).to_be_visible()
         browser.close()
 
 
@@ -83,7 +90,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             result = main.get_by_role("region", name="Result")
             expect(result).to_contain_text("$3,283.13")
             # The history and December cover the same accounts, so it is said once.
-            covered = main.get_by_text("3 of 5 accounts included").filter(visible=True)
+            covered = main.get_by_text("3 of 4 accounts included").filter(visible=True)
             expect(main.get_by_text("Loading account coverage…")).to_have_count(0)
             expect(covered).to_have_count(1)
             main.get_by_role("button", name="Cash flow", exact=True).click()
@@ -200,7 +207,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             expect(tab.get_by_role("region", name="Balances")).to_contain_text(
                 "Vacation savings"
             )
-            expect(tab.get_by_text("View all alerts")).to_be_visible()
+            expect(
+                tab.get_by_role("main").get_by_text("View all alerts")
+            ).to_be_visible()
             expect(tab.get_by_role("region", name="Cash")).to_be_visible()
             for name in ("Spending", "Cash flow", "Looking ahead", "Alerts"):
                 expect(tab.get_by_role("region", name=name, exact=True)).to_have_count(
@@ -420,7 +429,7 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         )
         page.goto(url + "/overview")
         tile = page.get_by_role("region", name="Alerts", exact=True)
-        all_alerts = page.get_by_text("View all alerts")
+        all_alerts = page.get_by_role("main").get_by_text("View all alerts")
         all_alerts.press("Enter")
         cross = tile.get_by_role("button", name="Mark as read").first
         for text in (

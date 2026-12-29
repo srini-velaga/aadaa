@@ -52,16 +52,17 @@ export function Decisions({
       className="divide-y divide-ink/10 rounded-[1.75rem] bg-white p-2 text-sm sm:px-4 sm:text-base"
     >
       {[...banks].map(([id, name]) => (
-        <Link
-          key={id}
-          href="/accounts"
-          onNavigate={() => openBank?.(id)}
-          className={row}
-        >
-          Reconnect {name}
-          <span className="ml-auto text-action">Fix</span>
-          <ChevronRight size={18} aria-hidden className="shrink-0" />
-        </Link>
+        <div key={id}>
+          <Link
+            href="/accounts"
+            onNavigate={() => openBank?.(id)}
+            className={row}
+          >
+            Reconnect {name}
+            <span className="ml-auto text-action">Fix</span>
+            <ChevronRight size={18} aria-hidden className="shrink-0" />
+          </Link>
+        </div>
       ))}
       {!!count && (
         <Link href="/transactions#review" className={row}>
@@ -188,7 +189,7 @@ function Inbox({
     <>
       <Decisions alerts={alerts} count={count} openBank={source.openBank} />
       {alerts.length > 0 && !noAccount && (
-        <details className="-my-2 rounded-3xl px-2 text-sm open:bg-white sm:px-4">
+        <details className="-my-2 rounded-3xl px-2 text-sm open:my-0 open:bg-white sm:px-4">
           <summary
             ref={summary}
             className="ml-auto w-fit min-h-11 cursor-pointer rounded-lg px-2 py-3 font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2"

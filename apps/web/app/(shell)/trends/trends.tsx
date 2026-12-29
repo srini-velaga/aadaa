@@ -91,16 +91,24 @@ export function Trends({
 }) {
   const [alert] = useState(() => arrivingAlert(source));
   useEffect(() => clearAlert(), []);
-  const [expanded, expandTotals] = useState(false);
+  const [saved] = useState(() => returningSelection(source));
+  // The full screen view opens from the totals or from the forecast.
+  const [expanded, expandTotals] = useState(
+    !!saved && !saved.section && saved.from !== "Forecast",
+  );
   const [section, choose] = useState<Choice>(() => {
     if (alert) return "Cash flow";
-    const saved = returningSelection(source);
-    return saved ? (saved.section ?? "Forecast") : "Spending";
+    if (!saved || expanded) return "Spending";
+    return saved.section ?? "Forecast";
   });
   const names = useAnswer(accounts) ?? null;
   const list = useAnswer(alerts);
   const known = list ? knownAlerts(list) : [];
-  const { dialog, show, expand } = useCashFlow(source, known, "Forecast");
+  const { dialog, show, expand } = useCashFlow(
+    source,
+    known,
+    section === "Forecast" ? section : "Trends",
+  );
   const history = useRequest(flow, source.loadCashFlow);
   const shown = useAnswer(history.request);
   const forecast = useAnswers(
@@ -142,7 +150,10 @@ export function Trends({
           )}
         />
         {section === "Spending" && (
-          <details onToggle={(e) => expandTotals(e.currentTarget.open)}>
+          <details
+            open={expanded}
+            onToggle={(e) => expandTotals(e.currentTarget.open)}
+          >
             <summary className="min-h-11 w-fit cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2">
               Period totals
             </summary>

@@ -18,8 +18,8 @@ I always needed a place where I can dive deep into my personal finances: my spen
 1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $21,429.52, marked "Partial: 4 of 5 accounts included". One sample account has no known balance, so it is left out. It is not treated as zero.
 2. **Look at the net worth hills.** August 2025 is a pale gap marked "No data", because a balance that is normally known is missing that month. No line is drawn across it.
 3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts) and compare the two savings accounts.** Emergency savings shows $0.00, a known balance. Vacation savings shows "Unavailable", because its balance is unknown. Use the browser's back button to return to the overview.
-4. **Select Dining under "Spending".** The transaction list opens with the same dates and category, so a category total can be traced to its rows.
-5. **Go back and look at "Looking ahead".** The sample year makes January likely to cost $2,319, of which $1,701 is recurring. Select "All recurring", then "Power company", to see the bills that its estimate comes from.
+4. **Open [Trends](https://aadaa-seven.vercel.app/trends) and select Dining.** It shows the last six months, and "View 4 purchases" opens the transaction list with the same dates and category, so a category total can be traced to its rows.
+5. **Go back and select "Forecast".** The sample year makes January likely to cost $2,319, of which $1,701 is recurring. Select "All recurring", then "Power company", to see the bills that its estimate comes from.
 6. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** Its amount is gray, and a small sign names the other account. Select it for the reason: the purchases on the card are already counted.
 7. **Open [Investments](https://aadaa-seven.vercel.app/investments).** One holding has no price. It is listed as unavailable, and the page says that 91.5% of the account has a price.
 
@@ -27,9 +27,9 @@ I always needed a place where I can dive deep into my personal finances: my spen
 
 *The overview says the total is partial, and the hills leave a gap for the month it can't know.*
 
-![The tiles below net worth: spending by category, a stack of alerts, cash flow by month, and Looking ahead with the likely costs in January and the next three payments](case-study/tiles.png)
+![Trends page: $3,283.13 spent in December 2025, the year drawn as hills, and every category with a bar, its share and its amount](case-study/trends.png)
 
-*Estimates have no cents, so they don't look like money that was already spent.*
+*Every category has its share and its exact amount, and leads to the purchases behind it.*
 
 ![Transactions page: pending charges and card payments have gray amounts, each with a small sign that says why](case-study/transactions.png)
 
@@ -103,7 +103,7 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 
 - **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, and has run on a private copy with the pretend banks of Plaid's free test environment.
 - **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy.
-- **Alerts are only on the Overview page.** They tell me about unusual spending, a recurring payment that went up, a paycheck, or a bank that needs a new sign-in. Nothing goes out by email or to a phone, and I can't set my own limits yet.
+- **Alerts are only in the app.** They tell me about unusual spending, a recurring payment that went up, a paycheck, or a bank that needs a new sign-in. Nothing goes out by email or to a phone, and I can't set my own limits yet.
 - **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.
 - **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging is still to do. On the private copy, I rehearsed going back one version of the website and the API. Nightly backups are set up there too, and I restored the first one on my own computer.
 - **It runs on free hosting.** The database can pause after a quiet week and has to be resumed by hand.

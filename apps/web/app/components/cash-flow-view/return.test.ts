@@ -22,6 +22,7 @@ it("keeps private selections in the same tab, history entry and session", () => 
       selected: "2025-11",
       category: "transport",
       compare: false,
+      from: "Trends",
     } as const;
     rememberSelection(source, selection);
     expect(returningSelection(source)).toEqual(selection);

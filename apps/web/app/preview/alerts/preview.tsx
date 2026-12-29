@@ -49,7 +49,7 @@ function Example({ name }: { name: string }) {
     <CategoryList value={[...categories, own]}>
       <main className="wrap py-8">
         <h1 className="mb-4 text-2xl font-bold">Alerts preview</h1>
-        <div className="max-w-[29.25rem]">
+        <div className="grid max-w-[29.25rem] gap-4">
           <Alerts
             source={source}
             initial={first}
