@@ -205,8 +205,23 @@ export function stopBill(source: BillSource, payment: Payment) {
     : null;
 }
 
-/** Puts back what a change replaced. Without a schedule, it is found by itself again. */
-export function undoBill(source: BillSource, id: string, before?: Payment) {
+/**
+ * Puts back what a change replaced. Without a schedule, it is found by itself again.
+ * `now` is what there is since. A payment that another schedule took stays there.
+ */
+export function undoBill(
+  source: BillSource,
+  id: string,
+  before?: Payment,
+  now: readonly Payment[] = [],
+) {
   const schedule = before && currentSchedule(before);
-  return schedule ? source.save({ id, schedule }) : source.remove(id);
+  if (!schedule) return source.remove(id);
+  const taken = new Set(
+    now.flatMap((payment) =>
+      payment.id === id ? [] : (payment.schedule?.all_payments ?? []),
+    ),
+  );
+  const payments = schedule.payments.filter((payment) => !taken.has(payment));
+  return source.save({ id, schedule: { ...schedule, payments } });
 }

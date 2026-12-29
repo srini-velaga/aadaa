@@ -197,4 +197,15 @@ it("stops a schedule, and puts back what a change replaced", () => {
     "schedule",
   ]);
   expect(stopBill(source, payment)).toBeNull();
+  // What another schedule took since stays there, or nothing could be put back.
+  const other = {
+    ...own,
+    id: "another",
+    schedule: { ...own.schedule!, all_payments: ["b", "oldest"] },
+  };
+  void undoBill(source, "schedule", own, [own, other, payment]);
+  expect(sent.at(-1)).toEqual({
+    id: "schedule",
+    schedule: { ...before, payments: ["c", "a"] },
+  });
 });

@@ -413,7 +413,10 @@ export function PaymentList({
             onClick={() => {
               const { before } = changed;
               if (!busy)
-                void change(before, undoBill(bills, before.id, before));
+                void change(
+                  before,
+                  undoBill(bills, before.id, before, list.payments),
+                );
             }}
           >
             Undo

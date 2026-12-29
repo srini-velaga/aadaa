@@ -56,6 +56,7 @@ A change saves every payment that is ticked as picked, so that saving again can'
   Then that bill stays out until the owner picks it.
 - When a bank takes over the days of an uploaded file, the picked payments of the file leave the
   ledger. The schedule is not listed any more, and the automatic rule looks at the payments again.
+- “Undo” brings a schedule back without the payments that another schedule took since.
 - One payment that is late can be taken for the next one, or the other way round, if they are ten
   days off.
 - Two parts of one bill in the same month both belong to it if they were picked, but the next

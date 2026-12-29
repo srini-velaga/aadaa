@@ -10,7 +10,13 @@ type State =
   | { step: "closed" | "undoing" | "undone" }
   // As it was before the form, also if a save without an answer changed it since.
   | { step: "open"; before?: Payment }
-  | { step: "saved"; id: string; before?: Payment; error?: string };
+  | {
+      step: "saved";
+      id: string;
+      before?: Payment;
+      now: readonly Payment[];
+      error?: string;
+    };
 
 /** Makes a transaction recurring, or changes the schedule that it is part of. */
 export function BillControl({
@@ -39,8 +45,9 @@ export function BillControl({
       <BillForm
         start={state.before ? changeBill(state.before) : newBill(transactionId)}
         source={source}
-        onSaved={(_, id) => {
-          setState({ step: "saved", id, before: state.before });
+        onSaved={(list, id) => {
+          const { before } = state;
+          setState({ step: "saved", id, before, now: list.payments });
         }}
         onCancel={() => {
           setState({ step: "closed" });
@@ -69,7 +76,12 @@ export function BillControl({
             onClick={async () => {
               setState({ step: "undoing" });
               button.current?.focus();
-              const result = await undoBill(source, state.id, state.before);
+              const result = await undoBill(
+                source,
+                state.id,
+                state.before,
+                state.now,
+              );
               setState(
                 result.ok
                   ? { step: "undone" }
