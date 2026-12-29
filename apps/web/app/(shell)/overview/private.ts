@@ -20,6 +20,7 @@ export function privateSource(session: Session): OverviewSource {
       : Promise.resolve(null),
   );
   return {
+    sessionId: owner,
     openQuarter: (value) => {
       if (owner && owner === session.getSnapshot().sessionId)
         quarter.send(session, value);

@@ -73,7 +73,9 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
     ):
         browser = playwright.chromium.launch()
         for width in (360, 1280):
-            page = browser.new_page(viewport={"width": width, "height": 900})
+            page = browser.new_page(
+                viewport={"width": width, "height": 900}, has_touch=width == 360
+            )
             page.goto(url + "/overview")
             page.get_by_role("link", name="Trends").click()
             main = page.get_by_role("main")
@@ -101,15 +103,41 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
                 row.click()
-                expect(
-                    main.get_by_role("button", name=re.compile("^" + earlier + ","))
-                ).to_have_attribute("aria-pressed", "true")
+                trend = main.get_by_role("slider", name=re.compile(" spending$"))
+                expect(trend).to_have_attribute(
+                    "aria-valuetext", re.compile("^" + earlier)
+                )
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
                 main.get_by_role("button", name="Back", exact=True).click()
                 expect(row).to_be_focused()
                 expect(result).to_contain_text(earlier)
                 main.get_by_role("button", name="Later").click()
                 expect(result).to_contain_text(latest)
                 expect(main.get_by_role("button", name="Later")).to_be_disabled()
+            main.get_by_role("button", name="Month", exact=True).click()
+            transport = main.locator('[data-line="transport"]')
+            transport.click()
+            detail = main.get_by_role("region", name="Transport")
+            slider = detail.get_by_role("slider")
+            if width == 360:
+                slider.get_by_text("Nov", exact=True).tap()
+            else:
+                slider.press("ArrowLeft")
+            expect(slider).to_have_attribute("aria-valuetext", re.compile("^November"))
+            # Enter leaves the page at once, so press the focused link from the keyboard.
+            detail.get_by_role("link").focus()
+            page.keyboard.press("Enter")
+            expect(page).to_have_url(
+                url + "/transactions?start=2025-11-01&end=2025-12-01&category=transport"
+            )
+            page.go_back()
+            expect(slider).to_have_attribute("aria-valuetext", re.compile("^November"))
+            detail.get_by_role("button", name="Back", exact=True).click()
+            expect(transport).to_be_focused()
+            expect(result).to_contain_text("December 2025")
+            main.get_by_role("button", name="Year", exact=True).click()
             main.get_by_role("button", name="Cash flow", exact=True).click()
             expect(
                 main.get_by_role("button", name="Year", exact=True)

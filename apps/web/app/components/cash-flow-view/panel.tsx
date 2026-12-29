@@ -1,15 +1,19 @@
-import { ChevronLeft } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { components } from "@finance/api-client";
-import { money, exactMoney } from "../overview/format";
+import { ledgerLink, type OpenTransactions } from "../overview/period";
+import { Trend } from "./trend";
+import { money } from "../overview/format";
 import {
+  trendStart,
   categoryAmount,
   changeLabel,
-  comparison,
+  categoryChange,
+  ledgerLabel,
+  suffix,
   dayLabel,
   periodName,
-  size,
-  whole,
   spending,
   vendorRows,
   type Line,
@@ -44,7 +48,7 @@ function Vendors({
               onClick={() => setOpen(expanded ? undefined : index)}
             >
               <span>{name}</span>
-              <strong className="shrink-0">
+              <strong className="min-w-0 text-right">
                 {compare && v.change !== null
                   ? changeLabel(v.change)
                   : money(v.amount)}
@@ -61,7 +65,9 @@ function Vendors({
                     }
                   >
                     <span>{dayLabel(t.posted_on)}</span>
-                    <span className="shrink-0">{spending(t.amount)}</span>
+                    <span className="min-w-0 text-right">
+                      {spending(t.amount)}
+                    </span>
                   </li>
                 ))}
                 {v.truncated && <li>Newest 50</li>}
@@ -79,6 +85,10 @@ export function Panel({
   line,
   periods,
   at,
+  end = at,
+  asOf,
+  onOpen,
+  remember,
   compare,
   back,
   pick,
@@ -90,6 +100,10 @@ export function Panel({
   line: Line;
   periods: Period[];
   at: number;
+  end?: number;
+  asOf: string;
+  onOpen?: OpenTransactions;
+  remember?: () => void;
   compare: boolean;
   back: () => void;
   pick: (line: Line) => void;
@@ -98,36 +112,43 @@ export function Panel({
   retry: () => void;
 }) {
   const p = periods[at];
-  const before = comparison(p);
-  const first = Math.max(0, at - 5);
-  const bars = periods.slice(first, at + 1).map((period) => ({
-    period: period.period,
-    amount: categoryAmount(period, line.key),
-  }));
-  const max = Math.max(
-    size(usual ?? "0"),
-    ...bars.map((b) => size(b.amount ?? "0")),
+  const change = categoryChange(p, line.key, periods[at - 1]);
+  const first = trendStart(end);
+  const last = new Date(p.end);
+  last.setUTCDate(last.getUTCDate() - 1);
+  const link = ledgerLink(
+    { dateFrom: p.start, dateTo: last.toISOString().slice(0, 10) },
+    onOpen,
+    line.key,
   );
-  const was = p.categories.find(
-    (c) => (c.category ?? "uncategorized") === line.key,
-  )?.before;
+  const title = periodName(
+    p.period,
+    p.period.slice(0, 4) === periods[end].period.slice(0, 4),
+  );
+  const status = line.items ? "" : suffix(p, asOf);
   const amount = line.items ? line.amount : categoryAmount(p, line.key);
   return (
     <section
-      className="min-w-0 rounded-3xl bg-on-ink-panel px-[20px] pt-3.5 pb-4 text-[0.9375rem]"
+      className="min-w-0 tabular-nums rounded-3xl bg-on-ink-panel px-[20px] pt-3.5 pb-4 text-[0.9375rem]"
       aria-label={line.name}
     >
-      <div className="-ml-[12px] flex items-center gap-1 text-xl font-bold">
-        <button
-          data-back
-          aria-label="Back"
-          className="grid size-11 shrink-0 place-items-center rounded-full"
-          onClick={back}
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <h2 className="flex-1">{line.name}</h2>
-        <strong>{amount === null ? "–" : money(amount)}</strong>
+      <div className="-ml-4 -mr-2 flex flex-wrap items-center gap-x-1">
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            data-back
+            aria-label="Back"
+            className="grid size-11 shrink-0 place-items-center rounded-full"
+            onClick={back}
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <h2 className="min-w-0 font-semibold">
+            {line.name}
+            {!line.items && " · " + title}
+            {status && <span className="sr-only"> {status}</span>}
+          </h2>
+        </div>
+        <strong className="ml-auto text-base">{money(amount)}</strong>
       </div>
       {line.items ? (
         <ul className="mt-2.5 -mx-[10px]">
@@ -135,7 +156,9 @@ export function Panel({
             const content = (
               <>
                 <span>{item.name}</span>
-                <strong className="shrink-0">{money(item.amount)}</strong>
+                <strong className="min-w-0 text-right">
+                  {money(item.amount)}
+                </strong>
               </>
             );
             return (
@@ -157,70 +180,36 @@ export function Panel({
         </ul>
       ) : (
         <>
-          {before && (
-            <p className="text-right text-muted">
-              {money(was ?? "0")} {before.prefix} {before.name}
-            </p>
-          )}
-          {usual && (
-            <p className="mt-3.5 flex items-center gap-1.5 text-[0.8125rem]">
-              <span
-                aria-hidden="true"
-                className="w-4.5 border-t-2 border-dashed border-white"
-              />
-              <span>
-                Usual <span aria-hidden="true">{whole(usual)}</span>
-                <span className="sr-only">{exactMoney(usual)}</span>
-              </span>
-            </p>
-          )}
-          <div className="relative -mx-[8px] mt-3.5 flex">
-            {usual && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-dashed border-white"
-                style={{
-                  bottom: `calc(1.25rem + ${(64 * size(usual)) / max}px)`,
-                }}
-              />
-            )}
-            {bars.map(({ period, amount }, i) => {
-              const value = size(amount ?? "0");
-              const current = i + first === at;
-              return (
-                <button
-                  key={period}
-                  className="flex min-h-23 min-w-0 flex-1 flex-col justify-end gap-1 px-0.5 text-xs aria-pressed:font-bold"
-                  aria-pressed={current}
-                  aria-label={
-                    periodName(period) +
-                    ", " +
-                    (amount === null ? "no transactions" : exactMoney(amount))
-                  }
-                  onClick={() => jump(i + first)}
+          <p className="min-h-6 text-right text-sm text-muted">
+            {status && <span aria-hidden="true">{status} · </span>}
+            {amount === null ? "No transactions" : (change ?? "No comparison")}
+          </p>
+          <Trend
+            periods={periods.slice(first, end + 1)}
+            current={at - first}
+            select={(i) => jump(first + i)}
+            line={line}
+            usual={usual}
+            asOf={asOf}
+            change={change}
+            ledger={
+              amount !== null && (
+                <Link
+                  prefetch={false}
+                  href={link.href}
+                  onNavigate={() => {
+                    remember?.();
+                    link.onNavigate?.();
+                  }}
+                  className="flex min-h-11 items-center justify-between rounded-full bg-on-ink-raised px-4 font-semibold transition-colors hover:bg-on-ink-control focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
-                  {value > 0 && (
-                    <span
-                      className="rounded-t"
-                      style={{
-                        height: Math.max(3, (64 * value) / max),
-                        background: line.fill,
-                        opacity: current ? 1 : 0.7,
-                      }}
-                    />
-                  )}
-                  <span>
-                    {periodName(period, true).slice(
-                      0,
-                      period.length === 4 ? 4 : 3,
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  {ledgerLabel(answer?.vendors, p.start)}
+                  <ChevronRight size={18} aria-hidden />
+                </Link>
+              )
+            }
+          />
           {p.spending !== null &&
-            (!compare || p.before) &&
             (answer ? (
               <Vendors
                 key={p.period + line.key}
@@ -229,7 +218,13 @@ export function Panel({
                 compare={compare}
               />
             ) : (
-              <Pending failed={answer === null} retry={retry} />
+              <div className="min-h-16 pt-3">
+                <Pending
+                  name="Vendors"
+                  failed={answer === null}
+                  retry={retry}
+                />
+              </div>
             ))}
         </>
       )}

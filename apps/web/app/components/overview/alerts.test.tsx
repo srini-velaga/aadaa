@@ -100,12 +100,13 @@ it("uses a positive usual amount only in its category and month, even after read
   ).toBeUndefined();
 });
 it.each([true, false])(
-  "scales bars to include the usual line (compare %s)",
+  "scales the trend to include the usual line (compare %s)",
   (compare) => {
     const { periods } = breakdown("normal", "month");
     const render = (usual?: string) =>
       renderToStaticMarkup(
         <Panel
+          asOf="2026-01-01"
           line={categoryLine("dining", "130", categories)}
           periods={periods}
           at={5}
@@ -118,10 +119,12 @@ it.each([true, false])(
         />,
       );
     expect(render()).not.toContain("border-dashed");
-    expect(render()).toContain("height:64px");
+    expect(render()).not.toContain("stroke-dasharray");
     const html = render("260.00");
-    expect(html).toContain("height:32px");
-    expect(html).toContain("1.25rem + 64px");
+    expect(html).toContain('stroke-dasharray="5 4"');
+    const height = (svg: string) =>
+      Number(/d="M[\d.]+ ([\d.]+) C/.exec(svg)?.[1]);
+    expect(height(html)).toBeGreaterThan(height(render()));
     expect(html).toContain('aria-hidden="true">$260</span>');
     expect(html.match(/\$260\.00/g)).toHaveLength(1);
   },

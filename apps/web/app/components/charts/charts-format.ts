@@ -151,6 +151,25 @@ export function addAmounts(amounts: readonly string[]): string {
   return (total < 0n ? "-" : "") + whole + decimals;
 }
 
+function share(
+  value: bigint,
+  total: bigint,
+  percent: ReturnType<typeof percentFormatter>,
+) {
+  const size = value < 0n ? -value : value;
+  const tenths = (size * 2000n + total) / (total * 2n);
+  if (tenths === 0n && value !== 0n) {
+    return value > 0n ? `<${percent(1n)}` : `>${percent(-1n)}`;
+  }
+  return percent(value < 0n ? -tenths : tenths);
+}
+
+/** A change relative to a positive baseline, with the same precision as shares. */
+export function percentOf(amount: string, baseline: string) {
+  const [value, total] = toScaledIntegers([amount, baseline]);
+  return total > 0n ? share(value, total, percentFormatter("en-US")) : null;
+}
+
 /**
  * Share of the known total, rounded half away from zero to one decimal place
  * with integer arithmetic. Follows ADR 0008: negative amounts keep their sign,
@@ -168,12 +187,7 @@ export function sharesOfTotal(
   return amounts.map((amount) => {
     if (!isKnown(amount)) return null;
     const value = values[next++];
-    const size = value < 0n ? -value : value;
-    const tenths = (size * 2000n + total) / (total * 2n);
-    if (tenths === 0n && value !== 0n) {
-      return value > 0n ? `<${percent(1n)}` : `>${percent(-1n)}`;
-    }
-    return percent(value < 0n ? -tenths : tenths);
+    return share(value, total, percent);
   });
 }
 
