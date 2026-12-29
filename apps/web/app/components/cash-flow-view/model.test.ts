@@ -6,6 +6,7 @@ import { addAmounts } from "../charts/charts-format";
 import {
   flow,
   opening,
+  categoryLine,
   categoryAmount,
   categoryChange,
   ledgerLabel,
@@ -239,3 +240,13 @@ it("reopens the original row and selected date against refreshed categories", ()
   );
   expect(opening(periods, target, categories).panel).toBeUndefined();
 });
+
+it.each(["health", "shopping"] as const)(
+  "keeps the shared %s color on ink",
+  (id) => {
+    expect(categoryLine(id, "12.80", categories)).toMatchObject({
+      key: id,
+      fill: palette[`on-ink-${id}`],
+    });
+  },
+);

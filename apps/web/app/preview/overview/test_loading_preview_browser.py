@@ -125,10 +125,10 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             if gates.pop(f"fail_{name}", None) or f"down_{name}" in gates:
                 self.send_error(503)
                 return
-            if "start=" in self.path and gates.pop("fail_month", None):
+            if "start=" in self.path and gates.pop("fail_month", None) is not None:
                 self.send_error(503)
                 return
-            if name == "overview" and gates.pop("fail_once", None):
+            if name == "overview" and gates.pop("fail_once", None) is not None:
                 gates[name].clear()
                 self.send_error(503)
                 return
@@ -355,41 +355,26 @@ def test_one_failed_request(
 
 
 @pytest.mark.parametrize("width", [1280, 700, 360])
-def test_spending_before_transactions(
+def test_rows_do_not_wait_for_review_or_recurring(
     page: Page, gates: dict[str, Event], width: int
 ) -> None:
-    page.set_viewport_size({"width": width, "height": 900})
-    observe_layout_shifts(page)
+    page.set_viewport_size({"width": width, "height": 780})
     page.goto("/transactions", wait_until="commit")
     main = page.get_by_role("main")
-    scene = main.locator(".scene")
-    expect(scene).to_contain_text("Loading spending…")
-    expect(scene).not_to_contain_text("$")
-    height = scene.evaluate("el => el.offsetHeight")
-    gates["fail_month"] = Event()
-    gates["cash-flow"].set()
-    expect(scene).to_contain_text("Spent in Dec 2025 (partial)$5.00$100.00 came in")
-    went = main.get_by_role("region", name="Where December 2025 went")
-    expect(went).to_have_count(0)
-    main.get_by_role("button", name="Try again: Categories").click()
-    expect(went.get_by_role("link", name="Dining $5.00")).to_be_visible()
-    assert scene.evaluate("el => el.offsetHeight") == height
-
-    slider = scene.get_by_role("slider", name="Spending by month")
-    slider.press("End")
-    expect(slider).to_have_attribute(
-        "aria-valuetext", "Dec 2025: $5.00 spent (partial). $100.00 came in"
-    )
-    expect(scene.locator("[data-part=selected]")).to_be_visible()
-    expect(scene.locator("circle")).to_have_count(1)  # Only the sun.
-    slider.press("Escape")
-    expect(scene.locator("[data-part=selected]")).to_have_count(0)
-
+    expect(main.get_by_text("Loading transactions…").first).to_be_visible()
     gates["accounts"].set()
     gates["transactions"].set()
-    expect(main.get_by_role("row").filter(has_text="Synthetic cafe")).to_be_visible()
-    expect(scene).to_contain_text("Accounts: Synthetic savings")
-    assert_stable_layout(page)
+    row = main.get_by_role("row").filter(has_text="Synthetic cafe")
+    expect(row).to_be_in_viewport(ratio=1)
+    expect(main.locator(".scene")).to_have_count(0)
+    gates["recurring-payments"].set()
+    gates["cash-flow"].set()
+    main.get_by_role("button", name="Needs review").press("Enter")
+    expect(main.get_by_text("Nothing needs review.")).to_be_visible()
+    main.get_by_role("button", name="Recurring", exact=True).press("Enter")
+    expect(main.get_by_text("No matching recurring payments")).to_be_visible()
+    main.get_by_role("button", name="All", exact=True).press("Enter")
+    expect(row).to_be_in_viewport(ratio=1)
 
 
 def test_alert_without_cash_flow_or_names(

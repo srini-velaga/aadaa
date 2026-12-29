@@ -1,15 +1,10 @@
-import { Loading } from "../../../components/report";
 import { PageTitle } from "../../../components/shell";
-import { PendingSpending } from "../../../components/spending/monthly-spending";
-
+import { PendingTransactions } from "../../../components/transactions/transaction-results";
 export default function LoadingTransactions() {
   return (
     <>
       <PageTitle>Transactions</PageTitle>
-      <PendingSpending />
-      <div className="mt-8">
-        <Loading name="Transactions" announce={false} />
-      </div>
+      <PendingTransactions announce={false} />
     </>
   );
 }

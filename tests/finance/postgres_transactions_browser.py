@@ -30,6 +30,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_text("No transactions yet")).to_be_visible()
         seed(demo)
         seed_history(demo)
+        page.set_viewport_size({"width": 360, "height": 780})
         page.reload()
         rows = page.locator("[data-transaction-id]")
         ordered = sorted(
@@ -50,6 +51,16 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             ]
 
         first_page = visible(50)
+        expect(page.get_by_role("searchbox")).to_be_in_viewport()
+        expect(page.locator(".scene")).to_have_count(0)
+        first = page.locator("tr:has([data-transaction-id])").first
+        expect(first).to_be_in_viewport(ratio=1)
+        assert first.evaluate("""row => {
+          const r = row.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left+16,r.bottom-5);
+          return scrollY === 0 && row.contains(hit)
+        }""")
+        page.set_viewport_size({"width": 1280, "height": 900})
         assert len(ordered) > 50
         more = page.get_by_role("button", name="Load more", exact=True)
         for offset in range(0, len(ordered), 50):
@@ -101,23 +112,26 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_label("To", exact=True)).to_have_value(str(day))
         expect(rows).to_have_count(sum(row.posted_on == day for row in ordered))
 
-        # The spending covers all accounts and names its month, whatever the filters.
-        # A part that is still arriving waits, hidden, outside of main for a moment.
-        scene = page.get_by_role("main").locator(".scene")
+        # Trends keeps the chart. Filter handoffs still focus results.
+        page.goto(url + "/trends")
+        scene = page.get_by_role("main").locator(".scene").first
         expect(scene).to_contain_text("Spent in Dec 2025")
         expect(scene).to_contain_text("$3,283.13")
         expect(scene).to_contain_text("$2,600.00 came in")
-        month = page.get_by_role("region", name="Where December 2025 went")
-        month.get_by_role("link", name="Groceries").click()
-        expect(page).to_have_url(
-            route + "?start=2025-12-01&end=2026-01-01&category=groceries"
-        )
-        # The list is below the spending, so a link to part of it goes there.
+        slider = scene.get_by_role("slider", name="Spending by month")
+        slider.press("End")
+        expect(scene.locator("[data-part=selected]")).to_be_visible()
+        slider.press("Escape")
+        expect(scene.locator("[data-part=selected]")).to_have_count(0)
+        scene.get_by_text("View monthly cash flow as a table").click()
+        expect(scene.get_by_role("table")).to_contain_text("$3,283.13")
+        page.goto(route + "?start=2025-12-01&end=2026-01-01&category=groceries")
+        expect(rows.first).to_be_visible()
         expect(page.get_by_role("heading", name="Results")).to_be_focused()
         expect(page.get_by_role("search")).to_be_in_viewport()
         for cell in page.get_by_role("cell", name="Groceries", exact=True).all():
             expect(cell).to_be_visible()
-        expect(scene).to_contain_text("$3,283.13")
+        expect(scene).to_have_count(0)
 
         link = route + "?status=pending&search=cafe"
         page.goto(link)
@@ -161,12 +175,11 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(alert).to_contain_text("Transactions could not be loaded")
         with demo.begin() as conn:
             conn.exec_driver_sql("GRANT SELECT ON accounts TO finance_demo_reader")
-        # The spending above the list failed too. Each is tried again by itself.
-        spending = page.get_by_role("button", name="Try again: Spending")
-        expect(spending).to_be_visible()
         page.get_by_role("button", name="Try again", exact=True).click()
         expect(rows).to_have_count(len(first_page))
-        spending.click()
-        expect(scene).to_contain_text("$3,283.13")
+        page.get_by_role("button", name="Needs review").click()
+        review = page.get_by_role("button", name="Try again: Questions to review")
+        review.click()
+        expect(review).to_have_count(0)
         assert not direct
         browser.close()

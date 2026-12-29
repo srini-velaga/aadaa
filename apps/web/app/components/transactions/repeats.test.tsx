@@ -51,7 +51,7 @@ const list = (changes: Partial<Payment> = {}) =>
   repeatsOf({ payments: [{ ...series, ...changes }] } as Recurring);
 const noop = () => {};
 
-const rows = (repeats = list()) =>
+const rows = (repeats = list(), recurringOnly = false) =>
   renderToStaticMarkup(
     <TransactionResults
       state={{
@@ -62,6 +62,7 @@ const rows = (repeats = list()) =>
       accounts={null}
       categories={syntheticTransactionCategories}
       repeats={repeats}
+      recurringOnly={recurringOnly}
       onOpen={noop}
       onLoadMore={noop}
       onRetry={noop}
@@ -80,6 +81,15 @@ const detail = (changes: Partial<Payment> = {}) =>
       onClose={noop}
     />,
   );
+
+it("filters by exact series IDs and never matches a lookalike or dropped series", () => {
+  const html = rows(list(), true);
+  expect(html).toContain('data-transaction-id="bill"');
+  expect(html).not.toContain("lookalike");
+  expect(rows(list({ dropped: true }), true)).toContain(
+    "No matching recurring payments",
+  );
+});
 
 it("marks only the payments that the series lists", () => {
   // Once for wide screens and once in the line on phones, for one of the two rows.

@@ -64,6 +64,9 @@ it("offers nothing to save in the demo", () => {
 it("takes no room when nothing waits", () => {
   const none = { transfers: [], cards: [] };
   expect(render(<NeedsReview review={none} accounts={accounts} />)).toBe("");
+  expect(
+    render(<NeedsReview review={none} accounts={accounts} showEmpty />),
+  ).toContain("Nothing needs review.");
 });
 
 it("keeps an answered pair, so that it can be taken back", () => {

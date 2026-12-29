@@ -16,8 +16,7 @@ import type {
   UpdateLeftOutInput,
   UpdateLeftOutResult,
 } from "../../components/transactions/transactions.types";
-import { monthRange } from "../../components/overview/period";
-import { readPrivate } from "../../session/read";
+
 import type { Session } from "../../session/session";
 import { codeRefusal, confirmWithCode } from "../../session/new-code";
 import { filterQuery, readCategory } from "./filters";
@@ -103,17 +102,6 @@ export function privateSource(session: Session) {
         return null;
       }
     },
-
-    loadCashFlow: () =>
-      readPrivate(session, (api, options) => api.GET("/v1/cash-flow", options)),
-
-    loadMonth: (period: string) =>
-      readPrivate(session, (api, options) =>
-        api.GET("/v1/cash-flow", {
-          ...options,
-          params: { query: monthRange(period) },
-        }),
-      ),
 
     loadPage: (query: TransactionQuery) =>
       readPage(query, (filters) =>
