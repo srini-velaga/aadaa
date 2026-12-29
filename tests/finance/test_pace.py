@@ -283,6 +283,20 @@ def test_it_tells_when_a_transaction_could_not_be_saved(
     gaps = [Unsaved(frozenset({(CARD, day)}))]
     found = spending_pace(OWNER, ACCOUNTS, rows, (), NOW, gaps, heard=heard)
     assert found.partial is partial
+    # A transfer can have its other side in the month after.
+    edge = Unsaved(frozenset({(CARD, date(2026, 8, 30))}))
+    found = spending_pace(OWNER, ACCOUNTS, rows, (), NOW, [edge], heard=heard)
+    assert found.partial
+    # One without a date can't be from after its account was closed.
+    closed = [
+        replace(a, archived_at=datetime(2026, 5, 2, tzinfo=UTC))
+        if a.id == SAVINGS
+        else a
+        for a in ACCOUNTS
+    ]
+    old = Unsaved(frozenset({(SAVINGS, None)}))
+    found = spending_pace(OWNER, closed, rows, (), NOW, [old], heard=heard)
+    assert not found.partial
     # An older version that is still stored can be wrong too.
     stored = Unsaved(frozenset({(CARD, date(2026, 7, 4))}), frozenset({rows[0].id}))
     found = spending_pace(OWNER, ACCOUNTS, rows, (), NOW, [stored], heard=heard)

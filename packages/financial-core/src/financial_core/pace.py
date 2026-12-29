@@ -1,6 +1,6 @@
 """What was spent so far this month, beside the usual pace. See ADR 0048."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -88,7 +88,6 @@ def spending_pace(
     known. For the others, it is the day of their newest row.
     """
     accounts, transactions = list(accounts), list(transactions)
-    unsaved = list(unsaved)
     this_month = today.replace(day=1)
     *earlier, now = monthly_cash_flow(
         owner_id,
@@ -146,17 +145,8 @@ def spending_pace(
         )
         if until and until < today
         else (),
-        partial=any(_touches(gap, shown, transactions) for gap in unsaved),
+        partial=any(m.unsaved for m in (*earlier, now) if m.month in shown),
     )
-
-
-def _touches(
-    gap: Unsaved, months: Collection[date], transactions: Iterable[Transaction]
-) -> bool:
-    """Whether these months may lack it. Without a date, it can be in any of them."""
-    days = {day for _, day in gap.places}
-    days |= {row.posted_on for row in transactions if row.id in gap.stored}
-    return any(day is None or day.replace(day=1) in months for day in days)
 
 
 def _by_day(flow: CashFlow | None, length: int) -> list[Money]:
