@@ -59,8 +59,10 @@ describe("spending beside the usual pace", () => {
       "Spent in December 2026UnavailableNo comparison yet",
     );
     expect(text(html)).toContain(
-      "Nothing is known yet about this month from Synthetic travel card.",
+      "Nothing is known yet about this month from Synthetic travel card. Archive an account that you no longer use.",
     );
+    expect(text(html)).not.toContain("once an account has posted");
+    expect(text(html)).not.toContain("Your usual pace starts");
     expect(html).not.toContain('role="slider"');
   });
 

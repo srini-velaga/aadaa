@@ -48,7 +48,7 @@ function numbered(length: number, picked: number) {
 }
 
 function Picture({
-  pace: { days, through, currency },
+  pace: { days, currency },
   known,
   picked,
   pick,
@@ -96,33 +96,31 @@ function Picture({
     currency,
     "en-US",
   );
-  const { day } = days[Math.max(current, 0)];
+  const { day } = days[current];
   const end = days.length - 1;
   const usualEnd = usual.y[end];
   return (
     <div
-      {...(through && {
-        ...slider,
-        "aria-label": "Spending by day",
-        "aria-describedby": id,
-        "aria-valuetext": [
-          date(day),
-          `${money(days[current].spent)} spent`,
-          beside(days[current]),
-        ]
-          .filter(Boolean)
-          .join(", "),
-        onPointerDown: (event) => {
-          before.current = picked;
-          slider.onPointerDown(event);
-        },
-        // The finger scrolls the page, so it picked nothing.
-        onPointerCancel: () => pick(before.current),
-        onKeyDown: (event) => {
-          if (event.key === "Escape") pick(null);
-          else slider.onKeyDown(event);
-        },
-      })}
+      {...slider}
+      aria-label="Spending by day"
+      aria-describedby={id}
+      aria-valuetext={[
+        date(day),
+        `${money(days[current].spent)} spent`,
+        beside(days[current]),
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      onPointerDown={(event) => {
+        before.current = picked;
+        slider.onPointerDown(event);
+      }}
+      // The finger scrolls the page, so it picked nothing.
+      onPointerCancel={() => pick(before.current)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") pick(null);
+        else slider.onKeyDown(event);
+      }}
       className="absolute inset-0 touch-pan-y rounded-b-[1.75rem] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink"
     >
       <span id={id} className="sr-only">
@@ -235,7 +233,7 @@ const cell = "py-2 pr-4 text-right whitespace-nowrap tabular-nums";
 const header = "py-2 pr-4 font-semibold";
 
 function Data({ pace }: { pace: Pace }) {
-  const { days, months, through } = pace;
+  const { days, months } = pace;
   return (
     <details className="min-w-0 basis-full text-ink">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 leading-6 font-semibold focus-visible:outline-2 focus-visible:outline-ink">
@@ -257,11 +255,9 @@ function Data({ pace }: { pace: Pace }) {
                 <th scope="col" className={header}>
                   Month
                 </th>
-                {through && (
-                  <th scope="col" className={header + " text-right"}>
-                    By the same day
-                  </th>
-                )}
+                <th scope="col" className={header + " text-right"}>
+                  By the same day
+                </th>
                 <th scope="col" className={header + " text-right"}>
                   Whole month
                 </th>
@@ -273,7 +269,7 @@ function Data({ pace }: { pace: Pace }) {
                   <th scope="row" className="py-2 pr-4 font-normal">
                     {periodName(month)}
                   </th>
-                  {through && <td className={cell}>{money(by_now)}</td>}
+                  <td className={cell}>{money(by_now)}</td>
                   <td className={cell}>{money(total)}</td>
                 </tr>
               ))}
@@ -327,7 +323,7 @@ function note(
   return [
     pace.held_back_by.length > 0 &&
       (pace.through === null
-        ? `Nothing is known yet about this month from ${names}.`
+        ? `Nothing is known yet about this month from ${names}. Archive an account that you no longer use.`
         : late > LATE_DAYS &&
           `Nothing newer is known from ${names}, so the comparison ends there.`),
     months.length === 0 &&
@@ -335,6 +331,7 @@ function note(
       `Your usual pace starts in ${periodName(ready_in)}. It takes ${needed_months} full months, and there ${full_months === 1 ? "is" : "are"} ${full_months || "none"} so far.`,
     months.length === 0 &&
       !ready_in &&
+      !pace.held_back_by.length &&
       "Your spending appears here once an account has posted transactions in USD.",
   ].filter((text) => typeof text === "string");
 }
@@ -358,7 +355,7 @@ export function PaceScene({
   const [picked, pick] = useState<number | null>(null);
   const known = pace?.through ? Number(pace.through.slice(8)) : 0;
   const day = pace?.days[picked ?? known - 1];
-  const drawn = pace && (known > 0 || pace.months.length > 0);
+  const drawn = pace && known > 0;
   return (
     <div className="scene">
       <div className={sceneTile}>

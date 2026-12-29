@@ -212,7 +212,7 @@ def test_an_account_from_a_file_is_known_until_its_newest_row() -> None:
     found = pace(THREE, heard={CARD: NOW})
     assert (found.through, found.now) == (None, None)
     assert found.held_back_by == (CHECKING,)
-    assert {d.spent for d in found.days} == {None}
+    assert {(d.spent, d.usual) for d in found.days} == {(None, None)}
 
 
 def test_a_card_that_went_quiet_still_holds_it_back() -> None:
@@ -224,23 +224,27 @@ def test_a_card_that_went_quiet_still_holds_it_back() -> None:
     rows = [*quiet, *other]
     found = pace(rows, heard={CHECKING: NOW, CARD: date(2026, 9, 28)})
     assert (found.through, found.held_back_by) == (None, (CARD,))
+    # There are enough months, so no date is promised for more.
+    assert (found.months, found.full_months, found.ready_in) == ((), 6, None)
     # The bank still answers, so the card wasn't used.
     found = pace(rows, heard={CHECKING: NOW, CARD: NOW})
     assert (found.through, now(found).usual) == (NOW, usd("1600.00"))
 
 
-def test_a_month_without_its_end_is_not_full() -> None:
-    december = [*THREE, *month("2026-12", "2140")]
+def test_an_old_account_holds_nothing_back_before_there_is_a_usual_pace() -> None:
+    rows = [row(f"2026-{m}-02", "-9", RENT, "Landlord", CHECKING) for m in (10, 11, 12)]
+    found = pace([*rows, row("2026-10-02", "-5")], heard={CHECKING: NOW})
+    assert (found.through, now(found).spent, now(found).usual) == (NOW, usd("9"), None)
+
+
+def test_a_month_without_its_end_is_not_compared() -> None:
+    rows = [*THREE, *month("2026-12", "2140")]
     today = date(2027, 1, 3)
-    behind = {CHECKING: today, CARD: date(2026, 12, 20)}
-    found = pace(december, today, heard=behind)
-    assert (found.through, found.held_back_by) == (None, (CARD,))
-    assert [f"{m.month:%m}" for m in found.months] == ["11", "10", "09"]
-    # The last day of a month is enough only once it is over.
-    behind = {CHECKING: today, CARD: date(2026, 12, 31)}
-    assert len(pace(december, today, heard=behind).months) == 3
-    behind = {CHECKING: today, CARD: date(2027, 1, 1)}
-    assert len(pace(december, today, heard=behind).months) == 4
+    # Not even on its last day, because that wasn't over yet.
+    found = pace(rows, today, heard={CHECKING: today, CARD: date(2026, 12, 31)})
+    assert (found.through, found.held_back_by, found.months) == (None, (CARD,), ())
+    found = pace(rows, today, heard={CHECKING: today, CARD: date(2027, 1, 1)})
+    assert [f"{m.month:%m}" for m in found.months] == ["12", "11", "10", "09"]
 
 
 def test_an_archived_or_unused_account_holds_nothing_back() -> None:

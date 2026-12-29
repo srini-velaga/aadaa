@@ -36,16 +36,14 @@ class PaceDay(BaseModel):
         description=(
             "The middle one of what the full months before had spent by this day. The "
             "last day of the month stands for the end of those months. Null until "
-            "there are enough."
+            "there are enough, and when no day of this month is known."
         )
     )
 
 
 class PaceMonth(BaseModel):
     month: Month
-    by_now: Amount = Field(
-        description="Spent by the same day. Null when that day is not known."
-    )
+    by_now: str = Field(description="Spent by the same day.")
     total: str = Field(description="Spent in the whole month.")
 
 
@@ -96,7 +94,7 @@ def _answer(found: SpendingPace) -> Pace:
         months=[
             PaceMonth(
                 month=label(each.month),
-                by_now=_text(each.by_now),
+                by_now=_text(each.by_now) or "",
                 total=_text(each.total) or "",
             )
             for each in found.months

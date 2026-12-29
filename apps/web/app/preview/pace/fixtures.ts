@@ -31,6 +31,7 @@ function build({
   >,
   enough = true,
 }): Pace {
+  const compared = enough && through !== null;
   const mine = byDay(length, spent);
   const typical = byDay(length, usual);
   const days = mine.map((amount, index) => {
@@ -38,7 +39,7 @@ function build({
     return {
       day: `${month}-${String(index + 1).padStart(2, "0")}`,
       spent: known ? cents(amount) : null,
-      usual: enough ? cents(typical[index]) : null,
+      usual: compared ? cents(typical[index]) : null,
       difference: known && enough ? cents(amount - typical[index]) : null,
     };
   });
@@ -48,12 +49,12 @@ function build({
     month,
     through: through === null ? null : days[through - 1].day,
     days,
-    months: enough
+    months: compared
       ? [
           { month: "2026-11", by_now: "2460.00", total: "3120.00" },
           { month: "2026-10", by_now: "2700.00", total: "3410.50" },
           { month: "2026-09", by_now: "2300.00", total: "3005.25" },
-        ].map((each) => (through === null ? { ...each, by_now: null } : each))
+        ]
       : [],
     full_months: enough ? 3 : 1,
     needed_months: 3,

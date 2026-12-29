@@ -24,7 +24,7 @@ class PaceDay:
     day: date
     # None after the last day that is known.
     spent: Money | None
-    # None until there are enough full months.
+    # None until there are enough full months, and when no day of this month is known.
     usual: Money | None
 
     @property
@@ -41,8 +41,8 @@ class PaceMonth:
 
     # Its first day.
     month: date
-    # Until the same day as this month. None when that day isn't known.
-    by_now: Money | None
+    # Until the same day as this month.
+    by_now: Money
     total: Money
 
 
@@ -55,7 +55,7 @@ class SpendingPace:
     through: date | None
     # Every day of the month.
     days: tuple[PaceDay, ...]
-    # Newest first. Empty until there are enough.
+    # Newest first. Empty when there is no usual pace.
     months: tuple[PaceMonth, ...]
     # How many the usual pace uses, or how many there are so far.
     full_months: int
@@ -96,28 +96,25 @@ def spending_pace(
     ).months
     first = first_days(accounts, transactions)
     full = full_months(earlier, now, first)
+    enough = len(full) >= NEEDED_MONTHS
 
     known = known_until(accounts, transactions, today, heard or {})
     # Nothing more can come from a closed account.
     known |= {account.id: today for account in accounts if account.archived_at}
-    # Also those that only the usual pace has. Without news from them, less spent than
-    # usual would mean nothing.
-    flows = [earlier[-1].flow, now.flow, *(flow for _, flow in full)]
+    flows = [earlier[-1].flow, now.flow]
+    if enough:
+        # Also what only the usual pace has. Without news from there, less spent than
+        # usual would mean nothing.
+        flows += [flow for _, flow in full]
     used = {row.account_id for flow in flows if flow for row in flow.spent}
     until = min((known[account_id] for account_id in used), default=None)
+    # From then on, every month before this one is known to its end.
     through = until if until and until >= this_month else None
-    # A month is not full while the end of it is missing.
-    full = [
-        (month, flow)
-        for month, flow in full
-        if until and month_shift(month, 1) <= until
-    ]
-    enough = len(full) >= NEEDED_MONTHS
 
     length = (month_shift(this_month, 1) - this_month).days
     spent = _by_day(now.flow, length)
     # The last day stands for the end of the other months too, however long they are.
-    before = [_by_day(flow, length) for _, flow in full] if enough else []
+    before = [_by_day(flow, length) for _, flow in full] if enough and through else []
     return SpendingPace(
         month=this_month,
         through=through,
@@ -126,18 +123,15 @@ def spending_pace(
                 day=this_month + timedelta(days=at),
                 spent=spent[at] if through and at < through.day else None,
                 usual=Money(usual_month(month[at].amount for month in before), "USD")
-                if enough
+                if before
                 else None,
             )
             for at in range(length)
         ),
         months=tuple(
-            PaceMonth(
-                month=month,
-                by_now=days[through.day - 1] if through else None,
-                total=flow.spending,
-            )
+            PaceMonth(month=month, by_now=days[through.day - 1], total=flow.spending)
             for (month, flow), days in zip(full, before, strict=False)
+            if through
         ),
         full_months=len(full),
         ready_in=None if enough else enough_months_in(earlier, now, first, len(full)),

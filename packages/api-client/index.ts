@@ -3767,7 +3767,7 @@ export interface components {
             spent: string | null;
             /**
              * Usual
-             * @description The middle one of what the full months before had spent by this day. The last day of the month stands for the end of those months. Null until there are enough.
+             * @description The middle one of what the full months before had spent by this day. The last day of the month stands for the end of those months. Null until there are enough, and when no day of this month is known.
              */
             usual: string | null;
         };
@@ -3775,9 +3775,9 @@ export interface components {
         PaceMonth: {
             /**
              * By Now
-             * @description Spent by the same day. Null when that day is not known.
+             * @description Spent by the same day.
              */
-            by_now: string | null;
+            by_now: string;
             /**
              * Month
              * @description YYYY-MM, as the cash flow breakdown has it.

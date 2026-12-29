@@ -32,11 +32,12 @@ A bank that was last heard from on the 12th says nothing about the 15th. So both
 
 - Every account that was spent from in this month, the last one or a month behind the usual pace
   holds it back. A card whose bank went quiet would otherwise look like saving.
+- Before there is a usual pace, only this month and the last one count for that.
 - A linked account is known until its last successful update, a closed one until today, and any other
   until its newest row. This is `known_until` of [0044](0044-recurring-payments.md).
-- When that day was before this month, there is no comparison. The accounts behind it are named.
+- When that day was before this month, nothing is compared, because the end of the last month may be
+  missing too. The accounts behind it are named.
 - After it, what is already known of this month is not drawn, because it is not all.
-- A month before counts as full only once every one of these accounts is known until its end.
 
 Late rows, corrections and answers about transfers change both sides on the next read. Nothing is
 stored.
@@ -49,8 +50,9 @@ stored.
 - The months are those of 0043 and 0045. So a bank transaction that could not be saved, an account
   without transactions and other currencies are missing on both sides. The coverage below the figure
   says so for this month.
-- An uploaded or typed-in account that is no longer used hides the comparison until it is archived,
-  or for up to six months. Nothing tells that apart from one that waits for its next file.
+- An account that is no longer used and has no working bank link hides the comparison until it is
+  archived, or for up to six months. That can be an upload, a typed-in one, or one whose bank was
+  disconnected. Nothing tells it apart from one that waits for news, so the page says to archive it.
 - A new card hides the comparison until three full months have it.
 
 ## API
