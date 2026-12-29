@@ -25,8 +25,8 @@ Everything below is our own detail.
 - **One name.** A payer or merchant is named below a change when it made up at least half of it in the
   same direction. “Accounted for $112” leaves $33 for everyone else, which the details show. When the
   others went the other way, both are said: “Corner Café +$200.00, others -$55.00”.
-- **Several texts.** Where the texts of one name differ in more than their digits, only what they
-  share is said, such as “AMAZON”. “PAYPAL” alone names nobody.
+- **Several texts.** Where the texts of one name differ, only the words that all of them begin with
+  are said, such as “AMAZON”. “PAYPAL” alone names nobody. The details use the same words.
 - **Without a name.** When a transaction in that category, or in that income, has no name in either
   month, nobody is named. It could belong to any of them. Nor is anyone for checks, cash, deposits and
   cards that aren't linked, in whatever category, where the text does not say who it was.

@@ -206,8 +206,13 @@ def test_a_text_that_only_says_how_it_was_paid_names_nobody(
     [
         (("PAYPAL *STEAM4029", "PAYPAL *EBAY9912"), None),
         (("ZELLE FROM ANNA22", "ZELLE FROM BEN77"), None),
-        (("AMAZON MKTPL*2K4RT81", "AMAZON MKTPL*9B1ZZ77"), "AMAZON"),
-        (("MOBIL #1234", "MOBIL #5678"), "MOBIL #5678"),
+        (("AMAZON MKTPL*2K4RT81", "AMAZON MKTPL*9B1ZZ77"), "AMAZON MKTPL"),
+        (("AMAZON.COM*2K4 SEATTLE WA", "AMAZON.COM*2B9 SEATTLE WA"), "AMAZON.COM"),
+        (("PAYPAL *STEAM4029 CA", "PAYPAL *EBAY9912 CA"), None),
+        (("SQ *CAFE12 SEATTLE WA", "SQ *CAB345 SEATTLE WA"), None),
+        (("ANNA22 SEATTLE", "BEN77 SEATTLE"), None),
+        (("MOBIL #1234", "Mobil #5678"), "Mobil"),
+        (("NOODLE BAR", "NOODLE BAR 12"), "NOODLE BAR"),
     ],
 )
 def test_only_what_the_texts_have_in_common_is_named(
@@ -226,20 +231,31 @@ def test_only_what_the_texts_have_in_common_is_named(
     assert (headline.party.name if headline.party else None) == name
 
 
-def test_several_payers_are_not_listed_as_one_of_them() -> None:
+@pytest.mark.parametrize(
+    ("texts", "name"),
+    [
+        (("ZELLE FROM ANNA22", "ZELLE FROM BEN77"), "ZELLE"),
+        (("ZELLE FROM 5551234", "ZELLE FROM 5559876"), "ZELLE"),
+        (("ANNA22 ZELLE", "BEN77 ZELLE"), "zelle"),
+        (("CHECK 1020", "CHECK 1020"), "CHECK 1020"),
+    ],
+)
+def test_several_payers_are_not_listed_as_one_of_them(
+    texts: tuple[str, str], name: str
+) -> None:
     december = month("2026-12", (CAFE, "-100", DINING), ("Noodles", "-60", DINING))
     found = changed(
         [
             *NOVEMBER,
             *december,
-            row("2026-12-12", "200", PAY, "ZELLE FROM ANNA22", CHECKING),
-            row("2026-12-13", "300", PAY, "ZELLE FROM BEN77", CHECKING),
+            row("2026-12-12", "200", PAY, texts[0], CHECKING),
+            row("2026-12-13", "300", PAY, texts[1], CHECKING),
         ]
     )
     assert found is not None
     assert [(name, share.amount) for name, share in found.sources] == [
         ("Employer", usd("7700")),
-        ("ZELLE", usd("500")),
+        (name, usd("500")),
     ]
 
 

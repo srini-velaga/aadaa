@@ -5,6 +5,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from itertools import takewhile
+from os.path import commonprefix
 from uuid import UUID
 
 from financial_core.accounts import Money
@@ -14,6 +16,7 @@ from financial_core.breakdown import (
     Share,
     Vendor,
     income_sources,
+    vendor_key,
     vendors,
 )
 from financial_core.category_rules import is_number
@@ -122,7 +125,9 @@ def what_changed(month: PeriodFlow, before: PeriodFlow) -> WhatChanged | None:
         said = _largest([*said, Headline(ChangePart.KEPT, None, kept, None)])
     return WhatChanged(
         headlines=tuple(said),
-        sources=tuple((_shared(payer), payer.share) for payer in payers),
+        sources=tuple(
+            (_shared(payer) or vendor_key(payer.name), payer.share) for payer in payers
+        ),
         categories=categories,
     )
 
@@ -149,17 +154,31 @@ def _small(change: Money) -> bool:
 
 
 def _shared(party: Vendor) -> str | None:
-    """What all its texts have in common, or the newest where they only differ in digits.
+    """The words that all its texts begin with, or None without any.
 
-    "PAYPAL *STEAM4029" and "PAYPAL *EBAY9912" only share the first word.
+    "PAYPAL *STEAM4029 CA" and "PAYPAL *EBAY9912 CA" only share "PAYPAL".
     """
-    seen = {_letters(row.merchant) for row in party.transactions}
-    if len(seen) == 1 and party.count == len(party.transactions):
-        return party.name
-    known = _without_numbers(party.name or "")
-    while known and known[-1].casefold() in ("to", "from"):
-        known.pop()
-    return " ".join(known) or party.name
+    texts = [" ".join((row.merchant or "").split()) for row in party.transactions]
+    if party.count > len(texts):
+        # The others are not listed. They can have other numbers.
+        words = takewhile(lambda word: not is_number(word), texts[0].split())
+        texts.append(" ".join(words))
+    newest = texts[0]
+    end = len(commonprefix([_plain(text) for text in texts]))
+    if any(text[end : end + 1].isalnum() for text in texts):
+        # Not a part of a word.
+        while end and newest[end - 1].isalnum():
+            end -= 1
+    found = newest[:end]
+    if any(len(text) > end for text in texts):
+        found = re.sub(r"[\W_]+$", "", found)
+        found = re.sub(r"\s+(to|from)$", "", found, flags=re.IGNORECASE)
+    return found or None
+
+
+def _plain(text: str) -> str:
+    """For comparing. It stays as long as it is, which a whole text may not."""
+    return "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
 
 
 def _name(party: Vendor) -> str | None:
