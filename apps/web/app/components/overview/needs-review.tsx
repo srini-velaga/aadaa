@@ -93,7 +93,16 @@ export function NeedsReview({
     const record = (save: CardSaveStatus) =>
       setSaves((before) => ({ ...before, [transactionId]: save }));
     record({ status: "saving" });
-    const result = await onAnswerCard!({ transactionId, counted, payments });
+    let result: AnswerCardResult;
+    try {
+      result = await onAnswerCard!({ transactionId, counted, payments });
+    } catch {
+      result = {
+        ok: false,
+        error:
+          "We could not confirm that your answer was saved. Try it again to be sure.",
+      };
+    }
     record(
       result.ok
         ? { status: "saved" }

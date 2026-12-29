@@ -92,6 +92,13 @@ def test_browser_unlinked_cards(
         shot("question-desktop")
         page.set_viewport_size({"width": 360, "height": 800})
 
+        # A lost connection says so, and the question can be answered again.
+        page.route("**/unlinked-card", lambda route: route.abort())
+        question.get_by_role("button", name="Count 3 payments as spending").click()
+        expect(question.get_by_role("alert")).to_contain_text("could not confirm")
+        assert not rules()
+        page.unroute("**/unlinked-card")
+
         # Another payment arrives meanwhile, so the number is asked again.
         pay("store-late", STORE, date(2026, 1, 2))
         question.get_by_role("button", name="Count 3 payments as spending").click()
