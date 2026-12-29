@@ -340,6 +340,15 @@ export function LookingAhead({
           <ChevronRight aria-hidden size={18} />
         </button>
       )}
+      {/* The demo is the same for everyone, so nothing can be set there. */}
+      {forecast && open && (
+        <Link
+          href="/transactions"
+          className="flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 focus-visible:outline-2"
+        >
+          Missing a bill? Add it from Transactions
+        </Link>
+      )}
       {ahead.saved && <Saved data={ahead.saved} show={show} />}
       {sheet === "due" && detail && (
         <DueSheet

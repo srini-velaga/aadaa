@@ -46,6 +46,7 @@ const series: Payment = {
       currency: "USD",
     },
   ],
+  schedule: null,
 };
 const list = (changes: Partial<Payment> = {}) =>
   repeatsOf({ payments: [{ ...series, ...changes }] } as Recurring);

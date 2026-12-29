@@ -70,6 +70,7 @@ owner by row security and foreign keys, are in the [export](0022-export-and-dele
 | `DELETE /v1/bill-schedules/{id}` | Removes it, and returns the recurring payments |
 | `GET /v1/recurring-payments` | Has the schedule in the payment that it is for |
 
+A payment that already belongs to another schedule is refused, so two tabs can't make one bill twice.
 A person can have 100. The demo has none.
 
 ## Rollout

@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { AutoMark } from "../category";
+import { BillControl } from "../bills/bill-control";
+import type { BillSource } from "../bills/draft";
 import { CategoryForm } from "./category-form";
 import { LeaveOutControl } from "./leave-out-control";
 import { money } from "../overview/format";
@@ -76,6 +78,8 @@ export interface TransactionDetailProps {
   repeat?: Payment;
   /** Without it, the address says which payment to show, as in the demo. */
   onOpenPayment?: OpenPayment;
+  /** Without it, the schedule of a payment can't be set here. */
+  bills?: BillSource;
   /** Without it, the detail does not ask about transfers. */
   onAnswerTransfer?: (input: AnswerTransferInput) => void;
   onClose: () => void;
@@ -125,6 +129,7 @@ export function TransactionDetail({
   onAnswerTransfer,
   repeat,
   onOpenPayment,
+  bills,
   onClose,
 }: TransactionDetailProps) {
   const id = useId();
@@ -137,6 +142,9 @@ export function TransactionDetail({
   const exclusion = describeExclusion(transaction, accounts, categories);
   const sign = transactionSign(transaction, accounts, categories, other);
   const { unlinkedCard } = transaction;
+  // Only what counts as spending can be expected again.
+  const canRepeat =
+    repeat ?? (!exclusion && transaction.amount.startsWith("-"));
   const asksAboutCard = onAnswerCard && (unlinkedCard || cardSave);
 
   useEffect(() => {
@@ -259,6 +267,14 @@ export function TransactionDetail({
             </Fact>
           ) : null}
         </dl>
+
+        {bills && canRepeat ? (
+          <BillControl
+            transactionId={transaction.id}
+            payment={repeat}
+            source={bills}
+          />
+        ) : null}
 
         {onSave ? (
           <CategoryForm

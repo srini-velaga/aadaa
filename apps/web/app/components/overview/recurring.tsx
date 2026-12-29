@@ -2,6 +2,14 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { BillForm } from "../bills/bill-form";
+import {
+  changeBill,
+  stopBill,
+  undoBill,
+  type BillResult,
+  type BillSource,
+} from "../bills/draft";
 import { CategoryIcon } from "../category";
 import { useCategories } from "../category-list";
 import { addAmounts } from "../charts/charts-format";
@@ -13,7 +21,12 @@ import { BigAmount, linkClass } from "./tile";
 
 type Choice = { id: string; dropped: boolean };
 type Request = Promise<Recurring | null>;
-type Source = { load: () => Request; save?: (choice: Choice) => Request };
+type Source = {
+  load: () => Request;
+  save?: (choice: Choice) => Request;
+  /** Without it, no schedule can be set here. */
+  bills?: BillSource;
+};
 export function demoChoice(list: Recurring, { id, dropped }: Choice) {
   const payments = list.payments.map((p) =>
     p.id === id ? { ...p, dropped } : p,
@@ -135,11 +148,15 @@ export function PaymentList({
   const [open, setOpen] = useState(selected);
   const [expanded, expand] = useState(false);
   const [busy, wait] = useState(false);
-  const [failed, fail] = useState(false);
+  const [failed, fail] = useState<string | false>(false);
+  const [editing, edit] = useState<string>();
+  /** What the last change of a schedule replaced. */
+  const [changed, setChanged] = useState<{ before: Payment; done: string }>();
   // A null target means the undo button. Undefined leaves focus where it is.
   const focus = useRef<string | null | undefined>(selected);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const undo = useRef<HTMLButtonElement>(null);
+  const { bills } = source;
   const visible = list.payments
     .filter((p) => !p.dropped)
     .sort((a, b) => Number(a.stopped) - Number(b.stopped));
@@ -151,7 +168,7 @@ export function PaymentList({
     focus.current = undefined;
     if (id === null) undo.current?.focus();
     else rows.current.get(id)?.focus();
-  }, [list, busy]);
+  }, [list, busy, editing]);
   async function choose(choice: Choice) {
     if (busy) return;
     wait(true);
@@ -159,7 +176,8 @@ export function PaymentList({
     const answer = source.save
       ? await source.save(choice)
       : demoChoice(list, choice);
-    if (!answer) fail(true);
+    if (!answer) fail("Could not be saved");
+    setChanged(undefined);
     const next = answer ?? (await source.load());
     if (next) {
       const item = next.payments.find((p) => p.id === choice.id);
@@ -172,6 +190,78 @@ export function PaymentList({
     }
     wait(false);
   }
+  /** Stops or removes a schedule, or takes the last change back. */
+  async function change(
+    before: Payment,
+    request: Promise<BillResult> | null,
+    done?: string,
+  ) {
+    if (!request) return;
+    wait(true);
+    fail(false);
+    const answer = await request;
+    if (answer.ok) {
+      // Without a schedule, it can be found by itself again, under another ID.
+      const [newest] = before.transactions;
+      const same =
+        answer.list.payments.find((p) => p.id === before.id) ??
+        answer.list.payments.find((p) =>
+          p.transactions.some(({ id }) => id === newest?.id),
+        );
+      focus.current = done ? null : same?.id;
+      setChanged(done ? { before, done } : undefined);
+      setOpen(done ? undefined : same?.id);
+      setList(answer.list);
+    } else fail(answer.error);
+    wait(false);
+  }
+  function actions(p: Payment, bills: BillSource) {
+    const name = merchant(p.name);
+    const button = {
+      type: "button",
+      className: action,
+      "aria-busy": busy,
+      "aria-disabled": busy,
+    } as const;
+    return (
+      <>
+        <button
+          {...button}
+          onClick={() => {
+            if (!busy) edit(p.id);
+          }}
+        >
+          {p.schedule?.stopped ? "Start again" : "Change schedule"}
+        </button>
+        {p.schedule && !p.stopped && (
+          <button
+            {...button}
+            onClick={() => {
+              if (!busy)
+                void change(p, stopBill(bills, p), `${name} is stopped.`);
+            }}
+          >
+            Stop
+          </button>
+        )}
+        {p.schedule && (
+          <button
+            {...button}
+            onClick={() => {
+              if (!busy)
+                void change(
+                  p,
+                  bills.remove(p.id),
+                  `The schedule of ${name} is removed.`,
+                );
+            }}
+          >
+            Remove schedule
+          </button>
+        )}
+      </>
+    );
+  }
   return (
     <div className={card + " relative tabular-nums"}>
       {failed && (
@@ -179,7 +269,7 @@ export function PaymentList({
           role="alert"
           className="absolute top-0 right-4 max-w-full rounded bg-white text-sm font-semibold text-error"
         >
-          Could not be saved
+          {failed}
         </span>
       )}
       {visible.length ? (
@@ -221,21 +311,52 @@ export function PaymentList({
                       " grid group rounded-[1.125rem] p-3 text-left hover:bg-page focus-visible:outline-2"
                     }
                     aria-expanded={current}
-                    onClick={() => setOpen(current ? undefined : p.id)}
+                    onClick={() => {
+                      setOpen(current ? undefined : p.id);
+                      edit(undefined);
+                    }}
                   >
                     <Details payment={p} />
                   </button>
                   {current && (
                     <div className="px-4 pt-2 pb-3">
                       <History payment={p} />
-                      <button
-                        className={action + " mt-2"}
-                        aria-busy={busy}
-                        aria-disabled={busy}
-                        onClick={() => choose({ id: p.id, dropped: true })}
-                      >
-                        Not recurring
-                      </button>
+                      {bills && editing === p.id ? (
+                        <BillForm
+                          start={changeBill(p)}
+                          source={bills}
+                          onSaved={(next, id) => {
+                            focus.current = id;
+                            edit(undefined);
+                            setOpen(id);
+                            setChanged({
+                              before: { ...p, id },
+                              done: `${merchant(p.name)} is saved.`,
+                            });
+                            setList(next);
+                          }}
+                          onCancel={() => {
+                            edit(undefined);
+                            focus.current = p.id;
+                          }}
+                        />
+                      ) : (
+                        <div className="mt-2 flex flex-wrap gap-x-5">
+                          {bills && actions(p, bills)}
+                          {!p.schedule && (
+                            <button
+                              className={action}
+                              aria-busy={busy}
+                              aria-disabled={busy}
+                              onClick={() =>
+                                choose({ id: p.id, dropped: true })
+                              }
+                            >
+                              Not recurring
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </li>
@@ -246,11 +367,30 @@ export function PaymentList({
       ) : (
         <p>No recurring payments yet.</p>
       )}
+      {bills && changed && (
+        <p className="mt-4 flex flex-wrap items-center gap-x-3 text-sm">
+          <span role="status">{changed.done}</span>
+          <button
+            ref={undo}
+            type="button"
+            className={action}
+            aria-busy={busy}
+            aria-disabled={busy}
+            onClick={() => {
+              const { before } = changed;
+              if (!busy)
+                void change(before, undoBill(bills, before.id, before));
+            }}
+          >
+            Undo
+          </button>
+        </p>
+      )}
       {dropped.length > 0 && (
         <>
           <button
             className={action + " mt-4"}
-            ref={undo}
+            ref={changed ? undefined : undo}
             aria-expanded={many ? expanded : undefined}
             aria-busy={busy}
             aria-disabled={busy}

@@ -28,6 +28,7 @@ import {
   type OpenPayment,
   type Recurring,
 } from "../overview/payments";
+import type { BillResult, BillSource } from "../bills/draft";
 import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
@@ -106,6 +107,8 @@ export interface TransactionExplorerProps {
   /** Marks the payments that repeat. Left out until it is known. */
   recurring?: Recurring | null;
   onOpenPayment?: OpenPayment;
+  /** Without it, the schedule of a payment can't be set here. */
+  bills?: BillSource;
   /** Without it, a category cannot be used for similar transactions. */
   rules?: RuleSource;
   importLink?: ReactNode;
@@ -243,6 +246,7 @@ export function TransactionExplorer({
   retryRecurring,
   recurring,
   onOpenPayment,
+  bills,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
   const [settledDateProblem, setSettledDateProblem] =
@@ -261,6 +265,7 @@ export function TransactionExplorer({
   const ruleSaves = useSaves<RuleSaveStatus>();
   const transferSaves = useSaves<TransferSaveStatus>();
   const cardSaves = useSaves<CardSaveStatus>();
+  const billSaves = useSaves<{ status: "saving" | "failed" }>();
   const settleTransfer = transferSaves.settle;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -578,7 +583,21 @@ export function TransactionExplorer({
     void request(stateRef.current.applied, null);
   }
 
+  /** The details can be closed before the answer arrives. */
+  async function saveBill(
+    transaction: TransactionRecord,
+    save: Promise<BillResult>,
+  ) {
+    billSaves.record(transaction, { status: "saving" });
+    const result = await save;
+    if (result.ok) billSaves.dismiss(transaction.id);
+    else billSaves.record(transaction, { status: "failed" });
+    return result;
+  }
+
   function openTransaction(transaction: TransactionRecord) {
+    if (billSaves.saves[transaction.id]?.status === "failed")
+      billSaves.dismiss(transaction.id);
     for (const { saves, dismiss } of [categorySaves, ruleSaves, leftOutSaves])
       if (saves[transaction.id]?.status === "saved") dismiss(transaction.id);
     for (const [key, save] of Object.entries(transferSaves.saves))
@@ -646,6 +665,13 @@ export function TransactionExplorer({
         : save.status,
       transaction: latestVersion(state, save.transaction),
       dismiss: () => cardSaves.dismiss(key),
+    })),
+    ...Object.entries(billSaves.saves).map(([key, save]) => ({
+      key,
+      subject: "The schedule for",
+      status: save.status,
+      transaction: latestVersion(state, save.transaction),
+      dismiss: () => billSaves.dismiss(key),
     })),
   ].filter(
     ({ status, transaction }) =>
@@ -769,6 +795,16 @@ export function TransactionExplorer({
           key={selected.id}
           repeat={repeats.get(selected.id)}
           onOpenPayment={onOpenPayment}
+          // Until the list is known, this one could already be in it.
+          bills={
+            bills && recurring
+              ? {
+                  preview: bills.preview,
+                  save: (input) => saveBill(selected, bills.save(input)),
+                  remove: (id) => saveBill(selected, bills.remove(id)),
+                }
+              : undefined
+          }
           other={other}
           onSwitch={openTransaction}
           transaction={selected}

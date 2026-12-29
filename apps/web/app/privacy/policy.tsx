@@ -3,7 +3,7 @@ import { CONTACT, PLAID_PORTAL, POLICIES } from "../components/links";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 
 /** The day of the last change to the text below. */
-const UPDATED = "2026-12-27";
+const UPDATED = "2026-12-29";
 
 const LIST_CLASS = "list-disc space-y-2 pl-5";
 const LINK_CLASS =
@@ -122,6 +122,11 @@ export function Policy() {
               "Transactions",
               "Dates, amount, merchant and category, the changes you make, the categories and keywords you add, and which alerts you have read.",
               "From files you upload, or your bank.",
+            ],
+            [
+              "Your plans",
+              "The recurring bills and paydays you set up, with how often, when and how much, the payments and transfers you plan, your savings goals with their name, amount, date and progress, and your monthly plan.",
+              "From you.",
             ],
             [
               "Investments",
@@ -295,7 +300,7 @@ export function Policy() {
           rows={[
             [
               "Correct it",
-              "You can rename the accounts you typed in and correct their balances, undo an upload, choose another category, or leave a transaction out of your totals. Only your bank can correct what it sends.",
+              "You can rename the accounts you typed in and correct their balances, undo an upload, choose another category, or leave a transaction out of your totals. Only your bank can correct what it sends. You can also change or remove your plans at any time.",
             ],
             [
               "Download it",

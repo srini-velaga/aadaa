@@ -136,22 +136,30 @@ def _picked(
     picked = list(picked)
     if not rows.keys() >= {*picked, *other}:
         raise HTTPException(404, "Transaction not found")
-    if any(
-        not schedule.chosen.isdisjoint(picked)
-        for schedule in found.schedules
-        if schedule.id != schedule_id
-    ):
+    if not _elsewhere(found.payments(), schedule_id).isdisjoint(picked):
         raise HTTPException(409, "A payment belongs to another schedule")
     return [rows[row_id] for row_id in picked]
 
 
-def _one(found: Known, schedule: Schedule) -> RecurringPayment:
-    """This schedule beside the others that there are."""
+def _elsewhere(
+    payments: Iterable[RecurringPayment], schedule_id: UUID | None
+) -> set[UUID]:
+    """What belongs to the other schedules. One payment is never in two bills."""
+    return {
+        row_id
+        for payment in payments
+        if payment.schedule and payment.id != schedule_id
+        for row_id in {*payment.schedule.chosen, *(row.id for row in payment.payments)}
+    }
+
+
+def _with(found: Known, schedule: Schedule) -> list[RecurringPayment]:
+    """The recurring payments with this schedule beside the others that there are."""
     others = [s for s in found.schedules if s.id != schedule.id]
-    for payment in found.payments([*others, schedule]):
-        if payment.id == schedule.id:
-            return payment
-    raise HTTPException(409, "None of these payments counts as spending")
+    payments = found.payments([*others, schedule])
+    if all(payment.id != schedule.id for payment in payments):
+        raise HTTPException(409, "None of these payments counts as spending")
+    return payments
 
 
 def _check_day(next_on: date, picked: Sequence[Transaction]) -> None:
@@ -184,7 +192,8 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
     )
-    payment = _one(found, schedule)
+    payments = _with(found, schedule)
+    payment = next(p for p in payments if p.id == schedule.id)
     spent = cash_flow(
         found.owner_id,
         found.accounts,
@@ -193,7 +202,7 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
         end=today() + timedelta(days=1),
     ).spent
     taken = {row.id for row in payment.payments}
-    taken |= {r for s in found.schedules if s.id != schedule.id for r in s.chosen}
+    taken |= _elsewhere(payments, schedule.id)
     return BillPreview(
         payment=_item(payment),
         matches=[
@@ -238,7 +247,7 @@ def set_schedule(
     if not stored or replace(schedule, saved_on=stored.saved_on) != stored:
         if not stored and len(found.schedules) >= MAX_SCHEDULES:
             raise HTTPException(409, "There are too many schedules")
-        _one(found, schedule)
+        _with(found, schedule)
         save_schedule(conn, owner_id, schedule)
     return recurring_list(conn, owner_id)
 

@@ -1,4 +1,5 @@
 import { inTurn } from "../../transactions/private";
+import { billSource } from "./bills";
 import { readPrivate } from "../../../session/read";
 import type { Session } from "../../../session/session";
 export function loadRecurring(session: Session) {
@@ -10,6 +11,7 @@ export function recurringSource(session: Session) {
   const owner = session.getSnapshot().sessionId;
   const current = () => owner && owner === session.getSnapshot().sessionId;
   return {
+    bills: billSource(session),
     load: () => (current() ? loadRecurring(session) : Promise.resolve(null)),
     save: inTurn()(({ id, dropped }: { id: string; dropped: boolean }) =>
       current()

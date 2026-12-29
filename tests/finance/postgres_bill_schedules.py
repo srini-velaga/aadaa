@@ -239,6 +239,9 @@ def test_a_new_bill_joins_once_and_the_forecast_counts_it_once(
             )
         [payment] = call(1, "GET", LIST)["payments"]
         assert len(payment["transactions"]) == 3
+    # It fits, so it is in no other bill, although the owner never picked it.
+    call(1, "POST", PREVIEW, 409, json={"payments": [str(rows[2])]})
+    call(1, "PUT", f"{BILLS}/{uuid4()}", 409, json=body(rows[2:]))
     ahead = call(1, "GET", "/v1/looking-ahead")["expected"]
     assert ahead["recurring"] == "140.00"
     assert ahead["other"] == "75.00"
