@@ -647,7 +647,11 @@ def follow_payday(
     known = [row for row in rows if row.id in payday.chosen]
     times = expected_times(known, rows, calendar.nearest)
     # Time 0 can be further ahead than the next period.
-    time = max(0, max(times.values()) + 1, calendar.after(today))
+    time = max(0, max(times.values()) + 1)
+    coming = calendar.after(today)
+    # One that is late stays the next one, unless nothing came for longer.
+    if payday.paused_on or coming - time > MISSED:
+        time = max(time, coming)
     return replace(calendar, due_on=calendar.day(time))
 
 
@@ -655,12 +659,18 @@ def _pattern(fit: "_Fit", today: date) -> Pattern:
     calendar = fit.calendar
     newest = fit.rows[-1].posted_on
     time = max(calendar.nearest(newest) + 1, calendar.after(today))
-    varies = len({row.amount.amount for row in fit.rows}) > 1
+    varies = seems_to_vary(fit.rows)
     return Pattern(
         replace(calendar, due_on=calendar.day(time)),
         varies,
         _expected(fit.rows, varies),
     )
+
+
+def seems_to_vary(rows: Iterable[Transaction]) -> bool:
+    """Whether the last two were different. After a raise, two are alike again."""
+    amounts = [row.amount.amount for row in _whole(rows)]
+    return len(set(amounts[-2:])) > 1
 
 
 def _whole(rows: Iterable[Transaction]) -> list[Transaction]:

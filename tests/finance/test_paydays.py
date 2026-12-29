@@ -559,6 +559,28 @@ def test_most_deposits_tell_whether_the_end_of_a_month_is_meant() -> None:
         assert calendar_on(MONTHLY, february, rows).month_days == (expected,)
 
 
+def test_a_raise_is_the_new_amount_once_it_repeats() -> None:
+    days = ("2026-10-27", "2026-11-10", "2026-11-24", "2026-12-08", "2026-12-22")
+    for amounts, varies, expected in (
+        (("1500", "1500", "1500", "1650", "1650"), False, "1650"),
+        (("1500", "1500", "1500", "1500", "1650"), True, "1500"),
+        (("1400", "1500", "1450", "1600", "1550"), True, "1500"),
+    ):
+        rows = [pay(day, amount) for day, amount in zip(days, amounts, strict=True)]
+        [found] = income(rows).suggested
+        assert found.pattern.varies == varies
+        assert found.pattern.expected == usd(expected)
+
+
+def test_a_change_keeps_a_day_that_is_late() -> None:
+    payday = confirmed(THREE, "2027-01-05")
+    late, stopped = date(2027, 1, 8), date(2027, 3, 1)
+    assert follow_payday(payday, THREE, late).due_on == date(2027, 1, 5)
+    assert follow_payday(payday, THREE, stopped).due_on == date(2027, 3, 2)
+    paused = replace(payday, paused_on=TODAY)
+    assert follow_payday(paused, THREE, late).due_on == date(2027, 1, 19)
+
+
 def test_a_change_keeps_the_days_that_the_owner_set() -> None:
     # Each came a day early.
     rows = [pay("2026-12-02"), pay("2026-12-16")]

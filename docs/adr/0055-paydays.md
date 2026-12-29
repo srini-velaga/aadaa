@@ -29,8 +29,9 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **Nothing is expected until the owner confirms it.** They see the deposits, and set how often, the
   next day, and whether the amount varies. They can also start from any income deposit.
 - **The amount** is the last one, or what the owner typed until the next deposit arrives. If it varies, it
-  is the middle one of the last six. If the owner picked more than one for the same day, the one most
-  like the others counts.
+  is the middle one of the last six. It is suggested as varying
+  while the last two differ. If the owner picked more than one for the same day, the one most like
+  the others counts.
 - **What belongs to a payday** later comes from the same source into the same account, is at most
   twice or half the one before, and is within 3 days of the expected day for weekly pay, 5 for every
   two weeks or twice a month, and 10 for monthly. Each day takes one deposit, and a deposit belongs

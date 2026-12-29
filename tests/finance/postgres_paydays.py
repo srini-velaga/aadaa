@@ -415,6 +415,24 @@ def test_a_next_day_that_nothing_can_be_expected_on(
         call(1, "POST", PREVIEW, 409, json=draft | {"next_on": day})
 
 
+def test_another_look_at_a_late_payday_keeps_it_late(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])[:2]
+        record(conn, owners[1], "shop", posted_on=now())
+        due = Calendar(PayRhythm.EVERY_TWO_WEEKS, now() - timedelta(days=7))
+        save_payday(conn, owners[1], Payday(uuid4(), due, False, frozenset(rows)))
+        remove_transaction(conn, owners[1], CHECKING, f"{NAME} 7")
+    [payday] = call(1, "GET", PAYDAYS)["paydays"]
+    assert (payday["state"], payday["late_on"]) == ("late", soon(-7))
+    draft = {"payday_id": payday["id"], "deposits": payday["picked"]}
+    shown = call(1, "POST", PREVIEW, json=draft)["payday"]
+    assert (shown["due_on"], shown["late_on"]) == (soon(-7), soon(-7))
+
+
 def test_it_can_be_paused_after_the_bank_moved_a_deposit(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

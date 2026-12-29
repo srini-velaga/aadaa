@@ -24,8 +24,8 @@ from financial_core.paydays import (
     expected_income,
     follow_payday,
     pattern,
+    seems_to_vary,
 )
-from financial_core.schedules import differ
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection
 
@@ -451,12 +451,12 @@ def preview_payday(body: PaydayDraft, access: Access) -> PaydayPreview:
     pay = next(p for p in _with(found, payday).paydays if p.id == payday.id)
     # A save picks all that fit, so show it like that.
     if not body.next_on:
-        calendar = replace(calendar, due_on=pay.following)
+        calendar = replace(calendar, due_on=pay.late_on or pay.following)
     payday = replace(
         payday,
         calendar=calendar,
         chosen=payday.chosen | {row.id for row in pay.deposits},
-        varies=differ(pay.deposits) if body.varies is None else body.varies,
+        varies=seems_to_vary(pay.deposits) if body.varies is None else body.varies,
     )
     _check_day(calendar.due_on, pay.deposits)
     income = _with(found, payday)
@@ -492,7 +492,7 @@ def set_payday(payday_id: UUID, body: PaydayChoice, access: Access) -> Paydays:
     # A bank can move a deposit past the day. Then it can still be paused, for example.
     if not stored or (stored.calendar.due_on, stored.chosen) != (
         body.next_on,
-        set(body.deposits),
+        frozenset(body.deposits),
     ):
         _check_day(body.next_on, picked)
     calendar = _calendar(body.rhythm, body.next_on, body.month_days)
