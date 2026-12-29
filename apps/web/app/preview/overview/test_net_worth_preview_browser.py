@@ -424,6 +424,8 @@ def test_a_period_without_figures_can_be_left(
     # The headline still counts the accounts that have a balance.
     expect(top).to_contain_text("Net worth$21,429.52")
     expect(slider(ready)).to_have_count(0)
+    expect(top.locator(".hills-sun")).to_be_visible()
+    expect(top.locator(".hills-birds")).to_be_visible()
     period(ready, "1Y").click()
     expect(top).to_contain_text("High $22,157.49")
 
@@ -431,6 +433,12 @@ def test_a_period_without_figures_can_be_left(
 def test_keyboard(ready: Page) -> None:
     ready.goto("/overview", wait_until="networkidle")
     top, hills = tile(ready), slider(ready)
+    birds = top.locator(".hills-birds")
+    offset = """svg => {
+        const {x, y} = svg.getBoundingClientRect();
+        return [x, y + scrollY];
+    }"""
+    place = birds.evaluate(offset)
     hills.focus()
     ready.keyboard.press("ArrowLeft")
     expect(picked(ready)).to_contain_text("Dec 2025:")
@@ -451,6 +459,7 @@ def test_keyboard(ready: Page) -> None:
     ready.keyboard.press("Tab")
     expect(hills).not_to_be_focused()
     expect(picked(ready)).to_have_count(0)
+    assert birds.evaluate(offset) == place
 
 
 def test_a_touched_month_stays_until_a_tap_elsewhere(ready: Page) -> None:
@@ -505,7 +514,7 @@ def test_the_scene_settles_once(ready: Page, width: int) -> None:
     ready.emulate_media(reduced_motion="no-preference")
     watch_motion(ready)
     ready.goto("/overview", wait_until="networkidle")
-    # They are there on a phone too, unseen when the highest month's label is near.
+    expect(ready.locator(".hills-birds")).to_be_visible()
     names = "started.map(([name]) => name).filter(n => n.startsWith('settle')).sort()"
     expected = ["settle-birds", "settle-hills", "settle-sun"]
     wait_until(ready, f"{names}.length >= {len(expected)}")

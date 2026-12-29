@@ -114,6 +114,24 @@ def test_browser_manual_accounts(
         page.reload()
         expect(reserve).to_contain_text("Unavailable")
 
+        histories: list[str] = []
+        page.on(
+            "request",
+            lambda req: (
+                histories.append(req.url) if req.url.endswith("/balances") else None
+            ),
+        )
+        page.goto(url + "/overview", wait_until="networkidle")
+        row = main.get_by_role("button", name="Reserve")
+        expect(row).to_contain_text("Unavailable")
+        assert not histories
+        row.press("Enter")
+        main.get_by_text("Balance history", exact=True).click()
+        expect(main.get_by_text("No balances recorded yet.")).to_be_visible()
+        assert len(histories) == 1
+        main.get_by_role("link", name="Add or manage accounts and banks").click()
+        expect(reserve).to_contain_text("Unavailable")
+
         # What was typed survives closing the form and picking the other way.
         opener.click()
         expect(ways).to_be_focused()

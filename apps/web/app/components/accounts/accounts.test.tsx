@@ -1,3 +1,4 @@
+import { AccountGroups } from "../overview/account-groups";
 import type { components } from "@finance/api-client";
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -228,4 +229,78 @@ it("does not call a known debt unknown when no asset is known", async () => {
   // There is no scale to draw it on.
   expect(text(html)).toContain("You owe $642.18 Rewards Partial: 1 of 2");
   expect(html).not.toContain('data-part="debts"');
+});
+
+it("uses the report date once and keeps stale, missing and credit balances distinct on Overview", () => {
+  const source = { loadHoldings: vi.fn(), loadHistory: vi.fn() };
+  const credit = { ...card, balance: { ...card.balance!, amount: "-5.20" } };
+  const html = renderToStaticMarkup(
+    <AccountGroups
+      accounts={[checking, vacation, brokerage, credit]}
+      report={{ ...totals, day: "2026-01-01", debts: "-5.20" }}
+      source={source}
+    />,
+  );
+  expect(source.loadHoldings).not.toHaveBeenCalled();
+  expect(source.loadHistory).not.toHaveBeenCalled();
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(4);
+  const words = text(html);
+  expect(words).toContain(
+    "Cash $4,285.50 Main checking $4,285.50 Vacation Not in net worth Unavailable",
+  );
+  expect(words).toContain(
+    "Investments $17,786.20 Brokerage As of Dec 31, 2025 $17,786.20",
+  );
+  expect(words).toContain(
+    "Cards and loans $5.20 credit in your favor Rewards $5.20 credit in your favor",
+  );
+  expect(words).not.toMatch(/Jan 1|22,071|What you have/);
+});
+
+it("keeps every account without a matching bank, including long names", () => {
+  const rows = Array.from({ length: 80 }, (_, i) => ({
+    ...checking,
+    id: String(i),
+    source: "plaid",
+    name: "A".repeat(95) + i,
+  }));
+  const html = renderToStaticMarkup(
+    <AccountGroups
+      accounts={rows}
+      report={null}
+      source={{ loadHoldings: vi.fn() }}
+    />,
+  );
+  expect(html.match(/<button/g)).toHaveLength(rows.length);
+  expect(html).toContain(rows[79].name);
+});
+
+it("leaves foreign balances in their own currency outside the USD subtotal", () => {
+  const euro = {
+    ...checking,
+    name: "Travel",
+    id: "euro",
+    currency: "EUR",
+    balance: { ...checking.balance!, currency: "EUR", amount: "50" },
+  };
+  const html = renderToStaticMarkup(
+    <AccountGroups
+      accounts={[checking, euro]}
+      report={{
+        ...totals,
+        assets: "4285.50",
+        debts: "0",
+        coverage: {
+          included: 1,
+          total: 2,
+          unavailable: [],
+          unsupported: ["euro"],
+        },
+      }}
+      source={{ loadHoldings: vi.fn() }}
+    />,
+  );
+  expect(text(html)).toContain("Cash $4,285.50");
+  expect(text(html)).toContain("Travel Not in net worth · EUR");
+  expect(html).toContain("€50.00");
 });

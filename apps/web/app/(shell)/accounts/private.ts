@@ -1,3 +1,4 @@
+import { loadHistory } from "./history";
 import type { components } from "@finance/api-client";
 import { isDebt } from "../../components/accounts/balance-label";
 import type {
@@ -123,26 +124,13 @@ export function privateSource(session: Session, update: Update) {
 
   async function history(id: string) {
     checkSession();
-    const result = await session
-      .call((api, options) =>
-        api.GET("/v1/accounts/{account_id}/balances", {
-          ...options,
-          params: params(id),
-        }),
-      )
-      .catch(() => null);
+    const rows = await loadHistory(session, id);
     checkSession();
-    const balanceHistory =
-      result?.data?.map(({ amount, currency, as_of, note }) => ({
-        amount,
-        currency,
-        asOfDate: as_of,
-        note: note ?? undefined,
-      })) ?? [];
+    const balanceHistory = rows ?? [];
     return {
       balanceHistory,
       currentBalance: balanceHistory[0] ?? null,
-      historyFailed: !result?.data,
+      historyFailed: !rows,
     };
   }
 

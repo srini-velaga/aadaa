@@ -334,3 +334,16 @@ it("does not draw a line where another account starts", () => {
   expect(line(guess())).toHaveLength(1);
   expect(line(guess({ history }))).toHaveLength(2);
 });
+
+it("keeps the same two birds beside the sun without a gap or a drawable history", () => {
+  for (const amount of ["10", null]) {
+    const html = render({
+      history: report.history.map((point) => ({ ...point, amount })),
+    });
+    expect(html.match(/hills-sun/g)).toHaveLength(1);
+    expect(html.match(/hills-birds/g)).toHaveLength(1);
+    const birds = html.split("hills-birds")[1].split("</svg>")[0];
+    expect(birds.match(/<path/g)).toHaveLength(2);
+    expect(birds).not.toMatch(/hidden|invisible/);
+  }
+});
