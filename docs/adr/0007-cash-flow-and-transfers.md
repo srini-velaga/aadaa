@@ -88,6 +88,16 @@ An owner who does not track the card can say so once, and
 [its payments count as spending](0042-unlinked-cards.md) until the card is linked. They can
 also give a single payment a spending category.
 
+## One list of questions
+
+Added for [RKI-212](https://linear.app/rkive15/issue/RKI-212). No rule changes; the questions
+are gathered. `GET /v1/review` returns, for the signed-in owner and the whole history, the pairs
+to review, every pair with an answer, and for each card that isn't linked and has no answer its
+newest payment. Cash flow says how many such cards there are in `cards_to_review`, so that a total
+can lead to them. Transactions is where they are answered; answers are taken back there until the
+page is left, and later in a transaction's details. The demo has no such endpoint: its page shows
+the pairs of its cash flow without buttons.
+
 ## Limits
 
 Transfers with a fee or currency conversion have unequal rows and stay

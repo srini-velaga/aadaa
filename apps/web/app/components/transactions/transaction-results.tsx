@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useRef, type RefObject } from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 import { AlertCircle, TriangleAlert } from "lucide-react";
 import {
   displayRows,
@@ -33,9 +33,7 @@ import {
   SECONDARY_BUTTON_CLASS,
   TILE_CLASS,
 } from "./transactions.styles";
-import { UnlinkedCardChoice } from "./unlinked-card-choice";
 import type {
-  CardSaveStatus,
   DownloadTransactions,
   TransactionAccountOption,
   TransactionCategoryOption,
@@ -47,17 +45,7 @@ interface Labels {
   categories: readonly TransactionCategoryOption[];
 }
 
-interface CardQuestions {
-  /** By transaction. An answered question stays until the page is left. */
-  cardSaves?: Readonly<Record<string, CardSaveStatus>>;
-  onAnswerCard?: (
-    transaction: TransactionRecord,
-    counted: boolean,
-    payments: number,
-  ) => void;
-}
-
-export interface TransactionResultsProps extends Labels, CardQuestions {
+export interface TransactionResultsProps extends Labels {
   state: ExplorerState;
   repeats?: Repeats;
   /** Receives focus when the control that had it goes away. */
@@ -106,7 +94,7 @@ function TransactionRow({
   return (
     <tr
       role="row"
-      className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] hover:bg-page lg:min-h-16 lg:py-2 has-[+[data-question]]:border-b-0 ${columns}`}
+      className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] hover:bg-page lg:min-h-16 lg:py-2 ${columns}`}
     >
       <td role="cell" id={`${id}-date`} className={`${column} text-sm`}>
         <time dateTime={transaction.date}>{date}</time>
@@ -174,17 +162,14 @@ function TransactionSection({
   title,
   note,
   items,
-  cardSaves,
-  onAnswerCard,
   ...rowProps
-}: Labels &
-  CardQuestions & {
-    title: string;
-    note?: string;
-    items: readonly DisplayRow[];
-    repeats?: Repeats;
-    onOpen: (transaction: TransactionRecord) => void;
-  }) {
+}: Labels & {
+  title: string;
+  note?: string;
+  items: readonly DisplayRow[];
+  repeats?: Repeats;
+  onOpen: (transaction: TransactionRecord) => void;
+}) {
   const headingId = useId();
   if (items.length === 0) return null;
   return (
@@ -219,38 +204,14 @@ function TransactionSection({
           </tr>
         </thead>
         <tbody role="rowgroup" className="block divide-y divide-ink/8">
-          {items.map(({ transaction, other }) => {
-            const { id, merchant, unlinkedCard } = transaction;
-            const save = cardSaves?.[id];
-            const asks = unlinkedCard?.latest && !unlinkedCard.counted;
-            return (
-              <Fragment key={id}>
-                <TransactionRow
-                  transaction={transaction}
-                  other={other}
-                  {...rowProps}
-                />
-                {onAnswerCard && (asks || save) ? (
-                  <tr
-                    role="row"
-                    data-question
-                    className="-mx-3 block px-3 pb-4"
-                  >
-                    <td role="cell" aria-colspan={5} className="block">
-                      <UnlinkedCardChoice
-                        card={unlinkedCard}
-                        name={merchant ?? "this payment"}
-                        save={save}
-                        onAnswer={(counted, payments) =>
-                          onAnswerCard(transaction, counted, payments)
-                        }
-                      />
-                    </td>
-                  </tr>
-                ) : null}
-              </Fragment>
-            );
-          })}
+          {items.map(({ transaction, other }) => (
+            <TransactionRow
+              key={transaction.id}
+              transaction={transaction}
+              other={other}
+              {...rowProps}
+            />
+          ))}
         </tbody>
       </table>
     </section>
@@ -305,8 +266,6 @@ export function TransactionResults({
   onRemoveFilter,
   onClearFilters,
   onDownload,
-  cardSaves,
-  onAnswerCard,
   repeats,
 }: TransactionResultsProps) {
   const headingId = useId();
@@ -322,8 +281,6 @@ export function TransactionResults({
     categories,
     repeats,
     onOpen,
-    cardSaves,
-    onAnswerCard,
   };
   const isEmpty =
     state.phase === "ready" &&

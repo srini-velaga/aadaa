@@ -8,8 +8,9 @@ one card, that its payments count as spending.
 
 ## The money rule
 
-**Nothing counts before the owner says so for that card.** The app asks once per card, on its
-newest payment, and names how many payments would change. As in [0030](0030-category-rules.md),
+**Nothing counts before the owner says so for that card.** The app asks once per card, in the
+[list of what needs review](0007-cash-flow-and-transfers.md#one-list-of-questions), and names how
+many payments would change. As in [0030](0030-category-rules.md),
 saving names that number, and if it is another one by then, nothing is saved and the API
 answers 409.
 
@@ -75,7 +76,7 @@ each time, after the transfers are matched, and never stored.
 - `PUT /v1/transactions/{id}/unlinked-card` takes `counted` and `agreed_payments`, and returns
   every payment to the card.
 - A transaction has `unlinked_card` with the number of payments, the answer, whether the card
-  is linked by now, and whether it is the payment where the list asks.
+  is linked by now, and whether it is the newest payment to the card.
 - The activity log records it as a rule that was set or removed, without the card's name.
 
 The breakdown of [0041](0041-cash-flow-breakdown.md) has “Unlinked cards” as a category, with

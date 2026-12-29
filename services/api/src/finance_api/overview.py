@@ -310,6 +310,12 @@ class CashFlow(Report):
             "back because another answer claims the same transaction."
         )
     )
+    cards_to_review: int = Field(
+        description=(
+            "Cards that aren't linked and wait for an answer, in all of the history "
+            "and not only this range. Their purchases are missing from spending."
+        )
+    )
     separate_transfers: list[Transfer] = Field(
         description=(
             "Pairs with an answer that are no transfer. The owner rejected them, or "
@@ -820,6 +826,9 @@ def _cash_flow(
         excluded=excluded,
         matched_transfers=transfers(period.transfers.matched),
         transfers_to_review=review,
+        cards_to_review=0
+        if demo
+        else sum(not c.counted and not c.linked for c in period.unlinked_cards),
         separate_transfers=transfers(separate),
     )
 

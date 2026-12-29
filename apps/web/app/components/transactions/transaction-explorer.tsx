@@ -94,6 +94,8 @@ export interface TransactionExplorerProps {
   /** Without it, the details do not ask about transfers. */
   onAnswerTransfer?: AnswerTransfer;
   changed?: AnsweredElsewhere;
+  /** What the API said to an answer about a card that was given beside the list. */
+  answeredCard?: AnswerCardResult;
   /** Marks the payments that repeat. Left out until it is known. */
   recurring?: Recurring | null;
   onOpenPayment?: OpenPayment;
@@ -221,6 +223,7 @@ export function TransactionExplorer({
   onDownload,
   onAnswerTransfer,
   changed,
+  answeredCard,
   rules,
   startAtResults = false,
   recurring,
@@ -310,6 +313,21 @@ export function TransactionExplorer({
         change: settledChange(transaction),
       });
   }, [changed, settleTransfer]);
+
+  useEffect(() => {
+    if (!answeredCard) return;
+    // Payments that arrived since are only in a list that is read again.
+    if (!answeredCard.ok) {
+      if (answeredCard.outdated) void request(stateRef.current.applied, null);
+      return;
+    }
+    for (const transaction of answeredCard.transactions)
+      dispatch({
+        type: "changeSaved",
+        transactionId: transaction.id,
+        change: settledChange(transaction),
+      });
+  }, [answeredCard, request]);
 
   const explorerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -659,13 +677,6 @@ export function TransactionExplorer({
         onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
         onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
         onDownload={onDownload}
-        cardSaves={cardSaves.saves}
-        onAnswerCard={
-          onAnswerCard
-            ? (transaction, counted, payments) =>
-                void answerCard(transaction, counted, payments)
-            : undefined
-        }
       />
 
       {selected ? (

@@ -30,6 +30,7 @@ from .pages import router as pages
 from .passkeys import router as passkeys
 from .privacy import router as privacy
 from .recurring import router as recurring
+from .review import router as review
 from .transactions import router as transactions
 
 app = create_app("Finance api")
@@ -41,6 +42,7 @@ app.include_router(category_rules)
 app.include_router(own_categories)
 app.include_router(holdings)
 app.include_router(overview)
+app.include_router(review)
 app.include_router(breakdown)
 app.include_router(alerts)
 app.include_router(recurring)

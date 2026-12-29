@@ -839,48 +839,6 @@ describe("a payment to a card that isn't linked", () => {
       exclusion: { kind: "card_payment", counterpartAccountId: null },
       unlinkedCard,
     });
-  const list = (
-    transaction: TransactionRecord,
-    props: Partial<Parameters<typeof TransactionResults>[0]> = {},
-  ) =>
-    renderToStaticMarkup(
-      <TransactionResults
-        state={ready([transaction])}
-        accounts={syntheticTransactionAccounts}
-        categories={syntheticTransactionCategories}
-        onOpen={noop}
-        onLoadMore={noop}
-        onRetry={noop}
-        onRemoveFilter={noop}
-        onClearFilters={noop}
-        onAnswerCard={noop}
-        {...props}
-      />,
-    );
-
-  it("asks once per card on the list, and only where it can be saved", () => {
-    const html = list(payment(card));
-    expect(html).toContain("This card isn’t linked");
-    expect(html).toContain("Count 3 payments as spending");
-    expect(html).toContain('href="/accounts"');
-    for (const other of [
-      list(payment({ ...card, latest: false })),
-      list(payment({ ...card, counted: true })),
-      list(payment(null)),
-      list(payment(card), { onAnswerCard: undefined }),
-    ])
-      expect(other).not.toContain("This card");
-  });
-
-  it("keeps the answer beside the payment, where it can be taken back", () => {
-    const answered = payment({ ...card, counted: true });
-    const cardSaves = { [answered.id]: { status: "saved" } } as const;
-    const html = list(answered, { cardSaves });
-    expect(html).toContain("3 payments to this card count as spending.");
-    expect(html).toContain("Take back");
-    expect(list(payment(null), { cardSaves })).toContain("no longer count");
-  });
-
   it("asks in the details of every payment to the card", () => {
     const show = (unlinkedCard: UnlinkedCard) =>
       renderDetail(payment(unlinkedCard), { onAnswerCard: noop });

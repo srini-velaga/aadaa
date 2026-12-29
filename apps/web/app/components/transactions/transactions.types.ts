@@ -61,7 +61,7 @@ export interface UnlinkedCard {
   counted: boolean;
   /** Whether it is linked by now. Then only payments from before that are left. */
   linked: boolean;
-  /** The newest one, where the list asks. */
+  /** The newest one. */
   latest: boolean;
 }
 

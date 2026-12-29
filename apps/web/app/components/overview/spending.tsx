@@ -22,7 +22,7 @@ import {
 import { money } from "./format";
 import { coveredPeriod, linkTo, type OpenTransactions } from "./period";
 import { BigAmount, Tile } from "./tile";
-import { Transfers, type TransferAnswers } from "./transfers";
+import { OneSided, ReviewLink } from "./transfers";
 
 type Schema = components["schemas"];
 type Category = Schema["CategorySpending"];
@@ -159,22 +159,26 @@ export function Categories({
   );
 }
 
-/** What the owner left out, and transfers that may still change the totals. */
+/** What the owner left out, and questions that may still change the totals. */
 export function SpendingNotes({
   report,
   accounts,
-  answers,
+  link = true,
+  oneSided = true,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
-  /** Left out where nothing can be saved. */
-  answers?: TransferAnswers;
+  /** Left out where the questions are on the same page. */
+  link?: boolean;
+  /** Left out on Overview, which shows only what needs an answer. */
+  oneSided?: boolean;
 }) {
   const leftOut = report.warnings.find((warning) => !isProblem(warning));
   return (
     <>
       {leftOut && <p className="text-sm">{leftOut.message}</p>}
-      <Transfers report={report} accounts={accounts} answers={answers} />
+      {link && <ReviewLink report={report} />}
+      {oneSided && <OneSided report={report} accounts={accounts} />}
     </>
   );
 }
@@ -183,12 +187,10 @@ export function Spending({
   report,
   accounts,
   onOpen,
-  answers,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
   onOpen?: OpenTransactions;
-  answers?: TransferAnswers;
 }) {
   if (report.coverage.total === 0) return null;
   return (
@@ -217,7 +219,7 @@ export function Spending({
       )}
       <div className="mt-auto space-y-3 pt-4">
         <PossibleCopies warnings={report.warnings} />
-        <SpendingNotes report={report} accounts={accounts} answers={answers} />
+        <SpendingNotes report={report} accounts={accounts} oneSided={false} />
         <Coverage report={report} accounts={accounts} />
       </div>
     </Tile>

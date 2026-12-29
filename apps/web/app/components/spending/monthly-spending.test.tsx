@@ -43,6 +43,7 @@ const report: CashFlow = {
   matched_transfers: [],
   separate_transfers: [],
   transfers_to_review: [],
+  cards_to_review: 0,
 };
 const december = { ...report, months: report.months.slice(-1) };
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
