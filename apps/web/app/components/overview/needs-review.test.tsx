@@ -150,3 +150,27 @@ it("tells a lost response that was saved from one that was not", () => {
   );
   expect(show([])).toMatch(/role="alert".*Not confirmed\./);
 });
+
+it("drops a taken-back pair that the list no longer has", () => {
+  // Another answer can make it a confident match, which the list leaves out.
+  const save = { status: "saved", outflowId: "1", inflowId: "2" } as const;
+  const lost = { ...save, status: "failed", unconfirmed: true, error: "No." };
+  const none = { transfers: [], answered: [], cards: [] };
+  for (const entry of [
+    {
+      pair,
+      save: { ...save, accepted: null },
+      now: { state: "review", accepted: null, list: {} },
+    },
+    { pair, save: { ...lost, status: "failed", accepted: null } },
+  ] as const) {
+    const html = render(
+      <NeedsReview
+        review={none}
+        accounts={accounts}
+        answers={{ ...answers, answered: { "1/2": entry } }}
+      />,
+    );
+    expect(html).toBe("");
+  }
+});

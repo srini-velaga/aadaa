@@ -26,11 +26,6 @@ function idsOf({ outflow, inflow }: Pair) {
   return { outflowId: outflow.id, inflowId: inflow.id };
 }
 
-/** The order of the API's list, so that an answered pair stays where it was. */
-function position({ outflow, inflow }: Pair) {
-  return [outflow.posted_on, outflow.id, inflow.posted_on, inflow.id].join(" ");
-}
-
 type Standing = Pick<TransactionTransfer, "state" | "accepted">;
 
 interface Answered {

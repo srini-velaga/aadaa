@@ -53,26 +53,31 @@ export function NeedsReview({
   const pairs = new Map(review.transfers.map((pair) => [keyOf(pair), pair]));
   for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
     pairs.set(key, pair);
-  const shown = [...pairs].sort(([, a], [, b]) =>
-    newest(a) < newest(b) ? 1 : -1,
-  );
+  const shown = [...pairs]
+    .sort(([, a], [, b]) => (newest(a) < newest(b) ? 1 : -1))
+    .flatMap(([key, pair]) => {
+      const stands = standing(key);
+      return stands ? [{ key, pair, stands }] : [];
+    });
   const onShow = answers?.onShow;
   useEffect(() => onShow?.(review));
-  // What the API said to the last answer, until a newer list arrives.
+  // What the API said to the last answer, until a newer list arrives. Nothing for a
+  // pair that was taken back and is gone from the list, which may be a confident match.
   function standing(key: string) {
-    const now = answers?.answered[key]?.now;
+    const { now, save } = answers?.answered[key] ?? {};
     if (now && now.list === review) return now;
     const waits = review.transfers.find((pair) => keyOf(pair) === key);
     if (waits) return { state: "review", accepted: waits.accepted } as const;
     const kept = review.answered?.find((pair) => keyOf(pair) === key);
     // The list has no automatic matches, which taking an answer back can give again.
     if (!kept && now?.state === "matched" && now.accepted === null) return now;
+    if (!kept && (now ? now.accepted : save?.accepted) === null) return null;
     const accepted = kept?.accepted ?? null;
     const state = accepted ? ("matched" as const) : ("separate" as const);
     return { state, accepted };
   }
   const waiting =
-    shown.filter(([key]) => standing(key).state === "review").length +
+    shown.filter(({ stands }) => stands.state === "review").length +
     review.cards.length;
   const counted = Object.values(saves).some((s) => s.status === "saved");
   const empty = !shown.length && !review.cards.length && !counted;
@@ -129,7 +134,7 @@ export function NeedsReview({
           />
         </summary>
         <ul className="divide-y divide-ink/8">
-          {shown.map(([key, pair]) => {
+          {shown.map(({ key, pair, stands }) => {
             const { outflow, inflow } = pair;
             const from = accountName(outflow.account_id, accounts);
             const to = accountName(inflow.account_id, accounts);
@@ -153,7 +158,7 @@ export function NeedsReview({
               <li key={key} className="py-3 text-sm leading-6">
                 {answers ? (
                   <TransferChoice
-                    {...standing(key)}
+                    {...stands}
                     label={`${amount} from ${from} to ${to}, sent ${date(outflow.posted_on)}`}
                     save={answers.answered[key]?.save}
                     onAnswer={(accepted) => void answers.answer(pair, accepted)}
