@@ -179,6 +179,9 @@ class PaydayItem(BaseModel):
     due_on: date = Field(description="The next day when it was saved.")
     paused_on: date | None
     skipped: list[date] = Field(description="Days that the owner left out.")
+    open_skips: list[date] = Field(
+        description="Those from today on that no deposit arrived for."
+    )
     picked: list[UUID] = Field(description="The deposits that the owner picked.")
     not_deposits: list[UUID] = Field(
         description="Those that seemed to fit, but do not belong to it."
@@ -308,6 +311,7 @@ def _item(pay: ExpectedPay) -> PaydayItem:
         due_on=payday.calendar.due_on,
         paused_on=payday.paused_on,
         skipped=sorted(payday.skipped),
+        open_skips=pay.open_skips,
         picked=sorted(payday.chosen),
         not_deposits=sorted(payday.refused),
         deposits=_newest(pay.deposits),

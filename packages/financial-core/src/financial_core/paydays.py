@@ -231,6 +231,15 @@ class ExpectedPay:
     def nothing_due(self) -> bool:
         return self.state in (PaydayState.PAUSED, PaydayState.STOPPED)
 
+    @property
+    def open_skips(self) -> list[date]:
+        """The skipped days from today on that no deposit arrived for."""
+        calendar = self.payday.calendar
+        start = max(self._first, calendar.after(self._today))
+        return sorted(
+            day for day in self.payday.skipped if calendar.nearest(day) >= start
+        )
+
     def due(self, end: date) -> Iterator[date]:
         """The expected days from today up to, but not including, end."""
         if self.nothing_due:

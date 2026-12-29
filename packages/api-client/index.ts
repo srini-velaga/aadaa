@@ -4512,6 +4512,11 @@ export interface components {
              * @description Those that seemed to fit, but do not belong to it.
              */
             not_deposits: string[];
+            /**
+             * Open Skips
+             * @description Those from today on that no deposit arrived for.
+             */
+            open_skips: string[];
             /** Paused On */
             paused_on: string | null;
             /**

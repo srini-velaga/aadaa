@@ -140,11 +140,9 @@ export const pause = (p: Payday): PaydayChoice => ({
   paused_on: localToday(),
 });
 
-/** The skipped days that are still to come. */
+/** The skipped days that can still be expected again. */
 export const comingSkips = (p: Payday, today = localToday()) =>
-  p.skipped.filter(
-    (day) => day >= today && day > (p.deposits[0]?.posted_on ?? ""),
-  );
+  p.open_skips.filter((day) => day >= today);
 
 /** Starts at the next day, so that nothing seems to have been missed meanwhile. */
 export const resume = (p: Payday, today = localToday()): PaydayChoice => ({

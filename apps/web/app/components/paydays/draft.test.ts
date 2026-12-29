@@ -52,6 +52,7 @@ const payday: Payday = {
   due_on: "2026-12-22",
   paused_on: null,
   skipped: [],
+  open_skips: [],
   picked: ["b", "a"],
   all_deposits: ["a", "b", "c"],
   not_deposits: ["other"],
@@ -168,7 +169,11 @@ it("changes one thing about what is stored", () => {
     deposits: ["b", "a"],
     skipped: ["2027-01-05"],
   });
-  const now = { ...payday, skipped: ["2026-12-08", "2027-01-05"] };
+  const now = {
+    ...payday,
+    skipped: ["2026-12-08", "2027-01-05"],
+    open_skips: ["2027-01-05"],
+  };
   expect(comingSkips(now, "2026-12-29")).toEqual(["2027-01-05"]);
   expect(expectAgain(now, "2027-01-05").skipped).toEqual(["2026-12-08"]);
   expect(resume({ ...payday, paused_on: "2026-12-01" })).toMatchObject({
@@ -183,6 +188,7 @@ it("can expect a skipped day again after a pause", () => {
     ...payday,
     paused_on: "2026-12-29",
     skipped: ["2027-01-05"],
+    open_skips: ["2027-01-05"],
     following: "2027-01-19",
   };
   const again = resume(paused, "2026-12-29");
@@ -191,8 +197,10 @@ it("can expect a skipped day again after a pause", () => {
     skipped: ["2027-01-05"],
   });
   // One that was paid all the same is over.
-  const paid = [row("d", "2027-01-05"), ...deposits];
-  expect(comingSkips({ ...paused, deposits: paid }, "2027-01-05")).toEqual([]);
+  const paid = { ...paused, open_skips: [] };
+  expect(resume(paid, "2026-12-29").next_on).toBe("2027-01-19");
+  // The day can have ended here before it has for the server.
+  expect(comingSkips(paused, "2027-01-06")).toEqual([]);
 });
 
 it("keeps a payday late while something else changes", () => {

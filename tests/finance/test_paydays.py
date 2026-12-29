@@ -384,6 +384,23 @@ def test_pay_beside_an_odd_deposit_still_fits_later() -> None:
     assert found.state == PaydayState.EXPECTED
 
 
+@pytest.mark.parametrize("raised", [1, 3])
+def test_a_side_deposit_at_the_old_amount_is_not_the_pay(raised: int) -> None:
+    days = [date(2026, 9, 1) + timedelta(days=14 * n) for n in range(6)]
+    pays = [
+        pay(f"{day}", "1800" if n >= 6 - raised else "1000")
+        for n, day in enumerate(days)
+    ]
+    side = [pay(f"{day + timedelta(days=2)}", "1000") for day in days]
+    late = days[-1] + timedelta(days=14)
+    after = pay(f"{late + timedelta(days=2)}", "1000")
+    payday = confirmed(pays, f"{late}")
+    rows = [*pays, *side, after]
+    found = only(income(rows, payday, today=late + timedelta(days=3)))
+    assert found.deposits == tuple(pays) and found.expected == usd("1800")
+    assert found.state == PaydayState.LATE and found.late_on == late
+
+
 def test_two_missed_in_a_row_stop_it() -> None:
     payday = confirmed(THREE, "2027-01-05")
     today = date(2027, 1, 30)
@@ -418,6 +435,16 @@ def test_skip_and_pause() -> None:
     assert found.state == PaydayState.PAUSED
     assert found.next_on is None
     assert found.following == date(2027, 3, 2)
+
+
+def test_a_skipped_day_is_open_until_its_pay_arrives() -> None:
+    payday = confirmed(THREE, "2027-01-05", skipped=["2027-01-05"])
+    assert only(income(THREE, payday)).open_skips == [date(2027, 1, 5)]
+    # It can come early, also when nobody expected it.
+    early = [*THREE, pay("2027-01-04")]
+    found = only(income(early, payday, today=date(2027, 1, 4)))
+    assert found.open_skips == [] and found.next_on == date(2027, 1, 19)
+    assert only(income(THREE, payday, today=date(2027, 1, 6))).open_skips == []
 
 
 def test_the_31st_comes_back_after_a_shorter_month() -> None:

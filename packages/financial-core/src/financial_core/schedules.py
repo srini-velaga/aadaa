@@ -447,10 +447,20 @@ def fill(
         def changed(row: Transaction) -> Decimal:
             return min(times_as_much(paid(row), amount) for amount in amounts)
 
+        earlier = max((t for t in held if t < near), default=None)
+
+        def usual(row: Transaction, other: Transaction) -> bool:
+            """Whether the other one is what came last, and an odd one was picked."""
+            if earlier is None or times[other.id] != near:
+                return False
+            return ratio_of(row, main[earlier]) <= ratio_of(row, other)
+
         def elsewhere(row: Transaction) -> bool:
             """Whether it is like what the payee charged beside this one."""
-            own_like = min(changed(row), *(ratio_of(row, one) for one in main.values()))
-            return any(ratio_of(row, other) < own_like for other in beside)
+            return any(
+                ratio_of(row, other) < changed(row) and not usual(row, other)
+                for other in beside
+            )
 
         fits = [
             (changed(row), apart[row.posted_on], row.id, row)
