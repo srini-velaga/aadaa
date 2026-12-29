@@ -529,6 +529,24 @@ def test_browser_follows_a_period(
         expect(result).to_contain_text("Q1 2026")
         expect(result).to_contain_text("$117.00")
         expect(page).to_have_url(url + "/trends")
+
+        # Both reports reuse the same loader when the failed read is retried.
+        for section, endpoint in (
+            ("Forecast", "looking-ahead"),
+            ("Net worth", "overview"),
+        ):
+            path = f"**/api/private/v1/{endpoint}*"
+            page.route(path, lambda route: route.fulfill(status=503))
+            main.get_by_role("button", name=section, exact=True).click()
+            retry = main.get_by_role("button", name=f"Try again: {section}", exact=True)
+            expect(retry).to_be_visible()
+            page.unroute(path)
+            with page.expect_request(path):
+                retry.click()
+            if section == "Forecast":
+                expect(main.get_by_text(re.compile("^Likely costs in"))).to_be_visible()
+            else:
+                expect(main.get_by_role("slider")).to_be_visible()
         browser.close()
 
 

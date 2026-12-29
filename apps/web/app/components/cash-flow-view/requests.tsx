@@ -10,15 +10,17 @@ export function useAnswers<T>(
 ) {
   const started = useRef(new Set<string>());
   const [answers, setAnswers] = useState<Record<string, T | null>>({});
+  // Retry clears a failed answer even when the key and reader stay the same.
+  const answer = key ? answers[key] : undefined;
   useEffect(() => {
-    if (!key || started.current.has(key)) return;
+    if (!key || answer !== undefined || started.current.has(key)) return;
     started.current.add(key);
     read()
       .catch(() => null)
       .then((answer) => setAnswers((all) => ({ ...all, [key]: answer })));
-  }, [key, read]);
+  }, [key, read, answer]);
   return {
-    answer: key ? answers[key] : undefined,
+    answer,
     retry() {
       if (!key) return;
       started.current.delete(key);
