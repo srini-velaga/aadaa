@@ -212,7 +212,35 @@ def test_an_account_from_a_file_is_known_until_its_newest_row() -> None:
     found = pace(THREE, heard={CARD: NOW})
     assert (found.through, found.now) == (None, None)
     assert found.held_back_by == (CHECKING,)
-    assert usual(found, 18) == "2460.00" and {d.spent for d in found.days} == {None}
+    assert {d.spent for d in found.days} == {None}
+
+
+def test_a_card_that_went_quiet_still_holds_it_back() -> None:
+    """Its older purchases are in the usual pace, so no news is not less spent."""
+    quiet = [row(f"2026-{m:02}-05", "-1500") for m in (6, 7, 8, 9)]
+    other = [
+        row(f"2026-{m:02}-02", "-100", RENT, "Landlord", CHECKING) for m in range(6, 13)
+    ]
+    rows = [*quiet, *other]
+    found = pace(rows, heard={CHECKING: NOW, CARD: date(2026, 9, 28)})
+    assert (found.through, found.held_back_by) == (None, (CARD,))
+    # The bank still answers, so the card wasn't used.
+    found = pace(rows, heard={CHECKING: NOW, CARD: NOW})
+    assert (found.through, now(found).usual) == (NOW, usd("1600.00"))
+
+
+def test_a_month_without_its_end_is_not_full() -> None:
+    december = [*THREE, *month("2026-12", "2140")]
+    today = date(2027, 1, 3)
+    behind = {CHECKING: today, CARD: date(2026, 12, 20)}
+    found = pace(december, today, heard=behind)
+    assert (found.through, found.held_back_by) == (None, (CARD,))
+    assert [f"{m.month:%m}" for m in found.months] == ["11", "10", "09"]
+    # The last day of a month is enough only once it is over.
+    behind = {CHECKING: today, CARD: date(2026, 12, 31)}
+    assert len(pace(december, today, heard=behind).months) == 3
+    behind = {CHECKING: today, CARD: date(2027, 1, 1)}
+    assert len(pace(december, today, heard=behind).months) == 4
 
 
 def test_an_archived_or_unused_account_holds_nothing_back() -> None:

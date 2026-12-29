@@ -3744,7 +3744,7 @@ export interface components {
             ready_in: string | null;
             /**
              * Through
-             * @description The last day on which every account that is spent from is known. Null when that was before this month, and when nothing was spent lately.
+             * @description The last day on which every account that is spent from is known. Null when that was before this month, and when nothing was spent.
              */
             through: string | null;
         };

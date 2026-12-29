@@ -11,7 +11,7 @@ from financial_core.accounts import Account, Money
 from financial_core.alerts import NEEDED_MONTHS, usual_month
 from financial_core.breakdown import first_days, month_shift
 from financial_core.cash_flow import CashFlow, TransferDecision
-from financial_core.ledger import Transaction, Unsaved
+from financial_core.ledger import Transaction
 from financial_core.looking_ahead import LOOK_BACK, enough_months_in, full_months
 from financial_core.overview import monthly_cash_flow
 from financial_core.recurring import known_until
@@ -51,7 +51,7 @@ class SpendingPace:
     # The first day of the month.
     month: date
     # The last day on which every account that is spent from is known. None when that
-    # was before this month, or when nothing was spent in this month or the last.
+    # was before this month, or when nothing was spent.
     through: date | None
     # Every day of the month.
     days: tuple[PaceDay, ...]
@@ -76,7 +76,6 @@ def spending_pace(
     transactions: Iterable[Transaction],
     decisions: Iterable[TransferDecision],
     today: date,
-    unsaved: Iterable[Unsaved] = (),
     *,
     heard: Mapping[UUID, date] | None = None,
 ) -> SpendingPace:
@@ -94,23 +93,26 @@ def spending_pace(
         decisions,
         [month_shift(this_month, ago) for ago in range(-LOOK_BACK, 1)],
         today,
-        unsaved,
     ).months
     first = first_days(accounts, transactions)
     full = full_months(earlier, now, first)
-    enough = len(full) >= NEEDED_MONTHS
 
     known = known_until(accounts, transactions, today, heard or {})
     # Nothing more can come from a closed account.
     known |= {account.id: today for account in accounts if account.archived_at}
-    used = {
-        row.account_id
-        for month in (earlier[-1], now)
-        if month.flow
-        for row in month.flow.spent
-    }
+    # Also those that only the usual pace has. Without news from them, less spent than
+    # usual would mean nothing.
+    flows = [earlier[-1].flow, now.flow, *(flow for _, flow in full)]
+    used = {row.account_id for flow in flows if flow for row in flow.spent}
     until = min((known[account_id] for account_id in used), default=None)
     through = until if until and until >= this_month else None
+    # A month is not full while the end of it is missing.
+    full = [
+        (month, flow)
+        for month, flow in full
+        if until and month_shift(month, 1) <= until
+    ]
+    enough = len(full) >= NEEDED_MONTHS
 
     length = (month_shift(this_month, 1) - this_month).days
     spent = _by_day(now.flow, length)

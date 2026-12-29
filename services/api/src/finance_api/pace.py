@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field
 from database.balances import accounts_on
 from database.ledger import load_ledger
 from database.recurring import heard_until
-from database.sync import load_ledger_and_gaps
 
 from .accounts import Access, today
 from .demo import DemoAccess
@@ -57,7 +56,7 @@ class Pace(BaseModel):
     through: date | None = Field(
         description=(
             "The last day on which every account that is spent from is known. Null "
-            "when that was before this month, and when nothing was spent lately."
+            "when that was before this month, and when nothing was spent."
         )
     )
     days: list[PaceDay] = Field(description="Every day of the month.")
@@ -114,11 +113,11 @@ def cash_flow_pace(access: Access) -> Pace:
     """Compare what was spent so far this month with the usual pace."""
     # Asked before the ledger is read, so that no day counts as known too early.
     heard = heard_until(*access)
-    ledger, decisions, unsaved = load_ledger_and_gaps(*access)
+    ledger, decisions = load_ledger(*access)
     accounts = accounts_on(*access, today())
     day = datetime.now(UTC).date()
     return _answer(
-        spending_pace(access[1], accounts, ledger, decisions, day, unsaved, heard=heard)
+        spending_pace(access[1], accounts, ledger, decisions, day, heard=heard)
     )
 
 

@@ -3,7 +3,7 @@
 import type { components } from "@finance/api-client";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { axisFormatter, toPlotNumber } from "../charts/charts-format";
 import { magnitude, periodName } from "../cash-flow-view/model";
 import { Ground } from "../hills/ground";
@@ -90,6 +90,7 @@ function Picture({
       if (index !== null) pick(index === last ? null : index);
     },
   });
+  const before = useRef(picked);
   const tick = axisFormatter(
     scale ? [scale.low, scale.high] : [],
     currency,
@@ -111,6 +112,12 @@ function Picture({
         ]
           .filter(Boolean)
           .join(", "),
+        onPointerDown: (event) => {
+          before.current = picked;
+          slider.onPointerDown(event);
+        },
+        // The finger scrolls the page, so it picked nothing.
+        onPointerCancel: () => pick(before.current),
         onKeyDown: (event) => {
           if (event.key === "Escape") pick(null);
           else slider.onKeyDown(event);

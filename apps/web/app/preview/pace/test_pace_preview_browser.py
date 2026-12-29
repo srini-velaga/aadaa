@@ -81,6 +81,14 @@ def test_a_day_is_picked_and_kept(page: Page, preview_url: str, width: int) -> N
     expect(link).to_have_text("View transactions through Dec 18, 2026")
     slider.click(position={"x": box["width"] * 0.1, "y": 40})
     expect(link).to_have_text(re.compile("Dec [12], 2026"))
+    # A finger that starts on the hills and scrolls the page picks nothing.
+    slider.press("Escape")
+    x, y = box["x"] + box["width"] * 0.2, box["y"] + 40
+    touch = {"pointerType": "touch", "clientX": x, "clientY": y, "bubbles": True}
+    slider.dispatch_event("pointerdown", touch)
+    expect(link).not_to_have_text("View transactions through Dec 18, 2026")
+    slider.dispatch_event("pointercancel", touch)
+    expect(link).to_have_text("View transactions through Dec 18, 2026")
 
     page.get_by_text("View data").first.press("Enter")
     expect(page.get_by_role("cell", name="$3,410.50")).to_be_visible()
