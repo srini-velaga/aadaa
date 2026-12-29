@@ -11,6 +11,7 @@ from financial_core.ledger import Category
 from postgres import admin  # noqa: F401
 from postgres_ledger import CARD, CHECKING, everything, record
 from postgres_transactions import LIST, Call, call, owners  # noqa: F401
+from postgres_unlinked_cards import add_rows, answer
 from sqlalchemy import Engine
 
 from database.ledger import remove_transaction
@@ -209,3 +210,20 @@ def test_what_can_be_asked(
         question = {"category": refused, "transaction_ids": more[0:1]}
         call(1, "POST", preview, 422, json=question)
         call(1, "PUT", URL, 422, json={"category": refused, "transactions": one})
+
+
+def test_a_counted_card_payment_is_left_alone(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    rows = add_rows(admin, owners[1])
+    chosen = [UUID(rows["mar"])]
+    answer(call, rows["mar"], True, 3)
+    # The list says "Unlinked cards", so the preview may not say that nothing changes.
+    for category in ("card_payment", "dining"):
+        [found] = asked(call, chosen, category)
+        assert (found["category"], found["outcome"]) == (
+            "unlinked_cards",
+            "card_payment",
+        )

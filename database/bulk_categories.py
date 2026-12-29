@@ -8,6 +8,7 @@ from financial_core.bulk_categories import Outcome, Selected, check_selection
 from financial_core.cash_flow import cash_flow
 from financial_core.exclusions import explain
 from financial_core.ledger import Category
+from financial_core.unlinked_cards import with_answers
 from sqlalchemy import Connection
 
 from database.balances import accounts_on
@@ -31,7 +32,9 @@ def preview_categories(
     accounts = accounts_on(conn, owner_id, datetime.now(UTC).date())
     flow = cash_flow(owner_id, accounts, rows, decisions)
     reasons = explain(flow, accounts, rows)
-    return check_selection(flow, reasons, rows, selected, category)
+    # As the list shows them, also a payment that counts as spending on a card.
+    shown = with_answers(rows, flow.unlinked_cards)
+    return check_selection(flow, reasons, shown, selected, category)
 
 
 def set_categories(

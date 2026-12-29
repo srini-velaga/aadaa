@@ -409,10 +409,6 @@ export function TransactionExplorer({
   const [picking, setPicking] = useState<TransactionRecord | null>(null);
   const selectRef = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
-  // Only rows on screen, so that the number is what the person can see.
-  const chosen = state.items
-    .filter(({ id }) => ticks?.filters === state.applied && ticks.ids.has(id))
-    .map(({ id }) => id);
 
   function tick(ids: Iterable<string>) {
     setChangedMessage("");
@@ -774,6 +770,15 @@ export function TransactionExplorer({
     if (recurring) setLastKnown(recurring);
   }
   const known = useMemo(() => repeatsOf(lastKnown), [lastKnown]);
+  // Only rows on screen, so that the number is what the person can see.
+  const chosen = state.items
+    .filter(
+      ({ id }) =>
+        ticks?.filters === state.applied &&
+        ticks.ids.has(id) &&
+        (!recurringOnly || repeats?.has(id)),
+    )
+    .map(({ id }) => id);
 
   return (
     <div
