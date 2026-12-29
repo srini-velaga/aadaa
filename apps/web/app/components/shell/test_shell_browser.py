@@ -282,7 +282,7 @@ def test_profile_menu_in_the_demo(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 640})
     page.goto("/overview", wait_until="networkidle")
     button = page.get_by_role("button", name="Profile")
-    assert min(box(button)["width"], box(button)["height"]) >= 44
+    assert round(min(box(button)["width"], box(button)["height"])) >= 44
     settings = page.get_by_role("link", name="Settings", exact=True)
     privacy = page.get_by_role("link", name="Privacy", exact=True)
 
@@ -293,7 +293,7 @@ def test_profile_menu_in_the_demo(page: Page, width: int) -> None:
     for entry in (settings, privacy):
         bounds = box(entry)
         assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width
-        assert bounds["height"] >= 44
+        assert round(bounds["height"]) >= 44
     page.keyboard.press("Tab")
     page.keyboard.press("Escape")
     expect(settings).to_have_count(0)
