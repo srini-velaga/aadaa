@@ -226,6 +226,23 @@ def test_only_what_the_texts_have_in_common_is_named(
     assert (headline.party.name if headline.party else None) == name
 
 
+def test_several_payers_are_not_listed_as_one_of_them() -> None:
+    december = month("2026-12", (CAFE, "-100", DINING), ("Noodles", "-60", DINING))
+    found = changed(
+        [
+            *NOVEMBER,
+            *december,
+            row("2026-12-12", "200", PAY, "ZELLE FROM ANNA22", CHECKING),
+            row("2026-12-13", "300", PAY, "ZELLE FROM BEN77", CHECKING),
+        ]
+    )
+    assert found is not None
+    assert [(name, share.amount) for name, share in found.sources] == [
+        ("Employer", usd("7700")),
+        ("ZELLE", usd("500")),
+    ]
+
+
 def test_a_change_that_is_not_said_does_not_hide_what_was_kept() -> None:
     changes = {
         Category.DINING: ("-160", "-360"),

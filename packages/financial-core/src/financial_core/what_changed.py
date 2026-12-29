@@ -122,7 +122,7 @@ def what_changed(month: PeriodFlow, before: PeriodFlow) -> WhatChanged | None:
         said = _largest([*said, Headline(ChangePart.KEPT, None, kept, None)])
     return WhatChanged(
         headlines=tuple(said),
-        sources=tuple((payer.name, payer.share) for payer in payers),
+        sources=tuple((_shared(payer), payer.share) for payer in payers),
         categories=categories,
     )
 
@@ -148,18 +148,24 @@ def _small(change: Money) -> bool:
     return change.amount.copy_abs() < WORTH_SAYING
 
 
+def _shared(party: Vendor) -> str | None:
+    """What all its texts have in common, or the newest where they only differ in digits.
+
+    "PAYPAL *STEAM4029" and "PAYPAL *EBAY9912" only share the first word.
+    """
+    seen = {_letters(row.merchant) for row in party.transactions}
+    if len(seen) == 1 and party.count == len(party.transactions):
+        return party.name
+    known = _without_numbers(party.name or "")
+    while known and known[-1].casefold() in ("to", "from"):
+        known.pop()
+    return " ".join(known) or party.name
+
+
 def _name(party: Vendor) -> str | None:
     """Who it is, or None where its text only says how it was paid."""
-    text = party.name or ""
-    # Without its reference numbers, which can have letters.
-    known = [word for word in text.split() if not is_number(word)]
-    seen = {_letters(row.merchant) for row in party.transactions}
-    if known and (len(seen) > 1 or party.count > len(party.transactions)):
-        # "PAYPAL *STEAM4029" and "PAYPAL *EBAY9912" only have the first word in common.
-        while known and known[-1].casefold() in ("to", "from"):
-            known.pop()
-        text = " ".join(known)
-    words = _letters(" ".join(known) or text)
+    text = _shared(party) or ""
+    words = _letters(" ".join(_without_numbers(text)) or text)
     if not words:
         # A longer number is that of a check. "7-11" is a shop.
         return None if re.search(r"\d{3}", text) else text or None
@@ -168,6 +174,11 @@ def _name(party: Vendor) -> str | None:
     ):
         return None
     return text
+
+
+def _without_numbers(text: str) -> list[str]:
+    """Its words without references, which can have letters too."""
+    return [word for word in text.split() if not is_number(word)]
 
 
 def _letters(text: str | None) -> tuple[str, ...]:
