@@ -28,7 +28,7 @@ function Dialog({
         event.preventDefault();
         onStay();
       }}
-      className="m-auto w-[90%] max-w-md rounded-[1.75rem] bg-white p-6 text-ink backdrop:bg-ink/40"
+      className="m-auto w-[90%] max-w-md rounded-[1.75rem] bg-white p-6 text-ink backdrop:bg-night/40"
     >
       <h2 id="inactivity-title" className="text-xl font-bold tracking-tight">
         Are you still there?

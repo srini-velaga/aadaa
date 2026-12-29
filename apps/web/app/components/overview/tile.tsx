@@ -91,7 +91,7 @@ export function Tile({
     <section
       aria-label={name}
       data-tile={size}
-      className={`${shape} ${heights[size] ?? ""} ${ink ? "bg-ink" : "bg-white"}`}
+      className={`${shape} ${heights[size] ?? ""} ${ink ? "ink-tile" : "bg-white"}`}
     >
       <div className={`flex h-full flex-col ${ink ? "on-ink" : ""}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-3">

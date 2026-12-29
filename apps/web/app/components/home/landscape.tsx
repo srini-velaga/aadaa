@@ -18,11 +18,11 @@ export function HomeLandscape() {
         d="M0 370Q260 300 560 400T1080 380T1440 300V600H0Z"
       />
       <path
-        className="fill-action"
+        className="fill-hill"
         data-hill="near"
         d="M0 480Q340 470 680 410T1180 340T1440 380V600H0Z"
       />
-      <path className="fill-ink" d="M0 505Q420 520 800 478T1440 410V600H0Z" />
+      <path className="fill-night" d="M0 505Q420 520 800 478T1440 410V600H0Z" />
       <g
         className="stroke-ink"
         strokeWidth="5"

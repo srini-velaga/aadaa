@@ -164,7 +164,7 @@ export function EarlierImports({
         aria-describedby="undo-summary"
         // Its outcome is told here.
         onCancel={(event) => undoing && event.preventDefault()}
-        className="m-auto w-[90%] max-w-md rounded-[1.75rem] bg-white p-6 text-ink wrap-anywhere backdrop:bg-ink/40"
+        className="m-auto w-[90%] max-w-md rounded-[1.75rem] bg-white p-6 text-ink wrap-anywhere backdrop:bg-night/40"
       >
         <h3 id="undo-title" className="text-xl font-bold tracking-tight">
           Undo this import?

@@ -31,7 +31,7 @@ function AuthLandscapeBackdrop() {
         d="M0 220Q140 100 350 155T670 118V240H0"
       />
       <path className="fill-action" d="M80 240Q310 175 450 148T690 158V240" />
-      <path className="fill-ink" d="M260 240Q430 210 560 175T700 168V240" />
+      <path className="fill-night" d="M260 240Q430 210 560 175T700 168V240" />
     </svg>
   );
 }

@@ -45,7 +45,9 @@ describe("app shell", () => {
       label: "Skip to main content",
     });
     expect(home.href).toBe("/");
-    expect(html).toMatch(/<a [^>]*href="\/"[^>]*><img alt="aadaa"/);
+    expect(html).toMatch(
+      /<a [^>]*href="\/"[^>]*><svg role="img" aria-label="aadaa"/,
+    );
     expect(rest.map(({ href, label }) => [href, label])).toEqual([
       ...ROUTES,
       [expect.stringContaining("github.com"), "How it was built"],
@@ -101,11 +103,11 @@ describe("pages without data", () => {
 });
 
 describe("settings page", () => {
-  it("offers only privacy and the connection check in the demo", () => {
+  it("offers only the appearance, privacy and the connection check in the demo", () => {
     const html = renderToStaticMarkup(<Settings />);
     expect(
       [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]),
-    ).toEqual(["Privacy", "Connection"]);
+    ).toEqual(["Appearance", "Privacy", "Connection"]);
   });
 
   it("renders the Connection heading and a Check API button", () => {
