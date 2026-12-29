@@ -36,18 +36,19 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   to one payday. This is the matching of [0048](0048-bill-schedules.md), with the same choice of the
   closest amount and then the closest day. The first deposit after a save can also be like the typed
   amount. If only that let it in, such as a bonus, the one after it can be like the usual amount
-  again.
+  again. Until two in a row are alike, the next one can be like either of the last two.
 - **The same source** means the same description without numbers, or one with all the words that the
   picked ones share. Words that only say that it is pay, such as “payroll”, name nobody.
 - **The end of a month.** The 31st is the last day of a shorter month. If the next day is the last
   one of a short month, it is meant as that when it explains the deposits at least as well.
 - **Twice a month** has the two days that were seen. A next day of at most 3 days beside one of them
-  takes its place, and the other one stays.
+  takes its place, and the other one stays. Days that the owner set go ahead of those that were seen.
 - **A deposit that fits two paydays** belongs to the one that was saved first.
 - **Weekends and holidays** move no day. Pay that arrives early is the pay of its day.
 - **Late.** When the day has passed without a deposit, it is not counted on until it posts. The next
   one still is. It stays late until a deposit arrives or it has stopped. Without news from the account
-  since that day, nobody can tell, and it says so.
+  since that day, nobody can tell, and it says so. It says so from the second day on, because days
+  are counted in UTC and it can still be payday where the owner is.
 - **Stopped.** After two in a row did not come, 5 days beyond how far off they can be. Without news
   from the account, nothing is missed. A payday whose account is closed has stopped too. If a deposit
   arrives after all, it goes on.

@@ -414,11 +414,13 @@ def preview_payday(body: PaydayDraft, access: Access) -> PaydayPreview:
     guess = pattern(picked, day, body.rhythm)
     calendar = guess.calendar
     stored = next((p for p in found.paydays if p.id == body.payday_id), None)
+    month_days: tuple[int, ...] = ()
     if stored and body.rhythm in (None, stored.calendar.rhythm):
         # It keeps the days that the owner set.
         calendar = follow_payday(stored, picked, day)
+        month_days = calendar.month_days
     if body.next_on and body.month_days is None:
-        calendar = calendar_on(calendar.rhythm, body.next_on, picked)
+        calendar = calendar_on(calendar.rhythm, body.next_on, picked, month_days)
     elif body.next_on and body.month_days is not None:
         calendar = _calendar(calendar.rhythm, body.next_on, body.month_days)
     _check_day(calendar.due_on, picked)
@@ -504,7 +506,8 @@ def set_payday(payday_id: UUID, body: PaydayChoice, access: Access) -> Paydays:
     )
     payday = replace(payday, skipped=frozenset(d for d in payday.skipped if d > newest))
     stored = next((p for p in found.paydays if p.id == payday_id), None)
-    if not stored and len(found.paydays) >= MAX_PAYDAYS:
+    # Those without a deposit that counts are not listed, so nobody can remove them.
+    if not stored and len(found.current.paydays) >= MAX_PAYDAYS:
         raise HTTPException(409, "There are too many paydays")
     if stored and stored == replace(
         payday,

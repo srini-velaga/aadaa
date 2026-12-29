@@ -21,6 +21,7 @@ const GONE =
   "One of these deposits was replaced by a newer version. Reload the page to see it.";
 const UNCONFIRMED =
   "We could not confirm that this was saved. Try it again to be sure.";
+const UNREACHED = "We could not work out this payday. Check your connection.";
 
 function reason(error: unknown) {
   const detail =
@@ -71,6 +72,7 @@ export function paydaySource(session: Session): PaydaySource {
     },
 
     async preview(draft) {
+      if (!current()) return { ok: false, error: UNREACHED };
       try {
         const { data, error, response } = await session.call((api, options) =>
           api.POST("/v1/paydays/preview", {
@@ -94,10 +96,7 @@ export function paydaySource(session: Session): PaydaySource {
       } catch {
         // The same as an answer without a preview.
       }
-      return {
-        ok: false,
-        error: "We could not work out this payday. Check your connection.",
-      };
+      return { ok: false, error: UNREACHED };
     },
 
     save: next(({ id, payday }) =>

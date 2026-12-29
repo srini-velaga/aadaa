@@ -474,13 +474,14 @@ def _status(
     ]
     # An account without news can't say that a payday was missed.
     missed = [day for day in passed if day + window < known]
-    waiting = passed[len(missed) :]
+    # Yesterday's can still be today's where the owner is.
+    waiting = [day for day in passed[len(missed) :] if today - day > NEXT_DAY]
     late_on = None
     if payday.paused_on:
         state = PaydayState.PAUSED
     elif closed or len(missed) >= MISSED:
         state = PaydayState.STOPPED
-    elif passed:
+    elif waiting or missed:
         # After one that was missed, it is late until a deposit arrives.
         late_on = (waiting or missed)[0]
         state = PaydayState.LATE if known > late_on else PaydayState.UNKNOWN
@@ -573,22 +574,30 @@ def pattern(
 
 
 def calendar_on(
-    rhythm: PayRhythm, next_on: date, rows: Iterable[Transaction]
+    rhythm: PayRhythm,
+    next_on: date,
+    rows: Iterable[Transaction],
+    month_days: Sequence[int] = (),
 ) -> Calendar:
-    """The days that are meant if the owner only says the rhythm and the next day."""
+    """The days that are meant if the owner only says the rhythm and the next day.
+
+    Pass the days of the month that they set before, if any.
+    """
     if not _RULES[rhythm].a_month:
         return Calendar(rhythm, next_on)
     rows = list(rows)
+    if not month_days and rhythm == PayRhythm.TWICE_A_MONTH:
+        month_days = pattern(rows, next_on, rhythm).calendar.month_days
+    last = _last_day(next_on)
+    if any(min(day, last) == next_on.day for day in month_days):
+        return Calendar(rhythm, next_on, tuple(month_days))
     named = next_on.day
-    if next_on == _month_end(next_on) and _means_the_end(next_on, rows):
+    if named == last and _means_the_end(next_on, rows):
         named = 31
     if rhythm == PayRhythm.MONTHLY:
         return Calendar(rhythm, next_on, (named,))
-    seen = pattern(rows, next_on, rhythm).calendar.month_days
-    if named in seen:
-        return Calendar(rhythm, next_on, seen)
-    # Close to one of those that were seen, such as the Friday before, it replaces it.
-    for one, other in (seen, seen[::-1]):
+    # Close to one of the two days, such as the Friday before, it replaces that one.
+    for one, other in (month_days, month_days[::-1]):
         days = min(named, other), max(named, other)
         if abs(named - one) <= _RULES[rhythm].regular.days and _paired(*days):
             return Calendar(rhythm, next_on, days)

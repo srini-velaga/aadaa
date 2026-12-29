@@ -275,6 +275,10 @@ def test_late_pay_is_not_counted_on() -> None:
     assert late.state == PaydayState.LATE
     assert late.late_on == date(2027, 1, 5)
     assert due(late, "2027-02-01") == ["2027-01-19"]
+    # Where the owner is, the day may not be over yet.
+    evening = only(income(THREE, payday, today=date(2027, 1, 6)))
+    assert evening.state == PaydayState.EXPECTED and evening.late_on is None
+    assert due(evening, "2027-02-01") == ["2027-01-19"]
     # Without news from the bank since, nobody can tell.
     silent = only(income(THREE, payday, today=today, heard={CHECKING: TODAY}))
     assert silent.state == PaydayState.UNKNOWN
@@ -311,9 +315,10 @@ def test_the_usual_amount_fits_again_after_a_bonus() -> None:
     raised = pay("2027-01-19", "5000")
     found = only(income([*THREE, bonus, raised], typed, today=today))
     assert found.deposits == (*THREE, bonus, raised)
-    # It is about one single amount, so the usual one lets no bonus in after it.
-    more = pay("2027-02-02", "5000")
-    found = only(income([*THREE, bonus, later[0], more], typed, today=today))
+    # Once the usual one has come twice, a much higher one is something else.
+    more = pay("2027-02-16", "5000")
+    rows = [*THREE, bonus, *later, more]
+    found = only(income(rows, typed, today=date(2027, 2, 16)))
     assert more not in found.deposits
     # Nothing else changes: without a typed amount, a bonus is no payday.
     plain = confirmed(THREE, "2027-01-05")
@@ -491,6 +496,12 @@ def test_the_days_that_are_meant() -> None:
     halves = [pay(d) for d in ("2026-11-15", "2026-11-30", "2026-12-15", "2026-12-30")]
     friday = date(2027, 1, 29)
     assert calendar_on(TWICE, friday, halves).month_days == (15, 29)
+    # What the owner set before goes ahead of what was seen.
+    moved = date(2027, 1, 11)
+    assert calendar_on(TWICE, moved, ends, (10, 28)).month_days == (11, 28)
+    assert calendar_on(TWICE, feb, halves, (15, 30)).month_days == (15, 30)
+    assert calendar_on(MONTHLY, feb, THREE, (31,)).month_days == (31,)
+    assert calendar_on(MONTHLY, moved, THREE, (31,)).month_days == (11,)
 
 
 def test_most_deposits_tell_whether_the_end_of_a_month_is_meant() -> None:

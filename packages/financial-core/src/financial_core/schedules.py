@@ -410,11 +410,12 @@ def fill(
         if near < 0 <= time:
             amounts.append(typed)
         # What fit only because the owner typed it can be a single one, such as a
-        # bonus. So the usual amount before it counts too.
-        usual = max((t for t in held if t < near), default=None)
-        if usual is not None and _times_as_much(paid(last), typed) <= CHANGED:
-            before = held[usual][-1]
-            if ratio_of(last, before) > CHANGED:
+        # bonus, or the new price. So the amounts on both sides of that change count.
+        earlier = max((t for t in held if t < near), default=None)
+        if earlier is not None:
+            before = held[earlier][-1]
+            like_typed = min(_times_as_much(paid(row), typed) for row in (last, before))
+            if ratio_of(last, before) > CHANGED >= like_typed:
                 amounts.append(paid(before))
         return amounts
 

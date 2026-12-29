@@ -291,6 +291,12 @@ def test_the_usual_price_fits_again_after_one_that_was_typed() -> None:
     rows[-1] = bill("2027-01-12", "185")
     (payment,) = found(rows, schedule, today=date(2027, 1, 14))
     assert len(payment.payments) == 5 and payment.expected == usd("185")
+    # Without the usual one for a month, the price that was typed still fits.
+    trial = [bill("2026-11-12", "5"), bill("2026-12-12", "20")]
+    later = [bill("2027-01-12", "5"), bill("2027-02-12", "20")]
+    typed = scheduled(trial[:1], varies=False, amount="20")
+    (payment,) = found([*trial, *later], typed, today=date(2027, 2, 14))
+    assert payment.payments == (*trial, *later)
     # What is like neither of them is something else.
     rows[-1] = bill("2027-01-12", "9")
     (payment,) = found(rows, schedule, today=date(2027, 1, 14))
