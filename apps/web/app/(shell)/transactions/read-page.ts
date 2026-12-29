@@ -1,13 +1,15 @@
 import type { components } from "@finance/api-client";
 import type {
   LoadTransactionsResult,
+  MatchTotals,
   TransactionExclusion,
   TransactionQuery,
   TransactionRecord,
 } from "../../components/transactions/transactions.types";
 import { filterQuery } from "./filters";
 
-type Page = components["schemas"]["TransactionPage"] &
+// The demo's API can be from before RKI-223, without totals.
+type Page = Omit<components["schemas"]["TransactionPage"], "totals"> &
   Partial<components["schemas"]["OwnTransactionPage"]>;
 
 type Newer =
@@ -61,6 +63,12 @@ export function readRow(
   };
 }
 
+function readTotals(totals: Page["totals"]): MatchTotals | undefined {
+  if (!totals) return undefined;
+  const { may_be_transfers, ...rest } = totals;
+  return { ...rest, mayBeTransfers: may_be_transfers };
+}
+
 /** Turns one API page into the list's own shape, for demo and signed-in data. */
 export async function readPage(
   { filters, cursor }: TransactionQuery,
@@ -93,6 +101,7 @@ export async function readPage(
           accountId: gap.account_id,
           count: gap.count,
         })),
+        totals: readTotals(data.totals),
       },
     };
   } catch {

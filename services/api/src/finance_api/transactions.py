@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
+from financial_core.accounts import Money
 from financial_core.cash_flow import (
     CashFlow,
     TransferDecision,
@@ -16,6 +17,7 @@ from financial_core.cash_flow import (
     cash_flow,
 )
 from financial_core.exclusions import Exclusion, ExclusionKind, explain
+from financial_core.filtered_totals import filtered_totals
 from financial_core.ledger import Category, Transaction
 from financial_core.unlinked_cards import UnlinkedCard, with_answers
 from pydantic import (
@@ -284,9 +286,62 @@ class CategorizedTransaction(TransactionItem):
     )
 
 
+class ExcludedMatches(BaseModel):
+    kind: ExclusionKind
+    count: int
+
+
+Total = Annotated[
+    str | None,
+    Field(description="Exact decimal string. Null when no match counts."),
+]
+
+
+class MatchTotals(BaseModel):
+    matches: int = Field(
+        description=(
+            "Every transaction that the filters find, on all pages. The two sides of a "
+            "transfer are two."
+        )
+    )
+    counted: int = Field(description="How many of them are in the totals.")
+    moves: int = Field(
+        description=(
+            "Matched transfers with both sides among the matches, neither left out by "
+            "the owner. A list can show each as one row."
+        )
+    )
+    currency: Literal["USD"] = "USD"
+    income: Total
+    spending: Total = Field(
+        description=(
+            "Refunds lower it, so it can be negative. Null when no match counts."
+        )
+    )
+    net: Total = Field(description="Income minus spending. Null when no match counts.")
+    excluded: list[ExcludedMatches] = Field(
+        description=(
+            "Why the other matches are in no total, most first. With counted, they add "
+            "up to all matches."
+        )
+    )
+    may_be_transfers: int = Field(
+        description=(
+            "How many count for now and may still be one side of a transfer, because "
+            "that question waits for the owner."
+        )
+    )
+
+
 class TransactionPage(BaseModel):
     items: list[TransactionItem]
     next_cursor: str | None = Field(description="Null on the last page.")
+    totals: MatchTotals = Field(
+        description=(
+            "Income and spending of everything that the filters find, by the rules of "
+            "cash flow. The same on every page unless the ledger changed in between."
+        )
+    )
 
 
 class UnsavedTransactions(BaseModel):
@@ -478,6 +533,26 @@ def _found(filters: Filters, ledger: Ledger) -> list[Transaction]:
     return sorted(filter(filters.match, ledger.rows), key=Position.of, reverse=True)
 
 
+def _text(amount: Money | None) -> str | None:
+    return None if amount is None else format(amount.amount, "f")
+
+
+def _totals(ledger: Ledger, found: list[Transaction]) -> MatchTotals:
+    totals = filtered_totals(ledger.flow, ledger.reasons, {row.id for row in found})
+    return MatchTotals(
+        matches=totals.matches,
+        counted=totals.counted,
+        moves=totals.moves,
+        income=_text(totals.income),
+        spending=_text(totals.spending),
+        net=_text(totals.net),
+        excluded=[
+            ExcludedMatches(kind=kind, count=count) for kind, count in totals.excluded
+        ],
+        may_be_transfers=totals.may_be_transfers,
+    )
+
+
 def _page(
     conn: Connection,
     owner: UUID,
@@ -487,9 +562,10 @@ def _page(
     demo: bool = False,
 ) -> TransactionPage:
     ledger = _ledger(conn, owner, rows, decisions, demo)
+    matches = _found(filters, ledger)
     found = [
         row
-        for row in _found(filters, ledger)
+        for row in matches
         if filters.cursor is None or Position.of(row) < filters.cursor
     ]
     shown = found[: filters.limit]
@@ -498,6 +574,7 @@ def _page(
         next_cursor=Position.of(shown[-1]).cursor()
         if len(found) > len(shown)
         else None,
+        totals=_totals(ledger, matches),
     )
 
 
@@ -545,6 +622,7 @@ def transactions(
     return OwnTransactionPage(
         items=page.items,
         next_cursor=page.next_cursor,
+        totals=page.totals,
         unsaved=[
             UnsavedTransactions(account_id=account_id, count=count)
             for account_id, count in sorted(
