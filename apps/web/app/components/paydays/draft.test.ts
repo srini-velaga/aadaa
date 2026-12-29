@@ -153,6 +153,13 @@ it("keeps an amount that has already found its deposit", () => {
   expect(changePayday(arrived).amount).toBeNull();
 });
 
+it("keeps older deposits that are not listed", () => {
+  const many = { ...payday, all_deposits: ["a", "b", "c", "old"] };
+  const kept = ["c", "b", "a", "old"];
+  expect(resume(many).deposits).toEqual(kept);
+  expect(changePayday(many).deposits).toEqual(kept);
+});
+
 it("changes one thing about what is stored", () => {
   const skipped = skipNext(payday, "2027-01-05");
   // The day that was saved stays, so that no payday moves.

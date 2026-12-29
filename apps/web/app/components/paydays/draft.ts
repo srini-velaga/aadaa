@@ -52,6 +52,9 @@ const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
 const unique = (...lists: readonly string[][]) =>
   [...new Set(lists.flat())].slice(0, MAX_PICKED);
 
+/** Also those that fit only until now, such as by a typed amount. Newest first. */
+const allOf = (p: Payday) => unique(ids(p.deposits), p.picked, p.all_deposits);
+
 export const newPayday = (deposit: string): PaydayDraft => ({
   id: null,
   deposits: [deposit],
@@ -146,7 +149,7 @@ export const comingSkips = (p: Payday, today = localToday()) =>
 /** Starts at the next day, so that nothing seems to have been missed meanwhile. */
 export const resume = (p: Payday, today = localToday()): PaydayChoice => ({
   ...stored(p),
-  deposits: unique(ids(p.deposits), p.picked),
+  deposits: allOf(p),
   // Only one that still waits for its deposit is meant for the next day.
   amount: p.amount,
   // A skipped day before that one can still be expected again.
@@ -156,7 +159,7 @@ export const resume = (p: Payday, today = localToday()): PaydayChoice => ({
 
 export const changePayday = (p: Payday): PaydayDraft => ({
   id: p.id,
-  deposits: unique(ids(p.deposits), p.picked),
+  deposits: allOf(p),
   notDeposits: p.not_deposits,
   rhythm: p.rhythm,
   // One that is late stays late.
