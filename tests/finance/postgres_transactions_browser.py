@@ -129,7 +129,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(scene.locator("[data-part=selected]")).to_be_visible()
         slider.press("Escape")
         expect(scene.locator("[data-part=selected]")).to_have_count(0)
-        scene.get_by_text("View monthly cash flow as a table").click()
+        scene.get_by_text("View data").click()
         expect(scene.get_by_role("table")).to_contain_text("$3,283.13")
         page.goto(route + "?start=2025-12-01&end=2026-01-01&category=groceries")
         expect(rows.first).to_be_visible()

@@ -79,6 +79,7 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
             expect(page.get_by_role("main")).to_contain_text(figure)
             if title == "Overview":
                 main = page.get_by_role("main")
+                main.get_by_text("View all alerts").click()
                 expect(
                     main.get_by_role("region", name="Alerts", exact=True)
                 ).to_contain_text("above usual")

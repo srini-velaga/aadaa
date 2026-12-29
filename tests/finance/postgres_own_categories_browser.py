@@ -105,18 +105,19 @@ def test_browser_own_categories(
         page.get_by_label("Category", exact=True).select_option(label="Pets")
         expect(page.locator("[data-transaction-id]")).to_have_count(3)
 
-        # Overview names it, and leads to its transactions.
-        page.goto(url + "/overview")
+        # Rolling totals name it and lead to its transactions.
+        page.goto(url + "/trends")
+        page.get_by_text("Period totals", exact=True).click()
         spending = page.get_by_role("region", name="Spending")
         expect(spending.get_by_role("link", name="Pets")).to_contain_text("$120.00")
-        shot("overview-desktop", 1700)
+        shot("trends-desktop", 1700)
         spending.get_by_role("link", name="Pets").click()
         expect(page.locator("[data-transaction-id]")).to_have_count(3)
         expect(page.get_by_label("Category", exact=True)).not_to_have_value("")
 
         # Without the names it says so, instead of leaving them out of the lists.
         page.route("**/v1/categories", lambda route: route.abort())
-        for path in ("transactions", "overview"):
+        for path in ("transactions", "trends"):
             page.goto(f"{url}/{path}")
             failed = page.get_by_text("Your own categories could not be loaded.")
             expect(failed).to_be_visible()
@@ -124,6 +125,8 @@ def test_browser_own_categories(
             page.unroute("**/v1/categories")
             page.get_by_role("button", name="Try again: Your own").click()
             expect(failed).to_have_count(0)
+            if path == "trends":
+                page.get_by_text("Period totals", exact=True).click()
             expect(
                 page.get_by_text("Pets").locator("visible=true").first
             ).to_be_visible()

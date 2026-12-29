@@ -12,17 +12,16 @@ Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 
 
 A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
 
-Below the account groups, show Alerts, Spending, Cash flow and Looking ahead in that order on phones. On desktop, put Spending above Looking ahead on the left and Alerts above Cash flow on the right. Let the cash flow chart grow with its tile.
+Overview has net worth, what needs a decision and the accounts. Spending, cash flow and what is coming are on [Trends](#trends).
 
-Build Overview tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
+Build tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
 A list that a tile cuts short ends in one entry for the rest, such as “4 more”, with the exact sum. Pressing it lists them.
 
 | Token | Value | Use |
 | --- | --- | --- |
 | `page` | `#EEF2F0` | Page background |
-| `alert-middle` | `#E0E8E4` | Edge of the second alert |
-| `alert-back` | `#D3DDD8` | Edge of the third alert |
+| `hairline` | `#E0E8E4` | Lines between the parts of a tile |
 | `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
 | `peach` | `#FFD9BF` | Sky of the spending scene, last section of the homepage |
 | `action` | `#065B4C` | Net worth hills, the first field |
@@ -120,9 +119,9 @@ The recurring list shows monthly and yearly costs side by side, stacked on phone
 
 ### Alerts
 
-Show one short card on `page` with the edges of up to two more. Keep the tile the same height throughout. Pressing the card opens its bank, month, recurring payment or new quarter’s card categories and marks it as read. The cross only marks it as read. Slide the card 36px right and fade it out in 0.2 seconds. Replace it immediately under reduced motion.
+Overview asks for decisions only. Directly below net worth, one white strip has a row for each bank that needs a new sign-in (“Reconnect Chase”, “Fix”) and then one row for everything in [Needs review](#needs-review) (“2 items need review”, “Review”). Without either there is no strip. Reading an alert never takes a row away; only solving it does.
 
-Show “All caught up” when the stack is empty. Offer the round reset button only when there are alerts to bring back. Without an active account or any alerts, leave the tile out.
+“View all alerts” below it is a quiet, closed list of every alert, in the order of the API. Pressing one opens its bank, recurring payment, card categories or its month in Trends, and marks it as read. The cross only marks it as read and becomes a check. “Restore alerts” marks all of them unread. Leave the list out without alerts, and without an open account when all are about cards. Build both from [alerts.tsx](../apps/web/app/components/overview/alerts.tsx).
 
 ### Trends
 
@@ -131,7 +130,8 @@ Show Spending, Cash flow, Forecast and Net worth as four visible choices.
 - Spending has two scenes, “This month” and “History”. Both are peach. Below them, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
 - [This month](../apps/web/app/components/spending/pace.tsx) says “Spent by December 18”, the amount and “$320.00 below the usual $2,460.00”. The ink hill is what was spent and ends at the last known day. The dashed line is the [usual pace](adr/0051-spending-pace.md) for the whole month. Hover, tap or use the arrow keys to pick a day. It stays picked, because the link below opens the transactions until that day, and Escape goes back. “Above” and “below” are facts, so neither has a color.
 - Without a usual pace, leave out the dashed line and say when it starts. Without a known day this month, or without an answer, open on History, and let “This month” say why.
-- Spending and Cash flow share one calendar choice. Start at the latest month with transactions. Show Month, Quarter and Year with earlier and later buttons and name the period beside them. Mark partial periods, keep gaps and show the selected period’s coverage. A category opens the same detail as Flow. Back returns to the row in that period.
+- “Period totals” below Spending opens the totals of the latest 1M, 3M, YTD or 1Y, with their own choice of period and the income and spending of each month.
+- Spending and Cash flow share one calendar choice. Start at the latest month with transactions. Show Month, Quarter and Year with earlier and later buttons and name the period beside them. Mark partial periods, keep gaps and show the selected period’s coverage, unless the history above it says exactly the same. A category opens the same detail as Flow. Back returns to the row in that period.
 - Spending and Flow share one category panel. Keep up to six periods ending at the opening row’s period. Draw a still line with the hills’ curve, a zero line, refunds below zero and shaded gaps with no connecting line. Underline the selected label and mark it with a vertical line. Hover, tap or use the arrow keys to change the period, amount, comparison and vendors together. Keep the selection when the pointer leaves.
 - Show “Groceries · December” with “$264.00” and “+$24.00 · 10% above November”. Use the report’s comparison, including its matched dates for an unfinished period. Leave out percentages for partial periods and baselines at or below zero. Say when no comparison is available. Keep exact amounts under “View data”.
 - “View 8 purchases” opens Transactions for the selected category and dates. Count only those purchases, use “transactions” when there are refunds and leave the count off when the vendor list is incomplete. Use the same private handover as Overview. Browser Back restores the category and selection. The panel’s Back returns focus to the original row.
@@ -140,7 +140,7 @@ Show Spending, Cash flow, Forecast and Net worth as four visible choices.
 
 ### The cash flow view
 
-The round button on Cash flow opens that tile full screen on ink, with the latest month first. Keep Flow and Compare, the period and Close above the figure. Escape and browser Back return to the tile.
+The round button on Cash flow, under “Period totals”, opens that tile full screen on ink, with the latest month first. Keep Flow and Compare, the period and Close above the figure. Escape and browser Back return to the tile.
 
 - Draw Flow as one still SVG. Put income and refunds on the left, spending and money kept on the right. Cover a shortfall with “More than came in” on the left. Use mint fills for income and money kept. Keep the words white or muted, and “Kept” in mint.
 - Give seven categories and five sources their own rows. Beyond that, the last row opens the smaller ones. In Compare, rank changes by size around a center line and fold changes below $10.
@@ -167,8 +167,8 @@ Search names and issuers on the page and credit OpenCard DB in the picker. Use p
 
 ### Period
 
-- Overview has one choice of period, 1M, 3M, YTD or 1Y, beside the page's title and above the scene on phones. Net worth, spending and cash flow follow it together. Build it from [PeriodChoice](../apps/web/app/components/overview/period-choice.tsx).
-- A period ends with the latest month that has transactions, not with today, and each tile shows its dates. Net worth ends with the latest balance. It starts with the others, unless its balances are older or more than a month newer. Then it counts back from its own month. One month of net worth is drawn day by day.
+- Overview has one choice of period for net worth, 1M, 3M, YTD or 1Y, beside the page's title and above the scene on phones. “Period totals” on Trends has the same choice for spending and cash flow. Build it from [PeriodChoice](../apps/web/app/components/overview/period-choice.tsx).
+- A period ends with the latest month that has transactions, not with today, and each tile shows its dates. Net worth ends with the latest balance. It starts with the month that the totals on Trends start with, unless its balances are older or more than a month newer. Then it counts back from its own month. One month of net worth is drawn day by day.
 - A month that is not over says so beside the dates: “Dec 1, 2025 to Dec 9, 2025. December is not over.” Its row in the table is “so far”, and a sentence above the chart says that it does not compare with a full month.
 - The old figures and their dates stay until the new ones arrive, and nothing moves. Screen readers hear both steps.
 - A figure links to its transactions. In the demo the address has the filters. Where people sign in, the address is only `/transactions` and the filters go along [in the memory of the tab](<../apps/web/app/(shell)/transactions/handover.ts>), once and for the same session. A new tab shows every transaction.
@@ -180,7 +180,7 @@ A transaction in a recurring series has a repeat icon and its rhythm beside the 
 ### Needs review
 
 - Transactions is the one place where questions are answered. Choose “Needs review” to open one tile above the results. Links to `/transactions#review` open it too. Show how many questions wait, or “Nothing needs review.” It holds every pair and every card without an answer, over the whole history.
-- Overview and Trends show only “Needs review” with the number, beside the totals that it can change. It leads to that tile.
+- Overview shows their number as one row [under net worth](#alerts), and Trends shows “Needs review” with the number beside the totals that it can change. Both lead to that tile.
 - Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it, also later in the transaction’s details. One sentence says what it means for income and spending. Confident matches are not asked about. Transfers with only one known side need no answer: Overview leaves them out, and elsewhere a single expandable count such as “3 one-sided transfers left out” holds them all. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
 - An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back. On Transactions, a pair that was taken back leaves the tile when it is no longer asked about, for instance because another answer made it a confident match.
 - The old questions stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
@@ -196,7 +196,7 @@ A transaction in a recurring series has a repeat icon and its rhythm beside the 
 
 The menu names three places: Overview, Trends and Transactions. On desktop it is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
 
-At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens Settings and Sign out, which asks first. The demo keeps its Demo label and offers Privacy instead of Sign out. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, and their old addresses keep working.
+At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens Settings and Sign out, which asks first. The demo offers Privacy instead of Sign out. Its “Demo” button, beside the profile, is the only place in the app that says what the demo is and links to how it was built. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, and their old addresses keep working.
 
 When a transaction does not count, mute the merchant and use a regular-weight muted amount. Put a 14px line icon and a short label such as “Pending” under the merchant. Show a matched move once, unsigned, with two arrows and “Checking to Rewards card” in the Account column or phone account line. A single side keeps its sign and says “To” or “From”. Details repeat the label, explain why in one sentence and let you open the other side.
 
@@ -273,7 +273,7 @@ Require **4.5:1** for text, including placeholders and disabled labels. Use ink 
 
 ## Charts and motion
 
-Except for the hills, the fields and the cash flow view, pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and an expandable table with exact values so nobody needs a pointer or color alone. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
+Except for the hills, the fields and the cash flow view, pair [ChartPanel](../apps/web/app/components/charts/chart-panel.tsx) with [ChartCanvas](../apps/web/app/components/charts/chart-canvas.tsx). Give every chart arrow-key navigation and one “View data” table with exact values so nobody needs a pointer or color alone. How to read the chart goes behind “Help” beside it ([ChartHelp](../apps/web/app/components/charts/chart-panel.tsx)), not on the page. Name the chart in the label of both for screen readers. Keep the table available if drawing fails. Follow [the chart definitions](../apps/web/app/components/charts/charts-views.ts) for series colors, and shade unknown gaps. Cash flow is drawn only on ink. Its bars show income and spending, and the net is in the tooltip and the table.
 
 Charts stay still, apart from the hills and the fields. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 

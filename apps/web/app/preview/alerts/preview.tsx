@@ -5,10 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { categories } from "../../(shell)/transactions/filters";
 import { inTurn } from "../../(shell)/transactions/private";
 import { CategoryList } from "../../components/category-list";
-import { useAlerts } from "../../components/overview/alerts";
+import { Alerts } from "../../components/overview/alerts";
 import type { AlertList } from "../../components/overview/alert-model";
 import type { OverviewSource } from "../../components/overview/reports";
-import { breakdown, own, vendors } from "../cash-flow/fixtures";
+import { own } from "../cash-flow/fixtures";
 import { fixture } from "./fixtures";
 
 function start(name: string) {
@@ -27,11 +27,8 @@ function start(name: string) {
     };
     return list;
   });
-  const source: Parameters<typeof useAlerts>[0] = {
+  const source: Parameters<typeof Alerts>[0]["source"] = {
     loadAlerts: async () => list,
-    loadBreakdown: async (interval) => breakdown("normal", interval),
-    loadVendors: async (period, category) =>
-      vendors("normal", period, category),
     readAlert: save,
     bringAlertsBack: () => save(null),
   };
@@ -47,12 +44,19 @@ function start(name: string) {
 }
 function Example({ name }: { name: string }) {
   const [{ source, first, accounts }] = useState(() => start(name));
-  const { tile, dialog } = useAlerts(source, first, accounts);
+
   return (
     <CategoryList value={[...categories, own]}>
       <main className="wrap py-8">
         <h1 className="mb-4 text-2xl font-bold">Alerts preview</h1>
-        <div className="max-w-[29.25rem]">{tile}</div>
+        <div className="grid max-w-[29.25rem] gap-4">
+          <Alerts
+            source={source}
+            initial={first}
+            accounts={accounts}
+            count={name === "all" ? 2 : 0}
+          />
+        </div>
         <nav className="mt-5 flex flex-wrap gap-4">
           {[
             "all",
@@ -72,7 +76,6 @@ function Example({ name }: { name: string }) {
             </a>
           ))}
         </nav>
-        {dialog}
       </main>
     </CategoryList>
   );

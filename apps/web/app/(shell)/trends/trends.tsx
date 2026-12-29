@@ -1,9 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { PeriodTotals } from "./period-totals";
+import type { components } from "@finance/api-client";
+import { useEffect, useState } from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
 import type { Period } from "../../components/cash-flow-view/model";
-import { returningSelection } from "../../components/cash-flow-view/return";
+import {
+  arrivingAlert,
+  clearAlert,
+  returningSelection,
+} from "../../components/cash-flow-view/return";
 import { useAnswers } from "../../components/cash-flow-view/requests";
 import { knownAlerts } from "../../components/overview/alert-model";
 import { Balances } from "../../components/overview/balances";
@@ -31,6 +37,8 @@ import { PaceScene, type Pace } from "../../components/spending/pace";
 
 const spendingViews = ["This month", "History"] as const;
 type SpendingChoice = (typeof spendingViews)[number];
+
+type CashFlowReport = components["schemas"]["CashFlow"];
 
 const sections = ["Spending", "Cash flow", "Forecast", "Net worth"] as const;
 type Choice = (typeof sections)[number];
@@ -114,15 +122,28 @@ export function Trends({
   source: OverviewSource;
   signedIn?: boolean;
 }) {
+  const [alert] = useState(() => arrivingAlert(source));
+  useEffect(() => clearAlert(), []);
+  const [saved] = useState(() => returningSelection(source));
+  // The full screen view opens from the totals or from the forecast.
+  const [expanded, expandTotals] = useState(
+    !!saved && !saved.section && saved.from !== "Forecast",
+  );
   const [section, choose] = useState<Choice>(() => {
-    const saved = returningSelection(source);
-    return saved ? (saved.section ?? "Forecast") : "Spending";
+    if (alert) return "Cash flow";
+    if (!saved || expanded) return "Spending";
+    return saved.section ?? "Forecast";
   });
   const names = useAnswer(accounts) ?? null;
   const list = useAnswer(alerts);
-  const spendingAlerts = list ? knownAlerts(list) : [];
-  const { dialog, show } = useCashFlow(source, spendingAlerts, "Forecast");
+  const known = list ? knownAlerts(list) : [];
+  const { dialog, show, expand } = useCashFlow(
+    source,
+    known,
+    section === "Forecast" ? section : "Trends",
+  );
   const history = useRequest(flow, source.loadCashFlow);
+  const shown = useAnswer(history.request);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
@@ -132,10 +153,10 @@ export function Trends({
     source.loadOverview,
   );
   const thisMonth = useRequest(pace, source.loadPace);
-  const known = useAnswer(thisMonth.request);
+  const paced = useAnswer(thisMonth.request);
   // The history is there for a month that nothing is known about yet, and where the pace
   // could not be loaded. The demo's API can also be too old to have one.
-  const usable = known === undefined || !!known?.through;
+  const usable = paced === undefined || !!paced?.through;
   const [chosen, chooseView] = useState<SpendingChoice>();
   const view = chosen ?? (usable ? "This month" : "History");
   const calendar = section === "Spending" || section === "Cash flow";
@@ -179,23 +200,47 @@ export function Trends({
           )}
         </div>
         <View
+          target={alert}
           section={section === "Cash flow" ? section : "Spending"}
           source={source}
-          alerts={spendingAlerts}
+          alerts={known}
           coverage={(period, asOf) =>
             // Not twice, where the scene has the same month.
             (section !== "Spending" ||
               view !== "This month" ||
-              period.period !== known?.month) && (
+              period.period !== paced?.month) && (
               <PeriodCoverage
                 source={source}
                 accounts={names}
                 period={period}
                 asOf={asOf}
+                above={
+                  section === "Spending" && view === "History"
+                    ? (shown ?? undefined)
+                    : undefined
+                }
               />
             )
           }
         />
+        {section === "Spending" && (
+          <details
+            open={expanded}
+            onToggle={(e) => expandTotals(e.currentTarget.open)}
+          >
+            <summary className="min-h-11 w-fit cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-action focus-visible:outline-2 focus-visible:outline-offset-2">
+              Period totals
+            </summary>
+            {expanded && (
+              <PeriodTotals
+                source={source}
+                flow={history.request}
+                accounts={names}
+                expand={expand}
+              />
+            )}
+          </details>
+        )}
       </div>
       {section === "Forecast" &&
         (forecast.answer === undefined ? (
@@ -246,11 +291,14 @@ function PeriodCoverage({
   asOf,
   source,
   accounts,
+  above,
 }: {
   period: Pick<Period, "period" | "start" | "end">;
   asOf: string;
   source: OverviewSource;
   accounts: AccountNames;
+  /** The history over it already says what it covers, so the same is not said twice. */
+  above?: CashFlowReport;
 }) {
   const { answer, retry } = useAnswers(period.period, () =>
     source.loadCashFlow({
@@ -270,7 +318,23 @@ function PeriodCoverage({
     <div className="space-y-2">
       <PossibleCopies warnings={answer.warnings} />
       <SpendingNotes report={answer} accounts={accounts} />
-      <Coverage report={answer} accounts={accounts} />
+      {!(above && sameCoverage(above, answer)) && (
+        <Coverage report={answer} accounts={accounts} />
+      )}
     </div>
   );
+}
+
+function sameCoverage(one: CashFlowReport, other: CashFlowReport) {
+  const said = ({ coverage, warnings }: CashFlowReport) =>
+    JSON.stringify([
+      coverage.included,
+      coverage.total,
+      warnings
+        .map(({ code, message, account_ids }) =>
+          [code, message, ...account_ids].join(),
+        )
+        .sort(),
+    ]);
+  return said(one) === said(other);
 }

@@ -153,6 +153,8 @@ def test_keyboard_opens_a_table_with_the_same_values(
     chart = page.get_by_role("slider", name="Monthly cash flow chart")
     expect(chart.locator("svg")).to_be_visible()
     chart.focus()
+    # Help comes before the table.
+    page.keyboard.press("Tab")
     page.keyboard.press("Tab")
     page.keyboard.press("Enter")
     table = page.get_by_role("table", name=re.compile("Monthly cash flow"))
@@ -236,6 +238,6 @@ def test_tables_work_without_javascript(browser: Browser, preview_url: str) -> N
     context = browser.new_context(java_script_enabled=False)
     page = context.new_page()
     page.goto(preview_url)
-    page.get_by_text("View monthly cash flow as a table").click()
+    page.locator('summary[aria-label="View data for Monthly cash flow"]').click()
     expect(page.get_by_role("cell", name="$6,120.75")).to_be_visible()
     context.close()

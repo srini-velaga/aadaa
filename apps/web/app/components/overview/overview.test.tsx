@@ -256,7 +256,7 @@ it.each([
   [true, false],
   [false, true],
 ])(
-  "hides the forecast without active accounts (bank %s, archived %s)",
+  "keeps only outstanding actions without active accounts (bank %s, archived %s)",
   async (bank, archived) => {
     const coverage = {
       included: 0,
@@ -528,7 +528,7 @@ it.each([
     expect(html).toContain(">" + big + "<");
     expect(html).toContain("Dec 1, 2025 to Dec 31, 2025");
     expect(html).toContain("&amp;category=income");
-    expect(html).toContain("View monthly cash flow as a table");
+    expect(html).toContain("View data");
   },
 );
 
@@ -658,7 +658,7 @@ it("keeps the past of a signed-in owner whose accounts are all archived", () => 
   );
   expect(html).toContain("No active accounts");
   expect(html).not.toContain("Start with an account");
-  expect(html).toContain("View net worth as a table");
+  expect(html).toContain("View data");
   expect(html).toContain("$900.00");
 });
 
@@ -681,23 +681,15 @@ it("gives a signed-in owner without accounts a first step", () => {
 
 it.each([
   ["/v1/demo/overview", ["Net worth"], "$1,300<"],
-  ["/v1/demo/cash-flow", ["Spending", "Cash flow"], "$105<"],
+  ["/v1/demo/cash-flow", [], ""],
   ["/v1/demo/accounts", ["Accounts"], ""],
-  ["/v1/demo/alerts", ["Alerts"], "All caught up"],
-  ["/v1/demo/looking-ahead", ["Looking ahead"], "Likely costs"],
-  ["/v1/demo/recurring-payments", ["Looking ahead"], "Likely costs"],
+  ["/v1/demo/alerts", ["Alerts"], ""],
 ])("keeps the other tiles when %s fails", async (failed, names, absent) => {
   const answers: Record<string, unknown> = {
     "/v1/demo/overview": balances,
     "/v1/demo/cash-flow": flow,
     "/v1/demo/accounts": accounts,
     "/v1/demo/alerts": { alerts: [] },
-    "/v1/demo/looking-ahead": {
-      next_month: "2026-01",
-      needed_months: 3,
-      full_months: 0,
-    },
-    "/v1/demo/recurring-payments": { payments: [], upcoming: [] },
   };
   const timeout = vi.spyOn(AbortSignal, "timeout");
   const fetch = vi.fn(async (request: Request) => {
@@ -717,20 +709,16 @@ it.each([
   expect(
     [...html.matchAll(/Try again: ([^<"]*)/g)].map(([, name]) => name).sort(),
   ).toEqual([...names].sort());
-  for (const shown of ["$1,300<", "$105<", "Likely costs", "All caught up"])
-    expect(html.includes(shown), shown).toBe(shown !== absent);
-  if (failed === "/v1/demo/cash-flow") {
-    const markup = html.replace(/<!--.*?-->/g, "");
-    expect(
-      markup.match(/role="alert"[^>]*>[^<]*could not be loaded/g),
-    ).toHaveLength(1);
-    expect(markup).toContain('role="alert">Cash flow could not be loaded.');
-  }
+  expect(html.includes("$1,300<")).toBe(absent !== "$1,300<");
+  expect(html).not.toMatch(
+    /Likely costs|\$105<|data-tile="(Spending|Cash flow|Alerts)"/,
+  );
+  expect(html).toContain("Loading questions…");
   if (failed !== "/v1/demo/accounts") {
     expect(html).toContain('aria-label="Cash"');
     expect(html).not.toContain("What you have");
   }
-  expect(timeout.mock.calls).toEqual(Array(6).fill([10000]));
+  expect(timeout.mock.calls).toEqual(Array(4).fill([10000]));
   expect(
     fetch.mock.calls
       .map(([request]) => {
@@ -744,8 +732,25 @@ it.each([
     "/v1/demo/accounts",
     "/v1/demo/alerts",
     "/v1/demo/cash-flow",
-    "/v1/demo/looking-ahead",
     "/v1/demo/overview",
-    "/v1/demo/recurring-payments",
   ]);
+});
+
+it("keeps distinct coverage and stale dates with their own values", () => {
+  const html = render(
+    <>
+      <Balances report={balances} accounts={accounts} />
+      <Spending
+        report={{
+          ...flow,
+          coverage: { ...flow.coverage, total: 4, included: 3 },
+        }}
+        accounts={accounts}
+      />
+    </>,
+  );
+  expect(html).toMatch(
+    /Stale.*Partial: 1 of 2 accounts included.*Spending.*Partial: 3 of 4 accounts included/,
+  );
+  expect(html.match(/Stale/g)).toHaveLength(1);
 });

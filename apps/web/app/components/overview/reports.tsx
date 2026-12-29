@@ -2,9 +2,15 @@
 
 import type { components } from "@finance/api-client";
 import { use, useEffect, useRef, useState, useTransition } from "react";
-import { Section, useAnswer, useLatestAnswer, useRequest } from "../report";
+import {
+  Retry,
+  Section,
+  useAnswer,
+  useLatestAnswer,
+  useRequest,
+} from "../report";
 import type { Quarter } from "../card-rewards/model";
-import { useAlerts } from "./alerts";
+import { Alerts } from "./alerts";
 import type { AlertList } from "./alert-model";
 import {
   AccountGroups,
@@ -12,10 +18,10 @@ import {
   type DetailSource,
 } from "./account-groups";
 import { Balances } from "./balances";
-import { CashFlow } from "./cash-flow";
+
 import type { Forecast, OpenPayment } from "./payments";
 import type { LoadMonth } from "./expected-detail";
-import { LookingAhead } from "./looking-ahead";
+
 import { NetWorth, NetWorthFrame } from "./net-worth";
 import {
   firstMonth,
@@ -27,7 +33,7 @@ import {
   type Period,
 } from "./period";
 import { PeriodChoice } from "./period-choice";
-import { Spending } from "./spending";
+
 import { FailedTile, LoadingTile } from "./tile";
 
 /** Null means that something could not be loaded. */
@@ -68,24 +74,19 @@ export interface OverviewRequests {
   balances: ReturnType<OverviewSource["loadOverview"]>;
   flow: ReturnType<OverviewSource["loadCashFlow"]>;
   accounts: ReturnType<OverviewSource["loadAccounts"]>;
-  ahead: ReturnType<OverviewSource["loadAhead"]>;
+  review?: {
+    initial: Promise<number | null>;
+    load: () => Promise<number | null>;
+  };
 }
-
-const tiles =
-  "overview-tiles grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,10fr)_minmax(0,7fr)]";
 
 export function PendingReports() {
   return (
     <>
       <PeriodChoice period={YEAR} />
       <NetWorth announce={false} />
+      <p className="min-h-11 text-sm text-muted">Loading alerts…</p>
       <LoadingTile name="Accounts" announce={false} />
-      <div className={tiles}>
-        <LoadingTile name="Alerts" announce={false} />
-        <LoadingTile name="Spending" announce={false} />
-        <LoadingTile name="Cash flow" ink announce={false} />
-        <LoadingTile name="Looking ahead" announce={false} />
-      </div>
     </>
   );
 }
@@ -185,10 +186,9 @@ function usePeriod(
       : loading
         ? `Loading the ${period.words}…`
         : worth && flows && !apart
-          ? `Net worth, spending and cash flow are for the ${period.words}.`
+          ? `Net worth is for the ${period.words}.`
           : "",
     overview,
-    cashFlow,
     choose(next: Period) {
       setPeriod(next);
       setChosen(true);
@@ -206,18 +206,24 @@ export function Reports({
   balances,
   flow,
   accounts,
-  ahead,
+  review,
   alerts,
   signedIn = false,
 }: OverviewRequests & { source: OverviewSource; signedIn?: boolean }) {
-  const { period, choose, changing, message, overview, cashFlow } = usePeriod(
+  const { period, choose, changing, message, overview } = usePeriod(
     source,
     balances,
     flow,
   );
   const list = useRequest(accounts, source.loadAccounts);
-  const stack = useAlerts(source, alerts, list.request);
-  const forecast = useRequest(ahead, source.loadAhead);
+  // Always count the same queue as Transactions, independent of the chosen range.
+  const questions = useRequest<number | components["schemas"]["CashFlow"]>(
+    review?.initial ?? flow,
+    review?.load ?? source.loadCashFlow,
+  );
+  const queue = useAnswer(questions.request);
+  const count =
+    typeof queue === "number" ? queue : queue?.transfers_to_review.length;
   const names = useAnswer(list.request) ?? null;
   return (
     <>
@@ -238,6 +244,20 @@ export function Reports({
           <Balances report={report} accounts={names} signedIn={signedIn} />
         )}
       </Section>
+      <Alerts
+        source={source}
+        initial={alerts}
+        count={count}
+        accounts={list.request}
+      />
+      {queue === undefined && (
+        <p role="status" className="sr-only">
+          Loading questions…
+        </p>
+      )}
+      {queue === null && (
+        <Retry name="Questions to review" retry={questions.retry} />
+      )}
       <Section
         {...list}
         name="Accounts"
@@ -257,59 +277,6 @@ export function Reports({
           )
         }
       </Section>
-      <div className={tiles}>
-        {stack.tile}
-        <Section
-          {...cashFlow}
-          name="Spending"
-          announceFailure={false}
-          fallback={<LoadingTile name="Spending" />}
-          failureWrapper={FailedTile}
-        >
-          {(report) => (
-            <Spending
-              report={report}
-              accounts={names}
-              onOpen={source.openTransactions}
-            />
-          )}
-        </Section>
-        <Section
-          {...cashFlow}
-          name="Cash flow"
-          fallback={<LoadingTile name="Cash flow" ink />}
-          failureWrapper={FailedTile}
-        >
-          {(report) => (
-            <CashFlow
-              expand={stack.expand}
-              report={report}
-              accounts={names}
-              onOpen={source.openTransactions}
-            />
-          )}
-        </Section>
-        <Section
-          {...forecast}
-          name="Looking ahead"
-          fallback={<LoadingTile name="Looking ahead" />}
-          failureWrapper={FailedTile}
-        >
-          {(data) =>
-            !data.ahead.expected &&
-            !data.recurring.payments.length &&
-            use(list.request)?.every((a) => a.archived_at != null) ? null : (
-              <LookingAhead
-                {...data}
-                open={source.openPayment}
-                show={stack.show}
-                loadMonth={source.loadAheadMonth}
-              />
-            )
-          }
-        </Section>
-      </div>
-      {stack.dialog}
     </>
   );
 }
