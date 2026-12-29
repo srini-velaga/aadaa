@@ -115,9 +115,11 @@ class Cloud:
 
     def __init__(self, live: str = BY_HAND, newest: str = OLD) -> None:
         self.live, self.newest, self.latest = live, newest, live
+        self.ready = live
         self.tags: dict[str, str] = {}
         self.done: list[str] = []
         self.broken: set[str] = set()
+        self.starts = True
 
     def describe(self) -> str:
         traffic: list[dict[str, object]] = [{"revisionName": self.live, "percent": 100}]
@@ -135,6 +137,7 @@ class Cloud:
                 "status": {
                     "url": "https://live.example",
                     "latestCreatedRevisionName": self.latest,
+                    "latestReadyRevisionName": self.ready,
                     "traffic": traffic,
                 },
             }
@@ -153,12 +156,16 @@ class Cloud:
         self.done.append(line)
         if "run deploy" in line:
             self.latest = f"aadaa-api-{args[args.index('--revision-suffix') + 1]}"
-            self.newest, self.tags["candidate"] = NEW_COMMIT, self.latest
-        if "update-traffic" in line:
+            self.newest = NEW_COMMIT
+            if self.starts:
+                self.ready = self.tags["candidate"] = self.latest
+            else:
+                raise subprocess.CalledProcessError(1, args)
+        if "--to-revisions" in line:
             self.live = args[args.index("--to-revisions") + 1].removesuffix("=100")
-            if "--update-tags" in args:
-                tag, name = args[args.index("--update-tags") + 1].split("=")
-                self.tags[tag] = name
+        if "--update-tags" in line:
+            tag, name = args[args.index("--update-tags") + 1].split("=")
+            self.tags[tag] = name
         return ""
 
     def check(self, url: str) -> None:
@@ -233,10 +240,22 @@ def test_a_bad_version_never_keeps_the_visitors(cloud: Cloud) -> None:
         deploy_demo.promote()
     assert not [x for x in cloud.done if "update-traffic" in x]
 
+    # The version before this one can still be reached afterwards.
+    cloud.tags["previous"] = "aadaa-api-00011-xyz"
     cloud.broken = {"https://live.example"}
     with pytest.raises(SystemExit, match="broken"):
         deploy_demo.promote()
     assert cloud.live == BY_HAND
+    assert cloud.tags["previous"] == "aadaa-api-00011-xyz"
+
+
+def test_a_version_that_did_not_start_is_tried_again(cloud: Cloud) -> None:
+    cloud.starts = False
+    with pytest.raises(subprocess.CalledProcessError):
+        deploy_demo.stage("7-1", False)
+    cloud.starts = True
+    assert deploy_demo.stage("7-2", False)
+    assert cloud.tags["candidate"] == f"aadaa-api-c{NEW_COMMIT}-r7-2"
 
 
 def test_an_approval_of_an_older_version_changes_nothing(

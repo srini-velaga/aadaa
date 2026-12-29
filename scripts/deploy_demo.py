@@ -84,12 +84,12 @@ class Service:
         return str(value)
 
 
-def send_visitors(revision: str, *tags: str) -> None:
-    to = f"{revision}=100"
-    run(
-        *("gcloud", "run", "services", "update-traffic", "aadaa-api", *WHERE),
-        *("--to-revisions", to, *tags),
-    )
+def update_traffic(*change: str) -> None:
+    run("gcloud", "run", "services", "update-traffic", "aadaa-api", *WHERE, *change)
+
+
+def send_visitors(revision: str) -> None:
+    update_traffic("--to-revisions", f"{revision}=100")
     now = Service()
     if now.live != revision:
         raise SystemExit(f"Visitors get {now.live} instead of {revision}.")
@@ -126,7 +126,9 @@ def build(commit: str) -> str:
 
 def stage(attempt: str, always: bool) -> bool:
     service, commit = Service(), head()
-    if not always and not changed(service.newest):
+    # One that never started does not count, so trying again publishes it.
+    ready = service.data["status"]["latestReadyRevisionName"]
+    if not always and not changed(service.commit(ready)):
         print("The API is the same as in the newest version. Nothing to publish.")
         return False
     live = service.commit(service.live)
@@ -173,8 +175,8 @@ def update_database(service: Service) -> None:
 def promote() -> None:
     service = Service()
     candidate = service.tagged("candidate")
-    revision = candidate.get("revisionName", "")
-    if service.commit(revision) != head() or service.newest != head():
+    revision = candidate.get("revisionName")
+    if not revision or {service.commit(revision), service.newest} != {head()}:
         raise SystemExit("A newer version waits. Approve that one instead.")
     before = service.live
     update_database(service)
@@ -182,14 +184,15 @@ def promote() -> None:
     now = Service()
     if now.live != before or now.tagged("candidate") != candidate:
         raise SystemExit("Something else changed the demo. Nothing was published.")
-    tags = () if before == revision else ("--update-tags", f"previous={before}")
     try:
-        send_visitors(revision, *tags)
+        send_visitors(revision)
         check_demo(service.url)
     except BaseException:
         print("The new version failed. Going back.", file=sys.stderr, flush=True)
         send_visitors(before)
         raise
+    if before != revision:
+        update_traffic("--update-tags", f"previous={before}")
     print(f"DEMO UPDATED to {head()}. Before: {before}")
 
 
