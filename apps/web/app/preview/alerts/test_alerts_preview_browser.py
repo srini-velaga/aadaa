@@ -81,7 +81,7 @@ def test_stack(page: Page, preview_url: str, width: int) -> None:
     view.locator('[data-line="dining"]').press("Enter")
     panel = view.get_by_role("region", name="Dining")
     expect(panel).to_contain_text("Usual")
-    panel.get_by_role("button", name="November 2025").press("Enter")
+    panel.get_by_role("slider").press("ArrowLeft")
     expect(panel).not_to_contain_text("Usual")
     page.keyboard.press("Escape")
     expect(groceries).to_be_focused()

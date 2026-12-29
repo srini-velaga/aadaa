@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { OverviewSource } from "../overview/reports";
 
-export type Source = Pick<OverviewSource, "loadBreakdown" | "loadVendors">;
+export type Source = Pick<
+  OverviewSource,
+  "loadBreakdown" | "loadVendors" | "openTransactions" | "sessionId"
+>;
 
 /** One cache per mounted view. An answer only fills the slot that requested it. */
 export function useAnswers<T>(

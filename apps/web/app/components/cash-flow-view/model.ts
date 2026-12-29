@@ -3,6 +3,7 @@ import { categoryColor } from "../category";
 import { palette } from "../../palette";
 import {
   addAmounts,
+  percentOf,
   rankByAmount,
   toPlotNumber,
 } from "../charts/charts-format";
@@ -99,11 +100,59 @@ export function categoryLine(
     fill: palette[`on-ink-${categoryColor(id)}`],
   };
 }
+function categoryRow(p: Period, key: string) {
+  return p.categories.find((c) => (c.category ?? "uncategorized") === key);
+}
+
+export function categoryChange(p: Period, key: string, previous?: Period) {
+  const prior = comparison(p);
+  const row = categoryRow(p, key);
+  if (
+    p.spending === null ||
+    !prior ||
+    row?.before == null ||
+    row.change === null
+  )
+    return null;
+  const { change, before } = row;
+  const direction = amountDirection(change);
+  const difference = signed(change, money(change));
+  // A partial period can have a matched date range, never compare it to a full month.
+  const percent =
+    !p.partial &&
+    !previous?.partial &&
+    p.before?.end === p.start &&
+    direction !== "none"
+      ? percentOf(magnitude(change), before)?.replace(".0%", "%")
+      : null;
+  if (!percent)
+    return (
+      difference + " · " + money(before) + " " + prior.prefix + " " + prior.name
+    );
+  return (
+    difference +
+    " · " +
+    percent +
+    (direction === "in" ? " above " : " below ") +
+    prior.name
+  );
+}
+
+export function ledgerLabel(vendors: Vendor[] | undefined, start: string) {
+  if (!vendors || vendors.some((v) => v.count > v.transactions.length))
+    return "View transactions";
+  const rows = vendors.flatMap((v) =>
+    v.transactions.filter((t) => t.posted_on >= start),
+  );
+  if (!rows.length) return "View transactions";
+  const noun = rows.every((t) => amountDirection(t.amount) === "out")
+    ? "purchase"
+    : "transaction";
+  return "View " + rows.length + " " + noun + (rows.length === 1 ? "" : "s");
+}
+
 export function categoryAmount(p: Period, key: string) {
-  return p.spending === null
-    ? null
-    : (p.categories.find((c) => (c.category ?? "uncategorized") === key)
-        ?.amount ?? "0");
+  return p.spending === null ? null : (categoryRow(p, key)?.amount ?? "0");
 }
 
 function fold(rows: Line[], limit: number, key: string, fill: string) {
@@ -208,7 +257,13 @@ export function vendorRows(vendors: Vendor[], start: string, compare: boolean) {
   );
 }
 
-export type Target = { period: string; compare: boolean; category?: string };
+export const trendStart = (end: number) => Math.max(0, end - 5);
+export type Target = {
+  period: string;
+  compare: boolean;
+  category?: string;
+  selected?: string;
+};
 export function opening(
   periods: Period[],
   target: Target,
@@ -218,13 +273,18 @@ export function opening(
   const p = periods[index];
   if (!p) return { index: periods.length - 1, compare: false };
   const key = target.category;
-  const amount = key && categoryAmount(p, key);
+  const row = key ? categoryRow(p, key) : undefined;
+  // A row can still be opened at zero from Spending or Compare.
+  const cursor = target.selected
+    ? periods.findIndex((period) => period.period === target.selected)
+    : -1;
   return {
     index,
     compare: target.compare && !!p.before,
+    cursor: cursor >= trendStart(index) && cursor <= index ? cursor : undefined,
     panel:
-      key && amount && nonzero(amount)
-        ? categoryLine(key, amount, categories)
+      row && (target.selected || nonzero(row.amount))
+        ? categoryLine(row.category, row.amount, categories)
         : undefined,
   };
 }

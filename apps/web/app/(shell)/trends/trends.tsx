@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
 import type { Period } from "../../components/cash-flow-view/model";
+import { returningSelection } from "../../components/cash-flow-view/return";
 import { useAnswers } from "../../components/cash-flow-view/requests";
 import { knownAlerts } from "../../components/overview/alert-model";
 import { Balances } from "../../components/overview/balances";
@@ -80,7 +81,10 @@ export function Trends({
   source: OverviewSource;
   signedIn?: boolean;
 }) {
-  const [section, choose] = useState<Choice>("Spending");
+  const [section, choose] = useState<Choice>(() => {
+    const saved = returningSelection(source);
+    return saved ? (saved.section ?? "Forecast") : "Spending";
+  });
   const names = useAnswer(accounts) ?? null;
   const list = useAnswer(alerts);
   const known = list ? knownAlerts(list) : [];

@@ -29,6 +29,7 @@ import { useTransferAnswers } from "./transfers";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource {
+  sessionId?: string | null;
   loadAlerts: () => Promise<AlertList | null>;
   readAlert?: (id: string) => Promise<AlertList | null>;
   bringAlertsBack?: () => Promise<AlertList | null>;

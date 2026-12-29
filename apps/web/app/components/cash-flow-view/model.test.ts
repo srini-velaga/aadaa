@@ -5,7 +5,10 @@ import { palette } from "../../palette";
 import { addAmounts } from "../charts/charts-format";
 import {
   flow,
+  opening,
   categoryAmount,
+  categoryChange,
+  ledgerLabel,
   changes,
   comparison,
   periodName,
@@ -179,4 +182,60 @@ it("filters Flow before displaying transactions and ranks Compare by change", ()
   expect(both.map((v) => v.name)).toEqual([null, "City Gas", "Rent"]);
   expect(both[0].truncated).toBe(true);
   expect(both[1].transactions).toHaveLength(2);
+});
+
+it.each(["0.00", "-10"])(
+  "keeps the dollar change alone against %s",
+  (before) => {
+    const p = latest();
+    Object.assign(p.categories[1], {
+      before,
+      change: before.startsWith("-") ? "80" : "70",
+    });
+    const label = categoryChange(p, "transport");
+    expect(label).toContain(before.startsWith("-") ? "+$80.00" : "+$70.00");
+    expect(label).not.toContain("%");
+  },
+);
+
+it("compares only matched dates, with no percentage on partial coverage or after gaps", () => {
+  expect(categoryChange(latest("unfinished"), "transport")).toBe(
+    "+$10.00 · $60.00 from Nov 1 to 12",
+  );
+  expect(
+    categoryChange(latest(), "transport", latest("unfinished")),
+  ).not.toContain("%");
+  expect(categoryChange(latest("first"), "transport")).toBeNull();
+  expect(categoryChange(latest("empty"), "groceries")).toBeNull();
+  expect(categoryChange(latest(), "groceries")).toBe(
+    "-$20.00 · 7.4% below November",
+  );
+});
+
+it("counts only current purchases, names refunds and avoids a truncated count", () => {
+  const start = "2025-12-01";
+  const [gas] = vendors("normal", "2025-12", "transport").vendors;
+  const [refund] = vendors("refunds", "2025-12", "groceries").vendors;
+  expect(ledgerLabel(Array(8).fill(gas), start)).toBe("View 8 purchases");
+  expect(ledgerLabel([gas, refund], start)).toBe("View 2 transactions");
+  expect(ledgerLabel([{ ...gas, count: 51 }], start)).toBe("View transactions");
+});
+
+it("reopens the original row and selected date against refreshed categories", () => {
+  const { periods } = breakdown("normal", "month");
+  const target = {
+    category: "transport",
+    period: "2025-12",
+    selected: "2025-11",
+    compare: false,
+  };
+  expect(opening(periods, target, categories)).toMatchObject({
+    index: 5,
+    cursor: 4,
+    panel: { name: "Transport" },
+  });
+  periods[5].categories = periods[5].categories.filter(
+    (row) => row.category !== "transport",
+  );
+  expect(opening(periods, target, categories).panel).toBeUndefined();
 });

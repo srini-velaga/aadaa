@@ -47,6 +47,7 @@ it("keeps missing months and a missing comparison separate from zero", () => {
   const { periods } = breakdown("first", "month");
   const html = renderToStaticMarkup(
     <Panel
+      asOf="2026-01-01"
       periods={periods}
       at={5}
       line={categoryLine("transport", "70", categories)}
@@ -58,8 +59,59 @@ it("keeps missing months and a missing comparison separate from zero", () => {
       retry={() => {}}
     />,
   );
-  expect(html).toContain("August 2025, no transactions");
-  expect(html).toContain("November 2025, $60.00");
+  expect(html).toMatch(/August 2025.*?No transactions/);
+  expect(html).toMatch(/November 2025.*?\$60.00/);
   expect(html).not.toContain("in November");
   expect(html).toContain("City Gas");
+});
+
+it("shows the selected category month, exact change and ledger count together", () => {
+  const { periods } = breakdown("normal", "month");
+  const row = periods[5].categories.find((c) => c.category === "groceries")!;
+  Object.assign(row, { amount: "264", before: "240", change: "24" });
+  const html = renderToStaticMarkup(
+    <Panel
+      asOf="2026-01-01"
+      periods={periods}
+      at={5}
+      line={categoryLine("groceries", "264", categories)}
+      compare={false}
+      answer={vendors("normal", "2025-12", "groceries")}
+      back={() => {}}
+      pick={() => {}}
+      jump={() => {}}
+      retry={() => {}}
+    />,
+  );
+  expect(html).toContain("+$24.00 · 10% above November");
+  expect(html).toContain("View 1 purchase");
+  expect(html).toContain("View data");
+});
+
+it("plots refunds below zero, breaks at unknown months and keeps private links clean", () => {
+  const { periods, as_of } = breakdown("refunds", "month");
+  const render = (at: number) =>
+    renderToStaticMarkup(
+      <Panel
+        periods={periods}
+        asOf={as_of}
+        end={5}
+        at={at}
+        line={categoryLine("groceries", "-20", categories)}
+        compare={false}
+        onOpen={() => {}}
+        back={() => {}}
+        pick={() => {}}
+        jump={() => {}}
+        retry={() => {}}
+      />,
+    );
+  const html = render(5);
+  expect(html).toContain('href="/transactions"');
+  expect(html).toContain("-$20.00");
+  const zero = Number(/d="M0 ([\d.]+)H/.exec(html)?.[1]);
+  const path = /d="(M[^"]+)" stroke="#/.exec(html)?.[1] ?? "";
+  expect(path.match(/M/g)).toHaveLength(2);
+  expect(Number(path.split(" ").at(-1))).toBeGreaterThan(zero);
+  expect(render(1)).not.toContain('href="/transactions"');
 });

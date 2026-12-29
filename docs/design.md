@@ -118,6 +118,9 @@ Until the menu changes, put a Trends link beside Overview’s period choices. Ke
 
 - Spending opens with the peach monthly history. Below it, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
 - Spending and Cash flow share one calendar choice. Start at the latest month with transactions. Show Month, Quarter and Year with earlier and later buttons and name the period beside them. Mark partial periods, keep gaps and show the selected period’s coverage. A category opens the same detail as Flow. Back returns to the row in that period.
+- Spending and Flow share one category panel. Keep up to six periods ending at the opening row’s period. Draw a still line with the hills’ curve, a zero line, refunds below zero and shaded gaps with no connecting line. Underline the selected label and mark it with a vertical line. Hover, tap or use the arrow keys to change the period, amount, comparison and vendors together. Keep the selection when the pointer leaves.
+- Show “Groceries · December” with “$264.00” and “+$24.00 · 10% above November”. Use the report’s comparison, including its matched dates for an unfinished period. Leave out percentages for partial periods and baselines at or below zero. Say when no comparison is available. Keep exact amounts under “View data”.
+- “View 8 purchases” opens Transactions for the selected category and dates. Count only those purchases, use “transactions” when there are refunds and leave the count off when the vendor list is incomplete. Use the same private handover as Overview. Browser Back restores the category and selection. The panel’s Back returns focus to the original row.
 - Cash flow shows income, spending and the difference above the inline Flow or Compare view. Keep the ink ribbons on desktop. Below 700px list amounts with their names, spending first.
 - Forecast names its future month and year. Net worth has the mint history through the latest balance. Neither shows the calendar picker.
 
@@ -130,7 +133,7 @@ The round button on Cash flow opens that tile full screen on ink, with the lates
 - Make each category label a button at least 44px high. Keep the ribbons still and list exact amounts for screen readers. Show whole dollars unless rounding would hide a nonzero amount.
 - The panel shows the category, six periods and vendors. It replaces the chart below 700px. Back returns focus to the opening row. Leave a gap for a period without transactions.
 - The panel and its transactions show spending, with purchases unsigned and refunds negative, while the transaction list keeps the account sign.
-- In Flow and Compare, draw a dashed white line across the bars for the usual month when a spending alert matches the category and month, even after it was read. Include the amount in the scale, label it “Usual $243” in whole dollars and give screen readers the exact amount. Omit zero and leave the line out of quarters and years.
+- In Flow and Compare, draw a dashed white line across the trend for the usual month when a spending alert matches the category and month, even after it was read. Include the amount in the scale, label it “Usual $243” in whole dollars and give screen readers the exact amount. Omit zero and leave the line out of quarters and years.
 
 ### Banks and accounts kept by hand
 
