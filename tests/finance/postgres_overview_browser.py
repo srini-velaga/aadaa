@@ -121,6 +121,10 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             transport.click()
             detail = main.get_by_role("region", name="Transport")
             slider = detail.get_by_role("slider")
+            # Opening moves focus and may scroll, so a tap before that can miss.
+            expect(
+                detail.get_by_role("button", name="Back", exact=True)
+            ).to_be_focused()
             if width == 360:
                 slider.get_by_text("Nov", exact=True).tap()
             else:
