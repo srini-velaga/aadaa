@@ -51,6 +51,24 @@ describe("totals of the matches", () => {
     );
   });
 
+  it("keeps their place while other filters load, but not their amounts", () => {
+    const loading = { phase: "loading" } as const;
+    const next = explorerReducer(
+      { ...initialExplorerState, totals: coffee, expectTotals: true },
+      {
+        type: "queryStarted",
+        requestId: 1,
+        filters: EMPTY_TRANSACTION_FILTERS,
+      },
+    );
+    expect(next.totals).toBeUndefined();
+    expect(show(next)).toMatch(
+      /^<div aria-hidden="true" class="h-12[^>]*><\/div>$/,
+    );
+    // An older API sends none, so there is nothing to wait for.
+    expect(show(loading)).toBe("");
+  });
+
   it("tells no match, nothing counted and unavailable apart", () => {
     const pending = { kind: "pending", count: 2 } as const;
     expect(show({ totals: { ...coffee, ...nothing, matches: 0 } })).toBe("");
@@ -94,7 +112,7 @@ describe("totals of the matches", () => {
       'aria-busy="true" class="opacity-60"',
     );
     const failed = words(show({ totals: undefined, refresh: "failed" }));
-    expect(failed).toBe("The totals could not be updated. Try again");
+    expect(failed).toBe("The list could not be updated. Try again");
   });
 });
 

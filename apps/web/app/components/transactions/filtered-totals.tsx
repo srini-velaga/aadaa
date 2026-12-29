@@ -52,18 +52,27 @@ function Excluded({ totals }: { totals: MatchTotals }) {
 
 /** What every match adds up to. Left out where the API does not say. */
 export function FilteredTotals({
-  state: { phase, totals, refresh, coverageGaps },
+  state: { phase, totals, expectTotals, refresh, coverageGaps },
+  hidden = false,
   onRetry,
 }: {
-  state: Pick<ExplorerState, "phase" | "totals" | "refresh" | "coverageGaps">;
-  onRetry: () => void;
+  state: Pick<
+    ExplorerState,
+    "phase" | "totals" | "expectTotals" | "refresh" | "coverageGaps"
+  >;
+  /** Where they would not belong to the rows below. A failed update still shows. */
+  hidden?: boolean;
+  onRetry?: () => void;
 }) {
+  // The rows below should not jump when the new ones arrive.
+  if (phase === "loading" && expectTotals && !hidden)
+    return <div aria-hidden className="h-12 sm:h-6" />;
   if (phase !== "ready") return null;
   if (refresh === "failed")
     return (
       <div className="flex flex-wrap items-center gap-3">
         <p role="alert" className="text-sm">
-          The totals could not be updated.
+          The list could not be updated.
         </p>
         <button
           type="button"
@@ -74,7 +83,7 @@ export function FilteredTotals({
         </button>
       </div>
     );
-  if (!totals?.matches) return null;
+  if (hidden || !totals?.matches) return null;
   const amounts = [
     ["Spent", totals.spending],
     ["Income", totals.income],
@@ -91,7 +100,7 @@ export function FilteredTotals({
           className="flex flex-wrap gap-x-6 gap-y-1"
         >
           {amounts.map(([name, amount]) => (
-            <div key={name} className="flex items-baseline gap-1.5">
+            <div key={name} className="sm:flex sm:items-baseline sm:gap-1.5">
               <dt className="text-sm text-muted">{name}</dt>
               <dd className="font-bold tabular-nums">
                 {money(amount, totals.currency)}

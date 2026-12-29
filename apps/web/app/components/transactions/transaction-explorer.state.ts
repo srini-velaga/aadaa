@@ -35,6 +35,8 @@ export interface ExplorerState {
   moreError: string;
   /** Of every match. Undefined where they are not known. */
   totals: MatchTotals | undefined;
+  /** Whether the last answer had them, so that their place can be kept. */
+  expectTotals: boolean;
   /** Reading the same rows and their totals again, after a change. */
   refresh: "idle" | "loading" | "failed";
   /** The newest version of every row seen, also after it leaves the list. */
@@ -69,6 +71,7 @@ export const initialExplorerState: ExplorerState = {
   more: "idle",
   moreError: "",
   totals: undefined,
+  expectTotals: false,
   refresh: "idle",
   known: {},
   savedChanges: [],
@@ -124,6 +127,7 @@ export function explorerReducer(
         ...initialExplorerState,
         known: state.known,
         savedChanges: state.savedChanges,
+        expectTotals: state.expectTotals,
         applied: action.filters,
         requestId: action.requestId,
       };
@@ -156,6 +160,7 @@ export function explorerReducer(
           (gap) => gap.accountId ?? "",
         ),
         totals: action.page.totals,
+        expectTotals: action.page.totals !== undefined,
         refresh: "idle",
         more: "idle",
         moreError: "",

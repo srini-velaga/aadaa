@@ -22,6 +22,7 @@ import {
 import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, otherSide } from "./transaction-sign";
 import { TransactionResults } from "./transaction-results";
+import { reloadPages } from "./reload-pages";
 import { repeatsOf } from "./repeats";
 import {
   recurringPath,
@@ -276,37 +277,72 @@ export function TransactionExplorer({
     stateRef.current = state;
   });
 
-  const request = useCallback(
-    async (filters: TransactionFilters, cursor: string | null) => {
+  /** Null once a newer request took over, or the explorer is gone. */
+  const read = useCallback(
+    async (
+      load: (
+        source: TransactionExplorerProps["onLoadPage"],
+        signal: AbortSignal,
+      ) => Promise<LoadTransactionsResult>,
+    ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      const requestId = ++requestIdRef.current;
-      dispatch(
-        cursor === null
-          ? { type: "queryStarted", requestId, filters }
-          : { type: "moreStarted", requestId },
-      );
       let result: LoadTransactionsResult;
       try {
-        result = await onLoadPageRef.current(
-          { filters, cursor },
-          controller.signal,
-        );
+        result = await load(onLoadPageRef.current, controller.signal);
       } catch {
         result = {
           ok: false,
           error: "Transactions could not be loaded. Check your connection.",
         };
       }
-      if (controller.signal.aborted) return;
+      return controller.signal.aborted ? null : result;
+    },
+    [],
+  );
+
+  const request = useCallback(
+    async (filters: TransactionFilters, cursor: string | null) => {
+      const requestId = ++requestIdRef.current;
+      dispatch(
+        cursor === null
+          ? { type: "queryStarted", requestId, filters }
+          : { type: "moreStarted", requestId },
+      );
+      const result = await read((load, signal) =>
+        load({ filters, cursor }, signal),
+      );
+      if (!result) return;
       dispatch(
         result.ok
           ? { type: "pageLoaded", requestId, page: result.page }
           : { type: "loadFailed", requestId, error: result.error },
       );
     },
-    [],
+    [read],
+  );
+
+  /** After a change: the same rows and their totals, replaced together in place. */
+  const refresh = useCallback(
+    async (another = false) => {
+      const { phase, applied, items, more: loading } = stateRef.current;
+      if (phase !== "ready") return request(applied, null);
+      // The next page may have been on its way.
+      const more = another || loading === "loading";
+      const requestId = ++requestIdRef.current;
+      dispatch({ type: "refreshStarted", requestId, more });
+      const result = await read((load, signal) =>
+        reloadPages(load, applied, items.length + (more ? 1 : 0), signal),
+      );
+      if (!result) return;
+      dispatch(
+        result.ok
+          ? { type: "refreshed", requestId, page: result.page }
+          : { type: "refreshFailed", requestId, error: result.error },
+      );
+    },
+    [read, request],
   );
 
   useEffect(() => {
@@ -327,22 +363,21 @@ export function TransactionExplorer({
         transactionId: transaction.id,
         change: settledChange(transaction),
       });
-  }, [changed, settleTransfer]);
+    void refresh();
+  }, [changed, settleTransfer, refresh]);
 
   useEffect(() => {
     if (!answeredCard) return;
+    if (answeredCard.ok)
+      for (const transaction of answeredCard.transactions)
+        dispatch({
+          type: "changeSaved",
+          transactionId: transaction.id,
+          change: settledChange(transaction),
+        });
     // Payments that arrived since are only in a list that is read again.
-    if (!answeredCard.ok) {
-      if (answeredCard.outdated) void request(stateRef.current.applied, null);
-      return;
-    }
-    for (const transaction of answeredCard.transactions)
-      dispatch({
-        type: "changeSaved",
-        transactionId: transaction.id,
-        change: settledChange(transaction),
-      });
-  }, [answeredCard, request]);
+    if (answeredCard.ok || answeredCard.outdated) void refresh();
+  }, [answeredCard, refresh]);
 
   const [view, setView] = useState<"All" | "Needs review" | "Recurring">("All");
   const reviewing = view === "Needs review";
@@ -437,6 +472,7 @@ export function TransactionExplorer({
     }
     showSaved(id, { categoryOverride, ...result.change });
     showChanged(result.others ?? []);
+    void refresh();
     const stillMatches = matchesCategoryFilter(
       { ...transaction, categoryOverride },
       stateRef.current.applied.categoryId,
@@ -445,7 +481,7 @@ export function TransactionExplorer({
       status: "saved",
       message: stillMatches
         ? "Category saved."
-        : "Category saved. It no longer matches your category filter, so it will leave the list when results reload.",
+        : "Category saved. It no longer matches your category filter, so it leaves the list.",
     });
   }
 
@@ -473,9 +509,8 @@ export function TransactionExplorer({
     }
     const { exclusion, unlinkedCard } = result;
     showSaved(id, { exclusion, unlinkedCard });
-    // The other payments to its card say how many there are.
-    if (transaction.unlinkedCard || unlinkedCard)
-      void request(stateRef.current.applied, null);
+    // Also for the other payments to its card, which say how many there are.
+    void refresh();
     const total = totalName(transaction, categories);
     leftOutSaves.record(transaction, {
       status: "saved",
@@ -497,6 +532,7 @@ export function TransactionExplorer({
     transferSaves.record(transaction, { status: "saving", ...input }, key);
     const result = await onAnswerTransfer(input);
     if (result.ok) showChanged(result.transactions);
+    if (result.ok || result.unconfirmed) void refresh();
     transferSaves.record(
       transaction,
       result.ok
@@ -530,7 +566,7 @@ export function TransactionExplorer({
       };
     }
     if (result.ok) showChanged(result.transactions);
-    else if (result.outdated) void request(stateRef.current.applied, null);
+    if (result.ok || result.outdated) void refresh();
     cardSaves.record(
       transaction,
       result.ok
@@ -575,7 +611,7 @@ export function TransactionExplorer({
       }New ones that contain “${choice.keyword}” will be ${label}.`,
     });
     // Any row on screen can have the same keyword.
-    void request(stateRef.current.applied, null);
+    void refresh();
   }
 
   function openTransaction(transaction: TransactionRecord) {
@@ -601,6 +637,15 @@ export function TransactionExplorer({
       if (document.activeElement === document.body) heading?.focus();
     };
   }, [isOpen]);
+
+  // A change can take the row that has focus out of the list.
+  const lastFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    if (!lastFocus.current || lastFocus.current.isConnected) return;
+    lastFocus.current = null;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [state.items]);
 
   const unseenFailures = [
     ...Object.entries(categorySaves.saves).map(([key, save]) => ({
@@ -655,7 +700,11 @@ export function TransactionExplorer({
   const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
 
   return (
-    <div ref={explorerRef} className="scroll-mt-4 space-y-3">
+    <div
+      ref={explorerRef}
+      onFocus={({ target }) => (lastFocus.current = target)}
+      className="scroll-mt-4 space-y-3"
+    >
       <TransactionFiltersForm
         filters={draft}
         accounts={accounts}
@@ -750,9 +799,13 @@ export function TransactionExplorer({
           headingRef={headingRef}
           onOpen={openTransaction}
           onLoadMore={() => {
-            if (state.more !== "loading") {
-              void request(state.applied, state.nextCursor);
-            }
+            if (state.more === "loading") return;
+            if (state.refresh === "loading") void refresh(true);
+            else void request(state.applied, state.nextCursor);
+          }}
+          onRefresh={() => {
+            void refresh();
+            headingRef.current?.focus();
           }}
           onRetry={() => {
             void request(state.applied, null);
