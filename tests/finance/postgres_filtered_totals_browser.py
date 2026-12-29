@@ -129,6 +129,23 @@ def test_browser_filtered_totals(
         page.keyboard.press("Escape")
         expect(page.get_by_role("heading", name="Results")).to_be_focused()
 
+        # "Load more" after a list that was not read again also replaces its old rows.
+        page.route("**/v1/transactions?**", lambda route: route.abort())
+        moved = rows.nth(5).get_attribute("data-transaction-id")
+        rows.nth(5).press("Enter")
+        detail.get_by_label("Your category").select_option(label="Dining")
+        detail.get_by_role("button", name="Save category").click()
+        expect(detail).to_contain_text("so it leaves the list")
+        page.keyboard.press("Escape")
+        expect(results.get_by_role("alert")).to_be_visible()
+        expect(page.locator(f"[data-transaction-id='{moved}']")).to_have_count(1)
+        page.unroute("**/v1/transactions?**")
+        more.click()
+        expect(rows).to_have_count(62)
+        expect(page.locator(f"[data-transaction-id='{moved}']")).to_have_count(0)
+        expect(results.get_by_role("alert")).to_have_count(0)
+        expect(totals).to_have_text("Spent$290.00Income$0.00Net-$290.00")
+
         # Totals of an earlier filter never stand above the rows of a newer one.
         held: list[Route] = []
         page.route("**/v1/transactions?**search=night**", held.append)

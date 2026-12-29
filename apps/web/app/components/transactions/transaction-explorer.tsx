@@ -800,7 +800,8 @@ export function TransactionExplorer({
           onOpen={openTransaction}
           onLoadMore={() => {
             if (state.more === "loading") return;
-            if (state.refresh === "loading") void refresh(true);
+            // After a change, the rows on screen have to be replaced as well.
+            if (state.refresh !== "idle") void refresh(true);
             else void request(state.applied, state.nextCursor);
           }}
           onRefresh={() => {
