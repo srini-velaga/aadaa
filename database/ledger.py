@@ -28,8 +28,10 @@ from database.models import (
     BillPayment,
     CategoryOverride,
     LeftOutTransaction,
+    NotPayday,
     NotRecurring,
     OwnCategory,
+    PaydayDeposit,
     PossibleCopy,
     TransactionRow,
     TransferLink,
@@ -978,6 +980,8 @@ def answered_transactions(conn: Connection, owner_id: UUID) -> set[UUID]:
         (LeftOutTransaction.owner_id, LeftOutTransaction.transaction_id),
         (NotRecurring.owner_id, NotRecurring.transaction_id),
         (BillPayment.owner_id, BillPayment.transaction_id),
+        (PaydayDeposit.owner_id, PaydayDeposit.transaction_id),
+        (NotPayday.owner_id, NotPayday.transaction_id),
         (TransferLink.owner_id, TransferLink.outflow_id),
         (TransferLink.owner_id, TransferLink.inflow_id),
     )
@@ -1001,7 +1005,7 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
             .values(owner_id=owner_id, transaction_id=new_id, **chosen._mapping)
             .on_conflict_do_nothing()
         )
-    for table in (LeftOutTransaction, NotRecurring):
+    for table in (LeftOutTransaction, NotRecurring, NotPayday):
         held = conn.scalar(
             sa.delete(table)
             .where(table.owner_id == owner_id, table.transaction_id == old_id)
@@ -1022,6 +1026,20 @@ def _move_answers(conn: Connection, owner_id: UUID, old_id: UUID, new_id: UUID) 
         conn.execute(
             insert(BillPayment)
             .values(owner_id=owner_id, transaction_id=new_id, **bill._mapping)
+            .on_conflict_do_nothing()
+        )
+    deposits = conn.execute(
+        sa.delete(PaydayDeposit)
+        .where(
+            PaydayDeposit.owner_id == owner_id,
+            PaydayDeposit.transaction_id == old_id,
+        )
+        .returning(PaydayDeposit.payday_id, PaydayDeposit.belongs)
+    ).all()
+    for deposit in deposits:
+        conn.execute(
+            insert(PaydayDeposit)
+            .values(owner_id=owner_id, transaction_id=new_id, **deposit._mapping)
             .on_conflict_do_nothing()
         )
     links = conn.execute(

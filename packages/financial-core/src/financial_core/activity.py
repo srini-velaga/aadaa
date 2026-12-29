@@ -41,6 +41,12 @@ class Activity(StrEnum):
     # The record is the schedule. Never which bill it is.
     BILL_SCHEDULE_SAVED = "bill_schedule_saved"
     BILL_SCHEDULE_REMOVED = "bill_schedule_removed"
+    # The record is the payday. Never whom it is from.
+    PAYDAY_SAVED = "payday_saved"
+    PAYDAY_REMOVED = "payday_removed"
+    # The deposit by which a suggestion was dismissed, or taken back.
+    PAYDAY_DISMISSED = "payday_dismissed"
+    PAYDAY_DISMISSAL_REMOVED = "payday_dismissal_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.

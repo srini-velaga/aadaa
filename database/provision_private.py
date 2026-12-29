@@ -157,6 +157,11 @@ def provision_private() -> None:
             GRANT SELECT, INSERT, DELETE ON public.bill_schedules, public.bill_payments
                 TO finance_private
         """)
+        # The paydays that the owner confirmed or dismissed, ADR 0055.
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE ON public.paydays, public.payday_deposits,
+                public.not_paydays TO finance_private
+        """)
         # Which card an account is, and the rates that the owner added, ADR 0047. The
         # list of cards is public, and only the worker changes it.
         conn.execute("""

@@ -4,7 +4,6 @@ An alert is worked out whenever it is read. Only which ones the owner has read i
 stored, by the ID, which stays the same for as long as the alert says the same thing.
 """
 
-import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -29,6 +28,7 @@ from financial_core.cash_flow import TransferDecision
 from financial_core.connections import ConnectionState
 from financial_core.estimated_rewards import AddedRate, HeldCard, counts, stands_for
 from financial_core.ledger import Category, Transaction, Unsaved
+from financial_core.paydays import SMALLEST_PAY, is_pay, without_reversals
 from financial_core.recurring import RecurringPayment
 from financial_core.rhythms import Rhythm
 
@@ -50,19 +50,10 @@ REGULAR = timedelta(days=45)
 # half of what came at most this long before.
 NEXT_DAY = timedelta(days=1)
 SPLIT = timedelta(days=3)
-SMALLEST_PAY = Decimal(100)
 # A recurring payment that went up by less than this is no news.
 SMALLEST_RISE = Decimal(1)
 # New bonus categories of a card are told this long before their quarter begins.
 AHEAD = timedelta(days=14)
-# Names that say what it is. The first that is found decides, so the short ones, which
-# can mean something else, come last.
-_NAMES = (
-    (re.compile(r"\b(payroll|salary|wages)\b"), True),
-    (re.compile(r"\b(interest|intrst|dividend)"), False),
-    (re.compile(r"\b(pensions?|dir(ect)? dep(osit)?)\b"), True),
-    (re.compile(r"\bint\b(?!')|\bdiv\b(?! of\b)"), False),
-)
 CENT = Decimal("0.01")
 
 
@@ -288,35 +279,19 @@ def _category_alert(
     )
 
 
-def _kept(rows: Iterable[Transaction]) -> list[Transaction]:
-    """What came in, without what the same source took back later."""
-    kept: list[Transaction] = []
-    for row in sorted(rows, key=lambda r: (r.posted_on, -r.amount.amount)):
-        if row.amount.amount > 0:
-            kept.append(row)
-            continue
-        undone = [r for r in kept if r.amount.amount == -row.amount.amount]
-        if undone:
-            kept.remove(undone[-1])
-    return kept
-
-
-def _is_pay(name: str) -> bool:
-    text = name.casefold()
-    return next((is_pay for word, is_pay in _NAMES if word.search(text)), True)
-
-
 def _paychecks(months: Sequence[PeriodFlow], today: date) -> list[PaycheckAlert]:
     """The newest of each source that pays regularly, the newest source first."""
     paid: dict[str, list[Transaction]] = {}
     for month in months[-3:]:
         for row in month.earned:
             key = vendor_key(row.merchant)
-            if key and _is_pay(row.merchant or ""):
+            if key and is_pay(row.merchant or ""):
                 paid.setdefault(key, []).append(row)
     found = []
     for source, same in paid.items():
-        rows = [row for row in _kept(same) if row.amount.amount >= SMALLEST_PAY]
+        rows = [
+            row for row in without_reversals(same) if row.amount.amount >= SMALLEST_PAY
+        ]
         if not rows:
             continue
         newest = max(rows, key=lambda row: (row.posted_on, row.amount.amount, row.id))

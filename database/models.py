@@ -11,6 +11,7 @@ from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import LABELS, SPENDING, Category
 from financial_core.own_categories import MAX_NAME, STAND_INS
+from financial_core.paydays import PayRhythm
 from financial_core.privacy import Action
 from financial_core.rhythms import Rhythm
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -445,6 +446,91 @@ class BillPayment(Base):
             "transaction_id",
             unique=True,
             postgresql_where=sa.text("belongs"),
+        ),
+    )
+
+
+class PaydayRow(Base):
+    """When income is expected, as its owner confirmed. See ADR 0055."""
+
+    __tablename__ = "paydays"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    rhythm: Mapped[str]
+    # When the next one was expected on the day it was saved.
+    due_on: Mapped[date]
+    # One for monthly pay and two for pay that comes twice a month. 31 is the last day
+    # of any month.
+    month_days: Mapped[list[int]] = mapped_column(ARRAY(sa.SmallInteger))
+    varies: Mapped[bool]
+    # In USD. Null if the owner did not say how much the next one is.
+    amount: Mapped[Decimal | None]
+    # A deposit that fits two of them belongs to the one with the lower turn.
+    turn: Mapped[int]
+    paused_on: Mapped[date | None]
+    # Expected days that the owner left out.
+    skipped: Mapped[list[date]] = mapped_column(ARRAY(sa.Date))
+    __table_args__ = (
+        sa.CheckConstraint(
+            "rhythm IN (" + ", ".join(f"'{r.value}'" for r in PayRhythm) + ")",
+            name="payday_rhythm",
+        ),
+        sa.CheckConstraint(
+            "cardinality(month_days) = CASE rhythm WHEN 'twice_a_month' THEN 2 "
+            "WHEN 'monthly' THEN 1 ELSE 0 END "
+            "AND 1 <= ALL (month_days) AND 31 >= ALL (month_days)",
+            name="payday_month_days",
+        ),
+        sa.CheckConstraint("amount > 0 AND amount < 'Infinity'", name="payday_amount"),
+    )
+
+
+class PaydayDeposit(Base):
+    """A deposit that the owner said is one of a payday, or is not. See ADR 0055."""
+
+    __tablename__ = "payday_deposits"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    payday_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    belongs: Mapped[bool]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "payday_id"],
+            ["paydays.owner_id", "paydays.id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"],
+            ["transactions.owner_id", "transactions.id"],
+            ondelete="CASCADE",
+        ),
+        # A deposit is one of a single payday.
+        sa.Index(
+            "one_payday",
+            "owner_id",
+            "transaction_id",
+            unique=True,
+            postgresql_where=sa.text("belongs"),
+        ),
+    )
+
+
+class NotPayday(Base):
+    """A deposit of a source for which the owner wants no payday suggested.
+
+    It stands for every deposit of that source in its account. See ADR 0055.
+    """
+
+    __tablename__ = "not_paydays"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"],
+            ["transactions.owner_id", "transactions.id"],
+            ondelete="CASCADE",
         ),
     )
 

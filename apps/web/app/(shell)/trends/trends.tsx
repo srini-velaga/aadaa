@@ -25,6 +25,7 @@ import type {
   OverviewSource,
   OverviewRequests,
 } from "../../components/overview/reports";
+import { ExpectedIncome } from "../../components/paydays/expected-income";
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
 import { Retry, Section, useAnswer, useRequest } from "../../components/report";
 import { PageTitle } from "../../components/shell";
@@ -294,6 +295,11 @@ export function Trends({
             <Retry name="Forecast" retry={forecast.retry} />
           </FailedTile>
         ))}
+      {section === "Forecast" && source.paydays && (
+        <div className="mt-4">
+          <ExpectedIncome source={source.paydays} accounts={names} />
+        </div>
+      )}
       {dialog}
     </div>
   );
