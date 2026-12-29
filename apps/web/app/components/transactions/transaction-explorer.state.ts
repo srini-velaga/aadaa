@@ -1,5 +1,6 @@
 import { EMPTY_TRANSACTION_FILTERS } from "./transactions.filters";
 import type {
+  MatchTotals,
   SettledChange,
   TransactionCoverageGap,
   TransactionFilters,
@@ -32,6 +33,10 @@ export interface ExplorerState {
   coverageGaps: readonly TransactionCoverageGap[];
   more: "idle" | "loading" | "failed";
   moreError: string;
+  /** Of every match. Undefined where they are not known. */
+  totals: MatchTotals | undefined;
+  /** Reading the same rows and their totals again, after a change. */
+  refresh: "idle" | "loading" | "failed";
   /** The newest version of every row seen, also after it leaves the list. */
   known: Readonly<Record<string, TransactionRecord>>;
   /** Oldest first, so the newest change wins. */
@@ -43,6 +48,10 @@ export type ExplorerAction =
   | { type: "moreStarted"; requestId: number }
   | { type: "pageLoaded"; requestId: number; page: TransactionPage }
   | { type: "loadFailed"; requestId: number; error: string }
+  /** The rows on screen stay until all of them can be replaced at once. */
+  | { type: "refreshStarted"; requestId: number; more: boolean }
+  | { type: "refreshed"; requestId: number; page: TransactionPage }
+  | { type: "refreshFailed"; requestId: number; error: string }
   | {
       type: "changeSaved";
       transactionId: string;
@@ -59,6 +68,8 @@ export const initialExplorerState: ExplorerState = {
   coverageGaps: [],
   more: "idle",
   moreError: "",
+  totals: undefined,
+  refresh: "idle",
   known: {},
   savedChanges: [],
 };
@@ -78,6 +89,29 @@ function mergeById<T>(
   const merged = new Map(current.map((value) => [idOf(value), value]));
   for (const value of incoming) merged.set(idOf(value), value);
   return [...merged.values()];
+}
+
+/** Rows as they are read, with the changes that were saved in the meantime. */
+function withNewerChanges(
+  state: ExplorerState,
+  requestId: number,
+  items: readonly TransactionRecord[],
+): TransactionRecord[] {
+  const newer = state.savedChanges.filter(
+    (saved) => requestId <= saved.throughRequestId,
+  );
+  return items.map((item) =>
+    newer
+      .filter((saved) => saved.transactionId === item.id)
+      .reduce((row, { change }) => ({ ...row, ...change }), item),
+  );
+}
+
+function withKnown(
+  known: ExplorerState["known"],
+  items: readonly TransactionRecord[],
+): ExplorerState["known"] {
+  return { ...known, ...Object.fromEntries(items.map((i) => [i.id, i])) };
 }
 
 export function explorerReducer(
@@ -104,22 +138,16 @@ export function explorerReducer(
 
     case "pageLoaded": {
       if (action.requestId !== state.requestId) return state;
-      const newer = state.savedChanges.filter(
-        (saved) => action.requestId <= saved.throughRequestId,
-      );
-      const incoming = action.page.items.map((item) =>
-        newer
-          .filter((saved) => saved.transactionId === item.id)
-          .reduce((row, { change }) => ({ ...row, ...change }), item),
+      const incoming = withNewerChanges(
+        state,
+        action.requestId,
+        action.page.items,
       );
       return {
         ...state,
         phase: "ready",
         items: mergeById(state.items, incoming, (item) => item.id),
-        known: {
-          ...state.known,
-          ...Object.fromEntries(incoming.map((item) => [item.id, item])),
-        },
+        known: withKnown(state.known, incoming),
         nextCursor: action.page.nextCursor,
         // A gap that closed meanwhile can still be missing from the earlier pages.
         coverageGaps: mergeById(
@@ -127,10 +155,52 @@ export function explorerReducer(
           action.page.coverageGaps,
           (gap) => gap.accountId ?? "",
         ),
+        totals: action.page.totals,
+        refresh: "idle",
         more: "idle",
         moreError: "",
       };
     }
+
+    case "refreshStarted":
+      return {
+        ...state,
+        requestId: action.requestId,
+        refresh: "loading",
+        more: action.more ? "loading" : "idle",
+        moreError: "",
+      };
+
+    case "refreshed": {
+      if (action.requestId !== state.requestId) return state;
+      const items = withNewerChanges(
+        state,
+        action.requestId,
+        action.page.items,
+      );
+      return {
+        ...state,
+        items,
+        known: withKnown(state.known, items),
+        nextCursor: action.page.nextCursor,
+        coverageGaps: action.page.coverageGaps,
+        totals: action.page.totals,
+        refresh: "idle",
+        more: "idle",
+      };
+    }
+
+    case "refreshFailed":
+      if (action.requestId !== state.requestId) return state;
+      return {
+        ...state,
+        // They are from before the change.
+        totals: undefined,
+        refresh: "failed",
+        ...(state.more === "loading"
+          ? { more: "failed", moreError: action.error }
+          : null),
+      };
 
     case "loadFailed":
       if (action.requestId !== state.requestId) return state;
