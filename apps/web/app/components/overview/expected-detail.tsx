@@ -122,7 +122,7 @@ export function DueSheet({
       <p className="mt-3 text-3xl font-medium tracking-tight tabular-nums">
         {money(total)}
       </p>
-      <ul className="mt-4 divide-y divide-alert-middle">
+      <ul className="mt-4 divide-y divide-hairline">
         {due.map((payment) => (
           <li key={payment.id + payment.due_on}>
             <Link

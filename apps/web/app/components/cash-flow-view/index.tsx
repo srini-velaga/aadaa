@@ -497,6 +497,7 @@ export function View({
                       rememberSelection(source, {
                         interval,
                         section,
+                        from: returnTo,
                         compare,
                         period: p.period,
                         selected: detail.period,

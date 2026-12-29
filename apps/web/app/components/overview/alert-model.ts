@@ -28,9 +28,6 @@ export function knownAlerts(list: AlertList) {
     kinds.some((kind) => kind === alert.kind),
   );
 }
-export function unread(alerts: Alert[], hidden: readonly string[]) {
-  return alerts.filter((a) => !a.read && !hidden.includes(a.id));
-}
 export function alertText(alert: Alert, categories: Categories) {
   switch (alert.kind) {
     case "new_quarter":
