@@ -350,7 +350,9 @@ export function BillForm({
             autoComplete="off"
             aria-invalid={badAmount}
             aria-describedby={badAmount ? `${id}-amount-problem` : undefined}
-            onChange={(event) => change({ amount: event.target.value })}
+            onChange={(event) =>
+              change({ amount: event.target.value, varies: false })
+            }
             className={INPUT_CLASS}
           />
           {badAmount && (

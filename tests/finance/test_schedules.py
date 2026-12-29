@@ -313,6 +313,31 @@ def test_a_next_day_soon_after_the_last_payment_keeps_the_older_ones() -> None:
     assert payment.next_on == date(2027, 1, 20)
 
 
+def test_most_payments_tell_the_day_behind_a_short_month() -> None:
+    for days, expected in (
+        # One was late.
+        (("2026-11-28", "2026-12-29", "2027-01-28"), 28),
+        (("2026-11-30", "2026-12-31", "2027-01-31"), 31),
+        (("2026-11-30", "2026-12-30", "2027-01-30"), 30),
+        (("2026-12-30",), 30),
+    ):
+        rows = [bill(day, "50") for day in days]
+        (payment,) = found(rows, scheduled(rows, "2027-02-28"), today=date(2027, 2, 1))
+        assert payment.schedule and payment.schedule.month_day == expected
+
+
+def test_a_check_names_nobody() -> None:
+    mine = [bill("2026-10-03", "50", "CHECK 1001")]
+    other = bill("2026-11-03", "60", "CHECK 1003")
+    schedule = scheduled(mine, "2026-11-03", varies=False)
+    (payment,) = found([*mine, other], schedule)
+    assert payment.payments == tuple(mine)
+    # A short name still names someone.
+    gas = [bill(f"2026-{m}-03", "50", "BP") for m in (10, 11)]
+    (payment,) = found(gas, scheduled(gas[:1], "2026-11-03"))
+    assert payment.payments == tuple(gas)
+
+
 def test_another_rhythm_counts_from_the_last_payment_and_keeps_the_day() -> None:
     paid, today = [bill("2026-12-10", "600")], date(2026, 12, 14)
     schedule = scheduled(paid, "2027-01-12")

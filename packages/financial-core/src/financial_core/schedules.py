@@ -126,13 +126,27 @@ def _day(schedule: Schedule, month_day: int, time: int) -> date:
 
 
 def _month_day(schedule: Schedule, rows: Iterable[Transaction]) -> int:
-    """The last day of a shorter month can stand for a later one."""
+    """The last day of a shorter month can stand for a later one.
+
+    That is the day that most payments came on, so a late one says nothing.
+    """
     day = schedule.due_on
     if (day + timedelta(days=1)).day != 1:
         return day.day
     if schedule.month_day:
         return max(day.day, schedule.month_day)
-    return max(day.day, *(row.posted_on.day for row in rows))
+    paid = [row.posted_on for row in rows]
+
+    def fits(month_day: int) -> int:
+        ends = (month_shift(p.replace(day=1), 1) - timedelta(days=1) for p in paid)
+        return sum(
+            p.day == min(month_day, end.day) for p, end in zip(paid, ends, strict=True)
+        )
+
+    later = {p.day for p in paid if p.day > day.day}
+    if not later or fits(day.day) >= max(fits(each) for each in later):
+        return day.day
+    return max(later, key=lambda each: (fits(each), each))
 
 
 def follow(
@@ -213,6 +227,11 @@ def payee_words(merchant: str | None) -> frozenset[str]:
     )
 
 
+def _names_nobody(name: str) -> bool:
+    """Such as a check, whose number is all that tells it apart from the others."""
+    return all(word in _ANYONE or _MONTHS.fullmatch(word) for word in name.split())
+
+
 class _Payee:
     """Whom the picked payments went to.
 
@@ -222,7 +241,11 @@ class _Payee:
 
     def __init__(self, rows: Iterable[Transaction]) -> None:
         rows = list(rows)
-        self._names = {vendor_key(row.merchant) for row in rows} - {None}
+        self._names = {
+            name
+            for row in rows
+            if (name := vendor_key(row.merchant)) and not _names_nobody(name)
+        }
         words = [payee_words(row.merchant) for row in rows]
         shared = frozenset.intersection(*words)
         self._words = {shared} if shared else set(words) - {frozenset()}

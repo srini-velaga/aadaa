@@ -139,15 +139,20 @@ export function readSchedule(
   preview: BillPreview,
 ): BillSchedule | null {
   const { payment } = preview;
+  const ticked = included(draft, preview);
   const next_on = draft.nextOn ?? payment.next_on;
   const varies = draft.varies ?? payment.varies;
   const amount =
     varies || draft.amount === null ? null : readAmount(draft.amount);
   if (!next_on || (!varies && draft.amount !== null && !amount)) return null;
   return {
-    // All that are ticked, so that a later change can't lose one of them.
+    // All that are ticked, so that a later change can't lose one of them. The newest
+    // come first.
     payments: [
-      ...new Set([...draft.payments, ...included(draft, preview)]),
+      ...new Set([
+        ...preview.matches.map(({ id }) => id).filter((id) => ticked.has(id)),
+        ...draft.payments,
+      ]),
     ].slice(0, MAX_PICKED),
     not_payments: [...draft.notPayments],
     rhythm: draft.rhythm ?? payment.rhythm,

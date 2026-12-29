@@ -157,6 +157,10 @@ export function PaymentList({
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const undo = useRef<HTMLButtonElement>(null);
   const unsure = useRef(false);
+  const shown = useRef(editing);
+  useEffect(() => {
+    shown.current = editing;
+  });
   const { bills } = source;
   const visible = list.payments
     .filter((p) => !p.dropped)
@@ -196,6 +200,10 @@ export function PaymentList({
     unsure.current = false;
     const next = await source.load();
     if (next) setList(next);
+  }
+  function closeForm() {
+    edit(undefined);
+    if (unsure.current) void readAgain();
   }
   /** Stops or removes a schedule, or takes the last change back. */
   async function change(
@@ -325,7 +333,7 @@ export function PaymentList({
                     aria-expanded={current}
                     onClick={() => {
                       setOpen(current ? undefined : p.id);
-                      edit(undefined);
+                      closeForm();
                     }}
                   >
                     <Details payment={p} />
@@ -340,7 +348,14 @@ export function PaymentList({
                             preview: bills.preview,
                             save: async (input) => {
                               const answer = await bills.save(input);
-                              unsure.current = !answer.ok;
+                              if (answer.ok) unsure.current = false;
+                              else if (shown.current === p.id)
+                                unsure.current = true;
+                              else {
+                                // The form was closed while it was saved.
+                                fail(answer.error);
+                                void readAgain();
+                              }
                               return answer;
                             },
                           }}
@@ -355,9 +370,8 @@ export function PaymentList({
                             setList(next);
                           }}
                           onCancel={() => {
-                            edit(undefined);
+                            closeForm();
                             focus.current = p.id;
-                            if (unsure.current) void readAgain();
                           }}
                         />
                       ) : (

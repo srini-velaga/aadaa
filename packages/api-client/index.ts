@@ -2086,10 +2086,7 @@ export interface components {
              * @default []
              */
             not_payments: string[];
-            /**
-             * Payments
-             * @description Payments of this bill.
-             */
+            /** Payments */
             payments: string[];
             /** @description Null asks for a suggestion. */
             rhythm?: components["schemas"]["Rhythm"] | null;

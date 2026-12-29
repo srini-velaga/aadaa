@@ -135,7 +135,8 @@ class BillDraft(BaseModel):
     schedule_id: UUID | None = Field(
         None, description="Of the one that is being changed. Null for a new one."
     )
-    payments: Picked
+    # Some can be added to all that a schedule has. A save keeps the newest ones.
+    payments: Annotated[list[UUID], Field(min_length=1, max_length=2 * MAX_PICKED)]
     not_payments: Refused = []
     rhythm: Rhythm | None = Field(None, description="Null asks for a suggestion.")
     next_on: Day | None = Field(None, description="Null asks for a suggestion.")

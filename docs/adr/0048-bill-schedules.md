@@ -12,7 +12,7 @@ is. Instead, the owner can say which payments are one bill and how often it come
   when that rule would have found it by now. Without the schedule it looks at them again.
 - **What fits** has all of these:
   - Its description has the words that all picked ones share, without numbers, names of months and
-    words that name nobody, such as “payment”. If they share none, it has all the words of one of
+    words that name nobody, such as “payment” or “check”. If they share none, it has all the words of one of
     them.
   - It costs at most twice or half as much as the one before.
   - It is within 3 days of an expected day for a weekly bill, 5 for one every two weeks, 10 for a
@@ -27,8 +27,8 @@ is. Instead, the owner can say which payments are one bill and how often it come
 - **The next amount** is the last price, or what the owner typed until the next payment joins, on
   whichever day that was posted. For a bill that varies it is the middle one of the last six, from the first payment on.
 - **The end of a month.** The 31st is the last day of a shorter month, and the 31st again after it.
-  If the next day is the last one of a short month, a picked payment on a later day tells which day
-  is meant. A later change keeps it, unless the owner chooses another day.
+  If the next day is the last one of a short month, the day that most picked payments came on tells
+  which day is meant. A later change keeps it, unless the owner chooses another day.
 - **Another rhythm** counts from the last payment and keeps the day of the month that the owner set.
 - **From when.** It counts from the save on. What was posted, income and spending never change.
 - **A bill that does not come** is expected again the next time. After two in a row it has stopped,
@@ -50,7 +50,12 @@ A change saves every payment that is ticked as picked, so that saving again can'
 ## Limits
 
 - A payment more than ten days from a monthly day belongs to it only if the owner picks it.
-- When a description changes completely, the owner has to pick the new one once.
+- When a description changes completely, the owner has to pick the new one once. The same goes for
+  each check, because its description names nobody.
+- Something else that the payee charged once can be closer in amount to a later bill that varies.
+  Then that bill stays out until the owner picks it.
+- When a bank takes over the days of an uploaded file, the picked payments of the file leave the
+  ledger. The schedule is not listed any more, and the automatic rule looks at the payments again.
 - One payment that is late can be taken for the next one, or the other way round, if they are ten
   days off.
 - Two parts of one bill in the same month both belong to it if they were picked, but the next

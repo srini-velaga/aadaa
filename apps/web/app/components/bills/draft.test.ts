@@ -89,6 +89,14 @@ it("takes what is suggested, and what the owner chose instead", () => {
   ).toBeNull();
 });
 
+it("saves the newest payments when there are too many", () => {
+  const many = Array.from({ length: 200 }, (_, i) => `old ${i}`);
+  const draft = { ...newBill("c"), payments: many };
+  const { payments } = readSchedule(draft, preview)!;
+  expect(payments).toHaveLength(200);
+  expect(payments.slice(0, 4)).toEqual(["c", "b", "a", "old 0"]);
+});
+
 it("reads only prices above zero, to the cent", () => {
   for (const typed of ["", "0", "0.00", "-5", "1.234", "1e3", "five"])
     expect(readAmount(typed)).toBeNull();
