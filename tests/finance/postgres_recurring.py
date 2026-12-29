@@ -114,6 +114,7 @@ def test_the_list_is_exact_and_private(
                     }
                     for row, day in zip(reversed(rows), paid, strict=True)
                 ],
+                "schedule": None,
             }
         ],
         "upcoming": upcoming,

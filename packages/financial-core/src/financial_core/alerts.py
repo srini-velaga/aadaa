@@ -29,7 +29,8 @@ from financial_core.cash_flow import TransferDecision
 from financial_core.connections import ConnectionState
 from financial_core.estimated_rewards import AddedRate, HeldCard, counts, stands_for
 from financial_core.ledger import Category, Transaction, Unsaved
-from financial_core.recurring import RecurringPayment, Rhythm
+from financial_core.recurring import RecurringPayment
+from financial_core.rhythms import Rhythm
 
 # The usual month is the middle one of these, if enough of them are full.
 USUAL_MONTHS = 6

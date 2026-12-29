@@ -11,6 +11,7 @@ from database.demo import checking, reader_engine
 
 from .accounts import demo_router, router
 from .alerts import router as alerts
+from .bill_schedules import router as bill_schedules
 from .breakdown import router as breakdown
 from .browser_errors import router as browser_errors
 from .card_rewards import demo_router as demo_card_rewards
@@ -48,6 +49,7 @@ app.include_router(breakdown)
 app.include_router(pace)
 app.include_router(alerts)
 app.include_router(recurring)
+app.include_router(bill_schedules)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)

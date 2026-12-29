@@ -191,6 +191,8 @@ Search names and issuers on the page and credit OpenCard DB in the picker. Use p
 
 A transaction in a recurring series has a repeat icon and its rhythm beside the category, such as “Monthly”, with “Repeats” for screen readers. Its details say when the next one is due and about how much, and link to the payment history.
 
+[One form](../apps/web/app/components/bills/bill-form.tsx) says how often a bill comes, when it is next, whether the amount varies, and which payments belong to it. It opens in place, under “Make recurring” or “Change schedule” in a transaction’s details and in the recurring list, and everything in it is filled in from the payments. A payment stays where it was first shown when it is ticked. Those that only could belong are one press away. The line above “Save schedule” always says what will be expected, faded until the new answer arrives. Every save can be undone where it was made. A bill with a schedule offers “Stop” and “Remove schedule” in the list instead of “Not recurring”. On Trends, “Missing a bill?” leads to Transactions. The demo offers none of this.
+
 ### Needs review
 
 - Transactions is the one place where questions are answered. Choose “Needs review” to open one tile above the results. Links to `/transactions#review` open it too. Show how many questions wait, or “Nothing needs review.” It holds every pair and every card without an answer, over the whole history.
@@ -241,6 +243,8 @@ Start with “Search merchants”. At 360 × 780 the first result must fit above
 
 - Start on “All”. A check marks the current choice. “Needs review” opens the whole queue and keeps the filtered results below. “Recurring” shows only loaded rows identified by the payment history, up to the newest 12 per payment. Keep “Load more” and a link to all recurring payments. Offer downloads on the full filtered list because the download cannot select recurring payments.
 - Keep pending separate and first. Group each table by day, newest first, with headings such as “Dec 23, 2026 · Posted”. Give each row one icon tile and a plain category name. Use neutral opposing arrows for transfers. Align signed amounts on the right, keep refunds positive and let long merchants wrap. The whole row opens details and takes focus again on return.
+
+With a filter on, “Spent”, “Income” and “Net” stand above the rows and cover every match, not only the loaded rows. Leave them out without a filter, in “Recurring” and where the API does not send them. “3 not counted” opens the reasons. When nothing counts, say so instead of showing zero. After a change, keep the old rows and totals, faded, until both can be replaced together, and keep the reader's place.
 
 The button to download a list stands beside its heading. It opens a panel between the heading and the rows, which says that the file has every match and not only the rows on screen.
 

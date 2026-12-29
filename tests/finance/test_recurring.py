@@ -10,10 +10,10 @@ import pytest
 from financial_core.ledger import Category, Transaction
 from financial_core.recurring import (
     RecurringPayment,
-    Rhythm,
     due_payments,
     recurring_payments,
 )
+from financial_core.rhythms import Rhythm
 from test_breakdown import ACCOUNTS, CARD, CHECKING, OWNER, SAVINGS, row
 
 NOW = date(2026, 11, 21)

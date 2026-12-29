@@ -27,6 +27,7 @@ from financial_core.recurring import (
     due_payments,
     recurring_and_ended,
 )
+from financial_core.schedules import Schedule
 
 # The full months are looked for among this many. Banks send at most two years.
 LOOK_BACK = 24
@@ -152,6 +153,7 @@ def looking_ahead(
     last_day: date | None = None,
     heard: Mapping[UUID, date] | None = None,
     dropped: Collection[UUID] = (),
+    schedules: Collection[Schedule] = (),
 ) -> LookingAhead:
     """Estimate next month, and tell what was saved in the month before this one.
 
@@ -184,6 +186,7 @@ def looking_ahead(
             last_day=last_day,
             heard=heard,
             dropped=dropped,
+            schedules=schedules,
         )
         due = due_payments(listed, next_month, month_shift(next_month, 1))
         # A payment is in one part only. One that ended is in none, because it was not
