@@ -52,6 +52,7 @@ const own: Payment = {
   varies: false,
   schedule: {
     payments: ["c"],
+    all_payments: ["c"],
     not_payments: ["other"],
     due_on: "2027-01-12",
     amount: "140.00",

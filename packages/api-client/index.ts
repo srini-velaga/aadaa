@@ -2194,6 +2194,11 @@ export interface components {
          */
         BillScheduleItem: {
             /**
+             * All Payments
+             * @description Every transaction of it, also those older than the newest 12.
+             */
+            all_payments: string[];
+            /**
              * Amount
              * @description What the next one costs, if the owner said so.
              */

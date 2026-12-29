@@ -75,6 +75,8 @@ class Schedule:
     stopped_on: date | None = None
     # The day that is meant if due_on is the last one of a shorter month.
     month_day: int | None = None
+    # Among all of the owner's. The one that was saved last gets its payments last.
+    turn: int = 0
 
 
 @dataclass(frozen=True)
@@ -222,7 +224,7 @@ def claims(
     Pass the whole ledger, and of it what counts as spending. A schedule without any
     payment is left out, because nothing says whom it is for.
     """
-    schedules = sorted(schedules, key=lambda s: (s.saved_on, s.id))
+    schedules = sorted(schedules, key=lambda s: (s.turn, s.id))
     if not schedules:
         return []
     known = {row.id: row for row in transactions}

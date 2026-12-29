@@ -212,6 +212,11 @@ def _with(found: Known, schedule: Schedule) -> list[RecurringPayment]:
     return payments
 
 
+def _last_turn(found: Known) -> int:
+    """Behind all others, so that a save takes no payment that one of them has."""
+    return 1 + max((schedule.turn for schedule in found.schedules), default=0)
+
+
 def _check_day(next_on: date, picked: Sequence[Transaction]) -> None:
     last = max(row.posted_on for row in picked)
     if not last < next_on <= today() + FURTHEST:
@@ -243,6 +248,7 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
         varies=guess.varies if body.varies is None else body.varies,
         chosen=frozenset(body.payments),
         saved_on=found.day,
+        turn=_last_turn(found),
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
         month_day=month_day,
@@ -291,14 +297,17 @@ def set_schedule(
         varies=body.varies,
         chosen=frozenset(body.payments),
         saved_on=found.day,
+        turn=_last_turn(found),
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
         stopped_on=body.stopped_on,
         month_day=body.month_day,
     )
     stored = next((s for s in found.schedules if s.id == schedule_id), None)
-    # A retry on a later day keeps the first one.
-    if not stored or replace(schedule, saved_on=stored.saved_on) != stored:
+    # A retry keeps when it was saved.
+    if not stored or stored != replace(
+        schedule, saved_on=stored.saved_on, turn=stored.turn
+    ):
         if not stored and len(found.schedules) >= MAX_SCHEDULES:
             raise HTTPException(409, "There are too many schedules")
         payments = _with(found, schedule)

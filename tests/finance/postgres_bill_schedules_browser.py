@@ -115,9 +115,18 @@ def test_a_bill_is_corrected_from_a_transaction(
         expect(form.get_by_text("Enter an amount")).to_be_visible()
         amount.fill("142.80")
         expect(form.get_by_role("status")).to_contain_text("$142.80")
+        # Although the list can't be read again, the answer to the save is known.
+        page.route("**/api/private/v1/recurring-payments", fail)
         form.get_by_role("button", name="Save schedule").click()
         expect(undo).to_be_focused()
+        change = details.get_by_role("button", name="Change schedule")
+        expect(change).to_be_visible()
         details.get_by_role("button", name="Close details").click()
+        repeating = page.get_by_role("group", name="Transaction views")
+        repeating.get_by_role("button", name="Recurring").click()
+        page.unroute("**/api/private/v1/recurring-payments")
+        page.get_by_role("button", name="Try again").click()
+        repeating.get_by_role("button", name="All").click()
         marked = page.locator("tr", has=row).get_by_text("Monthly")
         expect(marked.locator("visible=true").first).to_be_visible()
 

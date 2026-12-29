@@ -266,6 +266,8 @@ export function TransactionExplorer({
   const transferSaves = useSaves<TransferSaveStatus>();
   const cardSaves = useSaves<CardSaveStatus>();
   const billSaves = useSaves<{ status: "saving" | "failed" }>();
+  const [received, setReceived] = useState(recurring);
+  const [lastKnown, setLastKnown] = useState(recurring);
   const settleTransfer = transferSaves.settle;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -590,8 +592,11 @@ export function TransactionExplorer({
   ) {
     billSaves.record(transaction, { status: "saving" });
     const result = await save;
-    if (result.ok) billSaves.dismiss(transaction.id);
-    else billSaves.record(transaction, { status: "failed" });
+    if (result.ok) {
+      billSaves.dismiss(transaction.id);
+      // The list that is read again after it may not arrive.
+      setLastKnown(result.list);
+    } else billSaves.record(transaction, { status: "failed" });
     return result;
   }
 
@@ -680,8 +685,10 @@ export function TransactionExplorer({
 
   const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
   // The details keep the last list, so that a form in them outlives a failed reload.
-  const [lastKnown, setLastKnown] = useState(recurring);
-  if (recurring && recurring !== lastKnown) setLastKnown(recurring);
+  if (recurring !== received) {
+    setReceived(recurring);
+    if (recurring) setLastKnown(recurring);
+  }
   const known = useMemo(() => repeatsOf(lastKnown), [lastKnown]);
 
   return (

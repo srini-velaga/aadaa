@@ -47,6 +47,7 @@ def load_schedules(conn: Connection, owner_id: UUID) -> list[Schedule]:
             amount=None if row.amount is None else Money(row.amount, "USD"),
             stopped_on=row.stopped_on,
             month_day=row.month_day,
+            turn=row.turn,
         )
         for row in rows.values()
     ]
@@ -70,6 +71,7 @@ def save_schedule(conn: Connection, owner_id: UUID, schedule: Schedule) -> None:
             saved_on=schedule.saved_on,
             stopped_on=schedule.stopped_on,
             month_day=schedule.month_day,
+            turn=schedule.turn,
         )
     )
     conn.execute(

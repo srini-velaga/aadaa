@@ -108,6 +108,7 @@ def test_a_bill_is_previewed_saved_changed_and_removed(
         assert payment["expected"] == "140.00"
         assert payment["schedule"] == {
             "payments": sorted(picked),
+            "all_payments": sorted(picked),
             "not_payments": [],
             "due_on": f"{month_shift(day(0), 1)}",
             "amount": None,
@@ -141,6 +142,43 @@ def test_a_bill_is_previewed_saved_changed_and_removed(
     for _ in range(2):
         assert call(1, "DELETE", url)["payments"] == []
     assert everything(admin) == before
+
+
+def test_a_second_bill_of_the_same_price_leaves_the_first_one_alone(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        first, second = (
+            [
+                record(
+                    conn,
+                    owners[1],
+                    f"{name} {ago}",
+                    "-10",
+                    merchant="CLOUD BOX",
+                    posted_on=day(ago) + timedelta(days=later),
+                )
+                for ago in agos
+            ]
+            for name, agos, later in (("one", range(13, -1, -1), 0), ("two", [0], 3))
+        )
+    # Whichever ID comes first, and also after a change on the same day.
+    kept, new = UUID(int=2**127), UUID(int=1)
+    due = {"varies": False, "next_on": f"{month_shift(day(0), 1) + timedelta(days=3)}"}
+    call(1, "PUT", f"{BILLS}/{kept}", json=body(first[:1], varies=False))
+    shown = call(1, "POST", PREVIEW, json={"payments": [str(second[0])]})
+    assert [m["id"] for m in shown["matches"]] == [str(second[0])]
+    for _ in range(2):
+        answer = call(1, "PUT", f"{BILLS}/{new}", json=body(second, **due))
+        schedules = {p["id"]: p for p in answer["payments"]}
+        # The oldest ones are not in the short list, and still known to belong to it.
+        assert len(schedules[str(kept)]["transactions"]) == 12
+        assert schedules[str(kept)]["schedule"]["all_payments"] == sorted(
+            str(row) for row in first
+        )
+        assert schedules[str(new)]["schedule"]["all_payments"] == [str(second[0])]
 
 
 def test_what_is_refused(

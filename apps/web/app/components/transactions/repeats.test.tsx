@@ -52,6 +52,20 @@ const list = (changes: Partial<Payment> = {}) =>
   repeatsOf({ payments: [{ ...series, ...changes }] } as Recurring);
 const noop = () => {};
 
+it("knows every payment of a schedule, also those that are not listed", () => {
+  const schedule = {
+    payments: ["oldest"],
+    all_payments: ["bill", "older", "oldest"],
+    not_payments: [],
+    due_on: "2026-01-09",
+    amount: null,
+    stopped_on: null,
+    month_day: 9,
+  };
+  expect([...list({ schedule }).keys()]).toEqual(["bill", "older", "oldest"]);
+  expect([...list().keys()]).toEqual(["bill"]);
+});
+
 const rows = (repeats = list(), recurringOnly = false) =>
   renderToStaticMarkup(
     <TransactionResults

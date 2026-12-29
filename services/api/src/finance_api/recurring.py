@@ -64,6 +64,9 @@ class BillScheduleItem(BaseModel):
     """What the owner set. The payments that fit it are in the item that has this."""
 
     payments: list[UUID] = Field(description="The transactions that they picked.")
+    all_payments: list[UUID] = Field(
+        description="Every transaction of it, also those older than the newest 12."
+    )
     not_payments: list[UUID] = Field(
         description="Those that seemed to fit, but do not belong to it."
     )
@@ -247,6 +250,7 @@ def _row(row: Transaction) -> LedgerRow:
 def _schedule(schedule: Schedule, payment: RecurringPayment) -> BillScheduleItem:
     return BillScheduleItem(
         payments=sorted(schedule.chosen),
+        all_payments=sorted(schedule.chosen | {row.id for row in payment.payments}),
         not_payments=sorted(schedule.refused),
         due_on=payment.next_on or payment.following,
         amount=_text(schedule.amount),

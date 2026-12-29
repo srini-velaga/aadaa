@@ -405,6 +405,8 @@ class BillSchedule(Base):
     # In USD. Null if the owner did not say what the next one costs.
     amount: Mapped[Decimal | None]
     saved_on: Mapped[date]
+    # A payment that fits two of them belongs to the one with the lower turn.
+    turn: Mapped[int]
     stopped_on: Mapped[date | None]
     # The day that is meant if due_on is the last one of a shorter month.
     month_day: Mapped[int | None] = mapped_column(sa.SmallInteger)

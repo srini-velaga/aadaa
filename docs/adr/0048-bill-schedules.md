@@ -20,6 +20,8 @@ is. Instead, the owner can say which payments are one bill and how often it come
 - **One payment for each expected day.** If two fit, the closest amount counts, then the closest day.
   An amount stays out if the payee also charged one that is closer to it beside this bill, because it
   belongs to another subscription. The owner can take a payment out too.
+- **A payment that fits two bills** belongs to the one that was saved first. Each save goes behind
+  the others, so a new bill takes none of theirs.
 - **A typed amount** counts beside the one before, for the first payment after the save. So the first
   full price after a trial is recognized.
 - **The next amount** is the last price, or what the owner typed until a payment arrives after that
@@ -57,7 +59,7 @@ A change saves every payment that is ticked as picked, so that saving again can'
 
 | Table | Content |
 | --- | --- |
-| `bill_schedules` | The owner, a random ID, the rhythm, the next day when it was saved, whether it varies, an amount if they typed one, when it was saved and stopped, and the day of the month that is meant behind the last day of a shorter one |
+| `bill_schedules` | The owner, a random ID, the rhythm, the next day when it was saved, whether it varies, an amount if they typed one, when it was saved and stopped, its turn among the owner's schedules, and the day of the month that is meant behind the last day of a shorter one |
 | `bill_payments` | The owner, the schedule, a transaction, and whether it is one of the bill or not |
 
 What fits is worked out each time and not stored. A transaction is one of a single bill. The answers
