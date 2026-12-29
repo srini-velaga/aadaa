@@ -4,7 +4,7 @@ import os
 from datetime import date
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Route, expect, sync_playwright
 from postgres import admin  # noqa: F401
 from postgres_ledger import record
 from postgres_sign_in_browser import (  # noqa: F401
@@ -106,6 +106,17 @@ def test_browser_watches(
         # A merchant, in every category and without a target.
         page.get_by_role("button", name=CAFE).click()
         page.get_by_role("button", name=f"Watch {CAFE}").click()
+
+        # It is saved, but the answer gets lost. Trying again doesn't add a second one,
+        # also after looking at another choice.
+        def lose_answer(route: Route) -> None:
+            assert route.fetch().ok
+            route.abort()
+
+        page.route("**/v1/watches", lose_answer)
+        window.get_by_role("button", name="Watch", exact=True).click()
+        expect(window.get_by_role("alert")).to_contain_text("could not confirm")
+        page.unroute("**/v1/watches")
         window.get_by_label("Add to").select_option("Dining")
         expect(window.get_by_role("list", name="Includes")).to_contain_text(CAFE)
         window.get_by_label("Add to").select_option("Something new to watch")

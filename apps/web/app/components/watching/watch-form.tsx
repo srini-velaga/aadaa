@@ -32,6 +32,7 @@ export type Asked =
   | { watch: Watched; member?: undefined };
 
 function Fields({
+  newId,
   watch,
   member,
   source,
@@ -40,6 +41,8 @@ function Fields({
   onFailed,
   onSaved,
 }: {
+  /** What a new watch is saved under. Trying again needs the same one. */
+  newId: string;
   watch?: Watched;
   member?: Member;
   source: WatchSource;
@@ -49,7 +52,6 @@ function Fields({
   onSaved: (message: string) => void;
 }) {
   const id = useId();
-  const [newId] = useState(() => crypto.randomUUID());
   const categories = useCategories();
   const label = (of: Member) =>
     of.kind === "category" ? categoryLabel(of.id, categories) : of.id;
@@ -300,6 +302,8 @@ export function WatchForm({
   onClose: (failed: boolean) => void;
 }) {
   const id = useId();
+  // Not in the fields, which start over when another watch is chosen.
+  const [newId] = useState(() => crypto.randomUUID());
   const [failed, setFailed] = useState(false);
   // What is watched already opens where it is.
   const [chosen, choose] = useState(
@@ -338,6 +342,7 @@ export function WatchForm({
       )}
       <Fields
         key={edited?.id ?? ""}
+        newId={newId}
         watch={edited}
         member={member}
         source={source}
