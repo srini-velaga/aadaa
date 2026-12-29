@@ -79,8 +79,20 @@ function Deposits({ rows }: { rows: Payday["deposits"] }) {
   );
 }
 
+const suggestionKey = (s: PaydaySuggestion) =>
+  `suggestion-${s.deposits[0]?.id}`;
+const sameSource = (a: PaydaySuggestion, b: PaydaySuggestion) =>
+  a.account_id === b.account_id && a.name === b.name;
+
 /** A form replaces what it was opened from. */
-type Editing = { key: string; draft: PaydayDraft; before?: Payday };
+type Editing = {
+  key: string;
+  draft: PaydayDraft;
+  before?: Payday;
+  /** Kept, because another change can take it out of the list. */
+  suggestion?: PaydaySuggestion;
+  deposit?: Paydays["sources"][number];
+};
 /** Without an undo, it was one itself. */
 type Changed = {
   done: string;
@@ -126,9 +138,21 @@ function Income({
   const take = (next: Paydays) => {
     answers.current++;
     setList(next);
+    // A payday that is gone takes its form along.
+    edit((now) =>
+      now?.before && !next.paydays.some((p) => p.id === now.before?.id)
+        ? undefined
+        : now,
+    );
   };
   const account = (id: string) => accounts?.find((a) => a.id === id)?.name;
-  const { paydays, suggestions, sources } = list;
+  const { paydays, sources } = list;
+  const own = editing?.suggestion;
+  // One that got another deposit stays as it was while its form is open.
+  const suggestions =
+    own && !list.suggestions.some((s) => suggestionKey(s) === editing.key)
+      ? [own, ...list.suggestions.filter((s) => !sameSource(s, own))]
+      : list.suggestions;
   const button = (run: () => void) =>
     ({
       type: "button",
@@ -227,7 +251,7 @@ function Income({
   function suggestion(s: PaydaySuggestion) {
     const [newest] = s.deposits;
     if (!newest) return null;
-    const key = `suggestion-${newest.id}`;
+    const key = suggestionKey(s);
     const name = payer(s.name);
     const into = account(s.account_id);
     const either = s.other_rhythm;
@@ -265,7 +289,11 @@ function Income({
                     data-focus={i ? undefined : key}
                     className={SECONDARY_BUTTON_CLASS}
                     {...button(() =>
-                      edit({ key, draft: editSuggestion(s, rhythm) }),
+                      edit({
+                        key,
+                        suggestion: s,
+                        draft: editSuggestion(s, rhythm),
+                      }),
                     )}
                   >
                     {payRhythms[rhythm]}
@@ -289,7 +317,9 @@ function Income({
                   <button
                     data-focus={key}
                     className={SECONDARY_BUTTON_CLASS}
-                    {...button(() => edit({ key, draft: editSuggestion(s) }))}
+                    {...button(() =>
+                      edit({ key, suggestion: s, draft: editSuggestion(s) }),
+                    )}
                   >
                     Edit<span className="sr-only"> {name}</span>
                   </button>
@@ -394,7 +424,7 @@ function Income({
     );
   }
 
-  const chosen = sources.find((row) => editing?.key === `source-${row.id}`);
+  const chosen = editing?.deposit;
   return (
     <Tile name={NAME}>
       <div ref={tile} className="mt-3 wrap-anywhere">
@@ -458,7 +488,7 @@ function Income({
               : "Regular pay shows here once it has arrived three times."}
           </p>
         )}
-        {sources.length > 0 &&
+        {(chosen || sources.length > 0) &&
           (chosen ? (
             <div className="mt-3 rounded-[1.125rem] bg-page p-4">
               <h3 className="font-semibold">{payer(chosen.merchant ?? "")}</h3>
@@ -490,6 +520,7 @@ function Income({
                         {...button(() =>
                           edit({
                             key: `source-${row.id}`,
+                            deposit: row,
                             draft: newPayday(row.id),
                           }),
                         )}

@@ -532,6 +532,21 @@ def test_what_the_owner_picks() -> None:
     assert [r.id for r in others] == [extra.id]
 
 
+@pytest.mark.parametrize("name", ["ACME CORP PAYROLL", "ACME CORP BONUS"])
+def test_a_bonus_before_the_next_payday_does_not_take_its_place(name: str) -> None:
+    today = date(2027, 1, 2)
+    rows = [pay("2026-11-10"), *THREE]
+    bonus = pay("2026-12-31", "1000", name)
+    # What the next payday would not take anyway doesn't need an answer.
+    large = pay("2026-12-31", "9000")
+    [found] = income([*rows, bonus, large], today=today).suggested
+    assert found.deposits == tuple(rows) and found.left_out == (bonus,)
+    saved = confirmed(found.deposits, "2027-01-05", refused=found.left_out)
+    kept = only(income([*rows, bonus, large], saved, today=today))
+    assert kept.next_on == date(2027, 1, 5) and kept.expected == usd("1500")
+    assert income(rows, today=today).suggested[0].left_out == ()
+
+
 def test_the_days_that_are_meant() -> None:
     ends = [pay("2026-11-30"), pay("2026-12-31")]
     feb = date(2027, 2, 28)
@@ -547,6 +562,14 @@ def test_the_days_that_are_meant() -> None:
     # What the owner set before goes ahead of what was seen.
     moved = date(2027, 1, 11)
     assert calendar_on(TWICE, moved, ends, (10, 28)).month_days == (11, 28)
+    # The 31st is next to the 1st.
+    for day, before, after in (
+        (date(2027, 2, 2), (15, 31), (2, 15)),
+        (date(2027, 1, 31), (5, 20), (20, 31)),
+        (date(2027, 1, 31), (2, 17), (17, 31)),
+        (date(2027, 1, 8), (2, 15), (8, 23)),
+    ):
+        assert calendar_on(TWICE, day, [], before).month_days == after
     april = date(2027, 4, 30)
     assert calendar_on(TWICE, april, THREE, (10, 25)).month_days == (10, 30)
     assert calendar_on(TWICE, april, ends, (10, 25)).month_days == (10, 31)

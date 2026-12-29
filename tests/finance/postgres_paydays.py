@@ -46,8 +46,10 @@ def soon(days: int) -> str:
     return f"{now() + timedelta(days=days)}"
 
 
-def paychecks(conn: Connection, owner: UUID, name: str = NAME) -> list[UUID]:
-    """Three, 14 days apart. The next one is in a week."""
+def paychecks(
+    conn: Connection, owner: UUID, name: str = NAME, last: int = 7
+) -> list[UUID]:
+    """Three, 14 days apart. The next one is in a week, unless the last one was not."""
     return [
         record(
             conn,
@@ -58,7 +60,7 @@ def paychecks(conn: Connection, owner: UUID, name: str = NAME) -> list[UUID]:
             posted_on=now() - timedelta(days=ago),
             provider_category=Category.INCOME,
         )
-        for ago in (35, 21, 7)
+        for ago in (last + 28, last + 14, last)
     ]
 
 
@@ -151,6 +153,30 @@ def test_a_payday_is_suggested_confirmed_changed_and_removed(
         answer = call(1, "DELETE", url)
         assert answer["paydays"] == [] and len(answer["suggestions"]) == 1
     assert everything(admin) == before
+
+
+def test_a_confirmed_suggestion_expects_what_it_said(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1], last=10)
+        bonus = record(
+            conn,
+            owners[1],
+            "bonus",
+            "1000",
+            merchant=NAME,
+            posted_on=now() - timedelta(days=1),
+            provider_category=Category.INCOME,
+        )
+    [suggestion] = call(1, "GET", PAYDAYS)["suggestions"]
+    assert suggestion["next_on"] == soon(4)
+    assert suggestion["not_deposits"] == [str(bonus)]
+    choice = body(rows, next_on=soon(4), not_deposits=suggestion["not_deposits"])
+    [payday] = call(1, "PUT", f"{PAYDAYS}/{uuid4()}", json=choice)["paydays"]
+    assert (payday["next_on"], payday["expected"]) == (soon(4), "1500.00")
 
 
 def test_twice_a_month_names_both_days(

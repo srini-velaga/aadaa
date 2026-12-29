@@ -4614,6 +4614,11 @@ export interface components {
              * Format: date
              */
             next_on: string;
+            /**
+             * Not Deposits
+             * @description Others of the same source, such as a bonus, that the next payday would take. Send them with a payday made from this.
+             */
+            not_deposits: string[];
             /** @description Another one that fits as well, so only the owner can tell. */
             other_rhythm: components["schemas"]["PayRhythm"] | null;
             rhythm: components["schemas"]["PayRhythm"];

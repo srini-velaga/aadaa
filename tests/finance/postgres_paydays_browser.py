@@ -96,6 +96,25 @@ def test_paydays_are_confirmed_and_changed(
         expect(tile.get_by_text("Undone.")).to_be_focused()
         confirm = offered.get_by_role("button", name=re.compile("^Confirm"))
 
+        # A form stays when another change takes what it was opened from off the list.
+        def without_sources(route: Route) -> None:
+            answer = route.fetch()
+            route.fulfill(response=answer, json=answer.json() | {"sources": []})
+
+        form = tile.get_by_role("form", name="Payday")
+        page.route("**/v1/payday-suggestions/*", without_sources)
+        tile.get_by_role("button", name="Add another payday").click()
+        tile.get_by_role("button", name=re.compile("^Lake Studio", re.I)).click()
+        form.get_by_label("Next amount").fill("450")
+        offered.get_by_role("button", name=re.compile("^Dismiss")).click()
+        expect(tile).to_contain_text("is not suggested any more")
+        expect(form.get_by_label("Next amount")).to_have_value("450")
+        page.unroute("**/v1/payday-suggestions/*")
+        form.get_by_role("button", name="Cancel").click()
+        undo.click()
+        expect(tile.get_by_text("Undone.")).to_be_focused()
+        tile.get_by_role("button", name="Add another payday").click()
+
         # A save whose answer is lost is looked up, so it can't be saved twice.
         def lose(route: Route) -> None:
             if route.request.method == "PUT":
@@ -129,7 +148,6 @@ def test_paydays_are_confirmed_and_changed(
         expect(row).to_contain_text("Paused")
         expect(row).not_to_contain_text("$1,500")
         tile.get_by_role("button", name="Change").click()
-        form = tile.get_by_role("form", name="Payday")
         expect(form.get_by_role("status")).to_contain_text("nothing is expected")
         form.get_by_role("button", name="Cancel").click()
         tile.get_by_role("button", name="Resume").click()

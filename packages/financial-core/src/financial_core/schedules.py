@@ -258,10 +258,10 @@ class Payee:
 
 
 def ratio(one: Transaction, two: Transaction) -> Decimal:
-    return _times_as_much(-one.amount.amount, -two.amount.amount)
+    return times_as_much(-one.amount.amount, -two.amount.amount)
 
 
-def _times_as_much(one: Decimal, two: Decimal) -> Decimal:
+def times_as_much(one: Decimal, two: Decimal) -> Decimal:
     if min(one, two) <= 0:
         return Decimal("Infinity")
     return max(one, two) / min(one, two)
@@ -379,7 +379,7 @@ def closest_to_usual(
         return []
     usual = median(max(map(paid, group)) for group in groups)
     return [
-        min(group, key=lambda row: (_times_as_much(paid(row), usual), -paid(row)))
+        min(group, key=lambda row: (times_as_much(paid(row), usual), -paid(row)))
         for group in groups
     ]
 
@@ -415,7 +415,7 @@ def fill(
     main = dict(zip(held, closest_to_usual(held.values(), paid), strict=True))
 
     def ratio_of(one: Transaction, two: Transaction) -> Decimal:
-        return _times_as_much(paid(one), paid(two))
+        return times_as_much(paid(one), paid(two))
 
     typed = None if said.varies or not said.amount else said.amount.amount
 
@@ -433,7 +433,7 @@ def fill(
         earlier = max((t for t in held if t < near), default=None)
         if earlier is not None:
             before = main[earlier]
-            like_typed = min(_times_as_much(paid(row), typed) for row in (last, before))
+            like_typed = min(times_as_much(paid(row), typed) for row in (last, before))
             if ratio_of(last, before) > CHANGED >= like_typed:
                 amounts.append(paid(before))
         return amounts
@@ -445,7 +445,7 @@ def fill(
         beside = [row for row in beside if row.id not in own]
 
         def changed(row: Transaction) -> Decimal:
-            return min(_times_as_much(paid(row), amount) for amount in amounts)
+            return min(times_as_much(paid(row), amount) for amount in amounts)
 
         def elsewhere(row: Transaction) -> bool:
             """Whether it is like what the payee charged beside this one."""

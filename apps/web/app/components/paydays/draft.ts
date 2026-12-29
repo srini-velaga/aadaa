@@ -66,21 +66,22 @@ export const newPayday = (deposit: string): PaydayDraft => ({
 
 /** Give the rhythm if the owner chose between two that fit. */
 export const editSuggestion = (
-  { deposits, rhythm, next_on, month_days, varies }: PaydaySuggestion,
-  chosen = rhythm,
+  s: PaydaySuggestion,
+  chosen = s.rhythm,
 ): PaydayDraft => ({
   ...newPayday(""),
-  deposits: ids(deposits),
+  deposits: ids(s.deposits),
+  notDeposits: s.not_deposits,
   rhythm: chosen,
-  nextOn: chosen === rhythm ? next_on : null,
-  monthDays: chosen === rhythm ? month_days : null,
-  varies,
+  nextOn: chosen === s.rhythm ? s.next_on : null,
+  monthDays: chosen === s.rhythm ? s.month_days : null,
+  varies: s.varies,
 });
 
 /** What is stored when a suggestion is right as it is. */
 export const confirmed = (s: PaydaySuggestion): PaydayChoice => ({
   deposits: ids(s.deposits),
-  not_deposits: [],
+  not_deposits: s.not_deposits,
   rhythm: s.rhythm,
   next_on: s.next_on,
   month_days: s.month_days,

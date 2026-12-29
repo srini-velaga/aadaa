@@ -72,16 +72,21 @@ const suggestion: PaydaySuggestion = {
   varies: false,
   expected: "1500.00",
   deposits,
+  not_deposits: ["bonus"],
 };
 
 it("confirms a suggestion as it is, or starts the form from it", () => {
   expect(confirmed(suggestion)).toMatchObject({
     deposits: ["c", "b"],
+    not_deposits: ["bonus"],
     rhythm: "every_two_weeks",
     next_on: "2027-01-05",
     amount: null,
   });
-  expect(editSuggestion(suggestion).nextOn).toBe("2027-01-05");
+  expect(editSuggestion(suggestion)).toMatchObject({
+    nextOn: "2027-01-05",
+    notDeposits: ["bonus"],
+  });
   // Another rhythm has other days, which the API works out.
   expect(editSuggestion(suggestion, "twice_a_month")).toMatchObject({
     rhythm: "twice_a_month",

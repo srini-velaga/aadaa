@@ -33,6 +33,7 @@ from financial_core.schedules import (
     expected_times,
     fill,
     payee_words,
+    times_as_much,
 )
 
 SMALLEST_PAY = Decimal(100)
@@ -265,6 +266,8 @@ class SuggestedPay:
     pattern: Pattern
     # Another rhythm that fits as well, so only the owner can tell.
     other: PayRhythm | None
+    # Later ones that the next payday would take, such as a bonus just before it.
+    left_out: tuple[Transaction, ...] = ()
 
     @property
     def name(self) -> str | None:
@@ -380,16 +383,7 @@ def expected_income(
         payday = replace(payday, chosen=payday.chosen - strays)
         here = [row for row in deposits if row.account_id == account_id]
         picked = [row for row in picked if row.id in payday.chosen]
-        payee = Payee(picked, _source_words)
-        # Pay can come with a name that says nothing, such as “direct deposit”.
-        names = {vendor_key(row.merchant) for row in picked} - {None}
-        rows = [
-            row
-            for row in here
-            if row.id in payday.chosen
-            or vendor_key(row.merchant) in names
-            or payee.fits(vendor_key(row.merchant), _source_words(row.merchant))
-        ]
+        rows = _from_same(picked, here)
         pairs = fill(
             rows,
             picked,
@@ -435,6 +429,12 @@ def expected_income(
         free = [row for row in rows if row.id not in refused]
         pay = _suggest(account_id, free, today) if new else None
         if pay:
+            here = [
+                row
+                for row in deposits
+                if row.account_id == account_id and row.id not in used
+            ]
+            pay = replace(pay, left_out=_left_out(pay, _from_same(pay.deposits, here)))
             (declined if said_no else suggested).append(pay)
         if (not pay or said_no) and newest.posted_on >= today - OFFERED:
             offered.append(replace(newest, account_id=own[newest.id]))
@@ -449,6 +449,36 @@ def expected_income(
         sources=tuple(offered),
         earned=tuple(deposits),
         _dismissed=declines,
+    )
+
+
+def _from_same(
+    picked: Sequence[Transaction], here: Iterable[Transaction]
+) -> list[Transaction]:
+    """The deposits in this account that these say are from the same source."""
+    payee = Payee(picked, _source_words)
+    # Pay can come with a name that says nothing, such as “direct deposit”.
+    names = {vendor_key(row.merchant) for row in picked} - {None}
+    chosen = {row.id for row in picked}
+    return [
+        row
+        for row in here
+        if row.id in chosen
+        or vendor_key(row.merchant) in names
+        or payee.fits(vendor_key(row.merchant), _source_words(row.merchant))
+    ]
+
+
+def _left_out(
+    pay: SuggestedPay, rows: Iterable[Transaction]
+) -> tuple[Transaction, ...]:
+    """What came for a later payday than the last one, but too early to be regular."""
+    nearest, last = pay.pattern.calendar.nearest, pay.deposits[-1]
+    return tuple(
+        row
+        for row in rows
+        if nearest(row.posted_on) > nearest(last.posted_on)
+        and times_as_much(row.amount.amount, last.amount.amount) <= CHANGED
     )
 
 
@@ -610,8 +640,13 @@ def calendar_on(
         named = 31
     if rhythm == PayRhythm.MONTHLY:
         return Calendar(rhythm, next_on, (named,))
+
+    def apart(day: int) -> int:
+        """The end of one month is next to the start of another."""
+        return min(abs(day - named), 31 - abs(day - named))
+
     # It takes the place of the closer one of the two days, and the other one stays.
-    other = max(month_days, key=lambda day: abs(day - named))
+    other = max(month_days, key=apart)
     days = min(named, other), max(named, other)
     if not _paired(*days):
         days = _half_a_month(named)

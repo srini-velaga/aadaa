@@ -203,6 +203,12 @@ class PaydaySuggestion(BaseModel):
     deposits: list[LedgerRow] = Field(
         description="What it was found from, newest first."
     )
+    not_deposits: list[UUID] = Field(
+        description=(
+            "Others of the same source, such as a bonus, that the next payday would "
+            "take. Send them with a payday made from this."
+        )
+    )
 
 
 class Paydays(BaseModel):
@@ -321,6 +327,7 @@ def _suggestion(pay: SuggestedPay) -> PaydaySuggestion:
         varies=pay.pattern.varies,
         expected=_amount(pay.pattern.expected),
         deposits=_newest(pay.deposits),
+        not_deposits=[row.id for row in pay.left_out][-MAX_PICKED:],
     )
 
 

@@ -27,7 +27,9 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **Which rhythm.** The one that explains the most deposits, then the one that is the fewest days
   off. If two fit equally well, both are named and the owner chooses.
 - **Nothing is expected until the owner confirms it.** They see the deposits, and set how often, the
-  next day, and whether the amount varies. They can also start from any income deposit.
+  next day, and whether the amount varies. They can also start from any income deposit. A deposit since
+  the last payday that was left out of a suggestion, such as a bonus, stays out of the payday unless
+  the owner picks it. So the next payday is the one that was suggested.
 - **The amount** is the last one, or what the owner typed until the next deposit arrives. If it varies, it
   is the middle one of the last six. It is suggested as varying
   while the last two differ. If the owner picked more than one for the same day, the one most like
@@ -45,7 +47,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **The end of a month.** The 31st is the last day of a shorter month. If the next day is the last
   one of a short month, it is meant as that when it explains the deposits at least as well.
 - **Twice a month** has the two days that the owner set, or those that were seen. Another next day takes
-  the place of the closer one, and the other one stays if they are still 10 to 21 days apart.
+  the place of the closer one, also across the end of a month, and the other one stays if they are
+  still 10 to 21 days apart.
 - **A deposit that fits two paydays** belongs to the one that was saved first. After an undo, a
   deposit that another payday has by then stays there.
 - **Weekends and holidays** move no day. Pay that arrives early is the pay of its day.
