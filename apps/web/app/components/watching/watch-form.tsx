@@ -105,8 +105,7 @@ function Fields({
       categories: ids("category"),
     };
     void send(
-      () =>
-        watch ? source.change(watch.id, choice) : source.add(newId, choice),
+      () => (watch ? source.change(watch, choice) : source.add(newId, choice)),
       watch ? `Saved ${name.trim()}.` : `Watching ${name.trim()}.`,
     );
   }

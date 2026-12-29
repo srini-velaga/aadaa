@@ -19,10 +19,12 @@ export function watchSource(session: Session): WatchSource {
         error:
           response.status === 404
             ? "You no longer watch this. Close this window to see the list."
-            : response.status >= 500
-              ? UNCONFIRMED
-              : (limitReached(error) ??
-                "This was not saved. Check it and try again."),
+            : response.status === 409
+              ? "This was changed somewhere else. Close this window to see it as it is now."
+              : response.status >= 500
+                ? UNCONFIRMED
+                : (limitReached(error) ??
+                  "This was not saved. Check it and try again."),
       } as const;
     } catch {
       return { ok: false, error: UNCONFIRMED } as const;
@@ -42,13 +44,13 @@ export function watchSource(session: Session): WatchSource {
           }),
         ),
       ),
-    change: (id, body) =>
+    change: ({ id, version }, choice) =>
       change(() =>
         session.call((api, options) =>
           api.PUT("/v1/watches/{watch_id}", {
             ...options,
             params: { path: { watch_id: id } },
-            body,
+            body: { ...choice, version },
           }),
         ),
       ),

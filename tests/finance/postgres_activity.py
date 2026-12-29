@@ -454,11 +454,12 @@ def own_accounts(person: Person) -> str:
     person.does("DELETE", path, 204, None, agreed_changes="0")
     watch = {"name": "Orchid spending", "merchants": ["Juniper note"]}
     new = watch | {"request_id": str(uuid4())}
-    added = person.request("POST", "/v1/watches", 201, new)["id"]
+    answer = person.request("POST", "/v1/watches", 201, new)
+    added, seen = answer["id"], {"version": answer["version"]}
     event = person.log()[-1]
     assert (event.action, str(event.record_id)) == ("watch_added", added)
     path, target = f"/v1/watches/{added}", {"target": "40"}
-    person.once("PUT", path, 200, watch | target, Activity.WATCH_CHANGED, added)
+    person.once("PUT", path, 200, watch | target | seen, Activity.WATCH_CHANGED, added)
     person.does("DELETE", path, 204, None, (Activity.WATCH_REMOVED, added))
     person.does("DELETE", path, 204, None)
     for left_out, action in (

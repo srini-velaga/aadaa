@@ -59,6 +59,17 @@ def add(call: Call, user: int = 1, **changes: Any) -> Any:  # noqa: F811
     return call(user, "POST", WATCHES, 201, json=new)
 
 
+def change(
+    call: Call,  # noqa: F811
+    id: str,
+    status: int = 200,
+    **changes: Any,
+) -> Any:
+    [seen] = [watch["version"] for watch in read(call)["watches"] if watch["id"] == id]
+    new = body(**{"version": seen} | changes)
+    return call(1, "PUT", f"{WATCHES}/{id}", status, json=new)
+
+
 def read(call: Call, user: int = 1, **params: str) -> Any:  # noqa: F811
     return call(user, "GET", WATCHES, params=params)
 
@@ -81,6 +92,7 @@ def test_a_watch_adds_up_like_its_transactions(
     coffee = add(call, name="  Coffee \t runs ", target="400")
     assert coffee == {
         "id": coffee["id"],
+        "version": coffee["version"],
         "name": "Coffee runs",
         "target": "400",
         "merchants": [CAFE],
@@ -108,8 +120,7 @@ def test_a_watch_adds_up_like_its_transactions(
         assert page["totals"]["matches"] == len(page["items"]) == count
 
     # Over the target, another month and a month without anything known.
-    change = f"{WATCHES}/{coffee['id']}"
-    call(1, "PUT", change, json=body(target="38.25"))
+    change(call, coffee["id"], target="38.25")
     assert read(call, period="2026-02")["watches"][0]["left"] == "-0.25"
     first = read(call, period="2026-01")["watches"][0]
     assert (first["amount"], first["before"], first["change"]) == ("30", None, None)
@@ -121,7 +132,8 @@ def test_a_watch_adds_up_like_its_transactions(
     before = everything(admin)
     assert read(call, 2)["watches"] == []
     call(2, "GET", LIST, 404, params={"watch": coffee["id"]})
-    call(2, "PUT", change, 404, json=body())
+    theirs = f"{WATCHES}/{coffee['id']}"
+    call(2, "PUT", theirs, 404, json=body(version=coffee["version"]))
     remove(call, coffee["id"], 2)
     assert everything(admin) == before
     call(1, "GET", LIST, 404, params={"watch": str(uuid4())})
@@ -145,10 +157,9 @@ def test_nothing_is_in_a_watch_twice(
         categories=["dining", "dining"],
     )
     assert (saved["merchants"], saved["categories"]) == ([CAFE], ["dining"])
-    url = f"{WATCHES}/{saved['id']}"
     members = sa.select(sa.func.count()).select_from(WatchMember)
     for _ in range(2):
-        call(1, "PUT", url, json=body(categories=["travel"]))
+        change(call, saved["id"], categories=["travel"])
         with admin.connect() as conn:
             assert conn.scalar(members) == 2
     wrongs: list[dict[str, Any]] = [
@@ -168,10 +179,12 @@ def test_nothing_is_in_a_watch_twice(
         {"extra": 1},
     ]
     for wrong in wrongs:
-        call(1, "PUT", url, 422, json=body(**wrong))
+        change(call, saved["id"], 422, **wrong)
         call(1, "POST", WATCHES, 422, json=body(request_id=str(uuid4()), **wrong))
     # Zeros at the end change nothing.
-    assert call(1, "PUT", url, json=body(target="400.000"))["target"] == "400"
+    changed = change(call, saved["id"], target="400.000")
+    assert changed["target"] == "400"
+    assert changed["version"] == read(call)["watches"][0]["version"]
     call(1, "GET", WATCHES, 422, params={"period": "2026-13"})
     assert len(read(call)["watches"]) == 1
 
@@ -239,7 +252,26 @@ def test_a_category_that_stops_being_spending_leaves_the_watch(
     call(1, "PUT", f"/v1/categories/{own}", json=changed)
     [watch] = read(call, period="2026-02")["watches"]
     assert (watch["categories"], watch["amount"]) == ([], "38.50")
-    call(1, "PUT", f"{WATCHES}/{saved['id']}", json=body(name="Cafe"))
+    change(call, saved["id"], name="Cafe")
+
+
+def test_a_change_never_undoes_one_that_was_not_seen(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    seen = add(call)
+    changes: dict[str, Any] = {"target": "500", "categories": ["groceries"]}
+    phone = change(call, seen["id"], **changes)
+    assert phone["version"] != seen["version"]
+    saved = everything(admin)
+    # Sent again after its answer was lost, it is not in its own way.
+    change(call, seen["id"], version=seen["version"], **changes)
+    more = {"merchants": [CAFE, "Night Noodles"], "version": seen["version"]}
+    change(call, seen["id"], 409, **more)
+    assert everything(admin) == saved
+    change(call, seen["id"], **changes | {"merchants": more["merchants"]})
+    call(1, "PUT", f"{WATCHES}/{seen['id']}", 422, json=body())
 
 
 def test_the_page_can_tell_what_is_watched(

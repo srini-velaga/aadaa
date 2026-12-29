@@ -11,6 +11,7 @@ import { categories } from "../../(shell)/transactions/filters";
 
 const watch: Watched = {
   id: "00000000-0000-0000-0000-000000000001",
+  version: "1",
   name: "Dining",
   target: null,
   merchants: ["Corner Cafe #12"],

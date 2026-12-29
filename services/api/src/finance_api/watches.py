@@ -14,7 +14,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from sqlalchemy import Connection
 
 from database.ledger import UnknownCategory
-from database.watches import load_watches, remove_watch, save_watch
+from database.watches import WatchChanged, load_watches, remove_watch, save_watch
 
 from .accounts import NOT_FOUND, Access, _storable
 from .breakdown import _own
@@ -79,8 +79,13 @@ class NewWatch(WatchChoice):
     )
 
 
+class ChangedWatch(WatchChoice):
+    version: str = Field(description="Of the watch as the owner saw it.")
+
+
 class WatchItem(BaseModel):
     id: UUID
+    version: str = Field(description="Another one after every change. Send it back.")
     name: str
     target: Amount = Field(description="Null without one.")
     merchants: list[str]
@@ -147,6 +152,7 @@ class MonthQuery(BaseModel):
 def _item(watch: Watch) -> WatchItem:
     return WatchItem(
         id=watch.id,
+        version=watch.version,
         name=watch.name,
         target=_text(None if watch.target is None else Money(watch.target, "USD")),
         merchants=list(watch.merchants),
@@ -189,7 +195,10 @@ def watches(access: Access, query: Annotated[MonthQuery, Query()]) -> Watches:
 
 
 def _save(
-    access: tuple[Connection, UUID], watch_id: UUID, body: WatchChoice, new: bool
+    access: tuple[Connection, UUID],
+    watch_id: UUID,
+    body: WatchChoice,
+    seen: str | None = None,
 ) -> WatchItem | None:
     try:
         saved = save_watch(
@@ -199,8 +208,11 @@ def _save(
             body.target,
             body.merchants,
             body.categories,
-            new=new,
+            new=seen is None,
+            seen=seen,
         )
+    except WatchChanged as error:
+        raise HTTPException(409, str(error)) from None
     except UnknownCategory as error:
         raise HTTPException(422, str(error)) from None
     except ValueError as error:
@@ -212,16 +224,25 @@ def _save(
 @router.post("", status_code=201)
 def add(body: NewWatch, access: Access) -> WatchItem:
     """Watch one or more merchants or categories. Repeating it is safe."""
-    added = _save(access, body.request_id, body, new=True)
+    added = _save(access, body.request_id, body)
     assert added
     check_watches(*access)
     return added
 
 
-@router.put("/{watch_id}", responses=NOT_FOUND)
-def change(watch_id: UUID, body: WatchChoice, access: Access) -> WatchItem:
-    """Replace the name, the target and everything in a watch. Repeating it is safe."""
-    if changed := _save(access, watch_id, body, new=False):
+@router.put(
+    "/{watch_id}",
+    responses={
+        **NOT_FOUND,
+        409: {"description": "It is no longer as the owner saw it"},
+    },
+)
+def change(watch_id: UUID, body: ChangedWatch, access: Access) -> WatchItem:
+    """Replace the name, the target and everything in a watch. Repeating it is safe.
+
+    After a 409 nothing was saved, so read the watches again.
+    """
+    if changed := _save(access, watch_id, body, body.version):
         return changed
     raise HTTPException(404, "Watch not found")
 

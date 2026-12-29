@@ -50,6 +50,10 @@ def load_watches(conn: Connection, owner_id: UUID) -> list[Watch]:
     )
 
 
+class WatchChanged(Exception):
+    """It is not as the owner saw it. Nothing was saved."""
+
+
 def save_watch(
     conn: Connection,
     owner_id: UUID,
@@ -60,8 +64,11 @@ def save_watch(
     categories: Iterable[Category | UUID],
     *,
     new: bool,
+    seen: str | None = None,
 ) -> Watch | None:
     """Replace the watch with this ID, or add it if it is new. None if there is none.
+
+    With the version that the owner saw, a watch that changed since stays as it is.
 
     Two spellings of one vendor are one member, the first of them.
     """
@@ -77,7 +84,6 @@ def save_watch(
     if None in by_vendor:
         raise ValueError("This merchant has no name to look for")
     chosen = sorted(set(categories), key=str)
-    _check_categories(conn, owner_id, chosen)
     saved = Watch(
         watch_id,
         name,
@@ -87,6 +93,9 @@ def save_watch(
     )
     if saved == before.get(saved.id):
         return saved
+    if exists and seen is not None and before[saved.id].version != seen:
+        raise WatchChanged("This watch changed since it was read")
+    _check_categories(conn, owner_id, chosen)
     values: dict[str, Any] = {"name": name, "target": target}
     if not exists:
         conn.execute(

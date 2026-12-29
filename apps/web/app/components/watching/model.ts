@@ -7,7 +7,7 @@ import type { TransactionCategoryOption } from "../transactions/transactions.typ
 type Schema = components["schemas"];
 export type Watches = Schema["Watches"];
 export type Watched = Schema["WatchedSpending"];
-export type WatchChoice = Schema["WatchChoice"];
+export type WatchChoice = Omit<Schema["NewWatch"], "request_id">;
 /** The API refuses more. */
 export const MAX_NAME = 40;
 export const MAX_MEMBERS = 30;
@@ -24,7 +24,8 @@ export interface WatchSource {
   load: (month?: string) => Promise<Watches | null>;
   /** The ID is made up here, so that sending it again never adds a second one. */
   add: (id: string, choice: WatchChoice) => Promise<SavedWatch>;
-  change: (id: string, choice: WatchChoice) => Promise<SavedWatch>;
+  /** With the watch as it was seen. One that changed since stays as it is. */
+  change: (seen: Watched, choice: WatchChoice) => Promise<SavedWatch>;
   remove: (id: string) => Promise<SavedWatch>;
 }
 

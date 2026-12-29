@@ -1,9 +1,11 @@
 """Spending that an owner watches: merchants, categories or both. See ADR 0059."""
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
+from hashlib import sha256
 from uuid import UUID
 
 from financial_core.accounts import Money
@@ -36,6 +38,18 @@ class Watch:
     def vendors(self) -> frozenset[str]:
         found = (vendor_key(merchant) for merchant in self.merchants)
         return frozenset(key for key in found if key)
+
+    @property
+    def version(self) -> str:
+        """Another one after every change, so that one never undoes another unseen."""
+        target = None if self.target is None else f"{self.target.normalize():f}"
+        said = [
+            self.name,
+            target,
+            self.merchants,
+            [str(one) for one in self.categories],
+        ]
+        return sha256(json.dumps(said).encode()).hexdigest()[:16]
 
     def includes(self, row: Transaction) -> bool:
         """Whether it belongs, also when both its vendor and its category do."""

@@ -342,7 +342,10 @@ export function TransactionExplorer({
     [read],
   );
 
-  /** After a change: the same rows and their totals, replaced together in place. */
+  /**
+   * After a change: the same rows and their totals, replaced together in place. Answers
+   * with them, unless they could not be read or something newer replaced them.
+   */
   const refresh = useCallback(
     async (another = false) => {
       const { phase, applied, items, more: loading } = stateRef.current;
@@ -360,6 +363,7 @@ export function TransactionExplorer({
           ? { type: "refreshed", requestId, page: result.page }
           : { type: "refreshFailed", requestId, error: result.error },
       );
+      return result.ok ? result.page.items : undefined;
     },
     [read, request],
   );
@@ -512,16 +516,22 @@ export function TransactionExplorer({
     }
     showSaved(id, { categoryOverride, ...result.change });
     showChanged(result.others ?? []);
-    void refresh();
+    const { categoryId, watch } = stateRef.current.applied;
+    const refreshed = refresh();
     const stillMatches = matchesCategoryFilter(
       { ...transaction, categoryOverride },
-      stateRef.current.applied.categoryId,
+      categoryId,
     );
+    // Only the API knows what belongs to a watch.
+    const items = watch && stillMatches ? await refreshed : undefined;
+    const left = !!items && !items.some((item) => item.id === id);
     record({
       status: "saved",
-      message: stillMatches
-        ? "Category saved."
-        : "Category saved. It no longer matches your category filter, so it leaves the list.",
+      message: !stillMatches
+        ? "Category saved. It no longer matches your category filter, so it leaves the list."
+        : left && watch
+          ? `Category saved. It is no longer part of ${watch.name}, so it leaves the list.`
+          : "Category saved.",
     });
   }
 

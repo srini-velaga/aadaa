@@ -2,6 +2,7 @@
 
 import os
 from datetime import date
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -18,7 +19,7 @@ from postgres_sign_in_browser import (  # noqa: F401
 )
 from sqlalchemy import Engine
 
-from database.watches import remove_watch, save_watch
+from database.watches import load_watches, remove_watch, save_watch
 
 SHOTS = os.getenv("SCREENSHOTS")
 CAFE = "Corner Cafe"
@@ -146,6 +147,24 @@ def test_browser_watches(
         page.get_by_role("button", name=f"Leave the filter Watching {CAFE}").click()
         expect(results.locator("[data-transaction-id]")).to_have_count(4)
 
+        # A row that leaves what is watched says why it is gone.
+        page.goto(url + "/trends")
+        rows.filter(has_text="Dining").get_by_role("link").click()
+        listed = results.locator("[data-transaction-id]")
+        expect(listed).to_have_count(2)
+        for category, message in (
+            ("Groceries", "no longer part of Dining, so it leaves the list"),
+            ("Dining", "Category saved."),
+        ):
+            detail = page.get_by_role("dialog")
+            if not detail.count():
+                listed.filter(has_text="Night Noodles").click()
+            detail.get_by_label("Your category").select_option(label=category)
+            detail.get_by_role("button", name="Save category").click()
+            expect(detail).to_contain_text(message)
+        page.keyboard.press("Escape")
+        expect(listed).to_have_count(2)
+
         # Changing a watch, with the keyboard, on a wide screen.
         page.set_viewport_size({"width": 1280, "height": 900})
         page.goto(url + "/trends")
@@ -185,6 +204,20 @@ def test_browser_watches(
         page.get_by_role("button", name="Later").evaluate("(later) => later.click()")
         expect(section).to_contain_text("Watching · June")
         assert page.evaluate("document.activeElement === document.body")
+
+        # What another device changed in between is never undone from here.
+        section.get_by_role("button", name="Manage").click()
+        section.get_by_role("button", name="Edit Food").click()
+        window.get_by_label("Monthly target").fill("1")
+        with admin.begin() as conn:
+            [now] = [one for one in load_watches(conn, owner) if one.name == "Food"]
+            members = (now.merchants, now.categories)
+            save_watch(conn, owner, now.id, "Food", Decimal(780), *members, new=False)
+        window.get_by_role("button", name="Save").click()
+        expect(window.get_by_role("alert")).to_contain_text("changed somewhere else")
+        page.keyboard.press("Escape")
+        expect(windows).to_have_count(1)
+        expect(food).to_contain_text("of $780")
 
         # A watch that is full says so, and takes nothing more.
         full = uuid4()

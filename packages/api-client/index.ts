@@ -1807,6 +1807,8 @@ export interface paths {
         /**
          * Change
          * @description Replace the name, the target and everything in a watch. Repeating it is safe.
+         *
+         *     After a 409 nothing was saved, so read the watches again.
          */
         put: operations["change_v1_watches__watch_id__put"];
         post?: never;
@@ -2817,6 +2819,32 @@ export interface components {
              * @description Unique among the owner's own categories and the built-in ones. Letter case and extra spaces make no difference.
              */
             name: string;
+        };
+        /** ChangedWatch */
+        ChangedWatch: {
+            /**
+             * Categories
+             * @description Those that count as spending, also the owner's own.
+             * @default []
+             */
+            categories: components["schemas"]["AnyCategory"][];
+            /**
+             * Merchants
+             * @default []
+             */
+            merchants: string[];
+            /** Name */
+            name: string;
+            /**
+             * Target
+             * @description In USD for one month. Null only shows what was spent.
+             */
+            target?: number | string | null;
+            /**
+             * Version
+             * @description Of the watch as the owner saw it.
+             */
+            version: string;
         };
         /** Choices */
         Choices: {
@@ -5079,27 +5107,6 @@ export interface components {
              */
             vendors: components["schemas"]["SpentVendor"][];
         };
-        /** WatchChoice */
-        WatchChoice: {
-            /**
-             * Categories
-             * @description Those that count as spending, also the owner's own.
-             * @default []
-             */
-            categories: components["schemas"]["AnyCategory"][];
-            /**
-             * Merchants
-             * @default []
-             */
-            merchants: string[];
-            /** Name */
-            name: string;
-            /**
-             * Target
-             * @description In USD for one month. Null only shows what was spent.
-             */
-            target?: number | string | null;
-        };
         /** WatchedSpending */
         WatchedSpending: {
             /**
@@ -5146,6 +5153,11 @@ export interface components {
              * @description Null without one.
              */
             target: string | null;
+            /**
+             * Version
+             * @description Another one after every change. Send it back.
+             */
+            version: string;
         };
         /** Watches */
         Watches: {
@@ -5213,6 +5225,11 @@ export interface components {
              * @description Null without one.
              */
             target: string | null;
+            /**
+             * Version
+             * @description Another one after every change. Send it back.
+             */
+            version: string;
         };
     };
     responses: never;
@@ -10163,7 +10180,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WatchChoice"];
+                "application/json": components["schemas"]["ChangedWatch"];
             };
         };
         responses: {
@@ -10192,6 +10209,13 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It is no longer as the owner saw it */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
