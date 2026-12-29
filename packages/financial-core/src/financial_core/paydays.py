@@ -583,8 +583,10 @@ def _suggest(
     if not fits:
         return None
     best = min(fits, key=lambda fit: fit.rank)
-    newest = best.rows[-1].posted_on
     calendar = best.calendar
+    if early := _came_early(best, paid):
+        best = replace(best, rows=(*best.rows, early))
+    newest = best.rows[-1].posted_on
     # Another one should be here by now, so it seems to have ended.
     due = calendar.day(calendar.nearest(newest) + 1)
     if due + _RULES[calendar.rhythm].slack + LATE < today:
@@ -599,6 +601,24 @@ def _suggest(
         deposits=best.rows,
         pattern=_pattern(best, today),
         other=others[0] if others else None,
+    )
+
+
+def _came_early(fit: "_Fit", paid: Iterable[Transaction]) -> Transaction | None:
+    """The usual pay for the next payday, such as before a holiday."""
+    calendar, last = fit.calendar, fit.rows[-1]
+    time = calendar.nearest(last.posted_on) + 1
+    usual = {row.amount.amount for row in fit.rows}
+    return next(
+        (
+            row
+            for row in paid
+            if row.posted_on - last.posted_on > NEXT_DAY
+            and calendar.nearest(row.posted_on) == time
+            and abs(row.posted_on - calendar.day(time)) <= _RULES[calendar.rhythm].slack
+            and min(usual) <= row.amount.amount <= max(usual)
+        ),
+        None,
     )
 
 

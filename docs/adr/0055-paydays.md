@@ -29,7 +29,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **Nothing is expected until the owner confirms it.** They see the deposits, and set how often, the
   next day, and whether the amount varies. They can also start from any income deposit. A deposit since
   the last payday that was left out of a suggestion, such as a bonus, stays out of the payday unless
-  the owner picks it. So the next payday is the one that was suggested.
+  the owner picks it. So the next payday is the one that was suggested. The usual amount within the
+  days that a payday allows, such as before a holiday, is the pay of that day already.
 - **The amount** is the last one, or what the owner typed until the next deposit arrives. If it varies, it
   is the middle one of the last six. It is suggested as varying
   while the last two differ. If the owner picked more than one for the same day, the one most like
@@ -40,7 +41,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   to one payday. This is the matching of [0048](0048-bill-schedules.md), with the same choice of the
   closest amount and then the closest day. The first deposit after a save can also be like the typed
   amount. If only that let it in, such as a bonus, the one after it can be like the usual amount
-  again. Until two in a row are alike, the next one can be like either of the last two.
+  again. The same goes for one that the owner picked. Until two in a row are alike, the next one can
+  be like either of the last two.
 - **The same source** means the same description without numbers, or one with all the words that the
   picked ones share. Words that only say that it is pay, such as “payroll”, name nobody. A deposit
   without any description belongs to a payday only when the owner picks it.

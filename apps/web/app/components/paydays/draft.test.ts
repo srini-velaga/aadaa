@@ -248,6 +248,8 @@ it("says how often, and why nothing is expected", () => {
     "Twice a month, on the 15th and last day",
   );
   expect(status(payday)).toBe("Next Jan 5");
+  const tonight = { ...payday, late_on: "2027-01-05", next_on: "2027-01-19" };
+  expect(status(tonight)).toBe("Expected Jan 5, next Jan 19");
   expect(status({ ...payday, state: "late", late_on: "2026-12-22" })).toBe(
     "Not here since Dec 22, next Jan 5",
   );

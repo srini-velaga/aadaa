@@ -297,6 +297,8 @@ export function status(p: Payday): string {
         ? `Stopped, last came ${dayLabel(p.deposits[0].posted_on)}`
         : "Stopped";
     default:
+      // The server’s day can have ended before it has here.
+      if (day) return `Expected ${day}, ${next}`;
       return next[0]?.toUpperCase() + next.slice(1);
   }
 }

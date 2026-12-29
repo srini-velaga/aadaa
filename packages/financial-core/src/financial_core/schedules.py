@@ -423,18 +423,16 @@ def fill(
         """The amounts that the payment for this time can be like."""
         last = main[near]
         amounts = [paid(last)]
-        if typed is None:
-            return amounts
         # A later payment takes the place of the typed amount.
-        if near < 0 <= time:
+        if typed is not None and near < 0 <= time:
             amounts.append(typed)
-        # What fit only because the owner typed it can be a single one, such as a
-        # bonus, or the new price. So the amounts on both sides of that change count.
+        # What is here only because the owner typed or picked it can be a single one,
+        # such as a bonus, or the new price. So the amounts on both sides of that change
+        # count.
         earlier = max((t for t in held if t < near), default=None)
         if earlier is not None:
             before = main[earlier]
-            like_typed = min(times_as_much(paid(row), typed) for row in (last, before))
-            if ratio_of(last, before) > CHANGED >= like_typed:
+            if ratio_of(last, before) > CHANGED:
                 amounts.append(paid(before))
         return amounts
 

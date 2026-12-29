@@ -287,6 +287,10 @@ def test_the_usual_price_fits_again_after_one_that_was_typed() -> None:
     rows += [bill("2026-12-12", "180"), bill("2027-01-12", "52")]
     (payment,) = found(rows, schedule, today=date(2027, 1, 14))
     assert len(payment.payments) == 5 and payment.expected == usd("52")
+    # It is the same once all of them are picked, such as after a change.
+    picked = scheduled(rows[:4], varies=False)
+    (payment,) = found(rows, picked, today=date(2027, 1, 14))
+    assert len(payment.payments) == 5 and payment.expected == usd("52")
     # The new price can stay as well.
     rows[-1] = bill("2027-01-12", "185")
     (payment,) = found(rows, schedule, today=date(2027, 1, 14))

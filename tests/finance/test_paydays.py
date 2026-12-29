@@ -1,6 +1,6 @@
 """Income that comes back. See ADR 0055."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
@@ -572,6 +572,36 @@ def test_a_bonus_before_the_next_payday_does_not_take_its_place(name: str) -> No
     kept = only(income([*rows, bonus, large], saved, today=today))
     assert kept.next_on == date(2027, 1, 5) and kept.expected == usd("1500")
     assert income(rows, today=today).suggested[0].left_out == ()
+
+
+@pytest.mark.parametrize(
+    "days, early, following",
+    [
+        (("2026-09-30", "2026-10-30", "2026-11-30"), "2026-12-23", "2027-01-31"),
+        (("2026-11-20", "2026-12-04", "2026-12-18"), "2026-12-28", "2027-01-15"),
+    ],
+)
+def test_pay_before_a_holiday_is_that_of_its_day(
+    days: Sequence[str], early: str, following: str
+) -> None:
+    rows = [*map(pay, days), pay(early)]
+    [found] = income(rows).suggested
+    assert found.deposits == tuple(rows) and found.left_out == ()
+    assert found.pattern.calendar.due_on == date.fromisoformat(following)
+    calendar = found.pattern.calendar
+    saved = confirmed(rows, following, calendar.rhythm, *calendar.month_days)
+    kept = only(income(rows, saved))
+    assert kept.next_on == calendar.due_on and kept.state == PaydayState.EXPECTED
+
+
+def test_the_usual_amount_fits_after_a_bonus_that_was_picked() -> None:
+    rows = [*THREE[:2], pay("2026-12-22", "5000")]
+    # Going on after a pause keeps no typed amount.
+    payday = confirmed(rows, "2027-01-05")
+    for amount in ("1500", "5000"):
+        new = pay("2027-01-05", amount)
+        found = only(income([*rows, new], payday, today=date(2027, 1, 8)))
+        assert found.deposits == (*rows, new) and found.expected == usd(amount)
 
 
 def test_the_days_that_are_meant() -> None:
