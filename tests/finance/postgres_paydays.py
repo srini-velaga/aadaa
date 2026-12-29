@@ -346,6 +346,53 @@ def test_monthly_pay_can_be_changed_after_two_skipped_days(
     call(1, "PUT", url, 409, json=choice | {"next_on": soon(400)})
 
 
+def test_skipping_moves_no_deposit_to_another_payday(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        first, second, third = paychecks(conn, owners[1])
+        # Two jobs of one source, three days apart. The last deposit is of the first.
+        for n, (row, day) in enumerate(((first, 7), (second, 4))):
+            calendar = Calendar(PayRhythm.EVERY_TWO_WEEKS, now() - timedelta(days=day))
+            chosen = frozenset({row})
+            pay = Payday(UUID(int=n + 1), calendar, False, chosen, turn=n + 1)
+            save_payday(conn, owners[1], pay)
+
+    def state() -> dict[str, Any]:
+        [one] = (p for p in call(1, "GET", PAYDAYS)["paydays"] if p["id"] == str(job))
+        found: dict[str, Any] = one
+        return found
+
+    job = UUID(int=1)
+    before = state()
+    assert before["deposits"][0]["id"] == str(third)
+    choice = {key: before[key] for key in body([]) if key in before} | {
+        "deposits": before["picked"],
+        "next_on": before["due_on"],
+        "amount": before["typed_amount"],
+    }
+    for change in ({"skipped": [before["next_on"]]}, {"paused_on": f"{now()}"}, {}):
+        call(1, "PUT", f"{PAYDAYS}/{job}", json=choice | change)
+        assert state()["deposits"] == before["deposits"]
+    assert state() == before
+
+
+def test_a_skipped_day_goes_with_its_schedule(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])
+    url = f"{PAYDAYS}/{uuid4()}"
+    call(1, "PUT", url, json=body(rows, skipped=[soon(7)]))
+    moved = body(rows, next_on=soon(6), skipped=[soon(7), soon(20)])
+    [payday] = call(1, "PUT", url, json=moved)["paydays"]
+    assert (payday["next_on"], payday["skipped"]) == (soon(6), [soon(20)])
+
+
 def test_what_is_refused(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

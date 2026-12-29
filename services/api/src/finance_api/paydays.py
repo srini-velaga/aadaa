@@ -431,7 +431,7 @@ def preview_payday(body: PaydayDraft, access: Access) -> PaydayPreview:
         skipped=frozenset(
             skipped
             for skipped in (stored.skipped if stored else ())
-            if not body.next_on or skipped > body.next_on
+            if calendar.has(skipped) and (not body.next_on or skipped > body.next_on)
         ),
         turn=_last_turn(found),
     )
@@ -476,22 +476,31 @@ def set_payday(payday_id: UUID, body: PaydayChoice, access: Access) -> Paydays:
     found = known_income(conn, owner_id)
     picked = _picked(found, payday_id, body.deposits, body.not_deposits)
     _check_day(body.next_on, picked)
+    calendar = _calendar(body.rhythm, body.next_on, body.month_days)
     payday = Payday(
         id=payday_id,
-        calendar=_calendar(body.rhythm, body.next_on, body.month_days),
+        calendar=calendar,
         varies=body.varies,
         chosen=frozenset(body.deposits),
         refused=frozenset(body.not_deposits) - set(body.deposits),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
         paused_on=body.paused_on,
-        skipped=frozenset(body.skipped),
+        # With another schedule, a skipped day can be no payday any more.
+        skipped=frozenset(filter(calendar.has, body.skipped)),
         turn=_last_turn(found),
     )
     stored = next((p for p in found.paydays if p.id == payday_id), None)
     if not stored and len(found.paydays) >= MAX_PAYDAYS:
         raise HTTPException(409, "There are too many paydays")
-    if stored and replace(payday, turn=stored.turn) == stored:
-        # A retry keeps its turn.
+    if stored and stored == replace(
+        payday,
+        turn=stored.turn,
+        paused_on=stored.paused_on,
+        skipped=stored.skipped,
+    ):
+        # The same deposits fit, so none of them goes to another payday.
+        payday = replace(payday, turn=stored.turn)
+    if payday == stored:
         return _answer(found.current)
     for other in _replaced(found, payday):
         remove_payday(conn, owner_id, other)

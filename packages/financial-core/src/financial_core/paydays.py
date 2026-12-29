@@ -144,6 +144,10 @@ class Calendar:
             key=lambda time: (abs(self.day(time) - day), time),
         )
 
+    def has(self, day: date) -> bool:
+        """Whether this day is one of them."""
+        return self.day(self.nearest(day)) == day
+
     def after(self, day: date) -> int:
         """The first time on this day or later."""
         about = self.nearest(day)
