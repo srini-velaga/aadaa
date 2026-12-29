@@ -110,6 +110,8 @@ def test_browser_unlinked_cards(
         count.press("Enter")
         expect(queue).to_contain_text("Saved. You can take it back")
         expect(question).to_have_count(0)
+        # The focus was on a button that left with its question.
+        expect(queue.locator("summary").filter(has_text="Needs review")).to_be_focused()
         expect(table.get_by_text("Unlinked cards", exact=True)).to_have_count(4)
         # The other card still waits for its own answer.
         expect(queue).to_contain_text("Needs review · 1")

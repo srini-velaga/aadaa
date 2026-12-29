@@ -49,6 +49,7 @@ export function NeedsReview({
 }) {
   const [saves, setSaves] = useState<Record<string, CardSaveStatus>>({});
   const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLElement>(null);
   // An answered pair stays until the page is left, so that it can be taken back.
   const pairs = new Map(review.transfers.map((pair) => [keyOf(pair), pair]));
   for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
@@ -82,6 +83,20 @@ export function NeedsReview({
     review.cards.length;
   const counted = Object.values(saves).some((s) => s.status === "saved");
   const empty = !shown.length && !review.cards.length && !counted;
+
+  // The control in use can leave with its question, so the focus moves to the heading.
+  const listed = [
+    ...shown.map(({ key }) => key),
+    ...review.cards.map(({ id }) => id),
+  ].join(" ");
+  const before = useRef(listed);
+  useEffect(() => {
+    const now = new Set(listed.split(" "));
+    const left = before.current.split(" ").some((id) => !now.has(id));
+    before.current = listed;
+    if (left && document.activeElement === document.body)
+      heading.current?.focus({ preventScroll: true });
+  }, [listed]);
 
   // A link from a total leads here, where nothing was yet when the page opened.
   useEffect(() => {
@@ -124,7 +139,7 @@ export function NeedsReview({
       className={`${TILE_CLASS} scroll-mt-4 p-4 sm:p-6`}
     >
       <details open className="group/review">
-        <summary className={summary}>
+        <summary ref={heading} className={summary}>
           <h2 id="review-title" className="text-lg font-bold">
             Needs review · {waiting}
           </h2>
