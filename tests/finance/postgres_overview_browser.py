@@ -126,7 +126,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             else:
                 slider.press("ArrowLeft")
             expect(slider).to_have_attribute("aria-valuetext", re.compile("^November"))
-            # Enter leaves the page at once, so press the focused link from the keyboard.
+            # Enter leaves at once, so send it from the keyboard to the focused link.
             detail.get_by_role("link").focus()
             page.keyboard.press("Enter")
             expect(page).to_have_url(
