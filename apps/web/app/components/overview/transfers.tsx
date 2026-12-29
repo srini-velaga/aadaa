@@ -136,6 +136,26 @@ export function OneSided({
   report: Schema["CashFlow"];
   accounts: AccountNames;
 }) {
+  // A row can wait for an answer and have no counted match all the same.
+  const asked = new Set(
+    report.transfers_to_review.flatMap(({ outflow, inflow }) => [
+      outflow.id,
+      inflow.id,
+    ]),
+  );
+  const rows = report.excluded.filter(
+    ({ id, reason }) => reason === "one_sided_transfer" && !asked.has(id),
+  );
+  return <OneSidedRows rows={rows} accounts={accounts} />;
+}
+
+export function OneSidedRows({
+  rows,
+  accounts,
+}: {
+  rows: Schema["LedgerRow"][];
+  accounts: AccountNames;
+}) {
   function describe(row: Schema["LedgerRow"]) {
     return [
       date(row.posted_on),
@@ -146,28 +166,18 @@ export function OneSided({
       .filter(Boolean)
       .join(" · ");
   }
-  // A row can wait for an answer and have no counted match all the same.
-  const asked = new Set(
-    report.transfers_to_review.flatMap(({ outflow, inflow }) => [
-      outflow.id,
-      inflow.id,
-    ]),
-  );
-  const oneSided = report.excluded.filter(
-    ({ id, reason }) => reason === "one_sided_transfer" && !asked.has(id),
-  );
-  if (!oneSided.length) return null;
+  if (!rows.length) return null;
   return (
     <details className="text-sm leading-6 text-muted">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-        {`${oneSided.length} one-sided ${oneSided.length === 1 ? "transfer" : "transfers"} left out`}
+        {`${rows.length} one-sided ${rows.length === 1 ? "transfer" : "transfers"} left out`}
       </summary>
       <p>
         No other side was matched, so these count as neither income nor
         spending.
       </p>
       <ul className="mt-2 space-y-1">
-        {oneSided.map((row) => (
+        {rows.map((row) => (
           <li key={row.id}>{describe(row)}</li>
         ))}
       </ul>

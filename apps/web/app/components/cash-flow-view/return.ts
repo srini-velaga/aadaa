@@ -5,9 +5,11 @@ import type { Source } from "./requests";
 type Selection = Target & {
   interval: components["schemas"]["Interval"];
   selected: string;
-  section?: "Spending" | "Cash flow";
+  section?: "Spending" | "Cash flow" | "Review";
   /** Where the full screen view was opened, which has no section. */
   from?: string;
+  /** The period that it was opened for, which can be another one by now. */
+  opened?: string;
 };
 
 // Only an opaque marker goes in history. Resolve the periods against fresh data

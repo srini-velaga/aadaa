@@ -64,6 +64,8 @@ export function privateSource(session: Session): OverviewSource {
       readPrivate(session, (api, options) =>
         api.GET("/v1/cash-flow/pace", options),
       ),
+    loadRecaps: () =>
+      readPrivate(session, (api, options) => api.GET("/v1/recaps", options)),
     loadVendors: (period, category) =>
       readPrivate(session, (api, options) =>
         api.GET("/v1/cash-flow/vendors", {

@@ -32,6 +32,7 @@ from .pace import router as pace
 from .pages import router as pages
 from .passkeys import router as passkeys
 from .privacy import router as privacy
+from .recap import router as recap
 from .recurring import router as recurring
 from .review import router as review
 from .transactions import router as transactions
@@ -50,6 +51,7 @@ app.include_router(review)
 app.include_router(breakdown)
 app.include_router(pace)
 app.include_router(alerts)
+app.include_router(recap)
 app.include_router(recurring)
 app.include_router(bill_schedules)
 app.include_router(looking_ahead)

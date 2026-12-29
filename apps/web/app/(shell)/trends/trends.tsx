@@ -8,6 +8,7 @@ import type { Period } from "../../components/cash-flow-view/model";
 import {
   arrivingAlert,
   clearAlert,
+  rememberSelection,
   returningSelection,
 } from "../../components/cash-flow-view/return";
 import { useAnswers } from "../../components/cash-flow-view/requests";
@@ -31,6 +32,7 @@ import {
   Frame,
   SpendingScene,
 } from "../../components/spending/monthly-spending";
+import { Review } from "../../components/recap/recap";
 import { PaceScene, type Pace } from "../../components/spending/pace";
 
 const spendingViews = ["This month", "History"] as const;
@@ -38,7 +40,7 @@ type SpendingChoice = (typeof spendingViews)[number];
 
 type CashFlowReport = components["schemas"]["CashFlow"];
 
-const sections = ["Spending", "Cash flow", "Forecast"] as const;
+const sections = ["Spending", "Cash flow", "Review", "Forecast"] as const;
 type Choice = (typeof sections)[number];
 
 function Picker({
@@ -54,14 +56,14 @@ function Picker({
       <div
         role="group"
         aria-label="Trends"
-        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
+        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(max(5.5rem,40%),1fr))] gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
       >
         {sections.map((name) => (
           <button
             key={name}
             disabled={!choose}
             aria-pressed={name === section}
-            className="min-h-11 rounded-full px-2 font-semibold transition-colors hover:bg-page sm:px-4 focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
+            className="min-h-11 rounded-full px-4 font-semibold transition-colors hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
             onClick={() => choose?.(name)}
           >
             {name}
@@ -125,14 +127,22 @@ export function Trends({
   const [alert] = useState(() => arrivingAlert(source));
   useEffect(() => clearAlert(), []);
   const [saved] = useState(() => returningSelection(source));
-  // The full screen view opens from the totals or from the forecast.
+  // The full screen view opens from the totals, a review or the forecast.
   const [expanded, expandTotals] = useState(
-    !!saved && !saved.section && saved.from !== "Forecast",
+    !!saved &&
+      !saved.section &&
+      saved.from !== "Forecast" &&
+      saved.from !== "Review",
   );
   const [section, choose] = useState<Choice>(() => {
     if (alert) return "Cash flow";
-    if (!saved || expanded) return "Spending";
-    return saved.section ?? "Forecast";
+    if (saved && !expanded)
+      return saved.section ?? (saved.from === "Review" ? "Review" : "Forecast");
+    return "Spending";
+  });
+  const [reviewed, review] = useState(() => {
+    if (saved?.from === "Review") return saved.opened;
+    return saved?.section === "Review" ? saved.period : undefined;
   });
   const names = useAnswer(accounts) ?? null;
   const list = useAnswer(alerts);
@@ -140,13 +150,17 @@ export function Trends({
   const { dialog, show, expand } = useCashFlow(
     source,
     known,
-    section === "Forecast" ? section : "Trends",
+    section === "Forecast" || section === "Review" ? section : "Trends",
   );
   const history = useRequest(flow, source.loadCashFlow);
   const shown = useAnswer(history.request);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
+  );
+  const recaps = useAnswers(
+    section === "Review" ? section : undefined,
+    source.loadRecaps,
   );
   const thisMonth = useRequest(pace, source.loadPace);
   const paced = useAnswer(thisMonth.request);
@@ -238,6 +252,32 @@ export function Trends({
           </details>
         )}
       </div>
+      {section === "Review" &&
+        (recaps.answer === undefined ? (
+          <LoadingTile name="Review" />
+        ) : recaps.answer ? (
+          <Review
+            recaps={recaps.answer}
+            accounts={names}
+            month={reviewed}
+            choose={review}
+            show={show}
+            onOpen={source.openTransactions}
+            remember={(period) =>
+              rememberSelection(source, {
+                interval: "month",
+                section,
+                compare: false,
+                period,
+                selected: period,
+              })
+            }
+          />
+        ) : (
+          <FailedTile name="Review">
+            <Retry name="Monthly review" retry={recaps.retry} />
+          </FailedTile>
+        ))}
       {section === "Forecast" &&
         (forecast.answer === undefined ? (
           <LoadingTile name="Looking ahead" />
