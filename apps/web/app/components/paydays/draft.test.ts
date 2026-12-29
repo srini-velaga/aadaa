@@ -188,6 +188,8 @@ it("keeps both days of the month that the owner chose", () => {
   const draft = { ...newPayday("c"), rhythm: "twice_a_month" as const };
   const days = { next: 30, other: 15 };
   const chosen = chooseOtherDay(draft, days, "2026-12-30");
+  // Without it, another suggestion would not go with the two days.
+  expect(chooseOtherDay(newPayday("c"), days, "2026-12-30")).toEqual(chosen);
   expect(chosen).toMatchObject({ nextOn: "2026-12-30", monthDays: [15, 30] });
   expect(tickDeposit(chosen, preview, "bonus")).toMatchObject({
     nextOn: "2026-12-30",

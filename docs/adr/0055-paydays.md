@@ -38,7 +38,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   amount. If only that let it in, such as a bonus, the one after it can be like the usual amount
   again. Until two in a row are alike, the next one can be like either of the last two.
 - **The same source** means the same description without numbers, or one with all the words that the
-  picked ones share. Words that only say that it is pay, such as “payroll”, name nobody.
+  picked ones share. Words that only say that it is pay, such as “payroll”, name nobody. A deposit
+  without any description belongs to a payday only when the owner picks it.
 - **The end of a month.** The 31st is the last day of a shorter month. If the next day is the last
   one of a short month, it is meant as that when it explains the deposits at least as well.
 - **Twice a month** has the two days that were seen. A next day of at most 3 days beside one of them

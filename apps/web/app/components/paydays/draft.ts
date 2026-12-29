@@ -159,6 +159,8 @@ export const chooseOtherDay = (
 ): PaydayDraft => ({
   ...draft,
   nextOn,
+  // Two days go with no other rhythm, also when it was only suggested.
+  rhythm: "twice_a_month",
   monthDays: [days.next, days.other].sort((a, b) => a - b),
   dayChosen: true,
 });

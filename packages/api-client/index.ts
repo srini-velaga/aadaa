@@ -4333,7 +4333,7 @@ export interface components {
             id: string;
             /**
              * Late On
-             * @description The day that has passed, if it is late or unknown.
+             * @description The day that has passed without a deposit. On the day after it, the state is still expected, because it can be the same day where the owner is.
              */
             late_on: string | null;
             /**

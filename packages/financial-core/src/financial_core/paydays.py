@@ -380,10 +380,13 @@ def expected_income(
         here = [row for row in deposits if row.account_id == account_id]
         picked = [row for row in picked if row.id in payday.chosen]
         payee = Payee(picked, _source_words)
+        # Pay can come with a name that says nothing, such as “direct deposit”.
+        names = {vendor_key(row.merchant) for row in picked} - {None}
         rows = [
             row
             for row in here
             if row.id in payday.chosen
+            or vendor_key(row.merchant) in names
             or payee.fits(vendor_key(row.merchant), _source_words(row.merchant))
         ]
         pairs = fill(
@@ -473,18 +476,20 @@ def _status(
     ]
     # An account without news can't say that a payday was missed.
     missed = [day for day in passed if day + window < known]
+    waiting = passed[len(missed) :]
     # Yesterday's can still be today's where the owner is.
-    waiting = [day for day in passed[len(missed) :] if today - day > NEXT_DAY]
+    sure = [day for day in waiting if today - day > NEXT_DAY]
     late_on = None
     if payday.paused_on:
         state = PaydayState.PAUSED
     elif closed or len(missed) >= MISSED:
         state = PaydayState.STOPPED
-    elif waiting or missed:
+    elif late := sure or missed:
         # After one that was missed, it is late until a deposit arrives.
-        late_on = (waiting or missed)[0]
+        late_on = late[0]
         state = PaydayState.LATE if known > late_on else PaydayState.UNKNOWN
     else:
+        late_on = waiting[0] if waiting else None
         state = PaydayState.EXPECTED
     # What the owner typed counts until a deposit arrives.
     typed = None

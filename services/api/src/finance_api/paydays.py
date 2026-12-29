@@ -158,7 +158,10 @@ class PaydayItem(BaseModel):
         description="The next day that follows from it, also while it is paused."
     )
     late_on: date | None = Field(
-        description="The day that has passed, if it is late or unknown."
+        description=(
+            "The day that has passed without a deposit. On the day after it, the state "
+            "is still expected, because it can be the same day where the owner is."
+        )
     )
     amount: str | None = Field(
         description="What the owner typed, until a deposit arrives. Null otherwise."

@@ -283,7 +283,8 @@ def test_late_pay_is_not_counted_on() -> None:
     assert due(late, "2027-02-01") == ["2027-01-19"]
     # Where the owner is, the day may not be over yet.
     evening = only(income(THREE, payday, today=date(2027, 1, 6)))
-    assert evening.state == PaydayState.EXPECTED and evening.late_on is None
+    assert evening.state == PaydayState.EXPECTED
+    assert evening.late_on == date(2027, 1, 5)
     assert due(evening, "2027-02-01") == ["2027-01-19"]
     # Without news from the bank since, nobody can tell.
     silent = only(income(THREE, payday, today=today, heard={CHECKING: TODAY}))
@@ -304,6 +305,11 @@ def test_one_that_was_missed_stays_late_until_a_deposit_arrives() -> None:
     assert late.state == PaydayState.LATE
     assert late.late_on == date(2027, 1, 5)
     assert due(late, "2027-02-01") == ["2027-01-19"]
+    evening = only(income(THREE, payday, today=date(2027, 1, 20)))
+    assert (evening.state, evening.late_on) == (late.state, late.late_on)
+    # While it is paused, no day is waited for.
+    paused = only(income(THREE, replace(payday, paused_on=today), today=today))
+    assert paused.late_on is None
     # The next one arrives, and nothing is late any more.
     paid = only(income([*THREE, pay("2027-01-19")], payday, today=date(2027, 1, 19)))
     assert paid.state == PaydayState.EXPECTED and paid.late_on is None
@@ -340,6 +346,16 @@ def test_a_bonus_beside_the_pay_hides_no_suggestion(day: str) -> None:
     assert [s.pattern.calendar.due_on for s in found.suggested] == [date(2027, 1, 5)]
     assert found.suggested[0].deposits == tuple(rows)
     assert found.suggested[0].pattern.expected == usd("1500")
+
+
+def test_a_name_that_says_nothing_is_still_the_same_source() -> None:
+    for name in ("ONLINE PAYMENT", "ACH PMT 1234", "DIRECT DEPOSIT"):
+        rows = [pay(f"{row.posted_on}", merchant=name) for row in THREE]
+        payday = confirmed(rows, "2027-01-05")
+        new = pay("2027-01-05", merchant=name)
+        other = pay("2027-01-05", "1600")
+        found = only(income([*rows, new, other], payday, today=date(2027, 1, 8)))
+        assert found.deposits == (*rows, new)
 
 
 def test_two_missed_in_a_row_stop_it() -> None:
