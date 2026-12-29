@@ -3,14 +3,14 @@ import type { ChartAmount } from "../charts/charts.types";
 
 /** Whole class names, because Tailwind only finds those. */
 export const FIELD_COLORS = {
-  green: { fill: "fill-action", square: "bg-action", text: "text-white" },
-  yellow: { fill: "fill-wheat", square: "bg-wheat", text: "text-ink" },
-  blue: { fill: "fill-lake", square: "bg-lake", text: "text-white" },
-  brown: { fill: "fill-clay", square: "bg-clay", text: "text-white" },
+  green: { fill: "fill-hill", square: "bg-hill", text: "text-on-hill" },
+  yellow: { fill: "fill-wheat", square: "bg-wheat", text: "text-night" },
+  blue: { fill: "fill-lake", square: "bg-lake", text: "text-paper" },
+  brown: { fill: "fill-clay", square: "bg-clay", text: "text-paper" },
   /** Everything after the first four. */
-  gray: { fill: "fill-stone", square: "bg-stone", text: "text-ink" },
+  gray: { fill: "fill-stone", square: "bg-stone", text: "text-night" },
   /** Cash, on every page. */
-  ivory: { fill: "fill-ivory", square: "bg-ivory", text: "text-ink" },
+  ivory: { fill: "fill-cream", square: "bg-cream", text: "text-night" },
 } as const;
 
 export type FieldColor = keyof typeof FIELD_COLORS;

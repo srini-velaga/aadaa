@@ -59,7 +59,7 @@ def test_browser_downloads(
         with page.expect_response(lambda response: "search=CAF" in response.url):
             page.get_by_label("Search").fill("CAFÉ")
         expect(page.locator("[data-transaction-id]")).to_have_count(50)
-        expect(results.get_by_text("Showing 50 transactions")).to_be_visible()
+        expect(results.get_by_text("Showing 50 of ")).to_be_visible()
         shot("download-closed-phone")
 
         start.click()

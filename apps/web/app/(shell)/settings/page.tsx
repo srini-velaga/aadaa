@@ -7,6 +7,7 @@ import {
 } from "../../components/transactions/transactions.styles";
 import { Connection } from "../../connection";
 import { signInConfig } from "../../session/config";
+import { AppearanceChoice } from "./appearance-choice";
 import { PrivateSettings } from "./private-settings";
 
 export const dynamic = "force-dynamic";
@@ -21,10 +22,15 @@ export default function SettingsPage() {
   return (
     <>
       <PageTitle inMenu={false}>Settings</PageTitle>
-      {config && <PrivateSettings config={config} />}
+      <AppearanceChoice />
+      {config && (
+        <div className="mt-4">
+          <PrivateSettings config={config} />
+        </div>
+      )}
       <section
         aria-labelledby="privacy-heading"
-        className={`${TILE_CLASS} ${config ? "mt-4" : ""} wrap-anywhere`}
+        className={`${TILE_CLASS} mt-4 wrap-anywhere`}
       >
         <span aria-hidden="true" className={ICON_CLASS}>
           <ShieldCheck size={20} />

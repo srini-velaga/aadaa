@@ -158,6 +158,8 @@ def test_menu_never_covers_the_focused_control(page: Page) -> None:
     page.goto("/settings", wait_until="networkidle")
     link = page.get_by_role("link", name="Read the privacy policy")
     nav = main_nav(page)
+    # The tile above it is taller than this window.
+    page.add_style_tag(content="section[aria-labelledby^=appearance] { display: none }")
     # Inside the window but behind the menu, so a browser alone sees no need to scroll.
     down = box(nav)["y"] + 8 - box(link)["y"]
     page.add_style_tag(content=f"main {{ padding: {down}px 0 600px }}")
@@ -227,6 +229,8 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Profile")).to_be_focused()
     page.keyboard.press("Tab")
+    expect(page.get_by_role("radio", name="System")).to_be_focused()
+    page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Check API")).to_be_focused()
@@ -235,6 +239,8 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.keyboard.press("Enter")
     expect(page.get_by_role("main")).to_be_focused()
     expect(skip).not_to_be_in_viewport()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("radio", name="System")).to_be_focused()
     page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
     page.keyboard.press("Tab")
@@ -249,8 +255,8 @@ def test_check_api_on_settings(page: Page, width: int) -> None:
     assert box(button)["height"] >= 44
 
     # The skip link, the logo, the navigation, the Demo and profile buttons,
-    # the privacy policy, then the button.
-    for _ in range(len(ROUTES) + 6):
+    # the appearance, the privacy policy, then the button.
+    for _ in range(len(ROUTES) + 7):
         page.keyboard.press("Tab")
     expect(button).to_be_focused()
     outline = """e => {

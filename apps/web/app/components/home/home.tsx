@@ -79,7 +79,7 @@ function Demo({ demo }: { demo: string }) {
   return (
     <section
       aria-labelledby="demo"
-      className="bg-ink pt-[clamp(1.5rem,4vw,3rem)] pb-[clamp(3rem,6vw,5rem)] text-white"
+      className="bg-night pt-[clamp(1.5rem,4vw,3rem)] pb-[clamp(3rem,6vw,5rem)] text-paper"
     >
       <div className="wrap">
         <h2
