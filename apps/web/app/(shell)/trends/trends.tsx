@@ -138,6 +138,7 @@ export function Trends({
             {...forecast.answer}
             open={source.openPayment}
             show={show}
+            loadMonth={source.loadAheadMonth}
           />
         ) : (
           <FailedTile name="Looking ahead">

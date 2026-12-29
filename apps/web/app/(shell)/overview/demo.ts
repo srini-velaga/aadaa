@@ -2,6 +2,7 @@ import { loadHoldings } from "../../investments";
 import { loadAccounts } from "../../accounts";
 import {
   loadAhead,
+  loadAheadMonth,
   loadOverview,
   loadAlerts,
   loadCashFlow,
@@ -14,6 +15,7 @@ export function demoReports() {
     loadHoldings,
     loadAccounts,
     loadAhead,
+    loadAheadMonth,
     loadOverview,
     loadAlerts,
     loadCashFlow,

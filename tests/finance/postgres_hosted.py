@@ -288,6 +288,8 @@ def test_every_demo_page_works_on_the_hosted_revision(
         assert rewards in pages and len(pages) > 10
         for page in pages:
             page = page.replace("{account_id}", str(BROKERAGE))
+            # A full month of the sample, which the estimate uses.
+            page = page.replace("{month}", "2025-11")
             asked = {"period": "2025-12", "category": "groceries"}
             response = client.get(page, params=asked if "vendors" in page else None)
             assert response.status_code == 200, (page, response.text)

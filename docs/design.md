@@ -108,6 +108,8 @@ Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
 
 Show next month’s likely costs in whole dollars. Use `action` for recurring costs and `stone` for the rest. Until the estimate is ready, fill one segment per full month. Keep the next three different payments within reach. Put “about” before a varying amount.
 
+Name the parts “Recurring payments due” and “Other spending · typical month”, and show cents when whole dollars would not add up to the total. Each part opens what it is made of. The first lists every time a payment is due, by date. The second lists the months of history, newest first, marks the middle one or two, and opens a month to its categories and purchases. Call it past spending and never name what is coming. When nothing recurring is due, say “No recurring payments forecast for January” in place of that part. Show details only when they add up to the figure; otherwise keep the summary and say that details are unavailable.
+
 Anchor last month’s savings at the bottom. Label cash (`mist`) and money moved (`action`) in order. Draw only positive amounts. The whole line opens Flow for that month.
 
 The recurring list shows monthly and yearly costs side by side, stacked on phones. Put stopped payments last without amounts. Open one history at a time, oldest first, with the latest bar and label strong. Keep “Bring back” below the list.

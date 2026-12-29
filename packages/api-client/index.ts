@@ -1019,6 +1019,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/looking-ahead/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Looking Ahead Month
+         * @description The same for the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_looking_ahead_month_v1_demo_looking_ahead_months__month__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/overview": {
         parameters: {
             query?: never;
@@ -1181,6 +1201,26 @@ export interface paths {
          * @description Estimate what next month will cost, and tell what was saved last month.
          */
         get: operations["own_looking_ahead_v1_looking_ahead_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/looking-ahead/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own Looking Ahead Month
+         * @description The purchases behind one month of the estimate.
+         */
+        get: operations["own_looking_ahead_month_v1_looking_ahead_months__month__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2324,6 +2364,19 @@ export interface components {
              */
             category: components["schemas"]["Category"] | string | null;
         };
+        /** CategorySpent */
+        CategorySpent: {
+            /**
+             * Amount
+             * @description Below zero when refunds are more.
+             */
+            amount: string;
+            /**
+             * Category
+             * @description Null is uncategorized. An ID is one of the owner's own categories.
+             */
+            category: components["schemas"]["Category"] | string | null;
+        };
         /** Change */
         Change: {
             /**
@@ -2514,6 +2567,31 @@ export interface components {
             /** Dropped */
             dropped: boolean;
         };
+        /** DuePayment */
+        DuePayment: {
+            /** Amount */
+            amount: string;
+            /** Category */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the recurring payment, as that list has it.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Varies
+             * @description The amount is about what it will cost.
+             */
+            varies: boolean;
+        };
         /** EstimatedChange */
         EstimatedChange: {
             /**
@@ -2662,6 +2740,16 @@ export interface components {
         /** ExpectedCosts */
         ExpectedCosts: {
             /**
+             * Due
+             * @description Each time one is due, soonest first. They add up to recurring.
+             */
+            due: components["schemas"]["DuePayment"][];
+            /**
+             * Months
+             * @description The full months that other comes from, newest first.
+             */
+            months: components["schemas"]["HistoryMonth"][];
+            /**
              * Other
              * @description A usual month of everything else: the middle one of the last six full months, or of at least three.
              */
@@ -2800,6 +2888,34 @@ export interface components {
             symbol: string | null;
             /** @description Null when there is no price, never zero. */
             value: components["schemas"]["Price"] | null;
+        };
+        /** HistoryMonth */
+        HistoryMonth: {
+            /**
+             * Amount
+             * @description What was spent apart from the recurring payments. Below zero when refunds are more.
+             */
+            amount: string;
+            /**
+             * Categories
+             * @description Largest first.
+             */
+            categories: components["schemas"]["CategorySpent"][];
+            /**
+             * Middle
+             * @description The usual month is this one, or halfway between this and another.
+             */
+            middle: boolean;
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /**
+             * Transactions
+             * @description How many make it up, refunds among them.
+             */
+            transactions: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3087,6 +3203,21 @@ export interface components {
              * @description Positive when money is spent.
              */
             spending: string | null;
+        };
+        /** MonthPurchases */
+        MonthPurchases: {
+            /** Amount */
+            amount: string;
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /**
+             * Transactions
+             * @description Newest first.
+             */
+            transactions: components["schemas"]["LedgerRow"][];
         };
         /** NetWorthPoint */
         NetWorthPoint: {
@@ -7121,6 +7252,51 @@ export interface operations {
             };
         };
     };
+    demo_looking_ahead_month_v1_demo_looking_ahead_months__month__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthPurchases"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_overview_v1_demo_overview_get: {
         parameters: {
             query?: {
@@ -7514,6 +7690,65 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    own_looking_ahead_month_v1_looking_ahead_months__month__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthPurchases"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Unavailable */
             503: {

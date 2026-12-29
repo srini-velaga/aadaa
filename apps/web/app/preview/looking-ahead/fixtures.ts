@@ -107,6 +107,35 @@ export function recurring(name = "normal"): Recurring {
     })),
   };
 }
+// Newest first. The middle two come to 943.00.
+const history = [
+  ["2025-11", "1010.00", false],
+  ["2025-10", "943.00", true],
+  ["2025-09", "890.00", false],
+  ["2025-08", "943.00", true],
+  ["2025-07", "975.00", false],
+  ["2025-06", "900.00", false],
+] as const;
+/** One large purchase and one of $100.00 make up each month. */
+export function purchases(month: string) {
+  const [, amount] = history.find(([m]) => m === month)!;
+  const rows = [
+    ["Grocer", "groceries", addAmounts([amount, "-100.00"])],
+    ["Bookshop", "shopping", "100.00"],
+  ];
+  return {
+    month,
+    amount,
+    transactions: rows.map(([merchant, , cost], i) => ({
+      id: month + i,
+      account_id: "synthetic",
+      merchant,
+      currency: "USD",
+      amount: "-" + cost,
+      posted_on: month + "-1" + i,
+    })),
+  };
+}
 export function forecast(name = "ready"): Forecast {
   const list = recurring(name);
   const fresh = name === "new";
@@ -136,6 +165,24 @@ export function forecast(name = "ready"): Forecast {
             total: addAmounts([list.a_month, "943.00"]),
             recurring: list.a_month,
             other: "943.00",
+            due: list.upcoming.map((u) => {
+              const payment = list.payments.find((p) => p.id === u.id)!;
+              const { name, category, varies } = payment;
+              return { ...u, name, category, varies };
+            }),
+            months: history.map(([month, amount, middle]) => ({
+              month,
+              amount,
+              middle,
+              transactions: 2,
+              categories: [
+                {
+                  category: "groceries",
+                  amount: addAmounts([amount, "-100.00"]),
+                },
+                { category: "shopping", amount: "100.00" },
+              ],
+            })),
           },
       needed_months: 3,
       full_months: fresh ? 1 : 6,

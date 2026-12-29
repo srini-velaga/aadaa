@@ -15,6 +15,7 @@ import {
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import type { Forecast, OpenPayment } from "./payments";
+import type { LoadMonth } from "./expected-detail";
 import { LookingAhead } from "./looking-ahead";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 import {
@@ -55,6 +56,8 @@ export interface OverviewSource extends DetailSource {
   loadAccounts: () => Promise<components["schemas"]["DemoAccount"][] | null>;
   openPayment?: OpenPayment;
   loadAhead: () => Promise<Forecast | null>;
+  /** The purchases behind one month of the estimate. */
+  loadAheadMonth: LoadMonth;
   /** Left out in the demo, where nothing can be saved. */
   answerTransfer?: AnswerTransfer;
   /** Left out in the demo, where the address says which transactions to show. */
@@ -308,6 +311,7 @@ export function Reports({
                 {...data}
                 open={source.openPayment}
                 show={stack.show}
+                loadMonth={source.loadAheadMonth}
               />
             )
           }

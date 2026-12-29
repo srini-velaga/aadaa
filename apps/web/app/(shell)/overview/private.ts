@@ -79,6 +79,13 @@ export function privateSource(session: Session): OverviewSource {
     loadAccounts: () =>
       readPrivate(session, (api, options) => api.GET("/v1/accounts", options)),
     openPayment: (id) => payment.send(session, id),
+    loadAheadMonth: (month) =>
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/looking-ahead/months/{month}", {
+          ...options,
+          params: { path: { month } },
+        }),
+      ),
     loadAhead: () =>
       together(
         readPrivate(session, (api, options) =>
