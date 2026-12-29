@@ -19,7 +19,7 @@ Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 ## Easy to get wrong
 
 - This repository is public. Never describe a security gap that is still open in a commit, branch or PR. Write it in Linear. Keep what providers charge this project out too.
-- A merge to main updates the demo website at once. The demo's API changes only when the owner runs the deploy script, and its database can be older than main's. A website change must work with the deployed API, or wait for the new one.
+- A merge to main updates the demo website at once. The demo's API and database change only after the owner approves the run on GitHub. A website change must work with the deployed API, or wait for the new one.
 - The private environment updates only by hand. Read [updating it](docs/private-environment.md#updating-it) first.
 - A PR title with a ticket number closes that ticket in Linear on merge, and Linear closes a parent when its last sub-issue is done. Check the parent's own criteria. Never delete a ticket.
 - Keep README.md to the steps that run the app. Other detail goes in [docs/development.md](docs/development.md).

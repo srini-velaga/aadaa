@@ -1,9 +1,8 @@
 # Deployment guide
 
 How to put the demo online with made-up data. These steps first ran against real
-accounts on 2026-12-24. The rollback was tried in the
-[private environment](private-environment.md#going-back), not on the demo. The reasons
-behind the setup are in [ADR 0012](adr/0012-hosting.md).
+accounts on 2026-12-24. The reasons behind the setup are in
+[ADR 0012](adr/0012-hosting.md) and [ADR 0054](adr/0054-publishing-the-demo.md).
 
 The demo is at https://aadaa-seven.vercel.app.
 
@@ -35,7 +34,7 @@ Never put a password in chat, a commit, an issue or a Vercel setting.
 
 | Secret | Where it goes |
 | --- | --- |
-| Supabase database password | Your password manager and `.env.demo` on your computer |
+| Supabase database password | Your password manager, `.env.demo` on your computer, and Secret Manager as `demo-admin-password` |
 | Demo login password | `.env.demo`, and Secret Manager as `demo-db-password` |
 | Supabase CA certificate (public) | A file on your computer, and Secret Manager as `supabase-ca` |
 | Plaid Sandbox client ID and secret | `.env.plaid` on your computer. The demo never needs them |
@@ -133,13 +132,10 @@ git clone https://github.com/srini-velaga/aadaa.git
 If a command says that a new account or API does not exist yet, wait a minute and run
 it again. For the password, repeat all three lines from `read` to `unset`.
 
-Deploy now, and again after each change to `services/api/`, `packages/`, `database/`,
-`pyproject.toml`, `uv.lock` or the Dockerfile. If the change has a new migration, apply it first: in the clone on your
-computer that holds `.env.demo`, run `git pull` and
-`make db-migrate ENV_FILE=.env.demo`. Then, in Cloud Shell:
+Then deploy the first version. [Later ones](#updates) come from GitHub.
 
 ```sh
-cd ~/aadaa && git pull
+cd ~/aadaa
 sh infrastructure/deploy-api.sh PROJECT_ID POOLER_HOST PROJECT_REF
 ```
 
@@ -149,6 +145,29 @@ again in each new Cloud Shell session.
 The script builds the image, deploys it, checks `/health` and reads the demo account.
 It ends with the address for Vercel. Use `/health` from outside. Cloud Run answers
 `/healthz` with its own 404, because it [reserves some paths ending in z](https://docs.cloud.google.com/run/docs/known-issues).
+
+### Updates
+
+GitHub publishes each later version. Set this up once:
+
+1. In Cloud Shell, run `sh ~/aadaa/infrastructure/setup-github-deploy.sh PROJECT_ID`. It asks
+   for the database password and tries it before it is stored. Its last line has the address
+   for `PROVIDER` in the [workflow](../.github/workflows/deploy-demo.yml). In a copy of this
+   repository, also change the numbers at the top of the script.
+2. On GitHub, open **Settings → Environments** and create `demo`. Add yourself under
+   **Required reviewers**, leave **Prevent self-review** off, and allow only the branch
+   `main`. Without this, versions are published without asking you.
+
+After a merge that changes the API, **Deploy the demo's API** under **Actions** tries the new
+version and then waits. Open the run, select **Review deployments**, then `demo` and
+**Approve and deploy**. This migrates the database, so nothing has to run on your computer.
+If a newer version is waiting too, approve only that one.
+
+To publish main again, select **Run workflow** there and leave the box empty.
+
+`deploy-api.sh` still works if GitHub does not. Migrate first with
+`make db-migrate ENV_FILE=.env.demo`, and afterwards send the visitors over with
+`gcloud run services update-traffic aadaa-api --region us-east5 --to-latest`.
 
 ### Stop at a fixed amount
 
@@ -230,7 +249,11 @@ are set up. Supabase Pro never pauses.
 
 ## Rollback
 
-- **API:** list versions with
+- **The demo's API:** in **Actions → Deploy the demo's API**, select **Run workflow**, tick
+  **Send visitors to the version before this one** and run it. It needs no approval, goes
+  back one version and leaves the database as it is. The next change of the API is published
+  as usual.
+- **Any API, by hand:** list versions with
   `gcloud run revisions list --service aadaa-api --region us-east5`, then run
   `gcloud run services update-traffic aadaa-api --region us-east5 --to-revisions NAME=100`.
   Before the next deployment run the same command with `--to-latest`.
@@ -244,8 +267,8 @@ are set up. Supabase Pro never pauses.
 
 Follow [Private environment](private-environment.md). It never reuses a project or password
 of the demo. Deleting an account needs the [bank worker](bank-updates.md) to run, and every
-restored backup needs the steps in [ADR 0022](adr/0022-export-and-deletion.md). Staging
-and automated deployment are in [RKI-58](https://linear.app/rkive15/issue/RKI-58).
+restored backup needs the steps in [ADR 0022](adr/0022-export-and-deletion.md). GitHub
+cannot publish to it.
 
 ### Invite someone
 
