@@ -236,9 +236,14 @@ rolling back 0002 or 0001, drop the logins and create them again as described in
 - If a hosted environment needs new grants, add the ADR to `UPDATES` in
   `tests/finance/postgres_provider_details.py`. Add the table's grant to the test logins
   in `tests/finance/postgres.py`.
-- The demo's database is not migrated with each release. Code behind `/v1/demo` has to
-  work at revision 0005: name the columns in shared queries, and never select every
-  column of `transactions`. `tests/finance/postgres_hosted.py` checks this.
+- Each new version of the API migrates the demo's database before visitors get it. So a
+  migration must leave the version before it working, also for the private environment:
+  add first, and remove in a later release. Name the columns in shared queries, and never
+  select every column of `transactions`. The [deployment](deployment.md#updates) tries both
+  versions.
+- The demo's login keeps the rights it got at revision 0005. Code behind `/v1/demo` can't
+  read a newer table. `tests/finance/postgres_hosted.py` checks this. A demo address with a
+  new required value also needs a line in `scripts/check_demo.py`.
 
 **New tables**
 
