@@ -122,7 +122,7 @@ Show “All caught up” when the stack is empty. Offer the round reset button o
 
 ### Trends
 
-Until the menu changes, put a Trends link beside Overview’s period choices. Keep the title on phones. Show Spending, Cash flow, Forecast and Net worth as four visible choices.
+Show Spending, Cash flow, Forecast and Net worth as four visible choices.
 
 - Spending opens with the peach monthly history. Below it, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
 - Spending and Cash flow share one calendar choice. Start at the latest month with transactions. Show Month, Quarter and Year with earlier and later buttons and name the period beside them. Mark partial periods, keep gaps and show the selected period’s coverage. A category opens the same detail as Flow. Back returns to the row in that period.
@@ -188,7 +188,9 @@ A transaction in a recurring series has a repeat icon and its rhythm beside the 
 
 ### Menu and rows
 
-On desktop the menu is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
+The menu names three places: Overview, Trends and Transactions. On desktop it is a white pill across the top with the current page in ink. On phones it is a bar at the bottom that stays in view and clears the home indicator. The bar names the page, so on every app page below 640px the title is there for screen readers only. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
+
+At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens Settings and Sign out, which asks first. The demo keeps its Demo label and offers Privacy instead of Sign out. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, and their old addresses keep working.
 
 When a transaction does not count, mute the merchant and use a regular-weight muted amount. Put a 14px line icon and a short label such as “Pending” under the merchant. Show a matched move once, unsigned, with two arrows and “Checking to Rewards card” in the Account column or phone account line. A single side keeps its sign and says “To” or “From”. Details repeat the label, explain why in one sentence and let you open the other side.
 

@@ -9,10 +9,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 
 const ROUTES = [
   ["/overview", "Overview"],
-  ["/accounts", "Accounts"],
+  ["/trends", "Trends"],
   ["/transactions", "Transactions"],
-  ["/investments", "Investments"],
-  ["/settings", "Settings"],
 ];
 
 function renderShell(pathname: string) {
@@ -39,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("app shell", () => {
-  it("puts a skip link to main first, then the homepage, the five routes and the page", () => {
+  it("puts a skip link to main first, then the homepage, the three routes and the page", () => {
     const html = renderShell("/overview");
     const [skip, home, ...rest] = links(html);
     expect(skip).toMatchObject({
@@ -65,36 +63,51 @@ describe("app shell", () => {
   });
 
   it("marks the parent section on a nested route without claiming the page", () => {
-    const current = links(renderShell("/accounts/101")).filter(
+    const current = links(renderShell("/transactions/import")).filter(
       (link) => link.current,
     );
-    expect(current).toMatchObject([{ href: "/accounts", current: "true" }]);
+    expect(current).toMatchObject([{ href: "/transactions", current: "true" }]);
   });
+
+  it.each(["/accounts", "/investments", "/settings"])(
+    "marks nothing on %s, which left the menu",
+    (pathname) => {
+      expect(links(renderShell(pathname)).filter((l) => l.current)).toEqual([]);
+      expect(renderShell(pathname)).toContain('aria-label="Profile"');
+    },
+  );
 
   it("marks nothing for a route that only shares a prefix", () => {
     expect(
-      links(renderShell("/accounts-archive")).filter((link) => link.current),
+      links(renderShell("/trends-archive")).filter((link) => link.current),
     ).toEqual([]);
   });
 });
 
 describe("pages without data", () => {
-  it.each([
-    ["Transactions", Transactions],
-    ["Settings", Settings],
-  ])("%s says so without inventing numbers", (title, Page) => {
-    const html = renderToStaticMarkup(<Page />);
-    const text = html
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, " ")
-      .replace(/<[^>]*>/g, " ");
-    expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
-    expect(text).toMatch(/not available yet/);
-    expect(text).not.toMatch(/[\d$€£%]/);
-  });
+  it.each([["Transactions", Transactions]])(
+    "%s says so without inventing numbers",
+    (title, Page) => {
+      const html = renderToStaticMarkup(<Page />);
+      const text = html
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, " ")
+        .replace(/<[^>]*>/g, " ");
+      expect(html.match(/<h1\b/g)).toHaveLength(1);
+      expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+      expect(text).toMatch(/not available yet/);
+      expect(text).not.toMatch(/[\d$€£%]/);
+    },
+  );
 });
 
 describe("settings page", () => {
+  it("offers only privacy and the connection check in the demo", () => {
+    const html = renderToStaticMarkup(<Settings />);
+    expect(
+      [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]),
+    ).toEqual(["Privacy", "Connection"]);
+  });
+
   it("renders the Connection heading and a Check API button", () => {
     const html = renderToStaticMarkup(<Settings />);
     expect(html).toMatch(/<h2[^>]*>Connection<\/h2>/);

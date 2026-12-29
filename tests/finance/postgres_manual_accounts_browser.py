@@ -13,7 +13,14 @@ from alembic.config import Config
 from playwright.sync_api import Route, expect, sync_playwright
 from postgres import admin, demo, invite_two_owners, server, web_server  # noqa: F401
 from postgres_card_rewards import BOTH, TODAY
-from postgres_sign_in_browser import API, USERS, PretendAuth, auth, sign_in  # noqa: F401
+from postgres_sign_in_browser import (  # noqa: F401
+    API,
+    USERS,
+    PretendAuth,
+    auth,
+    sign_in,
+    sign_out,
+)
 from sqlalchemy import Engine, text
 
 from database.card_list import claim_refresh, save_cards
@@ -408,9 +415,7 @@ def test_browser_manual_accounts(
             assert conn.scalar(text("SELECT count(*) FROM accounts")) == 4
             assert conn.scalar(text("SELECT count(*) FROM balance_observations")) == 6
 
-        page.get_by_role("link", name="Signed in").click()
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("button", name="Confirm sign out").click()
+        sign_out(page)
         expect(page).to_have_url(url + "/")
         page.goto(url + "/accounts")
         sign_in(page, second)

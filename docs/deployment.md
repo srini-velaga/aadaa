@@ -271,8 +271,8 @@ make db-invite ENV_FILE=.env.private USER_ID=USER_ID
 ```
 
 Go on only once it prints "They can use the app now." Any answer but `yes` changes nothing.
-They may have to sign in again, which now opens Overview. Ask them to select **Signed in**
-there, and then **Add a backup**.
+They may have to sign in again, which now opens Overview. Ask them to open the profile
+button, then **Settings**, and **Add a backup**.
 
 ### Reset a lost authenticator
 

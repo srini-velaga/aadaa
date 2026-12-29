@@ -11,13 +11,16 @@ import { useSession } from "../session/use-session";
 export default function SignInSteps({
   config,
   onSignedOut,
+  leaving = false,
 }: {
   config: SignInConfig;
   /** Runs once a sign-out is confirmed, unless the person has left by then. */
   onSignedOut?: () => void;
+  /** Set where the sign-out began before these steps were on the page. */
+  leaving?: boolean;
 }) {
   const onPage = useRef(false);
-  const signingOut = useRef(false);
+  const signingOut = useRef(leaving);
   const { snapshot, session } = useSession(config);
   useEffect(() => () => session?.hideSetup(), [session]);
   useEffect(() => {

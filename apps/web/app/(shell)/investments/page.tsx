@@ -15,7 +15,7 @@ export default function InvestmentsPage() {
   const config = signInConfig();
   return (
     <>
-      <PageTitle>Investments</PageTitle>
+      <PageTitle inMenu={false}>Investments</PageTitle>
       {config ? (
         <PrivateInvestments config={config} />
       ) : (

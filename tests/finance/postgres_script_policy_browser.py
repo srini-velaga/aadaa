@@ -15,6 +15,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
     auth,
+    profile,
     running,
     sign_in,
 )
@@ -216,7 +217,7 @@ def test_browser_private_pages_load_only_known_code(
         sign_in(page, next(iter(USERS)))
         for path in PAGES:
             policy(page, url + path)
-            expect(page.get_by_role("link", name="Signed in")).to_be_visible()
+            expect(profile(page)).to_be_visible()
         # Someone who is signed in leaves the homepage before it is drawn.
         page.goto(url)
         page.wait_for_url("**/overview")

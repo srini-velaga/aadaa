@@ -39,7 +39,7 @@ function Picker({
 }) {
   return (
     <>
-      <PageTitle inMenu={false}>Trends</PageTitle>
+      <PageTitle>Trends</PageTitle>
       <div
         role="group"
         aria-label="Trends"

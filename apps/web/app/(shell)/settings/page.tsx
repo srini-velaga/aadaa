@@ -1,6 +1,6 @@
-import { Activity, Settings, ShieldCheck } from "lucide-react";
+import { Activity, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { EmptyState, PageTitle } from "../../components/shell";
+import { PageTitle } from "../../components/shell";
 import {
   ICON_CLASS,
   TILE_CLASS,
@@ -20,18 +20,11 @@ export default function SettingsPage() {
   const config = signInConfig();
   return (
     <>
-      <PageTitle>Settings</PageTitle>
-      {config ? (
-        <PrivateSettings config={config} />
-      ) : (
-        <EmptyState icon={Settings} title="No settings to change">
-          Settings are not available yet. There is nothing to change here for
-          now.
-        </EmptyState>
-      )}
+      <PageTitle inMenu={false}>Settings</PageTitle>
+      {config && <PrivateSettings config={config} />}
       <section
         aria-labelledby="privacy-heading"
-        className={`${TILE_CLASS} mt-4 wrap-anywhere`}
+        className={`${TILE_CLASS} ${config ? "mt-4" : ""} wrap-anywhere`}
       >
         <span aria-hidden="true" className={ICON_CLASS}>
           <ShieldCheck size={20} />

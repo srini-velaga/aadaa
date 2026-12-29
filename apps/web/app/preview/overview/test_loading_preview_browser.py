@@ -162,9 +162,7 @@ def page(gates: dict[str, Event]) -> Iterator[Page]:
             thread.join()
 
 
-@pytest.mark.parametrize(
-    "title", ["Overview", "Transactions", "Investments", "Accounts"]
-)
+@pytest.mark.parametrize("title", ["Overview", "Transactions"])
 def test_menu_before_data(page: Page, gates: dict[str, Event], title: str) -> None:
     page.clock.install()
     page.goto("/settings", wait_until="networkidle")

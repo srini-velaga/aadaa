@@ -4,7 +4,7 @@ import { PageTitle } from "../../components/shell";
 export default function Loading() {
   return (
     <>
-      <PageTitle>Investments</PageTitle>
+      <PageTitle inMenu={false}>Investments</PageTitle>
       <LoadingInvestments announce={false} />
     </>
   );
