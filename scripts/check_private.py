@@ -176,9 +176,13 @@ class Environment:
         response.raise_for_status()
         return str(response.json()["access_token"])
 
+    def unchecked(self, path: str, body: dict[str, Any]) -> httpx.Response:
+        """As administrator, who needs no check for robots, so only the rest counts."""
+        return self.auth.post(path, headers={"apikey": self.secret}, json=body)
+
     def password_step(self, person: Person, password: str) -> httpx.Response:
         body = {"email": person.email, "password": password}
-        return self.sign_in_server("POST", "/token?grant_type=password", body=body)
+        return self.unchecked("/token?grant_type=password", body)
 
     def add_authenticator(self, token: str) -> httpx.Response:
         body = {"factor_type": "totp", "friendly_name": token_hex(4), "issuer": "aadaa"}
@@ -216,6 +220,28 @@ def check_settings(env: Environment) -> bool:
     check(ways == ["email"], "Email is the only way to sign in")
     check(not settings["mailer_autoconfirm"], "An email address must be confirmed")
     return bool(settings.get("passkeys_enabled"))
+
+
+def check_robots(env: Environment) -> None:
+    """Try both ways in like a script would, for an address without an account."""
+    body = {"email": f"nobody-{token_hex(6)}@example.com", "create_user": False}
+    answers = [
+        env.sign_in_server("POST", "/otp", body=body),
+        env.sign_in_server("POST", "/passkeys/authentication/options", body={}),
+    ]
+    refused = [a.json().get("error_code") == "captcha_failed" for a in answers]
+    if refused[0]:
+        # Without passkeys the second one is refused for that.
+        passkeys_off = answers[1].json().get("error_code") == "passkey_disabled"
+        check(
+            refused[1] or passkeys_off,
+            "Only a person can ask for a code or use a passkey",
+        )
+    else:
+        # Anything else, such as too many tries, says nothing about it.
+        known = answers[0].json().get("error_code") == "otp_disabled"
+        check(known, "The robot check could be looked at")
+        print("- The robot check is off")
 
 
 def check_sign_in(env: Environment, person: Person) -> None:
@@ -372,7 +398,7 @@ def check_passkeys(env: Environment, admin: Engine, person: Person) -> None:
 
     def sign_in() -> tuple[Person, httpx.Response]:
         path = "/passkeys/authentication"
-        begun = env.sign_in_server("POST", f"{path}/options", body={})
+        begun = env.unchecked(f"{path}/options", {})
         begun.raise_for_status()
         proof = device.use(begun.json()["options"], person.id)
         body = {"challenge_id": begun.json()["challenge_id"], "credential": proof}
@@ -449,6 +475,7 @@ def remove(env: Environment, admin: Engine, people: list[Person]) -> bool:
 
 def run(env: Environment, admin: Engine, issuer: str) -> None:
     passkeys = check_settings(env)
+    check_robots(env)
     demo = env.api.get("/v1/demo/overview").status_code
     check(demo == 503, "The private API has no demo data")
     people: list[Person] = []

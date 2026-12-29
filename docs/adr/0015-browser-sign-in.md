@@ -23,7 +23,8 @@ false, and an unknown address looks the same as a known one on our pages, also w
 code is asked for too often or the project has sent its hourly number of emails. The page
 therefore says what to do if no code comes. An account without an authenticator has to set
 one up first ([0020](0020-authenticator-setup.md)). A passkey can take the place of both codes
-([0036](0036-passkeys.md)).
+([0036](0036-passkeys.md)). Cloudflare can check first that a person asks
+([0060](0060-robot-check.md)).
 
 **Tabs of one browser share a finished sign-in.** Its tokens live in localStorage, where
 every tab of our own address can read them, and no other site can. A half-finished

@@ -263,7 +263,8 @@ data is wrong. Use a new one if the project is gone.
    ```
 
    The website keeps using the old project if you skip the two `change` lines, and the
-   script cannot see that. Deploy the bank worker again too, if there is one.
+   script cannot see that. Deploy the bank worker again too, if there is one. If you use the
+   [robot check](private-environment.md#robot-check), do its step 3 in the new project.
 
    Then, for one person at a time, create their user, stay in touch while they sign in and
    set up an authenticator, and run:

@@ -82,11 +82,12 @@ function getInlineStatusAnnouncement(
   state: AuthFlowState,
   copy: typeof LIVE_COPY,
 ): string {
-  if (pendingAction) {
-    return copy.pending[pendingAction];
-  }
+  // Also while something runs, because that can wait for the person.
   if (statusMessage) {
     return statusMessage;
+  }
+  if (pendingAction) {
+    return copy.pending[pendingAction];
   }
   if (state.step === "signed_out" && state.reason === "user_signed_out") {
     return copy.signedOut.announcement;
@@ -396,7 +397,8 @@ export function AuthPanel({
   return (
     <section
       aria-labelledby={headingId}
-      aria-busy={isBusy ? "true" : undefined}
+      // Not while something asks the person, because a screen reader may skip a busy part.
+      aria-busy={isBusy && !statusMessage ? "true" : undefined}
       onKeyDown={handlePanelKeyDown}
       className={`${TILE_CLASS} w-full min-w-0 text-ink`}
     >
@@ -442,6 +444,8 @@ export function AuthPanel({
           </>
         ) : null}
       </div>
+
+      {live ? <div data-robot-check /> : null}
 
       {/* Recoverable error / retry banner */}
       {error ? (
