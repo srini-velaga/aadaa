@@ -95,7 +95,9 @@ def test_browser_unlinked_cards(
 
         # A lost connection says so, and the question can be answered again.
         page.route("**/unlinked-card", lambda route: route.abort())
-        question.get_by_role("button", name="Count 3 payments as spending").click()
+        # The questions are read again after it, and must not find the payment below.
+        with page.expect_response("**/v1/review"):
+            question.get_by_role("button", name="Count 3 payments as spending").click()
         expect(question.get_by_role("alert")).to_contain_text("could not confirm")
         assert not rules()
         page.unroute("**/unlinked-card")
