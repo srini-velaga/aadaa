@@ -93,8 +93,8 @@ export function PrivateShell({
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
   function leave() {
-    // Settings says what is known about a deletion they asked for.
-    router.push(shownDeletion(lastDeletion()) ? "/settings" : "/");
+    // What is known about a deletion they asked for is already in this page's place.
+    if (!shownDeletion(lastDeletion())) router.push("/");
   }
   async function signOut() {
     if (!session) return;
