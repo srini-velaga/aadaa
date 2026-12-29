@@ -33,7 +33,7 @@ export interface OverviewRange {
 }
 
 /** Both as YYYY-MM. */
-function addMonths(month: string, count: number): string {
+export function addMonths(month: string, count: number): string {
   const day = new Date(month + "-01");
   day.setUTCMonth(day.getUTCMonth() + count);
   return day.toISOString().slice(0, 7);
@@ -67,11 +67,6 @@ export function overviewRange(
     start: firstMonth(period, last) + "-01",
     ...(period.months === 1 && { interval: "day" }),
   };
-}
-
-/** The range of one month, for the API. */
-export function monthRange(period: string) {
-  return { start: period, end: addMonths(period, 1) };
 }
 
 /** Cash flow always returns a contiguous range, including unknown months. */

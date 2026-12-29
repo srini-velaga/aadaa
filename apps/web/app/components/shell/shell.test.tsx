@@ -94,7 +94,7 @@ describe("pages without data", () => {
         .replace(/<[^>]*>/g, " ");
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
-      expect(text).toMatch(/not available yet/);
+      expect(text).toMatch(/Loading transactions/);
       expect(text).not.toMatch(/[\d$€£%]/);
     },
   );

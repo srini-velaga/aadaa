@@ -15,7 +15,7 @@ import {
 } from "../../components/overview/coverage";
 import { LookingAhead } from "../../components/overview/looking-ahead";
 import { NetWorth, NetWorthFrame } from "../../components/overview/net-worth";
-import { monthRange } from "../../components/overview/period";
+import { addMonths } from "../../components/overview/period";
 import type {
   OverviewSource,
   OverviewRequests,
@@ -174,9 +174,7 @@ export function Trends({
               fallback={<SpendingScene />}
               failureWrapper={Frame}
             >
-              {(report) => (
-                <SpendingScene trends report={report} accounts={names} />
-              )}
+              {(report) => <SpendingScene report={report} accounts={names} />}
             </Section>
           )}
         </div>
@@ -235,8 +233,11 @@ export function Trends({
 }
 
 function monthOf({ month }: Pace) {
-  const { start, end } = monthRange(month);
-  return { period: month, start: start + "-01", end: end + "-01" };
+  return {
+    period: month,
+    start: month + "-01",
+    end: addMonths(month, 1) + "-01",
+  };
 }
 
 // Coverage and exclusions belong to the selected calendar period, even outside the hills.

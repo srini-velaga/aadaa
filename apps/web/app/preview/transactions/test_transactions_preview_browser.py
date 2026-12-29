@@ -132,8 +132,8 @@ def test_loads_every_transaction_once_and_separates_pending(page: Page) -> None:
     assert len(ids) == len(set(ids)) == 28
     expect(page.get_by_role("button", name="Load more")).to_have_count(0)
     pending = page.get_by_role("region", name="Pending", exact=True)
-    # The first row names the columns.
-    expect(pending.get_by_role("row")).to_have_count(4)
+    expect(pending.locator("[data-transaction-id]")).to_have_count(3)
+    expect(pending.get_by_text("Dec 23, 2026 · Pending")).to_be_visible()
     transfer = page.get_by_role("row").filter(has_text="Transfer to Birch").first
     expect(
         transfer.get_by_role(
@@ -229,7 +229,9 @@ def test_keyboard_edits_a_category_and_returns_to_the_row(page: Page) -> None:
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     expect(first).to_be_focused()
-    expect(page.get_by_role("row").nth(1)).to_contain_text("Travel")
+    expect(
+        page.get_by_role("row").filter(has_text="Willow Street Cafe").first
+    ).to_contain_text("Travel")
 
     # The edit is part of what the category filter matches.
     page.get_by_label("Category", exact=True).select_option("travel")
@@ -576,27 +578,42 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
             r"Moved \$300.00.*Pinecrest Household Checking to Birch Rainy Day Savings"
         )
     )
-    toggle = page.get_by_role("button", name=re.compile("More filters"))
-    expect(page.get_by_label("Account")).to_be_visible()
+    toggle = page.get_by_role("button", name=re.compile("^Filters"))
+    expect(page.get_by_label("Account")).to_be_hidden()
     expect(page.get_by_label("Status")).to_be_hidden()
 
     page.get_by_role("searchbox", name="Search").focus()
-    page.keyboard.press("Tab")
-    expect(page.get_by_label("Account")).to_be_focused()
     page.keyboard.press("Tab")
     expect(toggle).to_be_focused()
     page.keyboard.press("Tab")
     expect(rows(page).first).to_be_focused()
 
-    toggle.click()
+    toggle.press("Enter")
+    page.keyboard.press("Tab")
+    expect(page.get_by_label("Account")).to_be_focused()
     page.get_by_label("Status").select_option("posted")
     toggle.click()
-    expect(toggle).to_have_text("More filters (1 active)")
+    expect(toggle).to_have_text("Filters 1")
     summary(page, FIRST_PAGE + TWO_MOVES)
 
     page.get_by_role("button", name="Clear filters").click()
     load_everything(page)
-    rows(page).filter(has_text="Neighborhood Cooperative").click()
+    long_name = rows(page).filter(has_text="Neighborhood Cooperative")
+    expect(long_name).to_be_visible()
+    refund = page.get_by_role("row").filter(has_text="Fernhill Books refund")
+    expect(refund).to_contain_text("Money in +$20.00")
+    expect(refund.locator(".lucide-shopping-bag")).to_be_visible()
+    expect(page.locator(".lucide-heart-pulse")).to_be_visible()
+    assert long_name.evaluate("el => el.scrollWidth <= el.clientWidth")
+    long_name.evaluate("el => el.scrollIntoView({block:'center'})")
+    position = page.evaluate("scrollY")
+    assert position > 0
+    long_name.press("Enter")
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(long_name).to_be_focused()
+    assert page.evaluate("scrollY") == position
+    long_name.click()
     expect(page.get_by_role("dialog")).to_be_visible()
     for width in (320, 360, 390, 768, 1440):
         page.set_viewport_size({"width": width, "height": 800})

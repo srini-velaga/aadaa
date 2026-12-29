@@ -83,7 +83,7 @@ function DateInput({
 }
 
 /**
- * Search and account stay visible on small screens. Dates, status and category
+ * Search stays visible on small screens. The remaining filters
  * fold behind a button that counts the active ones, so none is hidden silently.
  */
 export function TransactionFiltersForm({
@@ -112,7 +112,7 @@ export function TransactionFiltersForm({
     };
   };
 
-  const pill = (value: string) =>
+  const pill = (value: string | number) =>
     `${PILL_CLASS} ${value ? ACTIVE_PILL_CLASS : IDLE_PILL_CLASS}`;
 
   return (
@@ -126,7 +126,7 @@ export function TransactionFiltersForm({
       }}
     >
       <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-0 grow basis-full sm:basis-48">
+        <div className="relative min-w-0 flex-1 sm:grow sm:basis-48">
           <label htmlFor={`${id}-search`} className="sr-only">
             Search
           </label>
@@ -139,50 +139,21 @@ export function TransactionFiltersForm({
             id={`${id}-search`}
             type="search"
             autoComplete="off"
-            placeholder="Search by merchant"
+            placeholder="Search merchants"
             maxLength={100}
             value={filters.search}
             onChange={(event) => onChange({ search: event.target.value })}
             className={`${pill(filters.search.trim())} w-full pl-11`}
           />
         </div>
-        <label htmlFor={`${id}-account`} className="sr-only">
-          Account
-        </label>
-        <select
-          id={`${id}-account`}
-          disabled={accounts === null}
-          value={filters.accountId}
-          onChange={(event) => onChange({ accountId: event.target.value })}
-          className={`${pill(filters.accountId)} max-w-full grow sm:max-w-44 sm:grow-0`}
-        >
-          {accounts === null ? (
-            <option value={filters.accountId}>Accounts unavailable</option>
-          ) : (
-            <option value="">All accounts</option>
-          )}
-          {accounts &&
-          filters.accountId &&
-          !accounts.some((account) => account.id === filters.accountId) ? (
-            <option value={filters.accountId}>Unknown account</option>
-          ) : null}
-          {accounts?.map((account) => (
-            <option key={account.id} value={account.id}>
-              {account.name}
-            </option>
-          ))}
-        </select>
-
         <button
           type="button"
           aria-expanded={open}
           aria-controls={`${id}-more`}
           onClick={() => setOpen((previous) => !previous)}
-          className={`${SECONDARY_BUTTON_CLASS} grow sm:hidden`}
+          className={`${pill(foldedCount)} inline-flex items-center gap-1 cursor-pointer sm:hidden`}
         >
-          {foldedCount > 0
-            ? `More filters (${foldedCount} active)`
-            : "More filters"}
+          {foldedCount > 0 ? `Filters ${foldedCount}` : "Filters"}
           {open ? (
             <ChevronUp size={16} aria-hidden />
           ) : (
@@ -194,6 +165,33 @@ export function TransactionFiltersForm({
           id={`${id}-more`}
           className={`${open ? "contents" : "hidden"} *:max-sm:basis-full sm:contents`}
         >
+          <label htmlFor={`${id}-account`} className="sr-only">
+            Account
+          </label>
+          <select
+            id={`${id}-account`}
+            disabled={accounts === null}
+            value={filters.accountId}
+            onChange={(event) => onChange({ accountId: event.target.value })}
+            className={`${pill(filters.accountId)} max-w-full grow sm:max-w-44 sm:grow-0`}
+          >
+            {accounts === null ? (
+              <option value={filters.accountId}>Accounts unavailable</option>
+            ) : (
+              <option value="">All accounts</option>
+            )}
+            {accounts &&
+            filters.accountId &&
+            !accounts.some((account) => account.id === filters.accountId) ? (
+              <option value={filters.accountId}>Unknown account</option>
+            ) : null}
+            {accounts?.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </select>
+
           {(
             [
               ["dateFrom", "From", "pl-16"],
@@ -260,7 +258,7 @@ export function TransactionFiltersForm({
             type="button"
             onClick={onClear}
             aria-label="Clear filters"
-            className={SECONDARY_BUTTON_CLASS}
+            className={`${SECONDARY_BUTTON_CLASS} max-sm:basis-full`}
           >
             <X size={16} aria-hidden />
             Clear

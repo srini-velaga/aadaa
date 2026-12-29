@@ -77,6 +77,7 @@ def test_browser_unlinked_cards(
         question = queue.get_by_role("group", name=f"The card in {STORE}")
         opens = queue.locator("summary").filter(has_text=f"{STORE} ·")
         # One question for each card, however many payments it has.
+        page.get_by_role("button", name="Needs review").press("Enter")
         expect(queue).to_contain_text("Needs review · 2")
         expect(queue.get_by_text("This card isn’t linked")).to_have_count(2)
         expect(table.get_by_text("This card isn’t linked")).to_have_count(0)
@@ -160,6 +161,7 @@ def test_browser_unlinked_cards(
         assert not rules()
         page.keyboard.press("Escape")
         page.goto(url + "/transactions")
+        page.get_by_role("button", name="Needs review").click()
         opens.click()
         expect(question).to_contain_text("Count 4 payments as spending")
         browser.close()

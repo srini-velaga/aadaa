@@ -74,16 +74,12 @@ const pressable =
   " hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
 /** The bar and its list, the largest first. */
-export function Categories({
+function Categories({
   items: unsorted,
   linkOf,
-  wide = false,
 }: {
   items: Category[];
-  /** Six beside each other on desktop. */
-  wide?: boolean;
-  /** Left out where the list does not lead to the transactions. */
-  linkOf?: (
+  linkOf: (
     category: string,
   ) => Pick<ComponentProps<typeof Link>, "href" | "onNavigate">;
 }) {
@@ -104,13 +100,9 @@ export function Categories({
     );
     return (
       <li key={id}>
-        {linkOf ? (
-          <Link {...linkOf(id)} className={entryClass + pressable}>
-            {content}
-          </Link>
-        ) : (
-          <div className={entryClass}>{content}</div>
-        )}
+        <Link {...linkOf(id)} className={entryClass + pressable}>
+          {content}
+        </Link>
       </li>
     );
   }
@@ -127,7 +119,7 @@ export function Categories({
       />
       <ul
         aria-label="Spending by category"
-        className={`mt-4 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-3 sm:gap-y-4 ${wide ? "lg:grid-cols-6" : ""}`}
+        className="mt-4 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-3 sm:gap-y-4"
       >
         {named.map(entry)}
         {rest.length > 0 && (
@@ -163,13 +155,10 @@ export function Categories({
 export function SpendingNotes({
   report,
   accounts,
-  link = true,
   oneSided = true,
 }: {
   report: Schema["CashFlow"];
   accounts: AccountNames;
-  /** Left out where the questions are on the same page. */
-  link?: boolean;
   /** Left out on Overview, which shows only what needs an answer. */
   oneSided?: boolean;
 }) {
@@ -177,7 +166,7 @@ export function SpendingNotes({
   return (
     <>
       {leftOut && <p className="text-sm">{leftOut.message}</p>}
-      {link && <ReviewLink report={report} />}
+      <ReviewLink report={report} />
       {oneSided && <OneSided report={report} accounts={accounts} />}
     </>
   );

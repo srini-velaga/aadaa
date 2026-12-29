@@ -94,10 +94,13 @@ it("matches the entire Tailwind theme to the runtime palette", () => {
 function channels(hex: string) {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 }
-function luminance(values: number[]) {
-  const [r, g, b] = values.map((v) =>
+function linear(values: number[]) {
+  return values.map((v) =>
     v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
   );
+}
+function luminance(values: number[]) {
+  const [r, g, b] = linear(values);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 function contrast(front: string, back: string, alpha = 1) {
@@ -174,12 +177,51 @@ it("keeps the category axis, controls and focus rings at 3:1", () => {
       expect(contrast(edge, surface)).toBeGreaterThanOrEqual(3);
   }
 });
+// Full-severity Machado matrices in linear RGB. Grayscale preserves luminance.
+const simulations = {
+  grayscale: [
+    [0.2126, 0.7152, 0.0722],
+    [0.2126, 0.7152, 0.0722],
+    [0.2126, 0.7152, 0.0722],
+  ],
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  tritanopia: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+};
+function simulatedLightness(hex: string, matrix: number[][]) {
+  const rgb = linear(channels(hex));
+  const [r, g, b] = matrix.map((row) =>
+    Math.min(
+      1,
+      Math.max(
+        0,
+        row.reduce((sum, weight, i) => sum + weight * rgb[i], 0),
+      ),
+    ),
+  );
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 it.each([
   "housing",
   "transport",
   "groceries",
   "utilities",
   "dining",
+  "health",
+  "shopping",
   "other",
 ] as const)("keeps the %s colors readable", (name) => {
   const text = palette[`${name}-text`];
@@ -198,7 +240,14 @@ it.each([
     for (const label of [palette.white, palette["on-ink-muted"]])
       expect(contrast(label, surface)).toBeGreaterThanOrEqual(4.5);
   }
-  expect(contrast(text, palette[`${name}-tint`])).toBeGreaterThanOrEqual(4.5);
+  const tint = palette[`${name}-tint`];
+  expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
+  for (const [vision, matrix] of Object.entries(simulations)) {
+    const ratio =
+      (simulatedLightness(tint, matrix) + 0.05) /
+      (simulatedLightness(text, matrix) + 0.05);
+    expect(ratio, vision).toBeGreaterThanOrEqual(4.5);
+  }
   expect(contrast(palette[name], palette.white)).toBeGreaterThanOrEqual(3);
 });
 it("keeps the names and shares on the fields at 4.5:1", () => {

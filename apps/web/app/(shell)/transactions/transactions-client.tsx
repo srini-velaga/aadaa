@@ -1,63 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useAnswer } from "../../components/report";
-import {
-  MonthlySpending,
-  useSpending,
-} from "../../components/spending/monthly-spending";
-import type { SpendingRequests } from "../../components/spending/source";
+import { Retry, useAnswer, useRequest } from "../../components/report";
 import { NeedsReview } from "../../components/overview/needs-review";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
 import type { Recurring } from "../../components/overview/payments";
 import type { TransactionAccountOption } from "../../components/transactions/transactions.types";
-import { loadCashFlow, loadMonth } from "../../overview";
+import { loadCashFlow, loadRecurring } from "../../overview";
 import { loadTransactions } from "../../transactions";
 import { categories, readFilters, transactionUrl } from "./filters";
 
-const source = { loadCashFlow, loadMonth };
-
-export function DemoSpending({
-  accounts,
-  ...initial
-}: SpendingRequests & {
-  accounts: Promise<TransactionAccountOption[] | null>;
-}) {
-  const { flow, month, retryFlow, retryMonth } = useSpending(source, initial);
-  const names = useAnswer(accounts) ?? null;
-  const report = useAnswer(flow);
-  return (
-    <>
-      <MonthlySpending
-        flow={flow}
-        month={month}
-        retryFlow={retryFlow}
-        retryMonth={retryMonth}
-        accounts={names}
-      />
-      {/* Shown from the report, because nothing can be answered in the demo. */}
-      {report && (
-        <div className="mt-8 empty:hidden">
-          <NeedsReview
-            review={{ transfers: report.transfers_to_review, cards: [] }}
-            accounts={names}
-          />
-        </div>
-      )}
-    </>
-  );
-}
-
 export function TransactionsClient({
-  accounts,
+  accounts: names,
+  flow,
   recurring,
 }: {
-  accounts: readonly TransactionAccountOption[] | null;
+  accounts: Promise<TransactionAccountOption[] | null>;
+  flow: ReturnType<typeof loadCashFlow>;
   /** The list does not wait for it. */
   recurring: Promise<Recurring | null>;
 }) {
-  const repeating = useAnswer(recurring);
+  const accounts = use(names);
+  const questions = useRequest(flow, loadCashFlow);
+  const report = useAnswer(questions.request);
+  const payments = useRequest(recurring, loadRecurring);
+  const repeating = useAnswer(payments.request);
   const params = useSearchParams();
   const [entry, setEntry] = useState(() => ({
     filters: readFilters(params),
@@ -69,7 +37,12 @@ export function TransactionsClient({
   useEffect(() => {
     const filters = readFilters(params);
     const url = transactionUrl(filters);
-    if (location.pathname + location.search + location.hash !== url)
+    if (
+      location.pathname +
+        location.search +
+        (location.hash === "#review" ? "" : location.hash) !==
+      url
+    )
       history.replaceState(null, "", url);
     if (appliedUrl.current !== url) {
       appliedUrl.current = url;
@@ -89,6 +62,21 @@ export function TransactionsClient({
       }}
       onLoadPage={(query) => loadTransactions(query)}
       recurring={repeating}
+      retryRecurring={payments.retry}
+      reviewCount={report?.transfers_to_review.length}
+      review={
+        report === undefined ? (
+          <p role="status">Loading questions…</p>
+        ) : report === null ? (
+          <Retry name="Questions to review" retry={questions.retry} />
+        ) : (
+          <NeedsReview
+            review={{ transfers: report.transfers_to_review, cards: [] }}
+            accounts={accounts}
+            showEmpty
+          />
+        )
+      }
       startAtResults={transactionUrl(entry.filters) !== "/transactions"}
     />
   );

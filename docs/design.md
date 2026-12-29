@@ -40,6 +40,8 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `on-ink-groceries` | `#2FBF8C` | Groceries bars on ink |
 | `on-ink-utilities` | `#9A7BF5` | Utilities bars on ink |
 | `on-ink-dining` | `#EC5C92` | Dining bars on ink |
+| `on-ink-health` | `#50D2EC` | Health bars on ink |
+| `on-ink-shopping` | `#F7C954` | Shopping bars on ink |
 | `on-ink-other` | `#93A39B` | Other categories bars on ink |
 | `on-ink-panel` | `#1A201D` | Detail panel on ink |
 | `on-ink-raised` | `#2A322E` | Selected rows and transactions on ink |
@@ -58,9 +60,11 @@ A category has one icon and one color everywhere, whatever its rank. Both come f
 | Groceries | `#0E9F6E` | `#08694A` | `#D8F3E7` |
 | Utilities | `#7048E8` | `#5433BD` | `#E9E3FD` |
 | Dining | `#D6336C` | `#A32150` | `#FBE0EA` |
+| Health | `#007891` | `#00566B` | `#D6F4FA` |
+| Shopping | `#997000` | `#684900` | `#FFF1BF` |
 | Every other | `#6B7A73` | `#3C4843` | `#E6EBE8` |
 
-The five colors were checked together for color vision deficiency. The gray was not separable from every one of them, so keep 2px gaps between the parts of a split bar and list each name with its amount. Leave a category that refunds made negative out of the bar, and keep it in the list. Don't print text on the fills: white is too faint on Transport and Groceries.
+Check icon contrast on all seven tints in grayscale and with simulated color vision deficiencies. Some fills can look alike. Keep 2px gaps between the parts of a split bar and list each name with its amount. Leave a category that refunds made negative out of the bar, and keep it in the list. Don't print text on the fills: white is too faint on Transport and Groceries.
 
 ### Hills
 
@@ -75,7 +79,7 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - Cut every history where another account starts, also between reported days, because a line there would look like money earned or lost. Without a change to show, say where the history of these accounts begins: “History starts Jan 2026”.
 - Label the highest month with its amount.
 - On hover, touch or arrow keys, show one vertical line and tell that month. Spending changes the figure above and adds what came in. Net worth leaves its total and writes the month, its amount and its change under “History”. Show **no circles**, on hover or at rest.
-- Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They never follow the filters below them, and the page says so.
+- Draw the spending hills in ink, without a line on top. They cover all accounts and name their month, with “so far” until it is over. They live on Trends, above the period picker and category ranking.
 - Take every change of net worth from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
 - The [sun](../apps/web/app/components/hills/sun.tsx) stays in one place, in the sky beside the headline, where neither the hills nor a label cover it. The words leave it room. It never follows the pointer or the timeline.
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
@@ -175,11 +179,11 @@ A transaction in a recurring series has a repeat icon and its rhythm beside the 
 
 ### Needs review
 
-- Transactions is the one place where questions are answered. “Needs review” and their number head one tile above the list, which is left out when nothing waits. It holds every pair and every card without an answer, over the whole history.
+- Transactions is the one place where questions are answered. Choose “Needs review” to open one tile above the results. Links to `/transactions#review` open it too. Show how many questions wait, or “Nothing needs review.” It holds every pair and every card without an answer, over the whole history.
 - Overview and Trends show only “Needs review” with the number, beside the totals that it can change. It leads to that tile.
 - Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it, also later in the transaction’s details. One sentence says what it means for income and spending. Confident matches are not asked about. Transfers with only one known side need no answer: Overview leaves them out, and elsewhere a single expandable count such as “3 one-sided transfers left out” holds them all. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
 - An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back. On Transactions, a pair that was taken back leaves the tile when it is no longer asked about, for instance because another answer made it a confident match.
-- The old figures stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
+- The old questions stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
 
 ### Importing a file
 
@@ -217,7 +221,12 @@ A category that [we set ourselves](adr/0040-automatic-labels.md) has a small min
 
 On desktop a long list is a table in a white tile. On phones each row is its icon and name, with the other columns as smaller text below and the amount on the right. Keep the real cells for screen readers, as [the transaction list](../apps/web/app/components/transactions/transaction-results.tsx) does.
 
-Filters are pills in one row above the list, without a tile of their own. They wrap where there is no room, and on phones all but search and account fold behind “More filters” with a count. A pill that narrows the list turns mint. A link to part of a list goes to the filters and the results, past the scene.
+### Transactions
+
+Start with “Search merchants”. At 360 × 780 the first result must fit above the menu. On phones, “Filters” counts the active choices for account, dates, category and status. A date range counts once. On desktop show the fields in a row and wrap as needed. Active filters turn mint.
+
+- Start on “All”. A check marks the current choice. “Needs review” opens the whole queue and keeps the filtered results below. “Recurring” shows only loaded rows identified by the payment history, up to the newest 12 per payment. Keep “Load more” and a link to all recurring payments. Offer downloads on the full filtered list because the download cannot select recurring payments.
+- Keep pending separate and first. Group each table by day, newest first, with headings such as “Dec 23, 2026 · Posted”. Give each row one icon tile and a plain category name. Use neutral opposing arrows for transfers. Align signed amounts on the right, keep refunds positive and let long merchants wrap. The whole row opens details and takes focus again on return.
 
 The button to download a list stands beside its heading. It opens a panel between the heading and the rows, which says that the file has every match and not only the rows on screen.
 

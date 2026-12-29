@@ -38,11 +38,13 @@ const summary =
  */
 export function NeedsReview({
   review,
+  showEmpty = false,
   accounts,
   answers,
   onAnswerCard,
 }: {
   review: Questions;
+  showEmpty?: boolean;
   accounts: readonly TransactionAccountOption[] | null;
   answers?: TransferAnswers;
   onAnswerCard?: (input: AnswerCardInput) => Promise<AnswerCardResult>;
@@ -104,7 +106,12 @@ export function NeedsReview({
       section.current?.scrollIntoView();
   }, [empty]);
 
-  if (empty) return null;
+  if (empty)
+    return showEmpty ? (
+      <p role="status" className={TILE_CLASS}>
+        Nothing needs review.
+      </p>
+    ) : null;
 
   async function answerCard(
     transactionId: string,
