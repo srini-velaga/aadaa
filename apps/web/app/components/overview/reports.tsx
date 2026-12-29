@@ -6,6 +6,11 @@ import { Section, useAnswer, useLatestAnswer, useRequest } from "../report";
 import type { Quarter } from "../card-rewards/model";
 import { useAlerts } from "./alerts";
 import type { AlertList } from "./alert-model";
+import {
+  AccountGroups,
+  AccountLinks,
+  type DetailSource,
+} from "./account-groups";
 import { Balances } from "./balances";
 import { CashFlow } from "./cash-flow";
 import type { Forecast, OpenPayment } from "./payments";
@@ -26,7 +31,7 @@ import { Spending } from "./spending";
 import { FailedTile, LoadingTile } from "./tile";
 
 /** Null means that something could not be loaded. */
-export interface OverviewSource {
+export interface OverviewSource extends DetailSource {
   sessionId?: string | null;
   loadAlerts: () => Promise<AlertList | null>;
   readAlert?: (id: string) => Promise<AlertList | null>;
@@ -72,6 +77,7 @@ export function PendingReports() {
     <>
       <PeriodChoice period={YEAR} />
       <NetWorth announce={false} />
+      <LoadingTile name="Accounts" announce={false} />
       <div className={tiles}>
         <LoadingTile name="Alerts" announce={false} />
         <LoadingTile name="Spending" announce={false} />
@@ -207,9 +213,10 @@ export function Reports({
     balances,
     flow,
   );
-  const stack = useAlerts(source, alerts, accounts);
+  const list = useRequest(accounts, source.loadAccounts);
+  const stack = useAlerts(source, alerts, list.request);
   const forecast = useRequest(ahead, source.loadAhead);
-  const names = useAnswer(accounts) ?? null;
+  const names = useAnswer(list.request) ?? null;
   return (
     <>
       <PeriodChoice
@@ -229,11 +236,31 @@ export function Reports({
           <Balances report={report} accounts={names} signedIn={signedIn} />
         )}
       </Section>
+      <Section
+        {...list}
+        name="Accounts"
+        fallback={<LoadingTile name="Accounts" />}
+        failureWrapper={FailedTile}
+      >
+        {(items) =>
+          items.length > 0 && (
+            <div className="grid min-h-64 grid-cols-1 content-start gap-4">
+              <AccountGroups
+                accounts={items}
+                report={use(overview.request)}
+                source={source}
+              />
+              <AccountLinks signedIn={signedIn} />
+            </div>
+          )
+        }
+      </Section>
       <div className={tiles}>
         {stack.tile}
         <Section
           {...cashFlow}
           name="Spending"
+          announceFailure={false}
           fallback={<LoadingTile name="Spending" />}
           failureWrapper={FailedTile}
         >
@@ -269,7 +296,7 @@ export function Reports({
           {(data) =>
             !data.ahead.expected &&
             !data.recurring.payments.length &&
-            use(accounts)?.every((a) => a.archived_at != null) ? null : (
+            use(list.request)?.every((a) => a.archived_at != null) ? null : (
               <LookingAhead
                 {...data}
                 open={source.openPayment}

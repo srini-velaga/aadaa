@@ -1,3 +1,6 @@
+import { loadHistory } from "../accounts/history";
+import { rewardsSource } from "../accounts/rewards";
+import { readHoldings } from "../investments/holdings";
 import { ownCategorySource, withNames } from "../transactions/own-categories";
 import type { AlertList } from "../../components/overview/alert-model";
 import { handOverBank, payment, quarter } from "../accounts/handover";
@@ -14,16 +17,19 @@ import { loadRecurring } from "./recurring/private";
 export function privateSource(session: Session): OverviewSource {
   // A queued read or reset can start after a different owner signs in.
   const owner = session.getSnapshot().sessionId;
+  const current = () => owner && owner === session.getSnapshot().sessionId;
   const next = inTurn()((ask: () => Promise<AlertList | null>) =>
-    owner && owner === session.getSnapshot().sessionId
-      ? ask()
-      : Promise.resolve(null),
+    current() ? ask() : Promise.resolve(null),
   );
   return {
     sessionId: owner,
+    rewards: rewardsSource(session),
+    loadHistory: (id) =>
+      current() ? loadHistory(session, id) : Promise.resolve(null),
+    loadHoldings: (id) =>
+      current() ? readHoldings(session, id) : Promise.resolve(null),
     openQuarter: (value) => {
-      if (owner && owner === session.getSnapshot().sessionId)
-        quarter.send(session, value);
+      if (current()) quarter.send(session, value);
     },
     openBank: (id) => handOverBank(session, id),
     loadAlerts: () =>

@@ -28,35 +28,45 @@ function Holdings({
   name,
   data,
   beside,
+  inline,
 }: {
   name: string;
   data: InvestmentsData;
   beside: boolean;
+  inline?: boolean;
 }) {
   const { holdings, fields, below } = useMemo(() => readHoldings(data), [data]);
   const { currency, accountValue, accountAsOf, holdingsAsOf } = data;
   const empty = emptyText(data, holdings);
   return (
     <div className="grid grid-cols-1 gap-4 wrap-anywhere">
-      <FieldScene
-        size="high"
-        title={name}
-        amount={accountValue}
-        currency={currency}
-        note={
-          accountAsOf ? (
-            <>
-              Reported account value,{" "}
-              <time dateTime={accountAsOf}>{date(accountAsOf)}</time>
-            </>
-          ) : (
-            "The account value was not reported"
-          )
+      {!inline && (
+        <FieldScene
+          size="high"
+          title={name}
+          amount={accountValue}
+          currency={currency}
+          note={
+            accountAsOf ? (
+              <>
+                Reported account value,{" "}
+                <time dateTime={accountAsOf}>{date(accountAsOf)}</time>
+              </>
+            ) : (
+              "The account value was not reported"
+            )
+          }
+          fields={fields}
+          label={`Holdings in ${name}`}
+        />
+      )}
+      <p
+        className={
+          inline
+            ? "text-sm text-muted"
+            : SCENE_NOTE_CLASS[beside ? "beside" : "below"]
         }
-        fields={fields}
-        label={`Holdings in ${name}`}
-      />
-      <p className={SCENE_NOTE_CLASS[beside ? "beside" : "below"]}>
+      >
         {holdingsAsOf ? (
           <>
             Positions and cash as of{" "}
@@ -68,11 +78,16 @@ function Holdings({
         )}
       </p>
       {empty ? (
-        <p className={TILE_CLASS}>{empty}</p>
+        <p className={inline ? undefined : TILE_CLASS}>{empty}</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <PositionsTile holdings={holdings} currency={currency} />
+          <PositionsTile
+            inline={inline}
+            holdings={holdings}
+            currency={currency}
+          />
           <PricedTile
+            inline={inline}
             holdings={holdings}
             below={below}
             accountValue={accountValue}
@@ -99,6 +114,7 @@ export function Investments(props: InvestmentsProps) {
     case "ready":
       return (
         <Holdings
+          inline={props.inline}
           name={props.name}
           data={props.data}
           beside={props.beside ?? false}

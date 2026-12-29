@@ -143,3 +143,19 @@ it("does not send a queued reset as a different owner", async () => {
   expect(await pending).toBeNull();
   expect(api.POST).not.toHaveBeenCalled();
 });
+
+it("reads details for only the opened account in the original session", async () => {
+  const api = source(async () => ({ data: [], response: new Response() }));
+  expect(api.GET).not.toHaveBeenCalled();
+  await api.loadHistory!("a");
+  await api.loadHoldings("a");
+  const options = { ...api.options, params: { path: { account_id: "a" } } };
+  expect(api.GET.mock.calls).toEqual([
+    ["/v1/accounts/{account_id}/balances", options],
+    ["/v1/accounts/{account_id}/holdings", options],
+  ]);
+  api.getSnapshot.mockReturnValue({ sessionId: "another" });
+  expect(await api.loadHistory!("a")).toBeNull();
+  expect(await api.loadHoldings("a")).toBeNull();
+  expect(api.GET).toHaveBeenCalledTimes(2);
+});

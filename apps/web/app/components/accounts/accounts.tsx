@@ -21,6 +21,7 @@ import { balanceLabel, isDebt } from "./balance-label";
 import { type AccountGroup, accountTotals } from "./totals";
 
 type Account = components["schemas"]["DemoAccount"];
+type RenderRow = (account: Account, leftOut: boolean) => ReactNode;
 type Overview = components["schemas"]["Overview"];
 
 const labels: Partial<Record<Account["kind"], string>> = ACCOUNT_TYPE_LABELS;
@@ -68,61 +69,85 @@ function AccountRow({
 export function GroupTile({
   group: { id, name, accounts, sum },
   leftOut,
+  row,
 }: {
+  row?: RenderRow;
   group: AccountGroup<Account>;
   /** Null when the totals are not known. */
   leftOut: ReadonlySet<string> | null;
 }) {
   const investments = id === "investments";
+  const total =
+    sum === null
+      ? null
+      : balanceLabel(id === "debts" ? "other_debt" : "other_asset", {
+          amount: sum,
+          currency: "USD",
+        });
   return (
     <Tile
       name={name}
-      sum={
-        // One investment account shows the same figure right below.
-        sum !== null && (!investments || accounts.length > 1)
-          ? balanceLabel(id === "debts" ? "other_debt" : "other_asset", {
-              amount: sum,
-              currency: "USD",
-            })
-          : null
+      sum={!row && (!investments || accounts.length > 1) ? total : null}
+      action={
+        row &&
+        total && <p className="ml-auto pr-6 text-right font-bold">{total}</p>
       }
       link={
-        investments
+        investments && !row
           ? { href: "/investments", label: "View investments" }
           : undefined
       }
     >
       <ul aria-label={name} className="mt-2 -mb-3 divide-y divide-ink/10">
-        {accounts.map((account) => (
-          <AccountRow
-            key={account.id}
-            account={account}
-            leftOut={
-              leftOut !== null &&
-              (account.archived_at !== null || leftOut.has(account.id))
-            }
-          />
-        ))}
+        {accounts.map((account) =>
+          row ? (
+            row(account, !!leftOut?.has(account.id))
+          ) : (
+            <AccountRow
+              key={account.id}
+              account={account}
+              leftOut={
+                leftOut !== null &&
+                (account.archived_at !== null || leftOut.has(account.id))
+              }
+            />
+          ),
+        )}
       </ul>
     </Tile>
   );
 }
 
 /** One tile per group. The first is often the longest, so it has a column of its own. */
-function Groups({
+export function Groups({
+  row,
   accounts,
   report,
 }: {
   accounts: readonly Account[];
   report: Overview | null;
+  row?: RenderRow;
 }) {
-  const { groups } = accountTotals(accounts, report);
+  const { groups, sides } = accountTotals(accounts, report);
   const leftOut =
     report &&
     new Set([...report.coverage.unavailable, ...report.coverage.unsupported]);
   const [first, ...rest] = groups.map((group) => (
-    <GroupTile key={group.id} group={group} leftOut={leftOut} />
+    <GroupTile row={row} key={group.id} group={group} leftOut={leftOut} />
   ));
+  if (row)
+    return (
+      <>
+        {first}
+        {rest}
+        {report && !sides && (
+          <p className="text-sm text-muted">
+            Group totals are unavailable because the balances and net worth
+            don’t match.
+          </p>
+        )}
+      </>
+    );
   return (
     <div
       className={`grid grid-cols-1 items-start gap-4 wrap-anywhere ${rest.length > 0 ? "lg:grid-cols-2" : ""}`}

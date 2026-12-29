@@ -7,7 +7,8 @@ import { axisFormatter, toPlotNumber } from "../charts/charts-format";
 import { readNetWorth } from "../charts/charts-views";
 import { Ground } from "../hills/ground";
 import { HillsScene } from "../hills/hills-scene";
-import { BESIDE_SUN, Sun } from "../hills/sun";
+import { Birds } from "../hills/birds";
+import { Sun } from "../hills/sun";
 import { scaleOf } from "../hills/hills";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
 import { money, signed } from "./format";
@@ -22,14 +23,30 @@ type Point = Schema["NetWorthPoint"] &
   Partial<Pick<Schema["EstimatedPoint"], "estimated">>;
 
 const tile =
-  "relative flex min-h-[29.5rem] flex-col overflow-hidden rounded-[1.75rem] bg-mint sm:min-h-[34rem]";
+  "relative flex min-h-[31.5rem] flex-col overflow-hidden rounded-[1.75rem] bg-mint sm:min-h-[34rem]";
 const head = "relative z-10 p-5 pb-0 sm:p-8 sm:pb-0";
+
+// Reserve the top line on phones and the right edge on wider screens.
+const skySpace = "sm:pr-[calc(6%+14rem)]";
+function Sky() {
+  return (
+    <>
+      <Sun />
+      <Birds className="right-19 top-6 w-12 sm:right-[calc(6%+8.5rem)] sm:top-12 sm:w-20" />
+    </>
+  );
+}
 
 /** The tile without figures, for a failure or a first step in the same place. */
 export function NetWorthFrame({ children }: { children: ReactNode }) {
   return (
     <div className={tile}>
-      <div className={head + " max-w-xl"}>{children}</div>
+      <div className="[&_circle]:animate-none! [&_g]:animate-none!">
+        <Sky />
+      </div>
+      <div className={`${head} ${skySpace} max-sm:pt-18 max-w-xl`}>
+        {children}
+      </div>
       <div className="relative min-h-40 flex-1">
         <Ground />
       </div>
@@ -270,9 +287,11 @@ export function NetWorth({
   return (
     <div className="scene">
       <div className={tile}>
-        {drawn && <Sun />}
-        <div className={`${head} ${BESIDE_SUN} @container`}>
-          <h2 className="font-semibold sm:text-lg">Net worth</h2>
+        {report && <Sky />}
+        <div className={`${head} ${skySpace} @container`}>
+          <h2 className="font-semibold max-sm:min-h-12 max-sm:pr-28 sm:text-lg">
+            Net worth
+          </h2>
           <SceneAmount amount={report && report.net_worth} />
           {change ? (
             <>

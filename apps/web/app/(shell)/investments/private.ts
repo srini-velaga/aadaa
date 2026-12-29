@@ -4,6 +4,7 @@ import type {
 } from "../../components/investments/accounts";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
+import { readHoldings } from "./holdings";
 import { bankName } from "../accounts/bank-status";
 import { type Bank, isOver } from "../accounts/bank-state";
 
@@ -70,13 +71,7 @@ function missing(
 
 /** Reads the signed-in owner's investments from the browser. */
 export function privateSource(session: Session): InvestmentsSource {
-  const loadHoldings = (id: string) =>
-    readPrivate(session, (api, options) =>
-      api.GET("/v1/accounts/{account_id}/holdings", {
-        ...options,
-        params: { path: { account_id: id } },
-      }),
-    );
+  const loadHoldings = (id: string) => readHoldings(session, id);
   return {
     loadHoldings,
     async loadInvestments() {

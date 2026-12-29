@@ -17,4 +17,5 @@ export type InvestmentsProps =
       data: InvestmentsData;
       /** Whether its dates stand beside the page's title, for an account on its own. */
       beside?: boolean;
+      inline?: boolean;
     };

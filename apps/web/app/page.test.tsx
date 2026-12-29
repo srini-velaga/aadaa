@@ -48,7 +48,8 @@ it("shows every loading state without inventing balances", () => {
   expect(html).not.toContain("Check API");
   expect(html).toMatch(/<h2[^>]*>Net worth<\/h2>/);
   expect(html.match(/Loading net worth…/g)).toHaveLength(1);
-  expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(5);
+  expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(6);
+  expect(html).toContain("Loading accounts");
   expect(html).not.toContain("Unavailable");
   expect(html).toContain("Loading cash flow");
   expect(html).not.toMatch(/local|synthetic/i);

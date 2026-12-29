@@ -12,7 +12,7 @@ Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 
 
 A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
 
-Below net worth, show Alerts, Spending, Cash flow and Looking ahead in that order on phones. On desktop, put Spending above Looking ahead on the left and Alerts above Cash flow on the right. Let the cash flow chart grow with its tile.
+Below the account groups, show Alerts, Spending, Cash flow and Looking ahead in that order on phones. On desktop, put Spending above Looking ahead on the left and Alerts above Cash flow on the right. Let the cash flow chart grow with its tile.
 
 Build Overview tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
@@ -81,6 +81,14 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - The scene settles once when the page opens, under the motion rules below. Keep the exact values in an expandable table.
 
 Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.tsx).
+
+### Accounts on Overview
+
+Net worth is the only headline. Directly below its date and coverage, show Cash, Investments, Other assets and Cards and loans in that order, skipping empty groups. Use one white tile per group with its subtotal aligned above the balances. Use the report date for the list and show exceptions on the row, including older dates, exclusions and archived accounts. Only show subtotals when they reconcile with the report.
+
+Make the entire row a button, including on phones. Open one account at a time for its source, balance history, rewards or positions and valuation coverage. The demo has only the latest balance. Wait for the row to open before reading details. Count a brokerage by its reported balance once. Keep positions without a price in the list. Link to Accounts for adding, importing, editing and managing banks, and to Investments for the full view.
+
+Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. A gap or a selected period never moves the artwork.
 
 ### Fields
 
