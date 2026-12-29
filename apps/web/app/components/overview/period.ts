@@ -123,9 +123,17 @@ export function linkTo(
   onOpen?: OpenTransactions,
   categoryId = "",
 ) {
+  return ledgerLink(range(months), onOpen, categoryId);
+}
+
+export function ledgerLink(
+  dates: ReturnType<typeof range>,
+  onOpen?: OpenTransactions,
+  categoryId = "",
+) {
   const filters = {
     ...EMPTY_TRANSACTION_FILTERS,
-    ...range(months),
+    ...dates,
     categoryId,
   };
   return onOpen

@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { components } from "@finance/api-client";
 import { palette } from "../../palette";
+import { wentOnFrom } from "../focus";
 import { useCategories } from "../category-list";
 import { usualMonth, type Alert } from "../overview/alert-model";
 import { BigAmount } from "../overview/tile";
@@ -29,6 +30,7 @@ import {
   type Line,
   type Period,
 } from "./model";
+import { rememberSelection, returningSelection } from "./return";
 import { Panel } from "./panel";
 import { Pending, useAnswers, type Source } from "./requests";
 export type { Source } from "./requests";
@@ -44,7 +46,12 @@ export function useCashFlow(
   const returnFocus = useRef<() => void>(() => button.current?.focus());
   const button = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      !!history.state?.cashFlow &&
+      !!returningSelection(source),
+  );
   const closing = useRef(false);
   useLayoutEffect(() => {
     if (open) {
@@ -178,7 +185,14 @@ export function View({
   section?: "Spending" | "Cash flow";
   coverage?: (period: Period, asOf: string) => ReactNode;
 }) {
-  const [interval, setIntervalName] = useState<Interval>("month");
+  const [saved] = useState(() => {
+    const value = returningSelection(source);
+    return value?.section === section && !target ? value : undefined;
+  });
+  const [interval, setIntervalName] = useState<Interval>(
+    saved?.interval ?? "month",
+  );
+  const [cursor, setCursor] = useState<number>();
   const [index, setIndex] = useState<number>();
   const [previous, setPrevious] = useState<{
     period: Period;
@@ -200,18 +214,27 @@ export function View({
     source.loadBreakdown(interval),
   );
   const periods = answer?.periods ?? [];
-  const [initial, setInitial] = useState(target);
-  if (initial && answer) {
+  const [initial, setInitial] = useState(target ?? saved);
+  if (initial && saved && section !== saved.section) setInitial(undefined);
+  else if (initial && answer) {
     const start = opening(periods, initial, categories);
     setInitial(undefined);
     setIndex(start.index);
     setCompare(start.compare);
     setPanel(start.panel);
+    setCursor(start.cursor);
   }
   useLayoutEffect(() => {
-    if (target && !initial && window.matchMedia("(width < 700px)").matches)
-      focus("[data-back]");
-  }, [initial, target]);
+    if (
+      initial ||
+      (!saved && !(target && window.matchMedia("(width < 700px)").matches))
+    )
+      return;
+    const back = root.current?.querySelector<HTMLButtonElement>("[data-back]");
+    // The dialog itself takes focus on opening. On the page, leave anyone
+    // who moved to a calendar control while the breakdown loaded there.
+    if (back && !wentOnFrom(section ? back : root.current)) back.focus();
+  }, [initial, target, saved, section]);
   const at = index ?? periods.length - 1;
   const p = periods[at];
   // Keep the last named result above the loading status until the new one arrives.
@@ -219,11 +242,11 @@ export function View({
     ? { period: p, asOf: answer.as_of, interval }
     : previous;
   const key = panel?.category;
+  const detailIndex = key ? (cursor ?? at) : at;
+  const detail = periods[detailIndex];
   const vendors = useAnswers(
-    key && p?.spending != null && (!compare || p.before)
-      ? p.period + ":" + key
-      : undefined,
-    () => source.loadVendors(p.period, key!),
+    key && detail?.spending != null ? detail.period + ":" + key : undefined,
+    () => source.loadVendors(detail.period, key!),
   );
   const sides =
     p && !compare && !spending ? flow(p, categories) : { left: [], right: [] };
@@ -238,6 +261,7 @@ export function View({
     root.current?.querySelector<HTMLButtonElement>(selector)?.focus();
   }
   function pick(line: Line) {
+    setCursor(undefined);
     if (line.key === panel?.key || (line.key === group?.key && line.items)) {
       setPanel(undefined);
       return;
@@ -461,13 +485,31 @@ export function View({
                 <div className="on-ink w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
                   <Panel
                     line={panel}
-                    usual={usualMonth(alerts, interval, p.period, panel.key)}
+                    usual={usualMonth(
+                      alerts,
+                      interval,
+                      detail.period,
+                      panel.key,
+                    )}
+                    asOf={answer.as_of}
+                    onOpen={source.openTransactions}
+                    remember={() =>
+                      rememberSelection(source, {
+                        interval,
+                        section,
+                        compare,
+                        period: p.period,
+                        selected: detail.period,
+                        category: key,
+                      })
+                    }
                     periods={periods}
-                    at={at}
-                    compare={compare}
+                    end={at}
+                    at={detailIndex}
+                    compare={compare && !!detail.before}
                     pick={pick}
                     back={back}
-                    jump={setIndex}
+                    jump={setCursor}
                     {...vendors}
                   />
                 </div>
@@ -476,7 +518,7 @@ export function View({
           )}
         </div>
       </div>
-      {p && answer && coverage?.(p, answer.as_of)}
+      {p && answer && coverage?.(detail, answer.as_of)}
     </>
   );
 }
