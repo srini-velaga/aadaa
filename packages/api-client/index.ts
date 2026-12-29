@@ -499,6 +499,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cash-flow/pace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Flow Pace
+         * @description Compare what was spent so far this month with the usual pace.
+         */
+        get: operations["cash_flow_pace_v1_cash_flow_pace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cash-flow/vendors": {
         parameters: {
             query?: never;
@@ -1006,6 +1026,26 @@ export interface paths {
          * @description The breakdown of the synthetic owner. No sign-in is needed.
          */
         get: operations["demo_cash_flow_breakdown_v1_demo_cash_flow_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/cash-flow/pace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Cash Flow Pace
+         * @description The same for the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_cash_flow_pace_v1_demo_cash_flow_pace_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3920,6 +3960,107 @@ export interface components {
              */
             unsaved: components["schemas"]["UnsavedTransactions"][];
         };
+        /** Pace */
+        Pace: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Days
+             * @description Every day of the month.
+             */
+            days: components["schemas"]["PaceDay"][];
+            /**
+             * Full Months
+             * @description How many the usual pace uses, or how many there are so far.
+             */
+            full_months: number;
+            /**
+             * Held Back By
+             * @description The accounts that are known until that day only. When it is null, those that nothing is known about in this month.
+             */
+            held_back_by: string[];
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /**
+             * Months
+             * @description The full months that the usual pace comes from, newest first.
+             */
+            months: components["schemas"]["PaceMonth"][];
+            /**
+             * Needed Months
+             * @description How many it takes.
+             */
+            needed_months: number;
+            /**
+             * Partial
+             * @description Whether a bank transaction that could not be saved may be missing from this month or the months behind the usual pace.
+             */
+            partial: boolean;
+            /**
+             * Ready In
+             * @description The month in which there will be enough. Null when there are, and when nothing was spent yet.
+             */
+            ready_in: string | null;
+            /**
+             * Through
+             * @description The last day on which every account that is spent from is known. Null when that was before this month, and when nothing was spent.
+             */
+            through: string | null;
+        };
+        /** PaceDay */
+        PaceDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Difference
+             * @description Positive when more was spent than usual.
+             */
+            difference: string | null;
+            /**
+             * Spent
+             * @description From the first of the month until the end of this day. Null after the last day that is known. Negative when refunds are more.
+             */
+            spent: string | null;
+            /**
+             * Usual
+             * @description The middle one of what the full months before had spent by this day. The last day of the month stands for the end of those months. Null until there are enough, and when no day of this month is known.
+             */
+            usual: string | null;
+        };
+        /** PaceMonth */
+        PaceMonth: {
+            /**
+             * By Now
+             * @description Spent by the same day.
+             */
+            by_now: string;
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /**
+             * Total
+             * @description Spent in the whole month.
+             */
+            total: string;
+        };
         /**
          * Page
          * @description The pages behind the sign-in. The same rule for names as above.
@@ -6231,6 +6372,47 @@ export interface operations {
             };
         };
     };
+    cash_flow_pace_v1_cash_flow_pace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pace"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     cash_flow_vendors_v1_cash_flow_vendors_get: {
         parameters: {
             query: {
@@ -7662,6 +7844,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_cash_flow_pace_v1_demo_cash_flow_pace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pace"];
                 };
             };
             /** @description Unavailable */

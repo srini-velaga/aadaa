@@ -21,6 +21,7 @@ import {
 } from "../../components/overview/coverage";
 import { LookingAhead } from "../../components/overview/looking-ahead";
 import { NetWorth, NetWorthFrame } from "../../components/overview/net-worth";
+import { addMonths } from "../../components/overview/period";
 import type {
   OverviewSource,
   OverviewRequests,
@@ -32,6 +33,10 @@ import {
   Frame,
   SpendingScene,
 } from "../../components/spending/monthly-spending";
+import { PaceScene, type Pace } from "../../components/spending/pace";
+
+const spendingViews = ["This month", "History"] as const;
+type SpendingChoice = (typeof spendingViews)[number];
 
 type CashFlowReport = components["schemas"]["CashFlow"];
 
@@ -69,11 +74,37 @@ function Picker({
   );
 }
 
+/** What the scene of Spending shows. */
+function SpendingPicker({
+  view,
+  choose,
+}: {
+  view: SpendingChoice;
+  choose?: (view: SpendingChoice) => void;
+}) {
+  return (
+    <div role="group" aria-label="Spending view" className="mb-2 flex gap-1">
+      {spendingViews.map((name) => (
+        <button
+          key={name}
+          disabled={!choose}
+          aria-pressed={name === view}
+          className="min-h-11 rounded-full px-4 text-muted transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-ink forced-colors:aria-pressed:outline-2"
+          onClick={() => choose?.(name)}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function PendingTrends() {
   return (
     <>
       <Picker section="Spending" />
-      <SpendingScene announce={false} />
+      <SpendingPicker view="This month" />
+      <PaceScene announce={false} />
       <LoadingTile name="Spending" announce={false} />
     </>
   );
@@ -84,8 +115,10 @@ export function Trends({
   flow,
   accounts,
   alerts,
+  pace,
   signedIn = false,
 }: Pick<OverviewRequests, "flow" | "accounts" | "alerts"> & {
+  pace: ReturnType<OverviewSource["loadPace"]>;
   source: OverviewSource;
   signedIn?: boolean;
 }) {
@@ -119,35 +152,76 @@ export function Trends({
     section === "Net worth" ? section : undefined,
     source.loadOverview,
   );
+  const thisMonth = useRequest(pace, source.loadPace);
+  const paced = useAnswer(thisMonth.request);
+  // The history is there for a month that nothing is known about yet, and where the pace
+  // could not be loaded. The demo's API can also be too old to have one.
+  const usable = paced === undefined || !!paced?.through;
+  const [chosen, chooseView] = useState<SpendingChoice>();
+  const view = chosen ?? (usable ? "This month" : "History");
   const calendar = section === "Spending" || section === "Cash flow";
   return (
     <div className="wrap-anywhere">
       <Picker section={section} choose={choose} />
       <div hidden={!calendar} className="space-y-4">
         <div hidden={section !== "Spending"}>
-          <Section
-            {...history}
-            name="Spending history"
-            fallback={<SpendingScene />}
-            failureWrapper={Frame}
-          >
-            {(report) => <SpendingScene report={report} accounts={names} />}
-          </Section>
+          <SpendingPicker view={view} choose={chooseView} />
+          {view === "This month" ? (
+            <Section
+              {...thisMonth}
+              name="Spending this month"
+              fallback={<PaceScene />}
+              failureWrapper={Frame}
+            >
+              {(report) => (
+                <PaceScene
+                  pace={report}
+                  accounts={names}
+                  onOpen={source.openTransactions}
+                >
+                  <PeriodCoverage
+                    source={source}
+                    accounts={names}
+                    period={monthOf(report)}
+                    asOf={report.as_of}
+                  />
+                </PaceScene>
+              )}
+            </Section>
+          ) : (
+            <Section
+              {...history}
+              name="Spending history"
+              fallback={<SpendingScene />}
+              failureWrapper={Frame}
+            >
+              {(report) => <SpendingScene report={report} accounts={names} />}
+            </Section>
+          )}
         </div>
         <View
           target={alert}
           section={section === "Cash flow" ? section : "Spending"}
           source={source}
           alerts={known}
-          coverage={(period, asOf) => (
-            <PeriodCoverage
-              source={source}
-              accounts={names}
-              period={period}
-              asOf={asOf}
-              above={section === "Spending" ? (shown ?? undefined) : undefined}
-            />
-          )}
+          coverage={(period, asOf) =>
+            // Not twice, where the scene has the same month.
+            (section !== "Spending" ||
+              view !== "This month" ||
+              period.period !== paced?.month) && (
+              <PeriodCoverage
+                source={source}
+                accounts={names}
+                period={period}
+                asOf={asOf}
+                above={
+                  section === "Spending" && view === "History"
+                    ? (shown ?? undefined)
+                    : undefined
+                }
+              />
+            )
+          }
         />
         {section === "Spending" && (
           <details
@@ -203,6 +277,14 @@ export function Trends({
   );
 }
 
+function monthOf({ month }: Pace) {
+  return {
+    period: month,
+    start: month + "-01",
+    end: addMonths(month, 1) + "-01",
+  };
+}
+
 // Coverage and exclusions belong to the selected calendar period, even outside the hills.
 function PeriodCoverage({
   period,
@@ -211,7 +293,7 @@ function PeriodCoverage({
   accounts,
   above,
 }: {
-  period: Period;
+  period: Pick<Period, "period" | "start" | "end">;
   asOf: string;
   source: OverviewSource;
   accounts: AccountNames;

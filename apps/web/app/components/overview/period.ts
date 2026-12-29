@@ -33,7 +33,7 @@ export interface OverviewRange {
 }
 
 /** Both as YYYY-MM. */
-function addMonths(month: string, count: number): string {
+export function addMonths(month: string, count: number): string {
   const day = new Date(month + "-01");
   day.setUTCMonth(day.getUTCMonth() + count);
   return day.toISOString().slice(0, 7);
