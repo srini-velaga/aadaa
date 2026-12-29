@@ -4,10 +4,10 @@ Both are worked out from the ledger whenever they are read. The estimate never e
 income, spending or net worth.
 """
 
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal
 from fractions import Fraction
 from uuid import UUID
 
@@ -22,7 +22,11 @@ from financial_core.breakdown import FIRST_DAYS, ZERO, first_days, month_shift
 from financial_core.cash_flow import CashFlow, TransferDecision
 from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import MonthFlow, monthly_cash_flow
-from financial_core.recurring import due_payments, recurring_and_ended
+from financial_core.recurring import (
+    RecurringPayment,
+    due_payments,
+    recurring_and_ended,
+)
 
 # The full months are looked for among this many. Banks send at most two years.
 LOOK_BACK = 24
@@ -42,11 +46,40 @@ _OUTSIDE = frozenset(
 
 
 @dataclass(frozen=True)
+class OtherMonth:
+    """What was spent in one full month, apart from the recurring payments."""
+
+    # Its first day.
+    month: date
+    purchases: tuple[Transaction, ...]
+    # Whether the usual month is this one, or halfway between this and another.
+    middle: bool
+
+    @property
+    def amount(self) -> Money:
+        """Below zero when refunds are more than the purchases."""
+        return _spent_on(self.purchases)
+
+    @property
+    def categories(self) -> tuple[tuple[Category | UUID | None, Money], ...]:
+        """Largest first."""
+        found: dict[Category | UUID | None, list[Transaction]] = defaultdict(list)
+        for row in self.purchases:
+            found[row.shown_category].append(row)
+        totals = [(category, _spent_on(rows)) for category, rows in found.items()]
+        return tuple(sorted(totals, key=lambda t: (-t[1].amount, str(t[0]))))
+
+
+@dataclass(frozen=True)
 class Expected:
     # The recurring payments that are due.
     recurring: Money
     # A usual month of everything else.
     other: Money
+    # What makes up the two: each time a payment is due, soonest first, and the months
+    # that the usual one comes from, newest first.
+    due: tuple[tuple[date, RecurringPayment], ...]
+    months: tuple[OtherMonth, ...]
 
     @property
     def total(self) -> Money:
@@ -161,13 +194,12 @@ def looking_ahead(
             if not payment.dropped
             for row in payment.payments
         }
-        other = usual_month(
-            -sum((r.amount.amount for r in flow.spent if r.id not in apart), Decimal(0))
-            for flow in full
-        )
+        months = _other_months(full, apart)
         expected = Expected(
             recurring=sum((payment.expected for _, payment in due), ZERO),
-            other=Money(other, "USD"),
+            other=Money(usual_month(m.amount.amount for m in months), "USD"),
+            due=tuple(due),
+            months=months,
         )
     elif any(month.flow and month.flow.spent for month in (*earlier, now)):
         missing = NEEDED_MONTHS - len(full)
@@ -187,6 +219,24 @@ def looking_ahead(
     )
 
 
+def _spent_on(rows: Iterable[Transaction]) -> Money:
+    # Refunds are inflows, so they lower it.
+    return sum((ZERO - row.amount for row in rows), ZERO)
+
+
+def _other_months(
+    full: Sequence[tuple[date, CashFlow]], apart: Collection[UUID]
+) -> tuple[OtherMonth, ...]:
+    months = [
+        OtherMonth(month, tuple(r for r in flow.spent if r.id not in apart), False)
+        for month, flow in full
+    ]
+    # The median is the middle one by size, or halfway between the middle two.
+    by_size = sorted(months, key=lambda m: (m.amount.amount, m.month))
+    middle = {by_size[i].month for i in ((len(months) - 1) // 2, len(months) // 2)}
+    return tuple(replace(m, middle=m.month in middle) for m in months)
+
+
 def _spent(*months: MonthFlow) -> list[Transaction]:
     return [row for month in months if month.flow for row in month.flow.spent]
 
@@ -200,7 +250,7 @@ def _known(
 
 def _full_months(
     earlier: Sequence[MonthFlow], now: MonthFlow, first: Mapping[UUID, date]
-) -> list[CashFlow]:
+) -> list[tuple[date, CashFlow]]:
     """The last six in which all spending is known, the newest first.
 
     This is the rule of ADR 0043 for everything that was spent. The month before this
@@ -211,7 +261,7 @@ def _full_months(
         return []
     recent = _spent(earlier[-1], now)
     return [
-        month.flow
+        (month.month, month.flow)
         # Before anything was spent, there is nothing to learn about spending.
         for month in reversed(earlier[spending[0] :])
         if month.flow and _known(month.month, [*recent, *month.flow.spent], first)

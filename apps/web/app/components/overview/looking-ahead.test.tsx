@@ -3,12 +3,13 @@ import { expect, it, vi } from "vitest";
 import { forecast, recurring } from "../../preview/looking-ahead/fixtures";
 import { CategoryList } from "../category-list";
 import { own } from "../../preview/cash-flow/fixtures";
+import { explained } from "./expected-detail";
 import { LookingAhead } from "./looking-ahead";
 import { paymentLink, type Forecast } from "./payments";
 import { demoChoice, PaymentList } from "./recurring";
 
 function tile(data: Forecast) {
-  return render(<LookingAhead {...data} show={vi.fn()} />);
+  return render(<LookingAhead {...data} show={vi.fn()} loadMonth={vi.fn()} />);
 }
 function list(name = "normal", selected?: string) {
   return render(
@@ -24,32 +25,87 @@ it("shows whole estimates, the first three distinct payments and exact savings",
   data.recurring.upcoming.unshift(data.recurring.upcoming[0]);
   const html = tile(data);
   expect(html).toMatch(
-    /Likely costs in January.*\$2,563<.*Recurring.*\$1,620<.*Everything else, as usual.*\$943</,
+    /Likely costs in January.*\$2,563<.*Recurring payments due.*\$1,620<.*Other spending · typical month.*\$943</,
   );
   expect(html).toMatch(
     /Coming up.*Rent,.*Jan 10.*Power company.*about \$87.13.*Phone/,
   );
   expect(html.match(/\?payment=/g)).toHaveLength(3);
+  expect(html).toContain("All 4 payments due");
   expect(html).not.toContain("Netflix");
   expect(html).toMatch(
     /Saved in November.*\$416.53.*42%.*\$116.53 in cash.*\$300.00 to savings and investments/,
   );
 });
-it("leaves nonpositive amounts out of the bar and zero out of the key", () => {
+// What an API without the months and the payments behind the parts answers.
+function older(parts: { total: string; recurring: string; other: string }) {
+  return parts as NonNullable<Forecast["ahead"]["expected"]>;
+}
+it("leaves nonpositive amounts out of the bar and says when nothing is due", () => {
   const data = forecast("none");
   data.ahead.saved = null;
   const html = tile(data);
   expect(html).not.toMatch(
-    /All recurring|Coming up|>Recurring<|Saved in|border-t/,
+    /All recurring|Coming up|>Recurring payments due<|payments due|Saved in|border-t/,
   );
+  expect(html).toContain("No recurring payments forecast for January");
   expect(html.match(/flex-grow:/g)).toHaveLength(1);
-  data.ahead.expected = { total: "100", recurring: "115", other: "-15" };
+  data.ahead.expected = older({
+    total: "100",
+    recurring: "115",
+    other: "-15",
+  });
   const negative = tile(data);
   expect(negative).toContain("-$15");
   expect(negative.match(/flex-grow:/g)).toHaveLength(1);
-  data.ahead.expected = { recurring: "0.25", total: "0.25", other: "0" };
-  expect(tile(data)).not.toContain("$0.25");
-  expect(tile(data)).not.toContain("Everything else");
+  data.ahead.expected = older({
+    recurring: "0.25",
+    total: "0.25",
+    other: "0",
+  });
+  expect(tile(data)).not.toContain("Other spending");
+});
+it("keeps the summary and says so when the details are missing", () => {
+  const data = forecast();
+  data.ahead.expected = older({
+    total: "2563.00",
+    recurring: "1620.00",
+    other: "943.00",
+  });
+  const html = tile(data);
+  expect(html).toContain("Details aren’t available right now.");
+  expect(html).toMatch(/\$2,563<.*Recurring payments due.*\$1,620</);
+  expect(html).not.toMatch(/aria-haspopup="dialog" class="flex min-h-11/);
+});
+it("shows cents when whole dollars would not add up", () => {
+  const data = forecast();
+  data.ahead.expected = older({
+    total: "3.00",
+    recurring: "1.50",
+    other: "1.50",
+  });
+  expect(tile(data)).toMatch(/\$3\.00<.*\$1\.50<.*\$1\.50</);
+});
+it("explains only parts that add up to the estimate", () => {
+  const expected = forecast().ahead.expected!;
+  expect(explained(expected)?.due).toHaveLength(4);
+  expect(explained({ ...expected, recurring: "1.00" })).toBeNull();
+  expect(explained({ ...expected, other: "944.00" })).toBeNull();
+  // Halfway between two months can be half a cent, which is rounded.
+  const months = expected.months.slice(0, 2).map((m, i) => ({
+    ...m,
+    middle: true,
+    amount: i ? "10.00" : "10.01",
+    categories: [{ category: null, amount: i ? "10.00" : "10.01" }],
+  }));
+  const half = {
+    ...expected,
+    due: [],
+    recurring: "0",
+    other: "10.01",
+    total: "10.01",
+  };
+  expect(explained({ ...half, months })).not.toBeNull();
 });
 it("keeps the list reachable while the estimate waits", () => {
   const data = forecast("new");
@@ -180,7 +236,7 @@ it("uses the owner's category icon even before there are three full months", () 
   data.recurring.payments[0].category = own.id;
   const html = render(
     <CategoryList value={[own]}>
-      <LookingAhead {...data} show={vi.fn()} />
+      <LookingAhead {...data} show={vi.fn()} loadMonth={vi.fn()} />
       <PaymentList
         initial={data.recurring}
         source={{ load: async () => null }}

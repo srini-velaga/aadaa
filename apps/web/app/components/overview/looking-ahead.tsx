@@ -1,4 +1,6 @@
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import {
   dayLabel,
   magnitude,
@@ -8,8 +10,14 @@ import {
 } from "../cash-flow-view/model";
 import { CategoryIcon } from "../category";
 import { useCategories } from "../category-list";
-import { toPlotNumber } from "../charts/charts-format";
+import { addAmounts, toPlotNumber } from "../charts/charts-format";
 import { amountDirection } from "../transactions/transactions.format";
+import {
+  DueSheet,
+  explained,
+  OtherSheet,
+  type LoadMonth,
+} from "./expected-detail";
 import { money } from "./format";
 import {
   merchant,
@@ -45,12 +53,53 @@ function Bar({ parts, small = false }: { parts: Part[]; small?: boolean }) {
     </span>
   );
 }
+// Whole dollars, unless the two parts would then seem not to add up to the total.
+function rounded(total: string, parts: string[]) {
+  const whole = (amount: string) => wholeDollars(amount).replace(/[$,]/g, "");
+  const adds = Number(addAmounts(parts.map(whole))) === Number(whole(total));
+  return adds ? wholeDollars : money;
+}
+function Row({
+  color,
+  label,
+  amount,
+  onClick,
+}: {
+  color: string;
+  label: string;
+  amount: string;
+  onClick?: () => void;
+}) {
+  const content = (
+    <>
+      <span className={"size-2.5 shrink-0 rounded-xs " + color} />
+      <span className="min-w-0 flex-1 text-sm text-muted">{label}</span>
+      <span className="font-bold tabular-nums">{amount}</span>
+    </>
+  );
+  const row = "flex min-h-11 w-full items-center gap-2 text-left";
+  return onClick ? (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      className={row + " rounded-lg hover:bg-page focus-visible:outline-2"}
+      onClick={onClick}
+    >
+      {content}
+      <ChevronRight aria-hidden size={18} className="shrink-0 text-muted" />
+    </button>
+  ) : (
+    <div className={row}>{content}</div>
+  );
+}
 function Estimate({
   expected,
   ready_in,
   needed_months,
   full_months,
-}: Forecast["ahead"]) {
+  next_month,
+  show,
+}: Forecast["ahead"] & { show: (sheet: Sheet) => void }) {
   if (!expected)
     return (
       <>
@@ -75,36 +124,60 @@ function Estimate({
         </p>
       </>
     );
+  const detail = explained(expected);
+  const format = rounded(expected.total, [expected.recurring, expected.other]);
+  const none = amountDirection(expected.recurring) === "none";
   const parts = [
-    { amount: expected.recurring, color: "bg-action", label: "Recurring" },
+    {
+      amount: expected.recurring,
+      color: "bg-action",
+      label: "Recurring payments due",
+      sheet: "due" as const,
+      shown: !none,
+    },
     {
       amount: expected.other,
       color: "bg-stone",
-      label: "Everything else, as usual",
+      label: "Other spending · typical month",
+      sheet: "other" as const,
+      // With its months there is something to open, even when it comes to nothing.
+      shown: detail !== null || amountDirection(expected.other) !== "none",
     },
-  ].filter((p) => amountDirection(p.amount) !== "none");
+  ];
   return (
     <>
       <p className="figure mt-4 text-4xl leading-none font-extrabold tracking-tight tabular-nums sm:text-5xl">
-        {wholeDollars(expected.total)}
+        {format(expected.total)}
       </p>
       <Bar parts={parts} />
-      <dl className="mt-3.5 flex flex-wrap gap-x-8 gap-y-2">
-        {parts.map(({ amount, color, label }) => (
-          <div key={label}>
-            <dt className="flex items-center gap-2 text-sm text-muted">
-              <span className={"size-2.5 shrink-0 rounded-xs " + color} />
-              {label}
-            </dt>
-            <dd className="ml-4.5 font-bold tabular-nums">
-              {wholeDollars(amount)}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="mt-2">
+        {parts.map(
+          ({ amount, color, label, sheet, shown }) =>
+            shown && (
+              <Row
+                key={sheet}
+                color={color}
+                label={label}
+                amount={format(amount)}
+                onClick={detail ? () => show(sheet) : undefined}
+              />
+            ),
+        )}
+      </div>
+      {none && (
+        <p className="mt-1 text-sm text-muted">
+          No recurring payments forecast for {periodName(next_month, true)}
+        </p>
+      )}
+      {!detail && (
+        <p className="mt-1 text-sm text-muted">
+          Details aren’t available right now.
+        </p>
+      )}
     </>
   );
 }
+type Sheet = "due" | "other";
 function ComingUp({
   recurring: { payments, upcoming },
   open,
@@ -231,7 +304,18 @@ export function LookingAhead({
   open,
   show,
   forecast = false,
-}: Forecast & { open?: OpenPayment; show: Show; forecast?: boolean }) {
+  loadMonth,
+}: Forecast & {
+  open?: OpenPayment;
+  show: Show;
+  forecast?: boolean;
+  loadMonth: LoadMonth;
+}) {
+  const [sheet, setSheet] = useState<Sheet>();
+  const close = () => setSheet(undefined);
+  const { expected, next_month } = ahead;
+  const detail = expected && explained(expected);
+  const count = detail?.due.length ?? 0;
   return (
     <Tile
       name={forecast ? "Forecast" : "Looking ahead"}
@@ -243,9 +327,37 @@ export function LookingAhead({
           : undefined
       }
     >
-      <Estimate {...ahead} />
+      <Estimate {...ahead} show={setSheet} />
       <ComingUp recurring={recurring} open={open} />
+      {count > 0 && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className="mt-1 flex min-h-11 items-center gap-1 self-start rounded-lg text-sm font-semibold focus-visible:outline-2"
+          onClick={() => setSheet("due")}
+        >
+          {count === 1 ? "1 payment due" : `All ${count} payments due`}
+          <ChevronRight aria-hidden size={18} />
+        </button>
+      )}
       {ahead.saved && <Saved data={ahead.saved} show={show} />}
+      {sheet === "due" && detail && (
+        <DueSheet
+          month={next_month}
+          total={expected!.recurring}
+          due={detail.due}
+          open={open}
+          close={close}
+        />
+      )}
+      {sheet === "other" && detail && (
+        <OtherSheet
+          other={expected!.other}
+          months={detail.months}
+          load={loadMonth}
+          close={close}
+        />
+      )}
     </Tile>
   );
 }

@@ -11,7 +11,7 @@ import {
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
 import { Section, useRequest } from "../../components/report";
 import { breakdown, vendors } from "../cash-flow/fixtures";
-import { forecast, recurring } from "./fixtures";
+import { forecast, purchases, recurring } from "./fixtures";
 
 function TilePreview({ name }: { name: string }) {
   const [initial] = useState(() =>
@@ -31,7 +31,13 @@ function TilePreview({ name }: { name: string }) {
         fallback={<LoadingTile name="Looking ahead" />}
         failureWrapper={FailedTile}
       >
-        {(data) => <LookingAhead {...data} show={show} />}
+        {(data) => (
+          <LookingAhead
+            {...data}
+            show={show}
+            loadMonth={async (month) => purchases(month)}
+          />
+        )}
       </Section>
       {dialog}
     </div>

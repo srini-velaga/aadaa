@@ -70,6 +70,28 @@ def test_the_answer_is_exact_and_private(
     report = call(1, "GET", AHEAD)
     assert report.pop("as_of")
     last = month_shift(this_month(), -1)
+    due, used = report["expected"].pop("due"), report["expected"].pop("months")
+    assert [(d["name"], d["amount"], d["varies"]) for d in due] == [
+        ("Landlord", "1200.00", False)
+    ]
+    assert [(m["amount"], m["middle"], m["transactions"]) for m in used] == [
+        ("300.25", False, 1),
+        ("300.25", True, 1),
+        ("300.25", True, 1),
+        ("300.25", False, 1),
+    ]
+    assert used[0]["categories"] == [{"category": "shopping", "amount": "300.25"}]
+
+    # The purchases of one month are the owner's own, and no other month has any.
+    month = f"{AHEAD}/months/{used[0]['month']}"
+    bought = call(1, "GET", month)
+    assert (bought["month"], bought["amount"]) == (used[0]["month"], "300.25")
+    assert [(t["merchant"], t["amount"]) for t in bought["transactions"]] == [
+        ("Shop b", "-300.25")
+    ]
+    theirs = call(2, "GET", month)["transactions"]
+    assert not {t["id"] for t in theirs} & {t["id"] for t in bought["transactions"]}
+    call(1, "GET", f"{AHEAD}/months/{this_month():%Y-%m}", status=404)
     assert report == {
         "currency": "USD",
         "next_month": f"{month_shift(this_month(), 1):%Y-%m}",
@@ -105,11 +127,10 @@ def test_the_answer_is_exact_and_private(
 
     # A dropped payment goes to the rest, for its owner only.
     call(1, "PUT", f"{RECURRING}/{rents[0]}", json={"dropped": True})
-    assert call(1, "GET", AHEAD)["expected"] == {
-        "total": "1500.25",
-        "recurring": "0",
-        "other": "1500.25",
-    }
+    dropped = call(1, "GET", AHEAD)["expected"]
+    assert dropped.pop("due") == []
+    assert [m["transactions"] for m in dropped.pop("months")] == [2, 2, 2, 2]
+    assert dropped == {"total": "1500.25", "recurring": "0", "other": "1500.25"}
     assert call(2, "GET", AHEAD)["expected"]["recurring"] == "900.00"
 
 
@@ -139,6 +160,7 @@ def test_a_new_account_and_an_empty_one(
 
 def test_it_needs_a_sign_in() -> None:
     assert TestClient(app).get(AHEAD).status_code == 401
+    assert TestClient(app).get(AHEAD + "/months/2026-01").status_code == 401
 
 
 def test_the_demo_has_an_estimate(
@@ -155,7 +177,21 @@ def test_the_demo_has_an_estimate(
         assert response.status_code == 200, response.text
         report = response.json()
         upcoming = client.get("/v1/demo/recurring-payments").json()["upcoming"]
+        months = report["expected"].pop("months")
+        bought = [
+            client.get(f"/v1/demo/looking-ahead/months/{m['month']}").json()
+            for m in months
+        ]
+        assert client.get("/v1/demo/looking-ahead/months/2024-01").status_code == 404
+    listed = report["expected"].pop("due")
     due = sum(Decimal(payment["amount"]) for payment in upcoming)
+    assert sum(Decimal(payment["amount"]) for payment in listed) == due
+    for used, month in zip(months, bought, strict=True):
+        spent = -sum(Decimal(row["amount"]) for row in month["transactions"])
+        assert spent == Decimal(used["amount"]) == Decimal(month["amount"])
+        assert sum(Decimal(c["amount"]) for c in used["categories"]) == spent
+    middle = [Decimal(m["amount"]) for m in months if m["middle"]]
+    assert round(sum(middle) / len(middle), 2) == Decimal("617.54")
     assert report.pop("as_of")
     assert report == {
         "currency": "USD",

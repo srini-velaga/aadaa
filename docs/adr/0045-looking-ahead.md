@@ -75,12 +75,31 @@ account that is used in it or since began more than a week into it.
 - The estimate knows nothing about seasons, or about a price that will change.
 - Months are those of UTC, as in [0041](0041-cash-flow-breakdown.md).
 
+## What the estimate is made of
+
+Added for [RKI-210](https://linear.app/rkive15/issue/RKI-210). The rule above is unchanged; the
+answer now shows what it added up.
+
+- Every time a recurring payment is due next month, with the amount that was counted. A weekly one
+  is there several times.
+- The full months that the rest comes from, each with its amount, its categories and how many
+  transactions make it up. The one or two in the middle are marked. A month's amount can be below
+  zero when refunds are more than purchases; the usual month is never below zero.
+- The transactions of one of those months, read when asked for.
+
+The website shows these only when they add up to the figures: the due payments to the recurring
+part, a month's categories to its amount, the middle months to the rest, and both parts to the
+estimate. The month's transactions have to add up to it too, so a change since the estimate was
+read is said instead of shown.
+
 ## API
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/looking-ahead` | The estimate with its two parts, the full months there are, and what was saved |
+| `GET /v1/looking-ahead` | The estimate with its two parts and what they are made of, the full months there are, and what was saved |
+| `GET /v1/looking-ahead/months/{month}` | The owner's transactions behind one month of the rest; 404 for a month that the estimate doesn't use |
 | `GET /v1/demo/looking-ahead` | The same for the synthetic owner on the last day of the sample |
+| `GET /v1/demo/looking-ahead/months/{month}` | The same for one month |
 
 Nothing is stored, and no migration is needed. The answer is worked out each time it is read. The
 demo has no codes from a bank, so only transfers between its own accounts count as moved.
@@ -88,4 +107,5 @@ demo has no codes from a bank, so only transfers between its own accounts count 
 ## Rollout and rollback
 
 Deploy the API, after 0028 has been applied for [0044](0044-recurring-payments.md). To go back,
-deploy the older one.
+deploy the older one. With an API that doesn't send what the estimate is made of, the website keeps
+the summary and says that details are unavailable.

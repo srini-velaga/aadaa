@@ -268,6 +268,16 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(entries.get_by_role("link")).to_have_count(5)
         expect(ahead.locator(".figure")).to_have_text("$2,319")
         expect(ahead.get_by_role("listitem").first).to_contain_text("Apartment rent")
+        # What the other part is made of, down to the purchases of one month.
+        ahead.get_by_role("button", name=re.compile("^Other spending")).click()
+        other = page.get_by_role("dialog", name="Other spending")
+        expect(other).to_contain_text("$617.54")
+        expect(other.get_by_text("Middle", exact=True)).to_have_count(2)
+        other.locator("summary").first.click()
+        other.get_by_role("button", name=re.compile("^See ")).click()
+        expect(other.locator("details[open] > div > ul").nth(1)).to_be_visible()
+        other.get_by_role("button", name="Close").click()
+        expect(other).to_have_count(0)
         saved = ahead.get_by_role(
             "button", name=re.compile(r"Saved in November \(partial\)")
         )
