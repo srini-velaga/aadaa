@@ -5,120 +5,8 @@
     "coverage": {
       "included": 4,
       "total": 5
-    },
-    "history": [
-      {
-        "period": "2025-01",
-        "amount": "19356.62"
-      },
-      {
-        "period": "2025-02",
-        "amount": "19525.74"
-      },
-      {
-        "period": "2025-03",
-        "amount": "19236.21"
-      },
-      {
-        "period": "2025-04",
-        "amount": "19568.09"
-      },
-      {
-        "period": "2025-05",
-        "amount": "19776.97"
-      },
-      {
-        "period": "2025-06",
-        "amount": "20484.84"
-      },
-      {
-        "period": "2025-07",
-        "amount": "20852.60"
-      },
-      {
-        "period": "2025-08",
-        "amount": null
-      },
-      {
-        "period": "2025-09",
-        "amount": "20918.87"
-      },
-      {
-        "period": "2025-10",
-        "amount": "21533.28"
-      },
-      {
-        "period": "2025-11",
-        "amount": "21912.54"
-      },
-      {
-        "period": "2025-12",
-        "amount": "21429.52"
-      },
-      {
-        "period": "2026-01",
-        "amount": "21429.52"
-      }
-    ]
-  },
-  "transactions": [
-    {
-      "id": "92637d90-1e9c-5d24-8ed4-5e9f58a5882b",
-      "merchant": "Pharmacy",
-      "amount": "-12.40",
-      "currency": "USD",
-      "posted_on": "2025-12-31",
-      "status": "pending",
-      "provider_category": "health",
-      "exclusion": {
-        "kind": "pending",
-        "counterpart_account_id": null
-      }
-    },
-    {
-      "id": "2292c583-e438-5319-baf5-43458c4f3604",
-      "merchant": "Card payment",
-      "amount": "528.67",
-      "currency": "USD",
-      "posted_on": "2025-12-26",
-      "status": "posted",
-      "provider_category": "card_payment",
-      "exclusion": {
-        "kind": "card_payment",
-        "counterpart_account_id": "00000000-0000-0000-0000-000000000065"
-      }
-    },
-    {
-      "id": "c749c7f5-d3fd-565d-82e6-85bc97483a77",
-      "merchant": "Cafe",
-      "amount": "-12.80",
-      "currency": "USD",
-      "posted_on": "2025-12-23",
-      "status": "posted",
-      "provider_category": "dining",
-      "exclusion": null
-    },
-    {
-      "id": "c8c2348f-0819-59ee-aaa2-edccaaada5ff",
-      "merchant": "Fuel",
-      "amount": "-41.75",
-      "currency": "USD",
-      "posted_on": "2025-12-22",
-      "status": "posted",
-      "provider_category": "transport",
-      "exclusion": null
-    },
-    {
-      "id": "39c570a9-ae35-5e44-88bc-d1247cc4682e",
-      "merchant": "Grocer",
-      "amount": "-121.45",
-      "currency": "USD",
-      "posted_on": "2025-12-18",
-      "status": "posted",
-      "provider_category": "groceries",
-      "exclusion": null
     }
-  ],
+  },
   "accounts": [
     {
       "id": "00000000-0000-0000-0000-000000000065",
@@ -141,6 +29,16 @@
       }
     },
     {
+      "id": "00000000-0000-0000-0000-000000000069",
+      "name": "Brokerage",
+      "kind": "investment",
+      "balance": {
+        "amount": "17786.20",
+        "currency": "USD",
+        "as_of": "2026-01-01"
+      }
+    },
+    {
       "id": "00000000-0000-0000-0000-000000000067",
       "name": "Rewards card",
       "kind": "credit_card",
@@ -151,62 +49,105 @@
       }
     }
   ],
-  "investments": {
-    "account_id": "00000000-0000-0000-0000-000000000069",
-    "account_value": {
-      "amount": "17786.20",
-      "as_of": "2026-01-01"
+  "trends": {
+    "total": {
+      "spending": "3283.13"
     },
-    "holdings": {
-      "as_of": "2025-12-31T21:00:00Z",
-      "positions": [
-        {
-          "security_id": "842a6e92-6166-5361-8db1-c4d6a84dc8cd",
-          "name": "Total market fund",
-          "share": "0.667372",
-          "value": {
-            "amount": "10868.95000",
-            "currency": "USD"
-          },
-          "symbol": "SYNTM",
-          "quantity": "84.125",
-          "price": {
-            "amount": "129.20",
-            "currency": "USD"
-          },
-          "status": "valued"
-        },
-        {
-          "security_id": "e40030c4-26b9-5266-8d1e-a85749f46fd9",
-          "name": "Bond fund",
-          "share": "0.184021",
-          "value": {
-            "amount": "2997.00",
-            "currency": "USD"
-          },
-          "symbol": "SYNBD",
-          "quantity": "60",
-          "price": {
-            "amount": "49.95",
-            "currency": "USD"
-          },
-          "status": "valued"
-        },
-        {
-          "security_id": "8a69df38-e0d0-5a92-82f7-d964c45c98a8",
-          "name": "Private note",
-          "share": null,
-          "value": null,
-          "symbol": null,
-          "quantity": "1",
-          "price": null,
-          "status": "unpriced"
-        }
-      ],
-      "cash": {
-        "amount": "2420.25"
+    "coverage": {
+      "included": 3,
+      "total": 5
+    },
+    "months": [
+      {
+        "period": "2025-12",
+        "partial": true
+      }
+    ],
+    "categories": [
+      {
+        "category": "housing",
+        "amount": "1450.00"
+      },
+      {
+        "category": "transport",
+        "amount": "1043.35"
+      },
+      {
+        "category": "groceries",
+        "amount": "264.70"
+      },
+      {
+        "category": "utilities",
+        "amount": "190.55"
+      },
+      {
+        "category": "shopping",
+        "amount": "151.95"
+      },
+      {
+        "category": "dining",
+        "amount": "118.60"
+      },
+      {
+        "category": "health",
+        "amount": "35.00"
+      },
+      {
+        "category": "entertainment",
+        "amount": "28.98"
+      }
+    ]
+  },
+  "transactions": [
+    {
+      "id": "92637d90-1e9c-5d24-8ed4-5e9f58a5882b",
+      "account_id": "00000000-0000-0000-0000-000000000065",
+      "merchant": "Pharmacy",
+      "amount": "-12.40",
+      "currency": "USD",
+      "posted_on": "2025-12-31",
+      "status": "pending",
+      "provider_category": "health",
+      "exclusion": {
+        "kind": "pending",
+        "counterpart_account_id": null
       }
     },
-    "currency": "USD"
-  }
+    {
+      "id": "2292c583-e438-5319-baf5-43458c4f3604",
+      "account_id": "00000000-0000-0000-0000-000000000067",
+      "merchant": "Card payment",
+      "amount": "528.67",
+      "currency": "USD",
+      "posted_on": "2025-12-26",
+      "status": "posted",
+      "provider_category": "card_payment",
+      "exclusion": {
+        "kind": "card_payment",
+        "counterpart_account_id": "00000000-0000-0000-0000-000000000065"
+      }
+    },
+    {
+      "id": "c749c7f5-d3fd-565d-82e6-85bc97483a77",
+      "account_id": "00000000-0000-0000-0000-000000000067",
+      "merchant": "Cafe",
+      "amount": "-12.80",
+      "currency": "USD",
+      "posted_on": "2025-12-23",
+      "status": "posted",
+      "provider_category": "dining",
+      "exclusion": null
+    },
+    {
+      "id": "c8c2348f-0819-59ee-aaa2-edccaaada5ff",
+      "account_id": "00000000-0000-0000-0000-000000000067",
+      "merchant": "Fuel",
+      "amount": "-41.75",
+      "currency": "USD",
+      "posted_on": "2025-12-22",
+      "status": "posted",
+      "provider_category": "transport",
+      "exclusion": null
+    }
+  ]
 }

@@ -23,7 +23,7 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `page` | `#EEF2F0` | Page background |
 | `hairline` | `#E0E8E4` | Lines between the parts of a tile |
 | `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
-| `peach` | `#FFD9BF` | Sky of the spending scene, last section of the homepage |
+| `peach` | `#FFD9BF` | Sky of the spending scene |
 | `action` | `#065B4C` | Net worth hills, the first field |
 | `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field |
 | `stone` | `#B3BCB7` | The field of everything after those |
@@ -281,9 +281,11 @@ On each visit the sun and the hills or fields of a scene rise once and the birds
 
 ## Homepage
 
-The [homepage](../apps/web/app/components/home/home.tsx), [sign-in](../apps/web/app/components/public-frame.tsx) and the [privacy policy](../apps/web/app/privacy/policy.tsx) are the only pages without the app menu. The homepage leads with a headline, not a figure. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `ink` is a mint fill with ink text, and on `mint` it is an ink fill with white text.
+The [homepage](../apps/web/app/components/home/home.tsx), [sign-in](../apps/web/app/components/public-frame.tsx) and the [privacy policy](../apps/web/app/privacy/policy.tsx) are the only pages without the app menu. The homepage makes one invitation: a headline, one sentence and a single “Try the demo” that is whole on the first screen of a small phone. Don’t repeat it further down. Sign in stays quiet at the top, with “By invitation” beside it. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `mint` is an ink fill with white text.
 
-The demo and the private site share it. It asks the API for nothing, so it opens fast and works while the demo is down. The four cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and gaps. They take their figures, icons and hills from the tiles of the app. They are still pictures, so the hills and the fields have no arrow keys, and the hills no table or label for the highest month; the linked page has them. The hills end where their scale starts. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape. Never show a figure that the demo does not show. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo.
+Below the landscape, three cards answer a question each and open the page that answers it: “What do I own?” Overview, “Where did it go?” Trends and “What was that charge?” Transactions. They stand beside each other from 1024px and below each other on phones. The footer says that aadaa is view-only.
+
+The demo and the private site share the page. It asks the API for nothing, so it opens fast and works while the demo is down. The cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and unknown balances. Never show a figure that the demo does not show, or a page that is not in it yet. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape.
 
 ## Sign-in
 
