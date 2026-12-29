@@ -27,7 +27,6 @@ def upgrade() -> None:
         sa.Column("due_on", sa.Date(), nullable=False),
         sa.Column("varies", sa.Boolean(), nullable=False),
         sa.Column("amount", sa.Numeric()),
-        sa.Column("saved_on", sa.Date(), nullable=False),
         sa.Column("turn", sa.Integer(), nullable=False),
         sa.Column("stopped_on", sa.Date()),
         sa.Column("month_day", sa.SmallInteger()),

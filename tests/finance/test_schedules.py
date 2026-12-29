@@ -10,7 +10,13 @@ import pytest
 from financial_core.ledger import Category, Transaction
 from financial_core.recurring import RecurringPayment, due_payments, recurring_payments
 from financial_core.rhythms import Rhythm
-from financial_core.schedules import Schedule, candidates, follow, suggestion
+from financial_core.schedules import (
+    Schedule,
+    candidates,
+    change_rhythm,
+    follow,
+    suggestion,
+)
 from test_breakdown import CARD, CHECKING, OWNER, row, usd
 from test_looking_ahead import OWNED, ahead, parts, shops
 
@@ -31,7 +37,6 @@ def scheduled(
     varies: bool = True,
     amount: str | None = None,
     refused: Iterable[Transaction] = (),
-    saved_on: date = TODAY,
     stopped_on: date | None = None,
 ) -> Schedule:
     return Schedule(
@@ -40,7 +45,6 @@ def scheduled(
         due_on=date.fromisoformat(due_on),
         varies=varies,
         chosen=frozenset(r.id for r in chosen),
-        saved_on=saved_on,
         refused=frozenset(r.id for r in refused),
         amount=usd(amount) if amount else None,
         stopped_on=stopped_on,
@@ -285,7 +289,7 @@ def test_the_31st_stays_when_it_is_saved_in_a_short_month() -> None:
     assert before.next_on == date(2027, 2, 28)
     assert before.schedule and before.schedule.month_day == 31
     # Only the picked payment and the next day are sent back.
-    again = replace(before.schedule, due_on=before.next_on, saved_on=today)
+    again = replace(before.schedule, due_on=before.next_on)
     (after,) = found(rows, again, today=today)
     ends = [date(2027, 2, 28), date(2027, 3, 31), date(2027, 4, 30)]
     for payment in (before, after):
@@ -295,7 +299,7 @@ def test_the_31st_stays_when_it_is_saved_in_a_short_month() -> None:
 def test_a_next_day_soon_after_the_last_payment_keeps_the_older_ones() -> None:
     rows = [bill(f"2026-{m}-10", "50") for m in (10, 11, 12)]
     today = date(2026, 12, 12)
-    schedule = scheduled(rows[2:], "2026-12-20", saved_on=today)
+    schedule = scheduled(rows[2:], "2026-12-20")
     (payment,) = found(rows, schedule, today=today)
     assert payment.payments == tuple(rows)
     assert payment.next_on == date(2026, 12, 20)
@@ -307,6 +311,42 @@ def test_a_next_day_soon_after_the_last_payment_keeps_the_older_ones() -> None:
     (payment,) = found(rows, schedule, today=date(2026, 12, 22))
     assert payment.payments == tuple(rows)
     assert payment.next_on == date(2027, 1, 20)
+
+
+def test_another_rhythm_counts_from_the_last_payment_and_keeps_the_day() -> None:
+    paid, today = [bill("2026-12-10", "600")], date(2026, 12, 14)
+    schedule = scheduled(paid, "2027-01-12")
+    for rhythm, expected in (
+        (Rhythm.YEARLY, (date(2027, 12, 12), 12)),
+        (Rhythm.QUARTERLY, (date(2027, 3, 12), 12)),
+        (Rhythm.WEEKLY, (date(2026, 12, 17), None)),
+    ):
+        assert change_rhythm(schedule, rhythm, paid, today) == expected
+    # The 1st stays, although the payment came a few days before it.
+    schedule = scheduled([bill("2026-10-29", "600")], "2026-12-01")
+    late = [bill("2026-11-29", "600")]
+    assert change_rhythm(schedule, Rhythm.YEARLY, late, today) == (
+        date(2027, 12, 1),
+        1,
+    )
+
+
+def test_a_payment_that_arrives_after_a_late_save_is_the_expected_one() -> None:
+    rows = [bill("2026-12-12", "50")]
+    schedule = scheduled(rows, "2027-01-12", varies=False, amount="55")
+    today = date(2027, 1, 14)
+    # Saved on the 13th, but posted the day before.
+    rows.append(bill("2027-01-12", "58"))
+    (payment,) = found(rows, schedule, today=today)
+    assert payment.payments == tuple(rows) and payment.expected == usd("58")
+    assert payment.next_on == date(2027, 2, 12)
+    # The same when its description is new and the owner picks it.
+    assert follow(schedule, rows, today) == (date(2027, 2, 12), 12)
+    # The typed amount is recognized as well.
+    trial = [bill("2026-11-14", "5"), bill("2026-12-14", "150")]
+    schedule = scheduled(trial[:1], "2026-12-14", varies=False, amount="150")
+    (payment,) = found(trial, schedule, today=date(2026, 12, 16))
+    assert payment.payments == tuple(trial)
 
 
 def test_a_late_payment_never_moves_the_day_that_is_kept() -> None:
@@ -335,7 +375,7 @@ def test_the_owners_day_is_followed_after_new_payments() -> None:
 
 def test_an_account_without_news_does_not_end_it() -> None:
     rows = [bill(f"2026-{m:02}-12", "50") for m in (5, 6, 7)]
-    schedule = scheduled(rows, "2026-08-12", saved_on=date(2026, 7, 20))
+    schedule = scheduled(rows, "2026-08-12")
     (payment,) = recurring_payments(OWNER, OWNED, rows, (), TODAY, schedules=[schedule])
     assert payment.next_on == date(2026, 11, 12)
 

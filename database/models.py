@@ -404,7 +404,6 @@ class BillSchedule(Base):
     varies: Mapped[bool]
     # In USD. Null if the owner did not say what the next one costs.
     amount: Mapped[Decimal | None]
-    saved_on: Mapped[date]
     # A payment that fits two of them belongs to the one with the lower turn.
     turn: Mapped[int]
     stopped_on: Mapped[date | None]

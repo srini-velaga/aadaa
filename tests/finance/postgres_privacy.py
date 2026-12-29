@@ -290,7 +290,7 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         drop_payment(conn, owner, out)
         day = date(2026, 3, 1)
         chosen = frozenset({out})
-        bill = Schedule(UUID(int=904), Rhythm.MONTHLY, day, False, chosen, day)
+        bill = Schedule(UUID(int=904), Rhythm.MONTHLY, day, False, chosen)
         save_schedule(conn, owner, bill)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)

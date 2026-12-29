@@ -156,6 +156,7 @@ export function PaymentList({
   const focus = useRef<string | null | undefined>(selected);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const undo = useRef<HTMLButtonElement>(null);
+  const unsure = useRef(false);
   const { bills } = source;
   const visible = list.payments
     .filter((p) => !p.dropped)
@@ -190,6 +191,12 @@ export function PaymentList({
     }
     wait(false);
   }
+  /** After a change without an answer, because it may have been stored. */
+  async function readAgain() {
+    unsure.current = false;
+    const next = await source.load();
+    if (next) setList(next);
+  }
   /** Stops or removes a schedule, or takes the last change back. */
   async function change(
     before: Payment,
@@ -212,7 +219,10 @@ export function PaymentList({
       setChanged(done ? { before, done } : undefined);
       setOpen(done ? undefined : same?.id);
       setList(answer.list);
-    } else fail(answer.error);
+    } else {
+      fail(answer.error);
+      await readAgain();
+    }
     wait(false);
   }
   function actions(p: Payment, bills: BillSource) {
@@ -228,7 +238,9 @@ export function PaymentList({
         <button
           {...button}
           onClick={() => {
-            if (!busy) edit(p.id);
+            if (busy) return;
+            fail(false);
+            edit(p.id);
           }}
         >
           {p.schedule?.stopped_on ? "Start again" : "Change schedule"}
@@ -324,7 +336,14 @@ export function PaymentList({
                       {bills && editing === p.id ? (
                         <BillForm
                           start={changeBill(p)}
-                          source={bills}
+                          source={{
+                            preview: bills.preview,
+                            save: async (input) => {
+                              const answer = await bills.save(input);
+                              unsure.current = !answer.ok;
+                              return answer;
+                            },
+                          }}
                           onSaved={(next, id) => {
                             focus.current = id;
                             edit(undefined);
@@ -338,6 +357,7 @@ export function PaymentList({
                           onCancel={() => {
                             edit(undefined);
                             focus.current = p.id;
+                            if (unsure.current) void readAgain();
                           }}
                         />
                       ) : (

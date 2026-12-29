@@ -24,11 +24,12 @@ is. Instead, the owner can say which payments are one bill and how often it come
   the others, so a new bill takes none of theirs.
 - **A typed amount** counts beside the one before, for the first payment after the save. So the first
   full price after a trial is recognized.
-- **The next amount** is the last price, or what the owner typed until a payment arrives after that
-  day. For a bill that varies it is the middle one of the last six, from the first payment on.
+- **The next amount** is the last price, or what the owner typed until the next payment joins, on
+  whichever day that was posted. For a bill that varies it is the middle one of the last six, from the first payment on.
 - **The end of a month.** The 31st is the last day of a shorter month, and the 31st again after it.
   If the next day is the last one of a short month, a picked payment on a later day tells which day
   is meant. A later change keeps it, unless the owner chooses another day.
+- **Another rhythm** counts from the last payment and keeps the day of the month that the owner set.
 - **From when.** It counts from the save on. What was posted, income and spending never change.
 - **A bill that does not come** is expected again the next time. After two in a row it has stopped,
   until one comes. That needs news from the account, so a bank that is silent ends nothing. A closed
@@ -59,7 +60,7 @@ A change saves every payment that is ticked as picked, so that saving again can'
 
 | Table | Content |
 | --- | --- |
-| `bill_schedules` | The owner, a random ID, the rhythm, the next day when it was saved, whether it varies, an amount if they typed one, when it was saved and stopped, its turn among the owner's schedules, and the day of the month that is meant behind the last day of a shorter one |
+| `bill_schedules` | The owner, a random ID, the rhythm, the next day when it was saved, whether it varies, an amount if they typed one, when it was stopped, its turn among the owner's schedules, and the day of the month that is meant behind the last day of a shorter one |
 | `bill_payments` | The owner, the schedule, a transaction, and whether it is one of the bill or not |
 
 What fits is worked out each time and not stored. A transaction is one of a single bill. The answers

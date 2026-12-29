@@ -13,7 +13,14 @@ from financial_core.cash_flow import cash_flow
 from financial_core.ledger import Transaction
 from financial_core.recurring import RecurringPayment
 from financial_core.rhythms import Rhythm
-from financial_core.schedules import Schedule, candidates, differ, follow, suggestion
+from financial_core.schedules import (
+    Schedule,
+    candidates,
+    change_rhythm,
+    differ,
+    follow,
+    suggestion,
+)
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -231,14 +238,17 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
     """
     found = known(*access)
     picked = _picked(found, body.schedule_id, body.payments, body.not_payments)
+    picked_ids = set(body.payments)
     guess = suggestion(picked, found.day)
     if body.rhythm and body.rhythm != guess.rhythm:
         guess = suggestion(picked, found.day, body.rhythm)
     next_on, month_day = body.next_on or guess.due_on, body.month_day
     stored = next((s for s in found.schedules if s.id == body.schedule_id), None)
     if stored and not body.next_on:
-        changed = replace(stored, rhythm=body.rhythm or stored.rhythm)
-        next_on, month_day = follow(changed, picked, found.day)
+        if body.rhythm in (None, stored.rhythm):
+            next_on, month_day = follow(stored, picked, found.day)
+        else:
+            next_on, month_day = change_rhythm(stored, body.rhythm, picked, found.day)
     _check_day(next_on, picked)
     schedule = Schedule(
         # A new one gets its ID when it is saved.
@@ -247,18 +257,27 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
         due_on=next_on,
         varies=guess.varies if body.varies is None else body.varies,
         chosen=frozenset(body.payments),
-        saved_on=found.day,
         turn=_last_turn(found),
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
         month_day=month_day,
     )
+    payment = next(p for p in _with(found, schedule) if p.id == schedule.id)
+    # A save picks all that fit, so show it like that.
+    schedule = replace(
+        schedule,
+        chosen=schedule.chosen | {row.id for row in payment.payments},
+        varies=differ(payment.payments) if body.varies is None else body.varies,
+    )
+    if not body.next_on and payment.schedule:
+        schedule = replace(
+            schedule,
+            due_on=payment.next_on or payment.following,
+            month_day=payment.schedule.month_day,
+        )
+    _check_day(schedule.due_on, payment.payments)
     payments = _with(found, schedule)
     payment = next(p for p in payments if p.id == schedule.id)
-    if body.varies is None and differ(payment.payments) != schedule.varies:
-        # One payment was picked, and the others that were found tell more.
-        payments = _with(found, replace(schedule, varies=not schedule.varies))
-        payment = next(p for p in payments if p.id == schedule.id)
     spent = cash_flow(
         found.owner_id,
         found.accounts,
@@ -271,7 +290,7 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
     return BillPreview(
         payment=_item(payment),
         matches=[
-            BillMatch(**dict(_row(row)), picked=row.id in schedule.chosen)
+            BillMatch(**dict(_row(row)), picked=row.id in picked_ids)
             for row in reversed(payment.payments)
         ],
         others=[_row(row) for row in candidates(picked, spent, taken, found.day)],
@@ -300,7 +319,6 @@ def set_schedule(
         due_on=body.next_on,
         varies=body.varies,
         chosen=frozenset(body.payments),
-        saved_on=found.day,
         turn=_last_turn(found),
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
@@ -308,10 +326,8 @@ def set_schedule(
         month_day=body.month_day,
     )
     stored = next((s for s in found.schedules if s.id == schedule_id), None)
-    # A retry keeps when it was saved.
-    if not stored or stored != replace(
-        schedule, saved_on=stored.saved_on, turn=stored.turn
-    ):
+    # A retry keeps its turn.
+    if not stored or stored != replace(schedule, turn=stored.turn):
         if not stored and len(found.schedules) >= MAX_SCHEDULES:
             raise HTTPException(409, "There are too many schedules")
         payments = _with(found, schedule)

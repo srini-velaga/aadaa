@@ -306,7 +306,6 @@ def test_answers_follow_a_replaced_payment_and_stay_with_their_owner(
         due_on=date(2026, 4, 1),
         varies=False,
         chosen=frozenset(),
-        saved_on=date(2026, 3, 9),
         amount=Money(Decimal("12.5"), "USD"),
     )
     stored = {}
@@ -444,7 +443,7 @@ def test_the_migration_keeps_schedules(admin: Engine) -> None:  # noqa: F811
         save_schedule(
             conn,
             DEMO,
-            Schedule(uuid4(), Rhythm.YEARLY, day, True, frozenset({row}), day),
+            Schedule(uuid4(), Rhythm.YEARLY, day, True, frozenset({row})),
         )
     before = everything(admin)
     with pytest.raises(sa.exc.IntegrityError):
