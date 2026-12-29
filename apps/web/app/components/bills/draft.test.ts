@@ -1,7 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Payment } from "../overview/payments";
 import {
   changeBill,
+  chooseDay,
+  chooseRhythm,
   included,
   newBill,
   readAmount,
@@ -53,7 +55,8 @@ const own: Payment = {
     not_payments: ["other"],
     due_on: "2027-01-12",
     amount: "140.00",
-    stopped: false,
+    stopped_on: null,
+    month_day: 31,
   },
 };
 
@@ -66,7 +69,8 @@ it("takes what is suggested, and what the owner chose instead", () => {
     next_on: "2027-01-12",
     varies: true,
     amount: null,
-    stopped: false,
+    stopped_on: null,
+    month_day: null,
   });
   const fixed = { ...draft, varies: false, amount: "$1,250.5" };
   expect(readSchedule(fixed, preview)?.amount).toBe("1250.5");
@@ -111,15 +115,39 @@ it("starts a change from what there is", () => {
     nextOn: "2027-01-12",
     varies: true,
     amount: null,
+    monthDay: null,
+    dayChosen: false,
   });
   expect(changeBill(own)).toMatchObject({
     id: "schedule",
     payments: ["c"],
     notPayments: ["other"],
     amount: "140.00",
+    monthDay: 31,
   });
   // A later payment took the place of the typed amount.
   expect(changeBill({ ...own, expected: "150.00" }).amount).toBeNull();
+});
+
+it("asks for another day when the payment that was due is added", () => {
+  const start = changeBill(own);
+  const late = { ...row("late"), posted_on: "2026-12-20" };
+  const found = { ...preview, payment: own, others: [row("other"), late] };
+  expect(tick(start, found, "late")).toMatchObject({
+    nextOn: null,
+    monthDay: null,
+  });
+  // An older one says nothing about the next day.
+  const old = { ...found, others: [{ ...late, posted_on: "2026-10-12" }] };
+  expect(tick(start, old, "late")).toMatchObject({
+    nextOn: "2027-01-12",
+    monthDay: 31,
+  });
+  expect(chooseRhythm(start, "yearly").nextOn).toBeNull();
+  const chosen = chooseDay(start, "2027-01-15");
+  expect(chosen.monthDay).toBeNull();
+  expect(chooseRhythm(chosen, "yearly").nextOn).toBe("2027-01-15");
+  expect(tick(chosen, found, "late")?.nextOn).toBe("2027-01-15");
 });
 
 it("stops a schedule, and puts back what a change replaced", () => {
@@ -135,14 +163,17 @@ it("stops a schedule, and puts back what a change replaced", () => {
     next_on: "2027-01-12",
     varies: false,
     amount: "140.00",
-    stopped: false,
+    stopped_on: null,
+    month_day: 31,
   };
+  vi.useFakeTimers({ now: new Date(2026, 11, 29, 23) });
   void stopBill(source, own);
+  vi.useRealTimers();
   void undoBill(source, "schedule", own);
   void undoBill(source, "schedule", payment);
   void undoBill(source, "schedule");
   expect(sent).toEqual([
-    { id: "schedule", schedule: { ...before, stopped: true } },
+    { id: "schedule", schedule: { ...before, stopped_on: "2026-12-29" } },
     { id: "schedule", schedule: before },
     "schedule",
     "schedule",

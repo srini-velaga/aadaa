@@ -679,6 +679,10 @@ export function TransactionExplorer({
   );
 
   const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
+  // The details keep the last list, so that a form in them outlives a failed reload.
+  const [lastKnown, setLastKnown] = useState(recurring);
+  if (recurring && recurring !== lastKnown) setLastKnown(recurring);
+  const known = useMemo(() => repeatsOf(lastKnown), [lastKnown]);
 
   return (
     <div ref={explorerRef} className="scroll-mt-4 space-y-3">
@@ -793,11 +797,11 @@ export function TransactionExplorer({
       {selected ? (
         <TransactionDetail
           key={selected.id}
-          repeat={repeats.get(selected.id)}
+          repeat={known.get(selected.id)}
           onOpenPayment={onOpenPayment}
           // Until the list is known, this one could already be in it.
           bills={
-            bills && recurring
+            bills && lastKnown
               ? {
                   preview: bills.preview,
                   save: (input) => saveBill(selected, bills.save(input)),

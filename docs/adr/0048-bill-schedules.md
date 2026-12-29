@@ -20,19 +20,23 @@ is. Instead, the owner can say which payments are one bill and how often it come
 - **One payment for each expected day.** If two fit, the closest amount counts, then the closest day.
   An amount stays out if the payee also charged one that is closer to it beside this bill, because it
   belongs to another subscription. The owner can take a payment out too.
+- **A typed amount** counts beside the one before, for the first payment after the save. So the first
+  full price after a trial is recognized.
 - **The next amount** is the last price, or what the owner typed until a payment arrives after that
   day. For a bill that varies it is the middle one of the last six, from the first payment on.
 - **The end of a month.** The 31st is the last day of a shorter month, and the 31st again after it.
   If the next day is the last one of a short month, a picked payment on a later day tells which day
-  is meant.
+  is meant. A later change keeps it, unless the owner chooses another day.
 - **From when.** It counts from the save on. What was posted, income and spending never change.
 - **A bill that does not come** is expected again the next time. After two in a row it has stopped,
-  until one comes. That needs news from the account, so a bank that is silent ends nothing.
+  until one comes. That needs news from the account, so a bank that is silent ends nothing. A closed
+  account has missed only the days until today, because the bill can go on with another one.
 - **Stopped by the owner.** Its history stays, and what comes after that day is not part of it.
 
 A picked payment that does not count as spending, such as a pending one or one that was left out, is
 no payment of the bill until it does. The same goes for one that was paid back in full within 30
-days. A schedule whose picked payments all went from the ledger is not listed.
+days. A schedule without any payment that counts is not listed, and gives its payments away when
+the owner picks one of them for another bill.
 
 The next month ([0045](0045-looking-ahead.md)) takes every payment of a schedule out of the usual
 month and counts the expected ones instead, as for a recurring payment that was found. An account
@@ -51,7 +55,7 @@ without news makes no difference here.
 
 | Table | Content |
 | --- | --- |
-| `bill_schedules` | The owner, a random ID, the rhythm, the next day when it was saved, whether it varies, an amount if they typed one, when it was saved and when it was stopped |
+| `bill_schedules` | The owner, a random ID, the rhythm, the next day when it was saved, whether it varies, an amount if they typed one, when it was saved and stopped, and the day of the month that is meant behind the last day of a shorter one |
 | `bill_payments` | The owner, the schedule, a transaction, and whether it is one of the bill or not |
 
 What fits is worked out each time and not stored. A transaction is one of a single bill. The answers
@@ -70,7 +74,7 @@ owner by row security and foreign keys, are in the [export](0022-export-and-dele
 | `DELETE /v1/bill-schedules/{id}` | Removes it, and returns the recurring payments |
 | `GET /v1/recurring-payments` | Has the schedule in the payment that it is for |
 
-A payment that already belongs to another schedule is refused, so two tabs can't make one bill twice.
+A payment that already belongs to another listed schedule is refused, so two tabs can't make one bill twice.
 A person can have 100. The demo has none.
 
 ## Rollout

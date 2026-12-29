@@ -17,6 +17,10 @@ export interface Draft {
   nextOn: string | null;
   varies: boolean | null;
   amount: string | null;
+  /** Until the owner chooses a day. The 31st can stand behind the 28th. */
+  monthDay: number | null;
+  /** Whether the owner chose the day, so that nothing else changes it. */
+  dayChosen: boolean;
 }
 
 export type PreviewBill = (draft: Draft) => Promise<
@@ -45,6 +49,8 @@ export const newBill = (transactionId: string): Draft => ({
   nextOn: null,
   varies: null,
   amount: null,
+  monthDay: null,
+  dayChosen: false,
 });
 
 /** What the owner typed is in use until a payment arrives after it. */
@@ -63,8 +69,24 @@ export function changeBill(payment: Payment): Draft {
     nextOn: payment.next_on,
     varies: payment.varies,
     amount: typedAmount(payment),
+    monthDay: schedule?.month_day ?? null,
+    dayChosen: false,
   };
 }
+
+export const chooseDay = (draft: Draft, nextOn: string): Draft => ({
+  ...draft,
+  nextOn,
+  monthDay: null,
+  dayChosen: true,
+});
+
+/** Asks for another day after a change that can move it. */
+const freeDay = (draft: Draft): Draft =>
+  draft.dayChosen ? draft : { ...draft, nextOn: null, monthDay: null };
+
+export const chooseRhythm = (draft: Draft, rhythm: Rhythm): Draft =>
+  freeDay({ ...draft, rhythm });
 
 /** The payments that are ticked, also before the preview follows. */
 export function included(draft: Draft, preview: BillPreview): Set<string> {
@@ -81,9 +103,13 @@ export function tick(
   id: string,
 ): Draft | null {
   const ids = included(draft, preview);
+  const row = [...preview.matches, ...preview.others].find((r) => r.id === id);
+  // One that is as new as the last one can be the payment that was expected.
+  const newest = row && row.posted_on >= preview.payment.last_on;
+  const moved = newest ? freeDay(draft) : draft;
   if (!ids.has(id))
     return {
-      ...draft,
+      ...moved,
       payments: [...draft.payments, id],
       notPayments: draft.notPayments.filter((other) => other !== id),
     };
@@ -92,7 +118,7 @@ export function tick(
   if (next === undefined) return null;
   const payments = draft.payments.filter((other) => other !== id);
   return {
-    ...draft,
+    ...moved,
     payments: payments.length ? payments : [next],
     notPayments: [...draft.notPayments, id],
   };
@@ -122,7 +148,8 @@ export function readSchedule(
     next_on,
     varies,
     amount,
-    stopped: false,
+    stopped_on: null,
+    month_day: draft.monthDay,
   };
 }
 
@@ -137,15 +164,22 @@ function currentSchedule(payment: Payment): BillSchedule | null {
       next_on: payment.next_on ?? schedule.due_on,
       varies,
       amount: typedAmount(payment),
-      stopped: schedule.stopped,
+      stopped_on: schedule.stopped_on,
+      month_day: schedule.month_day,
     }
   );
 }
 
+/** The day where the owner is. */
+const localToday = () => new Intl.DateTimeFormat("en-CA").format(new Date());
+
 export function stopBill(source: BillSource, payment: Payment) {
   const schedule = currentSchedule(payment);
   return schedule
-    ? source.save({ id: payment.id, schedule: { ...schedule, stopped: true } })
+    ? source.save({
+        id: payment.id,
+        schedule: { ...schedule, stopped_on: localToday() },
+      })
     : null;
 }
 

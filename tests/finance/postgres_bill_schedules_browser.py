@@ -89,6 +89,13 @@ def test_a_bill_is_corrected_from_a_transaction(
         expect(form.get_by_role("alert")).to_contain_text("after the last payment")
         due.fill(f"{month_shift(day(0), 1) + timedelta(days=1)}")
         expect(form.get_by_role("alert")).to_have_count(0)
+        # Offline, neither the save nor the list arrives, and the form stays.
+        save = form.get_by_role("button", name="Save schedule")
+        expect(save).to_have_attribute("aria-disabled", "false")
+        page.route("**/api/private/v1/**", fail)
+        save.click()
+        expect(form.get_by_role("alert")).to_contain_text("could not confirm")
+        page.unroute("**/api/private/v1/**")
         form.get_by_role("button", name="Save schedule").click()
         undo = details.get_by_role("button", name="Undo")
         expect(undo).to_be_focused()

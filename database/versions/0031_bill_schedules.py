@@ -29,11 +29,13 @@ def upgrade() -> None:
         sa.Column("amount", sa.Numeric()),
         sa.Column("saved_on", sa.Date(), nullable=False),
         sa.Column("stopped_on", sa.Date()),
+        sa.Column("month_day", sa.SmallInteger()),
         sa.PrimaryKeyConstraint("owner_id", "id"),
         # An older worker does not know this table, and must still erase an owner.
         sa.ForeignKeyConstraint(["owner_id"], ["owners.id"], ondelete="CASCADE"),
         sa.CheckConstraint(f"rhythm IN ({known})", "bill_rhythm"),
         sa.CheckConstraint("amount > 0 AND amount < 'Infinity'", "bill_amount"),
+        sa.CheckConstraint("month_day BETWEEN 1 AND 31", "bill_month_day"),
     )
     op.create_table(
         PAYMENTS,

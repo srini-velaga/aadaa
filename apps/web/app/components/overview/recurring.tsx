@@ -231,7 +231,7 @@ export function PaymentList({
             if (!busy) edit(p.id);
           }}
         >
-          {p.schedule?.stopped ? "Start again" : "Change schedule"}
+          {p.schedule?.stopped_on ? "Start again" : "Change schedule"}
         </button>
         {p.schedule && !p.stopped && (
           <button

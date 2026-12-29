@@ -496,7 +496,7 @@ def own_accounts(person: Person) -> str:
         "next_on": str(tomorrow),
         "varies": False,
         "amount": None,
-        "stopped": False,
+        "stopped_on": None,
     }
     path = f"/v1/bill-schedules/{bill}"
     set_up = Activity.BILL_SCHEDULE_SAVED

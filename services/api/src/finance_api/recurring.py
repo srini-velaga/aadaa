@@ -1,7 +1,7 @@
 """Payments that come back, and those the owner dropped from them. See ADR 0044."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -72,7 +72,10 @@ class BillScheduleItem(BaseModel):
     amount: str | None = Field(
         description="What the next one costs, if the owner said so."
     )
-    stopped: bool = Field(description="The owner stopped it.")
+    stopped_on: date | None = Field(description="When the owner stopped it.")
+    month_day: int = Field(
+        description="The day of the month that is meant, also after a shorter one."
+    )
 
 
 class RecurringItem(BaseModel):
@@ -201,6 +204,12 @@ def known(conn: Connection, owner_id: UUID) -> Known:
     # that is stored in between.
     heard = heard_until(conn, owner_id)
     ledger, decisions = load_ledger(conn, owner_id)
+    # A bank can take back a payment that was picked.
+    ids = {row.id for row in ledger}
+    schedules = [
+        replace(s, chosen=s.chosen & ids, refused=s.refused & ids)
+        for s in load_schedules(conn, owner_id)
+    ]
     return Known(
         owner_id,
         accounts_on(conn, owner_id, today()),
@@ -209,7 +218,7 @@ def known(conn: Connection, owner_id: UUID) -> Known:
         datetime.now(UTC).date(),
         heard,
         dropped_payments(conn, owner_id),
-        load_schedules(conn, owner_id),
+        schedules,
     )
 
 
@@ -235,7 +244,8 @@ def _schedule(schedule: Schedule) -> BillScheduleItem:
         not_payments=sorted(schedule.refused),
         due_on=schedule.due_on,
         amount=_text(schedule.amount),
-        stopped=schedule.stopped_on is not None,
+        stopped_on=schedule.stopped_on,
+        month_day=schedule.month_day or schedule.due_on.day,
     )
 
 

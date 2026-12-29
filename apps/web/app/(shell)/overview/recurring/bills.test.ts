@@ -10,7 +10,8 @@ const schedule = {
   next_on: "2027-01-12",
   varies: true,
   amount: null,
-  stopped: false,
+  stopped_on: null,
+  month_day: null,
 };
 function setup(status = 200, body: object = { data: { payments: [] } }) {
   const answer = vi.fn(async () => ({
@@ -39,6 +40,7 @@ it("sends a draft with its gaps, and a schedule under its own ID", async () => {
       next_on: null,
       varies: null,
       amount: null,
+      month_day: null,
     },
   });
   const list = { payments: [] };

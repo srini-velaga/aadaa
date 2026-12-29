@@ -73,6 +73,8 @@ class Schedule:
     # What the next one costs, if the owner said so.
     amount: Money | None = None
     stopped_on: date | None = None
+    # The day that is meant if due_on is the last one of a shorter month.
+    month_day: int | None = None
 
 
 @dataclass(frozen=True)
@@ -83,10 +85,10 @@ class Claim:
     rows: tuple[Transaction, ...]
     # Which expected day each payment was for. The next one after saving is 0.
     _times: tuple[int, ...]
-    _month_day: int
+    month_day: int
 
     def day(self, time: int) -> date:
-        return _day(self.schedule, self._month_day, time)
+        return _day(self.schedule, self.month_day, time)
 
     @property
     def next_time(self) -> int:
@@ -128,7 +130,7 @@ def _month_day(schedule: Schedule, rows: Iterable[Transaction]) -> int:
     day = schedule.due_on
     if (day + timedelta(days=1)).day != 1:
         return day.day
-    return max([day.day, *(row.posted_on.day for row in rows)])
+    return max(day.day, schedule.month_day or 0, *(row.posted_on.day for row in rows))
 
 
 def _nearest(schedule: Schedule, month_day: int, day: date) -> int:
@@ -228,6 +230,19 @@ def claims(
     return found
 
 
+def _apart(schedule: Schedule, row: Transaction, before: Transaction) -> Decimal:
+    """How far the amount is from the one before, or from what the owner typed."""
+    apart = ratio(row, before)
+    typed = schedule.amount
+    # A later payment took the place of the typed amount.
+    if schedule.varies or not typed or before.posted_on > schedule.saved_on:
+        return apart
+    if row.posted_on <= schedule.saved_on or row.amount.amount >= 0:
+        return apart
+    paid = -row.amount.amount
+    return min(apart, max(paid, typed.amount) / min(paid, typed.amount))
+
+
 def _claim(
     schedule: Schedule,
     chosen: Sequence[Transaction],
@@ -262,7 +277,7 @@ def _claim(
             and row.id not in schedule.refused
             and abs(row.posted_on - day) <= _SLACK[schedule.rhythm]
             and not (schedule.stopped_on and row.posted_on > schedule.stopped_on)
-            and (apart := ratio(row, before)) <= CHANGED
+            and (apart := _apart(schedule, row, before)) <= CHANGED
             # What the payee also charged beside this bill is something else.
             and all(ratio(row, other) >= apart for other in beside)
         ]

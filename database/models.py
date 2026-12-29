@@ -406,7 +406,10 @@ class BillSchedule(Base):
     amount: Mapped[Decimal | None]
     saved_on: Mapped[date]
     stopped_on: Mapped[date | None]
+    # The day that is meant if due_on is the last one of a shorter month.
+    month_day: Mapped[int | None] = mapped_column(sa.SmallInteger)
     __table_args__ = (
+        sa.CheckConstraint("month_day BETWEEN 1 AND 31", name="bill_month_day"),
         sa.CheckConstraint(
             "rhythm IN (" + ", ".join(f"'{rhythm.value}'" for rhythm in Rhythm) + ")",
             name="bill_rhythm",

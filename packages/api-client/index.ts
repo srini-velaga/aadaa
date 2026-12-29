@@ -2073,6 +2073,8 @@ export interface components {
         BillDraft: {
             /** Amount */
             amount?: string | null;
+            /** Month Day */
+            month_day?: number | null;
             /**
              * Next On
              * @description Null asks for a suggestion.
@@ -2156,10 +2158,12 @@ export interface components {
              * @description Null is the last price.
              */
             amount: string | null;
+            /** Month Day */
+            month_day?: number | null;
             /**
              * Next On
              * Format: date
-             * @description When the next one is expected. All later days follow from it. The last day of a short month stands for the 31st if a picked payment was then.
+             * @description When the next one is expected. All later days follow from it.
              */
             next_on: string;
             /**
@@ -2174,10 +2178,10 @@ export interface components {
             payments: string[];
             rhythm: components["schemas"]["Rhythm"];
             /**
-             * Stopped
-             * @description Expect nothing more. The payments until then stay in its history.
+             * Stopped On
+             * @description Expect nothing after this day. Its history until then stays.
              */
-            stopped: boolean;
+            stopped_on: string | null;
             /**
              * Varies
              * @description It costs something else each time, so the middle one counts.
@@ -2201,6 +2205,11 @@ export interface components {
              */
             due_on: string;
             /**
+             * Month Day
+             * @description The day of the month that is meant, also after a shorter one.
+             */
+            month_day: number;
+            /**
              * Not Payments
              * @description Those that seemed to fit, but do not belong to it.
              */
@@ -2211,10 +2220,10 @@ export interface components {
              */
             payments: string[];
             /**
-             * Stopped
-             * @description The owner stopped it.
+             * Stopped On
+             * @description When the owner stopped it.
              */
-            stopped: boolean;
+            stopped_on: string | null;
         };
         /** Breakdown */
         Breakdown: {

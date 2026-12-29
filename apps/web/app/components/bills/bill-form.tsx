@@ -17,6 +17,8 @@ import {
   SECONDARY_BUTTON_CLASS,
 } from "../transactions/transactions.styles";
 import {
+  chooseDay,
+  chooseRhythm,
   included,
   readAmount,
   readSchedule,
@@ -287,7 +289,9 @@ export function BillForm({
         id={`${id}-rhythm`}
         value={draft.rhythm ?? payment.rhythm}
         disabled={saving}
-        onChange={(event) => change({ rhythm: event.target.value as Rhythm })}
+        onChange={(event) =>
+          change(chooseRhythm(draft, event.target.value as Rhythm))
+        }
         className={INPUT_CLASS}
       >
         {Object.entries(rhythmNames).map(([rhythm, label]) => (
@@ -309,7 +313,7 @@ export function BillForm({
         autoComplete="off"
         aria-invalid={badDay}
         aria-describedby={badDay ? `${id}-next-problem` : undefined}
-        onChange={(event) => change({ nextOn: event.target.value })}
+        onChange={(event) => change(chooseDay(draft, event.target.value))}
         className={INPUT_CLASS}
       />
       {badDay && (

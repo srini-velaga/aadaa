@@ -68,6 +68,7 @@ export function billSource(session: Session): BillSource {
               next_on: draft.nextOn,
               varies: draft.varies,
               amount: draft.amount,
+              month_day: draft.monthDay,
             },
           }),
         );

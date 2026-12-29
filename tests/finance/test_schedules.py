@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Iterable
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from itertools import count
 from uuid import UUID
 
@@ -136,7 +136,7 @@ def test_other_subscriptions_of_the_payee_stay_apart() -> None:
     mine, other = sorted(
         found([*ten, *fifteen], schedule), key=lambda p: p.a_year.amount
     )
-    assert mine.payments == tuple(ten) and mine.schedule == schedule
+    assert mine.payments == tuple(ten) and mine.id == schedule.id
     assert other.payments == tuple(fifteen) and other.schedule is None
     # Without the one of this month, the other subscription does not stand for it.
     mine, other = sorted(
@@ -237,6 +237,59 @@ def test_a_late_bill_is_still_expected_and_a_missed_one_goes_on() -> None:
     rows.append(bill("2027-02-11", "52"))
     (payment,) = found(rows, schedule, today=date(2027, 2, 13))
     assert payment.next_on == date(2027, 3, 12)
+
+
+def test_a_closed_account_has_not_missed_what_is_still_to_come() -> None:
+    old = [bill(f"2026-{m:02}-12", "50") for m in (9, 10, 11)]
+    schedule = scheduled(old)
+    closed = [
+        replace(a, archived_at=datetime(2026, 11, 20, tzinfo=UTC))
+        if a.id == CHECKING
+        else a
+        for a in OWNED
+    ]
+
+    def listed(today: date, *rows: Transaction) -> RecurringPayment:
+        (payment,) = recurring_payments(
+            OWNER, closed, [*old, *rows], (), today, schedules=[schedule]
+        )
+        return payment
+
+    assert listed(TODAY).next_on == date(2026, 12, 12)
+    # It goes on with another card, or not at all.
+    moved = row("2026-12-12", "-50", POWER, "City Power", CARD)
+    assert listed(date(2026, 12, 20), moved).next_on == date(2027, 1, 12)
+    assert listed(date(2027, 1, 24)).stopped
+
+
+def test_the_typed_amount_is_recognized_once_it_is_paid() -> None:
+    trial = [bill("2026-11-12", "5")]
+    schedule = scheduled(trial, varies=False, amount="15")
+    later = [bill(day, "15") for day in ("2026-12-12", "2027-01-12")]
+    (payment,) = found([*trial, *later], schedule, today=date(2027, 1, 13))
+    assert payment.payments == (*trial, *later)
+    assert payment.next_on == date(2027, 2, 12)
+    # Then the last price counts again, and the same goes when none was typed.
+    jump = bill("2027-02-12", "40")
+    (payment,) = found([*trial, *later, jump], schedule, today=date(2027, 2, 13))
+    assert jump not in payment.payments
+    (payment,) = found([*trial, *later], scheduled(trial, varies=False))
+    assert payment.payments == tuple(trial)
+
+
+def test_the_31st_stays_when_it_is_saved_in_a_short_month() -> None:
+    picked = [bill("2026-11-28", "50")]
+    joined = [bill(day, "50") for day in ("2026-12-31", "2027-01-31")]
+    rows, today = [*picked, *joined], date(2027, 2, 10)
+    (before,) = found(rows, scheduled(picked, "2026-12-31"), today=today)
+    assert before.next_on == date(2027, 2, 28)
+    assert before.schedule and before.schedule.month_day == 31
+    # Only the picked payment and the next day are sent back.
+    again = replace(before.schedule, due_on=before.next_on, saved_on=today)
+    (after,) = found(rows, again, today=today)
+    ends = [date(2027, 2, 28), date(2027, 3, 31), date(2027, 4, 30)]
+    for payment in (before, after):
+        assert list(payment.due(date.min, date(2027, 5, 1))) == ends
 
 
 def test_an_account_without_news_does_not_end_it() -> None:

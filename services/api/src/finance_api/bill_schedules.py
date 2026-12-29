@@ -14,7 +14,14 @@ from financial_core.ledger import Transaction
 from financial_core.recurring import RecurringPayment
 from financial_core.rhythms import Rhythm
 from financial_core.schedules import Schedule, candidates, suggestion
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from database.bill_schedules import remove_schedule, save_schedule
 from database.ledger import lock_ledger
@@ -70,24 +77,42 @@ Refused = Annotated[
 ]
 
 
+MonthDay = Annotated[
+    int,
+    Field(
+        ge=1,
+        le=31,
+        description=(
+            "The day that is meant if the next one is expected on the last day of a "
+            "shorter month. Null looks at the picked payments."
+        ),
+    ),
+]
+
+
 class BillSchedule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     payments: Picked
     not_payments: Refused
     rhythm: Rhythm
     next_on: Day = Field(
-        description=(
-            "When the next one is expected. All later days follow from it. The last "
-            "day of a short month stands for the 31st if a picked payment was then."
-        )
+        description=("When the next one is expected. All later days follow from it.")
     )
     varies: Annotated[bool, Field(strict=True)] = Field(
         description="It costs something else each time, so the middle one counts."
     )
     amount: Cost | None = Field(description="Null is the last price.")
-    stopped: Annotated[bool, Field(strict=True)] = Field(
-        description="Expect nothing more. The payments until then stay in its history."
+    stopped_on: Day | None = Field(
+        description=("Expect nothing after this day. Its history until then stays.")
     )
+    month_day: MonthDay | None = None
+
+    @field_validator("stopped_on")
+    @classmethod
+    def _not_later(cls, value: date | None) -> date | None:
+        if value and value > today():
+            raise ValueError("A bill can't stop later")
+        return value
 
 
 class BillDraft(BaseModel):
@@ -103,6 +128,7 @@ class BillDraft(BaseModel):
         None, description="Null asks for a suggestion."
     )
     amount: Cost | None = None
+    month_day: MonthDay | None = None
 
 
 class BillMatch(LedgerRow):
@@ -153,9 +179,25 @@ def _elsewhere(
     }
 
 
+def _replaced(found: Known, schedule: Schedule) -> set[UUID]:
+    """Schedules with one of these payments that the owner can't see.
+
+    None of their payments counts any more, such as after a refund, so they aren't
+    listed.
+    """
+    shown = {payment.id for payment in found.payments()}
+    return {
+        other.id
+        for other in found.schedules
+        if other.id not in shown | {schedule.id}
+        and not other.chosen.isdisjoint(schedule.chosen)
+    }
+
+
 def _with(found: Known, schedule: Schedule) -> list[RecurringPayment]:
     """The recurring payments with this schedule beside the others that there are."""
-    others = [s for s in found.schedules if s.id != schedule.id]
+    gone = _replaced(found, schedule) | {schedule.id}
+    others = [s for s in found.schedules if s.id not in gone]
     payments = found.payments([*others, schedule])
     if all(payment.id != schedule.id for payment in payments):
         raise HTTPException(409, "None of these payments counts as spending")
@@ -191,6 +233,7 @@ def preview_schedule(body: BillDraft, access: Access) -> BillPreview:
         saved_on=found.day,
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
+        month_day=body.month_day,
     )
     payments = _with(found, schedule)
     payment = next(p for p in payments if p.id == schedule.id)
@@ -238,16 +281,17 @@ def set_schedule(
         saved_on=found.day,
         refused=frozenset(body.not_payments) - set(body.payments),
         amount=Money(Decimal(body.amount), "USD") if body.amount else None,
-        stopped_on=found.day if body.stopped else None,
+        stopped_on=body.stopped_on,
+        month_day=body.month_day,
     )
     stored = next((s for s in found.schedules if s.id == schedule_id), None)
-    if stored and stored.stopped_on and body.stopped:
-        schedule = replace(schedule, stopped_on=stored.stopped_on)
     # A retry on a later day keeps the first one.
     if not stored or replace(schedule, saved_on=stored.saved_on) != stored:
         if not stored and len(found.schedules) >= MAX_SCHEDULES:
             raise HTTPException(409, "There are too many schedules")
         _with(found, schedule)
+        for other in _replaced(found, schedule):
+            remove_schedule(conn, owner_id, other)
         save_schedule(conn, owner_id, schedule)
     return recurring_list(conn, owner_id)
 

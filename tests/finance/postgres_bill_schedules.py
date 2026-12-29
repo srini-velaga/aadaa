@@ -23,7 +23,7 @@ from sqlalchemy import Connection, Engine
 from database.bill_schedules import forget_payments, load_schedules, save_schedule
 from database.connection import owner_transaction
 from database.demo import DEMO
-from database.ledger import move_transaction
+from database.ledger import move_transaction, remove_transaction
 from database.models import BillPayment, BillSchedule, TransactionRow
 from database.seed import SECOND, seed
 
@@ -67,7 +67,7 @@ def body(rows: list[UUID], **changes: Any) -> dict[str, Any]:
         "next_on": f"{month_shift(day(0), 1)}",
         "varies": True,
         "amount": None,
-        "stopped": False,
+        "stopped_on": None,
     } | changes
 
 
@@ -111,7 +111,8 @@ def test_a_bill_is_previewed_saved_changed_and_removed(
             "not_payments": [],
             "due_on": f"{month_shift(day(0), 1)}",
             "amount": None,
-            "stopped": False,
+            "stopped_on": None,
+            "month_day": month_shift(day(0), 1).day,
         }
         assert answer["a_month"] == "140.00"
         assert {u["id"] for u in answer["upcoming"]} == {schedule_id}
@@ -129,9 +130,14 @@ def test_a_bill_is_previewed_saved_changed_and_removed(
     fixed = body(rows, varies=False, amount="151.20", not_payments=[])
     [payment] = call(1, "PUT", url, json=fixed)["payments"]
     assert payment["expected"] == "151.20" and payment["varies"] is False
-    [payment] = call(1, "PUT", url, json=body(rows, stopped=True))["payments"]
-    assert payment["stopped"] and payment["next_on"] is None
-    assert payment["schedule"]["stopped"] and len(payment["transactions"]) == 3
+    # Taking it back later restores the day on which it was stopped.
+    stopped = body(rows, stopped_on=f"{now() - timedelta(days=1)}")
+    for _ in range(2):
+        [payment] = call(1, "PUT", url, json=stopped)["payments"]
+        assert payment["stopped"] and payment["next_on"] is None
+        assert payment["schedule"]["stopped_on"] == stopped["stopped_on"]
+        assert len(payment["transactions"]) == 3
+        call(1, "DELETE", url)
     for _ in range(2):
         assert call(1, "DELETE", url)["payments"] == []
     assert everything(admin) == before
@@ -184,6 +190,8 @@ def test_what_is_refused(
         {"amount": "NaN"},
         {"varies": 1},
         {"next_on": "soon"},
+        {"month_day": 32},
+        {"stopped_on": f"{now() + timedelta(days=9)}"},
         {"extra": 1},
     )
     for wrong in mistakes:
@@ -291,6 +299,50 @@ def test_answers_follow_a_replaced_payment_and_stay_with_their_owner(
         assert load_schedules(conn, DEMO) == []
     with owner_transaction(runtime, SECOND) as conn:
         assert load_schedules(conn, SECOND) == [stored[SECOND]]
+
+
+def test_a_payment_that_went_away_does_not_block_a_change(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = bills(conn, owners[1])
+    url = f"{BILLS}/{uuid4()}"
+    call(1, "PUT", url, json=body(rows))
+    with admin.begin() as conn:
+        remove_transaction(conn, owners[1], CHECKING, "bill 2")
+    [payment] = call(1, "GET", LIST)["payments"]
+    assert payment["schedule"]["payments"] == sorted(map(str, rows[1:]))
+    call(1, "PUT", url, json=body(rows[1:], varies=False))
+
+
+def test_a_schedule_that_is_not_listed_gives_its_payment_away(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = bills(conn, owners[1])
+    url = f"{BILLS}/{uuid4()}"
+    call(1, "PUT", f"{BILLS}/{uuid4()}", json=body(rows[2:]))
+    with admin.begin() as conn:
+        record(
+            conn,
+            owners[1],
+            "back",
+            "140",
+            merchant=NAMES[2],
+            posted_on=now(),
+            provider_category=Category.UTILITIES,
+        )
+    assert call(1, "GET", LIST)["payments"] == []
+    for draft in (rows[:1], rows):
+        picked = {"payments": [str(row) for row in draft]}
+        call(1, "POST", PREVIEW, json=picked)
+    [payment] = call(1, "PUT", url, json=body(rows))["payments"]
+    assert len(payment["schedule"]["payments"]) == 3
+    assert len(everything(admin)["bill_schedules"]) == 1
 
 
 def test_the_migration_keeps_schedules(admin: Engine) -> None:  # noqa: F811

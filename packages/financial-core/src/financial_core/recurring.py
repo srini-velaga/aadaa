@@ -210,7 +210,8 @@ def recurring_and_ended(
     for claim in claims(schedules, transactions, spent):
         claimed |= {row.id for row in claim.rows}
         until = known[claim.rows[-1].account_id]
-        found.append(_scheduled(claim, own, until, today))
+        # A closed account can't have missed what is still to come, perhaps elsewhere.
+        found.append(_scheduled(claim, own, min(until, today), today))
 
     merchants: dict[str, list[Transaction]] = defaultdict(list)
     for row in spent:
@@ -271,7 +272,8 @@ def _scheduled(
     claim: Claim, own: Mapping[UUID, UUID], until: date, today: date
 ) -> RecurringPayment:
     """The owner says how it goes on, whatever the ledger looks like."""
-    schedule, first = claim.schedule, claim.next_time
+    schedule = replace(claim.schedule, month_day=claim.month_day)
+    first = claim.next_time
     next_on = None
     if not schedule.stopped_on and not claim.missed(until):
         next_on = next(

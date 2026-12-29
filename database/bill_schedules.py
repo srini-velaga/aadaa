@@ -46,6 +46,7 @@ def load_schedules(conn: Connection, owner_id: UUID) -> list[Schedule]:
             refused=frozenset(answers[row.id, False]),
             amount=None if row.amount is None else Money(row.amount, "USD"),
             stopped_on=row.stopped_on,
+            month_day=row.month_day,
         )
         for row in rows.values()
     ]
@@ -68,6 +69,7 @@ def save_schedule(conn: Connection, owner_id: UUID, schedule: Schedule) -> None:
             amount=schedule.amount.amount if schedule.amount else None,
             saved_on=schedule.saved_on,
             stopped_on=schedule.stopped_on,
+            month_day=schedule.month_day,
         )
     )
     conn.execute(
