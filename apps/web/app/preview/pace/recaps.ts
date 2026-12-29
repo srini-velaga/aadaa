@@ -1,6 +1,71 @@
 import type { Recap, Recaps } from "../../components/recap/recap";
 import { CARD } from "./fixtures";
 
+type Parts = NonNullable<NonNullable<Recap["change"]>["parts"]>;
+
+const cafe = {
+  name: "Corner Café",
+  change: "112.00",
+  rest: "33.00",
+  alone: false,
+};
+const parts: Parts = {
+  threshold: "50",
+  headlines: [
+    { part: "kept", category: null, change: "420.00", party: null },
+    {
+      part: "income",
+      category: null,
+      change: "300.00",
+      party: {
+        name: "Synthetic Employer",
+        change: "300.00",
+        rest: "0",
+        alone: true,
+      },
+    },
+    { part: "spending", category: "dining", change: "145.00", party: cafe },
+  ],
+  sources: [
+    {
+      name: "Synthetic Employer",
+      amount: "8000.00",
+      before: "7700.00",
+      change: "300.00",
+    },
+  ],
+  categories: [
+    {
+      category: "housing",
+      amount: "3200.00",
+      before: "3200.00",
+      change: "0",
+      party: null,
+    },
+    {
+      category: "groceries",
+      amount: "2655.00",
+      before: "2780.00",
+      change: "-125.00",
+      party: null,
+    },
+    {
+      category: "travel",
+      amount: "0",
+      before: "140.00",
+      change: "-140.00",
+      party: null,
+    },
+    {
+      category: "dining",
+      amount: "305.00",
+      before: "160.00",
+      change: "145.00",
+      party: cafe,
+    },
+  ],
+};
+
 const december: Recap = {
   month: "2025-12",
   income: "8000.00",
@@ -12,7 +77,7 @@ const december: Recap = {
   undecided: false,
   one_sided: [],
   other_currencies: false,
-  change: { income: "300.00", spending: "-120.00", kept: "420.00" },
+  change: { income: "300.00", spending: "-120.00", kept: "420.00", parts },
   net_worth: {
     change: "1920.00",
     since: "2025-11-30",
@@ -43,7 +108,21 @@ export function recaps(name: string): Recaps | null {
       spending: "512.34",
       kept: "-512.34",
       percent: null,
-      change: { income: "-7700.00", spending: "-5767.66", kept: "-1932.34" },
+      change: {
+        income: "-7700.00",
+        spending: "-5767.66",
+        kept: "-1932.34",
+        parts: {
+          ...parts,
+          headlines: [
+            { ...parts.headlines[1], change: "-7700.00", party: null },
+            { ...parts.headlines[2], change: "-5767.66", party: null },
+            { ...parts.headlines[0], change: "-1932.34" },
+          ],
+          sources: [],
+          categories: [],
+        },
+      },
       net_worth: { ...december.net_worth!, change: "-88.10" },
       rewards: "-0.90",
     },
@@ -56,6 +135,22 @@ export function recaps(name: string): Recaps | null {
       rewards: null,
     },
     unsaved: { percent: null, unsaved: true, change: null },
+    quiet: {
+      change: {
+        income: "0",
+        spending: "12.00",
+        kept: "-12.00",
+        parts: { ...parts, headlines: [], sources: [], categories: [] },
+      },
+    },
+    "old-parts": {
+      // What the API answered before it had them.
+      change: {
+        income: "300.00",
+        spending: "-120.00",
+        kept: "420.00",
+      } as Recap["change"],
+    },
     copies: { percent: null, undecided: true },
     undecided: { percent: null, undecided: true },
     currencies: { percent: null, other_currencies: true, change: null },

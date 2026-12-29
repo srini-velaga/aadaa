@@ -98,7 +98,66 @@ def test_the_review_is_exact_and_private(
         "undecided": False,
         "one_sided": [],
         "other_currencies": False,
-        "change": {"income": "300.00", "spending": "-120.00", "kept": "420.00"},
+        "change": {
+            "income": "300.00",
+            "spending": "-120.00",
+            "kept": "420.00",
+            "parts": {
+                "threshold": "50",
+                "headlines": [
+                    {
+                        "part": "kept",
+                        "category": None,
+                        "change": "420.00",
+                        "party": None,
+                    },
+                    {
+                        "part": "income",
+                        "category": None,
+                        "change": "300.00",
+                        "party": {
+                            "name": "Synthetic shop",
+                            "change": "300.00",
+                            "rest": "0.00",
+                            "alone": True,
+                        },
+                    },
+                    {
+                        "part": "spending",
+                        "category": "housing",
+                        "change": "-120.00",
+                        "party": {
+                            "name": "Synthetic shop",
+                            "change": "-120.00",
+                            "rest": "0.00",
+                            "alone": True,
+                        },
+                    },
+                ],
+                "sources": [
+                    {
+                        "name": "Synthetic shop",
+                        "amount": "8000.00",
+                        "before": "7700.00",
+                        "change": "300.00",
+                    }
+                ],
+                "categories": [
+                    {
+                        "category": "housing",
+                        "amount": "6160.00",
+                        "before": "6280.00",
+                        "change": "-120.00",
+                        "party": {
+                            "name": "Synthetic shop",
+                            "change": "-120.00",
+                            "rest": "0.00",
+                            "alone": True,
+                        },
+                    }
+                ],
+            },
+        },
         # The card owes $1,920 less.
         "net_worth": {
             "change": "1920",
