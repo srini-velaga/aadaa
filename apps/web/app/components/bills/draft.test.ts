@@ -166,7 +166,7 @@ it("asks for another day when the payment that was due is added", () => {
   expect(tick(chosen, found, "late")?.nextOn).toBe("2027-01-15");
 });
 
-it("stops a schedule, and puts back what a change replaced", () => {
+it("stops a schedule, and puts back what a change replaced", async () => {
   const sent: unknown[] = [];
   const source = {
     save: async (input) => (sent.push(input), { ok: false, error: "" }),
@@ -208,4 +208,10 @@ it("stops a schedule, and puts back what a change replaced", () => {
     id: "schedule",
     schedule: { ...before, payments: ["c", "a"] },
   });
+  const all = { ...other.schedule, all_payments: before.payments };
+  sent.length = 0;
+  expect(
+    await undoBill(source, "schedule", own, [{ ...other, schedule: all }]),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("Another") });
+  expect(sent).toEqual([]);
 });

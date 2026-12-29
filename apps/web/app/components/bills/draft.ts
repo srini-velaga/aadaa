@@ -209,12 +209,12 @@ export function stopBill(source: BillSource, payment: Payment) {
  * Puts back what a change replaced. Without a schedule, it is found by itself again.
  * `now` is what there is since. A payment that another schedule took stays there.
  */
-export function undoBill(
+export async function undoBill(
   source: BillSource,
   id: string,
   before?: Payment,
   now: readonly Payment[] = [],
-) {
+): Promise<BillResult> {
   const schedule = before && currentSchedule(before);
   if (!schedule) return source.remove(id);
   const taken = new Set(
@@ -223,5 +223,10 @@ export function undoBill(
     ),
   );
   const payments = schedule.payments.filter((payment) => !taken.has(payment));
+  if (!payments.length)
+    return {
+      ok: false,
+      error: "Another recurring payment has all of these payments now.",
+    };
   return source.save({ id, schedule: { ...schedule, payments } });
 }
