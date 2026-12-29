@@ -60,6 +60,10 @@ export function privateSource(session: Session): OverviewSource {
           params: { query: { interval } },
         }),
       ),
+    loadPace: () =>
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/cash-flow/pace", options),
+      ),
     loadVendors: (period, category) =>
       readPrivate(session, (api, options) =>
         api.GET("/v1/cash-flow/vendors", {
