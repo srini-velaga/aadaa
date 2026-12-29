@@ -56,6 +56,10 @@ def test_browser_filtered_totals(
         sign_in(page, next(iter(USERS)))
         page.goto(url + "/transactions")
         rows = page.locator("[data-transaction-id]")
+        # The order within a day is random, so the refund can be anywhere.
+        purchases = page.locator("tr", has_text="-$5.00").locator(
+            "[data-transaction-id]"
+        )
         results = page.get_by_role("region", name="Results")
         search = page.get_by_role("searchbox")
         totals = results.get_by_label("Totals of all matches")
@@ -88,7 +92,7 @@ def test_browser_filtered_totals(
 
         # A correction changes the rows and the totals together, and keeps the place.
         page.set_viewport_size({"width": 1280, "height": 900})
-        rows.nth(60).focus()
+        purchases.nth(58).focus()
         place = page.evaluate("scrollY")
         assert place > 1000
         page.keyboard.press("Enter")
@@ -96,12 +100,12 @@ def test_browser_filtered_totals(
         expect(totals).to_have_text("Spent$295.00Income$0.00Net-$295.00")
         page.keyboard.press("Escape")
         expect(rows).to_have_count(64)
-        expect(rows.nth(60)).to_be_focused()
+        expect(purchases.nth(58)).to_be_focused()
         assert abs(page.evaluate("scrollY") - place) < 100
 
         # When only the list cannot be read again, the old totals don't stay.
         page.route("**/v1/transactions?**", lambda route: route.abort())
-        rows.nth(60).press("Enter")
+        purchases.nth(58).press("Enter")
         detail.get_by_role("button", name="Count in spending", exact=True).click()
         expect(detail).to_contain_text("Counted in spending again.")
         page.keyboard.press("Escape")
@@ -121,7 +125,7 @@ def test_browser_filtered_totals(
         page.get_by_label("Category", exact=True).select_option(label="Groceries")
         expect(rows).to_have_count(50)
         expect(totals).to_have_text(market)
-        rows.nth(5).press("Enter")
+        purchases.nth(5).press("Enter")
         detail.get_by_label("Your category").select_option(label="Dining")
         detail.get_by_role("button", name="Save category").click()
         expect(detail).to_contain_text("so it leaves the list")
@@ -131,8 +135,8 @@ def test_browser_filtered_totals(
 
         # "Load more" after a list that was not read again also replaces its old rows.
         page.route("**/v1/transactions?**", lambda route: route.abort())
-        moved = rows.nth(5).get_attribute("data-transaction-id")
-        rows.nth(5).press("Enter")
+        moved = purchases.nth(5).get_attribute("data-transaction-id")
+        purchases.nth(5).press("Enter")
         detail.get_by_label("Your category").select_option(label="Dining")
         detail.get_by_role("button", name="Save category").click()
         expect(detail).to_contain_text("so it leaves the list")
