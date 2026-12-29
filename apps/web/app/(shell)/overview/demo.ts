@@ -1,3 +1,4 @@
+import { loadHoldings } from "../../investments";
 import { loadAccounts } from "../../accounts";
 import {
   loadAhead,
@@ -10,6 +11,7 @@ import {
 
 export function demoReports() {
   const source = {
+    loadHoldings,
     loadAccounts,
     loadAhead,
     loadOverview,

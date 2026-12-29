@@ -78,7 +78,8 @@ export function LoadingInvestments({ announce }: { announce?: boolean }) {
   return <LoadingScene size="high" name="investments" announce={announce} />;
 }
 
-function InvestmentAccount({
+export function InvestmentAccount({
+  inline = false,
   account: { name, holdings, notice },
   load,
   alone,
@@ -91,6 +92,7 @@ function InvestmentAccount({
   load: () => Holdings;
   /** Whether it is the only one on the page. */
   alone: boolean;
+  inline?: boolean;
 }) {
   return (
     <section aria-label={name} className="grid grid-cols-1 gap-4">
@@ -99,19 +101,26 @@ function InvestmentAccount({
         {...useRequest(holdings, load)}
         name={`Holdings for ${name}`}
         fallback={
-          <LoadingScene
-            size="high"
-            title={name}
-            name={`holdings for ${name}`}
-          />
+          inline ? (
+            <p className="min-h-32" role="status">
+              Loading holdings…
+            </p>
+          ) : (
+            <LoadingScene
+              size="high"
+              title={name}
+              name={`holdings for ${name}`}
+            />
+          )
         }
-        failureWrapper={FailedScene}
+        failureWrapper={inline ? undefined : FailedScene}
       >
         {(report) => (
           <Investments
             state="ready"
             name={name}
             beside={alone}
+            inline={inline}
             data={{
               currency: report.currency,
               accountValue: report.account_value?.amount ?? null,

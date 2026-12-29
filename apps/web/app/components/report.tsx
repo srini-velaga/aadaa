@@ -33,9 +33,11 @@ export function Retry({
   name,
   retry,
   refreshed = false,
+  announce = true,
 }: {
   name: string;
   retry: () => void;
+  announce?: boolean;
   /** Whether it can replace something that was in use. */
   refreshed?: boolean;
 }) {
@@ -46,7 +48,7 @@ export function Retry({
   }, [refreshed]);
   return (
     <div className="rounded-2xl bg-danger p-4">
-      <p role="alert">{name} could not be loaded.</p>
+      <p role={announce ? "alert" : undefined}>{name} could not be loaded.</p>
       <button
         ref={buttonRef}
         type="button"
@@ -146,11 +148,14 @@ export function Section<T>({
   name,
   fallback,
   failureWrapper: FailureWrapper = Unwrapped,
+  announceFailure = true,
   children,
 }: Pick<ReturnType<typeof useRequest<T>>, "request" | "retry"> & {
   refreshed?: boolean;
   name: string;
   fallback?: ReactNode;
+  /** Only one section announces a shared request failure. */
+  announceFailure?: boolean;
   failureWrapper?: ComponentType<{ name: string; children: ReactNode }>;
   children: (data: T) => ReactNode;
 }) {
@@ -160,7 +165,12 @@ export function Section<T>({
         request={request}
         failure={
           <FailureWrapper name={name}>
-            <Retry name={name} retry={retry} refreshed={refreshed} />
+            <Retry
+              name={name}
+              retry={retry}
+              refreshed={refreshed}
+              announce={announceFailure}
+            />
           </FailureWrapper>
         }
       >

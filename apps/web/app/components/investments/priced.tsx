@@ -55,11 +55,13 @@ function missing(holdings: readonly Holding[], below: readonly string[]) {
 
 /** How much of the reported account value the shares explain, and what is missing. */
 export function PricedTile({
+  inline,
   holdings,
   below,
   accountValue: exactValue,
   currency,
 }: {
+  inline?: boolean;
   holdings: readonly Holding[];
   below: readonly string[];
   accountValue: string | null;
@@ -77,16 +79,26 @@ export function PricedTile({
   return (
     <section
       aria-label="How much has a price"
-      className="min-w-0 rounded-[1.75rem] bg-ink p-5 sm:p-7"
+      className={
+        inline
+          ? "rounded-2xl bg-page p-4"
+          : "min-w-0 rounded-[1.75rem] bg-ink p-5 sm:p-7"
+      }
     >
-      <div className="on-ink flex h-full flex-col">
+      <div className={inline ? "" : "on-ink flex h-full flex-col"}>
         <h3 className="text-xl font-bold tracking-tight">
           How much has a price
         </h3>
-        <p className="mt-4 text-4xl leading-none font-extrabold tracking-tight sm:text-5xl">
+        <p
+          className={
+            inline
+              ? "mt-2 text-xl font-bold"
+              : "mt-4 text-4xl leading-none font-extrabold tracking-tight sm:text-5xl"
+          }
+        >
           {covered ?? UNAVAILABLE}
         </p>
-        {covered && (
+        {!inline && covered && (
           <div aria-hidden="true" className="mt-5 flex h-4 gap-0.5">
             <div
               className="rounded-md bg-mint forced-colors:bg-[CanvasText]"

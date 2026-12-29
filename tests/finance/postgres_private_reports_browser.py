@@ -148,7 +148,7 @@ def test_browser_private_reports(
         expect(main.locator("[data-transaction-id]")).to_have_count(3)
         assert page.url == url + "/transactions"
 
-        page.get_by_role("link", name="Investments").click()
+        page.get_by_role("link", name="Investments", exact=True).click()
         maple = main.get_by_role("region", name="Maple", exact=True)
         willow = main.get_by_role("region", name="Willow", exact=True)
         expect(maple).to_contain_text("$500.00")
@@ -198,7 +198,7 @@ def test_browser_private_reports(
             if asked.count("overview") == 2:
                 asked.remove("overview")
             assert sorted(asked) == expected
-        page.get_by_role("link", name="Investments").click()
+        page.get_by_role("link", name="Investments", exact=True).click()
         expect(maple).to_contain_text("$500.00")
 
         # Signing out in one tab clears both pages, also one that is still loading.
@@ -237,7 +237,7 @@ def test_browser_private_reports(
         expect(alerts).to_have_count(0)
         expect(main).not_to_contain_text(re.compile(r"\$|Unavailable"))
         assert fits(page)
-        page.get_by_role("link", name="Investments").click()
+        page.get_by_role("link", name="Investments", exact=True).click()
         expect(main).to_contain_text("No investment accounts")
         expect(main).not_to_contain_text("$")
         main.get_by_role("link", name="Add an investment account").click()

@@ -255,7 +255,7 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     order = main.locator("[data-tile]").evaluate_all(
         "els => els.map(e=>e.dataset.tile)"
     )
-    assert order == ["Alerts", "Spending", "Cash flow", "Looking ahead"]
+    assert order == ["Cash", "Alerts", "Spending", "Cash flow", "Looking ahead"]
     if width == 1440:
         assert alerts.evaluate("e=>e.offsetTop") == spending.evaluate("e=>e.offsetTop")
         assert ahead.evaluate("e=>e.offsetLeft") == spending.evaluate("e=>e.offsetLeft")
@@ -424,7 +424,7 @@ def test_alert_without_cash_flow_or_names(
     main = page.get_by_role("main")
     expect(main.get_by_role("button", name="Try again: Cash flow")).to_be_visible()
     expect(main).not_to_contain_text("Synthetic savings")
-    expect(main).not_to_contain_text("Accounts could not be loaded")
+    expect(main.get_by_role("button", name="Try again: Accounts")).to_be_visible()
     main.get_by_role("button", name="Paycheck arrived").click()
     dialog = page.get_by_role("dialog", name="Cash flow")
     expect(dialog).to_be_visible()

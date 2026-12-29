@@ -129,15 +129,17 @@ function Missing() {
 
 /** Every position and the cash, with the exact figures behind the fields. */
 export function PositionsTile({
+  inline,
   holdings,
   currency,
 }: {
+  inline?: boolean;
   holdings: readonly Holding[];
   currency: string;
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={TILE_CLASS}>
+    <section aria-labelledby={id} className={inline ? "min-w-0" : TILE_CLASS}>
       <h3 id={id} className="text-xl font-bold tracking-tight">
         Positions and cash
       </h3>

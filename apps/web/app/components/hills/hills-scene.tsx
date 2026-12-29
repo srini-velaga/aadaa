@@ -2,6 +2,7 @@
 
 import { useId, useMemo } from "react";
 import { axisFormatter } from "../charts/charts-format";
+import { Birds } from "./birds";
 import { Ground } from "./ground";
 import { drawHills, type Gap, HEIGHT, scaleOf, WIDTH, yOf } from "./hills";
 import { useSceneSlider } from "./use-scene-slider";
@@ -19,27 +20,16 @@ const down = (y: number) => `${(y / HEIGHT) * 100}%`;
  * They sit above the first gap. Without one they stay on the page, unseen, because a new
  * drawing would fly in again. The label of the highest month hides them on a phone.
  */
-function Birds({ gap, highX }: { gap?: Gap; highX: number }) {
+function GapBirds({ gap, highX }: { gap?: Gap; highX: number }) {
   const near = !gap || Math.abs(gap.middle - highX) < 300;
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 92 50"
-      className={`hills-birds absolute w-12 -translate-x-1/2 translate-y-[-150%] overflow-visible stroke-ink sm:w-20 ${gap ? "" : "invisible"} ${near ? "max-sm:invisible" : ""}`}
+    <Birds
+      className={`w-12 -translate-x-1/2 translate-y-[-150%] sm:w-20 ${gap ? "" : "invisible"} ${near ? "max-sm:invisible" : ""}`}
       style={{
         left: across(gap?.middle ?? WIDTH / 2),
         top: down(gap?.top ?? 0),
       }}
-      fill="none"
-      strokeWidth="4.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <g>
-        <path d="M4 34Q18 30 24 44Q32 28 46 26" />
-        <path d="M58 12Q68 9 72 18Q78 7 88 6" />
-      </g>
-    </svg>
+    />
   );
 }
 
@@ -173,10 +163,12 @@ export function HillsScene({
           style={{ top: down(yOf(value, scale)) }}
         />
       ))}
-      <Birds
-        gap={picture.gaps[0]}
-        highX={highest === null ? Infinity : highX}
-      />
+      {tone === "peach" && (
+        <GapBirds
+          gap={picture.gaps[0]}
+          highX={highest === null ? Infinity : highX}
+        />
+      )}
       <svg
         aria-hidden="true"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
