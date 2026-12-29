@@ -71,6 +71,8 @@ def test_browser_bulk_categories(
         results = page.get_by_role("region", name="Results")
         bar = page.get_by_role("group", name="Selected transactions")
         window = page.get_by_role("dialog")
+        # Also one that is closed but not gone yet, as for a moment on a slow machine.
+        windows = page.locator("dialog")
         change = bar.get_by_role("button", name="Change category")
         ticks = results.get_by_role("checkbox")
 
@@ -146,7 +148,7 @@ def test_browser_bulk_categories(
         page.unroute("**/v1/transactions/categories")
         saves.clear()
         save.dblclick()
-        expect(window).to_have_count(0)
+        expect(windows).to_have_count(0)
         assert len(saves) == 1
         expect(bar).to_contain_text("2 transactions changed to Dining.")
         expect(rows("Dining")).to_have_count(3)
@@ -177,7 +179,7 @@ def test_browser_bulk_categories(
         expect(window).to_contain_text("Open it to change it.")
         shot("selection-preview-desktop")
         page.keyboard.press("Escape")
-        expect(window).to_have_count(0)
+        expect(windows).to_have_count(0)
         expect(change).to_be_focused()
         expect(rows("Groceries")).to_have_count(2)
 
@@ -199,7 +201,7 @@ def test_browser_bulk_categories(
         )
         shot("inline-category-desktop")
         page.keyboard.press("Escape")
-        expect(window).to_have_count(0)
+        expect(windows).to_have_count(0)
         expect(cell).to_be_focused()
         page.keyboard.press("Enter")
         held: list[Route] = []
@@ -211,7 +213,7 @@ def test_browser_bulk_categories(
         expect(window.get_by_role("alert")).to_be_visible()
         page.unroute("**/v1/transactions/*/category")
         page.keyboard.press("Enter")
-        expect(window).to_have_count(0)
+        expect(windows).to_have_count(0)
         expect(rows("Travel")).to_have_count(1)
         expect(rows("Groceries")).to_have_count(1)
         expect(
@@ -225,6 +227,6 @@ def test_browser_bulk_categories(
         page.set_viewport_size({"width": 360, "height": 780})
         rows("Travel").get_by_role("button", name="Change category").click()
         pick("Use original (Groceries)")
-        expect(window).to_have_count(0)
+        expect(windows).to_have_count(0)
         expect(rows("Groceries")).to_have_count(2)
         browser.close()
