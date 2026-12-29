@@ -244,6 +244,12 @@ export function Policy() {
               "Sends our sign-in and security emails. It handles your email address and the emails.",
             ],
             [
+              <Out key="link" alone to={POLICIES.cloudflare}>
+                Cloudflare
+              </Out>,
+              "Checks that you are not a robot when you sign in. It handles your internet address and technical details of your browser, and also uses them to improve that check.",
+            ],
+            [
               <Out key="link" alone to={POLICIES.plaid}>
                 Plaid
               </Out>,

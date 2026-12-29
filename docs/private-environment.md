@@ -241,6 +241,35 @@ Then define `vc` and `add` as in step 4, run `add PASSKEYS on` and publish the w
 Changing the Relying Party ID later makes every passkey useless, so people have to add theirs
 again. Until then they sign in with the codes.
 
+### Robot check
+
+Optional, and only once the website and its privacy page name Cloudflare
+([ADR 0060](adr/0060-robot-check.md)). Keep to this order. The other way round, nobody can sign
+in until the website is published.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Turnstile** and add a
+   widget. The free plan is enough. Cloudflare needs no domain of ours.
+
+   | Field | Value |
+   | --- | --- |
+   | Widget name | `aadaa` |
+   | Hostname | The website's address without `https://`, such as `aadaa-private.vercel.app` |
+   | Widget mode | **Managed** |
+   | Pre-clearance | No |
+
+   It shows a site key and a secret key. The secret key goes to Supabase only.
+2. Define `vc` and `add` as in step 4, run `add TURNSTILE_SITE_KEY SITE_KEY` and publish the
+   website again. The site now sends proof that Supabase doesn't ask for yet. Sign in once with
+   a passkey and once with the codes.
+3. In Supabase, under **Authentication → Attack Protection**, turn on **Enable CAPTCHA
+   protection**, choose **Turnstile by Cloudflare**, paste the secret key and save.
+4. Reload every tab that is open, because older ones don't have the check. Then sign out and
+   sign in again, both ways, on the computer and on a phone. If it fails, turn the
+   setting in Supabase off again. That alone brings sign-in back.
+
+`make check-private` says whether the check is on. To turn it off, start with Supabase, then run
+`vc env rm TURNSTILE_SITE_KEY production --yes --project aadaa-private` and publish.
+
 ## 5. Check it
 
 **With test users.** In Supabase, create a secret key under **Project Settings → API

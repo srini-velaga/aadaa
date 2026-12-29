@@ -51,7 +51,7 @@ function subscribe(listener: () => void) {
 
 /** Sends someone who is signed in to the app instead. */
 export function SignedOutOnly({
-  config: { issuer, publishableKey },
+  config: { issuer, publishableKey, turnstileSiteKey },
   nonce,
   children,
 }: {
@@ -71,11 +71,11 @@ export function SignedOutOnly({
   useEffect(() => {
     try {
       if (!leaving && localStorage.getItem(SESSION_KEY) !== null)
-        endStoredSession({ issuer, publishableKey });
+        endStoredSession({ issuer, publishableKey, turnstileSiteKey });
     } catch {
       // A browser that blocks site data has stored nothing.
     }
-  }, [leaving, issuer, publishableKey]);
+  }, [leaving, issuer, publishableKey, turnstileSiteKey]);
   // The script above hides the document, which the next page may still use.
   useEffect(
     () => () => {

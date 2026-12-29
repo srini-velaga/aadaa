@@ -57,3 +57,25 @@ it.each([
     if (key) expect(String(error)).not.toContain(key);
   }
 });
+
+it("takes the site key of the robot check, and never its secret key", () => {
+  const issuer = "https://synthetic.supabase.co/auth/v1";
+  const key = "sb_publishable_synthetic";
+  vi.stubEnv("TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+  expect(configure(issuer, key)).toEqual({
+    issuer,
+    publishableKey: key,
+    passkeys: false,
+    turnstileSiteKey: "1x00000000000000000000AA",
+  });
+  // On the demo it changes nothing.
+  expect(configure()).toBeNull();
+  const secret = "1x0000000000000000000000000000000AA";
+  vi.stubEnv("TURNSTILE_SITE_KEY", secret);
+  expect(() => configure(issuer, key)).toThrow(/^Set TURNSTILE_SITE_KEY/);
+  try {
+    configure(issuer, key);
+  } catch (error) {
+    expect(String(error)).not.toContain(secret);
+  }
+});
