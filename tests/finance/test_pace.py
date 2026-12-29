@@ -124,6 +124,14 @@ def test_huge_amounts_keep_their_cents() -> None:
         ]
     )
     assert (spent(found, 1), spent(found, 2)) == (f"{huge}.30", f"{huge}.33")
+    # Four full months, so the usual one is halfway between two of them.
+    cents = {8: "10", 9: "20", 10: "40", 11: "50", 12: "10"}
+    found = pace([row(f"2026-{m:02}-01", f"-{huge}.{c}") for m, c in cents.items()])
+    assert (now(found).spent, now(found).usual) == (
+        usd(f"{huge}.10"),
+        usd(f"{huge}.30"),
+    )
+    assert now(found).difference == usd("-0.20")
 
 
 def test_only_the_newest_six_full_months_count() -> None:

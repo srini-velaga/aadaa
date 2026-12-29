@@ -155,7 +155,7 @@ function Picture({
           <path d={spent.hill} />
         </clipPath>
         <g>
-          <path data-part="hill" d={spent.hill} className="fill-ink" />
+          <path data-part="hill" d={spent.hill} className="fill-dusk" />
           {/* Drawn once more in the color of the sky where the hill is behind it. */}
           {["stroke-ink", "stroke-peach"].map((color, inside) => (
             <path
@@ -217,7 +217,7 @@ function Picture({
       )}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 bottom-3 h-5 text-xs leading-5 text-white tabular-nums sm:text-sm sm:leading-5 forced-colors:bg-[Canvas]"
+        className="absolute inset-x-0 bottom-3 h-5 text-xs leading-5 text-paper tabular-nums sm:text-sm sm:leading-5 forced-colors:bg-[Canvas]"
       >
         {numbered(days.length, current + 1).map((number) => (
           <span
