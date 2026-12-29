@@ -7,7 +7,7 @@ stored, by the ID, which stays the same for as long as the alert says the same t
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from enum import StrEnum
 from statistics import median
 from uuid import UUID, uuid5
@@ -224,7 +224,13 @@ def _early(
 
 def usual_month(full: Iterable[Decimal]) -> Decimal:
     """The middle one of what the last six full months cost. It is never below zero."""
-    return max(median(full), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
+    full = list(full)
+    with localcontext() as context:
+        # Room for every digit, for the sum of the middle two and for their half.
+        whole = max((amount.adjusted() for amount in full), default=0)
+        places = max((-int(a.as_tuple().exponent) for a in full), default=0)
+        context.prec = max(context.prec, whole + places + 4)
+        return max(median(full), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
 
 
 def _category_alert(

@@ -27,6 +27,7 @@ from .linking import router as linking
 from .looking_ahead import router as looking_ahead
 from .overview import router as overview
 from .own_categories import router as own_categories
+from .pace import router as pace
 from .pages import router as pages
 from .passkeys import router as passkeys
 from .paydays import router as paydays
@@ -46,6 +47,7 @@ app.include_router(holdings)
 app.include_router(overview)
 app.include_router(review)
 app.include_router(breakdown)
+app.include_router(pace)
 app.include_router(alerts)
 app.include_router(recurring)
 app.include_router(bill_schedules)
