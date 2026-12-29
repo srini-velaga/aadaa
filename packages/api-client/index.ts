@@ -2201,7 +2201,7 @@ export interface components {
             /**
              * Due On
              * Format: date
-             * @description When the next one was expected on the day it was saved.
+             * @description The next day that follows from it, also while it is stopped. Saving a schedule that was removed with this day brings it back.
              */
             due_on: string;
             /**

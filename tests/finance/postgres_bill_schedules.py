@@ -320,6 +320,34 @@ def test_a_change_keeps_the_day_that_the_owner_set(
     assert date.fromisoformat(shown["next_on"]).day == 1
 
 
+def test_one_that_stopped_by_itself_can_be_brought_back(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = bills(conn, owners[1])
+        # The account goes on, but the bill last came four months ago.
+        for ago, row_id in zip((6, 5, 4), rows, strict=True):
+            conn.execute(
+                sa.update(TransactionRow)
+                .where(TransactionRow.id == row_id)
+                .values(posted_on=day(ago))
+            )
+        record(conn, owners[1], "shop", posted_on=now(), merchant=None)
+    url = f"{BILLS}/{uuid4()}"
+    # The others came after the first expected day.
+    first = body(rows[:1], next_on=f"{day(5)}")
+    [payment] = call(1, "PUT", url, json=first)["payments"]
+    assert payment["stopped"] and payment["next_on"] is None
+    call(1, "DELETE", url)
+    assert len(payment["transactions"]) == 2
+    paid = [row["id"] for row in payment["transactions"]]
+    listed = body(paid, next_on=payment["schedule"]["due_on"])
+    [again] = call(1, "PUT", url, json=listed)["payments"]
+    assert again["stopped"] and again["transactions"] == payment["transactions"]
+
+
 def test_a_payment_that_went_away_does_not_block_a_change(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

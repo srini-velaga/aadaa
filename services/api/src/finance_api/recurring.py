@@ -68,7 +68,10 @@ class BillScheduleItem(BaseModel):
         description="Those that seemed to fit, but do not belong to it."
     )
     due_on: date = Field(
-        description="When the next one was expected on the day it was saved."
+        description=(
+            "The next day that follows from it, also while it is stopped. Saving a "
+            "schedule that was removed with this day brings it back."
+        )
     )
     amount: str | None = Field(
         description="What the next one costs, if the owner said so."
@@ -241,11 +244,11 @@ def _row(row: Transaction) -> LedgerRow:
     )
 
 
-def _schedule(schedule: Schedule) -> BillScheduleItem:
+def _schedule(schedule: Schedule, payment: RecurringPayment) -> BillScheduleItem:
     return BillScheduleItem(
         payments=sorted(schedule.chosen),
         not_payments=sorted(schedule.refused),
-        due_on=schedule.due_on,
+        due_on=payment.next_on or payment.following,
         amount=_text(schedule.amount),
         stopped_on=schedule.stopped_on,
         month_day=schedule.month_day or schedule.due_on.day,
@@ -270,7 +273,7 @@ def _item(payment: RecurringPayment) -> RecurringItem:
         a_month=_amount(payment.a_month),
         a_year=_amount(payment.a_year),
         transactions=[_row(r) for r in payment.payments[: -MAX_LISTED - 1 : -1]],
-        schedule=_schedule(payment.schedule) if payment.schedule else None,
+        schedule=_schedule(payment.schedule, payment) if payment.schedule else None,
     )
 
 

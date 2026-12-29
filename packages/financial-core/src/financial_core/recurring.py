@@ -122,6 +122,11 @@ class RecurringPayment:
         """One that is not monthly is spread over the months."""
         return _usd(self.a_year.amount / 12)
 
+    @property
+    def following(self) -> date:
+        """The next expected day after the payments, also if it has stopped."""
+        return self._day(1)
+
     def due(self, start: date, end: date) -> Iterator[date]:
         """The expected days from start up to, but not including, end."""
         if self.next_on is None:
