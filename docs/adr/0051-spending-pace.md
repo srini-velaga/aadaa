@@ -1,4 +1,4 @@
-# 0048 · Am I spending faster than usual?
+# 0051 · Am I spending faster than usual?
 
 For [RKI-224](https://linear.app/rkive15/issue/RKI-224). Trends compares what was spent so far this
 month with the usual pace, day by day. The code is `financial_core.pace`. The screen is

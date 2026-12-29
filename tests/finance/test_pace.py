@@ -1,4 +1,4 @@
-"""This month's spending beside the usual pace. See ADR 0048."""
+"""This month's spending beside the usual pace. See ADR 0051."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace

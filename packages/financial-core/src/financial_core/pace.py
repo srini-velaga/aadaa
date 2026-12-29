@@ -1,4 +1,4 @@
-"""What was spent so far this month, beside the usual pace. See ADR 0048."""
+"""What was spent so far this month, beside the usual pace. See ADR 0051."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass

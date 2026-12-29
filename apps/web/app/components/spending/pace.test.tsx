@@ -32,6 +32,19 @@ describe("spending beside the usual pace", () => {
     expect(text(html)).toContain("Dec 19, 2026–$2,460.00");
   });
 
+  it("keeps every digit in the tables", () => {
+    const exact = pace("below")!;
+    exact.days[17].spent = "2140.005";
+    exact.months[0] = {
+      ...exact.months[0],
+      by_now: "2460.125",
+      total: "3.4567",
+    };
+    const html = text(render(<PaceScene pace={exact} accounts={accounts} />));
+    expect(html).toContain("Dec 18, 2026$2,140.005$2,460.00");
+    expect(html).toContain("November 2026$2,460.125$3.4567");
+  });
+
   it("opens the transactions from the first until that day", () => {
     expect(show("below")).toContain(
       'href="/transactions?start=2026-12-01&amp;end=2026-12-19"',

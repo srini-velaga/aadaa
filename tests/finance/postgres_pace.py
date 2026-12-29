@@ -1,6 +1,6 @@
 """This month's spending beside the usual pace, against a fresh PostgreSQL container.
 
-See ADR 0048.
+See ADR 0051.
 """
 
 from calendar import monthrange

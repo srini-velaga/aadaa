@@ -11,7 +11,7 @@ import { drawHills, GROUND, HEIGHT, scaleOf, WIDTH, yOf } from "../hills/hills";
 import { BESIDE_SUN, Sun } from "../hills/sun";
 import { useSceneSlider } from "../hills/use-scene-slider";
 import type { AccountNames } from "../overview/coverage";
-import { money } from "../overview/format";
+import { exactMoney, money } from "../overview/format";
 import { ledgerLink, type OpenTransactions } from "../overview/period";
 import { SceneAmount } from "../overview/tile";
 import {
@@ -269,8 +269,8 @@ function Data({ pace }: { pace: Pace }) {
                   <th scope="row" className="py-2 pr-4 font-normal">
                     {periodName(month)}
                   </th>
-                  <td className={cell}>{money(by_now)}</td>
-                  <td className={cell}>{money(total)}</td>
+                  <td className={cell}>{exactMoney(by_now)}</td>
+                  <td className={cell}>{exactMoney(total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -299,8 +299,12 @@ function Data({ pace }: { pace: Pace }) {
                 <th scope="row" className="py-2 pr-4 font-normal">
                   {date(day)}
                 </th>
-                <td className={cell}>{spent === null ? "–" : money(spent)}</td>
-                <td className={cell}>{usual === null ? "–" : money(usual)}</td>
+                <td className={cell}>
+                  {spent === null ? "–" : exactMoney(spent)}
+                </td>
+                <td className={cell}>
+                  {usual === null ? "–" : exactMoney(usual)}
+                </td>
               </tr>
             ))}
           </tbody>
