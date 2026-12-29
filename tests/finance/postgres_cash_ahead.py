@@ -276,6 +276,30 @@ def test_one_that_has_left_can_only_be_removed(
     assert call(1, "DELETE", url)["planned"] == []
 
 
+def test_one_that_has_arrived_can_only_be_removed(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    savings = UUID(int=790)
+    with admin.begin() as conn:
+        add_account(conn, owners[1], savings.int, kind="savings")
+        for each in (savings, CHECKING):
+            read = now() - timedelta(days=1)
+            record_balance(conn, owners[1], each, "USD", Decimal(500), read)
+    url = f"{PLANNED}/{uuid4()}"
+    move = body(amount="50", due_on=soon(0), to_account_id=str(savings))
+    [plan] = call(1, "PUT", url, json=move)["planned"]
+    assert not plan["moved"]
+    with admin.begin() as conn:
+        record(conn, owners[1], "in", "50", account_id=savings, posted_on=now())
+    [plan] = call(1, "GET", PROJECTIONS)["planned"]
+    assert (plan["state"], plan["moved"]) == ("upcoming", True)
+    # Savings has it, so on another day it would arrive twice.
+    call(1, "PUT", url, 409, json=move | {"due_on": soon(20)})
+    assert call(1, "DELETE", url)["planned"] == []
+
+
 def test_another_place_to_go_makes_it_another_transfer(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

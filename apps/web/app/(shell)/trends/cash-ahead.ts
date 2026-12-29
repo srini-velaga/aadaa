@@ -13,8 +13,8 @@ export function cashAheadSource(session: Session): CashAheadSource {
     missing: "One of these accounts is gone. Reload the page.",
     reasons: {
       "Choose two different accounts": "Choose two different accounts.",
-      "The money has left already":
-        "The money has left already. Close this and remove the plan instead.",
+      "The money has moved already":
+        "The money has moved already. Close this and remove the plan instead.",
       "An account is closed": "One of these accounts is archived.",
       "An account is not in USD": "Only accounts in US dollars can be planned.",
       "Money can't leave this account": "Choose another account for “From”.",

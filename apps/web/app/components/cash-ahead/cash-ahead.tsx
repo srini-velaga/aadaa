@@ -261,8 +261,6 @@ function PlanActions({
   const { editing, edit, close, run, saveForm, button } = changes;
   const key = `plan-${planned.id}`;
   const start = accounts && editPlan(planned, accounts);
-  // On another day, it would be taken for one that is still to come.
-  const hasLeft = planned.state === "pending" || planned.state === "left";
   // One whose day has passed or whose account is closed can't be planned again.
   const back =
     planned.due_on < localToday() || start?.from === GONE || start?.to === GONE
@@ -288,7 +286,8 @@ function PlanActions({
   );
   return (
     <div className="flex flex-wrap gap-x-5">
-      {accounts && !hasLeft && (
+      {/* On another day, it would be taken for one that is still to come. */}
+      {accounts && !planned.moved && (
         <button
           data-focus={key}
           className={actionClass}

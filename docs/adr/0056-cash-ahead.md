@@ -29,8 +29,8 @@ that is known and with movements that have a date. The code is `financial_core.c
 - **When a planned one arrives.** A posted transaction of exactly that amount, in that account and at
   most 5 days from its day, is it. So is a pending one that leaves. The closest day comes first, as
   long as no other one goes without, and no transaction is two of them. One that posted before the owner planned it, or
-  before they chose this amount and these accounts, is something else. One that has left can be
-  removed, but not changed.
+  before they chose this amount and these accounts, is something else. One that has left or
+  arrived can be removed, but not changed.
 - **When it doesn’t.** For 5 days it counts as due today. Then it stops counting, and the owner is
   asked to change or remove it. The same goes at once when the account that it leaves is closed.
 - **Removed and brought back**, it keeps the day on which it was planned, so what arrived meanwhile is

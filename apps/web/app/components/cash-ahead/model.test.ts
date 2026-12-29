@@ -237,6 +237,7 @@ const plan = (changes: Partial<Planned>): Planned => ({
   due_on: "2026-01-03",
   made_on: "2025-12-30",
   state: "upcoming",
+  moved: false,
   ...changes,
 });
 

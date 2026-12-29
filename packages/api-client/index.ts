@@ -5038,6 +5038,11 @@ export interface components {
              * @description The first day on which it can post. That is when it was planned, or the day after if there already was a transaction like it.
              */
             made_on: string;
+            /**
+             * Moved
+             * @description Whether a transaction is it already, on either side. Then it can be removed, but not changed.
+             */
+            moved: boolean;
             /** @description Late means that its day has passed. It counts as due today for 5 days, and then it is missed: it does not count, and the owner has to say what happened. Left means that the other account still waits for it. */
             state: components["schemas"]["PlanState"];
             /** To Account Id */

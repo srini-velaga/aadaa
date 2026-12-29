@@ -104,6 +104,12 @@ class PlannedItem(BaseModel):
             "happened. Left means that the other account still waits for it."
         )
     )
+    moved: bool = Field(
+        description=(
+            "Whether a transaction is it already, on either side. Then it can be "
+            "removed, but not changed."
+        )
+    )
 
 
 class ExpectedMovement(BaseModel):
@@ -321,6 +327,7 @@ def _answer(found: CashAhead) -> CashProjections:
                 due_on=plan.due_on,
                 made_on=plan.made_on,
                 state=state,
+                moved=plan.id in found.begun,
             )
             for plan, state in found.planned
         ],
@@ -356,19 +363,13 @@ def _same(
     owner_id: UUID,
     stored: PlannedPayment,
     plan: PlannedPayment,
-    before: CashAhead,
 ) -> bool:
-    """Whether only the day changes, and not what is planned.
-
-    Where it goes can also change once it has left, because that is the same payment.
-    """
+    """Whether only the day changes, and not what is planned."""
     rows = conn.execute(continued_accounts(owner_id))
     goes_on = {row.old_id: row.new_id for row in rows}
 
     def what(each: PlannedPayment) -> tuple[Money, UUID, UUID | None]:
         start, end = each.from_account, each.to_account
-        if plan.id in before.begun:
-            end = None
         return each.amount, goes_on.get(start, start), end and goes_on.get(end, end)
 
     return what(stored) == what(plan)
@@ -411,16 +412,14 @@ def set_planned_payment(
     is_new = not body.made_on
     if stored:
         before = project(conn, owner_id)
-        if is_new and _same(conn, owner_id, stored, plan, before):
+        if is_new and _same(conn, owner_id, stored, plan):
             plan = replace(plan, made_on=min(stored.made_on, body.due_on))
             is_new = False
         if plan == stored:
             return _answer(before)
-        states = {each.id: state for each, state in before.planned}
-        # On another day, its own transaction would not be found any more. One that is
-        # done has no state here.
-        if states.get(plan_id) in {None, PlanState.PENDING, PlanState.LEFT}:
-            raise HTTPException(409, "The money has left already")
+        # On another day, its own transaction would not be found any more.
+        if plan_id in before.begun | before.done:
+            raise HTTPException(409, "The money has moved already")
     _check(conn, owner_id, plan)
     if not stored and len(planned) >= MAX_PLANNED:
         found = project(conn, owner_id)
