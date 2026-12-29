@@ -415,6 +415,25 @@ def test_a_next_day_that_nothing_can_be_expected_on(
         call(1, "POST", PREVIEW, 409, json=draft | {"next_on": day})
 
 
+def test_a_payday_names_every_deposit_that_it_took(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    with admin.begin() as conn:
+        rows = paychecks(conn, owners[1])
+    first, second = (f"{PAYDAYS}/{uuid4()}" for _ in range(2))
+    old = body(rows[:2], next_on=soon(200), not_deposits=[str(rows[2])])
+    call(1, "PUT", first, json=old)
+    call(1, "PUT", second, json=body(rows[2:]))
+    # The other one takes what fits it.
+    [left] = call(1, "DELETE", first)["paydays"]
+    assert len(left["deposits"]) == 3
+    assert left["all_deposits"] == sorted(map(str, rows))
+    # So the website leaves those out when it brings the first one back.
+    call(1, "PUT", first, 409, json=old)
+
+
 def test_another_look_at_a_late_payday_keeps_it_late(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],  # noqa: F811

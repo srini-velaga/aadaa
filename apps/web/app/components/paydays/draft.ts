@@ -104,6 +104,25 @@ export const stored = (p: Payday): PaydayChoice => ({
   skipped: p.skipped,
 });
 
+/** Brings a payday back. A deposit that another one has since then stays there. */
+export async function undoPayday(
+  source: PaydaySource,
+  before: Payday,
+  now: readonly Payday[],
+): Promise<PaydayResult> {
+  const taken = new Set(
+    now.flatMap((p) => (p.id === before.id ? [] : p.all_deposits)),
+  );
+  const payday = stored(before);
+  const deposits = payday.deposits.filter((id) => !taken.has(id));
+  if (!deposits.length)
+    return {
+      ok: false,
+      error: "Another payday has all of these deposits now.",
+    };
+  return source.save({ id: before.id, payday: { ...payday, deposits } });
+}
+
 export const skipNext = (p: Payday, day: string): PaydayChoice => ({
   ...stored(p),
   skipped: [...p.skipped, day],

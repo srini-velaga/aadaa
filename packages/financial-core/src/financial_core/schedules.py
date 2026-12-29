@@ -447,6 +447,11 @@ def fill(
         def changed(row: Transaction) -> Decimal:
             return min(_times_as_much(paid(row), amount) for amount in amounts)
 
+        def elsewhere(row: Transaction) -> bool:
+            """Whether it is like what the payee charged beside this one."""
+            own_like = min(changed(row), *(ratio_of(row, one) for one in main.values()))
+            return any(ratio_of(row, other) < own_like for other in beside)
+
         fits = [
             (changed(row), apart[row.posted_on], row.id, row)
             for row in others[time]
@@ -456,7 +461,7 @@ def fill(
             and not (until and row.posted_on > until)
             and changed(row) <= CHANGED
             # What the payee also charged beside this bill is something else.
-            and all(ratio_of(row, other) >= changed(row) for other in beside)
+            and not elsewhere(row)
         ]
         return min(fits)[-1] if fits else None
 

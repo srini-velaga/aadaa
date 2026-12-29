@@ -46,7 +46,8 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
   one of a short month, it is meant as that when it explains the deposits at least as well.
 - **Twice a month** has the two days that the owner set, or those that were seen. Another next day takes
   the place of the closer one, and the other one stays if they are still 10 to 21 days apart.
-- **A deposit that fits two paydays** belongs to the one that was saved first.
+- **A deposit that fits two paydays** belongs to the one that was saved first. After an undo, a
+  deposit that another payday has by then stays there.
 - **Weekends and holidays** move no day. Pay that arrives early is the pay of its day.
 - **Late.** When the day has passed without a deposit, it is not counted on until it posts. The next
   one still is. It stays late until a deposit arrives or it has stopped. Without news from the account

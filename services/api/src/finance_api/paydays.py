@@ -184,6 +184,9 @@ class PaydayItem(BaseModel):
         description="Those that seemed to fit, but do not belong to it."
     )
     deposits: list[LedgerRow] = Field(description="The newest 12, newest first.")
+    all_deposits: list[UUID] = Field(
+        description="Every one that belongs to it, picked or found to fit."
+    )
 
 
 class PaydaySuggestion(BaseModel):
@@ -302,6 +305,7 @@ def _item(pay: ExpectedPay) -> PaydayItem:
         picked=sorted(payday.chosen),
         not_deposits=sorted(payday.refused),
         deposits=_newest(pay.deposits),
+        all_deposits=sorted(row.id for row in pay.deposits),
     )
 
 

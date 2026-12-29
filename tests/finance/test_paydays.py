@@ -374,6 +374,16 @@ def test_two_deposits_on_one_payday_keep_the_usual_amount(extra: str) -> None:
         assert found.deposits[-1] == new and len(found.deposits) == 5
 
 
+def test_pay_beside_an_odd_deposit_still_fits_later() -> None:
+    odd = pay("2027-01-04", "900")
+    days = ("2027-01-05", "2027-01-19", "2027-02-02")
+    payday = confirmed([*THREE, odd], "2027-01-19")
+    rows = [*THREE, odd, *(pay(day) for day in days)]
+    found = only(income(rows, payday, today=date(2027, 2, 3)))
+    assert found.deposits == (*THREE, odd, *rows[-2:])
+    assert found.state == PaydayState.EXPECTED
+
+
 def test_two_missed_in_a_row_stop_it() -> None:
     payday = confirmed(THREE, "2027-01-05")
     today = date(2027, 1, 30)

@@ -19,8 +19,10 @@ import {
   status,
   stored,
   tickDeposit,
+  undoPayday,
   type Payday,
   type PaydayPreview,
+  type PaydaySource,
   type PaydaySuggestion,
 } from "./draft";
 
@@ -51,6 +53,7 @@ const payday: Payday = {
   paused_on: null,
   skipped: [],
   picked: ["b", "a"],
+  all_deposits: ["a", "b", "c"],
   not_deposits: ["other"],
   deposits,
 };
@@ -231,4 +234,29 @@ it("says how often, and why nothing is expected", () => {
   expect(status({ ...payday, state: "stopped", next_on: null })).toBe(
     "Stopped, last came Dec 22",
   );
+});
+
+it("leaves a deposit with the payday that has it since", async () => {
+  const saved: unknown[] = [];
+  const source = {
+    save: async (input: unknown) => {
+      saved.push(input);
+      return { ok: true };
+    },
+  } as unknown as PaydaySource;
+  const other = {
+    ...payday,
+    id: "other",
+    all_deposits: payday.picked.slice(1),
+  };
+  await undoPayday(source, payday, [payday, other]);
+  expect(saved).toEqual([
+    {
+      id: payday.id,
+      payday: { ...stored(payday), deposits: payday.picked.slice(0, 1) },
+    },
+  ]);
+  const all = { ...other, all_deposits: payday.picked };
+  expect(await undoPayday(source, payday, [all])).toMatchObject({ ok: false });
+  expect(saved).toHaveLength(1);
 });

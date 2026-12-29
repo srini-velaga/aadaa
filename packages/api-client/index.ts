@@ -4300,6 +4300,11 @@ export interface components {
              */
             account_id: string;
             /**
+             * All Deposits
+             * @description Every one that belongs to it, picked or found to fit.
+             */
+            all_deposits: string[];
+            /**
              * Amount
              * @description What the owner typed, until a deposit arrives. Null otherwise.
              */

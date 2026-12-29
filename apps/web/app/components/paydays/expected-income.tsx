@@ -25,7 +25,7 @@ import {
   resume,
   skipNext,
   status,
-  stored,
+  undoPayday,
   type Payday,
   type PaydayDraft,
   type Paydays,
@@ -82,7 +82,10 @@ function Deposits({ rows }: { rows: Payday["deposits"] }) {
 /** A form replaces what it was opened from. */
 type Editing = { key: string; draft: PaydayDraft; before?: Payday };
 /** Without an undo, it was one itself. */
-type Changed = { done: string; undo?: () => Promise<PaydayResult> };
+type Changed = {
+  done: string;
+  undo?: (now: readonly Payday[]) => Promise<PaydayResult>;
+};
 
 function Income({
   initial,
@@ -174,7 +177,7 @@ function Income({
   ) =>
     void change(put(p.id, payday), {
       done,
-      undo: () => put(p.id, stored(p)),
+      undo: (now) => undoPayday(source, p, now),
     });
 
   const form = (key: string) =>
@@ -204,7 +207,8 @@ function Income({
           take(next);
           setChanged({
             done: `${payer(saved?.name ?? "")} is saved.`,
-            undo: () => (before ? put(id, stored(before)) : source.remove(id)),
+            undo: (now) =>
+              before ? undoPayday(source, before, now) : source.remove(id),
           });
           // Another form can be open by now.
           if (shown.current !== key) return;
@@ -379,7 +383,7 @@ function Income({
               () =>
                 void change(source.remove(p.id), {
                   done: `${name} is removed.`,
-                  undo: () => put(p.id, stored(p)),
+                  undo: (now) => undoPayday(source, p, now),
                 }),
             )}
           >
@@ -524,7 +528,7 @@ function Income({
                 {...button(
                   () =>
                     changed.undo &&
-                    void change(changed.undo(), { done: "Undone." }),
+                    void change(changed.undo(paydays), { done: "Undone." }),
                 )}
               >
                 Undo
