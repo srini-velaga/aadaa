@@ -23,7 +23,6 @@ import { money } from "../overview/format";
 import { coveredDates, linkTo } from "../overview/period";
 import { Categories, SpendingNotes } from "../overview/spending";
 import { FailedTile, LoadingTile, SceneAmount, Tile } from "../overview/tile";
-import type { TransferAnswers } from "../overview/transfers";
 import { orBefore, Section } from "../report";
 import {
   loadLatestMonth,
@@ -62,7 +61,6 @@ export function SpendingScene({
   report,
   accounts = null,
   announce = true,
-  answers,
   trends = false,
 }: {
   trends?: boolean;
@@ -70,7 +68,6 @@ export function SpendingScene({
   report?: CashFlow;
   accounts?: AccountNames;
   announce?: boolean;
-  answers?: TransferAnswers;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const view = useMemo(
@@ -161,7 +158,8 @@ export function SpendingScene({
               <SpendingNotes
                 report={report}
                 accounts={accounts}
-                answers={answers}
+                // Transactions has the questions themselves.
+                link={trends}
               />
             </div>
             <Coverage report={report} accounts={accounts} />
@@ -289,12 +287,10 @@ export function MonthlySpending({
   retryMonth,
   accounts,
   signedIn,
-  answers,
 }: Omit<ReturnType<typeof useSpending>, "refresh" | "refreshed"> & {
   refreshed?: boolean;
   accounts: AccountNames;
   signedIn?: boolean;
-  answers?: TransferAnswers;
 }) {
   return (
     <Section
@@ -308,11 +304,7 @@ export function MonthlySpending({
       {(report) =>
         report.coverage.total === 0 ? null : (
           <div className="space-y-4 wrap-anywhere">
-            <SpendingScene
-              report={report}
-              accounts={accounts}
-              answers={answers}
-            />
+            <SpendingScene report={report} accounts={accounts} />
             <Section
               request={month}
               refreshed={refreshed}

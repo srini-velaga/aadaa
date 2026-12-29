@@ -8,6 +8,7 @@ import {
   useSpending,
 } from "../../components/spending/monthly-spending";
 import type { SpendingRequests } from "../../components/spending/source";
+import { NeedsReview } from "../../components/overview/needs-review";
 import { TransactionExplorer } from "../../components/transactions/transaction-explorer";
 import type { Recurring } from "../../components/overview/payments";
 import type { TransactionAccountOption } from "../../components/transactions/transactions.types";
@@ -24,14 +25,27 @@ export function DemoSpending({
   accounts: Promise<TransactionAccountOption[] | null>;
 }) {
   const { flow, month, retryFlow, retryMonth } = useSpending(source, initial);
+  const names = useAnswer(accounts) ?? null;
+  const report = useAnswer(flow);
   return (
-    <MonthlySpending
-      flow={flow}
-      month={month}
-      retryFlow={retryFlow}
-      retryMonth={retryMonth}
-      accounts={useAnswer(accounts) ?? null}
-    />
+    <>
+      <MonthlySpending
+        flow={flow}
+        month={month}
+        retryFlow={retryFlow}
+        retryMonth={retryMonth}
+        accounts={names}
+      />
+      {/* Shown from the report, because nothing can be answered in the demo. */}
+      {report && (
+        <div className="mt-8 empty:hidden">
+          <NeedsReview
+            review={{ transfers: report.transfers_to_review, cards: [] }}
+            accounts={names}
+          />
+        </div>
+      )}
+    </>
   );
 }
 

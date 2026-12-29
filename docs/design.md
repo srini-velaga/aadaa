@@ -171,10 +171,12 @@ Search names and issuers on the page and credit OpenCard DB in the picker. Use p
 
 A transaction in a recurring series has a repeat icon and its rhythm beside the category, such as “Monthly”, with “Repeats” for screen readers. Its details say when the next one is due and about how much, and link to the payment history.
 
-### Transfers to review
+### Needs review
 
-- Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it. One sentence says what it means for income and spending. Transfers with only one known side need no answer, so a single expandable count such as “3 one-sided transfers left out” holds them all. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
-- An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back.
+- Transactions is the one place where questions are answered. “Needs review” and their number head one tile above the list, which is left out when nothing waits. It holds every pair and every card without an answer, over the whole history.
+- Overview and Trends show only “Needs review” with the number, beside the totals that it can change. It leads to that tile.
+- Each pair asks one question with two buttons, “Same money, moved” and “Not a transfer”. The answer that stands is pressed and mint, and “Take back” appears beside it, also later in the transaction’s details. One sentence says what it means for income and spending. Confident matches are not asked about. Transfers with only one known side need no answer: Overview leaves them out, and elsewhere a single expandable count such as “3 one-sided transfers left out” holds them all. Build it from [TransferChoice](../apps/web/app/components/transactions/transfer-choice.tsx).
+- An answered pair stays in its place until the page is left, in every period that it is in, so that nothing jumps and the answer can be changed. After that it is in the details of both transactions, where an automatic match can be rejected too. An answer that no longer fits, because one side changed, can only be taken back. On Transactions, a pair that was taken back leaves the tile when it is no longer asked about, for instance because another answer made it a confident match.
 - The old figures stay until the new ones arrive. If they cannot be read after a saved answer, the section says so and “Try again” takes the focus that was in it. The demo lists the pairs without buttons.
 
 ### Importing a file
@@ -198,7 +200,7 @@ A category that [we set ourselves](adr/0040-automatic-labels.md) has a small min
 
 ### A card that isn't linked
 
-[The question](../apps/web/app/components/transactions/unlinked-card-choice.tsx) stands once per card, right below its newest payment, with one sentence and two buttons. It uses the caution color until it is answered. The answer then stays there in the calm color with “Take back” until the page is left. After that it is in the details of each payment to the card.
+[The question](../apps/web/app/components/transactions/unlinked-card-choice.tsx) stands once per card, in “Needs review”, as a line with the card’s name and number of payments that opens one sentence and two buttons. It uses the caution color until it is answered. Then it leaves the tile, which says where to take the answer back: the details of each payment to the card, and Settings.
 
 ### A category for more than one
 
@@ -222,7 +224,7 @@ The button to download a list stands beside its heading. It opens a panel betwee
 - Say “You can link 3 banks in total, for free.” Never say “lifetime” or “for life”.
 - **Stale** on Overview means an included balance predates the report day. Show the oldest included date separately from the time the data was read. A report can be both partial and stale.
 
-On net worth and cash flow, use one expandable count such as “Partial: 4 of 5 accounts included”. Unsupported currencies count as exclusions. When bank transactions could not be saved, start with “Partial” and end with “some transactions missing”, even with every account included. Do the same for possible copies, with “possible copies left out”. With no known balance, show “Unavailable” for the amount and change and count zero included accounts. Keep “Stale” beside “As of” even with full coverage or a partial count. For full coverage use a neutral count without “Partial”. Open the count for the oldest included balance, read time, the other warnings and affected account names. Keep visible outside it: “Transfers to review”, accounts left out as possible copies with a link to the question, and how many transactions the owner left out, which is their choice and not a warning.
+On net worth and cash flow, use one expandable count such as “Partial: 4 of 5 accounts included”. Unsupported currencies count as exclusions. When bank transactions could not be saved, start with “Partial” and end with “some transactions missing”, even with every account included. Do the same for possible copies, with “possible copies left out”. With no known balance, show “Unavailable” for the amount and change and count zero included accounts. Keep “Stale” beside “As of” even with full coverage or a partial count. For full coverage use a neutral count without “Partial”. Open the count for the oldest included balance, read time, the other warnings and affected account names. Keep visible outside it: “Needs review”, accounts left out as possible copies with a link to the question, and how many transactions the owner left out, which is their choice and not a warning.
 
 Follow Overview and Accounts for new displays.
 

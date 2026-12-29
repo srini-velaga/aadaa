@@ -1,6 +1,7 @@
 """Payments to a card that isn't linked, through Next.js and the private API."""
 
 import os
+import re
 from datetime import date
 
 import pytest
@@ -72,9 +73,15 @@ def test_browser_unlinked_cards(
         page.goto(url + "/transactions")
         table = page.get_by_role("region", name="Results")
         detail = page.get_by_role("dialog")
-        question = table.get_by_role("group", name=f"The card in {STORE}")
+        queue = page.get_by_role("region", name=re.compile("^Needs review"))
+        question = queue.get_by_role("group", name=f"The card in {STORE}")
+        opens = queue.locator("summary").filter(has_text=f"{STORE} ·")
         # One question for each card, however many payments it has.
-        expect(table.get_by_text("This card isn’t linked")).to_have_count(2)
+        expect(queue).to_contain_text("Needs review · 2")
+        expect(queue.get_by_text("This card isn’t linked")).to_have_count(2)
+        expect(table.get_by_text("This card isn’t linked")).to_have_count(0)
+        expect(opens).to_contain_text("3 payments")
+        opens.press("Enter")
         expect(question).to_have_count(1)
         link = question.get_by_role("link", name="Link this card")
         expect(link).to_have_attribute("href", "/accounts")
@@ -85,6 +92,13 @@ def test_browser_unlinked_cards(
         shot("question-desktop")
         page.set_viewport_size({"width": 360, "height": 800})
 
+        # A lost connection says so, and the question can be answered again.
+        page.route("**/unlinked-card", lambda route: route.abort())
+        question.get_by_role("button", name="Count 3 payments as spending").click()
+        expect(question.get_by_role("alert")).to_contain_text("could not confirm")
+        assert not rules()
+        page.unroute("**/unlinked-card")
+
         # Another payment arrives meanwhile, so the number is asked again.
         pay("store-late", STORE, date(2026, 1, 2))
         question.get_by_role("button", name="Count 3 payments as spending").click()
@@ -94,11 +108,14 @@ def test_browser_unlinked_cards(
         assert not rules()
         shot("changed-phone")
         count.press("Enter")
-        expect(question).to_contain_text("4 payments to this card count as spending.")
-        expect(question.get_by_role("alert")).to_have_count(0)
+        expect(queue).to_contain_text("Saved. You can take it back")
+        expect(question).to_have_count(0)
+        # The focus was on a button that left with its question.
+        expect(queue.locator("summary").filter(has_text="Needs review")).to_be_focused()
         expect(table.get_by_text("Unlinked cards", exact=True)).to_have_count(4)
         # The other card still waits for its own answer.
-        expect(table.get_by_text("This card isn’t linked")).to_have_count(1)
+        expect(queue).to_contain_text("Needs review · 1")
+        expect(queue.get_by_text("This card isn’t linked")).to_have_count(1)
         assert_fits(page, "an answer on the list")
         shot("counted-phone")
         page.set_viewport_size({"width": 1280, "height": 900})
@@ -143,5 +160,6 @@ def test_browser_unlinked_cards(
         assert not rules()
         page.keyboard.press("Escape")
         page.goto(url + "/transactions")
+        opens.click()
         expect(question).to_contain_text("Count 4 payments as spending")
         browser.close()

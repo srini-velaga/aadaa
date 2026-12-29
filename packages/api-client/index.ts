@@ -1427,6 +1427,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own Review
+         * @description What waits for an answer, over the whole history.
+         */
+        get: operations["own_review_v1_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions": {
         parameters: {
             query?: never;
@@ -2157,6 +2177,11 @@ export interface components {
              * @description When these figures were read.
              */
             as_of: string;
+            /**
+             * Cards To Review
+             * @description Cards that aren't linked and wait for an answer, in all of the history and not only this range. Their purchases are missing from spending.
+             */
+            cards_to_review: number;
             /**
              * Categories
              * @description Spending in the whole range, largest first. Adds up to the total.
@@ -3997,6 +4022,36 @@ export interface components {
              * @description Cash and valued positions together, in the account currency. This explains the account value. Never add it to that value or use it instead.
              */
             valued: string | null;
+        };
+        /** Review */
+        Review: {
+            /**
+             * Answered
+             * @description Every pair with an answer of the owner, so that one whose response was lost can be told from one that was not saved.
+             */
+            answered: components["schemas"]["ReviewedPair"][];
+            /**
+             * Cards
+             * @description For each card that isn't linked and has no answer, its newest payment. Its unlinked_card has how many payments an answer is about.
+             */
+            cards: components["schemas"]["TransactionItem"][];
+            /**
+             * Transfers
+             * @description Pairs that may be one move between accounts, newest first.
+             */
+            transfers: components["schemas"]["Transfer"][];
+        };
+        /** ReviewedPair */
+        ReviewedPair: {
+            /**
+             * Accepted
+             * @description What the owner answered: true for a transfer, false for none. Null without an answer, so that a match is automatic.
+             */
+            accepted: boolean | null;
+            inflow: components["schemas"]["LedgerRow"];
+            outflow: components["schemas"]["LedgerRow"];
+            /** @description What the answer does now. One that no longer fits, because a side changed, leaves the pair separate. */
+            state: components["schemas"]["TransferState"];
         };
         /** RewardCard */
         RewardCard: {
@@ -8291,6 +8346,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    own_review_v1_review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {

@@ -605,19 +605,29 @@ def test_browser_answers_transfers(
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 360, "height": 800})
         main = page.get_by_role("main")
-        flow = main.get_by_role("region", name="Cash flow", exact=True)
-        ahead = main.get_by_role("region", name="Looking ahead", exact=True)
-        pairs = main.get_by_role("group").filter(has_text="To Mar 1, 2026")
+        flow = main.locator(".scene")
+        queue = main.get_by_role("region", name=re.compile("^Needs review"))
+        # The queue itself folds away, which makes it a group as well.
+        asked = queue.get_by_role("listitem").get_by_role("group")
+        pairs = asked.filter(has_text="Received Mar 1, 2026")
         first = pairs.filter(has_text="Received in")
         second = pairs.filter(has_text="Received again")
         yes = "Same money, moved"
         no = "Not a transfer"
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
+        # Overview asks nothing itself. It leads to the questions.
         page.goto(url + "/overview")
+        spent = main.get_by_role("region", name="Spending", exact=True)
+        link = spent.get_by_role("link", name="Needs review · 2")
+        expect(link).to_be_visible()
+        expect(main.get_by_role("button", name=yes)).to_have_count(0)
+        assert fits(page)
+        link.click()
+        page.wait_for_url(url + "/transactions#review")
         expect(pairs).to_have_count(2)
-        expect(flow).to_contain_text("$80.00 of income")
-        expect(ahead).to_contain_text("Likely costs")
+        expect(queue).to_be_in_viewport()
+        expect(flow).to_contain_text("$80.00 came in")
         assert fits(page)
         page.evaluate("window.sameDocument = true")
 
@@ -632,17 +642,19 @@ def test_browser_answers_transfers(
         page.keyboard.press("Enter")
         put = take(page, held)
         assert put.request.method == "PUT"
-        with page.expect_request("**/api/private/v1/looking-ahead"):
+        with page.expect_request("**/api/private/v1/review"):
             put.continue_()
         expect(first.get_by_role("status")).to_have_text("Answer saved.")
         expect(button).to_have_attribute("aria-pressed", "true")
         expect(button).to_be_focused()
-        expect(flow).to_contain_text("$80.00 of income")
+        expect(flow).to_contain_text("$80.00 came in")
         expect(main.get_by_text(re.compile("^Loading"))).to_have_count(0)
         read = take(page, held)
         assert (read.request.method, held) == ("GET", [])
         read.continue_()
-        expect(flow).to_contain_text("$40.00 of income")
+        # And then the latest month, for the categories below.
+        take(page, held).continue_()
+        expect(flow).to_contain_text("$40.00 came in")
         page.unroute("**/api/private/v1/transfers/**")
         page.unroute("**/api/private/v1/cash-flow*")
         # Its other possible partner is gone, and the answer can still be changed.
@@ -654,7 +666,7 @@ def test_browser_answers_transfers(
         expect(first.get_by_role("status")).to_have_text("Answer taken back.")
         expect(first.get_by_role("button", name=no)).to_be_focused()
         expect(second).to_have_count(1)
-        expect(flow).to_contain_text("$80.00 of income")
+        expect(flow).to_contain_text("$80.00 came in")
 
         # A lost answer says so. It may have been saved, so the figures are read again.
         page.route(
@@ -683,32 +695,41 @@ def test_browser_answers_transfers(
         put = take(page, held)
         expect(first).to_contain_text("You said this is the same money, moved.")
         early.continue_()
-        expect(flow).to_contain_text("$40.00 of income")
+        take(page, held).continue_()
+        expect(flow).to_contain_text("$40.00 came in")
         put.continue_()
         expect(first.get_by_role("status")).to_have_text("Answer taken back.")
         expect(first).to_contain_text("Until you answer")
-        expect(flow).to_contain_text("$40.00 of income")
+        expect(flow).to_contain_text("$40.00 came in")
         take(page, held).continue_()
-        expect(flow).to_contain_text("$80.00 of income")
+        take(page, held).continue_()
+        expect(flow).to_contain_text("$80.00 came in")
         page.unroute("**/api/private/v1/transfers/**")
         page.unroute("**/api/private/v1/cash-flow*")
 
-        # Figures that are known to be old go. The focus is not lost with them.
+        # Figures that are known to be old go. The question keeps the focus.
         page.route("**/api/private/v1/cash-flow*", lambda route: route.abort())
-        page.route("**/api/private/v1/alerts", lambda route: route.abort())
-        with page.expect_request("**/api/private/v1/alerts"):
-            button.click()
-        page.unroute("**/api/private/v1/alerts")
-        expect(main.get_by_role("region", name="Alerts")).to_contain_text(
-            "All caught up"
-        )
+        button.click()
         again = main.get_by_role("button", name="Try again: Spending")
-        expect(again).to_be_focused()
+        expect(again).to_be_visible()
+        expect(button).to_be_focused()
         page.unroute("**/api/private/v1/cash-flow*")
         again.click()
         expect(first).to_contain_text("You said this is the same money, moved.")
         first.get_by_role("button", name="Take back").click()
-        expect(flow).to_contain_text("$80.00 of income")
+        expect(flow).to_contain_text("$80.00 came in")
+
+        # The questions can't be read after a saved answer. Focus moves to "Try again".
+        page.route("**/api/private/v1/review", lambda route: route.abort())
+        button.focus()
+        page.keyboard.press("Enter")
+        again = main.get_by_role("button", name="Try again: Questions to review")
+        expect(again).to_be_focused()
+        page.unroute("**/api/private/v1/review")
+        again.click()
+        expect(first).to_contain_text("You said this is the same money, moved.")
+        first.get_by_role("button", name="Take back").click()
+        expect(flow).to_contain_text("$80.00 came in")
 
         # Without a connection the figures stay, and so does the reason.
         page.route("**/api/private/**", lambda route: route.abort())
@@ -717,7 +738,7 @@ def test_browser_answers_transfers(
         page.wait_for_timeout(500)
         expect(first.get_by_role("alert")).to_be_visible()
         expect(first.get_by_role("button", name=yes)).to_be_focused()
-        expect(flow).to_contain_text("$80.00 of income")
+        expect(flow).to_contain_text("$80.00 came in")
         page.unroute("**/api/private/**")
         second.get_by_role("button", name=no).click()
         expect(second.get_by_role("alert")).to_have_count(0)
