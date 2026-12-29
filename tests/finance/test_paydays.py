@@ -209,6 +209,12 @@ def test_a_month_of_28_days_does_not_tell_the_rhythm() -> None:
     assert {found.pattern.calendar.rhythm, found.other} == {TWO_WEEKS, TWICE}
 
 
+def test_two_fridays_before_a_payday_are_still_monthly() -> None:
+    # The 14th is a Sunday in February and March, so these span one day over 8 weeks.
+    rows = [pay("2027-01-14"), pay("2027-02-12"), pay("2027-03-12")]
+    assert suggested(rows, date(2027, 3, 20)) == ["monthly 2027-04-14"]
+
+
 def test_a_bonus_does_not_hide_the_pattern() -> None:
     bonus = pay("2026-12-24", "5000")
     (found,) = income([*THREE, bonus]).suggested

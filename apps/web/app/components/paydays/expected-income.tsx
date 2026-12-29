@@ -118,6 +118,12 @@ function Income({
     focus.current = undefined;
     target.focus();
   });
+  // What was asked before a change must not replace what the change returned.
+  const answers = useRef(0);
+  const take = (next: Paydays) => {
+    answers.current++;
+    setList(next);
+  };
   const account = (id: string) => accounts?.find((a) => a.id === id)?.name;
   const { paydays, suggestions, sources } = list;
   const button = (run: () => void) =>
@@ -132,8 +138,10 @@ function Income({
   /** After a change without an answer, because it may have been stored. */
   async function readAgain() {
     unsure.current = false;
+    // Of two that overlap, only the later one knows the last change.
+    const asked = ++answers.current;
     const next = await source.load();
-    if (next && next !== "none") setList(next);
+    if (next && next !== "none" && asked === answers.current) take(next);
   }
   function closeForm() {
     edit(undefined);
@@ -144,7 +152,7 @@ function Income({
     fail(undefined);
     const answer = await request;
     if (answer.ok) {
-      setList(answer.list);
+      take(answer.list);
       setChanged(next);
       focus.current = next.undo ? "undo" : "done";
     } else {
@@ -191,7 +199,7 @@ function Income({
           const { before } = editing;
           const saved = next.paydays.find((p) => p.id === id);
           fail(undefined);
-          setList(next);
+          take(next);
           setChanged({
             done: `${payer(saved?.name ?? "")} is saved.`,
             undo: () => (before ? put(id, stored(before)) : source.remove(id)),

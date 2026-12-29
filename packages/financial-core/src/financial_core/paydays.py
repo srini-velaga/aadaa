@@ -39,8 +39,7 @@ SMALLEST_PAY = Decimal(100)
 NEEDED = 3
 # What comes from one source on two days in a row is one payday.
 NEXT_DAY = timedelta(days=1)
-# Monthly pay has more days between two than this on average, also over February.
-FOUR_WEEKS = 28.5
+FOUR_WEEKS = timedelta(days=28)
 # The two paydays of a month are at least this far apart, on either side.
 APART = 10
 # Sources that paid this recently are offered for a new payday.
@@ -696,8 +695,12 @@ class _Fit:
         """Whether it only looks monthly, and moves ahead by days each time."""
         if self.calendar.rhythm != PayRhythm.MONTHLY:
             return False
-        days = (self.rows[-1].posted_on - self.rows[0].posted_on).days
-        return days <= FOUR_WEEKS * (len(self.rows) - 1)
+        # Where the first one would be, going by each of them.
+        starts = [
+            (row.posted_on - time * FOUR_WEEKS).toordinal()
+            for time, row in enumerate(self.rows)
+        ]
+        return sum(abs(start - median(starts)) for start in starts) < self.off
 
 
 def _fits(rows: Sequence[Transaction], rhythm: PayRhythm) -> Iterator[_Fit]:

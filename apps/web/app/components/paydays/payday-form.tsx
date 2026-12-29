@@ -316,7 +316,9 @@ export function PaydayForm({
         >
           {!badDay &&
             !badAmount &&
-            `${often(payday)}. ${status(payday)}, ${payday.varies ? "about " : ""}${money(payday.expected)}`}
+            (before?.paused_on
+              ? `${often(payday)}. Paused, so nothing is expected.`
+              : `${often(payday)}. ${status(payday)}, ${payday.varies ? "about " : ""}${money(payday.expected)}`)}
         </p>
       )}
       <div className="mt-3 flex flex-wrap gap-2">

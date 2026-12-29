@@ -128,12 +128,15 @@ def test_paydays_are_confirmed_and_changed(
         tile.get_by_role("button", name="Pause").click()
         expect(row).to_contain_text("Paused")
         expect(row).not_to_contain_text("$1,500")
+        tile.get_by_role("button", name="Change").click()
+        form = tile.get_by_role("form", name="Payday")
+        expect(form.get_by_role("status")).to_contain_text("nothing is expected")
+        form.get_by_role("button", name="Cancel").click()
         tile.get_by_role("button", name="Resume").click()
         expect(row).to_contain_text(f"Next {shown(7)}")
 
         # The form has all of it, and the line above the button says what follows.
         tile.get_by_role("button", name="Change").click()
-        form = tile.get_by_role("form", name="Payday")
         rhythm = form.get_by_label("How often")
         expect(rhythm).to_be_focused()
         # The form would save what it was opened with, so the undo waits for it.
