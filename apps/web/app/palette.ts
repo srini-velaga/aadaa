@@ -1,4 +1,5 @@
-// Runtime colors for ECharts and Next metadata. Keep in sync with @theme.
+// Runtime colors for ECharts and Next metadata. Keep in sync with @theme. Charts are
+// drawn on night, so they use the same ones in both appearances.
 export const palette = {
   ink: "#0b0b0b",
   ivory: "#f9f5ea",
@@ -18,11 +19,22 @@ export const palette = {
   mist: "#6fb698",
   estimate: "#35836b",
   sun: "#f26b21",
+  // The same in both appearances: night surfaces and their text.
+  night: "#0b0b0b",
+  paper: "#ffffff",
+  // These change with the appearance. Cash is cream on the fields.
+  cream: "#f9f5ea",
+  wordmark: "#0b0b0b",
+  hill: "#065b4c",
+  "on-hill": "#ffffff",
+  dusk: "#0b0b0b",
+  "night-edge": "#0b0b0b",
   // Fields on Accounts and Investments, after action and before ivory for cash.
   wheat: "#f2b92e",
   lake: "#1b7f9e",
   clay: "#8c4a2f",
   stone: "#b3bcb7",
+  "on-ink-mint": "#a7e3c3",
   "on-ink-spending": "#f08a4b",
   "on-ink-muted": "#b7c4bd",
   "on-ink-housing": "#6c86f2",
@@ -61,5 +73,56 @@ export const palette = {
   "other-text": "#3c4843",
   "other-tint": "#e6ebe8",
 } as const;
+
+/** The colors that change in the dark. Keep in sync with globals.css. */
+export const darkPalette = {
+  ...palette,
+  ink: "#f1f5f2",
+  ivory: "#151b18",
+  mint: "#12392f",
+  white: "#1b2320",
+  action: "#a7e3c3",
+  muted: "#a9bab1",
+  warning: "#f0b47a",
+  error: "#ff9f91",
+  soft: "#26312c",
+  caution: "#38291a",
+  danger: "#3d211e",
+  hairline: "#2c3732",
+  page: "#0f1412",
+  peach: "#4a2c1c",
+  mist: "#1f4d40",
+  estimate: "#3d8c70",
+  cream: "#d6cfbd",
+  wordmark: "#f9f5ea",
+  hill: "#5fb392",
+  "on-hill": "#0b0b0b",
+  dusk: "#c9784c",
+  "night-edge": "#3d4a44",
+  "housing-text": "#b3c1fb",
+  "housing-tint": "#222b4f",
+  "transport-text": "#f9b48c",
+  "transport-tint": "#452512",
+  "groceries-text": "#7fdcb8",
+  "groceries-tint": "#123d30",
+  "utilities-text": "#c9b8fb",
+  "utilities-tint": "#2f2650",
+  "dining-text": "#f7a5c4",
+  "dining-tint": "#4a1f31",
+  "health-text": "#8be0f2",
+  "health-tint": "#0f3c46",
+  "shopping-text": "#f5d27c",
+  "shopping-tint": "#3d3112",
+  "other-text": "#c0ccc6",
+  "other-tint": "#2b3531",
+  housing: "#6c86f2",
+  transport: "#f27a3a",
+  groceries: "#2fbf8c",
+  utilities: "#9a7bf5",
+  dining: "#ec5c92",
+  health: "#50d2ec",
+  shopping: "#f7c954",
+  other: "#93a39b",
+} satisfies Record<keyof typeof palette, string>;
 
 export const gridOpacity = 0.14;

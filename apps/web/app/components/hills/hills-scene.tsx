@@ -38,7 +38,7 @@ const tones = {
   mint: {
     label: "bg-mint",
     high: "bg-mint/80",
-    hill: "fill-action",
+    hill: "fill-hill",
     line: true,
     gap: "fill-mist",
     gapLabel: "bg-mist",
@@ -46,7 +46,7 @@ const tones = {
   peach: {
     label: "bg-peach",
     high: "bg-peach/80",
-    hill: "fill-ink",
+    hill: "fill-dusk",
     // It would only show as a step where it starts and ends.
     line: false,
     gap: "fill-ink/25",
@@ -263,7 +263,7 @@ export function HillsScene({
       ))}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 bottom-3 h-5 text-xs leading-5 text-white sm:text-sm sm:leading-5 forced-colors:bg-[Canvas]"
+        className="absolute inset-x-0 bottom-3 h-5 text-xs leading-5 text-paper sm:text-sm sm:leading-5 forced-colors:bg-[Canvas]"
       >
         {months.map(({ name, short }, index) => (
           <span

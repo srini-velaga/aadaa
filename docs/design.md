@@ -24,13 +24,16 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `hairline` | `#E0E8E4` | Lines between the parts of a tile |
 | `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
 | `peach` | `#FFD9BF` | Sky of the spending scene |
-| `action` | `#065B4C` | Net worth hills, the first field |
+| `action` | `#065B4C` | Main buttons and links |
+| `hill`, `on-hill` | `#065B4C`, `#FFFFFF` | Net worth hills and the first field, and text on them |
+| `dusk` | `#0B0B0B` | Spending hills |
 | `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field |
 | `stone` | `#B3BCB7` | The field of everything after those |
-| `ivory` | `#F9F5EA` | The field of cash |
+| `cream` | `#F9F5EA` | The field of cash |
 | `mist` | `#6FB698` | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage |
 | `estimate` | `#35836B` | Estimated months in the net worth scene |
-| `ink` | `#0B0B0B` | Foreground, spending hills, the cash flow tile |
+| `ink` | `#0B0B0B` | Foreground, pressed choices |
+| `night`, `paper` | `#0B0B0B`, `#FFFFFF` | Surfaces that are dark in both appearances, such as the cash flow tile and the ground of a scene, and text on them |
 | `sun` | `#F26B21` | The sun only. It carries no data |
 | `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
 | `on-ink-muted` | `#B7C4BD` | Supporting text on ink |
@@ -46,7 +49,18 @@ A list that a tile cuts short ends in one entry for the rest, such as “4 more�
 | `on-ink-raised` | `#2A322E` | Selected rows and transactions on ink |
 | `on-ink-control` | `#232A27` | Round controls and view switch on ink |
 
-Use ink for text on mint, peach, mist, wheat, stone and ivory, white on action, lake and clay, and `muted` for supporting text on white and on the page.
+Use ink for text on mint, peach and mist, `night` on wheat, stone and cream, `paper` on lake and clay, white on action, and `muted` for supporting text on white and on the page. “On ink” below means inside `ink-tile` and `on-ink`.
+
+### Appearance
+
+aadaa follows the device's light or dark mode on every page, also the public ones, from the first visit. [Settings](<../apps/web/app/(shell)/settings/appearance-choice.tsx>) offers System, Light and Dark with a small preview. The choice stays in the browser and holds one word, never anything about a person or their money. A browser that is too old for `light-dark()` stays light.
+
+- The class names are the same in both. [globals.css](../apps/web/app/globals.css) gives every token that changes a light and a dark value, and [palette.ts](../apps/web/app/palette.ts) has the same two. So `white` is the color of a tile, `ink` the color of text, and in the dark they trade places. Don't use `dark:` classes.
+- Use `night` and `paper` only for what is dark in both: the cash flow tile, the ground of a scene, the debt band and what lies behind a dialog. In the dark the cash flow tile has an edge (`night-edge`), so that it stands apart from the page.
+- The night landscape has a deep green sky, mint hills with a light line, light birds and the same orange sun. Spending has a brown sky and clay hills. A month without data stays paler than the sky and has no line.
+- Categories use their colors for ink in the dark, so each one keeps its hue.
+- A script puts the choice on the page [before anything is drawn](../apps/web/app/appearance.ts), so nothing flashes. A change redraws nothing and keeps the selected month.
+- [Tests](../apps/web/app/brand.test.ts) check the contrast of both sets, and [a browser test](../apps/web/app/components/shell/test_appearance_browser.py) checks the text on each page.
 
 ### Categories
 
@@ -252,11 +266,11 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 
 | Token | Use | Avoid |
 | --- | --- | --- |
-| `ink` | Main text, focus outlines, the ink tile | Fading important figures |
-| `ivory` | Labels on dark fills, the transaction details window, the field of cash | New backgrounds, text on light cards |
+| `ink` | Main text, focus outlines | Fading important figures |
+| `ivory` | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
 | `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
-| `action` | Primary buttons, links, net worth hills | Income series |
+| `action` | Primary buttons, links | Income series |
 | `muted` | Supporting text, placeholders, input borders | Text on mint |
 | `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
@@ -297,11 +311,11 @@ The [policy](../apps/web/app/privacy/policy.tsx) is one white tile in the same s
 
 ## Logo
 
-Use the Ink kit artwork and [Wordmark](../apps/web/app/components/wordmark.tsx) with accessible name “aadaa”. Preserve proportions and leave at least half a lowercase “a” of clear space on every side. Use ink on light backgrounds. On dark backgrounds the kit specifies ivory with its mint tip or solid white. Never retype the mark or use the concept board as artwork.
+Use the Ink kit artwork and [Wordmark](../apps/web/app/components/wordmark.tsx) with accessible name “aadaa”. Preserve proportions and leave at least half a lowercase “a” of clear space on every side. Use ink on light backgrounds and the kit's ivory on dark ones, which the component does by itself. Never retype the mark or use the concept board as artwork.
 
 ## Before opening a UI PR
 
-- [ ] Capture 360px phone and desktop screenshots with made-up data only.
+- [ ] Capture 360px phone and desktop screenshots, light and dark, with made-up data only.
 - [ ] If the demo's Overview or Transactions look different, take the [case study](case-study.md)'s screenshots again (1280×1000 at 2x, saved 1600 wide).
 - [ ] Tab through controls, check focus and use chart arrows and tables.
 - [ ] Check contrast on actual backgrounds, including disabled and error states.

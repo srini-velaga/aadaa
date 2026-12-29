@@ -4,7 +4,12 @@ import { expect, it } from "vitest";
 import { buildCashFlowView } from "./components/charts/charts-views";
 import { syntheticCashFlow } from "./components/charts/charts.fixtures";
 import { FIELD_COLORS } from "./components/fields/fields";
-import { palette } from "./palette";
+import { darkPalette, palette } from "./palette";
+
+const appearances = [
+  ["light", palette],
+  ["dark", darkPalette],
+] as const;
 
 const generated = new Set([
   "node_modules",
@@ -63,7 +68,7 @@ it("reserves mint for backgrounds, landscape hills and marks on ink", () => {
       path === join("app", "components", "cash-flow-view", "model.ts");
     const utilities = remaining.match(/[\w-]+-mint\b/g) ?? [];
     return (
-      utilities.some((name) => name !== "bg-mint") ||
+      utilities.some((name) => name !== "bg-mint" && name !== "on-ink-mint") ||
       (!onInk && /\bpalette\.mint\b/.test(remaining))
     );
   });
@@ -89,6 +94,30 @@ it("matches the entire Tailwind theme to the runtime palette", () => {
   );
   expect(colors).toHaveLength(Object.keys(palette).length);
   expect(Object.fromEntries(colors)).toEqual(palette);
+});
+it("matches every color that changes in the dark to the runtime palette", () => {
+  const pairs = [
+    ...read("app/globals.css").matchAll(
+      /--color-([\w-]+):\s*light-dark\((#\w+), (#\w+)\);/g,
+    ),
+  ];
+  const names = Object.keys(palette) as (keyof typeof palette)[];
+  expect(pairs.map(([, name]) => name).sort()).toEqual(
+    names.filter((name) => palette[name] !== darkPalette[name]).sort(),
+  );
+  for (const [, name, light, dark] of pairs)
+    expect([light, dark], name).toEqual([
+      palette[name as keyof typeof palette],
+      darkPalette[name as keyof typeof palette],
+    ]);
+});
+it("draws the wordmark of the brand kit", () => {
+  const letters = [
+    ...read("public/aadaa-ink.svg").matchAll(/ d="([^"]+)"/g),
+  ].map(([, path]) => path);
+  expect(letters).toHaveLength(5);
+  const source = read("app/components/wordmark.tsx");
+  for (const letter of letters) expect(source).toContain(letter);
 });
 
 function channels(hex: string) {
@@ -120,63 +149,67 @@ function over(front: string, back: string, alpha: number) {
   );
   return "#" + mixed.join("");
 }
-it("keeps text and placeholders at 4.5:1 including disabled text", () => {
-  const p = palette;
-  const disabledOpacity = 65;
-  const translucentText = sources.flatMap(
-    (path) => read(path).match(/\btext-[\w-]+\/\d+/g) ?? [],
-  );
-  expect(new Set(translucentText)).toEqual(
-    new Set(["text-ink/" + disabledOpacity]),
-  );
-  for (const surface of [
-    p.white,
-    p.ivory,
-    p.page,
-    p.soft,
-    p.caution,
-    p.danger,
-  ]) {
-    for (const text of [p.ink, p.muted, p.action, p.warning, p.error]) {
+it.each(appearances)(
+  "keeps text and placeholders at 4.5:1 including disabled text in %s",
+  (_, p) => {
+    const disabledOpacity = 65;
+    const translucentText = sources.flatMap(
+      (path) => read(path).match(/\btext-[\w-]+\/\d+/g) ?? [],
+    );
+    expect(new Set(translucentText)).toEqual(
+      new Set(["text-ink/" + disabledOpacity]),
+    );
+    for (const surface of [
+      p.white,
+      p.ivory,
+      p.page,
+      p.soft,
+      p.caution,
+      p.danger,
+    ]) {
+      for (const text of [p.ink, p.muted, p.action, p.warning, p.error]) {
+        expect(
+          contrast(text, surface),
+          text + " on " + surface,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
       expect(
-        contrast(text, surface),
-        text + " on " + surface,
+        contrast(p.ink, surface, disabledOpacity / 100),
       ).toBeGreaterThanOrEqual(4.5);
     }
-    expect(
-      contrast(p.ink, surface, disabledOpacity / 100),
-    ).toBeGreaterThanOrEqual(4.5);
-  }
-  for (const scene of [p.mint, p.peach, p.mist])
-    expect(contrast(p.ink, scene)).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(4.5);
-  for (const fill of [p.action, p.warning, p.ink, p.muted]) {
-    for (const label of [p.white, p.ivory])
-      expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
-  }
-});
-it("keeps the category axis, controls and focus rings at 3:1", () => {
-  const p = palette;
-  const view = buildCashFlowView(syntheticCashFlow, "en-US");
-  expect(view?.option.xAxis).toMatchObject({
-    type: "category",
-    axisLine: { lineStyle: { color: p["on-ink-muted"], opacity: 1 } },
-  });
-  expect(contrast(p["on-ink-muted"], p.ink)).toBeGreaterThanOrEqual(3);
-  expect(contrast(p.muted, p.white)).toBeGreaterThanOrEqual(3);
-  for (const surface of [
-    p.white,
-    p.ivory,
-    p.page,
-    p.soft,
-    p.caution,
-    p.danger,
-    p.mint,
-  ]) {
-    for (const edge of [p.action, p.muted, p.ink, p.warning, p.error])
-      expect(contrast(edge, surface)).toBeGreaterThanOrEqual(3);
-  }
-});
+    for (const scene of [p.mint, p.peach, p.mist])
+      expect(contrast(p.ink, scene)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p["on-ink-muted"], p.night)).toBeGreaterThanOrEqual(4.5);
+    for (const fill of [p.action, p.warning, p.ink, p.muted]) {
+      for (const label of [p.white, p.ivory])
+        expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
+    }
+  },
+);
+it.each(appearances)(
+  "keeps the category axis, controls and focus rings at 3:1 in %s",
+  (_, p) => {
+    const view = buildCashFlowView(syntheticCashFlow, "en-US");
+    expect(view?.option.xAxis).toMatchObject({
+      type: "category",
+      axisLine: { lineStyle: { color: p["on-ink-muted"], opacity: 1 } },
+    });
+    expect(contrast(p["on-ink-muted"], p.night)).toBeGreaterThanOrEqual(3);
+    expect(contrast(p.muted, p.white)).toBeGreaterThanOrEqual(3);
+    for (const surface of [
+      p.white,
+      p.ivory,
+      p.page,
+      p.soft,
+      p.caution,
+      p.danger,
+      p.mint,
+    ]) {
+      for (const edge of [p.action, p.muted, p.ink, p.warning, p.error])
+        expect(contrast(edge, surface)).toBeGreaterThanOrEqual(3);
+    }
+  },
+);
 // Full-severity Machado matrices in linear RGB. Grayscale preserves luminance.
 const simulations = {
   grayscale: [
@@ -214,22 +247,28 @@ function simulatedLightness(hex: string, matrix: number[][]) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-it.each([
-  "housing",
-  "transport",
-  "groceries",
-  "utilities",
-  "dining",
-  "health",
-  "shopping",
-  "other",
-] as const)("keeps the %s colors readable", (name) => {
+it.each(
+  appearances.flatMap(([appearance, p]) =>
+    (
+      [
+        "housing",
+        "transport",
+        "groceries",
+        "utilities",
+        "dining",
+        "health",
+        "shopping",
+        "other",
+      ] as const
+    ).map((name) => [name, appearance, p] as const),
+  ),
+)("keeps the %s colors readable in %s", (name, _, palette) => {
   const text = palette[`${name}-text`];
   expect(
     contrast(palette[`on-ink-${name}`], palette["on-ink-panel"], 0.7),
   ).toBeGreaterThanOrEqual(3);
   for (const surface of [
-    palette.ink,
+    palette.night,
     palette["on-ink-panel"],
     palette["on-ink-raised"],
     palette["on-ink-control"],
@@ -237,40 +276,46 @@ it.each([
     expect(contrast(palette[`on-ink-${name}`], surface)).toBeGreaterThanOrEqual(
       3,
     );
-    for (const label of [palette.white, palette["on-ink-muted"]])
+    for (const label of [palette.paper, palette["on-ink-muted"]])
       expect(contrast(label, surface)).toBeGreaterThanOrEqual(4.5);
   }
   const tint = palette[`${name}-tint`];
   expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
   for (const [vision, matrix] of Object.entries(simulations)) {
-    const ratio =
-      (simulatedLightness(tint, matrix) + 0.05) /
-      (simulatedLightness(text, matrix) + 0.05);
+    const [low, high] = [tint, text]
+      .map((color) => simulatedLightness(color, matrix) + 0.05)
+      .sort((a, b) => a - b);
+    const ratio = high / low;
     expect(ratio, vision).toBeGreaterThanOrEqual(4.5);
   }
   expect(contrast(palette[name], palette.white)).toBeGreaterThanOrEqual(3);
 });
-it("keeps the names and shares on the fields at 4.5:1", () => {
-  const p = palette;
-  for (const { square, text } of Object.values(FIELD_COLORS)) {
-    const fill = p[square.replace("bg-", "") as keyof typeof p];
-    const label = p[text.replace("text-", "") as keyof typeof p];
-    expect(contrast(label, fill), square).toBeGreaterThanOrEqual(4.5);
-    // A field beside the one that is picked, behind a quarter of ink.
-    expect(contrast(label, over(p.ink, fill, 0.25))).toBeGreaterThanOrEqual(
-      4.5,
-    );
-  }
-});
-it("keeps the marks of the scenes and the ink tile at 3:1", () => {
-  const p = palette;
-  for (const [mark, surface] of [
-    [p.action, p.mint],
-    [p.action, p.mist],
-    [p.estimate, p.mint],
-    [p.ink, p.peach],
-    [p.mint, p.ink],
-    [p["on-ink-spending"], p.ink],
-  ])
-    expect(contrast(mark, surface)).toBeGreaterThanOrEqual(3);
-});
+it.each(appearances)(
+  "keeps the names and shares on the fields at 4.5:1 in %s",
+  (_, p) => {
+    for (const { square, text } of Object.values(FIELD_COLORS)) {
+      const fill = p[square.replace("bg-", "") as keyof typeof p];
+      const label = p[text.replace("text-", "") as keyof typeof p];
+      expect(contrast(label, fill), square).toBeGreaterThanOrEqual(4.5);
+      // A field beside the one that is picked, behind a quarter of night.
+      expect(contrast(label, over(p.night, fill, 0.25))).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
+  },
+);
+it.each(appearances)(
+  "keeps the marks of the scenes and the ink tile at 3:1 in %s",
+  (_, p) => {
+    for (const [mark, surface] of [
+      [p.hill, p.mint],
+      [p.hill, p.mist],
+      [p.estimate, p.mint],
+      [p.ink, p.mint],
+      [p.dusk, p.peach],
+      [p["on-ink-mint"], p.night],
+      [p["on-ink-spending"], p.night],
+    ])
+      expect(contrast(mark, surface)).toBeGreaterThanOrEqual(3);
+  },
+);

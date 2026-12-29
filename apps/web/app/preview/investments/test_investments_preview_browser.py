@@ -95,7 +95,7 @@ def page(browser: Browser, preview_url: str) -> Generator[Page]:
 
 def test_keyboard_allocation_and_scenarios(page: Page) -> None:
     expect(page.get_by_role("main")).to_have_count(1)
-    expect(page.get_by_role("banner").get_by_alt_text("aadaa")).to_be_visible()
+    expect(page.get_by_role("banner").get_by_role("img", name="aadaa")).to_be_visible()
     scenario = page.get_by_label("Preview scenario")
     scenario.focus()
     page.keyboard.press("Tab")

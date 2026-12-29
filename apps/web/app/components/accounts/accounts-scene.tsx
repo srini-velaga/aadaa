@@ -67,7 +67,7 @@ function Debts({
   const part =
     direction === "in" && scale > 0 ? toPlotNumber(owed)! / scale : 0;
   return (
-    <div className="bg-ink pb-4 text-white sm:pb-5">
+    <div className="bg-night pb-4 text-paper sm:pb-5">
       <div className="h-5.5 sm:h-7">
         {part > 0 && (
           <div

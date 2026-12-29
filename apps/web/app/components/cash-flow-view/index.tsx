@@ -305,7 +305,7 @@ export function View({
           <button
             key={name}
             aria-pressed={compare === Boolean(i)}
-            className="min-h-11 rounded-full px-[16px] text-[0.9375rem] font-bold aria-pressed:bg-white"
+            className="min-h-11 rounded-full px-[16px] text-[0.9375rem] font-bold aria-pressed:bg-paper"
             style={{
               color: compare === Boolean(i) ? palette.ink : palette.white,
             }}
@@ -335,7 +335,7 @@ export function View({
         className={
           section
             ? "min-h-140 rounded-[1.75rem] " +
-              (spending ? "bg-white" : "bg-ink")
+              (spending ? "bg-white" : "ink-tile")
             : undefined
         }
       >
