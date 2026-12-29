@@ -84,7 +84,7 @@ export interface ActiveFilter {
   value: string;
   /** Values that switch this filter off. */
   cleared: Partial<TransactionFilters>;
-  /** Folded behind "More filters" on small screens. */
+  /** Folded behind "Filters" on small screens. */
   folded: boolean;
 }
 
@@ -108,7 +108,7 @@ export function describeActiveFilters(
       name: "account",
       value: accountName(filters.accountId, accounts),
       cleared: { accountId: "" },
-      folded: false,
+      folded: true,
     });
   }
   if (filters.dateFrom || filters.dateTo) {

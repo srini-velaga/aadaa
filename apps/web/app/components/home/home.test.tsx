@@ -32,7 +32,7 @@ it("shows signs from the static transactions and account names", async () => {
   const page = await html();
   expect(page).toMatch(/Pharmacy.*lucide-clock.*Pending.*Money out /);
   expect(page).toMatch(
-    /Card payment.*lucide-repeat.*From Main checking.*Money in /,
+    /Card payment.*lucide-arrow-right-left.*From Main checking.*Money in /,
   );
   expect(page).not.toContain("Not counted");
 });

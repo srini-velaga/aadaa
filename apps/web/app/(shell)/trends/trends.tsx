@@ -110,9 +110,7 @@ export function Trends({
             fallback={<SpendingScene />}
             failureWrapper={Frame}
           >
-            {(report) => (
-              <SpendingScene trends report={report} accounts={names} />
-            )}
+            {(report) => <SpendingScene report={report} accounts={names} />}
           </Section>
         </div>
         <View

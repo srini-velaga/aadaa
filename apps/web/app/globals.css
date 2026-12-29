@@ -31,6 +31,8 @@
   --color-on-ink-groceries: #2fbf8c;
   --color-on-ink-utilities: #9a7bf5;
   --color-on-ink-dining: #ec5c92;
+  --color-on-ink-health: #50d2ec;
+  --color-on-ink-shopping: #f7c954;
   --color-on-ink-other: #93a39b;
   --color-on-ink-panel: #1a201d;
   --color-on-ink-raised: #2a322e;
@@ -50,6 +52,12 @@
   --color-dining: #d6336c;
   --color-dining-text: #a32150;
   --color-dining-tint: #fbe0ea;
+  --color-health: #007891;
+  --color-health-text: #00566b;
+  --color-health-tint: #d6f4fa;
+  --color-shopping: #997000;
+  --color-shopping-text: #684900;
+  --color-shopping-tint: #fff1bf;
   --color-other: #6b7a73;
   --color-other-text: #3c4843;
   --color-other-tint: #e6ebe8;

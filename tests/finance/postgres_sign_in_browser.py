@@ -414,12 +414,9 @@ def test_browser_sign_in(
         expect(detail).to_contain_text("Shopping")
 
         # Leaving it out survives a reload, and so does bringing it back.
-        spent = page.locator(".scene")
-        expect(spent).to_contain_text("$75.00")
+        expect(page.get_by_role("row").filter(has=rows)).to_contain_text("-$75.00")
         detail.get_by_role("button", name="Don’t count in spending").click()
         expect(detail).to_contain_text("No longer in spending.")
-        # The spending above the list is read again after a change.
-        expect(spent).to_contain_text("$0.00$0.00 came in")
         page.reload()
         expect(page.get_by_role("row").filter(has=rows)).to_contain_text(
             "Not in spending, your choice"
@@ -812,8 +809,8 @@ def test_browser_says_when_the_api_refuses_a_session(
         ends = [a for a in private if a.endswith("/v1/auth/sign-out")]
         assert len(ends) in (1, 2), asked
         # What each tab asks first at most, and nothing after the answer. That is its
-        # accounts, categories, cash flow, recurring payments and questions to review.
-        assert len(private) - len(ends) <= 10, asked
+        # accounts, categories, recurring payments and questions to review.
+        assert len(private) - len(ends) <= 8, asked
 
         # Signing in again opens both.
         pretend.first_method = "otp"

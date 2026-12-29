@@ -427,13 +427,33 @@ describe("transaction list", () => {
 });
 
 describe("transaction table", () => {
+  it("groups the same day once per status and preserves the sign of refunds", () => {
+    const html = renderResults(
+      ready([
+        record({
+          status: "pending",
+          exclusion: { kind: "pending", counterpartAccountId: null },
+        }),
+        record({ id: "b", amount: "20.00", providerCategory: "shopping" }),
+        record({ id: "c", providerCategory: "health" }),
+        record({ id: "d", date: "2026-12-22" }),
+      ]),
+    );
+    expect(html.match(/scope="rowgroup"/g)).toHaveLength(3);
+    expect(html).toMatch(
+      /Dec 23, 2026<\/time> · Pending.*lucide-clock.*Dec 23, 2026<\/time> · Posted.*Money in <\/span>\+\$20.00.*Dec 22, 2026<\/time> · Posted/,
+    );
+    expect(html.match(/bg-shopping-tint/g)).toHaveLength(1);
+    expect(html.match(/bg-health-tint/g)).toHaveLength(1);
+  });
   it("keeps its roles, and says a phone's line only once", () => {
     const html = renderResults(ready([record({})]));
     expect(html.match(/role="columnheader"/g)).toHaveLength(5);
-    expect(html.match(/role="row"/g)).toHaveLength(2);
+    expect(html.match(/role="row"/g)).toHaveLength(3);
     expect(html.match(/role="cell"/g)).toHaveLength(5);
-    // The line under the merchant repeats three cells.
-    expect(html).toMatch(/<p aria-hidden="true"[^>]*>[^<]* · [^<]*<span/);
+    expect(html).toMatch(
+      /<p aria-hidden="true"[^>]*>Dining · Harbor Rewards Card/,
+    );
   });
 });
 
@@ -1003,6 +1023,7 @@ describe("transaction filters", () => {
   it("labels every filter and counts the ones folded away on mobile", () => {
     const html = renderFilters({
       ...EMPTY_TRANSACTION_FILTERS,
+      accountId: "acct-synth-checking",
       dateFrom: "2026-12-01",
       dateTo: "2026-12-10",
       status: "posted",
@@ -1017,7 +1038,7 @@ describe("transaction filters", () => {
     ]) {
       expect(html).toMatch(new RegExp(`<label[^>]*>${label}</label>`));
     }
-    expect(html).toContain("More filters (2 active)");
+    expect(html).toContain("Filters 3");
     expect(html).toContain("Clear filters");
     expect(renderFilters()).not.toContain("Clear filters");
   });
