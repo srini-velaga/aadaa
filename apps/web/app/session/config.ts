@@ -3,7 +3,7 @@ export interface SignInServer {
   issuer: string;
   /** Public by design. It identifies the project and grants nothing by itself. */
   publishableKey: string;
-  /** Turns on Cloudflare's check for robots. Public too. See ADR 0053. */
+  /** Turns on Cloudflare's check for robots. Public too. See ADR 0060. */
   turnstileSiteKey?: string;
 }
 

@@ -1,4 +1,4 @@
-# 0053 · A robot check at sign-in
+# 0060 · A robot check at sign-in
 
 For [RKI-163](https://linear.app/rkive15/issue/RKI-163), on top of
 [browser sign-in](0015-browser-sign-in.md) and [passkeys](0036-passkeys.md). The owner chose on

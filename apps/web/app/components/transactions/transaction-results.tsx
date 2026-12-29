@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   AlertCircle,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   Clock,
@@ -25,6 +26,7 @@ import {
 import { AutoMark, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
+import { FilteredTotals } from "./filtered-totals";
 import { RepeatMark, type Repeats } from "./repeats";
 import {
   describeActiveFilters,
@@ -33,6 +35,7 @@ import {
 import {
   accountName,
   categoryLabel,
+  countTransactions,
   effectiveCategory,
   formatTransactionDate,
   isAutomatic,
@@ -57,7 +60,35 @@ interface Labels {
   categories: readonly TransactionCategoryOption[];
 }
 
-export interface TransactionResultsProps extends Labels {
+/** What the rows offer besides their details. */
+interface RowActions {
+  /** Without it, a category can only be changed in the details. */
+  onChangeCategory?: (transaction: TransactionRecord) => void;
+  /** While several are being chosen. */
+  selection?: {
+    ids: ReadonlySet<string>;
+    /** No more fit. */
+    full: boolean;
+    onToggle: (id: string) => void;
+  };
+}
+
+/** Moves between accounts, also possible ones, are changed in their details. */
+export function canChangeHere(transaction: TransactionRecord): boolean {
+  const { exclusion, transfers, unlinkedCard } = transaction;
+  const category = effectiveCategory(transaction);
+  return (
+    exclusion?.kind !== "internal_transfer" &&
+    exclusion?.kind !== "card_payment" &&
+    // One that is pending or left out has that as its reason instead.
+    category !== "transfer" &&
+    category !== "card_payment" &&
+    !unlinkedCard &&
+    !transfers?.some(({ state }) => state !== "separate")
+  );
+}
+
+export interface TransactionResultsProps extends Labels, RowActions {
   state: ExplorerState;
   importLink?: ReactNode;
   recurringOnly?: boolean;
@@ -67,6 +98,8 @@ export interface TransactionResultsProps extends Labels {
   onOpen: (transaction: TransactionRecord) => void;
   onLoadMore: () => void;
   onRetry: () => void;
+  /** Reads the rows on screen and the totals again. */
+  onRefresh?: () => void;
   onRemoveFilter: (filter: ActiveFilter) => void;
   onClearFilters: () => void;
   onDownload?: DownloadTransactions;
@@ -85,7 +118,10 @@ function TransactionRow({
   categories,
   onOpen,
   repeats,
+  onChangeCategory,
+  selection,
 }: Labels &
+  RowActions &
   DisplayRow & {
     repeats?: Repeats;
     onOpen: (transaction: TransactionRecord) => void;
@@ -108,10 +144,21 @@ function TransactionRow({
     ) : (
       accountName(transaction.accountId, accounts)
     );
+  const change =
+    onChangeCategory && !selection && !other && canChangeHere(transaction)
+      ? () => onChangeCategory(transaction)
+      : undefined;
+  const chosen = selection?.ids.has(transaction.id) ?? false;
+  const icon = (
+    <CategoryIcon
+      category={transfer ? "transfer" : category}
+      categories={categories}
+    />
+  );
   return (
     <tr
       role="row"
-      className={`relative grid grid-cols-[minmax(0,1fr)_fit-content(46%)] items-center gap-x-2 lg:gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] border-b border-ink/8 last:border-0 hover:bg-page lg:min-h-16 lg:py-2 ${columns}`}
+      className={`relative grid ${selection ? "scroll-mb-40" : ""} ${chosen ? "bg-soft" : "hover:bg-page"} grid-cols-[minmax(0,1fr)_fit-content(46%)] items-center gap-x-2 lg:gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] border-b border-ink/8 last:border-0 lg:min-h-16 lg:py-2 ${columns}`}
     >
       <td role="cell" id={`${id}-date`} className="sr-only">
         <time dateTime={transaction.date}>{date}</time>
@@ -120,22 +167,52 @@ function TransactionRow({
         role="cell"
         className="flex min-w-0 items-start gap-2 lg:items-center lg:gap-3"
       >
-        <CategoryIcon
-          category={transfer ? "transfer" : category}
-          categories={categories}
-        />
+        {selection ? (
+          // The whole row ticks it, except the merchant, which still opens it.
+          <label className="grid size-10 shrink-0 cursor-pointer place-items-center after:absolute after:inset-0">
+            <span className="sr-only">
+              Select {transaction.merchant ?? "Unknown merchant"}
+            </span>
+            <input
+              type="checkbox"
+              checked={chosen}
+              disabled={selection.full && !chosen}
+              aria-describedby={`${id}-amount ${id}-date ${id}-category`}
+              onChange={() => selection.onToggle(transaction.id)}
+              className="relative z-10 size-5 cursor-pointer accent-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed"
+            />
+          </label>
+        ) : change ? (
+          <>
+            <button
+              type="button"
+              aria-label={`Change category, ${label}, ${transaction.merchant ?? "Unknown merchant"}`}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                event.currentTarget.focus();
+                change();
+              }}
+              className="relative z-10 cursor-pointer rounded-xl after:absolute after:-inset-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:hidden"
+            >
+              {icon}
+            </button>
+            <span className="max-lg:hidden">{icon}</span>
+          </>
+        ) : (
+          icon
+        )}
         <div className="min-w-0">
           <button
             type="button"
             data-transaction-id={transaction.id}
             aria-haspopup="dialog"
-            aria-describedby={`${id}-amount ${id}-date ${id}-category ${id}-account${sign && !other ? ` ${id}-sign` : ""}`}
+            aria-describedby={`${id}-amount ${id}-date ${id}-category ${id}-marks ${id}-account${sign && !other ? ` ${id}-sign` : ""}`}
             onClick={(event) => {
               // Safari does not focus a clicked button, and the dialog returns focus here.
               event.currentTarget.focus();
               onOpen(transaction);
             }}
-            className={`${sign ? "text-muted" : ""} cursor-pointer text-left font-semibold after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink`}
+            className={`${sign ? "text-muted" : ""} cursor-pointer text-left font-semibold after:absolute focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink ${selection ? "relative z-10 underline underline-offset-4 after:-inset-x-1 after:-inset-y-2.5" : "after:inset-0"}`}
           >
             {transaction.merchant ?? "Unknown merchant"}
           </button>
@@ -167,13 +244,36 @@ function TransactionRow({
           )}
         </div>
       </td>
-      <td role="cell" id={`${id}-category`} className={`${column} text-sm`}>
-        {label} {automatic ? <AutoMark /> : null}{" "}
-        {repeat && (
-          <span className="text-sm text-muted">
-            <RepeatMark payment={repeat} />
-          </span>
-        )}
+      <td role="cell" className={`${column} text-sm`}>
+        {change ? (
+          <button
+            type="button"
+            aria-label={`Change category, ${label}, ${transaction.merchant ?? "Unknown merchant"}`}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              change();
+            }}
+            className="group/category relative z-10 -mx-2 inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl px-2 text-left hover:bg-soft focus-visible:outline-2 focus-visible:outline-ink max-lg:hidden"
+          >
+            <span id={`${id}-category`}>{label}</span>
+            <ChevronDown
+              aria-hidden
+              size={14}
+              className="shrink-0 text-muted"
+            />
+          </button>
+        ) : (
+          <span id={`${id}-category`}>{label}</span>
+        )}{" "}
+        <span id={`${id}-marks`}>
+          {automatic ? <AutoMark /> : null}{" "}
+          {repeat && (
+            <span className="text-sm text-muted">
+              <RepeatMark payment={repeat} />
+            </span>
+          )}
+        </span>
       </td>
       <td role="cell" id={`${id}-account`} className={`${column} text-sm`}>
         {account}
@@ -199,13 +299,14 @@ function TransactionSection({
   note,
   items,
   ...rowProps
-}: Labels & {
-  title: "Posted" | "Pending";
-  note?: string;
-  items: readonly DisplayRow[];
-  repeats?: Repeats;
-  onOpen: (transaction: TransactionRecord) => void;
-}) {
+}: Labels &
+  RowActions & {
+    title: "Posted" | "Pending";
+    note?: string;
+    items: readonly DisplayRow[];
+    repeats?: Repeats;
+    onOpen: (transaction: TransactionRecord) => void;
+  }) {
   const headingId = useId();
   if (items.length === 0) return null;
   const Status = title === "Pending" ? Clock : CircleCheck;
@@ -324,6 +425,9 @@ function summarize(state: ExplorerState, recurringOnly: boolean): string {
       ? "Showing 0 transactions."
       : "Nothing to show yet. Load more to keep looking.";
   }
+  const matches = state.totals?.matches ?? 0;
+  if (state.nextCursor !== null && matches > count)
+    return `Showing ${count} of ${countTransactions(matches)}.`;
   const shown = `${count} ${count === 1 ? "transaction" : "transactions"}`;
   return state.nextCursor === null
     ? missing
@@ -342,10 +446,13 @@ export function TransactionResults({
   onOpen,
   onLoadMore,
   onRetry,
+  onRefresh,
   onRemoveFilter,
   onClearFilters,
   onDownload,
   repeats,
+  onChangeCategory,
+  selection,
 }: TransactionResultsProps) {
   const headingId = useId();
   // Keep the cursor and coverage of the server query while narrowing the visible rows.
@@ -364,6 +471,8 @@ export function TransactionResults({
     categories,
     repeats,
     onOpen,
+    onChangeCategory,
+    selection,
   };
   const isEmpty =
     state.phase === "ready" &&
@@ -426,6 +535,13 @@ export function TransactionResults({
           />
         ) : null}
       </div>
+
+      {/* They are of every match, and "Recurring" picks among the loaded rows. */}
+      <FilteredTotals
+        state={state}
+        hidden={recurringOnly || activeFilters.length === 0}
+        onRetry={onRefresh}
+      />
 
       {state.phase === "loading" ? <LoadingRows /> : null}
 

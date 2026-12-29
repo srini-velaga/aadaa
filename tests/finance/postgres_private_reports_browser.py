@@ -569,23 +569,16 @@ def test_browser_follows_a_period(
         expect(result).to_contain_text("$117.00")
         expect(page).to_have_url(url + "/trends")
 
-        # Both reports reuse the same loader when the failed read is retried.
-        for section, endpoint in (
-            ("Forecast", "looking-ahead"),
-            ("Net worth", "overview"),
-        ):
-            path = f"**/api/private/v1/{endpoint}*"
-            page.route(path, lambda route: route.fulfill(status=503))
-            main.get_by_role("button", name=section, exact=True).click()
-            retry = main.get_by_role("button", name=f"Try again: {section}", exact=True)
-            expect(retry).to_be_visible()
-            page.unroute(path)
-            with page.expect_request(path):
-                retry.click()
-            if section == "Forecast":
-                expect(main.get_by_text(re.compile("^Likely costs in"))).to_be_visible()
-            else:
-                expect(main.get_by_role("slider")).to_be_visible()
+        # The report reuses the same loader when the failed read is retried.
+        path = "**/api/private/v1/looking-ahead*"
+        page.route(path, lambda route: route.fulfill(status=503))
+        main.get_by_role("button", name="Forecast", exact=True).click()
+        retry = main.get_by_role("button", name="Try again: Forecast", exact=True)
+        expect(retry).to_be_visible()
+        page.unroute(path)
+        with page.expect_request(path):
+            retry.click()
+        expect(main.get_by_text(re.compile("^Likely costs in"))).to_be_visible()
         browser.close()
 
 
@@ -793,7 +786,7 @@ def test_browser_answers_transfers(
         # A category rules a pair out and brings it back. The list above follows.
         first.get_by_role("button", name="Take back").click()
         expect(first).to_contain_text("Until you answer")
-        main.get_by_role("button", name="Received in").click()
+        main.get_by_role("button", name="Received in", exact=True).click()
         for category, listed in (("Groceries", 0), ("Use original (Income)", 1)):
             detail.get_by_label("Your category").select_option(label=category)
             detail.get_by_role("button", name="Save category").click()
@@ -838,7 +831,7 @@ def test_browser_answers_transfers(
             page.keyboard.press("Escape")
 
         # A pair that was rejected is on no list, but its details still have it.
-        main.get_by_role("button", name="Received again").click()
+        main.get_by_role("button", name="Received again", exact=True).click()
         expect(detail).to_contain_text("You said this is not a transfer.")
         # Two answers for one transaction go back to review, and no longer count.
         detail.get_by_role("button", name=yes).click()
@@ -876,7 +869,7 @@ def test_browser_answers_transfers(
                 {"name": "Received in"},
             )
         page.reload()
-        main.get_by_role("button", name="Received in").click()
+        main.get_by_role("button", name="Received in", exact=True).click()
         expect(detail).to_contain_text("One side changed after you answered")
         expect(detail.get_by_role("button", name=yes)).to_have_count(0)
         expect(detail.get_by_role("button", name=no)).to_have_count(0)
@@ -953,6 +946,26 @@ def test_private_recurring(
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(3)
         expect(rows.filter(has_text="Streamly")).to_have_count(3)
+        # A ticked payment that is no longer recurring leaves the list and the count.
+        page.get_by_role("button", name="Select", exact=True).click()
+        bar = page.get_by_role("group", name="Selected transactions")
+        for tick in page.get_by_role("checkbox").all()[:2]:
+            tick.check()
+        expect(bar).to_contain_text("2 selected")
+        rows.first.click()
+        detail = page.get_by_role("dialog")
+        detail.get_by_label("Your category").select_option(label="Transfer")
+        detail.get_by_role("button", name="Save category").click()
+        expect(detail).to_contain_text("Category saved.")
+        page.keyboard.press("Escape")
+        expect(rows).to_have_count(0)
+        expect(bar).to_contain_text("0 selected")
+        bar.get_by_role("button", name="Cancel").click()
+        with admin.begin() as conn:
+            conn.exec_driver_sql("DELETE FROM category_overrides")
+        page.reload()
+        page.get_by_role("button", name="Recurring", exact=True).press("Enter")
+        expect(rows).to_have_count(3)
         page.get_by_role("searchbox").fill("unrelated")
         expect(page.get_by_text("No matching recurring payments")).to_be_visible()
         expect(page).to_have_url(url + "/transactions")

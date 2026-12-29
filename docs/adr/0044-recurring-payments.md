@@ -93,7 +93,8 @@ out when:
 - it has no category, so only amounts within 10% count;
 - its account has had no news for 62 days.
 
-Changing any of these is a change of the rule, which the owner approves first.
+Changing any of these is a change of the rule, which the owner approves first. The person can set the
+bill's schedule themselves instead ([0048](0048-bill-schedules.md)).
 
 ## On Transactions
 

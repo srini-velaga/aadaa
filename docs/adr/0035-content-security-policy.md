@@ -20,7 +20,7 @@ The hosts for Plaid are exactly the ones in
 [its documentation](https://plaid.com/docs/link/web/#csp-directives). Only the API knows
 whether Plaid runs in Sandbox or production, so both are allowed.
 
-With the [robot check](0053-robot-check.md) set up, scripts and frames may also come from
+With the [robot check](0060-robot-check.md) set up, scripts and frames may also come from
 `challenges.cloudflare.com`, as in
 [Cloudflare's documentation](https://developers.cloudflare.com/turnstile/reference/content-security-policy/).
 

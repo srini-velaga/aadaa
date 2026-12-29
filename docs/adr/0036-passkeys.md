@@ -84,7 +84,7 @@ export. All of it goes with the account, and a removed passkey takes its rows wi
   sessions too, and every private request relies on Supabase's.
 - **Stay signed in for longer.** Rejected, because an unlocked computer would show the money.
 - **A robot check** (Cloudflare Turnstile) in place of a code. It proves that a person signs in,
-  not which one. As an addition it is in [0053](0053-robot-check.md).
+  not which one. As an addition it is in [0060](0060-robot-check.md).
 
 ## Rollout
 

@@ -29,6 +29,7 @@ from database.provision_worker import provision_worker
 from database.rename_samples import rename_samples
 from database.seed import ACCOUNTS, seed
 from database.update_samples import update_samples
+from scripts.check_demo import check_pages
 
 API_ROLES = ("anon", "authenticated", "service_role")
 PRIVILEGED = sa.text("""
@@ -271,28 +272,22 @@ def test_an_older_sample_becomes_the_current_one(
     assert stored() == others != current
 
 
-def test_every_demo_page_works_on_the_hosted_revision(
+def test_every_demo_page_works_on_the_hosted_database(
     admin: Engine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The hosted demo is still at 0005, without the tables of picked cards."""
+    """The hosted demo began at 0005. Its login got its rights there, not later."""
     command.upgrade(Config("database/alembic.ini"), "0005")
     seed(admin)
     seed_history(admin)
     seed_portfolio(admin)
     monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
     provision()
+    command.upgrade(Config("database/alembic.ini"), "head")
     rewards = "/v1/demo/card-rewards"
     with TestClient(app) as client:
-        pages = [p for p in client.get("/openapi.json").json()["paths"] if "demo" in p]
-        assert rewards in pages and len(pages) > 10
-        for page in pages:
-            page = page.replace("{account_id}", str(BROKERAGE))
-            # A full month of the sample, which the estimate uses.
-            page = page.replace("{month}", "2025-11")
-            asked = {"period": "2025-12", "category": "groceries"}
-            response = client.get(page, params=asked if "vendors" in page else None)
-            assert response.status_code == 200, (page, response.text)
+        assert rewards in client.get("/openapi.json").json()["paths"]
+        assert check_pages(client) > 10
         report = client.get(rewards).json()
         assert client.post(rewards, json={}).status_code == 405
     assert report.pop("as_of")

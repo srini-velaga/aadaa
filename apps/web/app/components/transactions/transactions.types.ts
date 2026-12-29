@@ -126,6 +126,24 @@ export interface TransactionPage {
   items: readonly TransactionRecord[];
   nextCursor: string | null;
   coverageGaps: readonly TransactionCoverageGap[];
+  /** Of every match, on all pages. Undefined where the API does not send them. */
+  totals?: MatchTotals;
+}
+
+/** Income and spending of every match. The amounts are null when none counts. */
+export interface MatchTotals {
+  matches: number;
+  counted: number;
+  /** Transfers with both sides among the matches, which are one row each. */
+  moves: number;
+  currency: string;
+  income: string | null;
+  spending: string | null;
+  net: string | null;
+  /** Why the others do not count, most first. */
+  excluded: readonly { kind: TransactionExclusion["kind"]; count: number }[];
+  /** Counted for now, while the question about a transfer waits. */
+  mayBeTransfers: number;
 }
 
 export type DownloadFormat = "csv" | "json";
@@ -164,6 +182,39 @@ export type UpdateCategoryResult =
       others?: readonly TransactionRecord[];
     }
   | { ok: false; error: string };
+
+/** The most that can be changed at once. The API refuses more. */
+export const MAX_SELECTED = 100;
+
+export interface SelectedRow {
+  id: string;
+  /** The one in effect now. */
+  category: string | null;
+  /** Only "changes" would change. The others say why not. */
+  outcome: "changes" | "same" | "transfer" | "card_payment" | "not_found";
+}
+
+export type PreviewSelectionResult =
+  { ok: true; rows: readonly SelectedRow[] } | { ok: false; error: string };
+
+export type SaveSelectionResult =
+  /** Those that changed, and others whose transfer changed with them. */
+  | { ok: true; transactions: readonly TransactionRecord[] }
+  /** Outdated when one of them changed in the meantime. Then nothing was saved. */
+  | { ok: false; error: string; outdated?: boolean };
+
+/** One category for several chosen transactions, for all of them or for none. */
+export interface SelectionSource {
+  preview: (input: {
+    category: string;
+    ids: readonly string[];
+  }) => Promise<PreviewSelectionResult>;
+  save: (input: {
+    category: string;
+    /** With the category that the person saw. */
+    rows: readonly Pick<SelectedRow, "id" | "category">[];
+  }) => Promise<SaveSelectionResult>;
+}
 
 /** Always using a category for a keyword in the description of a transaction. */
 export interface RuleInput {

@@ -496,9 +496,9 @@ describe("transaction edge cases", () => {
       ]),
     );
     const ids = html.match(/aria-describedby="([^"]+)"/)?.[1].split(" ") ?? [];
-    expect(ids).toHaveLength(5);
+    expect(ids).toHaveLength(6);
     for (const id of ids) expect(html).toContain(`id="${id}"`);
-    expect(html).toMatch(new RegExp(`id="${ids[4]}"((?!</td>).)*Card payment`));
+    expect(html).toMatch(new RegExp(`id="${ids[5]}"((?!</td>).)*Card payment`));
   });
 });
 

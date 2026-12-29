@@ -112,9 +112,15 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_label("To", exact=True)).to_have_value(str(day))
         expect(rows).to_have_count(sum(row.posted_on == day for row in ordered))
 
-        # Trends keeps the chart. Filter handoffs still focus results.
+        # Trends opens on the pace and keeps the history. Filter handoffs still focus
+        # results.
         page.goto(url + "/trends")
         scene = page.get_by_role("main").locator(".scene").first
+        expect(scene).to_contain_text("Spent by Dec 31, 2025")
+        expect(scene).to_contain_text("$3,283.13")
+        expect(scene).to_contain_text("the usual")
+        expect(scene.get_by_role("slider", name="Spending by day")).to_be_visible()
+        page.get_by_role("button", name="History", exact=True).click()
         expect(scene).to_contain_text("Spent in Dec 2025")
         expect(scene).to_contain_text("$3,283.13")
         expect(scene).to_contain_text("$2,600.00 came in")
@@ -132,6 +138,27 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         for cell in page.get_by_role("cell", name="Groceries", exact=True).all():
             expect(cell).to_be_visible()
         expect(scene).to_have_count(0)
+
+        # Every match counts, as Trends counts them, and Back brings them back.
+        groceries = -sum(
+            r.amount.amount
+            for r in ordered
+            if r.category == "groceries"
+            and str(r.posted_on) >= "2025-12-01"
+            and not r.pending
+        )
+        totals = page.get_by_label("Totals of all matches")
+        spent = f"Spent${groceries:,.2f}Income$0.00Net-${groceries:,.2f}"
+        expect(totals).to_have_text(spent)
+        page.set_viewport_size({"width": 360, "height": 780})
+        page.evaluate("scrollTo(0, 0)")
+        expect(first).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(route)
+        expect(rows).to_have_count(len(first_page))
+        expect(totals).to_have_count(0)
+        page.go_back()
+        expect(totals).to_have_text(spent)
 
         link = route + "?status=pending&search=cafe"
         page.goto(link)

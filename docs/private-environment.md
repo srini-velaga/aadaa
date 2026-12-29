@@ -244,7 +244,7 @@ again. Until then they sign in with the codes.
 ### Robot check
 
 Optional, and only once the website and its privacy page name Cloudflare
-([ADR 0053](adr/0053-robot-check.md)). Keep to this order. The other way round, nobody can sign
+([ADR 0060](adr/0060-robot-check.md)). Keep to this order. The other way round, nobody can sign
 in until the website is published.
 
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Turnstile** and add a

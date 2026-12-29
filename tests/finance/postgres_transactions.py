@@ -205,6 +205,94 @@ def test_filters(
     assert error["detail"][0]["loc"] == ["query", "end"]
 
 
+def test_totals_cover_every_match_and_not_only_the_page(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],
+    call: Call,
+) -> None:
+    dining: dict[str, Any] = {
+        "provider_category": Category.DINING,
+        "merchant": "Synthetic Corner Cafe",
+    }
+    moved: dict[str, Any] = {
+        "provider_category": Category.TRANSFER,
+        "merchant": "Synthetic savings",
+    }
+    with admin.begin() as conn:
+        for i in range(62):
+            day = date(2026, 1 + i % 6, 1 + i % 28)
+            record(conn, owners[1], f"cafe-{i}", "-5", posted_on=day, **dining)
+        record(conn, owners[1], "refund", "10", posted_on=date(2026, 7, 1), **dining)
+        shop = record(conn, owners[1], "shop", "-75.10")
+        record(conn, owners[1], "waits", "-8", pending=True)
+        record(conn, owners[1], "pay", "2000", provider_category=Category.INCOME)
+        record(conn, owners[1], "out", "-300", **moved)
+        record(conn, owners[1], "in", "300", account_id=CARD, **moved)
+        # Someone else's equal rows must not count here.
+        record(conn, owners[2], "theirs", "-5", **dining)
+
+    def totals(user: int = 1, **params: Any) -> dict[str, Any]:
+        """The same on every page, whatever its size."""
+        found = []
+        params = {"limit": 50, **params}
+        while True:
+            page = call(user, "GET", LIST, params=params)
+            found.append(page["totals"])
+            if page["next_cursor"] is None:
+                break
+            params["cursor"] = page["next_cursor"]
+        assert all(one == found[0] for one in found)
+        excluded = {e["kind"]: e["count"] for e in found[0].pop("excluded")}
+        result: dict[str, Any] = found[0] | {"excluded": excluded}
+        return result
+
+    cafe = {
+        "matches": 63,
+        "counted": 63,
+        "moves": 0,
+        "may_be_transfers": 0,
+        "currency": "USD",
+        "income": "0",
+        "spending": "300",
+        "net": "-300",
+        "excluded": {},
+    }
+    assert totals(search="corner") == cafe
+    assert totals(search="corner", limit=10) == cafe
+    assert totals(category="dining") == cafe
+    theirs = cafe | {"matches": 1, "counted": 1, "spending": "5", "net": "-5"}
+    assert totals(2) == theirs
+
+    everything_counted = totals()
+    assert everything_counted == cafe | {
+        "matches": 68,
+        "counted": 65,
+        "moves": 1,
+        "income": "2000",
+        "spending": "375.10",
+        "net": "1624.90",
+        "excluded": {"card_payment": 2, "pending": 1},
+    }
+    # Both sides of a move are matches of their own, and one alone is no move.
+    alone = totals(search="savings", account_id=str(CARD))
+    assert (alone["matches"], alone["moves"]) == (1, 0)
+    # What does not count is no zero, and neither is a list without a match.
+    nothing = {"counted": 0, "income": None, "spending": None, "net": None}
+    assert totals(status="pending") == cafe | nothing | {
+        "matches": 1,
+        "excluded": {"pending": 1},
+    }
+    assert totals(search="nowhere") == cafe | nothing | {"matches": 0}
+
+    # A correction is in the next read of the same filters.
+    call(1, "PUT", f"{LIST}/{shop}/category", json={"category": "dining"})
+    assert totals(category="dining")["spending"] == "375.10"
+    call(1, "PUT", f"{LIST}/{shop}/left-out", json={"left_out": True})
+    left_out = totals(category="dining")
+    assert left_out["spending"] == "300"
+    assert left_out["excluded"] == {"left_out_by_owner": 1}
+
+
 def test_a_category_edit_changes_only_the_owners_answer(
     admin: Engine,  # noqa: F811
     owners: dict[int, UUID],

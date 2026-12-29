@@ -9,6 +9,7 @@ import type {
   RuleInput,
   SaveRuleInput,
   SaveRuleResult,
+  SelectionSource,
   TransactionAccountOption,
   TransactionQuery,
   UpdateCategoryInput,
@@ -143,6 +144,65 @@ export function privateSource(session: Session) {
           response.status === 404
             ? REPLACED
             : "The category was not saved. Try again in a moment.",
+      };
+    }),
+
+    async previewSelection({
+      category: id,
+      ids,
+    }: Parameters<SelectionSource["preview"]>[0]): ReturnType<
+      SelectionSource["preview"]
+    > {
+      const category = readCategory(id);
+      if (!category)
+        return { ok: false, error: "Choose a category from the list." };
+      const { data, response } = await session.call((api, options) =>
+        api.POST("/v1/transactions/categories/preview", {
+          ...options,
+          body: { category, transaction_ids: [...ids] },
+        }),
+      );
+      return response.ok && data
+        ? { ok: true, rows: data.transactions }
+        : {
+            ok: false,
+            error:
+              "We could not check what would change. Try again in a moment.",
+          };
+    },
+
+    saveSelection: next(async function ({
+      category: id,
+      rows,
+    }: Parameters<SelectionSource["save"]>[0]): ReturnType<
+      SelectionSource["save"]
+    > {
+      const category = readCategory(id);
+      if (!category)
+        return { ok: false, error: "Choose a category from the list." };
+      const { data, response } = await session.call((api, options) =>
+        api.PUT("/v1/transactions/categories", {
+          ...options,
+          body: {
+            category,
+            transactions: rows.map((row) => ({
+              id: row.id,
+              category: readCategory(row.category),
+            })),
+          },
+        }),
+      );
+      if (response.ok && data)
+        return { ok: true, transactions: data.transactions.map(readRow) };
+      // The connection to the API can also end after it saved them.
+      if (response.status >= 500) throw new Error("The save is not confirmed");
+      const outdated = response.status === 409;
+      return {
+        ok: false,
+        outdated,
+        error: outdated
+          ? "Some of these changed in the meantime, so nothing was saved."
+          : "Nothing was saved. Try again in a moment.",
       };
     }),
 

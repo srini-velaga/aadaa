@@ -98,6 +98,24 @@ can lead to them. Transactions is where they are answered; answers are taken bac
 page is left, and later in a transaction's details. The demo has no such endpoint: its page shows
 the pairs of its cash flow without buttons.
 
+## Totals of a filtered list
+
+Added for [RKI-223](https://linear.app/rkive15/issue/RKI-223). No rule changes. Every page of
+`GET /v1/transactions` carries `totals` of everything that its filters find. The filters pick from
+the rows that cash flow already counted or left out for the whole ledger, so a purchase, refund,
+transfer or answer does the same here as in a month. Each page reads the ledger again, so the
+newest page has the newest totals.
+
+- `matches` counts transactions, so the two sides of a transfer are two. `moves` says how many
+  transfers have both sides among them, because a list shows those as one row.
+- `counted` and the reasons in `excluded` add up to `matches`.
+- `income`, `spending` and `net` are null when no match counts. That is not zero, which means
+  that amounts cancel out or that one of the two sides has none.
+- `may_be_transfers` counts the matches that are in a total and in a pair to review.
+
+The website adds nothing up itself. It shows no totals where the API doesn't send them, as an
+older demo API does.
+
 ## Limits
 
 Transfers with a fee or currency conversion have unequal rows and stay

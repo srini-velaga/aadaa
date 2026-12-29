@@ -9,9 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Retry } from "../report";
-import { AlertCircle, Check } from "lucide-react";
+import { AlertCircle, Check, X } from "lucide-react";
+import { CategoryPicker } from "./category-picker";
+import { ChangeSelection } from "./change-selection";
 import { TransactionDetail } from "./transaction-detail";
 import {
   explorerReducer,
@@ -22,12 +25,14 @@ import {
 import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, otherSide } from "./transaction-sign";
 import { TransactionResults } from "./transaction-results";
+import { reloadPages } from "./reload-pages";
 import { repeatsOf } from "./repeats";
 import {
   recurringPath,
   type OpenPayment,
   type Recurring,
 } from "../overview/payments";
+import type { BillResult, BillSource } from "../bills/draft";
 import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
@@ -44,7 +49,12 @@ import {
   isLeftOut,
   totalName,
 } from "./transactions.format";
-import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
+import {
+  ERROR_BOX_CLASS,
+  PRIMARY_BUTTON_CLASS,
+  SECONDARY_BUTTON_CLASS,
+} from "./transactions.styles";
+import { MAX_SELECTED } from "./transactions.types";
 import type {
   AnsweredElsewhere,
   AddCategory,
@@ -61,6 +71,7 @@ import type {
   RuleSaveStatus,
   RuleSource,
   SaveRuleResult,
+  SelectionSource,
   SettledChange,
   TransactionAccountOption,
   TransactionCategoryOption,
@@ -106,8 +117,12 @@ export interface TransactionExplorerProps {
   /** Marks the payments that repeat. Left out until it is known. */
   recurring?: Recurring | null;
   onOpenPayment?: OpenPayment;
+  /** Without it, the schedule of a payment can't be set here. */
+  bills?: BillSource;
   /** Without it, a category cannot be used for similar transactions. */
   rules?: RuleSource;
+  /** Without it, only one transaction can be changed at a time. */
+  selection?: SelectionSource;
   importLink?: ReactNode;
   review?: ReactNode;
   reviewCount?: number;
@@ -236,6 +251,7 @@ export function TransactionExplorer({
   changed,
   answeredCard,
   rules,
+  selection,
   startAtResults = false,
   importLink,
   review,
@@ -243,6 +259,7 @@ export function TransactionExplorer({
   retryRecurring,
   recurring,
   onOpenPayment,
+  bills,
 }: TransactionExplorerProps) {
   const [draft, setDraft] = useState(initialFilters);
   const [settledDateProblem, setSettledDateProblem] =
@@ -261,6 +278,9 @@ export function TransactionExplorer({
   const ruleSaves = useSaves<RuleSaveStatus>();
   const transferSaves = useSaves<TransferSaveStatus>();
   const cardSaves = useSaves<CardSaveStatus>();
+  const billSaves = useSaves<{ status: "saving" | "failed" }>();
+  const [received, setReceived] = useState(recurring);
+  const [lastKnown, setLastKnown] = useState(recurring);
   const settleTransfer = transferSaves.settle;
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -276,37 +296,72 @@ export function TransactionExplorer({
     stateRef.current = state;
   });
 
-  const request = useCallback(
-    async (filters: TransactionFilters, cursor: string | null) => {
+  /** Null once a newer request took over, or the explorer is gone. */
+  const read = useCallback(
+    async (
+      load: (
+        source: TransactionExplorerProps["onLoadPage"],
+        signal: AbortSignal,
+      ) => Promise<LoadTransactionsResult>,
+    ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      const requestId = ++requestIdRef.current;
-      dispatch(
-        cursor === null
-          ? { type: "queryStarted", requestId, filters }
-          : { type: "moreStarted", requestId },
-      );
       let result: LoadTransactionsResult;
       try {
-        result = await onLoadPageRef.current(
-          { filters, cursor },
-          controller.signal,
-        );
+        result = await load(onLoadPageRef.current, controller.signal);
       } catch {
         result = {
           ok: false,
           error: "Transactions could not be loaded. Check your connection.",
         };
       }
-      if (controller.signal.aborted) return;
+      return controller.signal.aborted ? null : result;
+    },
+    [],
+  );
+
+  const request = useCallback(
+    async (filters: TransactionFilters, cursor: string | null) => {
+      const requestId = ++requestIdRef.current;
+      dispatch(
+        cursor === null
+          ? { type: "queryStarted", requestId, filters }
+          : { type: "moreStarted", requestId },
+      );
+      const result = await read((load, signal) =>
+        load({ filters, cursor }, signal),
+      );
+      if (!result) return;
       dispatch(
         result.ok
           ? { type: "pageLoaded", requestId, page: result.page }
           : { type: "loadFailed", requestId, error: result.error },
       );
     },
-    [],
+    [read],
+  );
+
+  /** After a change: the same rows and their totals, replaced together in place. */
+  const refresh = useCallback(
+    async (another = false) => {
+      const { phase, applied, items, more: loading } = stateRef.current;
+      if (phase !== "ready") return request(applied, null);
+      // The next page may have been on its way.
+      const more = another || loading === "loading";
+      const requestId = ++requestIdRef.current;
+      dispatch({ type: "refreshStarted", requestId, more });
+      const result = await read((load, signal) =>
+        reloadPages(load, applied, items.length + (more ? 1 : 0), signal),
+      );
+      if (!result) return;
+      dispatch(
+        result.ok
+          ? { type: "refreshed", requestId, page: result.page }
+          : { type: "refreshFailed", requestId, error: result.error },
+      );
+    },
+    [read, request],
   );
 
   useEffect(() => {
@@ -327,24 +382,44 @@ export function TransactionExplorer({
         transactionId: transaction.id,
         change: settledChange(transaction),
       });
-  }, [changed, settleTransfer]);
+    void refresh();
+  }, [changed, settleTransfer, refresh]);
 
   useEffect(() => {
     if (!answeredCard) return;
+    if (answeredCard.ok)
+      for (const transaction of answeredCard.transactions)
+        dispatch({
+          type: "changeSaved",
+          transactionId: transaction.id,
+          change: settledChange(transaction),
+        });
     // Payments that arrived since are only in a list that is read again.
-    if (!answeredCard.ok) {
-      if (answeredCard.outdated) void request(stateRef.current.applied, null);
-      return;
-    }
-    for (const transaction of answeredCard.transactions)
-      dispatch({
-        type: "changeSaved",
-        transactionId: transaction.id,
-        change: settledChange(transaction),
-      });
-  }, [answeredCard, request]);
+    if (answeredCard.ok || answeredCard.outdated) void refresh();
+  }, [answeredCard, refresh]);
 
   const [view, setView] = useState<"All" | "Needs review" | "Recurring">("All");
+  // Ticks belong to the filters that they were made under. Other ones start again.
+  const [ticks, setTicks] = useState<{
+    filters: TransactionFilters;
+    ids: ReadonlySet<string>;
+  } | null>(null);
+  const [changing, setChanging] = useState<readonly string[] | null>(null);
+  const [changedMessage, setChangedMessage] = useState("");
+  const [picking, setPicking] = useState<TransactionRecord | null>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
+
+  function tick(ids: Iterable<string>) {
+    setChangedMessage("");
+    setTicks({ filters: state.applied, ids: new Set(ids) });
+  }
+
+  function stopSelecting() {
+    setTicks(null);
+    setChangedMessage("");
+  }
+
   const reviewing = view === "Needs review";
   const recurringOnly = view === "Recurring";
   useEffect(() => {
@@ -437,6 +512,7 @@ export function TransactionExplorer({
     }
     showSaved(id, { categoryOverride, ...result.change });
     showChanged(result.others ?? []);
+    void refresh();
     const stillMatches = matchesCategoryFilter(
       { ...transaction, categoryOverride },
       stateRef.current.applied.categoryId,
@@ -445,7 +521,7 @@ export function TransactionExplorer({
       status: "saved",
       message: stillMatches
         ? "Category saved."
-        : "Category saved. It no longer matches your category filter, so it will leave the list when results reload.",
+        : "Category saved. It no longer matches your category filter, so it leaves the list.",
     });
   }
 
@@ -473,9 +549,8 @@ export function TransactionExplorer({
     }
     const { exclusion, unlinkedCard } = result;
     showSaved(id, { exclusion, unlinkedCard });
-    // The other payments to its card say how many there are.
-    if (transaction.unlinkedCard || unlinkedCard)
-      void request(stateRef.current.applied, null);
+    // Also for the other payments to its card, which say how many there are.
+    void refresh();
     const total = totalName(transaction, categories);
     leftOutSaves.record(transaction, {
       status: "saved",
@@ -497,6 +572,7 @@ export function TransactionExplorer({
     transferSaves.record(transaction, { status: "saving", ...input }, key);
     const result = await onAnswerTransfer(input);
     if (result.ok) showChanged(result.transactions);
+    if (result.ok || result.unconfirmed) void refresh();
     transferSaves.record(
       transaction,
       result.ok
@@ -530,7 +606,7 @@ export function TransactionExplorer({
       };
     }
     if (result.ok) showChanged(result.transactions);
-    else if (result.outdated) void request(stateRef.current.applied, null);
+    if (result.ok || result.outdated) void refresh();
     cardSaves.record(
       transaction,
       result.ok
@@ -575,10 +651,27 @@ export function TransactionExplorer({
       }New ones that contain “${choice.keyword}” will be ${label}.`,
     });
     // Any row on screen can have the same keyword.
-    void request(stateRef.current.applied, null);
+    void refresh();
+  }
+
+  /** The details can be closed before the answer arrives. */
+  async function saveBill(
+    transaction: TransactionRecord,
+    save: Promise<BillResult>,
+  ) {
+    billSaves.record(transaction, { status: "saving" });
+    const result = await save;
+    if (result.ok) {
+      billSaves.dismiss(transaction.id);
+      // The list that is read again after it may not arrive.
+      setLastKnown(result.list);
+    } else billSaves.record(transaction, { status: "failed" });
+    return result;
   }
 
   function openTransaction(transaction: TransactionRecord) {
+    if (billSaves.saves[transaction.id]?.status === "failed")
+      billSaves.dismiss(transaction.id);
     for (const { saves, dismiss } of [categorySaves, ruleSaves, leftOutSaves])
       if (saves[transaction.id]?.status === "saved") dismiss(transaction.id);
     for (const [key, save] of Object.entries(transferSaves.saves))
@@ -601,6 +694,15 @@ export function TransactionExplorer({
       if (document.activeElement === document.body) heading?.focus();
     };
   }, [isOpen]);
+
+  // A change can take the row that has focus out of the list.
+  const lastFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    if (!lastFocus.current || lastFocus.current.isConnected) return;
+    lastFocus.current = null;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [state.items]);
 
   const unseenFailures = [
     ...Object.entries(categorySaves.saves).map(([key, save]) => ({
@@ -647,15 +749,43 @@ export function TransactionExplorer({
       transaction: latestVersion(state, save.transaction),
       dismiss: () => cardSaves.dismiss(key),
     })),
+    ...Object.entries(billSaves.saves).map(([key, save]) => ({
+      key,
+      subject: "The schedule for",
+      status: save.status,
+      transaction: latestVersion(state, save.transaction),
+      dismiss: () => billSaves.dismiss(key),
+    })),
   ].filter(
     ({ status, transaction }) =>
-      status === "failed" && transaction.id !== selected?.id,
+      status === "failed" &&
+      transaction.id !== selected?.id &&
+      transaction.id !== picking?.id,
   );
 
   const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
+  // The details keep the last list, so that a form in them outlives a failed reload.
+  if (recurring !== received) {
+    setReceived(recurring);
+    if (recurring) setLastKnown(recurring);
+  }
+  const known = useMemo(() => repeatsOf(lastKnown), [lastKnown]);
+  // Only rows on screen, so that the number is what the person can see.
+  const chosen = state.items
+    .filter(
+      ({ id }) =>
+        ticks?.filters === state.applied &&
+        ticks.ids.has(id) &&
+        (!recurringOnly || repeats?.has(id)),
+    )
+    .map(({ id }) => id);
 
   return (
-    <div ref={explorerRef} className="scroll-mt-4 space-y-3">
+    <div
+      ref={explorerRef}
+      onFocus={({ target }) => (lastFocus.current = target)}
+      className="scroll-mt-4 space-y-3"
+    >
       <TransactionFiltersForm
         filters={draft}
         accounts={accounts}
@@ -671,43 +801,59 @@ export function TransactionExplorer({
         onClear={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
       />
 
-      {(review || retryRecurring || recurring) && (
-        <div
-          role="group"
-          aria-label="Transaction views"
-          className="flex flex-wrap gap-1"
-        >
-          {(["All", "Needs review", "Recurring"] as const).map((choice) => {
-            if (choice === "Needs review" && !review) return null;
-            if (choice === "Recurring" && !retryRecurring && !recurring)
-              return null;
-            const active = view === choice;
-            return (
-              <button
-                key={choice}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  if (location.hash === "#review" && choice !== "Needs review")
-                    history.replaceState(
-                      history.state,
-                      "",
-                      location.pathname + location.search,
-                    );
-                  setView(choice);
-                }}
-                className={`inline-flex cursor-pointer min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4 ${active ? "bg-ink text-white" : "text-ink hover:bg-white"}`}
-              >
-                {active && <Check size={14} aria-hidden />}
-                {choice}
-                {choice === "Needs review" &&
-                  !!reviewCount &&
-                  ` ${reviewCount}`}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-1 empty:hidden">
+        {(review || retryRecurring || recurring) && (
+          <div
+            role="group"
+            aria-label="Transaction views"
+            className="flex flex-wrap gap-1"
+          >
+            {(["All", "Needs review", "Recurring"] as const).map((choice) => {
+              if (choice === "Needs review" && !review) return null;
+              if (choice === "Recurring" && !retryRecurring && !recurring)
+                return null;
+              const active = view === choice;
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (
+                      location.hash === "#review" &&
+                      choice !== "Needs review"
+                    )
+                      history.replaceState(
+                        history.state,
+                        "",
+                        location.pathname + location.search,
+                      );
+                    setView(choice);
+                    if (ticks) tick([]);
+                  }}
+                  className={`inline-flex cursor-pointer min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4 ${active ? "bg-ink text-white" : "text-ink hover:bg-white"}`}
+                >
+                  {active && <Check size={14} aria-hidden />}
+                  {choice}
+                  {choice === "Needs review" &&
+                    !!reviewCount &&
+                    ` ${reviewCount}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {selection && !ticks && state.items.length > 0 && (
+          <button
+            ref={selectRef}
+            type="button"
+            onClick={() => tick([])}
+            className="ml-auto inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-semibold text-action underline underline-offset-4 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4"
+          >
+            Select
+          </button>
+        )}
+      </div>
       {/* Keep the queue mounted so a saved answer can still be taken back. */}
       {review && <div hidden={!reviewing}>{review}</div>}
       {recurringOnly &&
@@ -750,9 +896,14 @@ export function TransactionExplorer({
           headingRef={headingRef}
           onOpen={openTransaction}
           onLoadMore={() => {
-            if (state.more !== "loading") {
-              void request(state.applied, state.nextCursor);
-            }
+            if (state.more === "loading") return;
+            // After a change, the rows on screen have to be replaced as well.
+            if (state.refresh !== "idle") void refresh(true);
+            else void request(state.applied, state.nextCursor);
+          }}
+          onRefresh={() => {
+            void refresh();
+            headingRef.current?.focus();
           }}
           onRetry={() => {
             void request(state.applied, null);
@@ -761,14 +912,121 @@ export function TransactionExplorer({
           onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
           onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
           onDownload={recurringOnly ? undefined : onDownload}
+          onChangeCategory={onUpdateCategory && setPicking}
+          selection={
+            ticks && selection
+              ? {
+                  ids: new Set(chosen),
+                  full: chosen.length >= MAX_SELECTED,
+                  onToggle: (id) =>
+                    tick(
+                      chosen.includes(id)
+                        ? chosen.filter((other) => other !== id)
+                        : [...chosen, id],
+                    ),
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {ticks && selection && (
+        <div
+          role="group"
+          aria-label="Selected transactions"
+          className="sticky bottom-[calc(min(4rem,72px)+0.75rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-2 rounded-[1.75rem] border border-ink/10 bg-white p-3 pl-5 shadow-lg lg:bottom-4"
+        >
+          <p role="status" className="grow text-sm font-semibold">
+            {changedMessage ||
+              `${chosen.length} selected${chosen.length >= MAX_SELECTED ? ", the most at once" : ""}`}
+          </p>
+          {chosen.length > 0 && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setChanging(chosen);
+              }}
+              className={PRIMARY_BUTTON_CLASS}
+            >
+              Change category
+            </button>
+          )}
+          <button
+            ref={doneRef}
+            type="button"
+            onClick={() => {
+              flushSync(stopSelecting);
+              selectRef.current?.focus();
+            }}
+            className={SECONDARY_BUTTON_CLASS}
+          >
+            {changedMessage ? (
+              "Done"
+            ) : (
+              <>
+                <span className="max-sm:sr-only">Cancel</span>
+                <X size={18} aria-hidden className="sm:hidden" />
+              </>
+            )}
+          </button>
+        </div>
+      )}
+      {changing && selection && (
+        <ChangeSelection
+          chosen={changing}
+          categories={categories}
+          source={selection}
+          onSaved={(transactions, message, ids) => {
+            for (const transaction of transactions)
+              showSaved(transaction.id, transaction);
+            for (const id of ids) {
+              categorySaves.settle(id);
+              ruleSaves.settle(id);
+            }
+            tick([]);
+            setChangedMessage(message);
+            void refresh();
+          }}
+          onOutdated={() => void refresh()}
+          onClose={() => {
+            setChanging(null);
+            // After a save, the button that opened it is gone.
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body)
+                doneRef.current?.focus();
+            });
+          }}
+        />
+      )}
+      {picking && (
+        <CategoryPicker
+          transaction={latestVersion(state, picking)}
+          categories={categories}
+          save={categorySaves.saves[picking.id]}
+          onSave={(category) =>
+            void saveCategory(latestVersion(state, picking), category)
+          }
+          onClose={() => setPicking(null)}
         />
       )}
 
       {selected ? (
         <TransactionDetail
           key={selected.id}
-          repeat={repeats.get(selected.id)}
+          repeat={known.get(selected.id)}
           onOpenPayment={onOpenPayment}
+          // Until the list is known, this one could already be in it.
+          bills={
+            bills && lastKnown
+              ? {
+                  preview: bills.preview,
+                  save: (input) => saveBill(selected, bills.save(input)),
+                  remove: (id) => saveBill(selected, bills.remove(id)),
+                }
+              : undefined
+          }
           other={other}
           onSwitch={openTransaction}
           transaction={selected}

@@ -105,5 +105,5 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 - **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy.
 - **Alerts are only in the app.** They tell me about unusual spending, a recurring payment that went up, a paycheck, or a bank that needs a new sign-in. Nothing goes out by email or to a phone, and I can't set my own limits yet.
 - **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.
-- **Deployment is partly manual.** The website updates on merges to main. The API is deployed with a script. Staging is still to do. On the private copy, I rehearsed going back one version of the website and the API. Nightly backups are set up there too, and I restored the first one on my own computer.
+- **Deployment is partly manual.** The demo's website updates on merges to main. GitHub tries each new API on a temporary database, and I approve it before visitors get it. The private copy is still updated by hand. There, I rehearsed going back one version of the website and the API. Nightly backups are set up too, and I restored the first one on my own computer.
 - **It runs on free hosting.** The database can pause after a quiet week and has to be resumed by hand.

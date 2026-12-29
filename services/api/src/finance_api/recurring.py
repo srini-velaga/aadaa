@@ -1,24 +1,29 @@
 """Payments that come back, and those the owner dropped from them. See ADR 0044."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from functools import cached_property
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from financial_core.accounts import Money
+from financial_core.accounts import Account, Money
 from financial_core.breakdown import ZERO, month_shift
-from financial_core.ledger import Category
+from financial_core.cash_flow import TransferDecision
+from financial_core.ledger import Category, Transaction
 from financial_core.recurring import (
     RecurringPayment,
-    Rhythm,
     due_payments,
     recurring_payments,
 )
+from financial_core.rhythms import Rhythm
+from financial_core.schedules import Schedule
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 
 from database.balances import accounts_on
+from database.bill_schedules import load_schedules
 from database.ledger import load_ledger, lock_ledger
 from database.recurring import (
     drop_payment,
@@ -38,13 +43,46 @@ MAX_LISTED = 12
 
 PaymentId = Annotated[
     UUID,
-    Field(description="Of its first transaction. It stays the same as it goes on."),
+    Field(
+        description=(
+            "Of its first transaction, or of its schedule. It stays the same as it "
+            "goes on."
+        )
+    ),
 ]
+HAS_SCHEDULE: dict[int | str, dict[str, Any]] = {
+    409: {"description": "The payment has a schedule. Change or remove that instead"}
+}
 
 
 class DroppedChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dropped: Annotated[bool, Field(strict=True)]
+
+
+class BillScheduleItem(BaseModel):
+    """What the owner set. The payments that fit it are in the item that has this."""
+
+    payments: list[UUID] = Field(description="The transactions that they picked.")
+    all_payments: list[UUID] = Field(
+        description="Every transaction of it, also those older than the newest 12."
+    )
+    not_payments: list[UUID] = Field(
+        description="Those that seemed to fit, but do not belong to it."
+    )
+    due_on: date = Field(
+        description=(
+            "The next day that follows from it, also while it is stopped. Saving a "
+            "schedule that was removed with this day brings it back."
+        )
+    )
+    amount: str | None = Field(
+        description="What the next one costs, if the owner said so."
+    )
+    stopped_on: date | None = Field(description="When the owner stopped it.")
+    month_day: int = Field(
+        description="The day of the month that is meant, also after a shorter one."
+    )
 
 
 class RecurringItem(BaseModel):
@@ -78,7 +116,10 @@ class RecurringItem(BaseModel):
         )
     )
     stopped: bool = Field(
-        description="It did not come when it was due. It is listed for 90 days."
+        description=(
+            "It did not come when it was due. It is listed for 90 days, and always if "
+            "it has a schedule."
+        )
     )
     dropped: bool = Field(
         description="The owner said that it is not recurring. Always false in the demo."
@@ -91,6 +132,12 @@ class RecurringItem(BaseModel):
     )
     a_year: str
     transactions: list[LedgerRow] = Field(description="The newest 12, newest first.")
+    schedule: BillScheduleItem | None = Field(
+        description=(
+            "Set when the owner said how often it comes. Then the ID is that of the "
+            "schedule, and it can't be dropped. Always null in the demo."
+        )
+    )
 
 
 class ExpectedPayment(BaseModel):
@@ -129,23 +176,87 @@ def _sum(amounts: Iterable[Money]) -> Money:
     return sum(amounts, ZERO)
 
 
-def _own(conn: Connection, owner_id: UUID) -> tuple[list[RecurringPayment], date]:
+@dataclass(frozen=True)
+class Known:
+    """What the recurring payments of an owner are worked out from."""
+
+    owner_id: UUID
+    accounts: list[Account]
+    ledger: list[Transaction]
+    decisions: list[TransferDecision]
+    day: date
+    heard: dict[UUID, date]
+    dropped: set[UUID]
+    schedules: list[Schedule]
+
+    @cached_property
+    def current(self) -> list[RecurringPayment]:
+        return self.payments(self.schedules)
+
+    def payments(self, schedules: Iterable[Schedule]) -> list[RecurringPayment]:
+        """What they would be with these schedules."""
+        return recurring_payments(
+            self.owner_id,
+            self.accounts,
+            self.ledger,
+            self.decisions,
+            self.day,
+            last_day=today(),
+            heard=self.heard,
+            dropped=self.dropped,
+            schedules=list(schedules),
+        )
+
+
+def known(conn: Connection, owner_id: UUID) -> Known:
     # Asked before the ledger is read, so that no bank seems to have left out a payment
     # that is stored in between.
     heard = heard_until(conn, owner_id)
     ledger, decisions = load_ledger(conn, owner_id)
-    accounts, day = accounts_on(conn, owner_id, today()), datetime.now(UTC).date()
-    found = recurring_payments(
+    # A bank can take back a payment that was picked.
+    ids = {row.id for row in ledger}
+    schedules = [
+        replace(s, chosen=s.chosen & ids, refused=s.refused & ids)
+        for s in load_schedules(conn, owner_id)
+    ]
+    return Known(
         owner_id,
-        accounts,
+        accounts_on(conn, owner_id, today()),
         ledger,
         decisions,
-        day,
-        last_day=today(),
-        heard=heard,
-        dropped=dropped_payments(conn, owner_id),
+        datetime.now(UTC).date(),
+        heard,
+        dropped_payments(conn, owner_id),
+        schedules,
     )
-    return found, day
+
+
+def listed(conn: Connection, owner_id: UUID) -> RecurringPayments:
+    found = known(conn, owner_id)
+    return _answer(found.current, found.day)
+
+
+def _row(row: Transaction) -> LedgerRow:
+    return LedgerRow(
+        id=row.id,
+        account_id=row.account_id,
+        posted_on=row.posted_on,
+        merchant=row.merchant,
+        amount=_amount(row.amount),
+        currency=row.amount.currency,
+    )
+
+
+def _schedule(schedule: Schedule, payment: RecurringPayment) -> BillScheduleItem:
+    return BillScheduleItem(
+        payments=sorted(schedule.chosen),
+        all_payments=sorted(schedule.chosen | {row.id for row in payment.payments}),
+        not_payments=sorted(schedule.refused),
+        due_on=payment.next_on or payment.following,
+        amount=_text(schedule.amount),
+        stopped_on=schedule.stopped_on,
+        month_day=schedule.month_day or schedule.due_on.day,
+    )
 
 
 def _item(payment: RecurringPayment) -> RecurringItem:
@@ -165,17 +276,8 @@ def _item(payment: RecurringPayment) -> RecurringItem:
         dropped=payment.dropped,
         a_month=_amount(payment.a_month),
         a_year=_amount(payment.a_year),
-        transactions=[
-            LedgerRow(
-                id=row.id,
-                account_id=row.account_id,
-                posted_on=row.posted_on,
-                merchant=row.merchant,
-                amount=_amount(row.amount),
-                currency=row.amount.currency,
-            )
-            for row in payment.payments[: -MAX_LISTED - 1 : -1]
-        ],
+        transactions=[_row(r) for r in payment.payments[: -MAX_LISTED - 1 : -1]],
+        schedule=_schedule(payment.schedule, payment) if payment.schedule else None,
     )
 
 
@@ -201,10 +303,13 @@ def _answer(found: list[RecurringPayment], day: date) -> RecurringPayments:
 @router.get("/recurring-payments", responses=SIGN_IN)
 def recurring(access: Access) -> RecurringPayments:
     """List the payments that come back, what they cost and when they are due."""
-    return _answer(*_own(*access))
+    return listed(*access)
 
 
-@router.put("/recurring-payments/{payment_id}", responses=SIGN_IN | NOT_FOUND)
+@router.put(
+    "/recurring-payments/{payment_id}",
+    responses=SIGN_IN | NOT_FOUND | HAS_SCHEDULE,
+)
 def choose_dropped(
     payment_id: UUID, body: DroppedChoice, access: Access
 ) -> RecurringPayments:
@@ -217,15 +322,16 @@ def choose_dropped(
     conn, owner_id = access
     # A sync that replaces one of its transactions waits until the choice is stored.
     lock_ledger(conn, owner_id)
-    found, _ = _own(conn, owner_id)
-    for payment in found:
-        ids = {row.id for row in payment.payments}
+    for payment in known(conn, owner_id).current:
+        ids = {payment.id, *(row.id for row in payment.payments)}
         if payment_id in ids:
+            if payment.schedule:
+                raise HTTPException(409, "This payment has a schedule")
             if not body.dropped:
                 take_payment_back(conn, owner_id, payment.dropped_by, payment.id)
             elif not payment.dropped:
                 drop_payment(conn, owner_id, payment.id)
-            return _answer(*_own(conn, owner_id))
+            return listed(conn, owner_id)
     raise HTTPException(404, "Recurring payment not found")
 
 

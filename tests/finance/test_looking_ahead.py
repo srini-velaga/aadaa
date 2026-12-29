@@ -11,6 +11,7 @@ from financial_core.cash_flow import TransferDecision, TransferPair, cash_flow
 from financial_core.ledger import Category, Transaction
 from financial_core.looking_ahead import LookingAhead, Saved, looking_ahead
 from financial_core.recurring import due_payments, recurring_payments
+from financial_core.schedules import Schedule
 from test_breakdown import ACCOUNTS, CARD, CHECKING, OWNER, SAVINGS, row, usd
 
 BROKER = UUID(int=104)
@@ -28,9 +29,17 @@ def ahead(
     decisions: Iterable[TransferDecision] = (),
     heard: Mapping[UUID, date] | None = None,
     dropped: Collection[UUID] = (),
+    schedules: Collection[Schedule] = (),
 ) -> LookingAhead:
     return looking_ahead(
-        OWNER, accounts, rows, decisions, today, heard=heard, dropped=dropped
+        OWNER,
+        accounts,
+        rows,
+        decisions,
+        today,
+        heard=heard,
+        dropped=dropped,
+        schedules=schedules,
     )
 
 

@@ -239,6 +239,8 @@ class MonthFlow:
     month: date
     flow: CashFlow | None
     partial: bool
+    # Whether that is also because of a transaction that could not be stored.
+    unsaved: bool
 
 
 @dataclass(frozen=True)
@@ -336,6 +338,7 @@ def monthly_cash_flow(
             accepted[decision.pair.inflow_id].add(decision.pair.outflow_id)
 
     missing: list[Unsaved] = []
+    lacking: set[date] = set()
     for gap in unsaved:
         # Accepted transfers can compete for a row, so follow them all.
         linked, waiting = set(gap.stored), list(gap.stored)
@@ -344,7 +347,7 @@ def monthly_cash_flow(
             linked |= found
             waiting += found
         far = {dates[i].replace(day=1) for i in linked if i in dates} & set(months)
-        uncovered |= far
+        lacking |= far
         places = set()
         for account_id, day in gap.places:
             # It may also be the other side of a transfer in a month close by.
@@ -358,7 +361,7 @@ def monthly_cash_flow(
                 )
             ]
             if touched:
-                uncovered.update(touched)
+                lacking.update(touched)
                 places.add((account_id, day))
         if places or far:
             missing.append(replace(gap, places=frozenset(places) or gap.places))
@@ -368,7 +371,7 @@ def monthly_cash_flow(
             MonthFlow(
                 month=month,
                 flow=flow if month in active else None,
-                partial=month in uncovered
+                partial=month in uncovered | lacking
                 or month not in active
                 or today < finish
                 or bool(
@@ -379,6 +382,7 @@ def monthly_cash_flow(
                     or flow.transfers.review
                     or flow.transfers.unlisted
                 ),
+                unsaved=month in lacking,
             )
             for (month, finish), flow in zip(periods, flows, strict=True)
         ),

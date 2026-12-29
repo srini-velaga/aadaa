@@ -24,6 +24,7 @@ A payment is in one of the two parts, never in both.
 | Recurring, and due next month ([0044](0044-recurring-payments.md)) | Recurring, with its expected amount each time it is due |
 | Recurring, but not due, such as a yearly one | None |
 | Recurring, and it has stopped | None, however long ago that was |
+| With a schedule that the owner set ([0048](0048-bill-schedules.md)) | Recurring when it is due next month, otherwise none, also without news from its account |
 | Dropped by the owner from the recurring ones | The rest |
 | From an account without news for 62 days | The rest, because nothing is said about what is due |
 | Any other | The rest |

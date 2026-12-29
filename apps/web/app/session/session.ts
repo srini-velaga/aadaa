@@ -639,7 +639,7 @@ export function createSession(
 
   /**
    * Once this is turned on at Supabase, it sends no code and begins no passkey sign-in
-   * without it. See ADR 0053.
+   * without it. See ADR 0060.
    */
   async function provePerson() {
     if (!turnstileSiteKey) return undefined;

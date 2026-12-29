@@ -152,6 +152,11 @@ def provision_private() -> None:
         conn.execute("""
             GRANT SELECT, INSERT, DELETE ON public.not_recurring TO finance_private
         """)
+        # The bills whose schedule the owner set, ADR 0048.
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE ON public.bill_schedules, public.bill_payments
+                TO finance_private
+        """)
         # Which card an account is, and the rates that the owner added, ADR 0047. The
         # list of cards is public, and only the worker changes it.
         conn.execute("""
