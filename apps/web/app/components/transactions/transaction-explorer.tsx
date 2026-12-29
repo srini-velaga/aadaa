@@ -9,9 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Retry } from "../report";
-import { AlertCircle, Check } from "lucide-react";
+import { AlertCircle, Check, X } from "lucide-react";
+import { CategoryPicker } from "./category-picker";
+import { ChangeSelection } from "./change-selection";
 import { TransactionDetail } from "./transaction-detail";
 import {
   explorerReducer,
@@ -45,7 +48,12 @@ import {
   isLeftOut,
   totalName,
 } from "./transactions.format";
-import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
+import {
+  ERROR_BOX_CLASS,
+  PRIMARY_BUTTON_CLASS,
+  SECONDARY_BUTTON_CLASS,
+} from "./transactions.styles";
+import { MAX_SELECTED } from "./transactions.types";
 import type {
   AnsweredElsewhere,
   AddCategory,
@@ -62,6 +70,7 @@ import type {
   RuleSaveStatus,
   RuleSource,
   SaveRuleResult,
+  SelectionSource,
   SettledChange,
   TransactionAccountOption,
   TransactionCategoryOption,
@@ -109,6 +118,8 @@ export interface TransactionExplorerProps {
   onOpenPayment?: OpenPayment;
   /** Without it, a category cannot be used for similar transactions. */
   rules?: RuleSource;
+  /** Without it, only one transaction can be changed at a time. */
+  selection?: SelectionSource;
   importLink?: ReactNode;
   review?: ReactNode;
   reviewCount?: number;
@@ -237,6 +248,7 @@ export function TransactionExplorer({
   changed,
   answeredCard,
   rules,
+  selection,
   startAtResults = false,
   importLink,
   review,
@@ -380,6 +392,31 @@ export function TransactionExplorer({
   }, [answeredCard, refresh]);
 
   const [view, setView] = useState<"All" | "Needs review" | "Recurring">("All");
+  // Ticks belong to the filters that they were made under. Other ones start again.
+  const [ticks, setTicks] = useState<{
+    filters: TransactionFilters;
+    ids: ReadonlySet<string>;
+  } | null>(null);
+  const [changing, setChanging] = useState<readonly string[] | null>(null);
+  const [changedMessage, setChangedMessage] = useState("");
+  const [picking, setPicking] = useState<TransactionRecord | null>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
+  // Only rows on screen, so that the number is what the person can see.
+  const chosen = state.items
+    .filter(({ id }) => ticks?.filters === state.applied && ticks.ids.has(id))
+    .map(({ id }) => id);
+
+  function tick(ids: Iterable<string>) {
+    setChangedMessage("");
+    setTicks({ filters: state.applied, ids: new Set(ids) });
+  }
+
+  function stopSelecting() {
+    setTicks(null);
+    setChangedMessage("");
+  }
+
   const reviewing = view === "Needs review";
   const recurringOnly = view === "Recurring";
   useEffect(() => {
@@ -694,7 +731,9 @@ export function TransactionExplorer({
     })),
   ].filter(
     ({ status, transaction }) =>
-      status === "failed" && transaction.id !== selected?.id,
+      status === "failed" &&
+      transaction.id !== selected?.id &&
+      transaction.id !== picking?.id,
   );
 
   const repeats = useMemo(() => repeatsOf(recurring), [recurring]);
@@ -720,43 +759,59 @@ export function TransactionExplorer({
         onClear={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
       />
 
-      {(review || retryRecurring || recurring) && (
-        <div
-          role="group"
-          aria-label="Transaction views"
-          className="flex flex-wrap gap-1"
-        >
-          {(["All", "Needs review", "Recurring"] as const).map((choice) => {
-            if (choice === "Needs review" && !review) return null;
-            if (choice === "Recurring" && !retryRecurring && !recurring)
-              return null;
-            const active = view === choice;
-            return (
-              <button
-                key={choice}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  if (location.hash === "#review" && choice !== "Needs review")
-                    history.replaceState(
-                      history.state,
-                      "",
-                      location.pathname + location.search,
-                    );
-                  setView(choice);
-                }}
-                className={`inline-flex cursor-pointer min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4 ${active ? "bg-ink text-white" : "text-ink hover:bg-white"}`}
-              >
-                {active && <Check size={14} aria-hidden />}
-                {choice}
-                {choice === "Needs review" &&
-                  !!reviewCount &&
-                  ` ${reviewCount}`}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-1 empty:hidden">
+        {(review || retryRecurring || recurring) && (
+          <div
+            role="group"
+            aria-label="Transaction views"
+            className="flex flex-wrap gap-1"
+          >
+            {(["All", "Needs review", "Recurring"] as const).map((choice) => {
+              if (choice === "Needs review" && !review) return null;
+              if (choice === "Recurring" && !retryRecurring && !recurring)
+                return null;
+              const active = view === choice;
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (
+                      location.hash === "#review" &&
+                      choice !== "Needs review"
+                    )
+                      history.replaceState(
+                        history.state,
+                        "",
+                        location.pathname + location.search,
+                      );
+                    setView(choice);
+                    if (ticks) tick([]);
+                  }}
+                  className={`inline-flex cursor-pointer min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4 ${active ? "bg-ink text-white" : "text-ink hover:bg-white"}`}
+                >
+                  {active && <Check size={14} aria-hidden />}
+                  {choice}
+                  {choice === "Needs review" &&
+                    !!reviewCount &&
+                    ` ${reviewCount}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {selection && !ticks && state.items.length > 0 && (
+          <button
+            ref={selectRef}
+            type="button"
+            onClick={() => tick([])}
+            className="ml-auto inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-semibold text-action underline underline-offset-4 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4"
+          >
+            Select
+          </button>
+        )}
+      </div>
       {/* Keep the queue mounted so a saved answer can still be taken back. */}
       {review && <div hidden={!reviewing}>{review}</div>}
       {recurringOnly &&
@@ -815,6 +870,103 @@ export function TransactionExplorer({
           onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
           onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
           onDownload={recurringOnly ? undefined : onDownload}
+          onChangeCategory={onUpdateCategory && setPicking}
+          selection={
+            ticks && selection
+              ? {
+                  ids: new Set(chosen),
+                  full: chosen.length >= MAX_SELECTED,
+                  onToggle: (id) =>
+                    tick(
+                      chosen.includes(id)
+                        ? chosen.filter((other) => other !== id)
+                        : [...chosen, id],
+                    ),
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {ticks && selection && (
+        <div
+          role="group"
+          aria-label="Selected transactions"
+          className="sticky bottom-[calc(min(4rem,72px)+0.75rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-2 rounded-[1.75rem] border border-ink/10 bg-white p-3 pl-5 shadow-lg lg:bottom-4"
+        >
+          <p role="status" className="grow text-sm font-semibold">
+            {changedMessage ||
+              `${chosen.length} selected${chosen.length >= MAX_SELECTED ? ", the most at once" : ""}`}
+          </p>
+          {chosen.length > 0 && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setChanging(chosen);
+              }}
+              className={PRIMARY_BUTTON_CLASS}
+            >
+              Change category
+            </button>
+          )}
+          <button
+            ref={doneRef}
+            type="button"
+            onClick={() => {
+              flushSync(stopSelecting);
+              selectRef.current?.focus();
+            }}
+            className={SECONDARY_BUTTON_CLASS}
+          >
+            {changedMessage ? (
+              "Done"
+            ) : (
+              <>
+                <span className="max-sm:sr-only">Cancel</span>
+                <X size={18} aria-hidden className="sm:hidden" />
+              </>
+            )}
+          </button>
+        </div>
+      )}
+      {changing && selection && (
+        <ChangeSelection
+          chosen={changing}
+          categories={categories}
+          source={selection}
+          onSaved={(transactions, message, ids) => {
+            for (const transaction of transactions)
+              showSaved(transaction.id, transaction);
+            for (const id of ids) {
+              categorySaves.settle(id);
+              ruleSaves.settle(id);
+            }
+            tick([]);
+            setChangedMessage(message);
+            void refresh();
+          }}
+          onOutdated={() => void refresh()}
+          onClose={() => {
+            setChanging(null);
+            // After a save, the button that opened it is gone.
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body)
+                doneRef.current?.focus();
+            });
+          }}
+        />
+      )}
+      {picking && (
+        <CategoryPicker
+          transaction={latestVersion(state, picking)}
+          categories={categories}
+          save={categorySaves.saves[picking.id]}
+          onSave={(category) =>
+            void saveCategory(latestVersion(state, picking), category)
+          }
+          onClose={() => setPicking(null)}
         />
       )}
 

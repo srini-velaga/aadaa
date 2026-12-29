@@ -1588,6 +1588,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transactions/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Categories
+         * @description Save one category as the owner's choice for each of these, or for none.
+         *
+         *     It sets no rule, so no other transaction changes. Repeating a save is safe. After a
+         *     409 nothing was saved, so read the transactions and ask for the preview again.
+         */
+        put: operations["choose_categories_v1_transactions_categories_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transactions/categories/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description Say which of these would get another category. Nothing is saved.
+         */
+        post: operations["preview_v1_transactions_categories_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions/download": {
         parameters: {
             query?: never;
@@ -1767,6 +1810,16 @@ export interface components {
              * @description The first day it counts. Null is open.
              */
             starts_on: string | null;
+        };
+        /** AgreedChange */
+        AgreedChange: {
+            /** @description The one in effect when the owner agreed, from the preview. */
+            category: components["schemas"]["AnyCategory"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** Ahead */
         Ahead: {
@@ -2220,6 +2273,12 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
         };
+        /** CategoriesChoice */
+        CategoriesChoice: {
+            category: components["schemas"]["AnyCategory"];
+            /** Transactions */
+            transactions: components["schemas"]["AgreedChange"][];
+        };
         /** CategorizedTransaction */
         CategorizedTransaction: {
             /**
@@ -2275,6 +2334,14 @@ export interface components {
             transfers: components["schemas"]["PossibleTransfer"][];
             /** @description For a payment to a card whose purchases are missing here. Null for any other transaction, and where the description names no card. */
             unlinked_card: components["schemas"]["UnlinkedCardPayments"] | null;
+        };
+        /** CategorizedTransactions */
+        CategorizedTransactions: {
+            /**
+             * Transactions
+             * @description The chosen ones, and every other one that they can match or part as the two sides of a transfer.
+             */
+            transactions: components["schemas"]["TransactionItem"][];
         };
         /**
          * Category
@@ -3600,6 +3667,11 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * Outcome
+         * @enum {string}
+         */
+        Outcome: "changes" | "same" | "transfer" | "card_payment" | "not_found";
         /** Overview */
         Overview: {
             /**
@@ -4218,6 +4290,32 @@ export interface components {
             saved: string | null;
             /** Spending */
             spending: string;
+        };
+        /** SelectedTransaction */
+        SelectedTransaction: {
+            /** @description The one in effect now. Null without one, or when not found. */
+            category: components["schemas"]["AnyCategory"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description Only those that say changes would change. Same has the category already. Transfer and card_payment move money between accounts, or may do so, and are changed one at a time. Not_found was replaced by a newer version. */
+            outcome: components["schemas"]["Outcome"];
+        };
+        /** SelectionPreview */
+        SelectionPreview: {
+            /**
+             * Transactions
+             * @description Each one that was asked about, once and in the same order.
+             */
+            transactions: components["schemas"]["SelectedTransaction"][];
+        };
+        /** SelectionQuestion */
+        SelectionQuestion: {
+            category: components["schemas"]["AnyCategory"];
+            /** Transaction Ids */
+            transaction_ids: string[];
         };
         /** SignInAlert */
         SignInAlert: {
@@ -8833,6 +8931,121 @@ export interface operations {
             };
             /** @description Another number of payments would change now */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_categories_v1_transactions_categories_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoriesChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategorizedTransactions"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description One of them is no longer as the owner saw it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_v1_transactions_categories_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionPreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

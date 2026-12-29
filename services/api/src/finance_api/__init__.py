@@ -13,6 +13,7 @@ from .accounts import demo_router, router
 from .alerts import router as alerts
 from .breakdown import router as breakdown
 from .browser_errors import router as browser_errors
+from .bulk_categories import router as bulk_categories
 from .card_rewards import demo_router as demo_card_rewards
 from .card_rewards import router as card_rewards
 from .category_rules import router as category_rules
@@ -37,6 +38,7 @@ app = create_app("Finance api")
 app.include_router(router)
 app.include_router(demo_router)
 app.include_router(transactions)
+app.include_router(bulk_categories)
 app.include_router(downloads)
 app.include_router(category_rules)
 app.include_router(own_categories)

@@ -242,6 +242,8 @@ Start with “Search merchants”. At 360 × 780 the first result must fit above
 
 With a filter on, “Spent”, “Income” and “Net” stand above the rows and cover every match, not only the loaded rows. Leave them out without a filter, in “Recurring” and where the API does not send them. “3 not counted” opens the reasons. When nothing counts, say so instead of showing zero. After a change, keep the old rows and totals, faded, until both can be replaced together, and keep the reader's place.
 
+“Select” stands at the end of the row of views. It puts a checkbox in place of each icon, and the whole row ticks it, except the merchant, which still opens the details. A bar above the menu keeps the count and “Change category” within reach. Show what will change, what stays and why before saving, such as “2 will change · 1 already Dining”. Clear the ticks with every other filter or view. Outside this mode the category opens a list where one key press or tap saves. On phones the icon opens it.
+
 The button to download a list stands beside its heading. It opens a panel between the heading and the rows, which says that the file has every match and not only the rows on screen.
 
 ## Words, numbers and states

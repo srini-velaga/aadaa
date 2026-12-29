@@ -97,6 +97,10 @@ EXPECTED: dict[str, set[Activity] | str] = {
         Activity.CATEGORY_CHOSEN,
         Activity.CATEGORY_REMOVED,
     },
+    "PUT /v1/transactions/categories": {Activity.CATEGORY_CHOSEN},
+    "POST /v1/transactions/categories/preview": (
+        "Only says what would change. A list of IDs is too long for an address."
+    ),
     # The transaction that it starts from can also get the category as its own.
     "PUT /v1/transactions/{transaction_id}/category-rule": {
         Activity.CATEGORY_RULE_SET,
@@ -483,6 +487,14 @@ def own_accounts(person: Person) -> str:
     ):
         path, answer = f"/v1/recurring-payments/{first}", {"dropped": dropped}
         person.once("PUT", path, 200, answer, action, first)
+    together = {
+        "category": "travel",
+        "transactions": [{"id": str(first), "category": "shopping"}],
+    }
+    path, chosen = "/v1/transactions/categories", Activity.CATEGORY_CHOSEN
+    person.once("PUT", path, 200, together, chosen, str(first))
+    several = {"category": "travel", "transaction_ids": [str(first)]}
+    person.does("POST", f"{path}/preview", 200, several)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),
