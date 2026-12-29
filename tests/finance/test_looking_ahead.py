@@ -446,3 +446,77 @@ def test_another_owners_rows_are_refused() -> None:
     account = Account(UUID(int=2), UUID(int=201), AccountType.CHECKING, "USD", None)
     with pytest.raises(ValueError, match="single owner"):
         ahead(month_of(), accounts=[*OWNED, account])
+
+
+# --- what the estimate is made of
+
+
+def history(found: LookingAhead) -> list[tuple[str, str, bool]]:
+    assert found.expected is not None
+    return [
+        (f"{m.month:%Y-%m}", str(m.amount.amount), m.middle)
+        for m in found.expected.months
+    ]
+
+
+def test_the_parts_are_the_sum_of_what_they_list() -> None:
+    weekly = pays(
+        "2026-11-03", "2026-11-10", "2026-11-17", amount="10", merchant="Pool"
+    )
+    rows = [*monthly(), *weekly, *shops("100", "110", "900", "130", "120", "140")]
+    found = ahead(rows)
+    assert found.expected is not None
+    due = found.expected.due
+    assert [f"{day} {payment.name}" for day, payment in due] == [
+        "2026-12-01 Pool",
+        "2026-12-08 Pool",
+        "2026-12-10 Streamly",
+        "2026-12-15 Pool",
+        "2026-12-22 Pool",
+        "2026-12-29 Pool",
+    ]
+    total = sum((payment.expected.amount for _, payment in due), usd("0").amount)
+    assert total == found.expected.recurring.amount
+    # Newest first, with the two in the middle of an even number.
+    assert history(found) == [
+        ("2026-10", "140", False),
+        ("2026-09", "120", True),
+        ("2026-08", "130", True),
+        ("2026-07", "900", False),
+        ("2026-06", "110", False),
+        ("2026-05", "100", False),
+    ]
+    # A recurring payment is in no month of the rest.
+    names = {r.merchant for m in found.expected.months for r in m.purchases}
+    assert names == {None}
+
+
+def test_one_month_is_the_middle_of_an_odd_number() -> None:
+    found = ahead(shops("300", "100", "200"))
+    assert [(month, middle) for month, _, middle in history(found)] == [
+        ("2026-10", True),
+        ("2026-09", False),
+        ("2026-08", False),
+    ]
+    assert found.expected is not None and str(found.expected.other.amount) == "200.00"
+
+
+def test_a_month_lists_its_categories_and_refunds() -> None:
+    rows = [
+        *shops("100", "100", "100"),
+        row("2026-10-05", "-30", Category.DINING, None),
+        row("2026-10-06", "150", Category.SHOPPING, None),
+    ]
+    found = ahead(rows)
+    assert found.expected is not None
+    october = found.expected.months[0]
+    assert [(c, str(a.amount)) for c, a in october.categories] == [
+        (Category.DINING, "30"),
+        (Category.SHOPPING, "-50"),
+    ]
+    assert str(october.amount.amount) == "-20"
+    assert sorted(str(r.amount.amount) for r in october.purchases) == [
+        "-100",
+        "-30",
+        "150",
+    ]

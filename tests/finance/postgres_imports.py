@@ -716,7 +716,9 @@ def test_the_demo_works_without_this_migration(
     with TestClient(app) as client:
         for path in paths:
             response = client.get(
-                path.format(account_id=UUID(int=105)), params=needed.get(path)
+                # The month is a full one of the sample, which the estimate uses.
+                path.format(account_id=UUID(int=105), month="2025-11"),
+                params=needed.get(path),
             )
             assert response.status_code == 200, (path, response.text)
             assert response.json()

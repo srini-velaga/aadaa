@@ -61,6 +61,14 @@ export async function loadRecurring() {
     api.GET("/v1/demo/recurring-payments", options),
   );
 }
+export async function loadAheadMonth(month: string) {
+  return read((api, options) =>
+    api.GET("/v1/demo/looking-ahead/months/{month}", {
+      ...options,
+      params: { path: { month } },
+    }),
+  );
+}
 export async function loadAhead() {
   return together(
     read((api, options) => api.GET("/v1/demo/looking-ahead", options)),
