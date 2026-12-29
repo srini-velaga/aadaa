@@ -142,6 +142,10 @@ function Loaded({
             onAnswerTransfer={answers?.answerElsewhere}
             changed={answers?.changed}
             answeredCard={answeredCard}
+            selection={{
+              preview: source.previewSelection,
+              save: thenRefresh(source.saveSelection),
+            }}
             rules={{
               preview: source.previewRule,
               save: thenRefresh(source.saveRule),

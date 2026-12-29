@@ -183,6 +183,39 @@ export type UpdateCategoryResult =
     }
   | { ok: false; error: string };
 
+/** The most that can be changed at once. The API refuses more. */
+export const MAX_SELECTED = 100;
+
+export interface SelectedRow {
+  id: string;
+  /** The one in effect now. */
+  category: string | null;
+  /** Only "changes" would change. The others say why not. */
+  outcome: "changes" | "same" | "transfer" | "card_payment" | "not_found";
+}
+
+export type PreviewSelectionResult =
+  { ok: true; rows: readonly SelectedRow[] } | { ok: false; error: string };
+
+export type SaveSelectionResult =
+  /** Those that changed, and others whose transfer changed with them. */
+  | { ok: true; transactions: readonly TransactionRecord[] }
+  /** Outdated when one of them changed in the meantime. Then nothing was saved. */
+  | { ok: false; error: string; outdated?: boolean };
+
+/** One category for several chosen transactions, for all of them or for none. */
+export interface SelectionSource {
+  preview: (input: {
+    category: string;
+    ids: readonly string[];
+  }) => Promise<PreviewSelectionResult>;
+  save: (input: {
+    category: string;
+    /** With the category that the person saw. */
+    rows: readonly Pick<SelectedRow, "id" | "category">[];
+  }) => Promise<SaveSelectionResult>;
+}
+
 /** Always using a category for a keyword in the description of a transaction. */
 export interface RuleInput {
   transactionId: string;
