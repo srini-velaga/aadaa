@@ -7,7 +7,7 @@ import type { Result } from "../planning/use-changes";
 type Schema = components["schemas"];
 export type Goals = Schema["SavingsGoals"];
 export type Goal = Schema["SavingsGoalItem"];
-export type GoalChoice = Schema["GoalChoice"];
+export type GoalChoice = Omit<Schema["GoalChoice"], "is_new">;
 export type Progress = Schema["ProgressItem"];
 export type ProgressChoice = Schema["ProgressChoice"];
 
@@ -15,7 +15,12 @@ export type GoalsResult = Result<Goals>;
 export interface GoalSource {
   /** "none" when the server is too old to know them. */
   load: () => Promise<Goals | "none" | null>;
-  save: (input: { id: string; goal: GoalChoice }) => Promise<GoalsResult>;
+  /** One that is not new has to be there still. */
+  save: (input: {
+    id: string;
+    goal: GoalChoice;
+    isNew?: boolean;
+  }) => Promise<GoalsResult>;
   remove: (id: string) => Promise<GoalsResult>;
   saveProgress: (input: {
     goal: string;

@@ -54,13 +54,13 @@ random ID of the goal.
 
 ## API
 
-| Request                                       | Answer                                                                 |
-| --------------------------------------------- | ---------------------------------------------------------------------- |
-| `GET /v1/savings-goals`                       | Every goal with its state, the suggestion, this month and its progress |
-| `PUT /v1/savings-goals/{id}`                  | Saves one under an ID that the website makes. Its progress stays       |
-| `DELETE /v1/savings-goals/{id}`               | Removes it and its progress                                            |
-| `PUT /v1/savings-goals/{id}/progress/{id}`    | Records what was added or taken out                                    |
-| `DELETE /v1/savings-goals/{id}/progress/{id}` | Removes one entry                                                      |
+| Request                                       | Answer                                                                                                |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /v1/savings-goals`                       | Every goal with its state, the suggestion, this month and its progress                                |
+| `PUT /v1/savings-goals/{id}`                  | Saves one under an ID that the website makes. Its progress stays. One that is not new has to be there |
+| `DELETE /v1/savings-goals/{id}`               | Removes it and its progress                                                                           |
+| `PUT /v1/savings-goals/{id}/progress/{id}`    | Records what was added or taken out                                                                   |
+| `DELETE /v1/savings-goals/{id}/progress/{id}` | Removes one entry                                                                                     |
 
 Repeating any of them is safe, and each returns all goals. A person can have 20 goals, and 500
 entries in each. The demo has none of this.

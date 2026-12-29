@@ -148,9 +148,28 @@ def test_a_goal_from_the_first_to_the_last_step(
         tile.get_by_text("1 update").click()
         assert fits(page)
         picture("open")
+
         undo.press("Enter")
         expect(tile.get_by_text("Undone.")).to_be_focused()
         expect(tile).to_contain_text("$500.00 to set aside this month.")
+
+        # What is typed for one goal stays when a slow save of another one is done.
+        held: list[Route] = []
+        page.route("**/api/private/v1/savings-goals/*", held.append)
+        add.click()
+        form.get_by_label("Name").fill("Trip")
+        form.get_by_label("Target").fill("900")
+        form.get_by_role("button", name="Save goal").click()
+        tile.get_by_role("button", name="Edit").click()
+        form.get_by_label("Name").fill("Emergency money")
+        held[0].continue_()
+        page.unroute("**/api/private/v1/savings-goals/*")
+        trip = tile.get_by_role("button", name=re.compile("^Trip"))
+        expect(trip).to_be_visible()
+        expect(form.get_by_label("Name")).to_have_value("Emergency money")
+        form.get_by_role("button", name="Cancel").click()
+        undo.click()
+        expect(trip).to_have_count(0)
 
         # Paused, resumed, changed and reached.
         tile.get_by_role("button", name="Pause").click()

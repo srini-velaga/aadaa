@@ -20,12 +20,12 @@ export function goalSource(session: Session): GoalSource {
   });
   return {
     load: () => load((api, options) => api.GET("/v1/savings-goals", options)),
-    save: next(({ id, goal }) =>
+    save: next(({ id, goal, isNew = false }) =>
       change((api, options) =>
         api.PUT("/v1/savings-goals/{goal_id}", {
           ...options,
           params: { path: { goal_id: id } },
-          body: goal,
+          body: { ...goal, is_new: isNew },
         }),
       ),
     ),

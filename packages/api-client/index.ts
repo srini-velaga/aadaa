@@ -3776,6 +3776,12 @@ export interface components {
              */
             due_on: string | null;
             /**
+             * Is New
+             * @description Whether to add it. Otherwise it has to be there, so that a goal that was removed elsewhere does not come back.
+             * @default false
+             */
+            is_new: boolean;
+            /**
              * Monthly
              * @description The owner's own amount for each month, instead of the suggestion.
              */
@@ -10994,6 +11000,13 @@ export interface operations {
             };
             /** @description MFA required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

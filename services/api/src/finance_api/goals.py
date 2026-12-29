@@ -83,6 +83,13 @@ class GoalChoice(BaseModel):
         description="The owner's own amount for each month, instead of the suggestion."
     )
     paused: bool
+    is_new: bool = Field(
+        False,
+        description=(
+            "Whether to add it. Otherwise it has to be there, so that a goal that was "
+            "removed elsewhere does not come back."
+        ),
+    )
 
 
 class ProgressChoice(BaseModel):
@@ -219,7 +226,7 @@ def savings_goals(access: Access) -> SavingsGoals:
     return _answer(*access)
 
 
-@router.put("/{goal_id}", responses=CONFLICT)
+@router.put("/{goal_id}", responses=NOT_FOUND | CONFLICT)
 def set_savings_goal(goal_id: UUID, body: GoalChoice, access: Access) -> SavingsGoals:
     """Add a goal, or change one. Its progress stays. It never moves money.
 
@@ -230,6 +237,8 @@ def set_savings_goal(goal_id: UUID, body: GoalChoice, access: Access) -> Savings
     lock_ledger(conn, owner_id)
     goals = load_goals(conn, owner_id)
     stored = next((goal for goal in goals if goal.id == goal_id), None)
+    if not stored and not body.is_new:
+        raise HTTPException(404, "Goal not found")
     goal = Goal(
         id=goal_id,
         name=body.name,

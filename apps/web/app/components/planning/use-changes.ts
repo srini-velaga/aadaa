@@ -102,11 +102,14 @@ export function useChanges<List>(
     wait(false);
   }
 
-  /** Saves what the form with this key has, and tells the form what is wrong. */
+  /**
+   * Saves what the form with this key has, and tells the form what is wrong. Give as
+   * `then` what follows if nobody left the form meanwhile.
+   */
   async function saveForm(
     key: string,
     request: Promise<Result<List>>,
-    next: Changed<List>,
+    { then, ...next }: Changed<List> & { then?: () => void },
   ): Promise<string | undefined> {
     const before = reads.current;
     const answer = await request;
@@ -119,6 +122,7 @@ export function useChanges<List>(
       setChanged(next);
       if (stays) {
         edit(undefined);
+        then?.();
         focus.current = next.undo ? "undo" : "done";
       }
       return;

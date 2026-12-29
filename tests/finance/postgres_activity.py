@@ -584,6 +584,7 @@ def own_accounts(person: Person) -> str:
         "due_on": None,
         "monthly": None,
         "paused": False,
+        "is_new": True,
     }
     path = f"/v1/savings-goals/{bill}"
     step = f"{path}/progress/{uuid4()}"

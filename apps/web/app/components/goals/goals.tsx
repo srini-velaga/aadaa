@@ -99,12 +99,13 @@ function List({
           <GoalForm
             start={newGoal()}
             save={async (input) => {
-              const error = await saveForm("new", source.save(input), {
+              const saved = source.save({ ...input, isNew: true });
+              return saveForm("new", saved, {
                 done: `${input.goal.name} is saved.`,
                 undo: () => source.remove(input.id),
+                // Another form can be open by now.
+                then: () => setOpen(input.id),
               });
-              if (!error) setOpen(input.id);
-              return error;
             }}
             onCancel={() => close("new")}
           />

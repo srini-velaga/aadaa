@@ -51,6 +51,7 @@ def body(**changes: Any) -> dict[str, Any]:
         "due_on": f"{month_shift(first, 6) - timedelta(days=1)}",
         "monthly": None,
         "paused": False,
+        "is_new": True,
     } | changes
 
 
@@ -122,7 +123,7 @@ def test_a_goal_is_added_changed_and_removed(
     # A change keeps the progress, and a pause sets nothing more aside.
     [goal] = call(1, "PUT", url, json=body(target="3500"))["goals"]
     assert (goal["state"], goal["missing"], goal["saved"]) == ("reached", "0", "3500")
-    [goal] = call(1, "PUT", url, json=body(paused=True))["goals"]
+    [goal] = call(1, "PUT", url, json=body(paused=True, is_new=False))["goals"]
     assert (goal["state"], len(goal["progress"])) == ("paused", 1)
     [goal] = call(1, "PUT", url, json=body())["goals"]
 
@@ -316,3 +317,17 @@ def test_the_migration_keeps_goals(admin: Engine) -> None:  # noqa: F811
         tables = sa.inspect(conn).get_table_names()
     assert not {"savings_goals", "goal_progress"} & set(tables)
     command.upgrade(CONFIG, "head")
+
+
+def test_a_removed_goal_does_not_come_back_empty(
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    url = f"{GOALS}/{uuid4()}"
+    call(1, "PUT", url, 404, json=body(is_new=False))
+    call(1, "PUT", url, json=body())
+    call(1, "PUT", f"{url}/progress/{uuid4()}", json=added("200"))
+    call(1, "DELETE", url)
+    # Another window still shows it.
+    call(1, "PUT", url, 404, json=body(paused=True, is_new=False))
+    assert call(1, "GET", GOALS)["goals"] == []
