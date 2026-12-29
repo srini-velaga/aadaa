@@ -16,11 +16,12 @@ from postgres import (  # noqa: F401
     server,
     web_server,
 )
+from postgres_ledger import record
 from sqlalchemy import Engine
 
 from database.balances import record_balance
 from database.demo import DEMO
-from database.history import seed_history
+from database.history import CHECKING, seed_history
 from database.seed import seed
 
 
@@ -56,6 +57,79 @@ def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
         expect(
             view.get_by_role("button", name=re.compile("^Transport.*more"))
         ).to_be_visible()
+        browser.close()
+
+
+def test_trends(demo: Engine) -> None:  # noqa: F811
+    seed(demo)
+    seed_history(demo)
+    with demo.begin() as conn:
+        record(conn, DEMO, "earlier", account_id=CHECKING, posted_on=date(2024, 12, 1))
+    api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
+    with (
+        server(api, dict(os.environ)) as api_url,
+        web_server(api_url) as url,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        for width in (360, 1280):
+            page = browser.new_page(viewport={"width": width, "height": 900})
+            page.goto(url + "/overview")
+            page.get_by_role("link", name="Trends").click()
+            main = page.get_by_role("main")
+            result = main.get_by_role("region", name="Result")
+            expect(result).to_contain_text("$3,283.13")
+            for interval, latest, earlier in (
+                ("Month", "December 2025", "November 2025"),
+                ("Quarter", "Q4 2025", "Q3 2025"),
+                ("Year", "2025", "2024"),
+            ):
+                main.get_by_role("button", name=interval, exact=True).click()
+                expect(result.locator("strong[aria-live]")).to_have_text(
+                    re.compile("^" + latest)
+                )
+                main.get_by_role("button", name="Earlier").click()
+                expect(result).to_contain_text(earlier)
+                row = (
+                    main.get_by_role("list", name="Spending by category")
+                    .get_by_role("button")
+                    .first
+                )
+                if interval == "Year":
+                    expect(result).to_contain_text("Partial")
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                row.click()
+                expect(
+                    main.get_by_role("button", name=re.compile("^" + earlier + ","))
+                ).to_have_attribute("aria-pressed", "true")
+                main.get_by_role("button", name="Back", exact=True).click()
+                expect(row).to_be_focused()
+                expect(result).to_contain_text(earlier)
+                main.get_by_role("button", name="Later").click()
+                expect(result).to_contain_text(latest)
+                expect(main.get_by_role("button", name="Later")).to_be_disabled()
+            main.get_by_role("button", name="Cash flow", exact=True).click()
+            expect(
+                main.get_by_role("button", name="Year", exact=True)
+            ).to_have_attribute("aria-pressed", "true")
+            main.get_by_role("button", name="Month", exact=True).click()
+            expect(result).to_contain_text("$683.13")
+            expect(result).to_contain_text("more out than in")
+            expect(result).to_contain_text("$3,283.13")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            main.get_by_role("button", name="Compare").click()
+            expect(result).to_contain_text("more spent than November")
+            main.get_by_role("button", name="Forecast").click()
+            expect(
+                main.get_by_text(re.compile("Likely costs in .* [0-9]{4}"))
+            ).to_be_visible()
+            expect(main.get_by_role("group", name="Period")).to_have_count(0)
+            main.get_by_role("button", name="Net worth", exact=True).click()
+            expect(main.get_by_role("slider")).to_be_visible()
+            expect(page).to_have_url(url + "/trends")
+            page.close()
         browser.close()
 
 

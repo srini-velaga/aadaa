@@ -1,13 +1,21 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Maximize2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { components } from "@finance/api-client";
 import { palette } from "../../palette";
 import { useCategories } from "../category-list";
 import { usualMonth, type Alert } from "../overview/alert-model";
 import { BigAmount } from "../overview/tile";
 import { amountDirection } from "../transactions/transactions.format";
+import { money } from "../overview/format";
+import { RankedFlow, RankedSpending } from "./ranked";
 import { Compare, Flow } from "./charts";
 import {
   categoryLine,
@@ -27,7 +35,11 @@ export type { Source } from "./requests";
 
 const round =
   "grid size-[44px] shrink-0 place-items-center rounded-full bg-on-ink-control";
-export function useCashFlow(source: Source, alerts: Alert[] = []) {
+export function useCashFlow(
+  source: Source,
+  alerts: Alert[] = [],
+  returnTo = "Overview",
+) {
   const [target, setTarget] = useState<Target>();
   const returnFocus = useRef<() => void>(() => button.current?.focus());
   const button = useRef<HTMLButtonElement>(null);
@@ -107,7 +119,13 @@ export function useCashFlow(source: Source, alerts: Alert[] = []) {
         }}
       >
         {open && (
-          <View source={source} close={close} target={target} alerts={alerts} />
+          <View
+            source={source}
+            close={close}
+            returnTo={returnTo}
+            target={target}
+            alerts={alerts}
+          />
         )}
       </dialog>
     ),
@@ -117,7 +135,8 @@ export function useCashFlow(source: Source, alerts: Alert[] = []) {
 function Headline({ p, compare }: { p?: Period; compare: boolean }) {
   const before = p && comparison(p);
   if (compare && !before) return <p>Nothing earlier to compare with.</p>;
-  if (!p || p.net === null) return <p>No transactions</p>;
+  if (!p) return <p>No transactions</p>;
+  if (p.net === null) return <p>No transactions</p>;
   const change = compare ? p.before?.change : null;
   const amount = change ?? p.net;
   const direction = amountDirection(amount);
@@ -142,7 +161,10 @@ function Headline({ p, compare }: { p?: Period; compare: boolean }) {
 }
 
 type Interval = components["schemas"]["Interval"];
-function View({
+export function View({
+  coverage,
+  returnTo,
+  section,
   source,
   close,
   target,
@@ -151,7 +173,10 @@ function View({
   target?: Target;
   alerts: Alert[];
   source: Source;
-  close: () => void;
+  close?: () => void;
+  returnTo?: string;
+  section?: "Spending" | "Cash flow";
+  coverage?: (period: Period, asOf: string) => ReactNode;
 }) {
   const [interval, setIntervalName] = useState<Interval>("month");
   const [index, setIndex] = useState<number>();
@@ -160,8 +185,15 @@ function View({
     asOf: string;
     interval: Interval;
   }>();
-  const [compare, setCompare] = useState(target?.compare ?? false);
+  const [comparing, setCompare] = useState(target?.compare ?? false);
   const [panel, setPanel] = useState<Line>();
+  const spending = section === "Spending";
+  const compare = !spending && comparing;
+  const [lastSection, setLastSection] = useState(section);
+  if (lastSection !== section) {
+    setLastSection(section);
+    setPanel(undefined);
+  }
   const categories = useCategories();
   const root = useRef<HTMLDivElement>(null);
   const { answer, retry } = useAnswers(interval, () =>
@@ -193,7 +225,8 @@ function View({
       : undefined,
     () => source.loadVendors(p.period, key!),
   );
-  const sides = p && !compare ? flow(p, categories) : { left: [], right: [] };
+  const sides =
+    p && !compare && !spending ? flow(p, categories) : { left: [], right: [] };
   const group = key
     ? [...sides.left, ...sides.right].find((row) =>
         row.items?.some((item) => item.key === key),
@@ -219,129 +252,190 @@ function View({
         : line,
     );
     // On a phone the panel hides the chart, and an entry of a list replaces the list.
-    if (panel?.items || window.matchMedia("(width < 700px)").matches)
+    if (section || panel?.items || window.matchMedia("(width < 700px)").matches)
       requestAnimationFrame(() => focus("[data-back]"));
   }
   function back() {
     setPanel(group);
     requestAnimationFrame(() => {
       const target = group ? "data-item" : "data-line";
-      const button = root.current?.querySelector<HTMLButtonElement>(
-        `[${target}="${key ?? selected}"]`,
+      const button = Array.from(
+        root.current?.querySelectorAll<HTMLButtonElement>(`[${target}]`) ?? [],
+      ).find(
+        (row) =>
+          row.getAttribute(target) === (key ?? selected) &&
+          row.getClientRects().length,
       );
       if (button) button.focus();
       else focus("[aria-pressed=true]");
     });
   }
-  return (
-    <div
-      ref={root}
-      className="on-ink mx-auto flex max-w-[1280px] flex-col gap-5 px-[16px] pt-5 pb-12 wrap-anywhere min-[700px]:px-[clamp(16px,4.6vw,64px)] min-[700px]:pt-[clamp(20px,2.4vw,32px)] [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2"
-    >
-      <header className="flex items-center justify-between gap-2">
-        <div
-          role="group"
-          aria-label="View"
-          className="flex rounded-full bg-on-ink-control p-1"
+  const tabs = !spending && (
+    <header className="flex items-center justify-between gap-2">
+      <div
+        role="group"
+        aria-label="View"
+        className="flex rounded-full bg-on-ink-control p-1"
+      >
+        {["Flow", "Compare"].map((name, i) => (
+          <button
+            key={name}
+            aria-pressed={compare === Boolean(i)}
+            className="min-h-11 rounded-full px-[16px] text-[0.9375rem] font-bold aria-pressed:bg-white"
+            style={{
+              color: compare === Boolean(i) ? palette.ink : palette.white,
+            }}
+            onClick={() => {
+              setPanel(undefined);
+              setCompare(Boolean(i));
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {close && (
+        <button
+          aria-label={"Back to " + returnTo}
+          className={round}
+          onClick={close}
         >
-          {["Flow", "Compare"].map((name, i) => (
-            <button
-              key={name}
-              aria-pressed={compare === Boolean(i)}
-              className="min-h-11 rounded-full px-[16px] text-[0.9375rem] font-bold aria-pressed:bg-white"
-              style={{
-                color: compare === Boolean(i) ? palette.ink : palette.white,
-              }}
-              onClick={() => {
-                setPanel(undefined);
-                setCompare(Boolean(i));
-              }}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-        <button aria-label="Back to Overview" className={round} onClick={close}>
           <X size={20} />
         </button>
-      </header>
-      <section aria-label="Result">
-        <div className="flex flex-wrap items-center justify-between">
-          <div className="-ml-3 flex min-h-11 items-center gap-1">
-            <button
-              aria-label="Earlier"
-              className="grid size-11 shrink-0 place-items-center disabled:opacity-40"
-              disabled={at <= 0}
-              onClick={() => {
-                setPanel(undefined);
-                setIndex(at - 1);
-              }}
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <strong
-              aria-live="polite"
-              className="px-3 text-[1.0625rem] font-semibold"
-            >
-              {result?.period && (
-                <>
-                  {periodName(result.period.period)}{" "}
-                  <span className="font-normal text-muted">
-                    {suffix(result.period, result.asOf)}
-                  </span>
-                </>
-              )}
-            </strong>
-            <button
-              aria-label="Later"
-              className="grid size-11 shrink-0 place-items-center disabled:opacity-40"
-              disabled={at >= periods.length - 1}
-              onClick={() => {
-                setPanel(undefined);
-                setIndex(at + 1);
-              }}
-            >
-              <ChevronRight size={20} />
-            </button>
-          </div>
-          <div
-            role="group"
-            aria-label="Period"
-            className="flex flex-wrap -ml-2.5"
-          >
-            {(["month", "quarter", "year"] as const).map((value) => (
-              <button
-                key={value}
-                aria-pressed={(result?.interval ?? interval) === value}
-                aria-busy={!answer && interval === value}
-                className="min-h-11 px-2.5 text-[0.9375rem] text-muted capitalize aria-pressed:font-bold aria-pressed:text-white"
-                onClick={() => {
-                  setPanel(undefined);
-                  setPrevious(result);
-                  setIndex(undefined);
-                  setInitial(undefined);
-                  setIntervalName(value);
-                }}
-              >
-                {value[0].toUpperCase() + value.slice(1)}
-              </button>
-            ))}
-          </div>
-        </div>
-        {result && <Headline p={result.period} compare={compare} />}
-      </section>
-      {!answer ? (
-        <Pending failed={answer === null} retry={retry} />
-      ) : (
-        p && (
-          <div className="flex items-start gap-[min(3vw,40px)]">
+      )}
+    </header>
+  );
+  return (
+    <>
+      <div
+        className={
+          section
+            ? "min-h-140 rounded-[1.75rem] " +
+              (spending ? "bg-white" : "bg-ink")
+            : undefined
+        }
+      >
+        <div
+          ref={root}
+          className={
+            (spending ? "" : "on-ink ") +
+            "mx-auto flex max-w-[1280px] flex-col gap-5 wrap-anywhere [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 " +
+            (section
+              ? "p-5 sm:p-7"
+              : "px-[16px] pt-5 pb-12 min-[700px]:px-[clamp(16px,4.6vw,64px)] min-[700px]:pt-[clamp(20px,2.4vw,32px)]")
+          }
+        >
+          {!section && tabs}
+          <section aria-label="Result">
             <div
               className={
-                "min-w-0 flex-1 " + (panel ? "max-[700px]:hidden" : "")
+                section
+                  ? "flex flex-wrap-reverse items-center justify-between gap-x-4 sm:flex-row-reverse"
+                  : "flex flex-wrap items-center justify-between"
               }
             >
-              {compare
-                ? p.before && (
+              <div className="-ml-3 flex min-h-11 min-w-0 items-center gap-1">
+                <button
+                  aria-label="Earlier"
+                  className="grid size-11 shrink-0 place-items-center disabled:text-muted"
+                  disabled={at <= 0 || !answer}
+                  onClick={() => {
+                    setPanel(undefined);
+                    setIndex(at - 1);
+                  }}
+                >
+                  <ChevronLeft size={20} />
+                </button>
+                <strong
+                  aria-live="polite"
+                  className="text-center text-[1.0625rem] font-semibold sm:px-3"
+                >
+                  {result?.period && (
+                    <>
+                      {periodName(result.period.period)}{" "}
+                      <span className="font-normal text-muted">
+                        {section && result.period.partial
+                          ? result.period.end > result.asOf.slice(0, 10)
+                            ? "so far · Partial"
+                            : "· Partial"
+                          : suffix(result.period, result.asOf)}
+                      </span>
+                    </>
+                  )}
+                </strong>
+                <button
+                  aria-label="Later"
+                  className="grid size-11 shrink-0 place-items-center disabled:text-muted"
+                  disabled={at >= periods.length - 1}
+                  onClick={() => {
+                    setPanel(undefined);
+                    setIndex(at + 1);
+                  }}
+                >
+                  <ChevronRight size={20} />
+                </button>
+              </div>
+              <div
+                role="group"
+                aria-label="Period"
+                className={
+                  section ? "flex flex-wrap gap-1" : "flex flex-wrap -ml-2.5"
+                }
+              >
+                {(["month", "quarter", "year"] as const).map((value) => (
+                  <button
+                    key={value}
+                    aria-pressed={(result?.interval ?? interval) === value}
+                    aria-busy={answer === undefined && interval === value}
+                    className={
+                      "min-h-11 rounded-full px-2.5 text-[0.9375rem] text-muted capitalize aria-pressed:font-bold aria-pressed:text-inherit " +
+                      (section
+                        ? spending
+                          ? "aria-pressed:bg-page"
+                          : "aria-pressed:bg-on-ink-control"
+                        : "")
+                    }
+                    onClick={() => {
+                      if (value === interval) return;
+                      setPanel(undefined);
+                      setPrevious(result);
+                      setIndex(undefined);
+                      setInitial(undefined);
+                      setIntervalName(value);
+                    }}
+                  >
+                    {value[0].toUpperCase() + value.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {section && result?.period && (
+              <Summary
+                period={result.period}
+                spending={spending}
+                compare={compare}
+              />
+            )}
+            {result && (!section || result.period) && !spending && (
+              <Headline p={result.period} compare={compare} />
+            )}
+          </section>
+          {section && tabs}
+          {!answer ? (
+            <Pending name={section} failed={answer === null} retry={retry} />
+          ) : !p ? (
+            <p>Posted transactions will appear here.</p>
+          ) : (
+            <div className="flex items-start gap-[min(3vw,40px)]">
+              <div
+                className={
+                  "min-w-0 flex-1 " + (panel ? "max-[700px]:hidden" : "")
+                }
+              >
+                {spending ? (
+                  <RankedSpending period={p} selected={selected} pick={pick} />
+                ) : compare ? (
+                  p.before && (
                     <Compare
                       key={p.period}
                       period={p}
@@ -349,27 +443,70 @@ function View({
                       pick={pick}
                     />
                   )
-                : p.net !== null && (
+                ) : (
+                  p.net !== null &&
+                  (section ? (
+                    <>
+                      <RankedFlow {...sides} selected={selected} pick={pick} />
+                      <div className="max-[700px]:hidden">
+                        <Flow {...sides} selected={selected} pick={pick} />
+                      </div>
+                    </>
+                  ) : (
                     <Flow {...sides} selected={selected} pick={pick} />
-                  )}
-            </div>
-            {panel && (
-              <div className="w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
-                <Panel
-                  line={panel}
-                  usual={usualMonth(alerts, interval, p.period, panel.key)}
-                  periods={periods}
-                  at={at}
-                  compare={compare}
-                  pick={pick}
-                  back={back}
-                  jump={setIndex}
-                  {...vendors}
-                />
+                  ))
+                )}
               </div>
-            )}
-          </div>
-        )
+              {panel && (
+                <div className="on-ink w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
+                  <Panel
+                    line={panel}
+                    usual={usualMonth(alerts, interval, p.period, panel.key)}
+                    periods={periods}
+                    at={at}
+                    compare={compare}
+                    pick={pick}
+                    back={back}
+                    jump={setIndex}
+                    {...vendors}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {p && answer && coverage?.(p, answer.as_of)}
+    </>
+  );
+}
+
+export function Summary({
+  period,
+  spending,
+  compare,
+}: {
+  compare: boolean;
+  period: Period;
+  spending: boolean;
+}) {
+  return spending ? (
+    <h2 className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 text-xl font-bold">
+      Spending{" "}
+      <BigAmount className="text-3xl sm:text-4xl" amount={period.spending} />
+    </h2>
+  ) : (
+    <div className="my-4 flex flex-wrap gap-x-6 gap-y-1 tabular-nums">
+      <span>
+        In <strong>{money(period.income)}</strong>
+      </span>
+      <span>
+        Out <strong>{money(period.spending)}</strong>
+      </span>
+      {compare && (
+        <span>
+          Net <strong>{money(period.net)}</strong>
+        </span>
       )}
     </div>
   );

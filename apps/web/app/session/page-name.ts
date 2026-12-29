@@ -6,6 +6,7 @@ export type PageName =
 const PAGES = new Map<string, PageName>([
   ["/", "home"],
   ["/overview", "overview"],
+  ["/trends", "trends"],
   ["/accounts", "accounts"],
   ["/transactions", "transactions"],
   ["/transactions/import", "import"],

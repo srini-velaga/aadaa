@@ -8,6 +8,7 @@ type Opening =
 // An object, so that a page that is missing here does not compile.
 const RECORDED: Record<Opening["page"], true> = {
   overview: true,
+  trends: true,
   accounts: true,
   transactions: true,
   import: true,

@@ -509,6 +509,47 @@ def test_browser_follows_a_period(
         expect(headline.get_by_role("slider", name="Net worth by day")).to_be_visible()
         expect(costs).to_contain_text("Mar 1, 2026 to Mar 31, 2026")
         assert fits(page)
+
+        main.get_by_role("link", name="Trends").click()
+        period.get_by_role("button", name="Quarter").click()
+        result = main.get_by_role("region", name="Result")
+        expect(result).to_contain_text("Q1 2026")
+        expect(result).to_contain_text("$117.00")
+        main.get_by_role("button", name="Earlier").click()
+        expect(result).to_contain_text("Q4 2025")
+        expect(result).to_contain_text("Unavailable")
+        main.get_by_role("button", name="Later").click()
+        dining = main.get_by_role("button", name=re.compile("^Dining"))
+        dining.click()
+        detail = main.get_by_role("region", name="Dining")
+        expect(detail).to_contain_text("$42.00")
+        expect(detail).to_contain_text(re.compile("dinner", re.I))
+        expect(page).to_have_url(url + "/trends")
+        assert fits(page)
+        detail.get_by_role("button", name="Back", exact=True).click()
+        expect(dining).to_be_focused()
+        main.get_by_role("button", name="Cash flow", exact=True).click()
+        expect(result).to_contain_text("Q1 2026")
+        expect(result).to_contain_text("$117.00")
+        expect(page).to_have_url(url + "/trends")
+
+        # Both reports reuse the same loader when the failed read is retried.
+        for section, endpoint in (
+            ("Forecast", "looking-ahead"),
+            ("Net worth", "overview"),
+        ):
+            path = f"**/api/private/v1/{endpoint}*"
+            page.route(path, lambda route: route.fulfill(status=503))
+            main.get_by_role("button", name=section, exact=True).click()
+            retry = main.get_by_role("button", name=f"Try again: {section}", exact=True)
+            expect(retry).to_be_visible()
+            page.unroute(path)
+            with page.expect_request(path):
+                retry.click()
+            if section == "Forecast":
+                expect(main.get_by_text(re.compile("^Likely costs in"))).to_be_visible()
+            else:
+                expect(main.get_by_role("slider")).to_be_visible()
         browser.close()
 
 

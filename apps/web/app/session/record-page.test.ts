@@ -14,6 +14,7 @@ function signedIn(post = vi.fn(async () => ({}))) {
 
 it.each([
   ["/overview", "overview"],
+  ["/trends", "trends"],
   ["/transactions/", "transactions"],
   ["/transactions/import", "import"],
 ])("sends only the name of %s", (pathname, page) => {
@@ -39,7 +40,7 @@ it.each(["/", "/sign-in", "/preview/overview", "/coffee"])(
 
 it("fails without a word", async () => {
   const { session, post } = signedIn(vi.fn().mockRejectedValue(Error("Down")));
-  recordPage(session, "/settings");
+  recordPage(session, "/trends");
   await vi.runAllTimersAsync();
   expect(post).toHaveBeenCalled();
   // An unhandled rejection would fail this test run.

@@ -110,6 +110,15 @@ Show one short card on `page` with the edges of up to two more. Keep the tile th
 
 Show “All caught up” when the stack is empty. Offer the round reset button only when there are alerts to bring back. Without an active account or any alerts, leave the tile out.
 
+### Trends
+
+Until the menu changes, put a Trends link beside Overview’s period choices. Keep the title on phones. Show Spending, Cash flow, Forecast and Net worth as four visible choices.
+
+- Spending opens with the peach monthly history. Below it, rank all categories by spending. Give each row a horizontal bar, its name, a share and a right-aligned amount. Keep refunds negative and label them. With any negative category or a total at or below zero, omit all shares and scale positive bars to the largest purchase category.
+- Spending and Cash flow share one calendar choice. Start at the latest month with transactions. Show Month, Quarter and Year with earlier and later buttons and name the period beside them. Mark partial periods, keep gaps and show the selected period’s coverage. A category opens the same detail as Flow. Back returns to the row in that period.
+- Cash flow shows income, spending and the difference above the inline Flow or Compare view. Keep the ink ribbons on desktop. Below 700px list amounts with their names, spending first.
+- Forecast names its future month and year. Net worth has the mint history through the latest balance. Neither shows the calendar picker.
+
 ### The cash flow view
 
 The round button on Cash flow opens that tile full screen on ink, with the latest month first. Keep Flow and Compare, the period and Close above the figure. Escape and browser Back return to the tile.
