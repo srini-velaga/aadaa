@@ -2725,6 +2725,12 @@ export interface components {
              */
             percent: string | null;
         };
+        /** ExcludedMatches */
+        ExcludedMatches: {
+            /** Count */
+            count: number;
+            kind: components["schemas"]["ExclusionKind"];
+        };
         /** ExcludedRow */
         ExcludedRow: {
             /**
@@ -3201,6 +3207,55 @@ export interface components {
              */
             starts_on: string | null;
         };
+        /** MatchTotals */
+        MatchTotals: {
+            /**
+             * Counted
+             * @description How many of them are in the totals.
+             */
+            counted: number;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Excluded
+             * @description Why the other matches are in no total, most first. With counted, they add up to all matches.
+             */
+            excluded: components["schemas"]["ExcludedMatches"][];
+            /**
+             * Income
+             * @description Exact decimal string. Null when no match counts.
+             */
+            income: string | null;
+            /**
+             * Matches
+             * @description Every transaction that the filters find, on all pages. The two sides of a transfer are two.
+             */
+            matches: number;
+            /**
+             * May Be Transfers
+             * @description How many count for now and may still be one side of a transfer, because that question waits for the owner.
+             */
+            may_be_transfers: number;
+            /**
+             * Moves
+             * @description Matched transfers with both sides among the matches, neither left out by the owner. A list can show each as one row.
+             */
+            moves: number;
+            /**
+             * Net
+             * @description Income minus spending. Null when no match counts.
+             */
+            net: string | null;
+            /**
+             * Spending
+             * @description Refunds lower it, so it can be negative. Null when no match counts.
+             */
+            spending: string | null;
+        };
         /** MonthlyFlow */
         MonthlyFlow: {
             /**
@@ -3647,6 +3702,8 @@ export interface components {
              * @description Null on the last page.
              */
             next_cursor: string | null;
+            /** @description Income and spending of everything that the filters find, by the rules of cash flow. The same on every page unless the ledger changed in between. */
+            totals: components["schemas"]["MatchTotals"];
             /**
              * Unsaved
              * @description Bank transactions that could not be saved, so the list is partial. One whose older version is in another account counts in both. Every page has them all. Only the account and date filters apply to them.
@@ -4389,6 +4446,8 @@ export interface components {
              * @description Null on the last page.
              */
             next_cursor: string | null;
+            /** @description Income and spending of everything that the filters find, by the rules of cash flow. The same on every page unless the ledger changed in between. */
+            totals: components["schemas"]["MatchTotals"];
         };
         /** Transfer */
         Transfer: {

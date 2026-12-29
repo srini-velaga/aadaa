@@ -25,6 +25,7 @@ import {
 import { AutoMark, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { DownloadControl } from "./download-control";
+import { FilteredTotals } from "./filtered-totals";
 import { RepeatMark, type Repeats } from "./repeats";
 import {
   describeActiveFilters,
@@ -33,6 +34,7 @@ import {
 import {
   accountName,
   categoryLabel,
+  countTransactions,
   effectiveCategory,
   formatTransactionDate,
   isAutomatic,
@@ -67,6 +69,8 @@ export interface TransactionResultsProps extends Labels {
   onOpen: (transaction: TransactionRecord) => void;
   onLoadMore: () => void;
   onRetry: () => void;
+  /** Reads the rows on screen and the totals again. */
+  onRefresh?: () => void;
   onRemoveFilter: (filter: ActiveFilter) => void;
   onClearFilters: () => void;
   onDownload?: DownloadTransactions;
@@ -324,6 +328,9 @@ function summarize(state: ExplorerState, recurringOnly: boolean): string {
       ? "Showing 0 transactions."
       : "Nothing to show yet. Load more to keep looking.";
   }
+  const matches = state.totals?.matches ?? 0;
+  if (state.nextCursor !== null && matches > count)
+    return `Showing ${count} of ${countTransactions(matches)}.`;
   const shown = `${count} ${count === 1 ? "transaction" : "transactions"}`;
   return state.nextCursor === null
     ? missing
@@ -342,6 +349,7 @@ export function TransactionResults({
   onOpen,
   onLoadMore,
   onRetry,
+  onRefresh,
   onRemoveFilter,
   onClearFilters,
   onDownload,
@@ -426,6 +434,13 @@ export function TransactionResults({
           />
         ) : null}
       </div>
+
+      {/* They are of every match, and "Recurring" picks among the loaded rows. */}
+      <FilteredTotals
+        state={state}
+        hidden={recurringOnly || activeFilters.length === 0}
+        onRetry={onRefresh}
+      />
 
       {state.phase === "loading" ? <LoadingRows /> : null}
 
