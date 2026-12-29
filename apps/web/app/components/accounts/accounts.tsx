@@ -196,7 +196,7 @@ export function LoadingTotals({
         size="low"
         title="What you have"
         name="totals"
-        band={owes && <div className="h-23.5 bg-ink sm:h-22" />}
+        band={owes && <div className="h-23.5 bg-night sm:h-22" />}
       />
       {children}
     </>

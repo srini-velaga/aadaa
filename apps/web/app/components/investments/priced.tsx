@@ -82,7 +82,7 @@ export function PricedTile({
       className={
         inline
           ? "rounded-2xl bg-page p-4"
-          : "min-w-0 rounded-[1.75rem] bg-ink p-5 sm:p-7"
+          : "min-w-0 rounded-[1.75rem] ink-tile p-5 sm:p-7"
       }
     >
       <div className={inline ? "" : "on-ink flex h-full flex-col"}>

@@ -19,10 +19,19 @@
   --color-mist: #6fb698;
   --color-estimate: #35836b;
   --color-sun: #f26b21;
+  --color-night: #0b0b0b;
+  --color-paper: #ffffff;
+  --color-cream: #f9f5ea;
+  --color-wordmark: #0b0b0b;
+  --color-hill: #065b4c;
+  --color-on-hill: #ffffff;
+  --color-dusk: #0b0b0b;
+  --color-night-edge: #0b0b0b;
   --color-wheat: #f2b92e;
   --color-lake: #1b7f9e;
   --color-clay: #8c4a2f;
   --color-stone: #b3bcb7;
+  --color-on-ink-mint: #a7e3c3;
   --color-on-ink-spending: #f08a4b;
   --color-on-ink-muted: #b7c4bd;
   --color-on-ink-housing: #6c86f2;
@@ -62,6 +71,66 @@
   --color-other-tint: #e6ebe8;
 }
 
+/* The appearance follows the device, unless this browser has a choice of its own, which
+   appearance.ts puts on the document. A browser without light-dark() stays light. */
+@supports (color: light-dark(white, black)) {
+  :root {
+    color-scheme: light dark;
+    --color-ink: light-dark(#0b0b0b, #f1f5f2);
+    --color-ivory: light-dark(#f9f5ea, #151b18);
+    --color-mint: light-dark(#a7e3c3, #12392f);
+    --color-white: light-dark(#ffffff, #1b2320);
+    --color-action: light-dark(#065b4c, #a7e3c3);
+    --color-muted: light-dark(#496359, #a9bab1);
+    --color-warning: light-dark(#8a4b10, #f0b47a);
+    --color-error: light-dark(#8f251b, #ff9f91);
+    --color-soft: light-dark(#e7eee3, #26312c);
+    --color-caution: light-dark(#fff1df, #38291a);
+    --color-danger: light-dark(#fdf2f0, #3d211e);
+    --color-hairline: light-dark(#e0e8e4, #2c3732);
+    --color-page: light-dark(#eef2f0, #0f1412);
+    --color-peach: light-dark(#ffd9bf, #4a2c1c);
+    --color-mist: light-dark(#6fb698, #1f4d40);
+    --color-estimate: light-dark(#35836b, #3d8c70);
+    --color-cream: light-dark(#f9f5ea, #d6cfbd);
+    --color-wordmark: light-dark(#0b0b0b, #f9f5ea);
+    --color-hill: light-dark(#065b4c, #5fb392);
+    --color-on-hill: light-dark(#ffffff, #0b0b0b);
+    --color-dusk: light-dark(#0b0b0b, #c9784c);
+    --color-night-edge: light-dark(#0b0b0b, #3d4a44);
+    --color-housing-text: light-dark(#2b45ae, #b3c1fb);
+    --color-housing-tint: light-dark(#e3e8fb, #222b4f);
+    --color-transport-text: light-dark(#a83f06, #f9b48c);
+    --color-transport-tint: light-dark(#fde5d6, #452512);
+    --color-groceries-text: light-dark(#08694a, #7fdcb8);
+    --color-groceries-tint: light-dark(#d8f3e7, #123d30);
+    --color-utilities-text: light-dark(#5433bd, #c9b8fb);
+    --color-utilities-tint: light-dark(#e9e3fd, #2f2650);
+    --color-dining-text: light-dark(#a32150, #f7a5c4);
+    --color-dining-tint: light-dark(#fbe0ea, #4a1f31);
+    --color-health-text: light-dark(#00566b, #8be0f2);
+    --color-health-tint: light-dark(#d6f4fa, #0f3c46);
+    --color-shopping-text: light-dark(#684900, #f5d27c);
+    --color-shopping-tint: light-dark(#fff1bf, #3d3112);
+    --color-other-text: light-dark(#3c4843, #c0ccc6);
+    --color-other-tint: light-dark(#e6ebe8, #2b3531);
+    --color-housing: light-dark(#3b5bdb, #6c86f2);
+    --color-transport: light-dark(#e8590c, #f27a3a);
+    --color-groceries: light-dark(#0e9f6e, #2fbf8c);
+    --color-utilities: light-dark(#7048e8, #9a7bf5);
+    --color-dining: light-dark(#d6336c, #ec5c92);
+    --color-health: light-dark(#007891, #50d2ec);
+    --color-shopping: light-dark(#997000, #f7c954);
+    --color-other: light-dark(#6b7a73, #93a39b);
+  }
+  [data-appearance="light"] {
+    color-scheme: light;
+  }
+  [data-appearance="dark"] {
+    color-scheme: dark;
+  }
+}
+
 body {
   background: var(--color-page);
   color: var(--color-ink);
@@ -96,12 +165,18 @@ body {
 [role="slider"] svg text {
   font-variant-numeric: tabular-nums !important;
 }
-/* Inside a tile with an ink background, the same class names mean light colors. */
+/* A tile that is night in both appearances. In the dark its edge sets it apart. */
+.ink-tile {
+  background: var(--color-night);
+  box-shadow: inset 0 0 0 1px var(--color-night-edge);
+}
+/* Inside it, the same class names mean light colors. */
 .on-ink {
-  --color-action: var(--color-white);
-  --color-warning: var(--color-white);
+  --color-action: var(--color-paper);
+  --color-warning: var(--color-paper);
   --color-muted: var(--color-on-ink-muted);
-  --color-ink: var(--color-white);
+  --color-ink: var(--color-paper);
+  --color-mint: var(--color-on-ink-mint);
   color: var(--color-ink);
 }
 .wrap {
@@ -150,7 +225,7 @@ body {
 :root:has(.public-frame) body {
   padding-inline: 0;
   background: var(--color-mint)
-    linear-gradient(var(--color-mint) 50%, var(--color-ink) 0);
+    linear-gradient(var(--color-mint) 50%, var(--color-night) 0);
 }
 .public-frame > :is(header, main) {
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
@@ -162,7 +237,7 @@ body {
   }
 }
 .home-landscape [data-hill="middle"] {
-  fill: color-mix(in srgb, var(--color-action), var(--color-mint));
+  fill: color-mix(in srgb, var(--color-hill), var(--color-mint));
 }
 /* The sky shows between two fields. */
 .field-gap {

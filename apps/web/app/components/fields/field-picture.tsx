@@ -47,7 +47,7 @@ export function FieldPicture({
                     x={field.left * 1000}
                     width={field.width * 1000}
                     height="200"
-                    className="fill-ink/25"
+                    className="fill-night/25"
                   />
                 )}
               </g>

@@ -81,7 +81,7 @@ function Sheet({
       onClick={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-ivory p-0 text-ink [overflow-wrap:anywhere] backdrop:bg-ink/40 sm:max-w-md"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-ivory p-0 text-ink [overflow-wrap:anywhere] backdrop:bg-night/40 sm:max-w-md"
     >
       <div className="min-h-full pt-[max(1.25rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:p-7">
         <div className="flex items-start justify-between gap-4">

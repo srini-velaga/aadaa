@@ -39,7 +39,7 @@ function Excerpt({
   children: ReactNode;
 }) {
   return (
-    <article className="relative flex min-w-0 flex-col gap-5 overflow-hidden rounded-[1.75rem] bg-white p-5 wrap-break-word text-ink has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-white sm:p-7">
+    <article className="relative flex min-w-0 flex-col gap-5 overflow-hidden rounded-[1.75rem] bg-white p-5 wrap-break-word text-ink has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-paper sm:p-7">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-sm text-muted">{page}</p>
