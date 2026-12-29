@@ -33,6 +33,8 @@ A bank that was last heard from on the 12th says nothing about the 15th. So both
 - Every account that was spent from in this month, the last one or a month behind the usual pace
   holds it back. A card whose bank went quiet would otherwise look like saving.
 - Before there is a usual pace, only this month and the last one count for that.
+- When nothing was spent in any of them, every open USD account with transactions has to be known.
+  Then the month has a known zero.
 - A linked account is known until its last successful update, a closed one until today, and any other
   until its newest row. This is `known_until` of [0044](0044-recurring-payments.md).
 - When that day was before this month, nothing is compared, because the end of the last month may be

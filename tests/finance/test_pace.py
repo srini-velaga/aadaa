@@ -306,11 +306,31 @@ def test_it_tells_when_a_transaction_could_not_be_saved(
     assert found.partial
 
 
-def test_nothing_was_ever_spent() -> None:
-    for rows in ([], [row("2026-12-01", "9", Category.INCOME, "Pay", CHECKING)]):
-        found = pace(rows)
-        assert (found.through, found.now) == (None, None)
-        assert (found.full_months, found.ready_in) == (0, None)
+def test_nothing_was_ever_posted() -> None:
+    found = pace([])
+    assert (found.through, found.now) == (None, None)
+    assert (found.full_months, found.ready_in) == (0, None)
+
+
+def test_nothing_spent_is_a_known_zero_once_every_account_is_known() -> None:
+    pay = [
+        row(f"2026-{m:02}-01", "9", Category.INCOME, "Pay", CHECKING)
+        for m in range(3, 13)
+    ]
+    found = pace(pay)
+    assert (found.through, now(found).spent, now(found).usual) == (NOW, usd("0"), None)
+    # The card was last used before the months behind the usual pace, which is zero.
+    old = [*pay, row("2026-03-04", "-5")]
+    found = pace(old)
+    assert (found.full_months, now(found).spent) == (6, usd("0"))
+    assert now(found).usual == usd("0.00")
+    # A bank that went quiet is not a zero.
+    found = pace(old, heard={CHECKING: NOW, CARD: date(2026, 11, 2)})
+    assert (found.through, found.held_back_by) == (None, (CARD,))
+    # A closed account and one in another currency are not asked.
+    closed = [replace(a, archived_at=NOW_AT) if a.id == CARD else a for a in ACCOUNTS]
+    known = {CHECKING: NOW}
+    assert pace(old, heard=known, accounts=closed).through == NOW
 
 
 def test_another_owners_rows_are_refused() -> None:

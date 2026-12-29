@@ -52,6 +52,8 @@ function Picture({
   known,
   picked,
   pick,
+  hovered,
+  hover,
 }: {
   pace: Pace;
   /** How many days are known. */
@@ -59,6 +61,9 @@ function Picture({
   /** Null for the last day that is known. */
   picked: number | null;
   pick: (index: number | null) => void;
+  /** The day under the mouse, until it leaves. */
+  hovered: number | null;
+  hover: (index: number | null) => void;
 }) {
   const id = useId();
   const picture = useMemo(() => {
@@ -74,11 +79,12 @@ function Picture({
   }, [days]);
   const { scale, spent, usual, isUsual } = picture;
   const last = known - 1;
-  const current = picked ?? last;
+  const shown = hovered ?? picked;
+  const current = shown ?? last;
   const slider = useSceneSlider({
     current,
     last,
-    // It stays when the pointer leaves, so that the link below keeps the day.
+    // A click keeps the day, so that it is still there on the way to the link below.
     picked: false,
     nearest(place) {
       const distances = spent.x
@@ -87,8 +93,11 @@ function Picture({
       return distances.indexOf(Math.min(...distances));
     },
     onSelect: (index) => {
-      if (index !== null) pick(index === last ? null : index);
+      if (index === null) return;
+      hover(null);
+      pick(index === last ? null : index);
     },
+    onHover: hover,
   });
   const before = useRef(picked);
   const tick = axisFormatter(
@@ -118,8 +127,10 @@ function Picture({
       // The finger scrolls the page, so it picked nothing.
       onPointerCancel={() => pick(before.current)}
       onKeyDown={(event) => {
-        if (event.key === "Escape") pick(null);
-        else slider.onKeyDown(event);
+        if (event.key === "Escape") {
+          hover(null);
+          pick(null);
+        } else slider.onKeyDown(event);
       }}
       className="absolute inset-0 touch-pan-y rounded-b-[1.75rem] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ink"
     >
@@ -181,26 +192,26 @@ function Picture({
         </span>
       )}
       <Ground />
-      {picked !== null && (
+      {shown !== null && (
         <div
           aria-hidden="true"
           data-part="selected"
           className="absolute top-0 border-l-2 border-ink forced-color-adjust-none"
           style={{
-            left: across(spent.x[picked]),
+            left: across(spent.x[shown]),
             marginLeft: -1,
-            height: down(spent.y[picked] ?? GROUND),
+            height: down(spent.y[shown] ?? GROUND),
           }}
         />
       )}
-      {picked !== null && (
+      {shown !== null && (
         <div
           aria-hidden="true"
           className="absolute bottom-9 border-l-2 border-white/80 forced-color-adjust-none"
           style={{
-            left: across(spent.x[picked]),
+            left: across(spent.x[shown]),
             marginLeft: -1,
-            top: down(spent.y[picked] ?? GROUND),
+            top: down(spent.y[shown] ?? GROUND),
           }}
         />
       )}
@@ -336,8 +347,7 @@ function note(
     months.length === 0 &&
       ready_in &&
       `Your usual pace starts in ${periodName(ready_in)}. It takes ${needed_months} full months, and there ${full_months === 1 ? "is" : "are"} ${full_months || "none"} so far.`,
-    months.length === 0 &&
-      !ready_in &&
+    pace.through === null &&
       !pace.held_back_by.length &&
       "Your spending appears here once an account has posted transactions in USD.",
   ].filter((text) => typeof text === "string");
@@ -360,8 +370,10 @@ export function PaceScene({
   announce?: boolean;
 }) {
   const [picked, pick] = useState<number | null>(null);
+  const [hovered, hover] = useState<number | null>(null);
   const known = pace?.through ? Number(pace.through.slice(8)) : 0;
-  const day = pace?.days[picked ?? known - 1];
+  const kept = pace?.days[picked ?? known - 1];
+  const day = pace?.days[hovered ?? picked ?? known - 1];
   const drawn = pace && known > 0;
   return (
     <div className="scene">
@@ -389,7 +401,14 @@ export function PaceScene({
         </div>
         <div className="relative mt-8 min-h-44 flex-1 sm:mt-6">
           {drawn ? (
-            <Picture pace={pace} known={known} picked={picked} pick={pick} />
+            <Picture
+              pace={pace}
+              known={known}
+              picked={picked}
+              pick={pick}
+              hovered={hovered}
+              hover={hover}
+            />
           ) : (
             <Ground />
           )}
@@ -407,16 +426,16 @@ export function PaceScene({
             {pace.months.length > 0 && (
               <p className="basis-full">{usualMonths(pace)}</p>
             )}
-            {day && (
+            {kept && (
               <Link
                 prefetch={false}
                 {...ledgerLink(
-                  { dateFrom: pace.days[0].day, dateTo: day.day },
+                  { dateFrom: pace.days[0].day, dateTo: kept.day },
                   onOpen,
                 )}
                 className="inline-flex min-h-11 items-center gap-1 font-semibold text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                View transactions through {date(day.day)}
+                View transactions through {date(kept.day)}
                 <ChevronRight size={16} aria-hidden />
               </Link>
             )}

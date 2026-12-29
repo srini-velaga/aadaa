@@ -51,7 +51,7 @@ class SpendingPace:
     # The first day of the month.
     month: date
     # The last day on which every account that is spent from is known. None when that
-    # was before this month, or when nothing was spent.
+    # was before this month, or when there are no transactions.
     through: date | None
     # Every day of the month.
     days: tuple[PaceDay, ...]
@@ -112,6 +112,16 @@ def spending_pace(
         # usual would mean nothing.
         flows += [flow for _, flow in full]
     used = {row.account_id for flow in flows if flow for row in flow.spent}
+    # Without any spending, no account stands for it. Then all of them have to be known
+    # before it counts as zero.
+    used = used or {
+        account.id
+        for account in accounts
+        if account.currency == "USD"
+        and account.archived_at is None
+        and account.id in first
+        and account.id in known
+    }
     until = min((known[account_id] for account_id in used), default=None)
     # From then on, every month before this one is known to its end.
     through = until if until and until >= this_month else None

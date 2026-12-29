@@ -81,6 +81,16 @@ def test_a_day_is_picked_and_kept(page: Page, preview_url: str, width: int) -> N
     expect(link).to_have_text("View transactions through Dec 18, 2026")
     slider.click(position={"x": box["width"] * 0.1, "y": 40})
     expect(link).to_have_text(re.compile("Dec [12], 2026"))
+    # The mouse shows the days that it passes, and the link keeps the clicked one.
+    slider.click(position={"x": box["width"] * 0.4, "y": 40})
+    kept = link.inner_text()
+    heading = page.get_by_role("heading", name=re.compile("^Spent by"))
+    chosen = heading.inner_text()
+    page.mouse.move(box["x"] + box["width"] * 0.1, box["y"] + 60, steps=5)
+    expect(heading).not_to_have_text(chosen)
+    expect(link).to_have_text(kept)
+    link.hover()
+    expect(heading).to_have_text(chosen)
     # A finger that starts on the hills and scrolls the page picks nothing.
     slider.press("Escape")
     x, y = box["x"] + box["width"] * 0.2, box["y"] + 40
