@@ -253,17 +253,30 @@ export function TransactionFiltersForm({
           </div>
         </div>
 
-        {active.length > 0 ? (
-          <button
-            type="button"
-            onClick={onClear}
-            aria-label="Clear filters"
-            className={`${SECONDARY_BUTTON_CLASS} max-sm:basis-full`}
-          >
-            <X size={16} aria-hidden />
-            Clear
-          </button>
-        ) : null}
+        <div className="flex min-w-0 gap-2 empty:hidden max-sm:basis-full">
+          {filters.watch && (
+            <button
+              type="button"
+              aria-label={`Leave the filter Watching ${filters.watch.name}`}
+              onClick={() => onChange({ watch: null })}
+              className={`${pill(1)} inline-flex min-w-0 max-w-full max-sm:grow items-center gap-1.5 cursor-pointer`}
+            >
+              <span className="truncate">Watching {filters.watch.name}</span>
+              <X size={16} aria-hidden className="shrink-0" />
+            </button>
+          )}
+          {active.length > 0 ? (
+            <button
+              type="button"
+              onClick={onClear}
+              aria-label="Clear filters"
+              className={`${SECONDARY_BUTTON_CLASS} ${filters.watch ? "" : "max-sm:grow"}`}
+            >
+              <X size={16} aria-hidden />
+              Clear
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {dateProblem ? (

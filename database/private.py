@@ -82,6 +82,8 @@ def _verified(
                 AND row_security_active('public.bill_payments')
                 AND row_security_active('public.category_rules')
                 AND row_security_active('public.own_categories')
+                AND row_security_active('public.watches')
+                AND row_security_active('public.watch_members')
                 AND row_security_active('public.securities')
                 AND row_security_active('public.holding_snapshots')
                 AND row_security_active('public.holdings')

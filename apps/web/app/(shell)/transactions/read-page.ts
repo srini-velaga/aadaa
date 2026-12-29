@@ -85,6 +85,11 @@ export async function readPage(
       ...filterQuery(filters),
       cursor: cursor || undefined,
     });
+    if (response.status === 404 && filters.watch)
+      return {
+        ok: false,
+        error: `You no longer watch ${filters.watch.name}. Clear the filters to see all transactions.`,
+      };
     if (response.status === 404 && filters.accountId)
       return {
         ok: false,

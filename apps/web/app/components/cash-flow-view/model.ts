@@ -64,7 +64,13 @@ export function periodName(period: string, brief = false) {
 export function suffix(p: Period, asOf: string) {
   return p.end > asOf.slice(0, 10) ? "so far" : p.partial ? "(partial)" : "";
 }
-export function comparison({ before, start }: Period) {
+export function comparison({
+  before,
+  start,
+}: {
+  before?: { period: string; end: string } | null;
+  start: string;
+}) {
   if (!before) return null;
   const sameYear = before.period.slice(0, 4) === start.slice(0, 4);
   if (before.end >= start)

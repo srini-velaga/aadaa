@@ -92,6 +92,7 @@ from database.models import (
     SyncJob,
     TransactionRow,
     UnreadableRow,
+    WatchRow,
 )
 from database.own_categories import add_category
 from database.privacy import ask_to_confirm, request_erasure
@@ -101,6 +102,7 @@ from database.provision_worker import WORKER, provision_worker
 from database.recurring import drop_payment
 from database.refresh import record_revoked, resume_connection
 from database.usage import record_page
+from database.watches import save_watch
 
 LOGINS_AGAIN = """
 GRANT finance_worker, finance_webhooks, finance_private TO postgres;
@@ -286,6 +288,16 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
         back = record(conn, owner, "back", "75", account_id=CARD)
         trips = add_category(conn, owner, "Synthetic trips", CountsAs.SPENDING)
         assert set_category(conn, owner, out, trips.id)
+        save_watch(
+            conn,
+            owner,
+            uuid4(),
+            "Trips",
+            Decimal(40),
+            ["Synthetic shop"],
+            [trips.id],
+            new=True,
+        )
         assert set_left_out(conn, owner, out, True)
         drop_payment(conn, owner, out)
         day = date(2026, 3, 1)
@@ -1031,6 +1043,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(NotRecurring))
         conn.execute(sa.delete(BillSchedule))
         conn.execute(sa.delete(PickedCard))
+        conn.execute(sa.delete(WatchRow))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])
     with pytest.raises(sa.exc.IntegrityError):

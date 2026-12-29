@@ -19,6 +19,7 @@ from database.category_rules import RuleConflict, own_categories_in_use
 from database.ledger import load_rules, lock_ledger
 from database.models import OwnCategory as OwnRow
 from database.models import key_from
+from database.watches import unwatch_category
 
 EFFECTS = {stand_in.value: effect for effect, stand_in in STAND_INS.items()}
 
@@ -96,6 +97,8 @@ def change_category(
             .where(OwnRow.owner_id == owner_id, OwnRow.id == category_id)
             .values(name=name, counts_as=STAND_INS[counts_as])
         )
+        if counts_as != CountsAs.SPENDING:
+            unwatch_category(conn, owner_id, category_id)
         record_activity(conn, owner_id, Activity.OWN_CATEGORY_CHANGED, category_id)
     return CategoryUse(changed, found.transactions, found.rules)
 

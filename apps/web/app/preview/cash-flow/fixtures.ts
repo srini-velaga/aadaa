@@ -193,6 +193,7 @@ export function vendors(
   const vendor: Vendor = {
     ...c,
     name,
+    key: name?.toLowerCase() ?? null,
     transactions,
     count: transactions.length,
   };

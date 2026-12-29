@@ -13,6 +13,8 @@ from financial_core.ledger import LABELS, SPENDING, Category
 from financial_core.own_categories import MAX_NAME, STAND_INS
 from financial_core.privacy import Action
 from financial_core.rhythms import Rhythm
+from financial_core.watches import MAX_NAME as MAX_WATCH_NAME
+from financial_core.watches import WATCHABLE
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -315,6 +317,70 @@ def _of_own_category(name: str) -> sa.ForeignKeyConstraint:
         name=name,
         onupdate="CASCADE",
         ondelete="CASCADE",
+    )
+
+
+class WatchRow(Base):
+    """Spending that the owner watches. See ADR 0050."""
+
+    __tablename__ = "watches"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    # In USD for one month.
+    target: Mapped[Decimal | None]
+    __table_args__ = (
+        sa.CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {MAX_WATCH_NAME}", name="watch_name"
+        ),
+        sa.CheckConstraint(
+            "target > 0 AND target <= 1000000000 AND scale(target) <= 2",
+            name="watch_target",
+        ),
+    )
+
+
+class WatchMember(Base):
+    """One merchant or category in a watch."""
+
+    __tablename__ = "watch_members"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    watch_id: Mapped[UUID]
+    # As a transaction wrote it. What counts as the same is decided when it is read.
+    merchant: Mapped[str | None]
+    category: Mapped[str | None]
+    own_category_id: Mapped[UUID | None]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "watch_id"],
+            ["watches.owner_id", "watches.id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "own_category_id"],
+            ["own_categories.owner_id", "own_categories.id"],
+            ondelete="CASCADE",
+        ),
+        sa.UniqueConstraint(
+            "owner_id",
+            "watch_id",
+            "merchant",
+            "category",
+            "own_category_id",
+            name="once_in_a_watch",
+            postgresql_nulls_not_distinct=True,
+        ),
+        sa.CheckConstraint(
+            "num_nonnulls(merchant, category, own_category_id) = 1",
+            name="one_kind_of_member",
+        ),
+        sa.CheckConstraint(
+            sa.column("category").in_([c.value for c in Category if c in WATCHABLE]),
+            name="watched_category",
+        ),
     )
 
 

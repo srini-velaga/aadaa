@@ -103,6 +103,8 @@ export interface TransactionFilters {
   status: "" | TransactionStatus;
   /** A category id or UNCATEGORIZED_FILTER, matched on the category in effect. */
   categoryId: string;
+  /** Only what belongs to this, for someone who came from what they watch. */
+  watch: { id: string; name: string } | null;
 }
 
 export interface TransactionQuery {

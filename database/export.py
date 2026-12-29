@@ -18,6 +18,8 @@ FILES = {
     "categories_you_added": "own_categories",
     "categories_you_chose": "category_overrides",
     "categories_you_always_use": "category_rules",
+    "what_you_watch": "watches",
+    "watched_merchants_and_categories": "watch_members",
     "transfers_you_answered": "transfer_links",
     "transactions_you_left_out": "left_out_transactions",
     "payments_not_recurring": "not_recurring",

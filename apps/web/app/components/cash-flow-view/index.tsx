@@ -31,7 +31,7 @@ import {
   type Period,
 } from "./model";
 import { rememberSelection, returningSelection } from "./return";
-import { Panel } from "./panel";
+import { Panel, type Watch } from "./panel";
 import { Pending, useAnswers, type Source } from "./requests";
 export type { Source } from "./requests";
 
@@ -176,14 +176,18 @@ export function View({
   close,
   target,
   alerts,
+  watch,
 }: {
   target?: Target;
   alerts: Alert[];
+  /** Left out where nothing can be saved. */
+  watch?: Watch;
   source: Source;
   close?: () => void;
   returnTo?: string;
   section?: "Spending" | "Cash flow";
-  coverage?: (period: Period, asOf: string) => ReactNode;
+  /** Below the figures. Without a period there are no transactions yet. */
+  coverage?: (period: Period | undefined, asOf: string) => ReactNode;
 }) {
   const [saved] = useState(() => {
     const value = returningSelection(source);
@@ -511,6 +515,7 @@ export function View({
                     pick={pick}
                     back={back}
                     jump={setCursor}
+                    watch={watch}
                     {...vendors}
                   />
                 </div>
@@ -519,7 +524,7 @@ export function View({
           )}
         </div>
       </div>
-      {p && answer && coverage?.(detail, answer.as_of)}
+      {answer && coverage?.(detail, answer.as_of)}
     </>
   );
 }

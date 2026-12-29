@@ -1770,6 +1770,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/watches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watches
+         * @description Read what the owner watches, with what was spent on it in one month.
+         *
+         *     It counts what the cash flow breakdown counts, by the same rules.
+         */
+        get: operations["watches_v1_watches_get"];
+        put?: never;
+        /**
+         * Add
+         * @description Watch one or more merchants or categories. Repeating it is safe.
+         */
+        post: operations["add_v1_watches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/watches/{watch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change
+         * @description Replace the name, the target and everything in a watch. Repeating it is safe.
+         */
+        put: operations["change_v1_watches__watch_id__put"];
+        post?: never;
+        /**
+         * Remove
+         * @description Stop watching. No transaction changes, and repeating it is safe.
+         */
+        delete: operations["remove_v1_watches__watch_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3773,6 +3823,11 @@ export interface components {
              */
             start?: string | null;
             status?: components["schemas"]["Status"] | null;
+            /**
+             * Watch
+             * @description Only what belongs to this one of GET /v1/watches.
+             */
+            watch?: string | null;
         };
         /** NewImport */
         NewImport: {
@@ -3896,6 +3951,33 @@ export interface components {
              */
             starts_on: string;
             unit: components["schemas"]["RewardUnit"];
+        };
+        /** NewWatch */
+        NewWatch: {
+            /**
+             * Categories
+             * @description Those that count as spending, also the owner's own.
+             * @default []
+             */
+            categories: components["schemas"]["AnyCategory"][];
+            /**
+             * Merchants
+             * @default []
+             */
+            merchants: string[];
+            /** Name */
+            name: string;
+            /**
+             * Request Id
+             * Format: uuid
+             * @description Made up by the caller, and the ID of the watch. Safe to repeat.
+             */
+            request_id: string;
+            /**
+             * Target
+             * @description In USD for one month. Null only shows what was spent.
+             */
+            target?: number | string | null;
         };
         /** Opening */
         Opening: {
@@ -4784,6 +4866,11 @@ export interface components {
              */
             count: number;
             /**
+             * Key
+             * @description The same for every name of one merchant, as in GET /v1/watches. Null for a card that isn't linked and for one without a name.
+             */
+            key: string | null;
+            /**
              * Name
              * @description From its newest transaction.
              */
@@ -4991,6 +5078,141 @@ export interface components {
              * @description Largest first. Adds up to the category in the breakdown.
              */
             vendors: components["schemas"]["SpentVendor"][];
+        };
+        /** WatchChoice */
+        WatchChoice: {
+            /**
+             * Categories
+             * @description Those that count as spending, also the owner's own.
+             * @default []
+             */
+            categories: components["schemas"]["AnyCategory"][];
+            /**
+             * Merchants
+             * @default []
+             */
+            merchants: string[];
+            /** Name */
+            name: string;
+            /**
+             * Target
+             * @description In USD for one month. Null only shows what was spent.
+             */
+            target?: number | string | null;
+        };
+        /** WatchedSpending */
+        WatchedSpending: {
+            /**
+             * Amount
+             * @description Refunds lower it, so it can be negative. A transaction counts once, also when its merchant and its category are both watched. Null when nothing is known about the month.
+             */
+            amount: string | null;
+            /**
+             * Before
+             * @description In the month before. Null when the two cannot be compared.
+             */
+            before: string | null;
+            /**
+             * Categories
+             * @description One of the owner's own that they remove, or that no longer counts as spending, is gone here too. Without any merchant and category the watch finds nothing.
+             */
+            categories: components["schemas"]["AnyCategory"][];
+            /**
+             * Change
+             * @description Positive when more was spent than before.
+             */
+            change: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Left
+             * @description The target minus the amount, negative when over. Null without one.
+             */
+            left: string | null;
+            /**
+             * Merchant Keys
+             * @description One for each merchant, as the vendors of the breakdown have them.
+             */
+            merchant_keys: string[];
+            /** Merchants */
+            merchants: string[];
+            /** Name */
+            name: string;
+            /**
+             * Target
+             * @description Null without one.
+             */
+            target: string | null;
+        };
+        /** Watches */
+        Watches: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these figures were read.
+             */
+            as_of: string;
+            /**
+             * Compared Until
+             * @description First day that the comparison leaves out. Within the month before while this one has not ended, so that both have the same days.
+             */
+            compared_until: string | null;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Partial
+             * @description True when some transactions may be missing.
+             */
+            partial: boolean;
+            /**
+             * Period
+             * @description YYYY-MM. Null without any posted transaction and without a query.
+             */
+            period: string | null;
+            /**
+             * Start
+             * @description Null when the breakdown has no such month.
+             */
+            start: string | null;
+            /**
+             * Watches
+             * @description In alphabetical order. Two can count the same transaction, so don't add them up.
+             */
+            watches: components["schemas"]["WatchedSpending"][];
+        };
+        /** WatchItem */
+        WatchItem: {
+            /**
+             * Categories
+             * @description One of the owner's own that they remove, or that no longer counts as spending, is gone here too. Without any merchant and category the watch finds nothing.
+             */
+            categories: components["schemas"]["AnyCategory"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Merchant Keys
+             * @description One for each merchant, as the vendors of the breakdown have them.
+             */
+            merchant_keys: string[];
+            /** Merchants */
+            merchants: string[];
+            /** Name */
+            name: string;
+            /**
+             * Target
+             * @description Null without one.
+             */
+            target: string | null;
         };
     };
     responses: never;
@@ -8205,6 +8427,8 @@ export interface operations {
                 /** @description First date to include. */
                 start?: string | null;
                 status?: components["schemas"]["Status"] | null;
+                /** @description Only what belongs to this one of GET /v1/watches. */
+                watch?: string | null;
             };
             header?: never;
             path?: never;
@@ -9188,6 +9412,8 @@ export interface operations {
                 /** @description First date to include. */
                 start?: string | null;
                 status?: components["schemas"]["Status"] | null;
+                /** @description Only what belongs to this one of GET /v1/watches. */
+                watch?: string | null;
             };
             header?: never;
             path?: never;
@@ -9796,6 +10022,226 @@ export interface operations {
             };
             /** @description The two are not equal and opposite, or one is pending */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    watches_v1_watches_get: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM. The latest month with a transaction when left out. */
+                period?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Watches"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_v1_watches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_v1_watches__watch_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchItem"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_v1_watches__watch_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

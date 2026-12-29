@@ -125,11 +125,13 @@ export function ledgerLink(
   dates: ReturnType<typeof range>,
   onOpen?: OpenTransactions,
   categoryId = "",
+  watch: TransactionFilters["watch"] = null,
 ) {
   const filters = {
     ...EMPTY_TRANSACTION_FILTERS,
     ...dates,
     categoryId,
+    watch,
   };
   return onOpen
     ? { href: "/transactions", onNavigate: () => onOpen(filters) }
