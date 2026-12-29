@@ -10,7 +10,12 @@ import { loadReports } from "../overview/private";
 import { useOwnCategories } from "../transactions/own-categories";
 import { PendingTrends, Trends } from "./trends";
 
-function Loaded({ own, reports }: ReturnType<typeof loadReports>) {
+function loadTrends(session: Session) {
+  const { own, reports } = loadReports(session);
+  return { own, reports: { ...reports, pace: reports.source.loadPace() } };
+}
+
+function Loaded({ own, reports }: ReturnType<typeof loadTrends>) {
   const { ready, failed, retry, categories } = useOwnCategories(
     own.source,
     own.initial,
@@ -24,7 +29,7 @@ function Loaded({ own, reports }: ReturnType<typeof loadReports>) {
 }
 
 function SignedIn({ session }: { session: Session }) {
-  const loaded = useFirstLoad(session, loadReports);
+  const loaded = useFirstLoad(session, loadTrends);
   return loaded ? <Loaded {...loaded} /> : <PendingTrends />;
 }
 

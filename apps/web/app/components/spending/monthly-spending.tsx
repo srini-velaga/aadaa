@@ -34,9 +34,9 @@ import {
 type CashFlow = components["schemas"]["CashFlow"];
 type Month = CashFlow["months"][number];
 
-const tile =
+export const sceneTile =
   "relative flex min-h-[23rem] flex-col overflow-hidden rounded-[1.75rem] bg-peach sm:min-h-[27rem]";
-const head = "relative z-10 p-5 pb-0 sm:p-8 sm:pb-0";
+export const sceneHead = "relative z-10 p-5 pb-0 sm:p-8 sm:pb-0";
 
 /** What goes after the name of a month that is not over, or that lacks something. */
 function monthState({ as_of }: CashFlow, { period, partial, spending }: Month) {
@@ -48,8 +48,8 @@ function monthState({ as_of }: CashFlow, { period, partial, spending }: Month) {
 
 export function Frame({ children }: { children: ReactNode }) {
   return (
-    <div className={tile}>
-      <div className={head + " max-w-xl"}>{children}</div>
+    <div className={sceneTile}>
+      <div className={sceneHead + " max-w-xl"}>{children}</div>
       <div className="relative min-h-32 flex-1">
         <Ground />
       </div>
@@ -105,9 +105,9 @@ export function SpendingScene({
 
   return (
     <div className="scene">
-      <div className={tile}>
+      <div className={sceneTile}>
         {drawn && <Sun />}
-        <div className={`${head} ${BESIDE_SUN} @container`}>
+        <div className={`${sceneHead} ${BESIDE_SUN} @container`}>
           <h2 className="font-semibold sm:text-lg">
             {month
               ? `Spent in ${months[selected ?? months.length - 1].name}${month.state}`
