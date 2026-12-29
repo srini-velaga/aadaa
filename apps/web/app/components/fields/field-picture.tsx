@@ -13,13 +13,10 @@ const percent = (part: number) => `${part * 100}%`;
 export function FieldPicture({
   fields,
   selected = null,
-  still = false,
 }: {
   fields: readonly Field[];
   /** The others are darker. */
   selected?: number | null;
-  /** Without the motion of a scene. */
-  still?: boolean;
 }) {
   const id = useId();
   return (
@@ -27,7 +24,7 @@ export function FieldPicture({
       <svg
         viewBox="0 0 1000 200"
         preserveAspectRatio="none"
-        className={`${fields.length > 0 && !still ? "hills" : ""} absolute inset-0 size-full overflow-hidden`}
+        className={`${fields.length > 0 ? "hills" : ""} absolute inset-0 size-full overflow-hidden`}
       >
         <clipPath id={id}>
           <path d={CREST} />

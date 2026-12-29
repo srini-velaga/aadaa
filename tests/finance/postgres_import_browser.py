@@ -217,12 +217,13 @@ def test_browser_import_and_undo(
         expect(history).to_contain_text(BANK)
         shot("import-done")
 
-        # Transactions and Overview have the new figures.
+        # Transactions and Trends have the new figures.
         main.get_by_role("link", name="See your transactions").click()
         expect(rows).to_have_count(5)
         expect(rows.filter(has_text="Birch Books").first).to_be_visible()
-        page.get_by_role("link", name="Overview").click()
-        expect(main).to_contain_text("Birch Books")
+        page.get_by_role("link", name="Trends").click()
+        expect(heading(page, "Trends")).to_be_visible()
+        expect(main).to_contain_text("$123.00")
 
         # The same file again is all duplicates.
         page.goto(url + "/transactions/import")
@@ -257,9 +258,12 @@ def test_browser_import_and_undo(
         page.get_by_role("link", name="Transactions").click()
         expect(rows).to_have_count(1)
         expect(main.get_by_role("row").filter(has=rows)).to_contain_text("-$75.00")
+        page.get_by_role("link", name="Trends").click()
+        expect(heading(page, "Trends")).to_be_visible()
+        expect(main).to_contain_text("$75.00")
+        expect(main).not_to_contain_text("$123.00")
         page.get_by_role("link", name="Overview").click()
-        expect(main).to_contain_text("Synthetic shop of owner 1")
-        expect(main).not_to_contain_text("Birch Books")
+        expect(heading(page, "Overview")).to_be_visible()
 
         # From a manual account, which is then chosen already.
         main.get_by_role("link", name="Add or manage accounts and banks").click()

@@ -42,7 +42,7 @@ from database.provision_private import provision_private
 USERS = {"alex.mercer@example.test": 1, "sam.rivera@example.test": 2}
 EMAIL_CODE, MFA_CODE = "24681012", "135791"
 SETUP_KEY = "JBSWY3DPEHPK3PXP"
-HOME = "Your money, in one clear view"
+HOME = "Your money, in one clear view."
 STORED = "localStorage.length + sessionStorage.length"
 # The API only trusts supabase.co, so send its sign-out request to the pretend server.
 API = """

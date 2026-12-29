@@ -706,7 +706,9 @@ def test_browser_answers_transfers(
         first.get_by_role("button", name="Take back").click()
         put = take(page, held)
         expect(first).to_contain_text("You said this is the same money, moved.")
-        early.continue_()
+        with page.expect_response("**/api/private/v1/review") as answered:
+            early.continue_()
+        answered.value.finished()
         put.continue_()
         expect(first.get_by_role("status")).to_have_text("Answer taken back.")
         expect(first).to_contain_text("Until you answer")
