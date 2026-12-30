@@ -111,9 +111,12 @@ export function useChanges<List>(
     request: Promise<Result<List>>,
     { then, ...next }: Changed<List> & { then?: () => void },
   ): Promise<string | undefined> {
+    // Another change would send what the list had before this one.
+    wait(true);
     const before = reads.current;
     const answer = await request;
-    // Another form can be open by now, or none.
+    wait(false);
+    // Another item can be open by now, or none.
     const stays = shown.current === key;
     if (answer.ok) {
       unsure.current = false;

@@ -103,7 +103,7 @@ function List({
               return saveForm("new", saved, {
                 done: `${input.goal.name} is saved.`,
                 undo: () => source.remove(input.id),
-                // Another form can be open by now.
+                // Another goal can be open by now.
                 then: () => setOpen(input.id),
               });
             }}

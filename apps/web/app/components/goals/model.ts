@@ -55,9 +55,14 @@ export function stateText(goal: Goal) {
 }
 
 /** What it needs each month, or nothing that anyone can say. */
-export function monthlyText({ state, monthly, suggested, this_month }: Goal) {
+export function monthlyText(goal: Goal) {
+  const { state, monthly, suggested, this_month } = goal;
   if (state === "reached" || state === "paused") return null;
-  if (monthly) return monthly;
+  if (monthly) {
+    // The last one is only what is still missing. One that starts later has no month yet.
+    const most = zero(this_month.amount) ? goal.missing : this_month.amount;
+    return Number(most) < Number(monthly) ? most : monthly;
+  }
   // The last month has no next one, but it can still miss something.
   return suggested ?? (zero(this_month.left) ? null : this_month.amount);
 }

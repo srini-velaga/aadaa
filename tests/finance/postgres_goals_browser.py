@@ -153,23 +153,23 @@ def test_a_goal_from_the_first_to_the_last_step(
         expect(tile.get_by_text("Undone.")).to_be_focused()
         expect(tile).to_contain_text("$500.00 to set aside this month.")
 
-        # What is typed for one goal stays when a slow save of another one is done.
+        # While a change is saved, no other one can send what was there before.
         held: list[Route] = []
         page.route("**/api/private/v1/savings-goals/*", held.append)
-        add.click()
-        form.get_by_label("Name").fill("Trip")
-        form.get_by_label("Target").fill("900")
+        change = tile.get_by_role("button", name="Edit")
+        change.click()
+        form.get_by_label("Target").fill("8000")
         form.get_by_role("button", name="Save goal").click()
-        tile.get_by_role("button", name="Edit").click()
-        form.get_by_label("Name").fill("Emergency money")
+        row.click()
+        row.click()
+        pause = tile.get_by_role("button", name="Pause")
+        expect(pause).to_have_attribute("aria-disabled", "true")
         held[0].continue_()
         page.unroute("**/api/private/v1/savings-goals/*")
-        trip = tile.get_by_role("button", name=re.compile("^Trip"))
-        expect(trip).to_be_visible()
-        expect(form.get_by_label("Name")).to_have_value("Emergency money")
-        form.get_by_role("button", name="Cancel").click()
+        expect(row).to_contain_text("of $8,000.00")
+        expect(pause).to_have_attribute("aria-disabled", "false")
         undo.click()
-        expect(trip).to_have_count(0)
+        expect(row).to_contain_text("of $6,000.00")
 
         # Paused, resumed, changed and reached.
         tile.get_by_role("button", name="Pause").click()
