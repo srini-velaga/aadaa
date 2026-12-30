@@ -263,6 +263,8 @@ are set up. Supabase Pro never pauses.
 - **Web:** use **Instant Rollback** on the Vercel project.
 - **Database:** `make db-rollback` always acts on the local database. Fix the demo with
   a new migration, or create it again from step 1.
+- **Sample data:** it stays when the API goes back, and both versions must work with it.
+  Reverting the commit alone mixes old and new balances, so correct the sample in a new one.
 - **Take the API offline:**
   `gcloud run services delete aadaa-api --region us-east5`.
 
