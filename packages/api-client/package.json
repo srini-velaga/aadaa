@@ -4,7 +4,7 @@
   "type": "module",
   "exports": "./index.ts",
   "dependencies": {
-    "openapi-fetch": "^0.15"
+    "openapi-fetch": "^0.17"
   },
   "devDependencies": {
     "openapi-typescript": "^7"

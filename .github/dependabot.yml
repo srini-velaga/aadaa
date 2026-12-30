@@ -27,6 +27,9 @@ updates:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
       - dependency-name: uv-build
+      # 2.1 changes its types, so it needs work of ours first. See RKI-248.
+      - dependency-name: sqlalchemy
+        update-types: [version-update:semver-minor]
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -47,7 +50,7 @@ updates:
       vercel-tool:
         patterns: ["*"]
   - package-ecosystem: github-actions
-    directories: [/, /.github/actions/setup]
+    directories: [/, /.github/actions/setup, /.github/actions/setup-python]
     schedule:
       interval: monthly
     groups:
