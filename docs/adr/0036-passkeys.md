@@ -2,7 +2,7 @@
 
 Proposed for [RKI-175](https://linear.app/rkive15/issue/RKI-175). Typing two codes at every
 sign-in was tedious. The owner chose passkeys on 2026-12-26, with the codes as the fallback,
-and no robot check in front of the sign-in.
+and no robot check in front of the sign-in. On 2026-12-29 they added [one](0060-robot-check.md).
 
 ## Decision
 

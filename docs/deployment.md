@@ -226,7 +226,8 @@ branch, so a branch from before it needs an update from main first.
 ## Check it
 
 - The homepage opens at the site's address, and **Try the demo** opens Overview.
-- Overview shows net worth and cash flow, and **Check API** in Settings says it is online.
+- Overview shows net worth, Trends shows spending, and **Check API** in Settings says it is
+  online.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
 - `/preview/charts` on the site returns 404.

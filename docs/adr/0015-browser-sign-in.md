@@ -105,9 +105,9 @@ text is still part of the request address, so a host's access logs can hold it.
 
 ## Not included
 
-- Links from figures on the signed-in overview to matching transactions. The demo puts
-  those filters in the address, which private pages must not do, so the signed-in
-  overview links to the whole list.
+- Filters in the address of a private page. The demo puts them there. Where people sign in, a
+  figure hands its filters to Transactions [in the memory of the
+  tab](<../../apps/web/app/(shell)/transactions/handover.ts>), once and for the same session.
 
 ## Hosted setup
 

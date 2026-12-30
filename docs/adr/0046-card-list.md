@@ -3,7 +3,7 @@
 For [RKI-201](https://linear.app/rkive15/issue/RKI-201). It is the first part of card rewards: a
 card on Accounts should say about how much it earned this year, beside its annual fee. For that,
 aadaa has to know what each card earns. On 2026-12-27 the owner chose to depend on a public list
-and not to check it against the banks' pages. Nothing shows this list yet.
+and not to check it against the banks' pages. What a card earned is in [0047](0047-card-rewards.md).
 
 ## The source
 
@@ -18,7 +18,7 @@ for the newest release can't be used: the project also releases a tool there, an
 that one was the newest and had no cards in it.
 
 The list is young and mostly one person's work. Some rates are missing or late, and we show them
-as they are. In RKI-202 people can add what is missing.
+as they are. People can add what is missing ([0047](0047-card-rewards.md)).
 
 ## The refresh
 

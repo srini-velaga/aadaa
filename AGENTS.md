@@ -1,6 +1,7 @@
 # Personal finance platform
 
-Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30db7e8) for scope and [Notion](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363) for architecture.
+Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30db7e8) for scope and the [decision records](docs/adr/README.md) for architecture.
+The [Notion page](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363) is the plan from before the first version, kept as history.
 Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 
 ## How to work
@@ -28,10 +29,12 @@ Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 
 | What | Read |
 | --- | --- |
+| A figure, a money rule or a forecast | [Decision records](docs/adr/README.md) |
 | Tables, migrations or the ledger | [Changing the database](docs/development.md#changing-the-database) |
 | API endpoints, logging or the worker | [Changing the API](docs/development.md#changing-the-api) |
 | Web pages | [Changing the web app](docs/development.md#changing-the-web-app), [design guide](docs/design.md) |
 | Tests | [Writing database and browser tests](docs/development.md#writing-database-and-browser-tests) |
+| A guide or decision record | [Changing the documentation](docs/development.md#changing-the-documentation) |
 | Hosted services | [Deployment](docs/deployment.md), [private environment](docs/private-environment.md) |
 
 ## Code Review Rules
@@ -40,6 +43,7 @@ Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 - Check owner isolation on every read and write. Flag private responses cached across sessions, logged credentials and real user data in fixtures.
 - Check exact monetary arithmetic, currency boundaries, missing balances, debt signs and double-counted transfers.
 - Verify retries and duplicate events are safe. Transaction deltas and their sync checkpoint must commit together.
+- Flag a regular expression over text from people, files or banks that does not run in linear time.
 - For workflow changes, check default-branch protection, permissions and whether the documented checks actually run.
 
 ## Workspace conventions
@@ -50,7 +54,9 @@ uv locks with dependency changes. Validate every affected consumer.
 - apps/web uses packages/api-client generated from OpenAPI. No direct database access.
 - services/api and services/worker build independently. Never import one from the other.
 - packages/financial-core owns domain logic and interfaces. Keep HTTP, SDKs and persistence adapters outside it.
-- packages/providers owns external adapters. Keep a single migration history in database/.
+- packages/providers owns external adapters.
+- packages/service-runtime owns what both services share: health checks, database probes and logs.
+- Keep a single migration history in database/.
 - Document consequential decisions in docs/adr.
 
 Start implementation with a failing acceptance check. Report verification gaps and rollback steps.
