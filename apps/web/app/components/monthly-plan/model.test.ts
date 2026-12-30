@@ -78,6 +78,7 @@ const plan = (changes: Partial<MonthlyPlan> = {}): MonthlyPlan => ({
   cards_to_review: 0,
   other_currency: 0,
   planned: [],
+  warnings: [],
   incomplete: false,
   shortfalls: [],
   covers: {

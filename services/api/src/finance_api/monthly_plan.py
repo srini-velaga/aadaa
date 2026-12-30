@@ -19,11 +19,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 
 from database.ledger import lock_ledger
+from database.linking import possible_copies
 from database.monthly_plan import banks_in_use, load_plan, remove_plan, save_plan
 
 from .accounts import Access
 from .cash_ahead import LatePay, known_today, project
 from .goals import _today, goals_ahead
+from .overview import DataWarning, _possible_copies
 from .recurring import _amount, _row
 from .transactions import SIGN_IN, LedgerRow
 
@@ -190,6 +192,12 @@ class MonthlyPlan(BaseModel):
             "counts as spent once it posts."
         )
     )
+    warnings: list[DataWarning] = Field(
+        description=(
+            "Accounts that count nowhere until the owner says whether they are a copy "
+            "of one that is already here."
+        )
+    )
     incomplete: bool = Field(
         description="A bank sent something for this month that could not be stored."
     )
@@ -232,6 +240,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
     # did.
     banks = banks_in_use(conn, owner_id)
     known = known_today(conn, owner_id)
+    copies = possible_copies(conn, owner_id)
     found = known.income
     ledger, day = found.ledger, found.ledger.day
     goals = goals_ahead(conn, owner_id)
@@ -259,7 +268,12 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         banks,
         day,
         checked=checked,
-        gaps=known.gaps,
+        # What waits for the answer about a copy could be read.
+        gaps=[
+            gap
+            for gap in known.gaps
+            if not copies or all(account for account, _ in gap.places)
+        ],
     )
     ahead = project(conn, owner_id, known)
     return MonthlyPlan(
@@ -342,6 +356,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
             and planned.due_on <= plan.until
             and state in (PlanState.UPCOMING, PlanState.LATE)
         ],
+        warnings=_possible_copies(copies),
         incomplete=plan.incomplete,
         shortfalls=[
             Shortfall(

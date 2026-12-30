@@ -4468,6 +4468,11 @@ export interface components {
              * Format: date
              */
             until: string;
+            /**
+             * Warnings
+             * @description Accounts that count nowhere until the owner says whether they are a copy of one that is already here.
+             */
+            warnings: components["schemas"]["DataWarning"][];
         };
         /** MonthOfGoal */
         MonthOfGoal: {

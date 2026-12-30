@@ -446,7 +446,14 @@ def test_a_late_bill_stays_due_while_its_payment_is_pending() -> None:
     charge = row("2027-01-15", "-1700", None, "Oak Homes", pending=True)
     found = plan([*old, charge], today=date(2027, 1, 16))
     assert [b.name for _, b in found.bills] == ["Oak Homes"]
-    assert found.pending == (charge,) and not found.given_up
+    # It is in the plan already, so it is not also named as left out.
+    assert not found.pending and not found.given_up
+    unclear = row("2027-01-15", "-1700", None, "Oak Homes")
+    back = row("2027-01-15", "1700", None, "Transfer", SAVINGS)
+    found = plan([*old, unclear, back], today=date(2027, 1, 16))
+    assert [b.name for _, b in found.bills] == ["Oak Homes"]
+    # Only the deposit is.
+    assert found.to_review == 1
 
 
 def lesson(day: str, category: Category | None = Category.OTHER) -> Transaction:
@@ -554,8 +561,12 @@ def test_a_pending_payment_to_a_card_that_counts_is_pending_spending(
     )
     rows = [*old, charge, *(arrived if linked else ())]
     found = plan(rows, today=date(2027, 1, 16), schedules=[schedule])
-    assert found.pending == (() if linked else (charge,))
     assert [day.day for day, _ in found.bills] == ([] if linked else [5])
+    # Without the bill it is only named.
+    assert not found.pending
+    other = [old[1], charge, *(arrived if linked else ())]
+    found = plan(other, today=date(2027, 1, 16))
+    assert found.pending == (() if linked else (charge,))
 
 
 def test_each_payday_that_passed_is_named() -> None:
@@ -641,9 +652,24 @@ def test_a_side_charge_is_not_the_late_bill() -> None:
 def test_a_charge_that_never_posts_is_forgotten() -> None:
     old = bill("-1700", 5, "Oak Homes", (9, 10, 11))
     stuck = row("2026-12-05", "-1700", Category.HOUSING, "Oak Homes", pending=True)
+    found = plan([*old, stuck], today=date(2027, 1, 4))
+    assert [day.day for day, _ in found.bills] == [5, 5] and not found.given_up
+    found = plan([*old, stuck], today=date(2027, 1, 5))
+    assert not found.bills and [day.day for day, _ in found.given_up] == [5]
+    # The same goes for one that is no bill.
+    other = row("2026-12-05", "-80", Category.SHOPPING, "Cedar Shoes", pending=True)
     for today, pending in ((date(2027, 1, 4), 1), (date(2027, 1, 5), 0)):
-        assert len(plan([*old, stuck], today=today).pending) == pending
+        assert len(plan([other], today=today).pending) == pending
     assert not plan([*old, stuck], today=date(2027, 2, 10)).bills
+
+
+def test_a_charge_that_never_posts_pays_no_bill() -> None:
+    old = bill("-1700", 1, "Oak Homes", (10, 11, 12))
+    stuck = row("2026-12-28", "-1700", Category.HOUSING, "Oak Homes", pending=True)
+    assert plan([*old, stuck], today=date(2027, 1, 27)).due == usd("1700")
+    found = plan([*old, stuck], today=date(2027, 1, 28))
+    assert not found.bills
+    assert [day for day, _ in found.given_up] == [date(2027, 1, 1)]
 
 
 @pytest.mark.parametrize("months", [(12,), (10, 11, 12)])

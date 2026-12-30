@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import type { Accounts } from "../cash-ahead/model";
 import { dayLabel } from "../cash-flow-view/model";
+import { PossibleCopies } from "../overview/coverage";
 import { BigAmount, linkClass, Tile } from "../overview/tile";
 import { actionClass, Outcome } from "../planning/outcome";
 import { useChanges } from "../planning/use-changes";
@@ -98,6 +99,7 @@ function Plan({
       }
     >
       <div ref={place} className="mt-3 wrap-anywhere">
+        {(on || editing) && <PossibleCopies warnings={plan.warnings} />}
         {on && <Figures plan={plan} accounts={accounts} />}
         {editing === "check" ? (
           <Check plan={plan} source={source} changes={changes} />

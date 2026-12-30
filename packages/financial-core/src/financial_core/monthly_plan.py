@@ -207,6 +207,8 @@ def monthly_plan(
         for row in bill.payments
         if row.id in waiting
     ]
+    # They are in the plan with that bill, so they are not named as left out.
+    taken = {row.id for bill in counted for row in bill.payments if row.id in waiting}
     # The owner ended the others, so nobody misses them. Those that stopped last month
     # are still news, because they may only have come in a way that was not found.
     news = month_of(start - timedelta(days=1))
@@ -229,6 +231,8 @@ def monthly_plan(
         if row.amount.currency == "USD"
         and row.amount.amount < 0
         and row.id not in known
+        # The bank forgot it, so it paid nothing.
+        and not (row.pending and row.posted_on < today - PENDING)
     ]
     late = unmatched_spending(transactions, bills, known)
     never_came: list[tuple[date, RecurringPayment]] = []
@@ -248,9 +252,10 @@ def monthly_plan(
                 (due if expected else never_came).append((day, bill))
             elif paid[at].id in waiting:
                 due.append((day, replace(bill, expected=cost(paid[at]))))
+                taken.add(paid[at].id)
     for found in (due, never_came):
         found.sort(key=lambda each: (each[0], each[1].id))
-    pending = [row for row in every if row.pending]
+    pending = [row for row in every if row.pending and row.id not in taken]
     stopped = tuple(p for p in income.paydays if p.state == PaydayState.STOPPED)
     silent = tuple(b for b in banks if not b.heard or today - b.heard > FRESH_BANK)
 
@@ -295,7 +300,7 @@ def monthly_plan(
         unconfirmed=income.suggested,
         silent=silent,
         pending=tuple(pending),
-        to_review=len(flow.unclassified),
+        to_review=sum(row_id not in taken for row_id in flow.unclassified),
         other_currency=len(flow.unsupported),
         cards_to_review=sum(
             not card.counted and not card.linked for card in flow.unlinked_cards
