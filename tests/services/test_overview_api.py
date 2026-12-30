@@ -13,7 +13,7 @@ app = import_module("finance_api").app
 authorized = import_module("finance_api.auth").authorized
 OVERVIEW, CASH_FLOW = "/v1/overview", "/v1/cash-flow"
 BREAKDOWN, VENDORS = f"{CASH_FLOW}/breakdown", f"{CASH_FLOW}/vendors"
-PACE = f"{CASH_FLOW}/pace"
+PACE, RECAPS = f"{CASH_FLOW}/pace", "/v1/recaps"
 
 
 @pytest.fixture
@@ -102,7 +102,9 @@ def test_the_first_supported_day_has_a_day_before_it(client: TestClient) -> None
     ]
 
 
-@pytest.mark.parametrize("path", [OVERVIEW, CASH_FLOW, BREAKDOWN, VENDORS, PACE])
+@pytest.mark.parametrize(
+    "path", [OVERVIEW, CASH_FLOW, BREAKDOWN, VENDORS, PACE, RECAPS]
+)
 def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
     client = TestClient(app)
     assert client.get(path, params={"start": "bad"}).status_code == 401
@@ -117,6 +119,7 @@ def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
         "/v1/demo/cash-flow",
         "/v1/demo/cash-flow/breakdown",
         "/v1/demo/cash-flow/pace",
+        "/v1/demo/recaps",
         "/v1/demo/alerts",
         "/v1/demo/recurring-payments",
         "/v1/demo/looking-ahead",

@@ -18,7 +18,10 @@ import {
   type DetailSource,
 } from "./account-groups";
 import { Balances } from "./balances";
-
+import type { PaydaySource } from "../paydays/draft";
+import type { CashAheadSource } from "../cash-ahead/model";
+import type { GoalSource } from "../goals/model";
+import type { MonthlyPlanSource } from "../monthly-plan/model";
 import type { Forecast, OpenPayment } from "./payments";
 import type { LoadMonth } from "./expected-detail";
 
@@ -50,6 +53,8 @@ export interface OverviewSource extends DetailSource {
   ) => Promise<components["schemas"]["Breakdown"] | null>;
   /** This month beside the usual pace. */
   loadPace: () => Promise<components["schemas"]["Pace"] | null>;
+  /** The review of each finished month. */
+  loadRecaps: () => Promise<components["schemas"]["Recaps"] | null>;
   loadVendors: (
     period: string,
     category: string,
@@ -62,6 +67,14 @@ export interface OverviewSource extends DetailSource {
   ) => Promise<components["schemas"]["CashFlow"] | null>;
   loadAccounts: () => Promise<components["schemas"]["DemoAccount"][] | null>;
   openPayment?: OpenPayment;
+  /** Without it, no payday can be set, as in the demo. */
+  paydays?: PaydaySource;
+  /** Without it, nothing can be planned, as in the demo. */
+  cashAhead?: CashAheadSource;
+  /** The same for savings goals. */
+  goals?: GoalSource;
+  /** The same for the monthly plan. */
+  monthlyPlan?: MonthlyPlanSource;
   loadAhead: () => Promise<Forecast | null>;
   /** The purchases behind one month of the estimate. */
   loadAheadMonth: LoadMonth;

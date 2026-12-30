@@ -128,9 +128,10 @@ GRANT SELECT, INSERT, DELETE ON public.category_overrides,
     public.transfer_links TO finance_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.unreadable_transactions
     TO finance_worker;
--- The owner's choices follow a row that is replaced, ADRs 0019, 0044 and 0048.
+-- The owner's choices follow a row that is replaced, ADRs 0019, 0044, 0048 and 0055.
 GRANT SELECT, INSERT, DELETE ON public.left_out_transactions, public.not_recurring,
-    public.bill_payments TO finance_worker;
+    public.bill_payments, public.payday_deposits, public.not_paydays
+    TO finance_worker;
 -- Balance snapshots and connection state, ADR 0017.
 GRANT UPDATE (state, failures, next_attempt_at, last_success_at, access_expires_at)
     ON public.provider_connections TO finance_worker;
@@ -179,6 +180,9 @@ CREATE POLICY worker_adds_copies ON public.accounts AS RESTRICTIVE
 GRANT UPDATE (account_id) ON public.transactions TO finance_worker;
 GRANT UPDATE (account_id, retired, link_number) ON public.provider_accounts
     TO finance_worker;
+-- What the owner planned follows an account that turned out to be another, ADR 0056.
+GRANT SELECT, UPDATE (from_account_id, to_account_id) ON public.planned_payments
+    TO finance_worker;
 GRANT SELECT, UPDATE (answered_at, same_as, holdings_until, change_asked_at, change_to)
     ON public.possible_copies TO finance_worker;
 CREATE POLICY worker_ends_changes ON public.possible_copies AS RESTRICTIVE
@@ -224,9 +228,11 @@ ERASABLE = (
     "bill_schedules",
     "category_rules",
     "confirmations",
+    "goal_progress",
     "holding_snapshots",
     "holdings",
     "import_previews",
+    "monthly_plans",
     "imports",
     "job_outbox",
     "own_categories",
@@ -234,10 +240,13 @@ ERASABLE = (
     "page_openings",
     "passkey_sessions",
     "passkeys",
+    "paydays",
     "picked_cards",
+    "planned_payments",
     "possible_copies",
     "provider_accounts",
     "provider_connections",
+    "savings_goals",
     "securities",
     "sync_jobs",
     "transactions",

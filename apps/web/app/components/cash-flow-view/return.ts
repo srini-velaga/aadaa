@@ -5,9 +5,11 @@ import type { Source } from "./requests";
 type Selection = Target & {
   interval: components["schemas"]["Interval"];
   selected: string;
-  section?: "Spending" | "Cash flow";
+  section?: "Spending" | "Cash flow" | "Review";
   /** Where the full screen view was opened, which has no section. */
   from?: string;
+  /** The period that it was opened for, which can be another one by now. */
+  opened?: string;
 };
 
 // Only an opaque marker goes in history. Resolve the periods against fresh data
@@ -53,4 +55,24 @@ export function arrivingAlert(source: Source) {
 }
 export function clearAlert() {
   pending = undefined;
+}
+
+/** The same for one account in Forecast. */
+let account: { owner: Source["sessionId"]; id: string } | undefined;
+export const FORECAST = "/trends#next-30-days";
+export function sendToForecast(source: Pick<Source, "sessionId">, id: string) {
+  account = { owner: source.sessionId, id };
+}
+export function arrivingAccount(source: Pick<Source, "sessionId">) {
+  if (
+    typeof window === "undefined" ||
+    !account ||
+    account.owner !== source.sessionId ||
+    (location.pathname === "/trends" && location.hash !== "#next-30-days")
+  )
+    return;
+  return account.id;
+}
+export function clearAccount() {
+  account = undefined;
 }

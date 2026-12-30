@@ -539,6 +539,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cash-projections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Projections
+         * @description What each cash account will hold on each of the next 30 days.
+         *
+         *     It adds only movements that have a date to the last balance: pending charges,
+         *     recurring payments, confirmed paydays and what the owner planned.
+         */
+        get: operations["cash_projections_v1_cash_projections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/categories": {
         parameters: {
             query?: never;
@@ -1151,6 +1174,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Recaps
+         * @description The same for the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_recaps_v1_demo_recaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/recurring-payments": {
         parameters: {
             query?: never;
@@ -1435,6 +1478,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/monthly-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly Plan
+         * @description The plan of this calendar month. No other figure counts it.
+         *
+         *     While it is off, it has the lines to look over and no amount.
+         */
+        get: operations["monthly_plan_v1_monthly_plan_get"];
+        /**
+         * Set Monthly Plan
+         * @description Turn it on, or say again that paydays, bills and goals are complete.
+         *
+         *     Repeating it is safe.
+         */
+        put: operations["set_monthly_plan_v1_monthly_plan_put"];
+        post?: never;
+        /**
+         * Delete Monthly Plan
+         * @description Turn it off. Paydays, bills, goals and transactions stay.
+         */
+        delete: operations["delete_monthly_plan_v1_monthly_plan_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/overview": {
         parameters: {
             query?: never;
@@ -1469,6 +1544,146 @@ export interface paths {
          * @description Record that the signed-in person opened a page, by its name only.
          */
         post: operations["open_page_v1_page_openings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payday-suggestions/{deposit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Dismissed
+         * @description Suggest no payday for the source and account of this deposit, or do so again.
+         *
+         *     Repeating a save is safe. Returns all of the expected income.
+         */
+        put: operations["choose_dismissed_v1_payday_suggestions__deposit_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/paydays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Paydays
+         * @description List the confirmed paydays, and regular income that could be one.
+         */
+        get: operations["paydays_v1_paydays_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/paydays/{payday_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Payday
+         * @description Confirm when income is expected, or change that. Returns all of it.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. Transactions
+         *     and income never change.
+         */
+        put: operations["set_payday_v1_paydays__payday_id__put"];
+        post?: never;
+        /**
+         * Delete Payday
+         * @description Remove a payday. Its deposits stay, and can make a suggestion again.
+         *
+         *     One that is gone is fine. Returns all of the expected income.
+         */
+        delete: operations["delete_payday_v1_paydays__payday_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/paydays/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Payday
+         * @description Show what a payday would do, without storing anything.
+         *
+         *     What the draft leaves out is worked out from the picked deposits.
+         */
+        post: operations["preview_payday_v1_paydays_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/planned-payments/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Planned Payment
+         * @description Plan a payment or a transfer, or change one. It never moves money.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. Returns all
+         *     of the projections.
+         */
+        put: operations["set_planned_payment_v1_planned_payments__plan_id__put"];
+        post?: never;
+        /**
+         * Delete Planned Payment
+         * @description Remove a planned payment. One that is gone is fine. Transactions stay.
+         */
+        delete: operations["delete_planned_payment_v1_planned_payments__plan_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recaps
+         * @description Review each finished month: what came in, what was spent and what was kept.
+         */
+        get: operations["recaps_v1_recaps_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1534,6 +1749,79 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/savings-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Savings Goals
+         * @description Every goal with what it needs this month. No other figure counts them.
+         */
+        get: operations["savings_goals_v1_savings_goals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/savings-goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Savings Goal
+         * @description Add a goal, or change one. Its progress stays. It never moves money.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. Returns all
+         *     of the goals.
+         */
+        put: operations["set_savings_goal_v1_savings_goals__goal_id__put"];
+        post?: never;
+        /**
+         * Delete Savings Goal
+         * @description Remove a goal and its progress. One that is gone is fine. Transactions stay.
+         */
+        delete: operations["delete_savings_goal_v1_savings_goals__goal_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/savings-goals/{goal_id}/progress/{progress_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Goal Progress
+         * @description Record what was added to a goal or taken out. It is no transaction.
+         *
+         *     Create an ID for a new one and send the same one again when retrying.
+         */
+        put: operations["set_goal_progress_v1_savings_goals__goal_id__progress__progress_id__put"];
+        post?: never;
+        /**
+         * Delete Goal Progress
+         * @description Remove one entry. One that is gone is fine.
+         */
+        delete: operations["delete_goal_progress_v1_savings_goals__goal_id__progress__progress_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1880,6 +2168,75 @@ export interface components {
             currency: string;
             /** @description Null when never fully reported, which is not the same as empty. */
             holdings: components["schemas"]["ReportedHoldings"] | null;
+        };
+        /** AccountProjection */
+        AccountProjection: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Balance
+             * @description The last one that is known.
+             */
+            balance: string | null;
+            /** Balance On */
+            balance_on: string | null;
+            /**
+             * Below Zero On
+             * @description The first day below zero.
+             */
+            below_zero_on: string | null;
+            /**
+             * Days
+             * @description At the end of today and of each of the next 30 days.
+             */
+            days: components["schemas"]["ClosingBalance"][];
+            /**
+             * Incomplete
+             * @description The bank's transactions may not all be here, so a payment can be missing or count twice.
+             */
+            incomplete: boolean;
+            /**
+             * Late Pay
+             * @description It does not count until it posts.
+             */
+            late_pay: components["schemas"]["LatePay"][];
+            /** @description The first day with the lowest balance. */
+            lowest: components["schemas"]["ClosingBalance"] | null;
+            /**
+             * Movements
+             * @description What is expected, soonest first. A day has no order within it.
+             */
+            movements: components["schemas"]["ExpectedMovement"][];
+            /**
+             * Pending In
+             * @description Money on its way in. It does not count until it posts.
+             */
+            pending_in: components["schemas"]["LedgerRow"][];
+            /**
+             * Recovers On
+             * @description The first day after it that is not below zero.
+             */
+            recovers_on: string | null;
+            /**
+             * Since
+             * @description What posted after the balance.
+             */
+            since: components["schemas"]["LedgerRow"][];
+            /**
+             * Today
+             * @description The balance and what posted after it. Null if it is withheld.
+             */
+            today: string | null;
+            /**
+             * Unconfirmed Pay
+             * @description Who seems to pay regularly. It does not count until confirmed.
+             */
+            unconfirmed_pay: string[];
+            /** @description Why there is no projection. A bank's balance can be 2 days old, and one that the owner typed in 7 days. */
+            withheld: components["schemas"]["Withheld"] | null;
         };
         /**
          * AccountType
@@ -2374,6 +2731,16 @@ export interface components {
              */
             stopped_on: string | null;
         };
+        /** BillsLine */
+        BillsLine: {
+            /** Amount */
+            amount: string;
+            /**
+             * Bills
+             * @description From any account or card, until the end of the month.
+             */
+            bills: components["schemas"]["ExpectedThisMonth"][];
+        };
         /** Breakdown */
         Breakdown: {
             /**
@@ -2577,6 +2944,36 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
         };
+        /** CashProjections */
+        CashProjections: {
+            /**
+             * Accounts
+             * @description Every open checking, savings and cash account, each on its own. Everyday spending is in none of them.
+             */
+            accounts: components["schemas"]["AccountProjection"][];
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Planned
+             * @description What the owner planned and has not posted yet, soonest first.
+             */
+            planned: components["schemas"]["PlannedItem"][];
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
         /** CategoriesChoice */
         CategoriesChoice: {
             category: components["schemas"]["AnyCategory"];
@@ -2773,29 +3170,29 @@ export interface components {
              */
             category: components["schemas"]["Category"] | string | null;
         };
-        /** Change */
-        Change: {
+        /** ChangedCategory */
+        ChangedCategory: {
             /**
              * Amount
-             * @description Null unless both days are known and total the same accounts.
+             * @description Negative when refunds exceed purchases.
              */
-            amount: string | null;
+            amount: string;
             /**
-             * Baseline
-             * @description Exact decimal string. Null means unknown, not zero.
+             * Before
+             * @description In the period before. Null when the two cannot be compared.
              */
-            baseline: string | null;
+            before: string | null;
             /**
-             * Percent
-             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
+             * Category
+             * @description Null is uncategorized spending. An ID is one of the owner's own categories.
              */
-            percent: string | null;
+            category: components["schemas"]["Category"] | string | null;
             /**
-             * Since
-             * Format: date
-             * @description The day before the range starts.
+             * Change
+             * @description Positive when more was spent than before.
              */
-            since: string;
+            change: string | null;
+            party: components["schemas"]["ChangeParty"] | null;
         };
         /** ChangedCategoryRule */
         ChangedCategoryRule: {
@@ -2821,6 +3218,29 @@ export interface components {
              * @description Unique among the owner's own categories and the built-in ones. Letter case and extra spaces make no difference.
              */
             name: string;
+        };
+        /** ChangedSource */
+        ChangedSource: {
+            /**
+             * Amount
+             * @description Negative when more was taken back than paid.
+             */
+            amount: string;
+            /**
+             * Before
+             * @description In the month before.
+             */
+            before: string;
+            /**
+             * Change
+             * @description Positive when more came in than before.
+             */
+            change: string;
+            /**
+             * Name
+             * @description From its newest transaction.
+             */
+            name: string | null;
         };
         /** ChangedWatch */
         ChangedWatch: {
@@ -2848,6 +3268,73 @@ export interface components {
              */
             version: string;
         };
+        /** ChangeHeadline */
+        ChangeHeadline: {
+            /**
+             * Category
+             * @description Only for spending, where null is uncategorized.
+             */
+            category: components["schemas"]["Category"] | string | null;
+            /**
+             * Change
+             * @description Positive when this month has more.
+             */
+            change: string;
+            part: components["schemas"]["ChangePart"];
+            /** @description Null when nobody made up half of it, or some have no name. */
+            party: components["schemas"]["ChangeParty"] | null;
+        };
+        /**
+         * ChangePart
+         * @enum {string}
+         */
+        ChangePart: "kept" | "income" | "spending";
+        /** ChangeParts */
+        ChangeParts: {
+            /**
+             * Categories
+             * @description Adds up to the spending.
+             */
+            categories: components["schemas"]["ChangedCategory"][];
+            /**
+             * Headlines
+             * @description Up to 3 changes that reach the threshold, the largest first. What was kept is left out when another change is about all of it.
+             */
+            headlines: components["schemas"]["ChangeHeadline"][];
+            /**
+             * Sources
+             * @description Adds up to the income.
+             */
+            sources: components["schemas"]["ChangedSource"][];
+            /**
+             * Threshold
+             * @description The smallest change that is a headline.
+             */
+            threshold: string;
+        };
+        /**
+         * ChangeParty
+         * @description The payer or merchant that made up at least half of a change.
+         */
+        ChangeParty: {
+            /**
+             * Alone
+             * @description Whether nobody else changed.
+             */
+            alone: boolean;
+            /**
+             * Change
+             * @description In the direction of the whole change.
+             */
+            change: string;
+            /** Name */
+            name: string;
+            /**
+             * Rest
+             * @description What everyone else changed by.
+             */
+            rest: string;
+        };
         /** Choices */
         Choices: {
             /**
@@ -2862,6 +3349,16 @@ export interface components {
              * @default []
              */
             skip_lines: number[];
+        };
+        /** ClosingBalance */
+        ClosingBalance: {
+            /** Balance */
+            balance: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
         };
         /** ConfirmedExport */
         ConfirmedExport: {
@@ -2983,6 +3480,43 @@ export interface components {
             currency: string;
             /** Name */
             name: string;
+        };
+        /** DepositMatch */
+        DepositMatch: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Exact decimal string. Money out is negative.
+             */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Merchant */
+            merchant: string | null;
+            /**
+             * Picked
+             * @description By the owner. The others were found to fit.
+             */
+            picked: boolean;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+        };
+        /** DismissedChoice */
+        DismissedChoice: {
+            /** Dismissed */
+            dismissed: boolean;
         };
         /** DroppedChoice */
         DroppedChoice: {
@@ -3122,6 +3656,11 @@ export interface components {
              */
             percent: string | null;
         };
+        /**
+         * EventKind
+         * @enum {string}
+         */
+        EventKind: "pending" | "bill" | "pay" | "planned";
         /** ExcludedMatches */
         ExcludedMatches: {
             /** Count */
@@ -3193,6 +3732,50 @@ export interface components {
              */
             total: string;
         };
+        /** ExpectedMovement */
+        ExpectedMovement: {
+            /**
+             * About
+             * @description The amount is about what it will be.
+             */
+            about: boolean;
+            /**
+             * Amount
+             * @description Below zero when it leaves the account.
+             */
+            amount: string;
+            /**
+             * Day
+             * Format: date
+             * @description The day on which it counts.
+             */
+            day: string;
+            /**
+             * Due On
+             * Format: date
+             * @description The day it was expected. It is earlier when it is late.
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the pending transaction, recurring payment, payday or planned payment.
+             */
+            id: string;
+            kind: components["schemas"]["EventKind"];
+            /** Late */
+            late: boolean;
+            /**
+             * Name
+             * @description Null for a planned payment.
+             */
+            name: string | null;
+            /**
+             * Other Account Id
+             * @description The other account of a planned payment.
+             */
+            other_account_id: string | null;
+        };
         /** ExpectedPayment */
         ExpectedPayment: {
             /** Amount */
@@ -3209,11 +3792,80 @@ export interface components {
              */
             id: string;
         };
+        /** ExpectedThisMonth */
+        ExpectedThisMonth: {
+            /**
+             * About
+             * @description The amount is about what it will be.
+             */
+            about: boolean;
+            /**
+             * Amount
+             * @description Always above zero.
+             */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the payday or the recurring payment.
+             */
+            id: string;
+            /**
+             * Late
+             * @description Its day has passed.
+             */
+            late: boolean;
+            /** Name */
+            name: string;
+        };
         /**
          * FileFormat
          * @enum {string}
          */
         FileFormat: "csv" | "json";
+        /** Change */
+        finance_api__overview__Change: {
+            /**
+             * Amount
+             * @description Null unless both days are known and total the same accounts.
+             */
+            amount: string | null;
+            /**
+             * Baseline
+             * @description Exact decimal string. Null means unknown, not zero.
+             */
+            baseline: string | null;
+            /**
+             * Percent
+             * @description Rounded to two decimals, so 12.5% is 12.50. Also null when the earlier total is zero or negative.
+             */
+            percent: string | null;
+            /**
+             * Since
+             * Format: date
+             * @description The day before the range starts.
+             */
+            since: string;
+        };
+        /**
+         * Change
+         * @description Positive when this month has more than the one before.
+         */
+        finance_api__recap__Change: {
+            /** Income */
+            income: string;
+            /** Kept */
+            kept: string;
+            /** @description Where it came from, as in the cash flow breakdown. */
+            parts: components["schemas"]["ChangeParts"] | null;
+            /** Spending */
+            spending: string;
+        };
         /** FinishedLink */
         FinishedLink: {
             /**
@@ -3269,6 +3921,50 @@ export interface components {
              */
             spending: string | null;
         };
+        /** GoalChoice */
+        GoalChoice: {
+            /**
+             * Due On
+             * @description Its month counts too. Null for no date.
+             */
+            due_on: string | null;
+            /**
+             * Is New
+             * @description Whether to add it. Otherwise it has to be there, so that a goal that was removed elsewhere does not come back.
+             * @default false
+             */
+            is_new: boolean;
+            /**
+             * Monthly
+             * @description The owner's own amount for each month, instead of the suggestion.
+             */
+            monthly: string | null;
+            /** Name */
+            name: string;
+            /** Paused */
+            paused: boolean;
+            /**
+             * Start Amount
+             * @description What there was before any progress.
+             */
+            start_amount: string;
+            /**
+             * Starts On
+             * Format: date
+             * @description Any day of the first month in which something is set aside.
+             */
+            starts_on: string;
+            /**
+             * Target
+             * @description In USD, as every amount of a goal.
+             */
+            target: string;
+        };
+        /**
+         * GoalState
+         * @enum {string}
+         */
+        GoalState: "active" | "paused" | "overdue" | "reached";
         /** HeldCash */
         HeldCash: {
             /**
@@ -3453,6 +4149,25 @@ export interface components {
              */
             transaction_id: string;
         };
+        /** IncomeLine */
+        IncomeLine: {
+            /**
+             * Amount
+             * @description Both parts. It stays when expected pay arrives.
+             */
+            amount: string;
+            /** Expected */
+            expected: string;
+            /**
+             * Paydays
+             * @description Confirmed paydays still to come this month.
+             */
+            paydays: components["schemas"]["ExpectedThisMonth"][];
+            /** Posted */
+            posted: string;
+            /** Transactions */
+            transactions: components["schemas"]["LedgerRow"][];
+        };
         /** IncomeSource */
         IncomeSource: {
             /**
@@ -3468,6 +4183,24 @@ export interface components {
          * @enum {string}
          */
         Interval: "month" | "quarter" | "year";
+        /** LatePay */
+        LatePay: {
+            /** Amount */
+            amount: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the payday.
+             */
+            id: string;
+            /**
+             * Late On
+             * Format: date
+             */
+            late_on: string;
+            /** Name */
+            name: string;
+        };
         /** LedgerRow */
         LedgerRow: {
             /**
@@ -3653,6 +4386,34 @@ export interface components {
              */
             spending: string | null;
         };
+        /** MissedBill */
+        MissedBill: {
+            /** Amount */
+            amount: string;
+            /**
+             * Closed
+             * @description Whether its account was closed, so that it can't come from there any more.
+             */
+            closed: boolean;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * Missing
+         * @description Why nobody can say what is left.
+         * @enum {string}
+         */
+        Missing: "payday" | "pay_stopped" | "bank_news";
         /** MonthlyFlow */
         MonthlyFlow: {
             /**
@@ -3681,6 +4442,130 @@ export interface components {
              */
             spending: string | null;
         };
+        /** MonthlyPlan */
+        MonthlyPlan: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When this was worked out.
+             */
+            as_of: string;
+            bills_due: components["schemas"]["BillsLine"];
+            /**
+             * Cards To Review
+             * @description Cards that are paid here, but whose purchases are missing.
+             */
+            cards_to_review: number;
+            /**
+             * Checked On
+             * @description When the owner turned it on or checked it. Null while it is off.
+             */
+            checked_on: string | null;
+            covers: components["schemas"]["PlanCovers"];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            income: components["schemas"]["IncomeLine"];
+            /**
+             * Incomplete
+             * @description A bank sent something for this month that could not be stored.
+             */
+            incomplete: boolean;
+            /**
+             * Late Pay
+             * @description Each day that passed without it. It does not count until it posts.
+             */
+            late_pay: components["schemas"]["LatePay"][];
+            /**
+             * Missed Bills
+             * @description Every day of this month on which one is not due any more, soonest first. It did not come, or its account was closed. The day can be ahead.
+             */
+            missed_bills: components["schemas"]["MissedBill"][];
+            /**
+             * Missing
+             * @description Why there is no amount: no payday is confirmed, one has stopped, or a bank had no news for more than 2 days.
+             */
+            missing: components["schemas"]["Missing"][];
+            /**
+             * Month
+             * Format: date
+             * @description The first day of this month.
+             */
+            month: string;
+            /** No Income */
+            no_income: boolean;
+            /**
+             * Other Currency
+             * @description Transactions of this month that are not in dollars.
+             */
+            other_currency: number;
+            /**
+             * Paused Pay
+             * @description Nothing is expected until they go on.
+             */
+            paused_pay: string[];
+            /**
+             * Pending
+             * @description Charges that count as spent once they post.
+             */
+            pending: components["schemas"]["LedgerRow"][];
+            /**
+             * Planned
+             * @description Payments to someone else that the owner planned for this month. Each counts as spent once it posts.
+             */
+            planned: components["schemas"]["PlannedThisMonth"][];
+            /**
+             * Remaining
+             * @description Income less what is spent, still due and reserved. Below zero it is over plan. Null while it is off or something is missing. It is no promise that money is safe to spend.
+             */
+            remaining: string | null;
+            savings: components["schemas"]["SavingsLine"];
+            /**
+             * Shortfalls
+             * @description Each cash account that falls below zero in its next 30 days, whatever is left in the plan.
+             */
+            shortfalls: components["schemas"]["Shortfall"][];
+            /** Silent Banks */
+            silent_banks: components["schemas"]["SilentBank"][];
+            spent: components["schemas"]["SpentLine"];
+            /** Stopped Pay */
+            stopped_pay: string[];
+            /**
+             * To Review
+             * @description Transactions of this month that count only after an answer.
+             */
+            to_review: number;
+            /**
+             * Unconfirmed Pay
+             * @description Who seems to pay regularly. It does not count until confirmed.
+             */
+            unconfirmed_pay: string[];
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+            /**
+             * Warnings
+             * @description Accounts that count nowhere until the owner says whether they are a copy of one that is already here.
+             */
+            warnings: components["schemas"]["DataWarning"][];
+        };
+        /** MonthOfGoal */
+        MonthOfGoal: {
+            /** Added */
+            added: string;
+            /**
+             * Amount
+             * @description All that is set aside this month. It stays when it is added.
+             */
+            amount: string;
+            /** Left */
+            left: string;
+        };
         /** MonthPurchases */
         MonthPurchases: {
             /** Amount */
@@ -3695,6 +4580,33 @@ export interface components {
              * @description Newest first.
              */
             transactions: components["schemas"]["LedgerRow"][];
+        };
+        /** NetWorthMove */
+        NetWorthMove: {
+            /** Change */
+            change: string;
+            /**
+             * Day
+             * Format: date
+             * @description The last day of this month.
+             */
+            day: string;
+            /**
+             * Oldest Balance
+             * @description The date of the oldest balance behind either day. Null when none is older than its day.
+             */
+            oldest_balance: string | null;
+            /**
+             * Partial
+             * @description Whether an account is in neither day, because its balance is not known there or is in another currency.
+             */
+            partial: boolean;
+            /**
+             * Since
+             * Format: date
+             * @description The last day of the month before.
+             */
+            since: string;
         };
         /** NetWorthPoint */
         NetWorthPoint: {
@@ -4047,7 +4959,7 @@ export interface components {
              * @description Exact decimal string. Null means unknown, not zero.
              */
             assets: string | null;
-            change: components["schemas"]["Change"];
+            change: components["schemas"]["finance_api__overview__Change"];
             coverage: components["schemas"]["Coverage"];
             /**
              * Currency
@@ -4265,6 +5177,279 @@ export interface components {
             /** Signature */
             signature: string;
         };
+        /** PaydayChoice */
+        PaydayChoice: {
+            /**
+             * Amount
+             * @description Null is the last amount.
+             */
+            amount: string | null;
+            /**
+             * Deposits
+             * @description Deposits of this payday.
+             */
+            deposits: string[];
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month.
+             */
+            month_days: number[];
+            /**
+             * Next On
+             * Format: date
+             * @description The next payday. All later ones follow from it.
+             */
+            next_on: string;
+            /**
+             * Not Deposits
+             * @description Deposits that would fit, but do not belong to it.
+             */
+            not_deposits: string[];
+            /**
+             * Paused On
+             * @description Set while nothing is expected. Its history stays.
+             */
+            paused_on: string | null;
+            rhythm: components["schemas"]["PayRhythm"];
+            /**
+             * Skipped
+             * @description Expected days on which nothing will come.
+             */
+            skipped: string[];
+            /**
+             * Varies
+             * @description It is another amount each time, so the middle one counts.
+             */
+            varies: boolean;
+        };
+        /** PaydayDraft */
+        PaydayDraft: {
+            /** Amount */
+            amount?: string | null;
+            /** Deposits */
+            deposits: string[];
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month. If the next day is on none of them, it takes the place of the closer one. Null asks for a suggestion.
+             */
+            month_days?: number[] | null;
+            /**
+             * Next On
+             * @description Null asks for a suggestion.
+             */
+            next_on?: string | null;
+            /**
+             * Not Deposits
+             * @description Deposits that would fit, but do not belong to it.
+             * @default []
+             */
+            not_deposits: string[];
+            /**
+             * Payday Id
+             * @description Of the one that is being changed. Null for a new one.
+             */
+            payday_id?: string | null;
+            /** @description Null asks for a suggestion. */
+            rhythm?: components["schemas"]["PayRhythm"] | null;
+            /**
+             * Varies
+             * @description Null asks for a suggestion.
+             */
+            varies?: boolean | null;
+        };
+        /** PaydayItem */
+        PaydayItem: {
+            /**
+             * Account Id
+             * Format: uuid
+             * @description Where it arrives.
+             */
+            account_id: string;
+            /**
+             * All Deposits
+             * @description Every one that belongs to it, picked or found to fit.
+             */
+            all_deposits: string[];
+            /**
+             * Amount
+             * @description What the owner typed, until a deposit arrives. Null otherwise.
+             */
+            amount: string | null;
+            /**
+             * Deposits
+             * @description The newest 12, newest first.
+             */
+            deposits: components["schemas"]["LedgerRow"][];
+            /**
+             * Due On
+             * Format: date
+             * @description The next day when it was saved.
+             */
+            due_on: string;
+            /**
+             * Expected
+             * @description How much the next one probably is: the last amount or what the owner typed, or if it varies, the middle one of the last six. It is no income.
+             */
+            expected: string;
+            /**
+             * Following
+             * Format: date
+             * @description The next day that follows from it, also while it is paused.
+             */
+            following: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Late On
+             * @description The day that has passed without a deposit. On the day after it, the state is still expected, because it can be the same day where the owner is.
+             */
+            late_on: string | null;
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month.
+             */
+            month_days: number[];
+            /**
+             * Name
+             * @description From its newest deposit.
+             */
+            name: string;
+            /**
+             * Next On
+             * @description From today on. Null while it is paused or has stopped.
+             */
+            next_on: string | null;
+            /**
+             * Not Deposits
+             * @description Those that seemed to fit, but do not belong to it.
+             */
+            not_deposits: string[];
+            /**
+             * Open Skips
+             * @description Those from today on that no deposit arrived for.
+             */
+            open_skips: string[];
+            /** Paused On */
+            paused_on: string | null;
+            /**
+             * Picked
+             * @description The deposits that the owner picked.
+             */
+            picked: string[];
+            rhythm: components["schemas"]["PayRhythm"];
+            /**
+             * Skipped
+             * @description Days that the owner left out.
+             */
+            skipped: string[];
+            /** @description Late means that the day has passed without a deposit, and unknown that the account has had no news since then. Neither is counted on. It has stopped after two in a row did not come, or if its account is closed. */
+            state: components["schemas"]["PaydayState"];
+            /**
+             * Typed Amount
+             * @description The same, also after a deposit arrived. Send it back to change something else, because it says which deposit was the first to fit.
+             */
+            typed_amount: string | null;
+            /** Varies */
+            varies: boolean;
+        };
+        /** PaydayPreview */
+        PaydayPreview: {
+            /**
+             * Matches
+             * @description Every deposit that would belong to it, newest first.
+             */
+            matches: components["schemas"]["DepositMatch"][];
+            /**
+             * Others
+             * @description Other income in the same account, newest first.
+             */
+            others: components["schemas"]["LedgerRow"][];
+            /** @description As it would be in the list. Nothing is stored. */
+            payday: components["schemas"]["PaydayItem"];
+        };
+        /** Paydays */
+        Paydays: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Paydays
+             * @description Those that the owner confirmed, the next one first. Nothing here is in any total of the cash flow.
+             */
+            paydays: components["schemas"]["PaydayItem"][];
+            /**
+             * Sources
+             * @description The newest deposit of up to 12 other sources of income, to set up a payday that was not found.
+             */
+            sources: components["schemas"]["LedgerRow"][];
+            /**
+             * Suggestions
+             * @description Regular income that is not expected until the owner confirms it.
+             */
+            suggestions: components["schemas"]["PaydaySuggestion"][];
+        };
+        /**
+         * PaydayState
+         * @enum {string}
+         */
+        PaydayState: "expected" | "late" | "unknown" | "paused" | "stopped";
+        /** PaydaySuggestion */
+        PaydaySuggestion: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Deposits
+             * @description What it was found from, newest first.
+             */
+            deposits: components["schemas"]["LedgerRow"][];
+            /** Expected */
+            expected: string;
+            /**
+             * Month Days
+             * @description The days of the month that are meant: one for monthly pay, two for pay that comes twice a month, none for the others. 31 is the last day of any month.
+             */
+            month_days: number[];
+            /**
+             * Name
+             * @description From its newest deposit.
+             */
+            name: string;
+            /**
+             * Next On
+             * Format: date
+             */
+            next_on: string;
+            /**
+             * Not Deposits
+             * @description Others of the same source, such as a bonus, that the next payday would take. Send them with a payday made from this.
+             */
+            not_deposits: string[];
+            /** @description Another one that fits as well, so only the owner can tell. */
+            other_rhythm: components["schemas"]["PayRhythm"] | null;
+            rhythm: components["schemas"]["PayRhythm"];
+            /** Varies */
+            varies: boolean;
+        };
+        /**
+         * PayRhythm
+         * @enum {string}
+         */
+        PayRhythm: "weekly" | "every_two_weeks" | "twice_a_month" | "monthly";
         /** PickedCard */
         PickedCard: {
             /**
@@ -4273,6 +5458,122 @@ export interface components {
              */
             card_id: string;
         };
+        /**
+         * PlanChoice
+         * @description The owner looked over their paydays, bills and goals, and they are complete.
+         */
+        PlanChoice: {
+            /**
+             * No Income
+             * @description No regular income is expected. It counts while there is no payday.
+             */
+            no_income: boolean;
+        };
+        /**
+         * PlanCovers
+         * @description What the owner looks over before they turn it on.
+         */
+        PlanCovers: {
+            /** Bills */
+            bills: string[];
+            /**
+             * Goals
+             * @description Those with an amount for this month.
+             */
+            goals: string[];
+            /**
+             * Idle Goals
+             * @description Nothing is reserved for them. They start later, their date has passed, or they have neither a date nor a monthly amount.
+             */
+            idle_goals: string[];
+            /** Paused Goals */
+            paused_goals: string[];
+            /** Paydays */
+            paydays: string[];
+        };
+        /** PlannedChoice */
+        PlannedChoice: {
+            /**
+             * Amount
+             * @description In USD. A transaction of exactly this amount is it.
+             */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * From Account Id
+             * Format: uuid
+             */
+            from_account_id: string;
+            /**
+             * Made On
+             * @description The first day on which it can post, to undo a change. Null is today, or stays if only the day is another one.
+             */
+            made_on?: string | null;
+            /**
+             * To Account Id
+             * @description Where it goes, such as a card or savings. Null if that is not one of the owner's accounts.
+             */
+            to_account_id: string | null;
+        };
+        /** PlannedItem */
+        PlannedItem: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * From Account Id
+             * Format: uuid
+             */
+            from_account_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Made On
+             * Format: date
+             * @description The first day on which it can post. That is when it was planned, or the day after if there already was a transaction like it.
+             */
+            made_on: string;
+            /**
+             * Moved
+             * @description Whether a transaction is it already, on either side. Then it can be removed, but not changed.
+             */
+            moved: boolean;
+            /** @description Late means that its day has passed. It counts as due today for 5 days, and then it is missed: it does not count, and the owner has to say what happened. Left means that the other account still waits for it. */
+            state: components["schemas"]["PlanState"];
+            /** To Account Id */
+            to_account_id: string | null;
+        };
+        /** PlannedThisMonth */
+        PlannedThisMonth: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * PlanState
+         * @enum {string}
+         */
+        PlanState: "upcoming" | "pending" | "late" | "left" | "missed" | "done";
         /** PointChange */
         PointChange: {
             /**
@@ -4442,6 +5743,35 @@ export interface components {
              */
             rise: string;
         };
+        /** ProgressChoice */
+        ProgressChoice: {
+            /**
+             * Amount
+             * @description Below zero for what was taken out.
+             */
+            amount: string;
+            /**
+             * Made On
+             * Format: date
+             * @description Not in the future.
+             */
+            made_on: string;
+        };
+        /** ProgressItem */
+        ProgressItem: {
+            /** Amount */
+            amount: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Made On
+             * Format: date
+             */
+            made_on: string;
+        };
         /**
          * RateKind
          * @enum {string}
@@ -4454,6 +5784,93 @@ export interface components {
              * @description Stays the same for as long as the alert says the same thing.
              */
             id: string;
+        };
+        /** Recap */
+        Recap: {
+            /** @description From the month before. Null unless both months are complete, and for the oldest of the twelve. */
+            change: components["schemas"]["finance_api__recap__Change"] | null;
+            /**
+             * Income
+             * @description What is known of it.
+             */
+            income: string;
+            /**
+             * Kept
+             * @description Income minus spending. Negative when the month cost more. Null when an account is not known for all of the month.
+             */
+            kept: string | null;
+            /**
+             * Missing
+             * @description The accounts that are not known from its start to its end.
+             */
+            missing: string[];
+            /**
+             * Month
+             * @description YYYY-MM, as the cash flow breakdown has it.
+             */
+            month: string;
+            /** @description From reported balances only, and never part of what was kept. Null unless both days have balances of the same accounts. */
+            net_worth: components["schemas"]["NetWorthMove"] | null;
+            /**
+             * One Sided
+             * @description Transfers with only one side here, the newest first. They are in neither total.
+             */
+            one_sided: components["schemas"]["LedgerRow"][];
+            /**
+             * Other Currencies
+             * @description Whether transactions in another currency are left out of it.
+             */
+            other_currencies: boolean;
+            /**
+             * Percent
+             * @description What was kept of the income, rounded to two decimals, so 12.5% is 12.50. Null without income, when the month cost more, and when the month is not complete or can still change.
+             */
+            percent: string | null;
+            /**
+             * Rewards
+             * @description About how much the cards with rewards earned. In no other total. Null without such a card, and when an account is not known for all of the month.
+             */
+            rewards: string | null;
+            /**
+             * Spending
+             * @description What is known of it.
+             */
+            spending: string;
+            /**
+             * Undecided
+             * @description Whether transactions of it are pending or need a category or an answer, or an account may be a copy, so that its amounts can still change.
+             */
+            undecided: boolean;
+            /**
+             * Unsaved
+             * @description Whether a bank transaction that could not be saved may be missing.
+             */
+            unsaved: boolean;
+        };
+        /** Recaps */
+        Recaps: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Months
+             * @description Up to twelve finished months that have transactions, the newest first. Empty until there is one.
+             */
+            months: components["schemas"]["Recap"][];
+            /**
+             * Warnings
+             * @description Accounts that are left out because they may be copies.
+             */
+            warnings: components["schemas"]["DataWarning"][];
         };
         /** RecurringItem */
         RecurringItem: {
@@ -4617,6 +6034,23 @@ export interface components {
              */
             valued: string | null;
         };
+        /** ReservedGoal */
+        ReservedGoal: {
+            /** Added */
+            added: string;
+            /**
+             * Amount
+             * @description All of this month's, already added or not.
+             */
+            amount: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** Review */
         Review: {
             /**
@@ -4756,6 +6190,99 @@ export interface components {
             /** Spending */
             spending: string;
         };
+        /** SavingsGoalItem */
+        SavingsGoalItem: {
+            /** Due On */
+            due_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Amount
+             * @description What the last of those months takes. It is only the rest.
+             */
+            last_amount: string | null;
+            /**
+             * Missing
+             * @description Never below zero.
+             */
+            missing: string;
+            /** Monthly */
+            monthly: string | null;
+            /**
+             * Months
+             * @description Those that still count, the month of the date included. This month does not once something was added in it. Null without a date.
+             */
+            months: number | null;
+            /** Name */
+            name: string;
+            /** Paused */
+            paused: boolean;
+            /**
+             * Progress
+             * @description Newest first.
+             */
+            progress: components["schemas"]["ProgressItem"][];
+            /** Saved */
+            saved: string;
+            /** Start Amount */
+            start_amount: string;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
+            /** @description Overdue when the date has passed. It needs a new one. */
+            state: components["schemas"]["GoalState"];
+            /**
+             * Suggested
+             * @description What is missing, spread over those months and rounded up.
+             */
+            suggested: string | null;
+            /** Target */
+            target: string;
+            this_month: components["schemas"]["MonthOfGoal"];
+        };
+        /** SavingsGoals */
+        SavingsGoals: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Goals
+             * @description Those that need a new date first, then the soonest date.
+             */
+            goals: components["schemas"]["SavingsGoalItem"][];
+            /**
+             * Month
+             * Format: date
+             * @description The first day of this month.
+             */
+            month: string;
+            /**
+             * Reserved
+             * @description What all goals together set aside this month.
+             */
+            reserved: string;
+        };
+        /** SavingsLine */
+        SavingsLine: {
+            /** Amount */
+            amount: string;
+            /** Goals */
+            goals: components["schemas"]["ReservedGoal"][];
+        };
         /** SelectedTransaction */
         SelectedTransaction: {
             /** @description The one in effect now. Null without one, or when not found. */
@@ -4782,6 +6309,23 @@ export interface components {
             /** Transaction Ids */
             transaction_ids: string[];
         };
+        /** Shortfall */
+        Shortfall: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Below Again On */
+            below_again_on: string | null;
+            /**
+             * Below Zero On
+             * Format: date
+             */
+            below_zero_on: string;
+            /** Recovers On */
+            recovers_on: string | null;
+        };
         /** SignInAlert */
         SignInAlert: {
             /**
@@ -4806,6 +6350,22 @@ export interface components {
              * @description Always false in the demo, which stores nothing.
              */
             read: boolean;
+        };
+        /** SilentBank */
+        SilentBank: {
+            /**
+             * Heard On
+             * @description Null if it never sent anything.
+             */
+            heard_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the bank connection.
+             */
+            id: string;
+            /** Name */
+            name: string | null;
         };
         /** SpendingAlert */
         SpendingAlert: {
@@ -4872,6 +6432,16 @@ export interface components {
              * @description Positive when more was spent than before.
              */
             change: string | null;
+        };
+        /** SpentLine */
+        SpentLine: {
+            /**
+             * Amount
+             * @description Purchases less refunds, as in the cash flow.
+             */
+            amount: string;
+            /** Transactions */
+            transactions: components["schemas"]["LedgerRow"][];
         };
         /** SpentVendor */
         SpentVendor: {
@@ -5233,6 +6803,12 @@ export interface components {
              */
             version: string;
         };
+        /**
+         * Withheld
+         * @description Why an account has no projection.
+         * @enum {string}
+         */
+        Withheld: "unknown_balance" | "old_balance" | "currency";
     };
     responses: never;
     parameters: never;
@@ -6797,6 +8373,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cash_projections_v1_cash_projections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashProjections"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {
@@ -8403,6 +10020,33 @@ export interface operations {
             };
         };
     };
+    demo_recaps_v1_demo_recaps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recaps"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_recurring_v1_demo_recurring_payments_get: {
         parameters: {
             query?: never;
@@ -9148,6 +10792,142 @@ export interface operations {
             };
         };
     };
+    monthly_plan_v1_monthly_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyPlan"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_monthly_plan_v1_monthly_plan_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyPlan"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_monthly_plan_v1_monthly_plan_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyPlan"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     overview_v1_overview_get: {
         parameters: {
             query?: {
@@ -9249,6 +11029,463 @@ export interface operations {
             };
             /** @description Too many pages in one hour */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choose_dismissed_v1_payday_suggestions__deposit_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deposit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissedChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    paydays_v1_paydays_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_payday_v1_paydays__payday_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payday_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaydayChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picked deposit counts as income, one belongs to another payday or account, the next payday is not after them or too far ahead, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_payday_v1_paydays__payday_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payday_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paydays"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_payday_v1_paydays_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaydayDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaydayPreview"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No picked deposit counts as income, one belongs to another payday or account, the next payday is not after them or too far ahead, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_planned_payment_v1_planned_payments__plan_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashProjections"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An account is closed, not in USD or the same twice, money can't leave it, the day has passed or is too far ahead, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_planned_payment_v1_planned_payments__plan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashProjections"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recaps_v1_recaps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recaps"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9405,6 +11642,300 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    savings_goals_v1_savings_goals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_savings_goal_v1_savings_goals__goal_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The date has passed, is before the first month or too far ahead, more was taken out than there is, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_savings_goal_v1_savings_goals__goal_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_goal_progress_v1_savings_goals__goal_id__progress__progress_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+                progress_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgressChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The date has passed, is before the first month or too far ahead, more was taken out than there is, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_goal_progress_v1_savings_goals__goal_id__progress__progress_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+                progress_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The date has passed, is before the first month or too far ahead, more was taken out than there is, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Unavailable */
             503: {

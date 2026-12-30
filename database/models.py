@@ -11,6 +11,7 @@ from financial_core.connections import ConnectionState, HoldingsState
 from financial_core.jobs import JobCause, JobReason, JobState
 from financial_core.ledger import LABELS, SPENDING, Category
 from financial_core.own_categories import MAX_NAME, STAND_INS
+from financial_core.paydays import PayRhythm
 from financial_core.privacy import Action
 from financial_core.rhythms import Rhythm
 from financial_core.watches import MAX_NAME as MAX_WATCH_NAME
@@ -513,6 +514,186 @@ class BillPayment(Base):
             postgresql_where=sa.text("belongs"),
         ),
     )
+
+
+class PaydayRow(Base):
+    """When income is expected, as its owner confirmed. See ADR 0055."""
+
+    __tablename__ = "paydays"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    rhythm: Mapped[str]
+    # When the next one was expected on the day it was saved.
+    due_on: Mapped[date]
+    # One for monthly pay and two for pay that comes twice a month. 31 is the last day
+    # of any month.
+    month_days: Mapped[list[int]] = mapped_column(ARRAY(sa.SmallInteger))
+    varies: Mapped[bool]
+    # In USD. Null if the owner did not say how much the next one is.
+    amount: Mapped[Decimal | None]
+    # A deposit that fits two of them belongs to the one with the lower turn.
+    turn: Mapped[int]
+    paused_on: Mapped[date | None]
+    # Expected days that the owner left out.
+    skipped: Mapped[list[date]] = mapped_column(ARRAY(sa.Date))
+    __table_args__ = (
+        sa.CheckConstraint(
+            "rhythm IN (" + ", ".join(f"'{r.value}'" for r in PayRhythm) + ")",
+            name="payday_rhythm",
+        ),
+        sa.CheckConstraint(
+            "cardinality(month_days) = CASE rhythm WHEN 'twice_a_month' THEN 2 "
+            "WHEN 'monthly' THEN 1 ELSE 0 END "
+            "AND 1 <= ALL (month_days) AND 31 >= ALL (month_days)",
+            name="payday_month_days",
+        ),
+        sa.CheckConstraint("amount > 0 AND amount < 'Infinity'", name="payday_amount"),
+    )
+
+
+class PaydayDeposit(Base):
+    """A deposit that the owner said is one of a payday, or is not. See ADR 0055."""
+
+    __tablename__ = "payday_deposits"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    payday_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    belongs: Mapped[bool]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "payday_id"],
+            ["paydays.owner_id", "paydays.id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"],
+            ["transactions.owner_id", "transactions.id"],
+            ondelete="CASCADE",
+        ),
+        # A deposit is one of a single payday.
+        sa.Index(
+            "one_payday",
+            "owner_id",
+            "transaction_id",
+            unique=True,
+            postgresql_where=sa.text("belongs"),
+        ),
+    )
+
+
+class NotPayday(Base):
+    """A deposit of a source for which the owner wants no payday suggested.
+
+    It stands for every deposit of that source in its account. See ADR 0055.
+    """
+
+    __tablename__ = "not_paydays"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "transaction_id"],
+            ["transactions.owner_id", "transactions.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class PlannedPaymentRow(Base):
+    """A payment or transfer that its owner plans. See ADR 0056."""
+
+    __tablename__ = "planned_payments"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    from_account_id: Mapped[UUID]
+    # Null if it leaves for something that is not one of the owner's accounts.
+    to_account_id: Mapped[UUID | None]
+    # In USD, and always above zero.
+    amount: Mapped[Decimal]
+    due_on: Mapped[date]
+    # When it was planned. An older transaction can't be it.
+    made_on: Mapped[date]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "from_account_id"],
+            ["accounts.owner_id", "accounts.id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["owner_id", "to_account_id"],
+            ["accounts.owner_id", "accounts.id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("amount > 0 AND amount < 'Infinity'", name="planned_amount"),
+        sa.CheckConstraint("from_account_id <> to_account_id", name="planned_accounts"),
+    )
+
+
+class SavingsGoal(Base):
+    """What its owner wants to save for, in USD. See ADR 0057."""
+
+    __tablename__ = "savings_goals"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    target: Mapped[Decimal]
+    # What there was before the first progress.
+    start_amount: Mapped[Decimal]
+    # The first day of a month.
+    starts_on: Mapped[date]
+    due_on: Mapped[date | None]
+    # The owner's own amount for each month, instead of the suggestion.
+    monthly: Mapped[Decimal | None]
+    paused: Mapped[bool]
+    __table_args__ = (
+        sa.CheckConstraint("target > 0 AND target < 'Infinity'", name="goal_target"),
+        sa.CheckConstraint(
+            "start_amount >= 0 AND start_amount < 'Infinity'", name="goal_start"
+        ),
+        sa.CheckConstraint("monthly > 0 AND monthly < 'Infinity'", name="goal_monthly"),
+        sa.CheckConstraint("extract(day FROM starts_on) = 1", name="goal_starts_on"),
+    )
+
+
+class GoalProgress(Base):
+    """What the owner says they added to a goal, or took out if below zero."""
+
+    __tablename__ = "goal_progress"
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    goal_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    amount: Mapped[Decimal]
+    made_on: Mapped[date]
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["owner_id", "goal_id"],
+            ["savings_goals.owner_id", "savings_goals.id"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint(
+            "amount <> 0 AND amount > '-Infinity' AND amount < 'Infinity'",
+            name="goal_progress_amount",
+        ),
+    )
+
+
+class MonthlyPlanRow(Base):
+    """The owner turned the monthly plan on. Its amounts are never stored. ADR 0058."""
+
+    __tablename__ = "monthly_plans"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    # When they last said that their paydays, bills and goals are complete.
+    checked_on: Mapped[date]
+    # Without any payday, they expect none.
+    no_income: Mapped[bool]
 
 
 class CategoryRule(Base):

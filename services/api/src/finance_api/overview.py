@@ -515,6 +515,13 @@ def _point(
     }
 
 
+def dated_balances(conn: Connection, owner: UUID) -> list[DatedBalance]:
+    return [
+        DatedBalance(row.account_id, row.as_of, row.amount)
+        for row in conn.execute(shown_balances(owner))
+    ]
+
+
 def _overview(
     conn: Connection,
     owner: UUID,
@@ -528,10 +535,7 @@ def _overview(
     as_of = datetime.now(UTC)
     # Accounts come second. One added in between is harmless, but a balance whose
     # account is missing is not.
-    balances = [
-        DatedBalance(row.account_id, row.as_of, row.amount)
-        for row in conn.execute(shown_balances(owner))
-    ]
+    balances = dated_balances(conn, owner)
     accounts = accounts_on(conn, owner, today(), demo=demo)
     posted = [] if demo else posted_in_bank_accounts(conn, owner)
     start, end = _overview_range(query, accounts, balances)

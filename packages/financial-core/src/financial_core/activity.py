@@ -41,6 +41,23 @@ class Activity(StrEnum):
     # The record is the schedule. Never which bill it is.
     BILL_SCHEDULE_SAVED = "bill_schedule_saved"
     BILL_SCHEDULE_REMOVED = "bill_schedule_removed"
+    # The record is the payday. Never whom it is from.
+    PAYDAY_SAVED = "payday_saved"
+    PAYDAY_REMOVED = "payday_removed"
+    # The deposit by which a suggestion was dismissed, or taken back.
+    PAYDAY_DISMISSED = "payday_dismissed"
+    PAYDAY_DISMISSAL_REMOVED = "payday_dismissal_removed"
+    # The record is the planned payment. Never how much or between which accounts.
+    PLANNED_PAYMENT_SAVED = "planned_payment_saved"
+    PLANNED_PAYMENT_REMOVED = "planned_payment_removed"
+    # The record is the goal. Never its name or an amount.
+    SAVINGS_GOAL_SAVED = "savings_goal_saved"
+    SAVINGS_GOAL_REMOVED = "savings_goal_removed"
+    GOAL_PROGRESS_SAVED = "goal_progress_saved"
+    GOAL_PROGRESS_REMOVED = "goal_progress_removed"
+    # Turned on or checked again, and turned off. An owner has only one.
+    MONTHLY_PLAN_CHECKED = "monthly_plan_checked"
+    MONTHLY_PLAN_REMOVED = "monthly_plan_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.

@@ -17,21 +17,26 @@ from .browser_errors import router as browser_errors
 from .bulk_categories import router as bulk_categories
 from .card_rewards import demo_router as demo_card_rewards
 from .card_rewards import router as card_rewards
+from .cash_ahead import router as cash_ahead
 from .category_rules import router as category_rules
 from .connections import router as connections
 from .downloads import router as downloads
 from .errors import handle_errors
+from .goals import router as goals
 from .holdings import router as holdings
 from .imports import router as imports
 from .limits import BodyLimit
 from .linking import router as linking
 from .looking_ahead import router as looking_ahead
+from .monthly_plan import router as monthly_plan
 from .overview import router as overview
 from .own_categories import router as own_categories
 from .pace import router as pace
 from .pages import router as pages
 from .passkeys import router as passkeys
+from .paydays import router as paydays
 from .privacy import router as privacy
+from .recap import router as recap
 from .recurring import router as recurring
 from .review import router as review
 from .transactions import router as transactions
@@ -52,8 +57,13 @@ app.include_router(review)
 app.include_router(breakdown)
 app.include_router(pace)
 app.include_router(alerts)
+app.include_router(recap)
 app.include_router(recurring)
 app.include_router(bill_schedules)
+app.include_router(paydays)
+app.include_router(cash_ahead)
+app.include_router(goals)
+app.include_router(monthly_plan)
 app.include_router(looking_ahead)
 app.include_router(card_rewards)
 app.include_router(demo_card_rewards)

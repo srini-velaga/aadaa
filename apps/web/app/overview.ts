@@ -24,6 +24,10 @@ export async function loadPace() {
   return read((api, options) => api.GET("/v1/demo/cash-flow/pace", options));
 }
 
+export async function loadRecaps() {
+  return read((api, options) => api.GET("/v1/demo/recaps", options));
+}
+
 export async function loadVendors(period: string, category: string) {
   return read((api, options) =>
     api.GET("/v1/demo/cash-flow/vendors", {

@@ -22,10 +22,12 @@ from database.models import (
     ImportPreviewRow,
     ImportRecord,
     LeftOutTransaction,
+    NotPayday,
     NotRecurring,
     TransactionRow,
     TransferLink,
 )
+from database.paydays import forget_deposits
 
 
 def save_preview(
@@ -188,13 +190,14 @@ def undo_import(conn: Connection, owner_id: UUID, import_id: UUID) -> bool:
             CategoryOverride.transaction_id.in_(rows),
         )
     )
-    for table in (LeftOutTransaction, NotRecurring):
+    for table in (LeftOutTransaction, NotRecurring, NotPayday):
         conn.execute(
             sa.delete(table).where(
                 table.owner_id == owner_id, table.transaction_id.in_(rows)
             )
         )
     forget_payments(conn, owner_id, rows)
+    forget_deposits(conn, owner_id, rows)
     conn.execute(
         sa.delete(TransferLink).where(
             TransferLink.owner_id == owner_id,

@@ -61,6 +61,10 @@ UPDATES = {
     "0046-card-list.md": 1,
     "0047-card-rewards.md": 2,
     "0048-bill-schedules.md": 2,
+    "0055-paydays.md": 2,
+    "0056-cash-ahead.md": 2,
+    "0057-savings-goals.md": 2,
+    "0058-monthly-plan.md": 2,
     "0059-watches.md": 2,
 }
 DETAILS = {

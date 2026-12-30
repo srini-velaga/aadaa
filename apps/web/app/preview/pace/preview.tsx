@@ -7,6 +7,7 @@ import type { OverviewSource } from "../../components/overview/reports";
 import { breakdown, vendors } from "../cash-flow/fixtures";
 import { forecast, purchases } from "../looking-ahead/fixtures";
 import { accounts, FIXTURES, pace } from "./fixtures";
+import { recaps } from "./recaps";
 
 const none = { income: null, spending: null, net: null };
 
@@ -42,13 +43,16 @@ const flow = {
   cards_to_review: 0,
 };
 
-function start(name: string) {
+function start(name: string, recap: string) {
+  let asked = 0;
   const slowly = () =>
     new Promise<ReturnType<typeof pace>>((resolve) =>
       setTimeout(() => resolve(pace("below")), 2000),
     );
   const source: OverviewSource = {
     loadPace: async () => (name === "old-api" ? null : pace("below")),
+    // One that fails works the second time.
+    loadRecaps: async () => recaps(asked++ ? "normal" : recap),
     loadCashFlow: async () => flow,
     loadBreakdown: async (interval) => breakdown("normal", interval),
     loadVendors: async (period, category) =>
@@ -71,16 +75,17 @@ function start(name: string) {
   };
 }
 
-function Scene({ name }: { name: string }) {
-  const [props] = useState(() => start(name));
+function Scene({ name, recap }: { name: string; recap: string }) {
+  const [props] = useState(() => start(name, recap));
   return <Trends {...props} />;
 }
 
 export function Preview() {
-  const name = useSearchParams().get("fixture") ?? "below";
+  const params = useSearchParams();
+  const name = params.get("fixture") ?? "below";
   return (
     <main className="app-shell wrap py-6">
-      <Scene name={name} key={name} />
+      <Scene name={name} recap={params.get("recap") ?? "normal"} key={name} />
       <nav className="mt-6 flex flex-wrap gap-4">
         {FIXTURES.map((fixture) => (
           <a key={fixture} className="underline" href={"?fixture=" + fixture}>

@@ -3,12 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, ChevronRight } from "lucide-react";
 import { schedule as when } from "../overview/history";
-import { exactMoney, money } from "../overview/format";
-import { merchant, type Payment, type Recurring } from "../overview/payments";
-import { magnitude } from "../cash-flow-view/model";
+import { money } from "../overview/format";
+import type { Recurring } from "../overview/payments";
 import { Pills } from "../transactions/pills";
 import { rhythmNames } from "../transactions/repeats";
-import { formatTransactionDate } from "../transactions/transactions.format";
 import {
   ERROR_BOX_CLASS,
   INPUT_CLASS,
@@ -23,155 +21,16 @@ import {
   readAmount,
   readSchedule,
   tick,
-  type BillPreview,
   type BillSource,
   type Draft,
-  type PreviewBill,
   type Rhythm,
 } from "./draft";
+import { TickList, usePlaces, usePreview } from "./form-parts";
 
-const TYPING_DELAY_MS = 300;
-/** The rest is one press away, so that the button to save stays near on a phone. */
-const FIRST = 6;
 const PRICES = [
   { id: "same", label: "Same each time" },
   { id: "varies", label: "Varies" },
 ] as const;
-
-/** Asks what the draft would do, once the person stops changing it. */
-function usePreview(draft: Draft, usable: boolean, preview: PreviewBill) {
-  const [known, setKnown] = useState<BillPreview>();
-  const [answer, setAnswer] = useState<{ key: string; error?: string }>();
-  const [refused, setRefused] = useState(false);
-  const [round, setRound] = useState(0);
-  const key = JSON.stringify([draft, round]);
-  const first = useRef(true);
-  const ask = useRef(preview);
-  useEffect(() => {
-    ask.current = preview;
-  });
-  useEffect(() => {
-    if (!usable) return;
-    let wanted = true;
-    const timer = setTimeout(
-      async () => {
-        const [asked] = JSON.parse(key) as [Draft];
-        const result = await ask.current(asked);
-        if (!wanted) return;
-        if (result.ok) setKnown(result.preview);
-        setRefused(!result.ok && Boolean(result.refused));
-        setAnswer({ key, error: result.ok ? undefined : result.error });
-      },
-      first.current ? 0 : TYPING_DELAY_MS,
-    );
-    first.current = false;
-    return () => {
-      wanted = false;
-      clearTimeout(timer);
-    };
-  }, [key, usable]);
-  const current = usable && answer?.key === key;
-  return {
-    preview: known,
-    current,
-    error: current ? answer.error : undefined,
-    retry:
-      current && answer.error && !refused ? () => setRound(round + 1) : null,
-  };
-}
-
-type Row = Payment["transactions"][number];
-function Payments({
-  name,
-  rows,
-  draft,
-  preview,
-  disabled,
-  onChange,
-}: {
-  name: string;
-  rows: readonly Row[];
-  draft: Draft;
-  preview: BillPreview;
-  disabled: boolean;
-  onChange: (draft: Draft) => void;
-}) {
-  const [all, setAll] = useState(false);
-  const ticked = included(draft, preview);
-  return (
-    <>
-      <ul
-        aria-label={name}
-        className="mt-1.5 divide-y divide-ink/10 rounded-2xl bg-white px-4"
-      >
-        {(all ? rows : rows.slice(0, FIRST)).map((row) => {
-          const checked = ticked.has(row.id);
-          return (
-            <li key={row.id}>
-              <label className="flex min-h-12 cursor-pointer items-center gap-3 py-2 has-disabled:cursor-default">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  // The last one says whom the bill is from.
-                  disabled={disabled || (checked && ticked.size === 1)}
-                  onChange={() => {
-                    const next = tick(draft, preview, row.id);
-                    if (next) onChange(next);
-                  }}
-                  className="size-5 shrink-0 accent-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-                />
-                <span className="min-w-0 flex-1 text-sm">
-                  {merchant(row.merchant ?? "")}
-                  <span className="block text-xs leading-5 text-muted">
-                    {formatTransactionDate(row.posted_on)}
-                  </span>
-                </span>
-                <span className="shrink-0 text-sm tabular-nums">
-                  {exactMoney(magnitude(row.amount))}
-                </span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-      {rows.length > FIRST && (
-        <button
-          type="button"
-          aria-expanded={all}
-          onClick={() => setAll(!all)}
-          className={`${SECONDARY_BUTTON_CLASS} mt-3`}
-        >
-          {all ? "Show fewer" : `Show all ${rows.length}`}
-        </button>
-      )}
-    </>
-  );
-}
-
-/** Each payment stays where it was first shown, so that nothing jumps when it is ticked. */
-function usePlaces(preview: BillPreview | undefined) {
-  const [places, setPlaces] = useState<{
-    seen?: BillPreview;
-    matches: readonly Row[];
-    others: readonly Row[];
-  }>({ matches: [], others: [] });
-  if (preview && places.seen !== preview) {
-    const known = new Set(
-      [...places.matches, ...places.others].map(({ id }) => id),
-    );
-    const add = (rows: readonly Row[], more: readonly Row[]) =>
-      [...rows, ...more.filter(({ id }) => !known.has(id))].sort(
-        (a, b) =>
-          b.posted_on.localeCompare(a.posted_on) || b.id.localeCompare(a.id),
-      );
-    setPlaces({
-      seen: preview,
-      matches: add(places.matches, preview.matches),
-      others: add(places.others, preview.others),
-    });
-  }
-  return places;
-}
 
 /** How often a bill comes, when it is next and which payments belong to it. */
 export function BillForm({
@@ -259,9 +118,12 @@ export function BillForm({
   const schedule = readSchedule(draft, preview);
   const blocked =
     saving || (retry === null && (!schedule || !current || !!error));
-  const count = others.filter(({ id }) =>
-    included(draft, preview).has(id),
-  ).length;
+  const ticked = included(draft, preview);
+  const count = others.filter(({ id }) => ticked.has(id)).length;
+  const toggle = (id: string) => {
+    const next = tick(draft, preview, id);
+    if (next) change(next);
+  };
 
   async function submit() {
     if (blocked) return;
@@ -366,13 +228,12 @@ export function BillForm({
       <p className={`${LABEL_CLASS} mt-5`} aria-hidden>
         Payments of this bill
       </p>
-      <Payments
+      <TickList
         name="Payments of this bill"
         rows={matches}
-        draft={draft}
-        preview={preview}
+        ticked={ticked}
         disabled={saving}
-        onChange={change}
+        onTick={toggle}
       />
       {others.length > 0 && (
         <details className="group mt-3">
@@ -385,13 +246,12 @@ export function BillForm({
               className="shrink-0 group-open:rotate-90"
             />
           </summary>
-          <Payments
+          <TickList
             name="More that could belong"
             rows={others}
-            draft={draft}
-            preview={preview}
+            ticked={ticked}
             disabled={saving}
-            onChange={change}
+            onTick={toggle}
           />
         </details>
       )}

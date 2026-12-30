@@ -135,6 +135,27 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/bill-schedules/preview": (
         "Only shows what a schedule would do. It has too many IDs for an address."
     ),
+    "PUT /v1/paydays/{payday_id}": {Activity.PAYDAY_SAVED},
+    "DELETE /v1/paydays/{payday_id}": {Activity.PAYDAY_REMOVED},
+    "POST /v1/paydays/preview": (
+        "Only shows what a payday would do. It has too many IDs for an address."
+    ),
+    "PUT /v1/planned-payments/{plan_id}": {Activity.PLANNED_PAYMENT_SAVED},
+    "DELETE /v1/planned-payments/{plan_id}": {Activity.PLANNED_PAYMENT_REMOVED},
+    "PUT /v1/savings-goals/{goal_id}": {Activity.SAVINGS_GOAL_SAVED},
+    "DELETE /v1/savings-goals/{goal_id}": {Activity.SAVINGS_GOAL_REMOVED},
+    "PUT /v1/savings-goals/{goal_id}/progress/{progress_id}": {
+        Activity.GOAL_PROGRESS_SAVED
+    },
+    "DELETE /v1/savings-goals/{goal_id}/progress/{progress_id}": {
+        Activity.GOAL_PROGRESS_REMOVED
+    },
+    "PUT /v1/monthly-plan": {Activity.MONTHLY_PLAN_CHECKED},
+    "DELETE /v1/monthly-plan": {Activity.MONTHLY_PLAN_REMOVED},
+    "PUT /v1/payday-suggestions/{deposit_id}": {
+        Activity.PAYDAY_DISMISSED,
+        Activity.PAYDAY_DISMISSAL_REMOVED,
+    },
     "PUT /v1/accounts/{account_id}/card": {Activity.CARD_PICKED},
     "DELETE /v1/accounts/{account_id}/card": {Activity.CARD_PICK_REMOVED},
     "POST /v1/accounts/{account_id}/card/rates": {Activity.CARD_RATE_ADDED},
@@ -528,6 +549,70 @@ def own_accounts(person: Person) -> str:
     person.once("PUT", path, 200, schedule, set_up, bill)
     person.does("PUT", path, 409, schedule | {"next_on": "2020-01-01"})
     person.once("DELETE", path, 200, None, Activity.BILL_SCHEDULE_REMOVED, bill)
+    with person.engine.begin() as conn:
+        paid = record(
+            conn,
+            person.owner,
+            "paid",
+            "900",
+            account_id=UUID(account_id),
+            merchant=SHOP,
+            posted_on=datetime.now(UTC).date() - timedelta(days=1),
+            provider_category="income",
+        )
+    payday = {
+        "deposits": [str(paid)],
+        "not_deposits": [],
+        "rhythm": "weekly",
+        "next_on": str(tomorrow),
+        "month_days": [],
+        "varies": False,
+        "amount": None,
+        "paused_on": None,
+        "skipped": [],
+    }
+    path = f"/v1/paydays/{bill}"
+    person.once("PUT", path, 200, payday, Activity.PAYDAY_SAVED, bill)
+    person.does("PUT", path, 409, payday | {"next_on": "2020-01-01"})
+    person.once("DELETE", path, 200, None, Activity.PAYDAY_REMOVED, bill)
+    for dismissed, action in (
+        (True, Activity.PAYDAY_DISMISSED),
+        (False, Activity.PAYDAY_DISMISSAL_REMOVED),
+    ):
+        path = f"/v1/payday-suggestions/{paid}"
+        person.once("PUT", path, 200, {"dismissed": dismissed}, action, paid)
+    plan = {
+        "from_account_id": account_id,
+        "to_account_id": None,
+        "amount": "25",
+        "due_on": str(tomorrow),
+    }
+    path = f"/v1/planned-payments/{bill}"
+    person.once("PUT", path, 200, plan, Activity.PLANNED_PAYMENT_SAVED, bill)
+    person.does("PUT", path, 409, plan | {"due_on": "2020-01-01"})
+    person.once("DELETE", path, 200, None, Activity.PLANNED_PAYMENT_REMOVED, bill)
+    goal = {
+        "name": "Synthetic goal",
+        "target": "100",
+        "start_amount": "0",
+        "starts_on": str(tomorrow),
+        "due_on": None,
+        "monthly": None,
+        "paused": False,
+        "is_new": True,
+    }
+    path = f"/v1/savings-goals/{bill}"
+    step = f"{path}/progress/{uuid4()}"
+    more = {"amount": "5", "made_on": str(tomorrow - timedelta(days=1))}
+    person.does("PUT", step, 404, more)
+    person.once("PUT", path, 200, goal, Activity.SAVINGS_GOAL_SAVED, bill)
+    person.does("PUT", path, 409, goal | {"due_on": "2020-01-01"})
+    person.once("PUT", step, 200, more, Activity.GOAL_PROGRESS_SAVED, bill)
+    person.once("DELETE", step, 200, None, Activity.GOAL_PROGRESS_REMOVED, bill)
+    person.once("DELETE", path, 200, None, Activity.SAVINGS_GOAL_REMOVED, bill)
+    path, none = "/v1/monthly-plan", {"no_income": True}
+    person.once("PUT", path, 200, none, Activity.MONTHLY_PLAN_CHECKED, None)
+    person.once("DELETE", path, 200, None, Activity.MONTHLY_PLAN_REMOVED, None)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),

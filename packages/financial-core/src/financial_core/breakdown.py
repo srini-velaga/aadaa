@@ -269,18 +269,36 @@ def vendors(period: PeriodFlow, category: Category | UUID | None) -> list[Vendor
 
     Transactions of the period before are listed too, because they explain a fall.
     """
-    compared = period.spending_before is not None
+    return _parties(
+        (row for row in period.spent if _category(row) == category),
+        (row for row in period.spent_before if _category(row) == category),
+        spent_in,
+        compared=period.spending_before is not None,
+    )
 
-    def of(rows: Iterable[Transaction]) -> dict[str | None, list[Transaction]]:
-        return _grouped((r for r in rows if _category(r) == category), vendor_of)
 
-    now, before = of(period.spent), of(period.spent_before)
+def income_sources(period: PeriodFlow, earlier: PeriodFlow) -> list[Vendor]:
+    """Who the income came from in two whole periods, largest first."""
+
+    def received(rows: Iterable[Transaction]) -> Money:
+        return _total(row.amount for row in rows)
+
+    return _parties(period.earned, earlier.earned, received, compared=True)
+
+
+def _parties(
+    current: Iterable[Transaction],
+    earlier: Iterable[Transaction],
+    total: Callable[[Iterable[Transaction]], Money],
+    *,
+    compared: bool,
+) -> list[Vendor]:
+    now, before = _grouped(current, vendor_of), _grouped(earlier, vendor_of)
     found = []
     for key in {**now, **before}:
         rows = [*before.get(key, ()), *now.get(key, ())][::-1]
         share = Share(
-            spent_in(now.get(key, ())),
-            spent_in(before.get(key, ())) if compared else None,
+            total(now.get(key, ())), total(before.get(key, ())) if compared else None
         )
         found.append(
             Vendor(rows[0].merchant, share, len(rows), tuple(rows[:MAX_LISTED]))

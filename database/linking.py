@@ -38,6 +38,7 @@ from database.models import (
     ProviderAccountRow,
     ProviderConnection,
 )
+from database.planned_payments import move_planned
 from database.refresh import REOPENS, linked_balances, move_balances
 from database.sync import (
     combine_accounts,
@@ -977,6 +978,7 @@ def _change(conn: Connection, owner_id: UUID, copy: Copy) -> None:
         combine_accounts(*source, copy.id, same_as, link_number)
         move_balances(conn, owner_id, copy.id, same_as)
         move_holdings(conn, owner_id, copy.id, same_as)
+        move_planned(conn, owner_id, copy.id, same_as)
         conn.execute(
             sa.delete(AccountRow).where(
                 AccountRow.owner_id == owner_id, AccountRow.id == copy.id
