@@ -5,7 +5,7 @@ export function PageTitle({
   inMenu = true,
   children,
 }: {
-  /** The menu names the page on a phone, so there the title is only spoken. */
+  /** The menu marks the page on a phone, so there the title is only spoken. */
   inMenu?: boolean;
   children: React.ReactNode;
 }) {
