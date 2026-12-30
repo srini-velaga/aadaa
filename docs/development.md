@@ -164,6 +164,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0033 | The payments and transfers people plan | Any is stored |
 | 0032 | The paydays people set up or dismissed. The deposits stay | Any payday or dismissal is stored |
 | 0031 | The bills whose schedule people set. The payments stay | Any schedule is stored |
 | 0030 | Which cards people picked, and the rates they added. The list of cards stays | Any card is picked |
@@ -223,7 +224,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0046](adr/0046-card-list.md#rollout) has those for 0029 (worker login only), and
 [ADR 0047](adr/0047-card-rewards.md#rollout) those for 0030 (private and worker logins).
 [ADR 0048](adr/0048-bill-schedules.md#rollout) has those for 0031 (private and worker logins), and
-[ADR 0055](adr/0055-paydays.md#rollout) those for 0032 (private and worker logins). After
+[ADR 0055](adr/0055-paydays.md#rollout) those for 0032 (private and worker logins).
+[ADR 0056](adr/0056-cash-ahead.md#rollout) has those for 0033 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

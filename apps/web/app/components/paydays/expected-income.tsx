@@ -46,9 +46,12 @@ const about = ({ varies, expected }: Pick<Payday, "varies" | "expected">) =>
 export function ExpectedIncome({
   source,
   accounts,
+  onChange,
 }: {
   source: PaydaySource;
   accounts: AccountNames;
+  /** Something was changed that other figures may use. */
+  onChange?: () => void;
 }) {
   const { answer, retry } = useAnswers(NAME, source.load);
   if (answer === "none") return null;
@@ -64,7 +67,14 @@ export function ExpectedIncome({
         )}
       </Tile>
     );
-  return <Income initial={answer} source={source} accounts={accounts} />;
+  return (
+    <Income
+      initial={answer}
+      source={source}
+      accounts={accounts}
+      onChange={onChange}
+    />
+  );
 }
 
 function Deposits({ rows }: { rows: Payday["deposits"] }) {
@@ -104,12 +114,17 @@ function Income({
   initial,
   source,
   accounts,
+  onChange,
 }: {
   initial: Paydays;
   source: PaydaySource;
   accounts: AccountNames;
+  onChange?: () => void;
 }) {
   const [list, setList] = useState(initial);
+  useEffect(() => {
+    if (list !== initial) onChange?.();
+  }, [list, initial, onChange]);
   const [open, setOpen] = useState<string>();
   const [editing, edit] = useState<Editing>();
   const [choosing, choose] = useState(false);

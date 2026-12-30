@@ -5,14 +5,16 @@ Afterwards everything must be as if they had given the new answer at first.
 
 import os
 import sys
+from datetime import UTC, datetime
 from threading import Thread
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import finance_worker.jobs as worker
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from financial_core.connections import closing_day
 from postgres import admin  # noqa: F401
 from postgres_changed_accounts import (  # noqa: F401
     RENAMED,
@@ -159,12 +161,22 @@ def test_separate_accounts_can_become_one(
     linked.answer(copy, None)
     linked.deliver()
     assert (linked.total()[0], linked.spending()[0]) == ("107", "33")
+    plan = {
+        "from_account_id": copy,
+        "to_account_id": None,
+        "amount": "5",
+        "due_on": f"{closing_day(datetime.now(UTC))}",
+    }
+    linked.send(1, "PUT", f"/v1/planned-payments/{uuid4()}", 200, plan)
     change(linked, copy, first)
     linked.deliver()
     assert (linked.total()[0], linked.spending()[0]) == ("7", "3")
     assert linked.accounts() == [first] and linked.source_of(first) == "chk-2"
     # No trace is left of the second one, also not among the archived accounts.
     assert copy not in {str(row.id) for row in rows(admin, AccountRow)}
+    # What the owner planned follows.
+    [planned] = linked.send(1, "GET", "/v1/cash-projections", 200)["planned"]
+    assert planned["from_account_id"] == first
     # Updates go on in the one that stays.
     linked.report(worth(RENAMED, 8))
     linked.plaid.added = [food(transaction_id="next", account_id="chk-2", amount=4)]

@@ -1,7 +1,7 @@
 """Remember which recurring payments an owner dropped. See ADR 0044."""
 
 from collections.abc import Collection
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -55,8 +55,8 @@ def take_payment_back(
         record_activity(conn, owner_id, Activity.NOT_RECURRING_REMOVED, first)
 
 
-def heard_until(conn: Connection, owner_id: UUID) -> dict[UUID, date]:
-    """The day on which the bank last told about each account that it reports."""
+def last_heard(conn: Connection, owner_id: UUID) -> dict[UUID, datetime | None]:
+    """When the bank last told all about each account that it reports, if ever."""
     query = select(
         ProviderAccountRow.account_id, ProviderConnection.last_success_at
     ).where(
@@ -65,12 +65,14 @@ def heard_until(conn: Connection, owner_id: UUID) -> dict[UUID, date]:
         ProviderAccountRow.retired.is_(False),
         ProviderConnection.owner_id == ProviderAccountRow.owner_id,
         ProviderConnection.id == ProviderAccountRow.connection_id,
-        ProviderConnection.last_success_at.is_not(None),
     )
-    return {
-        row.account_id: row.last_success_at.astimezone(UTC).date()
-        for row in conn.execute(query)
-    }
+    return {row.account_id: row.last_success_at for row in conn.execute(query)}
+
+
+def heard_until(conn: Connection, owner_id: UUID) -> dict[UUID, date]:
+    """The day on which the bank last told about each account that it reports."""
+    heard = last_heard(conn, owner_id)
+    return {each: at.astimezone(UTC).date() for each, at in heard.items() if at}
 
 
 def linked_without_answer(conn: Connection, owner_id: UUID) -> dict[UUID, date]:

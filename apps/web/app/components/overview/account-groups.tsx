@@ -7,6 +7,8 @@ import { useState } from "react";
 import { loadRewards } from "../../accounts";
 import { Groups } from "../accounts/accounts";
 import { balanceLabel } from "../accounts/balance-label";
+import { holdsCash } from "../cash-ahead/model";
+import { FORECAST } from "../cash-flow-view/return";
 import { Rewards, CardRewards } from "../card-rewards/rewards";
 import type { Source } from "../card-rewards/model";
 import {
@@ -25,6 +27,8 @@ type Account = components["schemas"]["DemoAccount"] &
 export interface DetailSource extends Pick<InvestmentsSource, "loadHoldings"> {
   loadHistory?: (id: string) => Promise<ManualBalanceSnapshot[] | null>;
   rewards?: Source;
+  /** Before a link to what the account will hold. Left out where nobody knows. */
+  openCashAhead?: (id: string) => void;
 }
 type Open = {
   id: string;
@@ -89,6 +93,16 @@ function Details({
       </p>
       {kind === "credit_card" && !account.archived_at && (
         <CardRewards id={id} />
+      )}
+      {source.openCashAhead && holdsCash(account) && (
+        <Link
+          href={FORECAST}
+          prefetch={false}
+          onNavigate={() => source.openCashAhead?.(id)}
+          className={`inline-flex min-h-11 w-fit items-center text-sm font-semibold ${linkClass}`}
+        >
+          Next 30 days
+        </Link>
       )}
       {open.holdings && (
         <InvestmentAccount

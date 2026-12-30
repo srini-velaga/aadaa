@@ -137,6 +137,8 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/paydays/preview": (
         "Only shows what a payday would do. It has too many IDs for an address."
     ),
+    "PUT /v1/planned-payments/{plan_id}": {Activity.PLANNED_PAYMENT_SAVED},
+    "DELETE /v1/planned-payments/{plan_id}": {Activity.PLANNED_PAYMENT_REMOVED},
     "PUT /v1/payday-suggestions/{deposit_id}": {
         Activity.PAYDAY_DISMISSED,
         Activity.PAYDAY_DISMISSAL_REMOVED,
@@ -556,6 +558,16 @@ def own_accounts(person: Person) -> str:
     ):
         path = f"/v1/payday-suggestions/{paid}"
         person.once("PUT", path, 200, {"dismissed": dismissed}, action, paid)
+    plan = {
+        "from_account_id": account_id,
+        "to_account_id": None,
+        "amount": "25",
+        "due_on": str(tomorrow),
+    }
+    path = f"/v1/planned-payments/{bill}"
+    person.once("PUT", path, 200, plan, Activity.PLANNED_PAYMENT_SAVED, bill)
+    person.does("PUT", path, 409, plan | {"due_on": "2020-01-01"})
+    person.once("DELETE", path, 200, None, Activity.PLANNED_PAYMENT_REMOVED, bill)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),

@@ -11,7 +11,9 @@ import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
 import { inTurn } from "../transactions/private";
 import { together } from "../../components/overview/payments";
+import { cashAheadSource } from "../trends/cash-ahead";
 import { paydaySource } from "../trends/paydays";
+import { sendToForecast } from "../../components/cash-flow-view/return";
 import { loadRecurring } from "./recurring/private";
 
 /** Reads the signed-in owner's reports from the browser. */
@@ -26,6 +28,8 @@ export function privateSource(session: Session): OverviewSource {
     sessionId: owner,
     rewards: rewardsSource(session),
     paydays: paydaySource(session),
+    cashAhead: cashAheadSource(session),
+    openCashAhead: (id) => sendToForecast({ sessionId: owner }, id),
     loadHistory: (id) =>
       current() ? loadHistory(session, id) : Promise.resolve(null),
     loadHoldings: (id) =>
