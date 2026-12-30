@@ -596,6 +596,11 @@ def test_browser_sign_out_leads_to_sign_in(
         expect(notice).to_have_count(0)
         expect(page).to_have_url(url + "/transactions")
         assert open_sessions(admin) == 1
+        expect(alert).to_be_focused()
+        page.get_by_role("button", name="Retry").press("Enter")
+        expect(leaving).to_be_visible()
+        held.pop().fulfill(status=503, json={})
+        expect(alert).to_be_focused()
         page.get_by_role("button", name="Retry").click()
         expect(leaving).to_be_visible()
         expect(alert).to_have_count(0)

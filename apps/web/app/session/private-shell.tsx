@@ -34,8 +34,9 @@ function NotLoaded() {
 }
 
 // Loaded only where people sign in, so the demo never gets the forms.
+const loadSignInSteps = () => import("../sign-in/sign-in-steps");
 const SignInSteps = lazy(() =>
-  import("../sign-in/sign-in-steps").catch(() => ({ default: NotLoaded })),
+  loadSignInSteps().catch(() => ({ default: NotLoaded })),
 );
 
 function SignedOut({
@@ -99,6 +100,8 @@ export function PrivateShell({
     // The menu is gone at once, but a second press can still be on its way.
     if (!session?.getSnapshot().sessionId) return;
     setLeaving(true);
+    // They offer the retry, and a connection that fails now could not load them then.
+    loadSignInSteps().catch(() => {});
     void session.signOut();
   }
   const confirmed =

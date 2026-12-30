@@ -194,12 +194,17 @@ def test_browser_export_and_deletion(
         with page.expect_request("**/api/private/v1/me/confirmations"):
             try_to_delete()
         come_back_while_waiting()
+        transactions = main.get_by_role("heading", name="Transactions").first
+        page.get_by_role("link", name="Transactions", exact=True).click()
+        expect(transactions).to_be_attached()
         fail(held.pop())
+        page.wait_for_timeout(300)
+        choose_settings(page)
         refused = main.get_by_text("Nothing was deleted")
         expect(refused).to_be_visible()
         # It was said, so a later visit opens like any other.
         page.get_by_role("link", name="Transactions", exact=True).click()
-        expect(main.get_by_role("heading", name="Transactions").first).to_be_attached()
+        expect(transactions).to_be_attached()
         choose_settings(page)
         expect(main.get_by_role("radio", name="System")).to_be_visible()
         expect(refused).to_be_hidden()

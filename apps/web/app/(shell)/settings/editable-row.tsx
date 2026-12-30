@@ -16,7 +16,7 @@ export function useSaves(reload: () => void) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const statusRef = useRef<HTMLParagraphElement>(null);
-  useAttention(error);
+  useAttention(error || message);
 
   async function run(work: Promise<RuleResult>, done: string) {
     setBusy(true);

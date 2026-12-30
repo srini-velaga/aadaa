@@ -54,7 +54,7 @@ export function Passkeys({
   const [doing, setDoing] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  useAttention(refusal);
+  useAttention(refusal ?? notice);
   const busy = doing !== null;
 
   const load = useCallback(async () => {

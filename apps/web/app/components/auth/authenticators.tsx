@@ -47,7 +47,8 @@ export function Authenticators({
   const [refusal, setRefusal] = useState<string | null>(null);
   const [cancelProblem, setCancelProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  useAttention(refusal ?? cancelProblem);
+  useAttention(refusal ?? cancelProblem ?? notice);
+  useAttention(task?.kind === "setup");
 
   const load = useCallback(async () => {
     const { value, problem } = await actions.list();

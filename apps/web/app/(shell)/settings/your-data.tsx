@@ -12,7 +12,7 @@ import {
   NOTICE_BOX_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "../../components/transactions/transactions.styles";
-import { type DeletionRequest, isUnsure } from "./deletion";
+import { type DeletionRequest, isUnsure, lastTold, noteTold } from "./deletion";
 import type { PrivacySource } from "./private";
 
 type Task = "download" | "delete";
@@ -89,12 +89,16 @@ export function YourData({
   const [agreed, setAgreed] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  // An old refusal is no news, but one that arrives now is.
-  const [known] = useState(deletion);
+  // A refusal is news once, also if it came while another page was open.
+  const [known] = useState(lastTold);
+  useEffect(() => {
+    if (!deleting) noteTold(deletion);
+  }, [deletion, deleting]);
   useAttention(
     deleting ? "waiting" : unsure || deletion !== known ? deletion : null,
   );
   useAttention(refusal);
+  useAttention(saved);
   const unsureRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {

@@ -227,7 +227,10 @@ export function AuthPanel({
   const prevChallengeStatusRef = useRef<string | null>(
     state.step === "mfa_challenge" ? state.challengeStatus : null,
   );
-  const prevErrorMessageRef = useRef<string | null>(error?.message ?? null);
+  // Real sign-in can come onto the page with an error, in place of what was pressed.
+  const prevErrorMessageRef = useRef<string | null>(
+    live ? null : (error?.message ?? null),
+  );
 
   const isBusy = pendingAction !== null;
   const endedBecause = state.step === "signed_out" ? state.reason : undefined;
