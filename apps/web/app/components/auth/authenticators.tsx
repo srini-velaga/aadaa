@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useAttention } from "../attention";
 import type { Outcome, Session } from "../../session/session";
 import {
   ERROR_BOX_CLASS,
@@ -46,6 +47,7 @@ export function Authenticators({
   const [refusal, setRefusal] = useState<string | null>(null);
   const [cancelProblem, setCancelProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useAttention(refusal ?? cancelProblem);
 
   const load = useCallback(async () => {
     const { value, problem } = await actions.list();

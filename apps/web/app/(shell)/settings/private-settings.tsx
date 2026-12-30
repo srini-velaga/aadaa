@@ -10,7 +10,7 @@ import { SessionStatus } from "../../session/session-status";
 import { useSession } from "../../session/use-session";
 import { supportsPasskeys } from "../../session/device";
 import { AppearanceChoice } from "./appearance-choice";
-import { lastDeletion, useDeletion } from "./deletion";
+import { isUnsure, lastDeletion, useDeletion } from "./deletion";
 import { Categories } from "./categories";
 import { PrivacyPolicy } from "./privacy-policy";
 import { privacySource } from "./private";
@@ -59,10 +59,12 @@ function AccountSettings({
       <Section
         id="privacy"
         title="Privacy & data"
-        note="Privacy policy, download and deletion"
+        note={
+          isUnsure(deletion)
+            ? "We could not confirm your deletion"
+            : "Privacy policy, download and deletion"
+        }
         icon={<CloudDownload size={20} />}
-        // An answer opens it again, and only waiting for one doesn't.
-        attention={deletion?.state === "checking" ? "waiting" : deletion?.state}
       >
         <PrivacyPolicy />
         <YourData

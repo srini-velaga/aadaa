@@ -282,6 +282,15 @@ export function AuthPanel({
     prevErrorMessageRef.current = currentErrorMessage;
   }, [error]);
 
+  // The heading was not there to take the focus while the session ended.
+  const leaving =
+    state.step === "signed_out" && pendingAction === "signing_out";
+  const wasLeaving = useRef(false);
+  useEffect(() => {
+    if (wasLeaving.current && !leaving && !error) headingRef.current?.focus();
+    wasLeaving.current = leaving;
+  }, [leaving, error]);
+
   // Also on arrival from another page. The notice describes the heading, so both are read.
   useEffect(() => {
     if (justSignedOut) headingRef.current?.focus();
@@ -367,7 +376,7 @@ export function AuthPanel({
   const describedByCode = describe(codeHintId, codeErrorId, mfaHasError);
 
   // There is nothing to sign in to until the session has ended.
-  if (state.step === "signed_out" && pendingAction === "signing_out")
+  if (leaving)
     return (
       <p role="status" className={`${TILE_CLASS} w-full text-ink`}>
         {liveAnnouncement}

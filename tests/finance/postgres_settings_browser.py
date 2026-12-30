@@ -195,7 +195,15 @@ def test_browser_export_and_deletion(
             try_to_delete()
         come_back_while_waiting()
         fail(held.pop())
-        expect(main).to_contain_text("Nothing was deleted")
+        refused = main.get_by_text("Nothing was deleted")
+        expect(refused).to_be_visible()
+        # It was said, so a later visit opens like any other.
+        page.get_by_role("link", name="Transactions", exact=True).click()
+        expect(main.get_by_role("heading", name="Transactions").first).to_be_attached()
+        choose_settings(page)
+        expect(main.get_by_role("radio", name="System")).to_be_visible()
+        expect(refused).to_be_hidden()
+        open_section(page, "Privacy & data")
         page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
         with page.expect_request("**/api/private/v1/me?*"):
@@ -272,8 +280,9 @@ def test_browser_export_and_deletion(
             try_to_delete()
         expect(main).to_contain_text("asking for the deletion")
         expect(warning).to_be_visible()
+        open_section(page, "Appearance")
         fail(held.pop())
-        expect(main).to_contain_text("not available right now")
+        expect(main.get_by_text("not available right now")).to_be_visible()
         expect(warning).to_be_visible()
 
         # The request arrives, but its answer never does. A phone must show that beside

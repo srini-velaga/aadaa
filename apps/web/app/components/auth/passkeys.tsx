@@ -7,6 +7,7 @@ import {
   listPasskeys,
   removePasskey,
 } from "../../session/passkeys";
+import { useAttention } from "../attention";
 import type { Session } from "../../session/session";
 import {
   ERROR_BOX_CLASS,
@@ -53,6 +54,7 @@ export function Passkeys({
   const [doing, setDoing] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useAttention(refusal);
   const busy = doing !== null;
 
   const load = useCallback(async () => {

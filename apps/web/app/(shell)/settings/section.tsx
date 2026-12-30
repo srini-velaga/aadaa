@@ -1,7 +1,14 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { AttentionContext } from "../../components/attention";
 import { ICON_CLASS } from "../../components/transactions/transactions.styles";
 
 /** A white tile whose sections open one at a time. */
@@ -33,7 +40,6 @@ export function Section({
   note,
   icon,
   open = false,
-  attention,
   lazy = false,
   children,
 }: {
@@ -43,8 +49,6 @@ export function Section({
   icon: ReactNode;
   /** Open from the start. */
   open?: boolean;
-  /** What in it needs the person. Each new one opens it in place of the others. */
-  attention?: string;
   /** Nothing inside is loaded before it opens. */
   lazy?: boolean;
   children: ReactNode;
@@ -53,9 +57,9 @@ export function Section({
   const [opened, setOpened] = useState(open);
 
   // The browser keeps track of which one is open, and `open` never changes here.
-  useEffect(() => {
-    if (attention && root.current) root.current.open = true;
-  }, [attention]);
+  const reopen = useCallback(() => {
+    if (root.current) root.current.open = true;
+  }, []);
   useEffect(() => {
     function follow() {
       if (window.location.hash === `#${id}`) openSection(id);
@@ -96,7 +100,9 @@ export function Section({
       </summary>
       {/* Under the title where there is room for it. */}
       <div className="pt-1 pb-5 sm:pl-14.5">
-        {lazy && !opened ? null : children}
+        <AttentionContext value={reopen}>
+          {lazy && !opened ? null : children}
+        </AttentionContext>
       </div>
     </details>
   );

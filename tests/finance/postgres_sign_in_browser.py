@@ -557,6 +557,7 @@ def test_browser_sign_out_leads_to_sign_in(
         email_code(page, alex)
         page.get_by_role("button", name="Back to sign in").click()
         expect(email).to_be_visible()
+        expect(page.get_by_role("heading", level=2)).to_be_focused()
         page.wait_for_timeout(300)
         expect(notice).to_have_count(0)
 

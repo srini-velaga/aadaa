@@ -3,6 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { useAttention } from "../../components/attention";
 import { validateAuthenticatorCode } from "../../components/auth/auth.validation";
 import { CodeForm } from "../../components/auth/code-form";
 import { saveFile } from "../../components/save-file";
@@ -88,6 +89,12 @@ export function YourData({
   const [agreed, setAgreed] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // An old refusal is no news, but one that arrives now is.
+  const [known] = useState(deletion);
+  useAttention(
+    deleting ? "waiting" : unsure || deletion !== known ? deletion : null,
+  );
+  useAttention(refusal);
   const unsureRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
