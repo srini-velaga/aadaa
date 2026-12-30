@@ -14,6 +14,7 @@ import {
   categoryLabel,
   effectiveCategory,
   startingCategory,
+  transactionName,
 } from "./transactions.format";
 import { ERROR_BOX_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
@@ -226,7 +227,7 @@ export function CategoryPicker({
   const original = transaction.ruleCategory ?? startingCategory(transaction);
   return (
     <PickerWindow
-      title={`Category for ${transaction.merchant ?? "Unknown merchant"}`}
+      title={`Category for ${transactionName(transaction)}`}
       done={asked && save?.status === "saved"}
       onClose={onClose}
     >

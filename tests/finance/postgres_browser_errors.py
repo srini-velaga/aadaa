@@ -47,7 +47,7 @@ def test_browser_error_is_reported_without_what_the_page_held(
             # React can't show this as a merchant, and its error quotes the coffee.
             found = route.fetch().json()
             for item in found["items"]:
-                item["merchant"] = {"coffee 4.50": 1}
+                item["merchant"] = [{"coffee 4.50": 1}]
             route.fulfill(json=found)
 
         overview = "**/api/private/v1/overview*"

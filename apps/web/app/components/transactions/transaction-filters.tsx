@@ -1,20 +1,19 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import {
   UNCATEGORIZED_FILTER,
   UNFINISHED_DATE,
   describeActiveFilters,
-  EMPTY_TRANSACTION_FILTERS,
   isUnfinishedDate,
   type DateProblem,
 } from "./transactions.filters";
 import {
   ACTIVE_PILL_CLASS,
   IDLE_PILL_CLASS,
+  LINK_BUTTON_CLASS,
   PILL_CLASS,
-  SECONDARY_BUTTON_CLASS,
 } from "./transactions.styles";
 import type {
   TransactionAccountOption,
@@ -36,6 +35,10 @@ export interface TransactionFiltersFormProps {
   onSubmit: () => void;
   /** From a button that disappears when used. The focus has to go somewhere. */
   onRemove: (change: Partial<TransactionFilters>) => void;
+  /** Whether the page shows less than everything, also by its view. */
+  narrowed: boolean;
+  onClear: () => void;
+  searchRef?: RefObject<HTMLInputElement | null>;
 }
 
 /**
@@ -85,8 +88,8 @@ function DateInput({
 }
 
 /**
- * Search stays visible on small screens. The remaining filters
- * fold behind a button that counts the active ones, so none is hidden silently.
+ * Search is always there. The other filters fold behind a button that counts the active
+ * ones, and a line names them, so none is hidden silently.
  */
 export function TransactionFiltersForm({
   filters,
@@ -97,11 +100,14 @@ export function TransactionFiltersForm({
   onChange,
   onSubmit,
   onRemove,
+  narrowed,
+  onClear,
+  searchRef,
 }: TransactionFiltersFormProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const active = describeActiveFilters(filters, accounts, categories);
-  const foldedCount = active.filter((filter) => filter.folded).length;
+  const folded = active.filter((filter) => filter.folded);
   const dateErrorId = `${id}-date-error`;
   const dateField = (name: "dateFrom" | "dateTo") => {
     const invalid =
@@ -127,8 +133,10 @@ export function TransactionFiltersForm({
         onSubmit();
       }}
     >
-      <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-0 flex-1 sm:grow sm:basis-48">
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={`relative min-w-0 grow basis-0 ${narrowed ? "max-sm:basis-full" : ""}`}
+        >
           <label htmlFor={`${id}-search`} className="sr-only">
             Search
           </label>
@@ -138,10 +146,11 @@ export function TransactionFiltersForm({
             className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2"
           />
           <input
+            ref={searchRef}
             id={`${id}-search`}
             type="search"
             autoComplete="off"
-            placeholder="Search merchants"
+            placeholder="Search transactions"
             maxLength={100}
             value={filters.search}
             onChange={(event) => onChange({ search: event.target.value })}
@@ -152,132 +161,133 @@ export function TransactionFiltersForm({
           type="button"
           aria-expanded={open}
           aria-controls={`${id}-more`}
+          aria-describedby={folded.length ? `${id}-active` : undefined}
           onClick={() => setOpen((previous) => !previous)}
-          className={`${pill(foldedCount)} inline-flex items-center gap-1 cursor-pointer sm:hidden`}
+          className={`${pill(folded.length)} inline-flex cursor-pointer items-center gap-1`}
         >
-          {foldedCount > 0 ? `Filters ${foldedCount}` : "Filters"}
+          {folded.length > 0 ? `Filters ${folded.length}` : "Filters"}
           {open ? (
             <ChevronUp size={16} aria-hidden />
           ) : (
             <ChevronDown size={16} aria-hidden />
           )}
         </button>
-
-        <div
-          id={`${id}-more`}
-          className={`${open ? "contents" : "hidden"} *:max-sm:basis-full sm:contents`}
+        {narrowed && (
+          <button type="button" onClick={onClear} className={LINK_BUTTON_CLASS}>
+            Clear filters
+          </button>
+        )}
+        {filters.watch && (
+          <button
+            type="button"
+            aria-label={`Leave the filter Watching ${filters.watch.name}`}
+            onClick={() => onRemove({ watch: null })}
+            className={`${pill(1)} inline-flex max-w-full cursor-pointer items-center gap-1.5`}
+          >
+            <span className="truncate">Watching {filters.watch.name}</span>
+            <X size={16} aria-hidden className="shrink-0" />
+          </button>
+        )}
+      </div>
+      {folded.length > 0 && (
+        <p
+          id={`${id}-active`}
+          hidden={open}
+          className="mt-2 px-4 text-sm wrap-anywhere text-muted"
         >
-          <label htmlFor={`${id}-account`} className="sr-only">
-            Account
+          {folded.map(({ value }) => value).join(" · ")}
+        </p>
+      )}
+
+      <div
+        id={`${id}-more`}
+        className={`${open ? "flex" : "hidden"} mt-2 flex-wrap gap-2 *:max-sm:basis-full`}
+      >
+        <label htmlFor={`${id}-account`} className="sr-only">
+          Account
+        </label>
+        <select
+          id={`${id}-account`}
+          disabled={accounts === null}
+          value={filters.accountId}
+          onChange={(event) => onChange({ accountId: event.target.value })}
+          className={`${pill(filters.accountId)} max-w-full sm:max-w-60`}
+        >
+          {accounts === null ? (
+            <option value={filters.accountId}>Accounts unavailable</option>
+          ) : (
+            <option value="">All accounts</option>
+          )}
+          {accounts &&
+          filters.accountId &&
+          !accounts.some((account) => account.id === filters.accountId) ? (
+            <option value={filters.accountId}>Unknown account</option>
+          ) : null}
+          {accounts?.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.name}
+            </option>
+          ))}
+        </select>
+
+        {(
+          [
+            ["dateFrom", "From", "pl-16"],
+            ["dateTo", "To", "pl-11"],
+          ] as const
+        ).map(([name, label, room]) => (
+          <div key={name} className="relative min-w-0">
+            <label
+              htmlFor={`${id}-${name}`}
+              className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-sm text-ink"
+            >
+              {label}
+            </label>
+            <DateInput
+              key={dateFieldsKey}
+              id={`${id}-${name}`}
+              className={`${pill(isUnfinishedDate(filters[name]) ? "" : filters[name])} w-full ${room}`}
+              {...dateField(name)}
+            />
+          </div>
+        ))}
+        <div className="contents">
+          <label htmlFor={`${id}-category`} className="sr-only">
+            Category
           </label>
           <select
-            id={`${id}-account`}
-            disabled={accounts === null}
-            value={filters.accountId}
-            onChange={(event) => onChange({ accountId: event.target.value })}
-            className={`${pill(filters.accountId)} max-w-full grow sm:max-w-44 sm:grow-0`}
+            id={`${id}-category`}
+            value={filters.categoryId}
+            onChange={(event) => onChange({ categoryId: event.target.value })}
+            className={`${pill(filters.categoryId)} max-sm:basis-full`}
           >
-            {accounts === null ? (
-              <option value={filters.accountId}>Accounts unavailable</option>
-            ) : (
-              <option value="">All accounts</option>
-            )}
-            {accounts &&
-            filters.accountId &&
-            !accounts.some((account) => account.id === filters.accountId) ? (
-              <option value={filters.accountId}>Unknown account</option>
-            ) : null}
-            {accounts?.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name}
+            <option value="">All categories</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.label}
               </option>
             ))}
+            <option value={UNCATEGORIZED_FILTER}>Uncategorized</option>
           </select>
-
-          {(
-            [
-              ["dateFrom", "From", "pl-16"],
-              ["dateTo", "To", "pl-11"],
-            ] as const
-          ).map(([name, label, room]) => (
-            <div key={name} className="relative">
-              <label
-                htmlFor={`${id}-${name}`}
-                className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-sm text-ink"
-              >
-                {label}
-              </label>
-              <DateInput
-                key={dateFieldsKey}
-                id={`${id}-${name}`}
-                className={`${pill(isUnfinishedDate(filters[name]) ? "" : filters[name])} w-full ${room}`}
-                {...dateField(name)}
-              />
-            </div>
-          ))}
-          <div className="contents">
-            <label htmlFor={`${id}-category`} className="sr-only">
-              Category
-            </label>
-            <select
-              id={`${id}-category`}
-              value={filters.categoryId}
-              onChange={(event) => onChange({ categoryId: event.target.value })}
-              className={`${pill(filters.categoryId)} max-sm:basis-full`}
-            >
-              <option value="">All categories</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.label}
-                </option>
-              ))}
-              <option value={UNCATEGORIZED_FILTER}>Uncategorized</option>
-            </select>
-          </div>
-          <div className="contents">
-            <label htmlFor={`${id}-status`} className="sr-only">
-              Status
-            </label>
-            <select
-              id={`${id}-status`}
-              value={filters.status}
-              onChange={(event) =>
-                onChange({
-                  status: event.target.value as TransactionFilters["status"],
-                })
-              }
-              className={`${pill(filters.status)} max-sm:basis-full`}
-            >
-              <option value="">Any status</option>
-              <option value="pending">Pending</option>
-              <option value="posted">Posted</option>
-            </select>
-          </div>
         </div>
-
-        <div className="flex min-w-0 gap-2 empty:hidden max-sm:basis-full">
-          {filters.watch && (
-            <button
-              type="button"
-              aria-label={`Leave the filter Watching ${filters.watch.name}`}
-              onClick={() => onRemove({ watch: null })}
-              className={`${pill(1)} inline-flex min-w-0 max-w-full max-sm:grow items-center gap-1.5 cursor-pointer`}
-            >
-              <span className="truncate">Watching {filters.watch.name}</span>
-              <X size={16} aria-hidden className="shrink-0" />
-            </button>
-          )}
-          {active.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => onRemove(EMPTY_TRANSACTION_FILTERS)}
-              aria-label="Clear filters"
-              className={`${SECONDARY_BUTTON_CLASS} ${filters.watch ? "" : "max-sm:grow"}`}
-            >
-              <X size={16} aria-hidden />
-              Clear
-            </button>
-          ) : null}
+        <div className="contents">
+          <label htmlFor={`${id}-status`} className="sr-only">
+            Status
+          </label>
+          <select
+            id={`${id}-status`}
+            value={filters.status}
+            onChange={(event) =>
+              onChange({
+                status: event.target.value as TransactionFilters["status"],
+              })
+            }
+            className={`${pill(filters.status)} max-sm:basis-full`}
+          >
+            <option value="">Any status</option>
+            <option value="pending">Pending</option>
+            <option value="posted">Posted</option>
+          </select>
         </div>
       </div>
 

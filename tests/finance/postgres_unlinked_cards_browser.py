@@ -127,6 +127,7 @@ def test_browser_unlinked_cards(
 
         # After the page is left, only the details offer to take it back.
         page.goto(url + "/transactions")
+        page.get_by_role("button", name="Filters", exact=True).click()
         page.get_by_label("Category", exact=True).select_option(label="Unlinked cards")
         expect(page.locator("[data-transaction-id]")).to_have_count(4)
         expect(question).to_have_count(0)

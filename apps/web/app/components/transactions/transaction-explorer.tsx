@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useReducer,
   useRef,
@@ -12,9 +13,10 @@ import {
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Retry } from "../report";
-import { AlertCircle, Check, X } from "lucide-react";
+import { AlertCircle, Check, Ellipsis, ListChecks, X } from "lucide-react";
 import { CategoryPicker } from "./category-picker";
 import { ChangeSelection } from "./change-selection";
+import { DownloadControl } from "./download-control";
 import { TransactionDetail } from "./transaction-detail";
 import {
   explorerReducer,
@@ -23,7 +25,11 @@ import {
   type TransactionChange,
 } from "./transaction-explorer.state";
 import { TransactionFiltersForm } from "./transaction-filters";
-import { TransactionAmount, otherSide } from "./transaction-sign";
+import {
+  TransactionAmount,
+  otherSide,
+  transactionSign,
+} from "./transaction-sign";
 import { TransactionResults } from "./transaction-results";
 import { hasLeft, reloadPages } from "./reload-pages";
 import { repeatsOf } from "./repeats";
@@ -36,6 +42,7 @@ import type { BillResult, BillSource } from "../bills/draft";
 import { transferKey } from "./transfer-choice";
 import {
   EMPTY_TRANSACTION_FILTERS,
+  describeActiveFilters,
   findDateProblem,
   matchesCategoryFilter,
   resolveFilters,
@@ -48,6 +55,7 @@ import {
   formatTransactionDate,
   isLeftOut,
   totalName,
+  transactionName,
 } from "./transactions.format";
 import {
   ERROR_BOX_CLASS,
@@ -200,11 +208,15 @@ function isUnsettled(
 function UnsavedChange({
   subject,
   transaction,
+  accounts,
+  categories,
   onReview,
   onDismiss,
 }: {
   subject: string;
   transaction: TransactionRecord;
+  accounts: readonly TransactionAccountOption[] | null;
+  categories: readonly TransactionCategoryOption[];
   onReview: () => void;
   onDismiss: () => void;
 }) {
@@ -212,8 +224,12 @@ function UnsavedChange({
     <div role="alert" className={`${ERROR_BOX_CLASS} flex-wrap items-center`}>
       <AlertCircle size={18} className="shrink-0" aria-hidden />
       <p className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
-        {subject} {transaction.merchant ?? "Unknown merchant"} (
-        {formatTransactionDate(transaction.date)},{" "}
+        {subject}{" "}
+        {transactionName(
+          transaction,
+          transactionSign(transaction, accounts, categories)?.label,
+        )}{" "}
+        ({formatTransactionDate(transaction.date)},{" "}
         <TransactionAmount transaction={transaction} />) may not have been
         saved.
       </p>
@@ -283,6 +299,7 @@ export function TransactionExplorer({
   const [lastKnown, setLastKnown] = useState(recurring);
   const settleTransfer = transferSaves.settle;
 
+  const moreId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -411,7 +428,9 @@ export function TransactionExplorer({
   const [changing, setChanging] = useState<readonly string[] | null>(null);
   const [changedMessage, setChangedMessage] = useState("");
   const [picking, setPicking] = useState<TransactionRecord | null>(null);
-  const selectRef = useRef<HTMLButtonElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
 
   function tick(ids: Iterable<string>) {
@@ -475,6 +494,26 @@ export function TransactionExplorer({
     if ("dateFrom" in change) setDateFieldsKey((previous) => previous + 1);
     applyFilters(next);
     headingRef.current?.focus();
+  }
+
+  function chooseView(next: typeof view) {
+    if (location.hash === "#review" && next !== "Needs review")
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search,
+      );
+    setView(next);
+  }
+
+  /** Back to every transaction. It changes nothing about them. */
+  function clearFilters() {
+    chooseView("All");
+    stopSelecting();
+    setDraft(EMPTY_TRANSACTION_FILTERS);
+    setDateFieldsKey((previous) => previous + 1);
+    applyFilters(EMPTY_TRANSACTION_FILTERS);
+    searchRef.current?.focus();
   }
 
   function showSaved(id: string, change: TransactionChange) {
@@ -796,6 +835,54 @@ export function TransactionExplorer({
       onFocus={({ target }) => (lastFocus.current = target)}
       className="scroll-mt-4 space-y-3"
     >
+      {(importLink || onDownload || selection) && (
+        <>
+          <button
+            ref={moreRef}
+            type="button"
+            aria-expanded={moreOpen}
+            aria-controls={moreId}
+            onClick={() => setMoreOpen(!moreOpen)}
+            className={`${SECONDARY_BUTTON_CLASS} absolute right-0 bottom-full mb-2 border-transparent sm:mb-4.5`}
+          >
+            More
+            <Ellipsis size={18} aria-hidden />
+          </button>
+          <div
+            id={moreId}
+            hidden={!moreOpen}
+            className="flex flex-wrap gap-2 rounded-[1.75rem] bg-white p-3 [&[hidden]]:hidden"
+          >
+            {importLink}
+            {onDownload && !recurringOnly && (
+              <DownloadControl
+                filters={state.applied}
+                hasResults={
+                  state.phase !== "failed" &&
+                  (state.phase === "loading" ||
+                    state.items.length > 0 ||
+                    state.nextCursor !== null)
+                }
+                onDownload={onDownload}
+              />
+            )}
+            {selection && !ticks && state.items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  tick([]);
+                  setMoreOpen(false);
+                  headingRef.current?.focus();
+                }}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                <ListChecks size={16} aria-hidden />
+                Select multiple
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <TransactionFiltersForm
         filters={draft}
         accounts={accounts}
@@ -809,6 +896,12 @@ export function TransactionExplorer({
         onChange={changeFilters}
         onSubmit={() => applyFilters(draft)}
         onRemove={replaceFilters}
+        narrowed={
+          view !== "All" ||
+          describeActiveFilters(draft, accounts, categories).length > 0
+        }
+        onClear={clearFilters}
+        searchRef={searchRef}
       />
 
       <div className="flex flex-wrap items-center gap-1 empty:hidden">
@@ -829,16 +922,7 @@ export function TransactionExplorer({
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
-                    if (
-                      location.hash === "#review" &&
-                      choice !== "Needs review"
-                    )
-                      history.replaceState(
-                        history.state,
-                        "",
-                        location.pathname + location.search,
-                      );
-                    setView(choice);
+                    chooseView(choice);
                     if (ticks) tick([]);
                   }}
                   className={`inline-flex cursor-pointer min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4 ${active ? "bg-ink text-white" : "text-ink hover:bg-white"}`}
@@ -852,16 +936,6 @@ export function TransactionExplorer({
               );
             })}
           </div>
-        )}
-        {selection && !ticks && state.items.length > 0 && (
-          <button
-            ref={selectRef}
-            type="button"
-            onClick={() => tick([])}
-            className="ml-auto inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-semibold text-action underline underline-offset-4 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-4"
-          >
-            Select
-          </button>
         )}
       </div>
       {/* Keep the queue mounted so a saved answer can still be taken back. */}
@@ -887,6 +961,8 @@ export function TransactionExplorer({
           key={subject + key}
           subject={subject}
           transaction={transaction}
+          accounts={accounts}
+          categories={categories}
           onReview={() => openTransaction(transaction)}
           onDismiss={() => {
             dismiss();
@@ -897,8 +973,8 @@ export function TransactionExplorer({
 
       {(!recurringOnly || recurring) && (
         <TransactionResults
-          importLink={importLink}
           recurringOnly={recurringOnly}
+          withTotals={!reviewing}
           state={state}
           repeats={repeats}
           accounts={accounts}
@@ -919,9 +995,6 @@ export function TransactionExplorer({
             void request(state.applied, null);
             headingRef.current?.focus();
           }}
-          onRemoveFilter={(filter) => replaceFilters(filter.cleared)}
-          onClearFilters={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
-          onDownload={recurringOnly ? undefined : onDownload}
           onChangeCategory={onUpdateCategory && setPicking}
           selection={
             ticks && selection
@@ -968,7 +1041,7 @@ export function TransactionExplorer({
             type="button"
             onClick={() => {
               flushSync(stopSelecting);
-              selectRef.current?.focus();
+              moreRef.current?.focus();
             }}
             className={SECONDARY_BUTTON_CLASS}
           >

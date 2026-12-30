@@ -47,8 +47,20 @@ const words = (html: string) =>
 describe("totals of the matches", () => {
   it("shows what was spent, received and the difference", () => {
     expect(words(show({ totals: coffee }))).toBe(
-      "Spent $300.00 Income $0.00 Net -$300.00",
+      "$300.00 spent 63 transactions Spent $300.00 Income $0.00 Net -$300.00 Refunds lower what you spent.",
     );
+  });
+
+  it("keeps purchases, refunds and money received apart", () => {
+    const head = (income: string, spending: string) =>
+      show({ totals: { ...coffee, income, spending } }).match(
+        /<strong[^>]*>(.*?)<\/strong>/,
+      )?.[1];
+    expect(head("2400", "1255.4")).toBe("$1,255.40 spent · $2,400.00 received");
+    expect(head("2400", "0")).toBe("$2,400.00 received");
+    expect(head("0", "-20.25")).toBe("$20.25 refunded");
+    // Cancelled out, which is a known zero.
+    expect(head("0", "0.00")).toBe("$0.00 spent");
   });
 
   it("keeps their place while other filters load, but not their amounts", () => {
@@ -63,7 +75,7 @@ describe("totals of the matches", () => {
     );
     expect(next.totals).toBeUndefined();
     expect(show(next)).toMatch(
-      /^<div aria-hidden="true" class="h-12[^>]*><\/div>$/,
+      /^<div aria-hidden="true" class="h-17[^>]*><\/div>$/,
     );
     // An older API sends none, so there is nothing to wait for.
     expect(show(loading)).toBe("");
@@ -77,8 +89,10 @@ describe("totals of the matches", () => {
         totals: { ...coffee, ...nothing, matches: 2, excluded: [pending] },
       }),
     );
-    expect(uncounted).toContain("None of these count as income or spending.");
-    expect(uncounted).toContain("2 not counted Pending 2");
+    expect(uncounted).toContain(
+      "Nothing posted yet 2 transactions · 2 pending",
+    );
+    expect(uncounted).toContain("Not counted Pending 2");
     expect(uncounted).not.toContain("$");
     // An older API sends none.
     expect(show({ totals: undefined })).toBe("");
@@ -100,7 +114,9 @@ describe("totals of the matches", () => {
         coverageGaps: [{ accountId: "a", count: 1 }],
       }),
     );
-    expect(html).toContain("1,005 not counted · 1 to review");
+    expect(html).toContain(
+      "1,068 transactions · 1,004 moved · 1 not counted · 1 to review",
+    );
     expect(html).toContain("Transfers between your accounts 1,004");
     expect(html).toContain("Left out by you 1");
     expect(html).toContain("1 transaction counted here may be a transfer.");

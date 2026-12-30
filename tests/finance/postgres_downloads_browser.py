@@ -51,7 +51,8 @@ def test_browser_downloads(
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
         page.goto(url + "/transactions")
-        results = page.get_by_role("region", name="Results")
+        page.get_by_role("button", name="More", exact=True).click()
+        results = page.get_by_role("main")
         start = results.get_by_role("button", name="Download", exact=True)
         code = results.get_by_label("New code from your authenticator app")
         save = results.get_by_role("button", name="Download file")
@@ -180,6 +181,7 @@ def test_browser_downloads(
 
         # Nothing to download, so nothing to press.
         page.reload()
+        page.get_by_role("button", name="More", exact=True).click()
         expect(start).to_be_visible()
         page.get_by_label("Search").fill("nothing like this")
         expect(results.get_by_text("No matching transactions")).to_be_visible()

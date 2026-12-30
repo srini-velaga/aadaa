@@ -89,9 +89,11 @@ def test_browser_bulk_categories(
         expect(rows(market)).to_have_count(5)
         page.get_by_role("searchbox").fill("market")
         totals = results.get_by_label("Totals of all matches")
-        expect(totals).to_have_text("Spent$25.00Income$0.00Net-$25.00")
+        expect(totals).to_contain_text("$25.00 spent5 transactions")
         expect(ticks).to_have_count(0)
-        page.get_by_role("button", name="Select", exact=True).click()
+        page.get_by_role("button", name="More", exact=True).click()
+        page.get_by_role("button", name="Select multiple").click()
+        expect(page.get_by_role("button", name="Select multiple")).to_have_count(0)
         expect(ticks).to_have_count(5)
         expect(bar).to_contain_text("0 selected")
         expect(change).to_have_count(0)
@@ -189,7 +191,7 @@ def test_browser_bulk_categories(
         page.keyboard.press("Escape")
         bar.get_by_role("button", name="Cancel").click()
         expect(bar).to_have_count(0)
-        expect(page.get_by_role("button", name="Select", exact=True)).to_be_focused()
+        expect(page.get_by_role("button", name="More", exact=True)).to_be_focused()
 
         # One row, straight from its category, with the keyboard alone.
         cell = rows("Groceries").first.get_by_role("button", name="Change category")

@@ -1,17 +1,10 @@
 "use client";
 
-import {
-  useEffect,
-  useId,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
-  CircleCheck,
   Clock,
   TriangleAlert,
 } from "lucide-react";
@@ -25,13 +18,9 @@ import {
 } from "./transaction-sign";
 import { AutoMark, CategoryIcon } from "../category";
 import type { ExplorerState } from "./transaction-explorer.state";
-import { DownloadControl } from "./download-control";
 import { FilteredTotals } from "./filtered-totals";
 import { RepeatMark, type Repeats } from "./repeats";
-import {
-  describeActiveFilters,
-  type ActiveFilter,
-} from "./transactions.filters";
+import { EMPTY_TRANSACTION_FILTERS, sameFilters } from "./transactions.filters";
 import {
   accountName,
   categoryLabel,
@@ -39,6 +28,7 @@ import {
   effectiveCategory,
   formatTransactionDate,
   isAutomatic,
+  transactionName,
   unsavedTransactions,
 } from "./transactions.format";
 import {
@@ -49,7 +39,6 @@ import {
   TILE_CLASS,
 } from "./transactions.styles";
 import type {
-  DownloadTransactions,
   TransactionAccountOption,
   TransactionCategoryOption,
   TransactionRecord,
@@ -90,8 +79,9 @@ export function canChangeHere(transaction: TransactionRecord): boolean {
 
 export interface TransactionResultsProps extends Labels, RowActions {
   state: ExplorerState;
-  importLink?: ReactNode;
   recurringOnly?: boolean;
+  /** Without them where the page also shows what the filters did not find. */
+  withTotals?: boolean;
   repeats?: Repeats;
   /** Receives focus when the control that had it goes away. */
   headingRef?: RefObject<HTMLHeadingElement | null>;
@@ -100,9 +90,6 @@ export interface TransactionResultsProps extends Labels, RowActions {
   onRetry: () => void;
   /** Reads the rows on screen and the totals again. */
   onRefresh?: () => void;
-  onRemoveFilter: (filter: ActiveFilter) => void;
-  onClearFilters: () => void;
-  onDownload?: DownloadTransactions;
 }
 
 // Whole class names, because Tailwind only finds those.
@@ -138,9 +125,16 @@ function TransactionRow({
   const transfer =
     transaction.exclusion?.kind === "internal_transfer" ||
     transaction.exclusion?.kind === "card_payment";
+  // Which side of a move comes first can change, so the name does not depend on it.
+  const names = [transaction, other ?? transaction].map((side) =>
+    transactionName(side, sign?.label),
+  );
+  const name = names.find((found) => found === sign?.label) ?? names[0];
   const account =
     other && sign ? (
-      <span className="block text-muted">{sign.label}</span>
+      <span className="block text-muted">
+        {name === sign.label ? "Between your accounts" : sign.label}
+      </span>
     ) : (
       accountName(transaction.accountId, accounts)
     );
@@ -170,9 +164,7 @@ function TransactionRow({
         {selection ? (
           // The whole row ticks it, except the merchant, which still opens it.
           <label className="grid size-10 shrink-0 cursor-pointer place-items-center after:absolute after:inset-0">
-            <span className="sr-only">
-              Select {transaction.merchant ?? "Unknown merchant"}
-            </span>
+            <span className="sr-only">Select {name}</span>
             <input
               type="checkbox"
               checked={chosen}
@@ -186,7 +178,7 @@ function TransactionRow({
           <>
             <button
               type="button"
-              aria-label={`Change category, ${label}, ${transaction.merchant ?? "Unknown merchant"}`}
+              aria-label={`Change category, ${label}, ${name}`}
               aria-haspopup="dialog"
               onClick={(event) => {
                 event.currentTarget.focus();
@@ -206,7 +198,7 @@ function TransactionRow({
             type="button"
             data-transaction-id={transaction.id}
             aria-haspopup="dialog"
-            aria-describedby={`${id}-amount ${id}-date ${id}-category ${id}-marks ${id}-account${sign && !other ? ` ${id}-sign` : ""}`}
+            aria-describedby={`${id}-amount ${id}-date ${id}-category ${id}-marks ${id}-account${sign && !other && sign.label !== name ? ` ${id}-sign` : ""}`}
             onClick={(event) => {
               // Safari does not focus a clicked button, and the dialog returns focus here.
               event.currentTarget.focus();
@@ -214,7 +206,7 @@ function TransactionRow({
             }}
             className={`${sign ? "text-muted" : ""} cursor-pointer text-left font-semibold after:absolute focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink ${selection ? "relative z-10 underline underline-offset-4 after:-inset-x-1 after:-inset-y-2.5" : "after:inset-0"}`}
           >
-            {transaction.merchant ?? "Unknown merchant"}
+            {name}
           </button>
           <p aria-hidden="true" className="text-sm text-muted lg:hidden">
             {shortLabel}
@@ -233,7 +225,7 @@ function TransactionRow({
             {shortLabel && !other && " · "}
             {account}
           </p>
-          {sign && !other && (
+          {sign && !other && sign.label !== name && (
             <span id={`${id}-sign`}>
               {transfer ? (
                 <span className="block text-sm text-muted">{sign.label}</span>
@@ -248,7 +240,7 @@ function TransactionRow({
         {change ? (
           <button
             type="button"
-            aria-label={`Change category, ${label}, ${transaction.merchant ?? "Unknown merchant"}`}
+            aria-label={`Change category, ${label}, ${name}`}
             aria-haspopup="dialog"
             onClick={(event) => {
               event.currentTarget.focus();
@@ -309,7 +301,6 @@ function TransactionSection({
   }) {
   const headingId = useId();
   if (items.length === 0) return null;
-  const Status = title === "Pending" ? Clock : CircleCheck;
   return (
     <section aria-labelledby={headingId} className={TILE_CLASS}>
       <h3 id={headingId} className="sr-only">
@@ -348,13 +339,15 @@ function TransactionSection({
                   colSpan={5}
                   className="block py-1 text-left text-sm font-semibold text-muted tabular-nums"
                 >
-                  <Status
-                    aria-hidden
-                    size={14}
-                    className="mr-1 inline align-[-2px]"
-                  />
-                  <time dateTime={day}>{formatTransactionDate(day)}</time> ·{" "}
-                  {title}
+                  {title === "Pending" && (
+                    <Clock
+                      aria-hidden
+                      size={14}
+                      className="mr-1 inline align-[-2px]"
+                    />
+                  )}
+                  <time dateTime={day}>{formatTransactionDate(day)}</time>
+                  {title === "Pending" && " · Pending"}
                 </th>
               </tr>
               {rows.map((row) => (
@@ -438,8 +431,8 @@ function summarize(state: ExplorerState, recurringOnly: boolean): string {
 
 export function TransactionResults({
   state: loaded,
-  importLink,
   recurringOnly = false,
+  withTotals = true,
   accounts,
   categories,
   headingRef,
@@ -447,9 +440,6 @@ export function TransactionResults({
   onLoadMore,
   onRetry,
   onRefresh,
-  onRemoveFilter,
-  onClearFilters,
-  onDownload,
   repeats,
   onChangeCategory,
   selection,
@@ -459,11 +449,7 @@ export function TransactionResults({
   const state = recurringOnly
     ? { ...loaded, items: loaded.items.filter((item) => repeats?.has(item.id)) }
     : loaded;
-  const activeFilters = describeActiveFilters(
-    state.applied,
-    accounts,
-    categories,
-  );
+  const filtered = !sameFilters(state.applied, EMPTY_TRANSACTION_FILTERS);
   const rows = displayRows(state.items);
   const moves = state.items.length - rows.length;
   const rowProps = {
@@ -505,45 +491,16 @@ export function TransactionResults({
       ref={listRef}
       aria-labelledby={headingId}
       aria-busy={state.phase === "loading" || state.more === "loading"}
-      className="space-y-4"
+      className="relative space-y-4"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
-        <div className="grow max-sm:basis-full">
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="w-fit rounded-md font-bold text-2xl tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
-          >
-            Results
-          </h2>
-          <p role="status" className="mt-1 text-sm text-muted">
-            {summarize(state, recurringOnly)}
-            {moves > 0 &&
-              state.more !== "loading" &&
-              (moves === 1
-                ? " 1 move between your accounts is one row."
-                : ` ${moves} moves between your accounts are one row each.`)}
-          </p>
-        </div>
-        {importLink}
-        {onDownload ? (
-          <DownloadControl
-            filters={state.applied}
-            hasResults={!isEmpty && state.phase !== "failed"}
-            onDownload={onDownload}
-          />
-        ) : null}
-      </div>
-
-      {/* They are of every match, and "Recurring" picks among the loaded rows. */}
-      <FilteredTotals
-        state={state}
-        hidden={recurringOnly || activeFilters.length === 0}
-        onRetry={onRefresh}
-      />
-
-      {state.phase === "loading" ? <LoadingRows /> : null}
+      <h2
+        id={headingId}
+        ref={headingRef}
+        tabIndex={-1}
+        className="sr-only top-0"
+      >
+        Results
+      </h2>
 
       {state.phase === "failed" ? (
         <div className="space-y-4">
@@ -580,11 +537,20 @@ export function TransactionResults({
         </div>
       ) : null}
 
+      {/* They are of every match, and "Recurring" picks among the loaded rows. */}
+      <FilteredTotals
+        state={state}
+        hidden={recurringOnly || !withTotals || !filtered}
+        onRetry={onRefresh}
+      />
+
+      {state.phase === "loading" ? <LoadingRows /> : null}
+
       {isEmpty ? (
         <div className={TILE_CLASS}>
           {recurringOnly ? (
             <h3 className="font-semibold">No matching recurring payments</h3>
-          ) : activeFilters.length === 0 ? (
+          ) : !filtered ? (
             <>
               <h3 className="text-lg font-semibold text-ink">
                 No transactions yet
@@ -601,29 +567,8 @@ export function TransactionResults({
                 No matching transactions
               </h3>
               <p className="mt-2 text-sm leading-6 text-muted">
-                Try part of the merchant name, or remove a filter to widen the
-                results.
+                Try another search or change the filters.
               </p>
-              <ul className="mt-4 flex flex-wrap gap-2">
-                {activeFilters.map((filter) => (
-                  <li key={filter.name} className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onRemoveFilter(filter)}
-                      className={`${SECONDARY_BUTTON_CLASS} max-w-full text-left [overflow-wrap:anywhere]`}
-                    >
-                      Remove {filter.name}: {filter.value}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                onClick={onClearFilters}
-                className={`${PRIMARY_BUTTON_CLASS} mt-4`}
-              >
-                Clear all filters
-              </button>
             </>
           )}
         </div>
@@ -651,6 +596,21 @@ export function TransactionResults({
           {state.moreError}
         </p>
       ) : null}
+      <p
+        role="status"
+        className={
+          state.phase === "ready" && rows.length > 0
+            ? "text-sm text-muted"
+            : "sr-only"
+        }
+      >
+        {summarize(state, recurringOnly)}
+        {moves > 0 &&
+          state.more !== "loading" &&
+          (moves === 1
+            ? " 1 move between your accounts is one row."
+            : ` ${moves} moves between your accounts are one row each.`)}
+      </p>
       {state.nextCursor !== null ? (
         <button
           type="button"

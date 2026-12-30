@@ -48,6 +48,54 @@ export function formatTransactionDate(isoDate: string): string {
   }).format(new Date(isoDate + "T00:00:00Z"));
 }
 
+const kept = new Set(["ACH", "ATM", "IRS", "LLC", "UPS", "USA", "USPS"]);
+/** What a bank adds after the name: a store or reference number, or "POS". */
+const reference = /^(?:#?\d{3,}|POS)$/;
+
+function isRaw(text: string): boolean {
+  return text.includes("_") || (/[A-Z]/.test(text) && !/[a-z]/.test(text));
+}
+
+/** Only a text in capitals or with underscores is a bank's own. Others stay as they are. */
+function readable(text: string): string {
+  if (!isRaw(text)) return text;
+  const words = text.split(/[_\s]+/).filter(Boolean);
+  // A check is told apart by its number.
+  if (!/^(?:CHECK|CHK)$/i.test(words[0] ?? ""))
+    while (words.length > 1 && reference.test(words[words.length - 1]))
+      words.pop();
+  // A short name on its own is as likely one that is written so, such as IKEA.
+  if (words.length === 1 && words[0].length < 5) return words[0];
+  return (
+    words
+      .map((word) =>
+        // Without a vowel it is likely an abbreviation, such as CVS.
+        kept.has(word) || !/[AEIOUY]/.test(word) || /[a-z\d]/.test(word)
+          ? word
+          : word
+              .toLowerCase()
+              .replace(/[a-z]/, (letter) => letter.toUpperCase()),
+      )
+      .join(" ") || text
+  );
+}
+
+/**
+ * The name of a transaction on the page. The details keep the bank's own text. A transfer
+ * without a readable name is called after the account on the other side.
+ */
+export function transactionName(
+  { merchant, exclusion }: Pick<TransactionRecord, "merchant" | "exclusion">,
+  /** Such as "To Savings". */
+  direction?: string,
+): string {
+  const moved =
+    exclusion?.kind === "internal_transfer" ||
+    exclusion?.kind === "card_payment";
+  if (moved && direction && (!merchant || isRaw(merchant))) return direction;
+  return merchant ? readable(merchant) : "Unknown merchant";
+}
+
 export function countTransactions(count: number): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? "transaction" : "transactions"}`;
 }
