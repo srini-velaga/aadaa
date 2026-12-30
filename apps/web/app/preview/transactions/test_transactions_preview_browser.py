@@ -96,6 +96,7 @@ def page(browser: Browser, preview_url: str) -> Generator[Page]:
     )
     tab.goto(preview_url, wait_until="networkidle")
     summary(tab, FIRST_PAGE + ONE_MOVE)
+    open_filters(tab)
     yield tab
     context.close()
     assert problems == []
@@ -115,8 +116,14 @@ def rows(page: Page | Locator) -> Locator:
     return page.locator("button[data-transaction-id]")
 
 
+def open_filters(page: Page) -> None:
+    page.get_by_role("button", name=re.compile("^Filters"), expanded=False).click()
+
+
 def scenario(page: Page, label: str) -> None:
     page.get_by_label("Preview scenario").select_option(label=label)
+    # Each scenario starts over, with the filters folded.
+    open_filters(page)
 
 
 def load_everything(page: Page) -> None:
@@ -186,14 +193,18 @@ def test_filters_combine_and_clearing_restores_results(page: Page) -> None:
     page.get_by_role("button", name="Clear filters").click()
     summary(page, FIRST_PAGE + ONE_MOVE)
     expect(page.get_by_role("searchbox", name="Search")).to_have_value("")
-    expect(page.get_by_role("heading", name="Results")).to_be_focused()
+    expect(page.get_by_role("searchbox", name="Search")).to_be_focused()
+    expect(page.get_by_role("button", name="Clear filters")).to_have_count(0)
 
 
 def test_empty_search_suggests_how_to_recover(page: Page) -> None:
     page.get_by_role("searchbox", name="Search").fill("zzz")
     page.get_by_label("Account").select_option(label="Harbor Rewards Card")
     expect(page.get_by_role("heading", name="No matching transactions")).to_be_visible()
-    page.get_by_role("button", name="Remove search: “zzz”").click()
+    # The way back is beside the filters, never in the list.
+    results = page.get_by_role("region", name="Results")
+    expect(results.get_by_role("button")).to_have_count(0)
+    page.get_by_role("searchbox", name="Search").fill("")
     # With one account on screen, each move shows only its own side.
     summary(page, FIRST_PAGE)
     expect(page.get_by_label("Account")).to_have_value("acct-synth-credit-card")
@@ -579,6 +590,7 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
         )
     )
     toggle = page.get_by_role("button", name=re.compile("^Filters"))
+    toggle.click()
     expect(page.get_by_label("Account")).to_be_hidden()
     expect(page.get_by_label("Status")).to_be_hidden()
 
@@ -597,6 +609,7 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
     page.get_by_label("Status").select_option("posted")
     toggle.click()
     expect(toggle).to_have_text("Filters 1")
+    expect(toggle).to_have_accessible_description("Posted")
     summary(page, FIRST_PAGE + TWO_MOVES)
 
     page.get_by_role("button", name="Clear filters").click()

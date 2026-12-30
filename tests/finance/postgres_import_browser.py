@@ -130,6 +130,7 @@ def test_browser_import_and_undo(
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(1)
         expect(main.get_by_role("row").filter(has=rows)).to_contain_text("-$75.00")
+        main.get_by_role("button", name="More", exact=True).click()
         main.get_by_role("link", name="Import transactions").click()
         expect(page).to_have_url(url + "/transactions/import")
         expect(heading(page, "Import transactions")).to_be_visible()

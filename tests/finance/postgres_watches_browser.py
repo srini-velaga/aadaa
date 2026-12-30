@@ -144,6 +144,12 @@ def test_browser_watches(
         assert page.url == url + "/transactions"
         assert_fits(page, "the transactions")
         shot("watch-transactions-phone")
+        # The button of the watch goes below rather than squeeze what is typed.
+        before = page.viewport_size
+        page.set_viewport_size({"width": 640, "height": 800})
+        field = page.get_by_role("searchbox", name="Search").bounding_box()
+        assert field and field["width"] >= 190
+        page.set_viewport_size(before or {"width": 1280, "height": 900})
         page.get_by_role("button", name=f"Leave the filter Watching {CAFE}").press(
             "Enter"
         )

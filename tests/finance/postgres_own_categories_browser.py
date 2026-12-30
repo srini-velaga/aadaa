@@ -103,6 +103,7 @@ def test_browser_own_categories(
         expect(detail).to_contain_text("You chose that Shared pot does not count.")
         page.keyboard.press("Escape")
         shot("list-desktop", 1600)
+        page.get_by_role("button", name="Filters", exact=True).click()
         page.get_by_label("Category", exact=True).select_option(label="Pets")
         expect(page.locator("[data-transaction-id]")).to_have_count(3)
 
