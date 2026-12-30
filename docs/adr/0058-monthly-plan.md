@@ -23,8 +23,8 @@ is $6,000 − $1,500 − $1,800 − $700 = $2,000.
   after a while, such as 10 days for a monthly one. Then it is named, because more seems to be left.
   The same goes at once when its account is closed. For a weekly bill, every day of the month
   is named.
-  One that posted too late to be found as this bill is spent, so it is not due as well, unless the
-  money came back.
+  One that posted too late to be found as this bill is spent, so it is not due as well. It needs the
+  same price unless that varies, and the money did not come back.
   One that posted and is no spending, because the owner left it out or it is a transfer, is not due.
   While a payment is pending or waits for an answer, it is not spent yet and its bill stays due
   for as long as that takes in this month. This goes for one that was not expected any more, too.
@@ -50,7 +50,8 @@ goals and transactions. Nothing else in the app changes with it.
 
 - A bill that aadaa has not found and nobody set up is missing until it posts.
 - What makes a posted payment one of a bill is up to [0044](0044-recurring-payments.md) and
-  [0048](0048-bill-schedules.md). One that they don’t find, such as one paid much too early, is spent
+  [0048](0048-bill-schedules.md). One that they don’t find, such as one paid much too early
+  or one that is very late and has a new price, is spent
   while its bill stays due as well. So too little is left, until the owner picks the payment for the
   bill or the bill is not expected any more.
 - A one-off payment planned for the [next 30 days](0056-cash-ahead.md) is named, and counts once it

@@ -201,7 +201,7 @@ def monthly_plan(
         for row in without_refunds(rows)
         if row.id not in found
     ]
-    left = list(without_paid(left, paid, only_late=True))
+    left = list(without_paid(left, paid, spent=True))
     unpaid = without_paid(left, waiting)
     dropped = {
         (day, bill.id)

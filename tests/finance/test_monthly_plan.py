@@ -535,9 +535,9 @@ def test_a_payment_that_came_back_leaves_the_bill_due() -> None:
     assert found.spent == usd("0") and found.due == usd("1700")
 
 
-@pytest.mark.parametrize("day", [13, 20, 21, 25])
-def test_another_purchase_there_leaves_the_bill_due(day: int) -> None:
+@pytest.mark.parametrize(("bought", "day"), [(12, 21), (12, 25), (27, 28)])
+def test_another_purchase_there_leaves_the_bill_due(bought: int, day: int) -> None:
     old = bill("-100", 20, "Tall Tower Mobile", (10, 11, 12))
-    cable = row("2027-01-12", "-90", Category.SHOPPING, "Tall Tower Mobile")
+    cable = row(f"2027-01-{bought}", "-90", Category.SHOPPING, "Tall Tower Mobile")
     found = plan([*old, cable], today=date(2027, 1, day))
     assert found.spent == usd("90") and found.due == usd("100")

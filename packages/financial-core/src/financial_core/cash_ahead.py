@@ -461,11 +461,13 @@ def without_paid(
     due: Sequence[tuple[date, RecurringPayment]],
     rows: Iterable[Transaction],
     *,
-    only_late: bool = False,
+    spent: bool = False,
 ) -> Iterator[tuple[date, RecurringPayment]]:
     """Leave out each bill that one of these is already, from whichever account.
 
-    With only_late, a row can only be a bill whose day it came after.
+    Set spent for rows that count as spending and were not found as a payment of a bill.
+    They can be another purchase there, so one is only a bill whose day has come, and
+    has its price unless that varies.
     """
     payees = {bill.id: Payee(bill.payments) for _, bill in due}
     pairs = []
@@ -478,7 +480,7 @@ def without_paid(
             near = SLACK[bill.rhythm]
             if late:
                 near = max(near, bill.rhythm.late)
-            if apart > near or (only_late and not late):
+            if apart > near or (spent and row.posted_on < day):
                 continue
             if not payees[bill.id].fits(name, words):
                 continue
@@ -490,7 +492,7 @@ def without_paid(
                 ratio(row, bill.payments[-1]),
                 times_as_much(-row.amount.amount, bill.expected.amount),
             )
-            if change <= CHANGED:
+            if change <= (1 if spent and not bill.varies else CHANGED):
                 pairs.append((change, not late, apart, row.id, at))
     found: set[int] = set()
     used: set[UUID] = set()
