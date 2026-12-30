@@ -13,6 +13,7 @@ from postgres_paydays import now, paychecks
 from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
+    assert_fits,
     auth,
     running,
     sign_in,
@@ -93,6 +94,9 @@ def test_paydays_are_confirmed_and_changed(
         expect(undo).to_be_focused()
         expect(offered).to_have_count(0)
         expect(tile).to_contain_text("is not suggested any more")
+        # One other deposit is income, and more could still lack a category.
+        expect(tile).to_contain_text("No regular pay found")
+        expect(tile.get_by_role("link", name="without a category")).to_be_visible()
         undo.press("Enter")
         expect(tile.get_by_text("Undone.")).to_be_focused()
         confirm = offered.get_by_role("button", name=re.compile("^Confirm"))
@@ -183,7 +187,7 @@ def test_paydays_are_confirmed_and_changed(
         expect(form.get_by_role("status")).to_contain_text(
             f"Every two weeks. Next {shown(8)}, $1,650"
         )
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_fits(page, "payday")
         page.screenshot(
             path=tmp_path_factory.getbasetemp() / f"payday-form-{width}.png",
             full_page=True,

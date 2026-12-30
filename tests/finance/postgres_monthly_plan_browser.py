@@ -88,6 +88,18 @@ def test_the_plan_is_set_up_read_and_turned_off(
         page.unroute(PLAN)
         again.click()
 
+        # Pay from a file has no category yet, so it is not found.
+        income = page.get_by_role("region", name="Expected income")
+        expect(income).to_contain_text("after three similar deposits")
+        income.get_by_role("link", name="See those without a category").click()
+        page.wait_for_url(url + "/transactions")
+        if width == 360:
+            page.get_by_role("button", name=re.compile("^Filters")).click()
+        chosen = page.get_by_label("Category", exact=True)
+        expect(chosen).to_have_value("uncategorized")
+        page.goto(url + "/trends")
+        forecast.click()
+
         # Without a payday, the owner has to say that none is expected.
         start = tile.get_by_role("button", name="Set up a plan")
         start.press("Enter")
@@ -187,7 +199,6 @@ def test_the_plan_is_set_up_read_and_turned_off(
         picture("over")
 
         # Without a payday again, there is no figure, and the lines stay.
-        income = page.get_by_role("region", name="Expected income")
         income.get_by_role("button", name=re.compile("ACME CORP")).click()
         income.get_by_role("button", name="Remove").first.click()
         expect(tile).to_contain_text("There is no amount yet")

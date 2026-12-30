@@ -1,14 +1,17 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { localToday } from "../bills/draft";
 import { useAnswers } from "../cash-flow-view/requests";
 import { dayLabel } from "../cash-flow-view/model";
 import type { AccountNames } from "../overview/coverage";
 import { exactMoney, money } from "../overview/format";
+import { ledgerLink, type OpenTransactions } from "../overview/period";
 import { linkClass, Tile } from "../overview/tile";
 import { Retry } from "../report";
+import { UNCATEGORIZED_FILTER } from "../transactions/transactions.filters";
 import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
@@ -38,6 +41,7 @@ import { PaydayForm } from "./payday-form";
 
 const action = linkClass + " min-h-11 text-sm font-medium";
 const NAME = "Expected income";
+const ANY_DAY = { dateFrom: "", dateTo: "" };
 const payer = (name: string) => name || "Unknown source";
 const about = ({ varies, expected }: Pick<Payday, "varies" | "expected">) =>
   (varies ? "about " : "") + money(expected);
@@ -46,10 +50,12 @@ const about = ({ varies, expected }: Pick<Payday, "varies" | "expected">) =>
 export function ExpectedIncome({
   source,
   accounts,
+  onOpen,
   onChange,
 }: {
   source: PaydaySource;
   accounts: AccountNames;
+  onOpen?: OpenTransactions;
   /** Something was changed that other figures may use. */
   onChange?: () => void;
 }) {
@@ -72,6 +78,7 @@ export function ExpectedIncome({
       initial={answer}
       source={source}
       accounts={accounts}
+      onOpen={onOpen}
       onChange={onChange}
     />
   );
@@ -114,11 +121,13 @@ function Income({
   initial,
   source,
   accounts,
+  onOpen,
   onChange,
 }: {
   initial: Paydays;
   source: PaydaySource;
   accounts: AccountNames;
+  onOpen?: OpenTransactions;
   onChange?: () => void;
 }) {
   const [list, setList] = useState(initial);
@@ -503,11 +512,22 @@ function Income({
           </ul>
         )}
         {!paydays.length && !suggestions.length && (
-          <p className="text-sm text-muted">
-            {sources.length
-              ? "No regular pay found."
-              : "Regular pay shows here once it has arrived three times."}
-          </p>
+          <>
+            <p className="text-sm text-muted">
+              {sources.length
+                ? "No regular pay found. It takes"
+                : "Regular pay shows here after"}{" "}
+              three similar deposits that count as income. Without a category,
+              they don’t.
+            </p>
+            <Link
+              {...ledgerLink(ANY_DAY, onOpen, UNCATEGORIZED_FILTER)}
+              prefetch={false}
+              className={action + " flex w-fit items-center"}
+            >
+              See those without a category
+            </Link>
+          </>
         )}
         {(chosen || sources.length > 0) &&
           (chosen ? (

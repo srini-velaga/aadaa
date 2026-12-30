@@ -16,6 +16,7 @@ from postgres_paydays import paychecks
 from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
+    assert_fits,
     auth,
     running,
     sign_in,
@@ -157,6 +158,7 @@ def test_the_next_30_days_of_one_account(
         plan.press("Enter")
         form = tile.get_by_role("form", name="Planned payment")
         expect(form.get_by_label("From")).to_be_focused()
+        assert_fits(page, "planned payment")
         form.get_by_label("To").select_option(label="Checking")
         form.get_by_role("button", name="Save plan").click()
         expect(form.get_by_text("Choose two different accounts.")).to_be_visible()
