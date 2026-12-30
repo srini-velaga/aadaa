@@ -80,6 +80,9 @@ const needsRetry = (error: AuthErrorState | null) =>
   error.canRetry &&
   (!error.during || error.during === "signing_out");
 
+/** A double click that began on the screen before, where another button stood here. */
+const secondOfTwo = (event: React.MouseEvent) => event.detail > 1;
+
 /** What someone who is signed out picked. Nothing yet means the first screen. */
 type View = "email" | "first" | null;
 
@@ -224,6 +227,7 @@ export function AuthPanel({
     setEmailProblem(result.ok ? null : result.error);
     if (!result.ok) return emailRef.current?.focus();
     setEmail(result.value);
+    setMoved(true);
     onSignIn({ email: result.value });
   }
 
@@ -341,7 +345,10 @@ export function AuthPanel({
           <button
             type="button"
             disabled={busy}
-            onClick={onUsePasskey}
+            onClick={() => {
+              setMoved(true);
+              onUsePasskey?.();
+            }}
             className={`${MAIN_BUTTON} mt-6`}
           >
             <KeyRound size={17} aria-hidden="true" className="shrink-0" />
@@ -380,7 +387,8 @@ export function AuthPanel({
           )}
           <button
             type="button"
-            onClick={() => {
+            onClick={(event) => {
+              if (secondOfTwo(event)) return;
               setCanceled(canceled + 1);
               onCancelPasskey();
             }}
@@ -698,7 +706,9 @@ function BackButton({
     <button
       type="button"
       disabled={disabled}
-      onClick={onClick}
+      onClick={(event) => {
+        if (!secondOfTwo(event)) onClick();
+      }}
       className={`${LINK} -mt-2 mb-1`}
     >
       <ChevronLeft size={16} aria-hidden="true" className="-ml-1 shrink-0" />

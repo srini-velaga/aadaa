@@ -192,7 +192,7 @@ def test_returning_with_email(page: Page, preview_base_url: str) -> None:
     expect(problem).to_have_count(0)
 
     # The address stays for whoever mistyped it.
-    _button(page, "Change email").click()
+    _button(page, "Change email").dblclick()
     _heading(page, "Sign in with email")
     expect(email).to_have_value("alex@example.test")
     _button(page, "Back").click()
@@ -247,9 +247,11 @@ def test_first_sign_in(page: Page, preview_base_url: str) -> None:
 
 
 def test_passkey_is_canceled(page: Page, preview_base_url: str) -> None:
-    _open(page, preview_base_url, "returning")
-    _button(page, "Sign in with a passkey").click()
+    _open(page, preview_base_url, "signed-out")
+    # The second press of a double click does not cancel it again.
+    _button(page, "Sign in with a passkey").dblclick()
     expect(_heading(page, "Use your passkey")).to_be_focused()
+    expect(page.get_by_text("You’re signed out.")).to_have_count(0)
     _button(page, "Cancel").click()
     _heading(page, "Sign in")
     notice = page.get_by_role("alert").filter(has_text="Passkey sign-in was canceled.")
