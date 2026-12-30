@@ -311,7 +311,10 @@ function Activity({
 }) {
   const names = active(accounts);
   const seen = useAnswer(recent.request)?.map(({ accountId }) => accountId);
-  const scope = covered && activityScope(covered, names, seen);
+  // A transaction can be on screen without counting in the month, such as a pending one
+  // or one in another currency.
+  const counted = covered && activityScope(covered, names);
+  const listed = covered && activityScope(covered, names, seen);
   return (
     <div className="grid grid-cols-1 gap-4">
       <Section
@@ -320,7 +323,7 @@ function Activity({
         fallback={<LoadingTile name="This month" />}
         failureWrapper={FailedTile}
       >
-        {(report) => <MonthSoFar report={report} scope={scope} />}
+        {(report) => <MonthSoFar report={report} scope={counted} />}
       </Section>
       <Section
         {...recent}
@@ -329,7 +332,7 @@ function Activity({
         failureWrapper={FailedTile}
       >
         {(items) => (
-          <RecentActivity items={items} accounts={accounts} scope={scope} />
+          <RecentActivity items={items} accounts={accounts} scope={listed} />
         )}
       </Section>
     </div>

@@ -126,6 +126,23 @@ def joined(conn: Connection) -> None:
     )
 
 
+def abroad(conn: Connection) -> None:
+    """The latest purchase is in a currency that the month cannot count."""
+    add(conn, EVERYDAY, "Everyday checking", "checking", (today(), "4850.50"))
+    add_account(conn, OWNER, SAVINGS.int, name="Travel money", currency="EUR")
+    buy(conn, EVERYDAY, 1, 1)
+    record(
+        conn,
+        OWNER,
+        "abroad",
+        "-9.50",
+        account_id=SAVINGS,
+        currency="EUR",
+        posted_on=today(),
+        merchant="Synthetic bakery",
+    )
+
+
 STAGES = {"new": new, "growing": growing, "established": established, "joined": joined}
 TOTALS = {
     "new": "$4,850.50",
@@ -200,6 +217,21 @@ def sum_of(rows: Locator) -> Decimal:
             value = Decimal(amount[1].replace(",", ""))
             total += -value if "Owed" in words else value
     return total
+
+
+def test_browser_overview_other_currency(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The month says what it leaves out, also while a purchase from there shows."""
+    with owner_with(admin, auth[1], monkeypatch, abroad) as (browser, url):
+        main = open_overview(browser, url, 1280).get_by_role("main")
+        activity = main.get_by_role("region", name="Recent activity")
+        expect(activity).to_contain_text("Synthetic bakery")
+        expect(activity).not_to_contain_text("Everyday checking only")
+        month = main.get_by_role("region", name=re.compile(" so far$"))
+        expect(month).to_contain_text("Everyday checking only")
 
 
 @pytest.mark.parametrize("stage", STAGES)
