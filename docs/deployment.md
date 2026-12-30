@@ -226,8 +226,8 @@ branch, so a branch from before it needs an update from main first.
 ## Check it
 
 - The homepage opens at the site's address, and **Try the demo** opens Overview.
-- Overview shows net worth, Trends shows spending, and **Check API** in Settings says it is
-  online.
+- Overview shows net worth and Trends shows spending, so the website reaches the API.
+- `API_ADDRESS/health` returns 200.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
 - `/preview/charts` on the site returns 404.
@@ -296,7 +296,7 @@ make db-invite ENV_FILE=.env.private USER_ID=USER_ID
 
 Go on only once it prints "They can use the app now." Any answer but `yes` changes nothing.
 They may have to sign in again, which now opens Overview. Ask them to open the profile
-button, then **Settings**, and **Add a backup**.
+button, then **Settings**, **Sign-in methods** and **Add a backup**.
 
 ### Reset a lost authenticator
 

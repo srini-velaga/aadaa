@@ -131,7 +131,7 @@ describe("auth preview controller async reset and scenario races", () => {
 
   it("cancels slow sign-out when switching to verification", async () => {
     const controller = createAuthPreviewController();
-    controller.applyScenario("sign_out_dialog");
+    controller.applyScenario("authenticated");
     controller.setSimulateDelay(true);
 
     const pending = controller.signOut();
@@ -227,22 +227,18 @@ describe("auth preview controller async reset and scenario races", () => {
     }
   });
 
-  it("clears the pending sign-out retry action and error when sign-out is canceled", async () => {
+  it("stays signed in after a failed sign-out, until Retry works", async () => {
     const controller = createAuthPreviewController();
-    controller.applyScenario("sign_out_dialog");
+    controller.applyScenario("authenticated");
     controller.setSimulateNextError(true);
 
     await controller.signOut();
     expect(controller.getSnapshot().flowState.step).toBe("authenticated");
     expect(controller.getSnapshot().error).not.toBeNull();
 
-    controller.cancelSignOut();
-    expect(controller.getSnapshot().error).toBeNull();
-
-    // Retrying after cancel must NOT sign the user out.
     await controller.retry();
-    expect(controller.getSnapshot().flowState.step).toBe("authenticated");
-    expect(controller.getSnapshot().activeScenario).toBe("sign_out_dialog");
+    expect(controller.getSnapshot().activeScenario).toBe("after_sign_out");
+    expect(controller.getSnapshot().error).toBeNull();
   });
 
   it("clears the pending MFA retry action and error when the code is edited", async () => {

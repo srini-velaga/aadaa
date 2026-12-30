@@ -12,6 +12,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    open_section,
     running,
     sign_in,
 )
@@ -186,7 +187,11 @@ def test_browser_category_rules(
         page.get_by_label("Category", exact=True).select_option(label="Groceries")
         expect(rows).to_have_count(1)
 
-        page.goto(url + "/settings")
+        # The details lead to the section, which opens by itself.
+        page.get_by_label("Category", exact=True).select_option(label="Dining")
+        rows.first.click()
+        detail.get_by_role("link", name="Change it in Settings").click()
+        expect(page).to_have_url(url + "/settings#categories")
         section = page.get_by_role("region", name="Categories you always use")
         items = section.get_by_role("listitem")
         expect(items).to_have_count(2)
@@ -239,5 +244,6 @@ def test_browser_category_rules(
         second.goto(url + "/sign-in")
         sign_in(second, list(USERS)[1])
         second.goto(url + "/settings")
+        open_section(second, "Categories & rules")
         expect(second.get_by_text("None yet.")).to_be_visible()
         browser.close()

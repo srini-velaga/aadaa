@@ -12,6 +12,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    open_section,
     running,
     sign_in,
 )
@@ -135,6 +136,7 @@ def test_browser_own_categories(
         page.unroute("**/v1/categories")
 
         page.goto(url + "/settings")
+        open_section(page, "Categories & rules")
         own = page.get_by_role("region", name="Your own categories")
         rules = page.get_by_role("region", name="Categories you always use")
         items = own.get_by_role("listitem")

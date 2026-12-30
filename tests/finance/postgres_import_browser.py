@@ -704,7 +704,7 @@ def test_browser_import_problems(
         # Someone else sees none of it.
         page.goto(url + "/sign-in")
         page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("button", name="Confirm sign out").click()
+        page.get_by_text("You’re signed out.").wait_for()
         page.goto(url + "/transactions/import")
         expect(main.get_by_label("Email address")).to_be_visible()
         expect(file).to_have_count(0)

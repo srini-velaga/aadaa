@@ -64,6 +64,13 @@ function subscribe(listener: () => void) {
 
 export const lastDeletion = () => current;
 
+/** The last outcome that was on screen, which is no news on a later visit. */
+let told: DeletionRequest | null = null;
+export const lastTold = () => told;
+export function noteTold(request: DeletionRequest | null) {
+  told = request;
+}
+
 export const useDeletion = () =>
   useSyncExternalStore(subscribe, lastDeletion, () => null);
 

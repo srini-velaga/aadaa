@@ -6,7 +6,7 @@ import { AuthPreviewClient } from "./preview-client";
 export const metadata = {
   title: "Authentication preview · aadaa",
   description:
-    "Standalone synthetic fixture preview for aadaa sign-in, identity verification, MFA challenge, loading/error/retry states, and sign-out confirmation.",
+    "Standalone synthetic fixture preview for aadaa sign-in, identity verification, MFA challenge, loading/error/retry states, and sign-out.",
 };
 
 export default function AuthPreviewPage() {
@@ -32,8 +32,7 @@ export default function AuthPreviewPage() {
           </h1>
           <p className="mt-3 text-sm leading-6 text-muted sm:text-base">
             Preview sign-in, identity verification, multi-factor verification,
-            pending/error/retry feedback, and sign-out confirmation with mock
-            callbacks only.
+            pending/error/retry feedback, and sign-out with mock callbacks only.
           </p>
         </section>
 

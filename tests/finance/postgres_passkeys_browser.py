@@ -148,11 +148,8 @@ def test_passkeys(
         def sign_out() -> None:
             page.goto(f"{SITE}/sign-in")
             page.get_by_role("button", name="Sign out", exact=True).click()
-            sure = page.get_by_role("alertdialog")
-            sure.get_by_role("button", name="Sign out").click()
-            page.wait_for_url(re.compile(r"/$"))
+            page.get_by_text("You’re signed out.").wait_for()
             assert session() is None
-            page.goto(f"{SITE}/sign-in")
 
         alert = page.locator("main [role=alert]")
         passkeys = page.get_by_role("region", name="Passkeys")
@@ -171,6 +168,9 @@ def test_passkeys(
         page.wait_for_url(f"{SITE}/overview")
         expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
         expect(offer).to_be_visible()
+        # It opens the section, also for someone who is on that page already.
+        page.goto(f"{SITE}/settings")
+        expect(page.get_by_role("radio", name="System")).to_be_visible()
         offer.get_by_role("link", name="Set up a passkey").click()
 
         # A device that does not recognize the person makes none.

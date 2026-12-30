@@ -3,7 +3,8 @@ import type { AuthPendingAction } from "./auth.types";
 interface AuthCopy {
   lastStep: string;
   pending: Record<Exclude<AuthPendingAction, null>, string>;
-  signedOut: { title: string; detail: string; announcement: string };
+  signedOut: string;
+  elsewhere: { title: string; detail: string; announcement: string };
   expired: { title: string; detail: string; announcement: string };
   inactive: { title: string; detail: string; announcement: string };
   noAccess: { title: string; detail: string; announcement: string };
@@ -11,7 +12,6 @@ interface AuthCopy {
   verify: { title: string; resend: string };
   mfa: { intro: (email: string) => string; label: string; invalid: string };
   signedIn: { title: string; intro: string };
-  signOut: string;
 }
 
 export const PREVIEW_COPY: AuthCopy = {
@@ -26,11 +26,11 @@ export const PREVIEW_COPY: AuthCopy = {
     refreshing_challenge: "Requesting new synthetic code…",
     signing_out: "Signing out…",
   },
-  signedOut: {
-    title: "You have signed out",
-    detail:
-      "Your preview session has ended and in-memory demo state was cleared.",
-    announcement: "You have signed out. Your preview session has ended.",
+  signedOut: "You’re signed out.",
+  elsewhere: {
+    title: "You signed out in another tab",
+    detail: "The preview has only one.",
+    announcement: "You signed out in another tab.",
   },
   expired: {
     title: "Preview session expired",
@@ -66,8 +66,6 @@ export const PREVIEW_COPY: AuthCopy = {
     intro:
       "All authentication UI steps completed in memory. No real session cookie, token, or database access is active.",
   },
-  signOut:
-    "This ends this preview session and clears all in-memory demo inputs. In the live app, signing out will revoke your session token.",
 };
 
 export const LIVE_COPY: AuthCopy = {
@@ -82,10 +80,11 @@ export const LIVE_COPY: AuthCopy = {
     refreshing_challenge: "Starting again…",
     signing_out: "Signing out…",
   },
-  signedOut: {
-    title: "You have signed out",
+  signedOut: "You’re signed out.",
+  elsewhere: {
+    title: "You signed out in another tab",
     detail: "This browser no longer shows your private data.",
-    announcement: "You have signed out.",
+    announcement: "You signed out in another tab.",
   },
   expired: {
     title: "Your session ended",
@@ -122,6 +121,4 @@ export const LIVE_COPY: AuthCopy = {
     intro:
       "Every tab of this browser stays signed in until you sign out, or until aadaa is not used for 30 minutes.",
   },
-  signOut:
-    "This ends your session and clears your private data from every tab of this browser.",
 };

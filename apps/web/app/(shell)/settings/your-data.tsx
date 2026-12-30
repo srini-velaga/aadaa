@@ -1,25 +1,69 @@
 "use client";
 
-import { Download, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { useAttention } from "../../components/attention";
 import { validateAuthenticatorCode } from "../../components/auth/auth.validation";
 import { CodeForm } from "../../components/auth/code-form";
 import { saveFile } from "../../components/save-file";
 import {
   ERROR_BOX_CLASS,
-  ICON_CLASS,
   NOTICE_BOX_CLASS,
   SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
-import { type DeletionRequest, isUnsure } from "./deletion";
+import { type DeletionRequest, isUnsure, lastTold, noteTold } from "./deletion";
 import type { PrivacySource } from "./private";
 
 type Task = "download" | "delete";
 
 const CODE_LABEL = "New code from your authenticator app";
 const LIST_CLASS = "mt-2 list-disc space-y-1 pl-5";
+
+/** A line that opens what it names. */
+function Line({
+  id,
+  open,
+  busy,
+  note,
+  danger = false,
+  buttonRef,
+  onPress,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  busy: boolean;
+  note: string;
+  danger?: boolean;
+  buttonRef: React.Ref<HTMLButtonElement>;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <h3>
+        <button
+          id={id}
+          ref={buttonRef}
+          type="button"
+          aria-expanded={open}
+          aria-disabled={busy}
+          onClick={onPress}
+          className={`group flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-disabled:cursor-progress ${danger ? "text-error" : ""}`}
+        >
+          {children}
+          <ChevronRight
+            size={18}
+            aria-hidden
+            className="shrink-0 text-muted group-aria-expanded:rotate-90"
+          />
+        </button>
+      </h3>
+      {open ? null : <p className="text-sm leading-6 text-muted">{note}</p>}
+    </>
+  );
+}
 
 /** Lets the person who is signed in take their data or delete it. */
 export function YourData({
@@ -33,8 +77,8 @@ export function YourData({
   onDeleted: () => void;
 }) {
   const id = useId();
-  const downloadRef = useRef<HTMLHeadingElement>(null);
-  const deleteRef = useRef<HTMLHeadingElement>(null);
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
   const warningRef = useRef<HTMLHeadingElement>(null);
   const [task, setTask] = useState<Task | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -45,6 +89,16 @@ export function YourData({
   const [agreed, setAgreed] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // A refusal is news once, also if it came while another page was open.
+  const [known] = useState(lastTold);
+  useEffect(() => {
+    if (!deleting) noteTold(deletion);
+  }, [deletion, deleting]);
+  useAttention(
+    deleting ? "waiting" : unsure || deletion !== known ? deletion : null,
+  );
+  useAttention(refusal);
+  useAttention(saved);
   const unsureRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -56,6 +110,11 @@ export function YourData({
     setAgreed(false);
     setRefusal(null);
     setSaved(false);
+  }
+
+  // The lines stay focusable while busy, so that a failure keeps the person's place.
+  function press(pressed: Task) {
+    if (!busy) begin(task === pressed ? null : pressed);
   }
 
   function cancel() {
@@ -107,40 +166,36 @@ export function YourData({
       Cancel
     </button>
   );
-  const section = {
-    className: `${TILE_CLASS} text-ink`,
-  };
-  const heading = {
-    tabIndex: -1,
-    className:
-      "w-fit rounded-lg mt-4 text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink",
-  };
+  const part = "border-t border-hairline py-3";
 
   return (
-    <div
-      // Side by side they are equally tall, until one of them opens.
-      className={`grid gap-4 wrap-anywhere lg:grid-cols-2 ${task ? "items-start" : ""}`}
-    >
-      <section {...section} aria-labelledby={`${id}-download`}>
-        <span aria-hidden="true" className={ICON_CLASS}>
-          <Download size={20} />
-        </span>
-        <h2 {...heading} id={`${id}-download`} ref={downloadRef}>
-          Download your data
-        </h2>
-        <div className="mt-3 space-y-3 leading-7 text-muted">
-          <p>
-            You get one ZIP file with your accounts, balances, transactions,
-            your changes to them, holdings, bank connections, a list of your
-            uploads, and our records of what you did and which pages you opened.
-            Each opens in a spreadsheet.
-          </p>
-          <p>
-            It leaves out your sign-in details, the keys to your bank
-            connections, uploads you have not confirmed, and technical records
-            of our background work.
-          </p>
-        </div>
+    <>
+      <section className={part} aria-labelledby={`${id}-download`}>
+        <Line
+          id={`${id}-download`}
+          open={task === "download"}
+          busy={busy}
+          note="A copy in one ZIP file. Asks for a code from your authenticator app."
+          buttonRef={downloadRef}
+          onPress={() => press("download")}
+        >
+          Download my data
+        </Line>
+        {task === "download" ? (
+          <div className="mt-1 space-y-3 text-sm leading-6 text-muted">
+            <p>
+              You get one ZIP file with your accounts, balances, transactions,
+              your changes to them, holdings, bank connections, a list of your
+              uploads, and our records of what you did and which pages you
+              opened. Each opens in a spreadsheet.
+            </p>
+            <p>
+              It leaves out your sign-in details, the keys to your bank
+              connections, uploads you have not confirmed, and technical records
+              of our background work.
+            </p>
+          </div>
+        ) : null}
         <p
           role="status"
           className={
@@ -165,40 +220,36 @@ export function YourData({
             />
             {cancelButton}
           </>
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => begin("download")}
-            className={`${SECONDARY_BUTTON_CLASS} mt-5`}
-          >
-            Download my data
-          </button>
-        )}
+        ) : null}
       </section>
 
-      <section {...section} aria-labelledby={`${id}-delete`}>
-        <span aria-hidden="true" className={ICON_CLASS}>
-          <Trash2 size={20} />
-        </span>
-        <h2 {...heading} id={`${id}-delete`} ref={deleteRef}>
+      <section className={`${part} pb-0`} aria-labelledby={`${id}-delete`}>
+        <Line
+          id={`${id}-delete`}
+          open={task === "delete"}
+          busy={busy}
+          note="All your data and your sign-in, for good. You see what goes and confirm first."
+          danger
+          buttonRef={deleteRef}
+          onPress={() => press("delete")}
+        >
           Delete everything
-        </h2>
-        <p className="mt-3 leading-7 text-muted">
-          Erases all your data and your sign-in. This can’t be undone, so
-          download your data first if you want to keep a copy.
-        </p>
+        </Line>
         {task === "delete" ? (
           <>
-            <div className="mt-6 space-y-5 text-sm leading-6">
+            <p className="mt-1 text-sm leading-6 text-muted">
+              Erases all your data and your sign-in. This can’t be undone, so
+              download your data first if you want to keep a copy.
+            </p>
+            <div className="mt-5 space-y-5 text-sm leading-6">
               <div>
-                <h3
+                <h4
                   ref={warningRef}
                   tabIndex={-1}
                   className="w-fit rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   What is erased
-                </h3>
+                </h4>
                 <ul className={LIST_CLASS}>
                   <li>
                     Your accounts, balances, transactions, holdings and uploads,
@@ -219,7 +270,7 @@ export function YourData({
                 </ul>
               </div>
               <div>
-                <h3 className="font-semibold">What stays</h3>
+                <h4 className="font-semibold">What stays</h4>
                 <ul className={LIST_CLASS}>
                   <li>
                     A small record of the deletion: a random ID and dates. It
@@ -304,17 +355,8 @@ export function YourData({
             />
             {cancelButton}
           </>
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => begin("delete")}
-            className={`${SECONDARY_BUTTON_CLASS} mt-5`}
-          >
-            Delete everything
-          </button>
-        )}
+        ) : null}
       </section>
-    </div>
+    </>
   );
 }

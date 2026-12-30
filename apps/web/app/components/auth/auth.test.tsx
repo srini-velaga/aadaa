@@ -106,8 +106,7 @@ describe("authentication UI state coverage and accessibility", () => {
       <AuthPanel state={syntheticSignedOutAfterSignOutState} />,
     );
 
-    expect(html).toContain("You have signed out");
-    expect(html).toContain("preview session has ended");
+    expect(html).toContain("You’re signed out.");
     expect(html).toContain("Sign in to aadaa");
     expect(html).toContain('role="status"');
   });
@@ -269,7 +268,6 @@ describe("authentication UI state coverage and accessibility", () => {
     const signingOutHtml = renderToStaticMarkup(
       <AuthPanel
         state={syntheticAuthenticatedState}
-        initialSignOutDialogOpen={true}
         pendingAction="signing_out"
       />,
     );
@@ -277,7 +275,7 @@ describe("authentication UI state coverage and accessibility", () => {
     expect(signingOutHtml).toContain("Signing out…");
   });
 
-  it("renders authenticated preview state and accessible sign-out confirmation dialog", () => {
+  it("renders authenticated preview state and signs out without asking first", () => {
     const signedInHtml = renderToStaticMarkup(
       <AuthPanel state={syntheticAuthenticatedState} />,
     );
@@ -287,17 +285,7 @@ describe("authentication UI state coverage and accessibility", () => {
     expect(signedInHtml).toContain("MFA verified");
     expect(signedInHtml).toContain("No real session cookie");
     expect(signedInHtml).toContain("Sign out");
-
-    const dialogHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticAuthenticatedState}
-        initialSignOutDialogOpen={true}
-      />,
-    );
-    expect(dialogHtml).toContain('role="alertdialog"');
-    expect(dialogHtml).toContain("Confirm sign out");
-    expect(dialogHtml).toContain("Cancel");
-    expect(dialogHtml).toContain("ends this preview session");
+    expect(signedInHtml).not.toContain("alertdialog");
   });
 
   it("renders the standalone aadaa preview page with synthetic banner and controls", () => {
