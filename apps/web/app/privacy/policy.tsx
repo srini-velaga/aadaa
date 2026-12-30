@@ -120,7 +120,7 @@ export function Policy() {
             ],
             [
               "Transactions",
-              "Dates, amount, merchant and category, the changes you make, the categories and keywords you add, and which alerts you have read.",
+              "Dates, amount, merchant and category, the changes you make, the categories and keywords you add, which alerts you have read, and what you watch, with its name and monthly target.",
               "From files you upload, or your bank.",
             ],
             [

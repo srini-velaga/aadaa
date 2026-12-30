@@ -10,6 +10,7 @@ import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
 import { inTurn } from "../transactions/private";
+import { watchSource } from "../trends/watches";
 import { together } from "../../components/overview/payments";
 import { cashAheadSource } from "../trends/cash-ahead";
 import { goalSource } from "../trends/goals";
@@ -63,6 +64,7 @@ export function privateSource(session: Session): OverviewSource {
         ),
       ),
     openTransactions: (filters) => handOver(session, filters),
+    watches: watchSource(session),
     loadBreakdown: (interval) =>
       readPrivate(session, (api, options) =>
         api.GET("/v1/cash-flow/breakdown", {

@@ -38,6 +38,7 @@ import {
 import { PeriodChoice } from "./period-choice";
 
 import { FailedTile, LoadingTile } from "./tile";
+import type { WatchSource } from "../watching/model";
 
 /** Null means that something could not be loaded. */
 export interface OverviewSource extends DetailSource {
@@ -77,6 +78,8 @@ export interface OverviewSource extends DetailSource {
   loadAhead: () => Promise<Forecast | null>;
   /** The purchases behind one month of the estimate. */
   loadAheadMonth: LoadMonth;
+  /** Left out in the demo, where nothing can be saved. */
+  watches?: WatchSource;
   /** Left out in the demo, where the address says which transactions to show. */
   openTransactions?: OpenTransactions;
 }

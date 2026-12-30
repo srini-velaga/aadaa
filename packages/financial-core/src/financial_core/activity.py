@@ -65,6 +65,11 @@ class Activity(StrEnum):
     OWN_CATEGORY_CHANGED = "own_category_changed"
     OWN_CATEGORY_REMOVED = "own_category_removed"
 
+    # The record is the watch. Never its name, its target or what is in it.
+    WATCH_ADDED = "watch_added"
+    WATCH_CHANGED = "watch_changed"
+    WATCH_REMOVED = "watch_removed"
+
     # The record is the account. Never which card it is.
     CARD_PICKED = "card_picked"
     CARD_PICK_REMOVED = "card_pick_removed"

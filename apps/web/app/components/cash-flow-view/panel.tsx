@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { useState } from "react";
 import type { components } from "@finance/api-client";
 import { ledgerLink, type OpenTransactions } from "../overview/period";
 import { Trend } from "./trend";
 import { money } from "../overview/format";
+import { useCategories } from "../category-list";
+import type { Member } from "../watching/model";
 import {
   trendStart,
   categoryAmount,
@@ -25,11 +27,42 @@ import { Pending } from "./requests";
 const row =
   "flex min-h-13 w-full items-center justify-between gap-3 rounded-xl px-2.5 text-left font-semibold hover:bg-on-ink-raised aria-expanded:bg-on-ink-raised";
 
+/** Keeping an eye on a merchant or a category, without a budget. */
+export interface Watch {
+  has: (member: Member) => boolean;
+  open: (member: Member) => void;
+}
+
+function WatchButton({
+  watch,
+  member,
+  name,
+}: {
+  watch: Watch;
+  member: Member;
+  name: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      onClick={() => watch.open(member)}
+      className="inline-flex min-h-11 items-center gap-2 rounded-full bg-on-ink-control px-4 font-semibold hover:bg-on-ink-raised focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      <Eye size={18} aria-hidden />
+      {watch.has(member) ? "Watching" : "Watch"}
+      <span className="sr-only"> {name}</span>
+    </button>
+  );
+}
+
 function Vendors({
+  watch,
   vendors,
   start,
   compare,
 }: {
+  watch?: Watch;
   vendors: Vendor[];
   start: string;
   compare: boolean;
@@ -71,6 +104,15 @@ function Vendors({
                   </li>
                 ))}
                 {v.truncated && <li>Newest 50</li>}
+                {watch && v.name && v.key && (
+                  <li className="py-2">
+                    <WatchButton
+                      watch={watch}
+                      member={{ kind: "merchant", id: v.name, key: v.key }}
+                      name={v.name}
+                    />
+                  </li>
+                )}
               </ul>
             )}
           </li>
@@ -95,7 +137,9 @@ export function Panel({
   jump,
   answer,
   retry,
+  watch,
 }: {
+  watch?: Watch;
   usual?: string;
   line: Line;
   periods: Period[];
@@ -112,6 +156,8 @@ export function Panel({
   retry: () => void;
 }) {
   const p = periods[at];
+  const categories = useCategories();
+  const category = categories.find(({ id }) => id === line.category);
   const change = categoryChange(p, line.key, periods[at - 1]);
   const first = trendStart(end);
   const last = new Date(p.end);
@@ -209,10 +255,20 @@ export function Panel({
               )
             }
           />
+          {watch && category?.spending && (
+            <div className="mt-3">
+              <WatchButton
+                watch={watch}
+                member={{ kind: "category", id: category.id }}
+                name={line.name}
+              />
+            </div>
+          )}
           {p.spending !== null &&
             (answer ? (
               <Vendors
                 key={p.period + line.key}
+                watch={watch}
                 vendors={answer.vendors}
                 start={p.start}
                 compare={compare}

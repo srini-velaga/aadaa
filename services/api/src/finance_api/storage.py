@@ -20,6 +20,7 @@ from database.models import (
     Observation,
     OwnCategory,
     TransactionRow,
+    WatchRow,
 )
 
 UPLOADED_TRANSACTIONS = 50_000
@@ -28,6 +29,7 @@ ACCOUNTS = 200
 BALANCES = 20_000
 CATEGORIES = 100
 CARD_RATES = 200
+WATCHES = 50
 CONFIRMATIONS_AN_HOUR = 30
 
 
@@ -89,6 +91,12 @@ def check_card_rates(conn: Connection, owner: UUID) -> None:
     added = select(func.count()).where(AddedCardRate.owner_id == owner)
     if _count(conn, added) > CARD_RATES:
         _refuse(f"You can add {CARD_RATES} rates to your cards")
+
+
+def check_watches(conn: Connection, owner: UUID) -> None:
+    added = select(func.count()).where(WatchRow.owner_id == owner)
+    if _count(conn, added) > WATCHES:
+        _refuse(f"You can watch {WATCHES} things")
 
 
 def check_confirmations(conn: Connection, owner: UUID) -> None:

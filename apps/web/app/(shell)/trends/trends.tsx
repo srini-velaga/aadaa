@@ -2,7 +2,7 @@
 
 import { PeriodTotals } from "./period-totals";
 import type { components } from "@finance/api-client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
 import type { Period } from "../../components/cash-flow-view/model";
 import {
@@ -34,6 +34,10 @@ import { ExpectedIncome } from "../../components/paydays/expected-income";
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
 import { Retry, Section, useAnswer, useRequest } from "../../components/report";
 import { PageTitle } from "../../components/shell";
+import { has } from "../../components/watching/model";
+import { useWatches } from "../../components/watching/use-watches";
+import { WatchForm, type Asked } from "../../components/watching/watch-form";
+import { Watching } from "../../components/watching/watching";
 import {
   Frame,
   SpendingScene,
@@ -164,10 +168,10 @@ export function Trends({
   });
   const names = useAnswer(accounts) ?? null;
   const list = useAnswer(alerts);
-  const known = list ? knownAlerts(list) : [];
+  const spendingAlerts = list ? knownAlerts(list) : [];
   const { dialog, show, expand } = useCashFlow(
     source,
-    known,
+    spendingAlerts,
     section === "Forecast" || section === "Review" ? section : "Trends",
   );
   const history = useRequest(flow, source.loadCashFlow);
@@ -187,6 +191,20 @@ export function Trends({
   const usable = paced === undefined || !!paced?.through;
   const [chosen, chooseView] = useState<SpendingChoice>();
   const view = chosen ?? (usable ? "This month" : "History");
+  const watches = useWatches(source.watches);
+  const watchList = watches.report?.watches ?? [];
+  const [asked, ask] = useState<Asked>();
+  const [said, say] = useState("");
+  const watching = useRef<HTMLDivElement>(null);
+  const changed = useRef(false);
+  useEffect(() => {
+    // A row that is gone can't take the focus back when its window closes. Only once,
+    // because the next report can be there for another month.
+    if (!changed.current) return;
+    changed.current = false;
+    if (document.activeElement === document.body)
+      watching.current?.focus({ preventScroll: true });
+  }, [watches.report]);
   const calendar = section === "Spending" || section === "Cash flow";
   return (
     <div className="wrap-anywhere">
@@ -231,25 +249,55 @@ export function Trends({
           target={alert}
           section={section === "Cash flow" ? section : "Spending"}
           source={source}
-          alerts={known}
-          coverage={(period, asOf) =>
-            // Not twice, where the scene has the same month.
-            (section !== "Spending" ||
-              view !== "This month" ||
-              period.period !== paced?.month) && (
-              <PeriodCoverage
-                source={source}
-                accounts={names}
-                period={period}
-                asOf={asOf}
-                above={
-                  section === "Spending" && view === "History"
-                    ? (shown ?? undefined)
-                    : undefined
-                }
-              />
-            )
+          alerts={spendingAlerts}
+          watch={
+            // Without the list, nobody can tell what is watched already.
+            watches.report && {
+              has: (member) => watchList.some((watch) => has(watch, member)),
+              open: (member) => ask({ member }),
+            }
           }
+          coverage={(period, asOf) => (
+            <>
+              {source.watches && (
+                <div
+                  ref={watching}
+                  tabIndex={-1}
+                  hidden={section !== "Spending"}
+                  className="rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  <Watching
+                    watches={watches}
+                    // Targets are for one month, so a quarter shows the latest one.
+                    month={
+                      period && /^\d{4}-\d{2}$/.test(period.period)
+                        ? period.period
+                        : undefined
+                    }
+                    onOpen={source.openTransactions}
+                    onEdit={(watch) => ask({ watch })}
+                  />
+                </div>
+              )}
+              {/* Not twice, where the scene has the same month. */}
+              {period &&
+                (section !== "Spending" ||
+                  view !== "This month" ||
+                  period.period !== paced?.month) && (
+                  <PeriodCoverage
+                    source={source}
+                    accounts={names}
+                    period={period}
+                    asOf={asOf}
+                    above={
+                      section === "Spending" && view === "History"
+                        ? (shown ?? undefined)
+                        : undefined
+                    }
+                  />
+                )}
+            </>
+          )}
         />
         {section === "Spending" && (
           <details
@@ -347,7 +395,27 @@ export function Trends({
           />
         </div>
       )}
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       {dialog}
+      {asked && source.watches && (
+        <WatchForm
+          asked={asked}
+          known={watchList}
+          loading={watches.loading}
+          source={source.watches}
+          onSaved={(message) => {
+            say(message);
+            changed.current = true;
+            watches.refresh();
+          }}
+          onClose={(failed) => {
+            ask(undefined);
+            if (failed) watches.refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

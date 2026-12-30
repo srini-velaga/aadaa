@@ -40,6 +40,7 @@ from .recap import router as recap
 from .recurring import router as recurring
 from .review import router as review
 from .transactions import router as transactions
+from .watches import router as watches
 
 app = create_app("Finance api")
 app.include_router(router)
@@ -49,6 +50,7 @@ app.include_router(bulk_categories)
 app.include_router(downloads)
 app.include_router(category_rules)
 app.include_router(own_categories)
+app.include_router(watches)
 app.include_router(holdings)
 app.include_router(overview)
 app.include_router(review)

@@ -250,6 +250,8 @@ ERASABLE = (
     "securities",
     "sync_jobs",
     "transactions",
+    "watch_members",
+    "watches",
 )
 ERASE = """
 GRANT SELECT ({key}), DELETE ON public.{table} TO finance_worker;
