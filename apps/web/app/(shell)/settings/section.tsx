@@ -13,6 +13,16 @@ export function SectionTile({ children }: { children: ReactNode }) {
   );
 }
 
+/** Opens a section of the page that is on screen. False if there is none. */
+export function openSection(id: string) {
+  const section = document.getElementById(id);
+  if (!(section instanceof HTMLDetailsElement)) return false;
+  section.open = true;
+  section.querySelector("summary")?.focus({ preventScroll: true });
+  section.scrollIntoView();
+  return true;
+}
+
 /**
  * One line of Settings that opens in place and closes the others. A link to its id
  * opens it too.
@@ -23,7 +33,7 @@ export function Section({
   note,
   icon,
   open = false,
-  openNow = false,
+  attention,
   lazy = false,
   children,
 }: {
@@ -33,8 +43,8 @@ export function Section({
   icon: ReactNode;
   /** Open from the start. */
   open?: boolean;
-  /** Something in it needs the person, so it opens in place of the others. */
-  openNow?: boolean;
+  /** What in it needs the person. Each new one opens it in place of the others. */
+  attention?: string;
   /** Nothing inside is loaded before it opens. */
   lazy?: boolean;
   children: ReactNode;
@@ -44,15 +54,11 @@ export function Section({
 
   // The browser keeps track of which one is open, and `open` never changes here.
   useEffect(() => {
-    if (openNow && root.current) root.current.open = true;
-  }, [openNow]);
+    if (attention && root.current) root.current.open = true;
+  }, [attention]);
   useEffect(() => {
     function follow() {
-      const section = root.current;
-      if (!section || window.location.hash !== `#${id}`) return;
-      section.open = true;
-      section.querySelector("summary")?.focus({ preventScroll: true });
-      section.scrollIntoView();
+      if (window.location.hash === `#${id}`) openSection(id);
     }
     follow();
     window.addEventListener("hashchange", follow);

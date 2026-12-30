@@ -61,7 +61,8 @@ function AccountSettings({
         title="Privacy & data"
         note="Privacy policy, download and deletion"
         icon={<CloudDownload size={20} />}
-        openNow={deletion !== null}
+        // An answer opens it again, and only waiting for one doesn't.
+        attention={deletion?.state === "checking" ? "waiting" : deletion?.state}
       >
         <PrivacyPolicy />
         <YourData

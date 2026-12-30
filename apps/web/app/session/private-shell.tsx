@@ -12,7 +12,7 @@ import {
 } from "react";
 import { AfterDeletion } from "../(shell)/settings/after-deletion";
 import {
-  lastDeletion,
+  type ShownDeletion,
   shownDeletion,
   useDeletion,
 } from "../(shell)/settings/deletion";
@@ -40,13 +40,14 @@ const SignInSteps = lazy(() =>
 
 function SignedOut({
   config,
+  deletion,
   leaving,
 }: {
   config: SignInConfig;
+  deletion: ShownDeletion | null;
   /** While a sign-out that began here is on its way, there is nothing to sign in to. */
   leaving: boolean;
 }) {
-  const deletion = shownDeletion(useDeletion());
   if (deletion)
     return (
       <PublicFrame
@@ -103,11 +104,12 @@ export function PrivateShell({
   const confirmed =
     snapshot.flow?.step === "signed_out" &&
     snapshot.flow.reason === "user_signed_out";
+  const deletion = shownDeletion(useDeletion());
   useEffect(() => {
-    // What is known about a deletion they asked for is already in this page's place.
-    if (leaving && confirmed && !shownDeletion(lastDeletion()))
-      router.replace("/sign-in");
-  }, [leaving, confirmed, router]);
+    // What is known about a deletion they asked for is already in this page's place,
+    // until it turns out to be refused.
+    if (leaving && confirmed && !deletion) router.replace("/sign-in");
+  }, [leaving, confirmed, deletion, router]);
   useEffect(() => {
     if (pathname !== "/transactions") dropHandOver();
     if (pathname !== "/accounts") {
@@ -143,6 +145,7 @@ export function PrivateShell({
     return (
       <SignedOut
         config={config}
+        deletion={deletion}
         // After a failure, the sign-in step in this page's place offers to try again.
         leaving={
           leaving && (confirmed || snapshot.pendingAction === "signing_out")

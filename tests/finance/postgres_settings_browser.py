@@ -214,8 +214,23 @@ def test_browser_export_and_deletion(
         expect(page).to_have_url(url + "/transactions")
         expect(unsure).to_be_focused()
 
-        # Whoever signs in next is neither told about it nor moved to another page.
+        # A refusal after signing out leaves nothing to say about the deletion.
         main.get_by_role("link", name="sign in").click()
+        sign_in(page, second)
+        choose_settings(page)
+        open_section(page, "Privacy & data")
+        page.route("**/api/private/v1/me?*", held.append, times=1)
+        open_deletion()
+        with page.expect_request("**/api/private/v1/me?*"):
+            try_to_delete()
+        sign_out(page)
+        expect(waiting).to_be_focused()
+        held.pop().fulfill(status=403)
+        expect(page).to_have_url(url + "/sign-in")
+        expect(main.get_by_text("You’re signed out.")).to_be_visible()
+
+        # Whoever signs in next is neither told about it nor moved to another page.
+        page.wait_for_timeout(1100)
         sign_in(page, second)
         choose_settings(page)
         open_section(page, "Privacy & data")
@@ -242,11 +257,16 @@ def test_browser_export_and_deletion(
             page.goto(url + "/settings")
 
         open_section(page, "Privacy & data")
-        page.route("**/api/private/v1/me?*", fail, times=1)
+        # Someone who opens another section meanwhile still sees the warning.
+        page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
-        try_to_delete()
+        with page.expect_request("**/api/private/v1/me?*"):
+            try_to_delete()
+        open_section(page, "Appearance")
+        expect(main.get_by_label(CODE)).to_be_hidden()
+        fail(held.pop())
         warning = main.get_by_role("alert").filter(has_text="could not confirm")
-        expect(warning).to_be_visible()
+        expect(warning).to_be_focused()
         page.route("**/api/private/v1/me/confirmations", held.append, times=1)
         with page.expect_request("**/api/private/v1/me/confirmations"):
             try_to_delete()

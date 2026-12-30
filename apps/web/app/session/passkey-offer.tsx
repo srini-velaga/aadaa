@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { openSection } from "../(shell)/settings/section";
 import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
@@ -43,7 +44,11 @@ export function PasskeyOffer({ session }: { session: Session }) {
       <div className="flex flex-wrap gap-2">
         <Link
           href="/settings#sign-in-methods"
-          onClick={close}
+          onClick={(event) => {
+            close();
+            // On Settings itself, following the link would only change the address.
+            if (openSection("sign-in-methods")) event.preventDefault();
+          }}
           className={PRIMARY_BUTTON_CLASS}
         >
           Set up a passkey

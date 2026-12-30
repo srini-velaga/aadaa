@@ -168,6 +168,9 @@ def test_passkeys(
         page.wait_for_url(f"{SITE}/overview")
         expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
         expect(offer).to_be_visible()
+        # It opens the section, also for someone who is on that page already.
+        page.goto(f"{SITE}/settings")
+        expect(page.get_by_role("radio", name="System")).to_be_visible()
         offer.get_by_role("link", name="Set up a passkey").click()
 
         # A device that does not recognize the person makes none.
