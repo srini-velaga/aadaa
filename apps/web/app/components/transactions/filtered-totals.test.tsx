@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { FilteredTotals } from "./filtered-totals";
-import { reloadPages } from "./reload-pages";
+import { hasLeft, reloadPages } from "./reload-pages";
 import {
   explorerReducer,
   initialExplorerState,
@@ -228,5 +228,39 @@ describe("reading the same list again", () => {
     load.mockResolvedValueOnce({ ok: true, page: pages[""] });
     load.mockResolvedValueOnce({ ok: false, error: "x" });
     expect(await read(2)).toEqual({ ok: false, error: "x" });
+  });
+});
+
+describe("a row after its category changed", () => {
+  const [some] = syntheticTransactions;
+  const row = (id: string, date: string, pending = false) => ({
+    ...some,
+    id,
+    date,
+    status: pending ? ("pending" as const) : ("posted" as const),
+  });
+  const page = (
+    items: TransactionPage["items"],
+    nextCursor: string | null = "more",
+  ): TransactionPage => ({ items, nextCursor, coverageGaps: [] });
+  const changed = row("changed", "2026-05-10");
+
+  it("has left when the list went past its place, or ended", () => {
+    const newer = row("a", "2026-05-12");
+    expect(hasLeft(page([newer], null), changed)).toBe(true);
+    expect(hasLeft(page([]), changed)).toBe(false);
+    expect(hasLeft(page([newer, row("b", "2026-05-09")]), changed)).toBe(true);
+    const pending = row("changed", "2026-05-10", true);
+    expect(hasLeft(page([row("a", "2026-05-12")]), pending)).toBe(true);
+  });
+
+  it("may only have moved down when newer ones arrived", () => {
+    expect(hasLeft(page([changed], null), changed)).toBe(false);
+    for (const last of [
+      row("a", "2026-05-12"),
+      row("a", "2026-05-10"),
+      row("a", "2026-05-01", true),
+    ])
+      expect(hasLeft(page([last]), changed)).toBe(false);
   });
 });

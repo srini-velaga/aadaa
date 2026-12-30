@@ -25,7 +25,7 @@ import {
 import { TransactionFiltersForm } from "./transaction-filters";
 import { TransactionAmount, otherSide } from "./transaction-sign";
 import { TransactionResults } from "./transaction-results";
-import { reloadPages } from "./reload-pages";
+import { hasLeft, reloadPages } from "./reload-pages";
 import { repeatsOf } from "./repeats";
 import {
   recurringPath,
@@ -363,7 +363,7 @@ export function TransactionExplorer({
           ? { type: "refreshed", requestId, page: result.page }
           : { type: "refreshFailed", requestId, error: result.error },
       );
-      return result.ok ? result.page.items : undefined;
+      return result.ok ? result.page : undefined;
     },
     [read, request],
   );
@@ -523,8 +523,8 @@ export function TransactionExplorer({
       categoryId,
     );
     // Only the API knows what belongs to a watch.
-    const items = watch && stillMatches ? await refreshed : undefined;
-    const left = !!items && !items.some((item) => item.id === id);
+    const page = watch && stillMatches ? await refreshed : undefined;
+    const left = !!page && hasLeft(page, transaction);
     record({
       status: "saved",
       message: !stillMatches
