@@ -44,7 +44,7 @@ function source() {
     snapshot = next;
     for (const listener of listeners) listener();
   }
-  const signOut = vi.fn(async () => show(SIGNED_OUT));
+  const end = vi.fn(async () => show(SIGNED_OUT));
   const session = {
     // Like the real one, it drops an answer if the session changed meanwhile.
     call: async (send: (...args: unknown[]) => unknown) => {
@@ -59,10 +59,10 @@ function source() {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    signOut,
+    end,
   } as unknown as Session;
   return {
-    ...{ ...api, ...privacySource(session), check, signOut, steps, listeners },
+    ...{ ...api, ...privacySource(session), check, end, steps, listeners },
     signedOut: () => show(SIGNED_OUT),
     asksForCode: () => show({ ...SIGNED_OUT, pendingAction: "signing_in" }),
     /** Someone gives an email code in this tab, and could be anyone. */
@@ -168,7 +168,7 @@ it("signs out once the account is closed", async () => {
     return answer(202);
   });
   await s.deleteEverything("135791");
-  expect(s.signOut).toHaveBeenCalledOnce();
+  expect(s.end).toHaveBeenCalledOnce();
   expect(shown()).toBe("started");
   // Whoever signs in next asked for nothing.
   s.nextPerson();
@@ -188,7 +188,7 @@ it("never calls a deletion refused when its answer is lost", async () => {
   await s.deleteEverything("135791");
   expect(isUnsure(lastDeletion())).toBe(true);
   expect(s.listeners.size).toBe(1);
-  expect(s.signOut).not.toHaveBeenCalled();
+  expect(s.end).not.toHaveBeenCalled();
   s.nextPerson();
 });
 
@@ -204,7 +204,7 @@ it("keeps the outcome when the session ends before the answer", async () => {
     });
     expect(await s.deleteEverything("135791")).toEqual({ state });
     expect(shown()).toBe(state);
-    expect(s.signOut).not.toHaveBeenCalled();
+    expect(s.end).not.toHaveBeenCalled();
     s.nextPerson();
   }
 });
@@ -219,7 +219,7 @@ it("leaves the next person alone when an old answer arrives", async () => {
     });
     await s.deleteEverything("135791");
     expect(shown()).toBeUndefined();
-    expect(s.signOut).not.toHaveBeenCalled();
+    expect(s.end).not.toHaveBeenCalled();
   }
 });
 

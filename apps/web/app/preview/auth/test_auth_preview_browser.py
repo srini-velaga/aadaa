@@ -1,4 +1,4 @@
-"""Playwright Chromium regression tests for the standalone RKI-30 auth preview.
+"""Playwright Chromium regression tests for the sign-in screens, with made-up answers.
 
 Run against the built Next.js app (no backend or database required):
     .venv/bin/python -m pytest -q apps/web/app/preview/auth/test_auth_preview_browser.py
@@ -7,6 +7,7 @@ Run against the built Next.js app (no backend or database required):
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import time
@@ -15,12 +16,20 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, Route, sync_playwright
+from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
 
 WEB_DIR = Path(__file__).resolve().parents[3]
 NEXT_BIN = WEB_DIR / "node_modules" / ".bin" / "next"
-LONG_DOMAIN_EMAIL = f"a@{'a' * 60}.test"
-MASKED_LONG_DOMAIN_EMAIL = f"a••••@{'a' * 60}.test"
+CODE = "246810"
+SCENES = (
+    "returning",
+    "first",
+    "no-passkey",
+    "signed-out",
+    "expired",
+    "canceled",
+    "offline",
+)
 VIEWPORTS: list[tuple[int, int]] = [
     (320, 800),
     (360, 800),
@@ -105,335 +114,271 @@ def chromium_browser() -> Generator[Browser]:
             browser.close()
 
 
-def _advance_to_mfa(page: Page, email: str = "alex.mercer@example.test") -> None:
-    page.get_by_label("Email address (synthetic)").fill(email)
-    page.get_by_role("button", name="Continue to verification").click()
-    page.get_by_role("heading", name="Verify your identity").wait_for()
-    page.get_by_role("button", name="Simulate verified & continue").click()
-    page.get_by_role("heading", name="Multi-factor verification").wait_for()
-
-
-def test_no_js_form_submission_is_inert(
-    chromium_browser: Browser, preview_base_url: str
-) -> None:
-    preview_url = f"{preview_base_url}/preview/auth"
-    context = chromium_browser.new_context(java_script_enabled=False)
-    try:
-        page = context.new_page()
-        post_load_requests: list[str] = []
-        page.goto(preview_url, wait_until="load")
-        page.on(
-            "request",
-            lambda req: post_load_requests.append(f"{req.method} {req.url}"),
-        )
-
-        email_input = page.get_by_label("Email address (synthetic)")
-        assert email_input.get_attribute("name") is None
-        email_input.fill("review@example.test")
-        email_input.press("Enter")
-        page.wait_for_timeout(400)
-
-        assert page.url == preview_url
-        assert "review@" not in page.url
-        assert "review%40" not in page.url
-        assert "demo-identifier" not in page.url
-        assert post_load_requests == []
-        submit_btn = page.get_by_role("button", name="Continue to verification")
-        assert submit_btn.is_disabled()
-    finally:
-        context.close()
-
-    # Probe cloned MFA form with disabled submit button (matching SSR markup) and no JS.
-    js_context = chromium_browser.new_context()
-    try:
-        js_page = js_context.new_page()
-        js_page.goto(preview_url, wait_until="networkidle")
-        js_page.get_by_role("button", name="MFA challenge").click()
-        mfa_form_html = str(
-            js_page.evaluate(
-                """() => {
-                  const form = document.querySelector("form").cloneNode(true);
-                  const btn = form.querySelector('button[type="submit"]');
-                  btn.setAttribute("disabled", "");
-                  return form.outerHTML;
-                }"""
-            )
-        )
-    finally:
-        js_context.close()
-
-    mfa_no_js_context = chromium_browser.new_context(java_script_enabled=False)
-    try:
-        mfa_page = mfa_no_js_context.new_page()
-        probe_url = f"{preview_base_url}/__mfa_no_js_probe"
-
-        def handle_probe(route: Route) -> None:
-            if route.request.url == probe_url:
-                route.fulfill(
-                    status=200,
-                    content_type="text/html",
-                    body=f"<!doctype html><html><body>{mfa_form_html}</body></html>",
-                )
-            else:
-                route.abort()
-
-        mfa_page.route("**/*", handle_probe)
-        mfa_requests: list[str] = []
-        mfa_page.goto(probe_url, wait_until="load")
-        mfa_page.on(
-            "request", lambda req: mfa_requests.append(f"{req.method} {req.url}")
-        )
-
-        mfa_input = mfa_page.locator("input")
-        assert mfa_input.get_attribute("name") is None
-        mfa_input.fill("246810")
-        mfa_input.press("Enter")
-        mfa_page.wait_for_timeout(400)
-
-        assert mfa_page.url == probe_url
-        assert "246810" not in mfa_page.url
-        assert mfa_requests == []
-        assert mfa_page.locator('button[type="submit"]').is_disabled()
-    finally:
-        mfa_no_js_context.close()
-
-
-def test_stale_email_retry_invalidated_on_edit_and_sample_button(
-    chromium_browser: Browser, preview_base_url: str
-) -> None:
-    context = chromium_browser.new_context()
-    try:
-        page = context.new_page()
-        page.goto(f"{preview_base_url}/preview/auth", wait_until="networkidle")
-
-        # Editing the email input invalidates stale sign-in retry.
-        email_input = page.get_by_label("Email address (synthetic)")
-        email_input.fill("first@example.test")
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Continue to verification").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 1
-
-        email_input.fill("second@example.test")
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        assert (
-            page.get_by_role("alert")
-            .filter(has_text="Action could not be completed")
-            .count()
-            == 0
-        )
-        page.get_by_role("button", name="Continue to verification").click()
-        page.get_by_role("heading", name="Verify your identity").wait_for()
-        assert "se••••@example.test" in page.inner_text("main")
-        assert "fi••••@example.test" not in page.inner_text("main")
-
-        # Clicking the sample-email button also invalidates stale sign-in retry.
-        page.get_by_role("button", name="Use a different email").click()
-        email_input = page.get_by_label("Email address (synthetic)")
-        email_input.fill("first@example.test")
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Continue to verification").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-
-        page.get_by_role("button", name="alex.mercer@example.test").click()
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        page.get_by_role("button", name="Continue to verification").click()
-        page.get_by_role("heading", name="Verify your identity").wait_for()
-        assert "al••••@example.test" in page.inner_text("main")
-        assert "fi••••@example.test" not in page.inner_text("main")
-    finally:
-        context.close()
-
-
-def test_native_mfa_paste_accepts_spaced_six_and_rejects_seven_digits(
-    chromium_browser: Browser, preview_base_url: str
-) -> None:
+@pytest.fixture
+def page(chromium_browser: Browser) -> Generator[Page]:
     context = chromium_browser.new_context(
-        permissions=["clipboard-read", "clipboard-write"]
+        viewport={"width": 390, "height": 844},
+        permissions=["clipboard-read", "clipboard-write"],
     )
     try:
-        page = context.new_page()
-        page.goto(f"{preview_base_url}/preview/auth", wait_until="networkidle")
-
-        # Seven digits must NOT be truncated to 246810 and must be rejected.
-        _advance_to_mfa(page)
-        code_input = page.get_by_label("6-digit authenticator code (synthetic)")
-        code_input.click()
-        _native_paste(page, "2468109")
-        assert code_input.input_value() == "2468109"
-        page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("alert").filter(
-            has_text="Verification code must be exactly 6 digits"
-        ).wait_for()
-        assert page.get_by_role(
-            "heading", name="Multi-factor verification"
-        ).is_visible()
-
-        # Spaced 6 digits must normalize to 246810 and succeed.
-        code_input.fill("")
-        code_input.click()
-        _native_paste(page, "246 810")
-        assert code_input.input_value() == "246810"
-        page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("heading", name="Preview session active").wait_for()
+        yield context.new_page()
     finally:
         context.close()
 
 
-def test_long_synthetic_domain_does_not_overflow_responsive_viewports(
-    chromium_browser: Browser, preview_base_url: str
-) -> None:
-    context = chromium_browser.new_context()
-    try:
-        page = context.new_page()
-        page.goto(f"{preview_base_url}/preview/auth", wait_until="networkidle")
-
-        page.get_by_label("Email address (synthetic)").fill(LONG_DOMAIN_EMAIL)
-        page.get_by_role("button", name="Continue to verification").click()
-        page.get_by_role("heading", name="Verify your identity").wait_for()
-
-        def assert_no_overflow(stage: str) -> None:
-            assert MASKED_LONG_DOMAIN_EMAIL in page.inner_text("main")
-            for width, height in VIEWPORTS:
-                page.set_viewport_size({"width": width, "height": height})
-                page.wait_for_timeout(50)
-                metrics = page.evaluate(
-                    """() => ({
-                      innerWidth: window.innerWidth,
-                      docScrollWidth: document.documentElement.scrollWidth,
-                      bodyScrollWidth: document.body.scrollWidth,
-                    })"""
-                )
-                assert metrics["docScrollWidth"] <= metrics["innerWidth"], (
-                    f"{stage} overflowed document at {width}px: {metrics}"
-                )
-                assert metrics["bodyScrollWidth"] <= metrics["innerWidth"], (
-                    f"{stage} overflowed body at {width}px: {metrics}"
-                )
-
-        assert_no_overflow("verification_required")
-
-        page.get_by_role("button", name="Simulate verified & continue").click()
-        page.get_by_role("heading", name="Multi-factor verification").wait_for()
-        assert_no_overflow("mfa_challenge")
-
-        page.get_by_label("6-digit authenticator code (synthetic)").fill("246810")
-        page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("heading", name="Preview session active").wait_for()
-        assert_no_overflow("authenticated")
-    finally:
-        context.close()
+def _open(page: Page, base_url: str, scene: str) -> None:
+    page.goto(f"{base_url}/preview/auth?scene={scene}", wait_until="networkidle")
 
 
-def test_preserves_sign_out_mfa_retry_and_isolation_boundaries(
-    chromium_browser: Browser, preview_base_url: str
-) -> None:
-    context = chromium_browser.new_context()
-    try:
-        page = context.new_page()
-        console_errors: list[str] = []
-        page_errors: list[str] = []
-        external_requests: list[str] = []
-        page.on(
-            "console",
-            lambda msg: (
-                console_errors.append(msg.text) if msg.type == "error" else None
-            ),
-        )
-        page.on("pageerror", lambda err: page_errors.append(str(err)))
-        page.on(
-            "request",
-            lambda req: (
-                external_requests.append(req.url)
-                if not req.url.startswith(preview_base_url)
-                else None
-            ),
-        )
+def _heading(page: Page, name: str) -> Locator:
+    """The only heading of the screen."""
+    heading = page.get_by_role("heading")
+    expect(heading).to_have_count(1)
+    expect(heading).to_have_text(name)
+    return heading
 
-        page.goto(f"{preview_base_url}/preview/auth", wait_until="networkidle")
-        _advance_to_mfa(page)
 
-        # MFA edit clears stale retry and does not replay 246810.
-        code_input = page.get_by_label("6-digit authenticator code (synthetic)")
-        code_input.fill("246810")
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-        code_input.fill("000000")
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("alert").filter(has_text="did not match").wait_for()
+def _button(page: Page, name: str) -> Locator:
+    return page.get_by_role("button", name=name, exact=True)
 
-        # Switching MFA method clears stale retry.
-        code_input.fill("246810")
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Verify code").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-        page.get_by_role("button", name="Use a recovery code instead").click()
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
 
-        # Sign-out Cancel clears stale retry and restores focus to Sign out.
-        page.get_by_role("button", name="Sign-out dialog").click()
-        page.get_by_role("alertdialog").wait_for()
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Confirm sign out").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-        page.get_by_role("button", name="Cancel").click()
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        assert (
-            page.evaluate("document.activeElement?.textContent?.trim()") == "Sign out"
-        )
+def _enter(page: Page, label: str, code: str) -> None:
+    field = page.get_by_label(label, exact=True)
+    expect(field).to_be_focused()
+    field.fill(code)
+    page.keyboard.press("Enter")
 
-        # Sign-out Escape (error alert focused) clears stale retry and restores focus.
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("alertdialog").wait_for()
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Confirm sign out").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-        page.keyboard.press("Escape")
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        assert (
-            page.evaluate("document.activeElement?.textContent?.trim()") == "Sign out"
-        )
 
-        # Normal sign-out Retry without Cancel still succeeds.
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("alertdialog").wait_for()
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Confirm sign out").click()
-        page.get_by_role("button", name="Retry", exact=True).click()
-        page.get_by_role("heading", name="Sign in to aadaa").wait_for()
+def test_returning_with_email(page: Page, preview_base_url: str) -> None:
+    _open(page, preview_base_url, "returning")
+    _heading(page, "Sign in")
+    expect(page.get_by_text("By invitation", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="Privacy policy")).to_be_visible()
+    # One choice to make, and no form or list of steps yet.
+    expect(page.get_by_role("textbox")).to_have_count(0)
+    expect(page.locator("[aria-current=step]")).to_have_count(0)
+    expect(_button(page, "Sign in with a passkey")).to_be_enabled()
 
-        assert (
-            page.evaluate(
-                "localStorage.length === 0 && sessionStorage.length === 0 "
-                "&& document.cookie === ''"
-            )
-            is True
-        )
-        assert external_requests == []
-        assert console_errors == []
-        assert page_errors == []
-    finally:
-        context.close()
+    _button(page, "Continue with email").press("Enter")
+    _heading(page, "Sign in with email")
+    email = page.get_by_label("Email address")
+    expect(email).to_be_focused()
+    assert email.get_attribute("autocomplete") == "email"
+    assert email.get_attribute("name") is None
+    page.keyboard.press("Enter")
+    problem = page.locator("main [role=alert]")
+    expect(problem).to_have_text("Enter an email address to continue.")
+    expect(email).to_be_focused()
+    expect(email).to_have_accessible_description(
+        re.compile("Enter an email address to continue.")
+    )
+    email.fill("alex@example.test")
+    page.keyboard.press("Enter")
+
+    _heading(page, "Check your email")
+    expect(page.get_by_text("a•••@example.test")).to_be_visible()
+    expect(page.get_by_text("alex@example.test")).to_have_count(0)
+    _enter(page, "Email code", "000000")
+    code = page.get_by_label("Email code", exact=True)
+    expect(problem).to_contain_text("wrong or has expired")
+    expect(code).to_be_focused()
+    expect(code).to_have_accessible_description(re.compile("wrong or has expired"))
+
+    # Another code is asked for, and starts with an empty field.
+    _button(page, "Send another code").click()
+    notice = page.get_by_role("status").filter(has_text="New code requested")
+    expect(notice).to_be_visible()
+    expect(code).to_have_value("")
+    expect(problem).to_have_count(0)
+
+    # The address stays for whoever mistyped it.
+    _button(page, "Change email").dblclick()
+    _heading(page, "Sign in with email")
+    expect(email).to_have_value("alex@example.test")
+    _button(page, "Back").click()
+    expect(_heading(page, "Sign in")).to_be_focused()
+    _button(page, "Continue with email").click()
+    _button(page, "Email me a code").click()
+    _enter(page, "Email code", CODE)
+
+    _heading(page, "Open your authenticator")
+    field = page.get_by_label("Authenticator code", exact=True)
+    assert field.get_attribute("autocomplete") == "one-time-code"
+    assert field.get_attribute("inputmode") == "numeric"
+    page.get_by_text("Can’t access your app?").click()
+    expect(page.get_by_text("contact the person who invited you")).to_be_visible()
+    field.click()
+    # A digit too many is refused instead of cut off, and spaces are fine.
+    _native_paste(page, "2468109")
+    assert field.input_value() == "2468109"
+    page.keyboard.press("Enter")
+    expect(problem).to_contain_text("6 digits")
+    expect(field).to_be_focused()
+    field.fill("")
+    _native_paste(page, "246 810")
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("Overview opens here.")).to_be_visible()
+
+
+def test_first_sign_in(page: Page, preview_base_url: str) -> None:
+    _open(page, preview_base_url, "first")
+    _button(page, "First time here?").click()
+    _heading(page, "Welcome to aadaa")
+    expect(page.get_by_text("invited email address")).to_be_visible()
+    expect(page.get_by_role("link", name="Privacy policy")).to_be_visible()
+    page.get_by_label("Email address").fill("alex@example.test")
+    _button(page, "Email me a code").click()
+    _enter(page, "Email code", CODE)
+    expect(_heading(page, "Set up your authenticator")).to_be_focused()
+    expect(page.get_by_role("img", name="QR code")).to_have_count(0)
+    _button(page, "Show my QR code").click()
+    expect(_heading(page, "Set up your authenticator")).to_be_focused()
+    expect(page.get_by_role("img", name="QR code")).to_be_visible()
+    page.get_by_label("Authenticator code", exact=True).fill(CODE)
+    _button(page, "Verify and continue").click()
+    expect(_heading(page, "You’re ready")).to_be_focused()
+    overview = page.get_by_role("link", name="Go to Overview")
+    expect(overview).to_have_attribute("href", "/overview")
+    methods = page.get_by_role("link", name="Review sign-in methods")
+    expect(methods).to_have_attribute("href", "/settings#sign-in-methods")
+    _button(page, "Sign out").click()
+    expect(page.get_by_text("You’re signed out.")).to_be_visible()
+    expect(_heading(page, "Sign in")).to_be_focused()
+
+
+def test_passkey_is_canceled(page: Page, preview_base_url: str) -> None:
+    _open(page, preview_base_url, "signed-out")
+    # The second press of a double click does not cancel it again.
+    _button(page, "Sign in with a passkey").dblclick()
+    page.wait_for_timeout(200)
+    _heading(page, "Use your passkey")
+    expect(page.get_by_text("You’re signed out.")).to_have_count(0)
+    _button(page, "Cancel").click()
+    _heading(page, "Sign in")
+    notice = page.get_by_role("alert").filter(has_text="Passkey sign-in was canceled.")
+    expect(notice).to_be_focused()
+    expect(_button(page, "Try passkey again")).to_be_enabled()
+    _button(page, "Continue with email").click()
+    expect(page.get_by_label("Email address")).to_be_focused()
+    expect(notice).to_have_count(0)
+    # The next one is said again.
+    _button(page, "Back").click()
+    expect(notice).to_have_count(0)
+    _button(page, "Sign in with a passkey").click()
+    expect(_heading(page, "Use your passkey")).to_be_focused()
+    _button(page, "Cancel").click()
+    expect(notice).to_be_focused()
+
+    # The device's own prompt can be closed too, which ends in the same place.
+    _open(page, preview_base_url, "canceled")
+    _heading(page, "Sign in")
+    expect(notice).to_be_visible()
+    expect(_button(page, "Try passkey again")).to_be_enabled()
+
+
+def test_passkey_is_unavailable(page: Page, preview_base_url: str) -> None:
+    _open(page, preview_base_url, "no-passkey")
+    _heading(page, "Sign in with email")
+    expect(page.get_by_label("Email address")).to_be_visible()
+    tile = page.get_by_role("region", name="Sign in with email")
+    expect(tile).not_to_contain_text("passkey")
+    # There is nothing to go back to.
+    expect(_button(page, "Back")).to_have_count(0)
+
+
+def test_expired_email_code(page: Page, preview_base_url: str) -> None:
+    _open(page, preview_base_url, "expired")
+    _heading(page, "This code expired")
+    expect(page.get_by_role("textbox")).to_have_count(0)
+    _button(page, "Send a new code").click()
+    _heading(page, "Check your email")
+    expect(page.get_by_label("Email code", exact=True)).to_be_focused()
+    _open(page, preview_base_url, "expired")
+    _button(page, "Change email").click()
+    _heading(page, "Sign in with email")
+
+
+def test_failure_can_be_tried_again(page: Page, preview_base_url: str) -> None:
+    _open(page, preview_base_url, "offline")
+    page.get_by_label("Email address").fill("alex@example.test")
+    submit = _button(page, "Email me a code")
+    submit.click()
+    problem = page.locator("main [role=alert]")
+    expect(problem).to_contain_text("not available right now")
+    expect(problem).to_be_focused()
+    # The form is still there, so its own button is the way to try again.
+    expect(_button(page, "Retry")).to_have_count(0)
+    expect(page.get_by_label("Email address")).to_have_value("alex@example.test")
+    submit.click()
+    _heading(page, "Check your email")
+
+
+def test_every_screen_fits(page: Page, preview_base_url: str) -> None:
+    """Phones, a desktop, and text twice as large on the smallest phone."""
+    long_email = f"a@{'a' * 60}.test"
+
+    def assert_fits(name: str) -> None:
+        for width, height in VIEWPORTS:
+            page.set_viewport_size({"width": width, "height": height})
+            for size in ("100%", "200%") if width == 320 else ("100%",):
+                page.evaluate("s => document.documentElement.style.fontSize = s", size)
+                # The frame hides what sticks out, so ask the part with the tile too.
+                parts = page.evaluate("""() =>
+                    [document.documentElement, document.querySelector("main")]
+                        .map(part => part.scrollWidth - part.clientWidth)""")
+                assert max(parts) <= 0, f"{name} at {width}px and {size}: {parts}"
+                small = page.evaluate("""() => [...document.querySelectorAll(
+                    "main :is(button, input, a, summary)")]
+                    .filter(e => e.getBoundingClientRect().height < 44)
+                    .map(e => e.textContent)""")
+                assert small == [], f"{name} at {width}px and {size}"
+        page.evaluate("document.documentElement.style.fontSize = ''")
+
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)  # type: ignore[arg-type]
+        for scene in SCENES:
+            _open(page, preview_base_url, scene)
+            assert_fits(scene)
+    _open(page, preview_base_url, "first")
+    _button(page, "First time here?").click()
+    assert_fits("welcome")
+    page.get_by_label("Email address").fill(long_email)
+    _button(page, "Email me a code").click()
+    _heading(page, "Check your email")
+    assert_fits("code")
+    _enter(page, "Email code", CODE)
+    _button(page, "Show my QR code").click()
+    assert_fits("setup")
+    page.get_by_label("Authenticator code", exact=True).fill(CODE)
+    _button(page, "Verify and continue").click()
+    _heading(page, "You’re ready")
+    assert_fits("ready")
+
+
+def test_preview_keeps_to_itself(page: Page, preview_base_url: str) -> None:
+    problems: list[str] = []
+    elsewhere: list[str] = []
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    page.on(
+        "request",
+        lambda r: elsewhere.append(r.url) if "/api/" in r.url else None,
+    )
+    page.on(
+        "request",
+        lambda r: (
+            None if r.url.startswith(preview_base_url) else elsewhere.append(r.url)
+        ),
+    )
+    _open(page, preview_base_url, "no-passkey")
+    page.get_by_label("Email address").fill("alex@example.test")
+    _button(page, "Email me a code").click()
+    _enter(page, "Email code", CODE)
+    _enter(page, "Authenticator code", CODE)
+    expect(page.get_by_text("Overview opens here.")).to_be_visible()
+    stored = "localStorage.length + sessionStorage.length + document.cookie.length"
+    assert page.evaluate(stored) == 0
+    assert (problems, elsewhere) == ([], [])
 
 
 def test_preview_server_env_strips_db_credentials(

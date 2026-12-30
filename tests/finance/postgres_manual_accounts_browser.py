@@ -407,7 +407,7 @@ def test_browser_manual_accounts(
 
         page.keyboard.press("Escape")
         sign_out(page)
-        expect(page).to_have_url(url + "/")
+        expect(page).to_have_url(url + "/sign-in")
         page.goto(url + "/accounts")
         sign_in(page, second)
         expect(sheet).to_contain_text("No accounts yet.")

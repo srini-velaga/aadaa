@@ -14,7 +14,7 @@ Keep it calm, honest and plain. Put few words and few choices on a page: show wh
 | `/overview#accounts` | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here | Made-up accounts, with nothing to add or connect |
 | `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet | The same made-up accounts |
 | `/investments` | What is held, and what has no price? | The same |
-| `/settings` | Appearance and privacy, and with a sign-in how to sign in, download or delete | Appearance and privacy |
+| `/settings` | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy |
 
 The [homepage](#homepage), [sign-in](#sign-in) and the [privacy policy](#privacy-policy) stand outside the menu. Each question has one page, and other pages link to it.
 
@@ -26,7 +26,7 @@ The owner approved this look on December 25, 2026 ([RKI-117](https://linear.app/
 
 Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. Investments has one of each per account. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
 
-A page without figures, such as [Settings](<../apps/web/app/(shell)/settings/your-data.tsx>), has no scene. Its tiles open with a decorative icon on a mint square (`ICON_CLASS`), then the heading. Panels inside a tile are filled with `page` and have no border.
+A page without figures has no scene. [Settings](<../apps/web/app/(shell)/settings/section.tsx>) is two white tiles, at most 736px wide, whose lines open in place, one at a time: Appearance and Categories & rules, then Sign-in methods and Privacy & data. Each line has a decorative icon on a mint square (`ICON_CLASS`), a heading and a few words. Appearance starts open. A link to a section, such as `/settings#categories`, opens it. A message about something the person asked for opens its section beside the open one, so that nothing is missed and nobody is interrupted. Nothing on the page is for operators. Panels inside a tile are filled with `page` and have no border.
 
 Overview has net worth, what needs a decision, the accounts, the month so far and recent activity. The rest of spending, cash flow and what is coming are on [Trends](#trends).
 
@@ -69,7 +69,7 @@ Use ink for text on mint, peach and mist, `night` on wheat, stone and cream, `pa
 
 ### Appearance
 
-aadaa follows the device's light or dark mode on every page, also the public ones, from the first visit. [Settings](<../apps/web/app/(shell)/settings/appearance-choice.tsx>) offers System, Light and Dark with a small preview. The choice stays in the browser and holds one word, never anything about a person or their money. A browser that is too old for `light-dark()` stays light.
+aadaa follows the device's light or dark mode on every page, also the public ones, from the first visit. [Settings](<../apps/web/app/(shell)/settings/appearance-choice.tsx>) offers System, Light and Dark, each with the landscape in its own colors. The choice stays in the browser and holds one word, never anything about a person or their money. A browser that is too old for `light-dark()` stays light.
 
 - The class names are the same in both. [globals.css](../apps/web/app/globals.css) gives every token that changes a light and a dark value, and [palette.ts](../apps/web/app/palette.ts) has the same two. So `white` is the color of a tile, `ink` the color of text, and in the dark they trade places. Don't use `dark:` classes.
 - Use `night` and `paper` only for what is dark in both: the cash flow tile, the ground of a scene, the debt band and what lies behind a dialog. In the dark the cash flow tile has an edge (`night-edge`), so that it stands apart from the page.
@@ -265,7 +265,7 @@ Forecast works without any setup. Below it, four tiles are there for whoever wan
 
 The menu names three places: Overview, Trends and Transactions. On desktop it is a white pill across the top with the current page in ink. Below 1,024px it is a bar at the bottom that stays in view and clears the home indicator. It has three icons without words, a house, a rising line and opposing arrows, each a third of the bar. The current one stands on a mint pill with an edge in `action` and heavier lines, and nothing moves when it changes. A name appears above its icon only under a pointer or with the keyboard, and Escape puts it away. Screen readers always hear it. The bar marks the page, so on every app page below 640px the title is there for screen readers only. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
 
-At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens Settings and Sign out, which asks first. The demo offers Privacy instead of Sign out. Its “Demo” button, beside the profile, is the only place in the app that says what the demo is and links to how it was built. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, at `/overview#accounts` and `/investments`.
+At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens a menu with Settings and Sign out. Pressing outside or Escape closes it. The demo offers Privacy instead of Sign out. Its “Demo” button, beside the profile, is the only place in the app that says what the demo is and links to how it was built. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, at `/overview#accounts` and `/investments`.
 
 When a transaction does not count, mute the merchant and use a regular-weight muted amount. Put a 14px line icon and a short label such as “Pending” under the merchant. Show a matched move once, unsigned, with two arrows and “Checking to Rewards card” in the Account column or phone account line. A single side keeps its sign and says “To” or “From”. Details repeat the label, explain why in one sentence and let you open the other side.
 
@@ -335,7 +335,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
 | `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and sign-in also uses orange. It carries no data.
 
 ## Layout, type and controls
 
@@ -350,7 +350,7 @@ Except for the hills, the fields and the cash flow view, pair [ChartPanel](../ap
 
 Charts stay still, apart from the hills and the fields. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a period is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a period is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`.
 
 ## Homepage
 
@@ -362,7 +362,20 @@ The demo and the private site share the page. It asks the API for nothing, so it
 
 ## Sign-in
 
-[Sign-in](../apps/web/app/components/public-frame.tsx), the authenticator steps and the page after a deletion are white tiles in the homepage's sky, one below the other and at most 576px wide. The homepage's landscape stays at the bottom and keeps its size from step to step. It carries no data and follows the same motion rules. From 640px it has no birds, because they would fly half behind a tile. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
+[Sign-in](../apps/web/app/components/auth/auth-panel.tsx) is one white tile in the homepage's sky, at most 408px wide, with “By invitation” at the top right. The page after a deletion is like it, at most 576px wide. The homepage's landscape stays at the bottom and keeps its size from step to step, and a tall tile stands in front of it. It carries no data and follows the same motion rules. From 640px it has no birds, because they would fly half behind a tile. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
+
+Each screen has one task, one heading and one filled button, and nothing counts the steps. `make dev-web` shows them all with made-up answers at [`/preview/auth`](../apps/web/app/preview/auth/auth-preview.tsx).
+
+- **Sign in** offers the passkey first and “Continue with email” right below it. Where passkeys are off or the browser has none, it is “Sign in with email” at once, and no passkey is mentioned.
+- **First time here?** opens “Welcome to aadaa”, which says what comes next. Everyone takes the same steps after it, so nobody has to pick it. The privacy policy is linked here and wherever an email address is asked for.
+- **Email code** and **Authenticator code** are always called that, so that they can't be mixed up. The address is masked. The page never says whether it has an account, and it always says what to do if no code comes.
+- A refused code is said below its field, which keeps the focus. Once an emailed code is too old, “This code expired” offers a new one or another address, without a field.
+- A passkey that was canceled is a plain notice, not a warning, with “Try passkey again” and email.
+- When a request fails, the button that was pressed tries again. “Retry” is only there when no such button is left, as after a failed sign-out.
+- A returning person goes straight to Overview. Only a first setup ends on “You’re ready”, with the way to Overview and to the sign-in methods in Settings, and with “Sign out”, because there is no menu. It tells a new person to wait until their account is open, because every other page would sign them out before that.
+- The focus goes to the field of a form, and otherwise to the heading. What a button waits for is written on it and announced.
+
+[Signing out](../apps/web/app/session/private-shell.tsx) starts at once and never asks first, because signing in again undoes it. The page gives way to “Signing out…” right away. Only when the session is confirmed to be over does sign-in take its place, with “You’re signed out.” above the heading. There is no page in between, and the line is gone after a reload or another visit. A sign-out that fails says so and offers “Retry”, and never claims that it worked. Other tabs say “You signed out in another tab”. Actions that can’t be undone still ask first and need a fresh code.
 
 ## Privacy policy
 

@@ -15,6 +15,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    open_section,
     running,
     sign_in,
 )
@@ -143,6 +144,7 @@ def test_browser_unlinked_cards(
         settings.goto(url + "/sign-in")
         sign_in(settings, next(iter(USERS)))
         settings.goto(url + "/settings")
+        open_section(settings, "Categories & rules")
         section = settings.get_by_role("region", name="Categories you always use")
         expect(section.get_by_role("listitem")).to_contain_text(
             "Unlinked cards, used for 4 transactions"

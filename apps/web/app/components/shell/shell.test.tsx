@@ -103,18 +103,10 @@ describe("pages without data", () => {
 });
 
 describe("settings page", () => {
-  it("offers only the appearance, privacy and the connection check in the demo", () => {
+  it("offers only the appearance and the privacy policy in the demo", () => {
     const html = renderToStaticMarkup(<Settings />);
     expect(
       [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]),
-    ).toEqual(["Appearance", "Privacy", "Connection"]);
-  });
-
-  it("renders the Connection heading and a Check API button", () => {
-    const html = renderToStaticMarkup(<Settings />);
-    expect(html).toMatch(/<h2[^>]*>Connection<\/h2>/);
-    expect(html).toMatch(
-      /<button\b[^>]*>(?:(?!<\/button>)[\s\S])*Check API<\/button>/,
-    );
+    ).toEqual(["Appearance", "Privacy policy"]);
   });
 });

@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useAttention } from "../attention";
 import type { Outcome, Session } from "../../session/session";
 import {
   ERROR_BOX_CLASS,
   SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
 } from "../transactions/transactions.styles";
 import type { Authenticator, AuthenticatorSetup } from "./auth.types";
 import { validateAuthenticatorCode } from "./auth.validation";
@@ -42,6 +42,8 @@ export function Authenticators({
   const [refusal, setRefusal] = useState<string | null>(null);
   const [cancelProblem, setCancelProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useAttention(refusal ?? cancelProblem ?? notice);
+  useAttention(task?.kind === "setup");
 
   const load = useCallback(async () => {
     const { value, problem } = await actions.list();
@@ -87,6 +89,8 @@ export function Authenticators({
   function finish(message: string | null) {
     begin(null);
     setNotice(message);
+    // The old list must not be used while the new one is on its way.
+    if (message) setList(null);
     void load();
     headingRef.current?.focus();
   }
@@ -113,16 +117,16 @@ export function Authenticators({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className={`${TILE_CLASS} mt-4 text-ink`}
+      className="text-ink"
     >
-      <h2
+      <h3
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className="w-fit rounded-lg text-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         Authenticator apps
-      </h2>
+      </h3>
       <p
         role="status"
         className={
@@ -218,6 +222,7 @@ export function Authenticators({
       {task?.kind === "setup" ? (
         <AuthenticatorSetupForm
           key={task.setup.id}
+          title="Scan this with your authenticator app"
           setup={task.setup}
           disabled={busy}
           refusal={refusal}

@@ -7,12 +7,12 @@ import {
   listPasskeys,
   removePasskey,
 } from "../../session/passkeys";
+import { useAttention } from "../attention";
 import type { Session } from "../../session/session";
 import {
   ERROR_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
 } from "../transactions/transactions.styles";
 import type { Passkey } from "./auth.types";
 import { validateAuthenticatorCode } from "./auth.validation";
@@ -49,6 +49,7 @@ export function Passkeys({
   const [doing, setDoing] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useAttention(refusal ?? notice);
   const busy = doing !== null;
 
   const load = useCallback(async () => {
@@ -78,6 +79,8 @@ export function Passkeys({
   function finish(message: string | null) {
     begin(null);
     setNotice(message);
+    // The old list must not be used while the new one is on its way.
+    if (message) setList(null);
     void load();
     headingRef.current?.focus();
   }
@@ -124,16 +127,16 @@ export function Passkeys({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className={`${TILE_CLASS} mt-4 text-ink`}
+      className="text-ink"
     >
-      <h2
+      <h3
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className="w-fit rounded-lg text-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         Passkeys
-      </h2>
+      </h3>
       <p className="mt-3 text-sm leading-6 text-muted">
         Sign in with your face, your fingerprint or your device’s PIN instead of
         two codes. The codes keep working too.

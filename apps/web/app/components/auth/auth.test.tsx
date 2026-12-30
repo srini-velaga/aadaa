@@ -1,350 +1,250 @@
 import fs from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { AuthPanel } from "./auth-panel";
-import {
-  DEMO_MFA_CODE,
-  DEMO_RECOVERY_CODE,
-  syntheticAuthenticatedState,
-  syntheticMfaActiveState,
-  syntheticMfaExpiredState,
-  syntheticMfaInvalidState,
-  syntheticSignedOutAfterSignOutState,
-  syntheticSignedOutState,
-  syntheticTransientError,
-  syntheticVerificationRequiredState,
-} from "./auth.fixtures";
+import { expect, it } from "vitest";
+import { AuthPanel, type AuthPanelProps } from "./auth-panel";
+import type { AuthErrorState, AuthFlowState } from "./auth.types";
 import {
   maskEmailForDisplay,
-  normalizeMfaInput,
-  validateMfaCode,
+  validateAuthenticatorCode,
+  validateEmailCode,
   validateSignInIdentifier,
 } from "./auth.validation";
-import AuthPreviewPage from "../../preview/auth/page";
 
-describe("authentication UI validation helpers", () => {
-  it("validates synthetic email addresses cleanly without accepting blanks or malformed inputs", () => {
-    expect(validateSignInIdentifier("alex.mercer@example.test")).toEqual({
-      ok: true,
-      value: "alex.mercer@example.test",
-    });
-    expect(validateSignInIdentifier("  ALEX@EXAMPLE.TEST  ")).toEqual({
-      ok: true,
-      value: "alex@example.test",
-    });
+const email = "alex.mercer@example.test";
+const steps = {
+  signedOut: { step: "signed_out" },
+  signedOutByChoice: { step: "signed_out", reason: "user_signed_out" },
+  signedOutElsewhere: { step: "signed_out", reason: "signed_out_elsewhere" },
+  sessionExpired: { step: "signed_out", reason: "session_expired" },
+  noAccess: { step: "signed_out", reason: "no_access" },
+  code: {
+    step: "verification_required",
+    email,
+    sentAt: 0,
+    codeStatus: "active",
+    resendCount: 0,
+  },
+  setupIntro: {
+    step: "authenticator_setup",
+    email,
+    setup: null,
+    codeStatus: "active",
+  },
+  setup: {
+    step: "authenticator_setup",
+    email,
+    setup: {
+      id: "factor-1",
+      qrCode: "data:image/svg+xml,%3Csvg%2F%3E",
+      secret: "JBSWY3DPEHPK3PXP",
+      uri: "otpauth://totp/aadaa?secret=JBSWY3DPEHPK3PXP",
+    },
+    codeStatus: "invalid",
+  },
+  mfa: { step: "mfa_challenge", email, codeStatus: "active" },
+  signedIn: { step: "authenticated", user: { email } },
+} satisfies Record<string, AuthFlowState>;
 
-    expect(validateSignInIdentifier("").ok).toBe(false);
-    expect(validateSignInIdentifier("   ").ok).toBe(false);
-    expect(validateSignInIdentifier("not-an-email").ok).toBe(false);
-    expect(validateSignInIdentifier("missing@domain").ok).toBe(false);
-    expect(validateSignInIdentifier("@example.test").ok).toBe(false);
-  });
+const nothing = () => {};
+const actions = {
+  onSignIn: nothing,
+  onCancelPasskey: nothing,
+  onResendCode: nothing,
+  onVerifyEmailCode: nothing,
+  onStartSetup: nothing,
+  onConfirmSetup: nothing,
+  onVerifyMfa: nothing,
+  onRetry: nothing,
+  onBack: nothing,
+  onSignOut: nothing,
+};
+const withPasskeys = { onUsePasskey: nothing };
 
-  it("validates 6-digit authenticator codes and recovery codes distinctly", () => {
-    expect(validateMfaCode(DEMO_MFA_CODE, "authenticator")).toEqual({
-      ok: true,
-      value: DEMO_MFA_CODE,
-    });
-    expect(validateMfaCode("246 810", "authenticator")).toEqual({
-      ok: true,
-      value: "246810",
-    });
-    expect(normalizeMfaInput("246 810", "authenticator")).toBe("246810");
-    expect(normalizeMfaInput("2468109", "authenticator")).toBe("2468109");
-    expect(normalizeMfaInput(" 246 810 99 ", "authenticator")).toBe("24681099");
-    expect(validateMfaCode("2468109", "authenticator").ok).toBe(false);
-    expect(validateMfaCode(" 246 810 99 ", "authenticator").ok).toBe(false);
-    expect(validateMfaCode("12345", "authenticator").ok).toBe(false);
-    expect(validateMfaCode("12345a", "authenticator").ok).toBe(false);
-    expect(validateMfaCode("", "authenticator").ok).toBe(false);
+const render = (state: AuthFlowState, props: Partial<AuthPanelProps> = {}) =>
+  renderToStaticMarkup(<AuthPanel {...actions} state={state} {...props} />);
 
-    expect(validateMfaCode(DEMO_RECOVERY_CODE, "recovery_code")).toEqual({
-      ok: true,
-      value: DEMO_RECOVERY_CODE,
-    });
-    expect(validateMfaCode("  demox-2468-1097 ", "recovery_code")).toEqual({
-      ok: true,
-      value: "DEMOX-2468-1097",
-    });
-    expect(validateMfaCode("", "recovery_code").ok).toBe(false);
-    expect(validateMfaCode("bad", "recovery_code").ok).toBe(false);
-  });
-
-  it("masks synthetic email addresses for display while preserving domain clarity", () => {
-    expect(maskEmailForDisplay("alex.mercer@example.test")).toBe(
-      "al••••@example.test",
-    );
-    expect(maskEmailForDisplay("a@example.test")).toBe("a••••@example.test");
-    expect(maskEmailForDisplay("invalid")).toBe("••••");
-  });
+it.each(Object.entries(steps))("shows one heading: %s", (_, state) => {
+  const html = render(state, withPasskeys);
+  expect(html.match(/<h[1-6]/g)).toEqual(["<h1"]);
+  expect(html).not.toMatch(/ name="/);
+  expect(html).not.toContain("alex.mercer");
 });
 
-describe("authentication UI state coverage and accessibility", () => {
-  it("renders the signed-out view with synthetic notice, explicit labels, and no real credential collection", () => {
-    const html = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticSignedOutState}
-        initialEmail="alex.mercer@example.test"
-      />,
-    );
-
-    expect(html).toContain("Sign in to aadaa");
-    expect(html).toContain("Synthetic preview only");
-    expect(html).toContain("Do not enter real credentials");
-    expect(html).toContain('autoComplete="off"');
-    expect(html).toContain('value="alex.mercer@example.test"');
-    expect(html).toContain('aria-current="step"');
-    expect(html).toMatch(/<label[^>]*for="[^"]+"[^>]*>.*Email/s);
-    expect(html).toContain('role="status"');
-    expect(html).toContain('aria-live="polite"');
-    expect(html).toContain('aria-atomic="true"');
-  });
-
-  it("renders signed-out-after-sign-out confirmation clearly", () => {
-    const html = renderToStaticMarkup(
-      <AuthPanel state={syntheticSignedOutAfterSignOutState} />,
-    );
-
-    expect(html).toContain("You have signed out");
-    expect(html).toContain("preview session has ended");
-    expect(html).toContain("Sign in to aadaa");
-    expect(html).toContain('role="status"');
-  });
-
-  it("renders the identity verification required view with masked email and actions", () => {
-    const html = renderToStaticMarkup(
-      <AuthPanel state={syntheticVerificationRequiredState} />,
-    );
-
-    expect(html).toContain("Verify your identity");
-    expect(html).toContain("al••••@example.test");
-    expect(html).toContain("Resend verification");
-    expect(html).toContain("Simulate verified");
-    expect(html).toContain("Use a different email");
-    expect(html).toContain('aria-current="step"');
-  });
-
-  it("renders the MFA challenge view for both authenticator and recovery code modes", () => {
-    const totpHtml = renderToStaticMarkup(
-      <AuthPanel state={syntheticMfaActiveState} />,
-    );
-    expect(totpHtml).toContain("Multi-factor verification");
-    expect(totpHtml).toContain('inputMode="numeric"');
-    const totpInputMatch = totpHtml.match(
-      /<input[^>]*inputMode="numeric"[^>]*>/,
-    );
-    expect(totpInputMatch).not.toBeNull();
-    expect(totpInputMatch?.[0]).not.toMatch(/\bmaxlength\s*=/i);
-    expect(totpHtml).toContain(DEMO_MFA_CODE);
-    expect(totpHtml).toContain("Use a recovery code instead");
-    expect(totpHtml).toContain("Verify code");
-
-    const recoveryHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={{ ...syntheticMfaActiveState, method: "recovery_code" }}
-      />,
-    );
-    expect(recoveryHtml).toContain("Recovery code");
-    const recoveryInputMatch = recoveryHtml.match(
-      /<input[^>]*autoCapitalize="characters"[^>]*>/,
-    );
-    expect(recoveryInputMatch).not.toBeNull();
-    expect(recoveryInputMatch?.[0]).toContain('maxLength="24"');
-    expect(recoveryHtml).toContain(DEMO_RECOVERY_CODE);
-    expect(recoveryHtml).toContain("Use authenticator code instead");
-  });
-
-  it("keeps sign-in and MFA forms inert before hydration with no named inputs or enabled submit buttons", () => {
-    const signedOutHtml = renderToStaticMarkup(
-      <AuthPanel state={syntheticSignedOutState} />,
-    );
-    const emailInputMatch = signedOutHtml.match(
-      /<input[^>]*type="email"[^>]*>/,
-    );
-    expect(emailInputMatch).not.toBeNull();
-    expect(emailInputMatch?.[0]).not.toMatch(/\bname\s*=/i);
-    const signInSubmitMatch = signedOutHtml.match(
-      /<button[^>]*type="submit"[^>]*>.*?Continue to verification.*?<\/button>/s,
-    );
-    expect(signInSubmitMatch).not.toBeNull();
-    expect(signInSubmitMatch?.[0]).toMatch(/\bdisabled(?:="")?(?=[\s>])/i);
-
-    const mfaHtml = renderToStaticMarkup(
-      <AuthPanel state={syntheticMfaActiveState} />,
-    );
-    const mfaInputMatch = mfaHtml.match(/<input[^>]*inputMode="numeric"[^>]*>/);
-    expect(mfaInputMatch).not.toBeNull();
-    expect(mfaInputMatch?.[0]).not.toMatch(/\bname\s*=/i);
-    const mfaSubmitMatch = mfaHtml.match(
-      /<button[^>]*type="submit"[^>]*>.*?Verify code.*?<\/button>/s,
-    );
-    expect(mfaSubmitMatch).not.toBeNull();
-    expect(mfaSubmitMatch?.[0]).toMatch(/\bdisabled(?:="")?(?=[\s>])/i);
-
-    const recoveryHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={{ ...syntheticMfaActiveState, method: "recovery_code" }}
-      />,
-    );
-    const recoveryInputMatch = recoveryHtml.match(
-      /<input[^>]*autoCapitalize="characters"[^>]*>/,
-    );
-    expect(recoveryInputMatch).not.toBeNull();
-    expect(recoveryInputMatch?.[0]).not.toMatch(/\bname\s*=/i);
-    const recoverySubmitMatch = recoveryHtml.match(
-      /<button[^>]*type="submit"[^>]*>.*?Verify code.*?<\/button>/s,
-    );
-    expect(recoverySubmitMatch).not.toBeNull();
-    expect(recoverySubmitMatch?.[0]).toMatch(/\bdisabled(?:="")?(?=[\s>])/i);
-  });
-
-  it("renders invalid MFA code and expired challenge states distinctly with accessible alerts", () => {
-    const invalidHtml = renderToStaticMarkup(
-      <AuthPanel state={syntheticMfaInvalidState} initialCode="111111" />,
-    );
-    expect(invalidHtml).toContain('role="alert"');
-    expect(invalidHtml).toContain('aria-invalid="true"');
-    expect(invalidHtml).toContain("aria-describedby=");
-    expect(invalidHtml).toContain("That code did not match");
-    expect(invalidHtml).toContain("2 attempts remaining");
-    expect(invalidHtml).toContain('value="111111"');
-
-    const expiredHtml = renderToStaticMarkup(
-      <AuthPanel state={syntheticMfaExpiredState} />,
-    );
-    expect(expiredHtml).toContain('role="alert"');
-    expect(expiredHtml).toContain("challenge expired");
-    expect(expiredHtml).toContain("Request new code");
-  });
-
-  it("renders recoverable error and retry states while preserving draft input", () => {
-    const html = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticSignedOutState}
-        initialEmail="alex.mercer@example.test"
-        error={syntheticTransientError}
-        onRetry={() => {}}
-      />,
-    );
-
-    expect(html).toContain('role="alert"');
-    expect(html).toContain(syntheticTransientError.message);
-    expect(html).toContain("Retry");
-    expect(html).toContain('value="alex.mercer@example.test"');
-
-    const nonRetryableHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticSignedOutState}
-        error={{ ...syntheticTransientError, canRetry: false }}
-        onRetry={() => {}}
-      />,
-    );
-    expect(nonRetryableHtml).not.toContain(">Retry<");
-  });
-
-  it("disables controls and announces status during pending async states", () => {
-    const signingInHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticSignedOutState}
-        initialEmail="alex.mercer@example.test"
-        pendingAction="signing_in"
-      />,
-    );
-    expect(signingInHtml).toContain('<fieldset disabled=""');
-    expect(signingInHtml).toContain('aria-busy="true"');
-    expect(signingInHtml).toContain("Continuing to verification…");
-
-    const verifyingMfaHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticMfaActiveState}
-        initialCode={DEMO_MFA_CODE}
-        pendingAction="verifying_mfa"
-      />,
-    );
-    expect(verifyingMfaHtml).toContain('<fieldset disabled=""');
-    expect(verifyingMfaHtml).toContain('aria-busy="true"');
-    expect(verifyingMfaHtml).toContain("Verifying code…");
-
-    const signingOutHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticAuthenticatedState}
-        initialSignOutDialogOpen={true}
-        pendingAction="signing_out"
-      />,
-    );
-    expect(signingOutHtml).toContain('aria-busy="true"');
-    expect(signingOutHtml).toContain("Signing out…");
-  });
-
-  it("renders authenticated preview state and accessible sign-out confirmation dialog", () => {
-    const signedInHtml = renderToStaticMarkup(
-      <AuthPanel state={syntheticAuthenticatedState} />,
-    );
-    expect(signedInHtml).toContain("Preview session active");
-    expect(signedInHtml).toContain("Alex Mercer");
-    expect(signedInHtml).toContain("Identity verified");
-    expect(signedInHtml).toContain("MFA verified");
-    expect(signedInHtml).toContain("No real session cookie");
-    expect(signedInHtml).toContain("Sign out");
-
-    const dialogHtml = renderToStaticMarkup(
-      <AuthPanel
-        state={syntheticAuthenticatedState}
-        initialSignOutDialogOpen={true}
-      />,
-    );
-    expect(dialogHtml).toContain('role="alertdialog"');
-    expect(dialogHtml).toContain("Confirm sign out");
-    expect(dialogHtml).toContain("Cancel");
-    expect(dialogHtml).toContain("ends this preview session");
-  });
-
-  it("renders the standalone aadaa preview page with synthetic banner and controls", () => {
-    const html = renderToStaticMarkup(<AuthPreviewPage />);
-    expect(html).toContain("aadaa");
-    expect(html).toContain("Synthetic preview");
-    expect(html).toContain("Authentication");
-    expect(html).toContain("Simulate slow response");
-    expect(html).toContain("Simulate next error");
-    expect(html).toContain("Reset preview");
-    expect(html).toContain("[overflow-wrap:anywhere]");
-  });
+it("starts with a passkey only where one can be used", () => {
+  const html = render(steps.signedOut, withPasskeys);
+  expect(html).toContain("Sign in with a passkey");
+  expect(html).toContain("Continue with email");
+  expect(html).toContain('href="/privacy"');
+  expect(html).not.toContain("<input");
+  const without = render(steps.signedOut);
+  expect(without).toContain("Sign in with email");
+  expect(without).toContain('autoComplete="email"');
+  expect(without).toContain('href="/privacy"');
+  expect(without).not.toMatch(/passkey|>Back</);
 });
 
-describe("RKI-30 security and file ownership boundaries", () => {
-  it("contains no network calls, storage, cookies, console logs, auth SDKs, or API client imports", () => {
-    const dirs = [
-      path.resolve(import.meta.dirname),
-      path.resolve(import.meta.dirname, "../../preview/auth"),
-    ];
-    for (const dir of dirs) {
-      if (!fs.existsSync(dir)) continue;
-      for (const entry of fs.readdirSync(dir)) {
-        if (!entry.endsWith(".ts") && !entry.endsWith(".tsx")) continue;
-        if (entry.endsWith(".test.tsx")) continue;
-        const source = fs.readFileSync(path.join(dir, entry), "utf8");
-        expect(source).not.toMatch(/\bfetch\s*\(/);
-        expect(source).not.toMatch(/\bXMLHttpRequest\b/);
-        expect(source).not.toMatch(/\blocalStorage\b/);
-        expect(source).not.toMatch(/\bsessionStorage\b/);
-        expect(source).not.toMatch(/\bdocument\.cookie\b/);
-        expect(source).not.toMatch(/\bindexedDB\b/);
-        expect(source).not.toMatch(/\bconsole\.(log|info|warn|error|debug)\b/);
-        expect(source).not.toMatch(/@supabase\//);
-        expect(source).not.toMatch(/@finance\/api-client/);
-      }
-    }
-  });
+it("lets the browser fill in both codes, and tells them apart", () => {
+  const byEmail = render(steps.code);
+  expect(byEmail).toMatch(/<label[^>]*>Email code<\/label>/);
+  const byApp = render(steps.mfa);
+  expect(byApp).toMatch(/<label[^>]*>Authenticator code<\/label>/);
+  for (const html of [byEmail, byApp])
+    expect(html).toContain('autoComplete="one-time-code"');
+});
 
-  it("uses only reserved .test email domains in synthetic fixtures", () => {
-    const fixturesPath = path.resolve(import.meta.dirname, "auth.fixtures.ts");
-    const source = fs.readFileSync(fixturesPath, "utf8");
-    const emails =
-      source.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
-    expect(emails.length).toBeGreaterThan(0);
-    for (const email of emails) {
-      expect(email.endsWith(".test")).toBe(true);
-    }
+it("asks for the emailed code without saying whether the account exists", () => {
+  const html = render(steps.code);
+  expect(html).toContain("Check your email");
+  expect(html).toContain("a•••@example.test");
+  expect(html).not.toMatch(/we sent|was sent|New code requested/i);
+  const again = render({ ...steps.code, resendCount: 1 });
+  expect(again).toContain("New code requested.");
+  const wrong = { ...steps.code, resendCount: 1, codeStatus: "invalid" };
+  const refused = render(wrong as AuthFlowState);
+  expect(refused).toContain("That code is wrong or has expired.");
+  expect(refused).not.toContain("New code requested.");
+});
+
+it("offers only a new code or another address once the code is too old", () => {
+  const html = render({ ...steps.code, codeStatus: "expired" });
+  expect(html).toContain("This code expired");
+  expect(html).toContain("Send a new code");
+  expect(html).toContain("Change email");
+  expect(html).not.toContain("<input");
+});
+
+it("shows the setup key only after the person asks for it", () => {
+  const intro = render(steps.setupIntro);
+  expect(intro).toContain("Show my QR code");
+  expect(intro).not.toContain("<img");
+  const html = render(steps.setup);
+  expect(html).toContain('src="data:image/svg+xml,%3Csvg%2F%3E"');
+  expect(html).toContain('href="otpauth://totp/aadaa?secret=');
+  // Copying the key must not pick up spaces.
+  expect(html.replace(/<[^>]*>/g, "")).toContain("JBSWY3DPEHPK3PXP");
+  expect(html).toContain("did not match");
+});
+
+it("says how to get back in without an authenticator", () => {
+  const html = render(steps.mfa);
+  expect(html).toContain("Can’t access your app?");
+  expect(html).toContain("contact the person who invited you");
+});
+
+it("says that a sign-out worked only after it did", () => {
+  const done = "You’re signed out.";
+  const html = render(steps.signedOutByChoice, withPasskeys);
+  const [, notice] = html.match(/<span id="([^"]+)"[^>]*>.*?signed out\./)!;
+  expect(html).toMatch(
+    new RegExp(`<h1[^>]*aria-describedby="${notice}"[^>]*>Sign in</h1>`),
+  );
+  expect(render(steps.signedOut)).not.toContain(done);
+  const leaving = render(steps.signedOut, { pendingAction: "signing_out" });
+  expect(leaving).toMatch(/<p role="status"[^>]*>Signing out…<\/p>$/);
+  expect(leaving).not.toContain("<button");
+});
+
+it("offers Retry only where no other button does the same", () => {
+  const error = (during?: AuthErrorState["during"]): AuthErrorState => ({
+    kind: "transient",
+    message: "Not ended.",
+    canRetry: true,
+    during,
   });
+  const failed = render(steps.signedOutByChoice, {
+    error: error("signing_out"),
+  });
+  expect(failed).not.toContain("You’re signed out.");
+  expect(failed).toContain(">Retry<");
+  expect(render(steps.signedOut, { error: error() })).toContain(">Retry<");
+  const sending = render(steps.signedOut, { error: error("signing_in") });
+  expect(sending).toContain("Not ended.");
+  expect(sending).not.toContain(">Retry<");
+});
+
+it("offers the passkey again after a canceled one", () => {
+  const error: AuthErrorState = {
+    kind: "canceled",
+    message: "Passkey sign-in was canceled.",
+    canRetry: true,
+    during: "using_passkey",
+  };
+  const html = render(steps.signedOut, { ...withPasskeys, error });
+  expect(html).toContain(error.message);
+  expect(html).toContain("Try passkey again");
+  expect(html).toContain("Continue with email");
+  expect(html).not.toContain(">Retry<");
+});
+
+it("says why a session ended, and what to do", () => {
+  expect(render(steps.signedOutElsewhere)).toContain(
+    "You signed out in another tab",
+  );
+  expect(render(steps.sessionExpired)).toContain("Your session ended");
+  const html = render(steps.noAccess);
+  expect(html).toContain("You don&#x27;t have access yet");
+  expect(html).toContain("Ask the person who invited you.");
+});
+
+it("ends a first setup with a way on, and offers what can be added", () => {
+  const html = render(steps.signedIn, withPasskeys);
+  expect(html).toContain("You’re ready");
+  expect(html).toContain('href="/overview"');
+  expect(html).toContain('href="/settings#sign-in-methods"');
+  expect(html).toContain("passkey");
+  expect(html).toContain(">Sign out<");
+  expect(render(steps.signedIn)).not.toContain("passkey");
+});
+
+it("locks the form and says so while something runs", () => {
+  const html = render(steps.mfa, { pendingAction: "verifying_mfa" });
+  expect(html).toContain('<fieldset disabled=""');
+  expect(html).toContain('aria-busy="true"');
+  expect(html).toMatch(/<p role="status"[^>]*>Checking the code…<\/p>/);
+  // A question that waits for the person is not hidden behind it.
+  const asked = render(steps.signedOut, {
+    pendingAction: "signing_in",
+    statusMessage: "Confirm that you are not a robot to go on.",
+  });
+  expect(asked).not.toContain("aria-busy");
+  expect(asked).toMatch(/role="status"[^>]*>Confirm that you/);
+});
+
+it("checks what was typed before anything is sent", () => {
+  expect(validateSignInIdentifier("  ALEX@EXAMPLE.TEST  ")).toEqual({
+    ok: true,
+    value: "alex@example.test",
+  });
+  for (const bad of ["", "   ", "not-an-email", "missing@domain", "@a.test"])
+    expect(validateSignInIdentifier(bad).ok).toBe(false);
+  expect(validateAuthenticatorCode("246 810")).toEqual({
+    ok: true,
+    value: "246810",
+  });
+  for (const bad of ["", "12345", "12345a", "2468109", " 246 810 99 "])
+    expect(validateAuthenticatorCode(bad).ok).toBe(false);
+  expect(validateEmailCode(" 246 810 ")).toEqual({ ok: true, value: "246810" });
+  expect(validateEmailCode("2468101214").ok).toBe(true);
+  for (const bad of ["", "12345", "12345a", "12345678901"])
+    expect(validateEmailCode(bad).ok).toBe(false);
+});
+
+it("masks an address", () => {
+  expect(maskEmailForDisplay(email)).toBe("a•••@example.test");
+  expect(maskEmailForDisplay("a@example.test")).toBe("a•••@example.test");
+  expect(maskEmailForDisplay("invalid")).toBe("•••");
+});
+
+it("leaves servers and storage to the session", () => {
+  const folders = [".", "../../preview/auth"];
+  for (const folder of folders) {
+    const place = path.resolve(import.meta.dirname, folder);
+    for (const name of fs.readdirSync(place)) {
+      if (!/\.tsx?$/.test(name) || name.includes(".test.")) continue;
+      expect(fs.readFileSync(path.join(place, name), "utf8"), name).not.toMatch(
+        /\bfetch\s*\(|XMLHttpRequest|(local|session)Storage|document\.cookie|indexedDB|\bconsole\.|@supabase\/|@finance\/api-client/,
+      );
+    }
+  }
 });

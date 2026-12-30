@@ -11,12 +11,16 @@ export function PublicFrame({
   title,
   link,
   wide = false,
+  narrow = false,
   children,
 }: {
-  title: string;
+  /** Left out where the page shows its own heading. */
+  title?: string;
   link?: ReactNode;
   /** For a page to read, instead of a form. */
   wide?: boolean;
+  /** For one short task. */
+  narrow?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -33,11 +37,14 @@ export function PublicFrame({
       <main
         id="main-content"
         tabIndex={-1}
-        className="wrap pt-2 pb-8 outline-none sm:pt-6"
+        className={`wrap pt-2 pb-8 outline-none sm:pt-6 ${
+          // The tile stands in front of the hills before it would push them down.
+          narrow ? "relative z-10 -mb-32" : ""
+        }`}
       >
-        <h1 className="sr-only">{title}</h1>
+        {title ? <h1 className="sr-only">{title}</h1> : null}
         <div
-          className={`mx-auto wrap-anywhere ${wide ? "max-w-3xl" : "max-w-xl"}`}
+          className={`mx-auto wrap-anywhere ${wide ? "max-w-3xl" : narrow ? "max-w-[25.5rem]" : "max-w-xl"}`}
         >
           {children}
         </div>

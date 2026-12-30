@@ -299,10 +299,18 @@ def choose_settings(page: Page) -> None:
     page.get_by_role("link", name="Settings").click()
 
 
+def open_section(page: Page, title: str) -> None:
+    """Opens a section of Settings, unless it is open."""
+    heading = page.get_by_role("heading", name=title, exact=True, level=2)
+    section = page.locator("details").filter(has=heading)
+    expect(section).to_be_visible()
+    if not section.evaluate("section => section.open"):
+        heading.click()
+
+
 def sign_out(page: Page) -> None:
     profile(page).click()
     page.get_by_role("button", name="Sign out", exact=True).click()
-    page.get_by_role("button", name="Confirm sign out").click()
 
 
 def opening_recorded(page: Page, name: str) -> AbstractContextManager[object]:
@@ -321,14 +329,14 @@ def opening_recorded(page: Page, name: str) -> AbstractContextManager[object]:
 def email_code(page: Page, email: str) -> None:
     page.get_by_label("Email address").fill(email)
     page.get_by_role("button", name="Email me a code").click()
-    page.get_by_label("Code from the email").fill(EMAIL_CODE)
+    page.get_by_label("Email code").fill(EMAIL_CODE)
     page.get_by_role("button", name="Continue", exact=True).click()
 
 
 def sign_in(page: Page, email: str) -> None:
     email_code(page, email)
-    page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
-    page.get_by_role("button", name="Verify code").click()
+    page.get_by_label("Authenticator code").fill(MFA_CODE)
+    page.get_by_role("button", name="Sign in", exact=True).click()
     expect(profile(page)).to_be_visible()
 
 
@@ -383,19 +391,24 @@ def test_browser_sign_in(
         email.fill("nobody@example.test")
         expect(menu(page)).to_have_count(0)
         page.get_by_role("button", name="Email me a code").click()
-        expect(page.get_by_text("If this address has an account")).to_be_visible()
-        page.get_by_role("button", name="Use a different email").click()
+        # An address that nobody invited looks like any other.
+        expect(page.get_by_role("heading", name="Check your email")).to_be_visible()
+        expect(page.get_by_text("n•••@example.test. If none comes")).to_be_visible()
+        page.get_by_role("button", name="Change email").click()
 
         email.fill("alex.mercer@example.test")
-        page.keyboard.press("Enter")
-        code = page.get_by_label("Code from the email")
+        # Two quick presses ask for one code.
+        page.get_by_role("button", name="Email me a code").dblclick()
+        code = page.get_by_label("Email code")
+        expect(code).to_be_focused()
+        assert len(pretend.sent) == 2
         code.fill("999999")
         page.keyboard.press("Enter")
         expect(alert).to_contain_text("wrong or has expired")
         assert_fits(page, "emailed code")
         code.fill(EMAIL_CODE)
         page.keyboard.press("Enter")
-        mfa = page.get_by_label("6-digit authenticator code")
+        mfa = page.get_by_label("Authenticator code")
         expect(mfa).to_be_focused()
         # An unfinished sign-in survives a reload and still opens nothing.
         page.reload()
@@ -472,12 +485,11 @@ def test_browser_sign_in(
             assert conn.scalar(left, seeded) == 1
             pretend.logout_status = 204
             page.get_by_role("button", name="Retry").click()
-            expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
-            expect(page).to_have_url(url + "/")
+            expect(page).to_have_url(url + "/sign-in")
+            expect(page.get_by_text("You’re signed out.")).to_be_visible()
             assert conn.scalar(left, seeded) == 0
 
-        page.go_back()
-        expect(page).to_have_url(url + "/transactions")
+        page.goto(url + "/transactions")
         expect(email).to_be_visible()
         expect(rows).to_have_count(0)
         # The other tabs would sign in too, and send requests of their own.
@@ -525,6 +537,152 @@ def open_sessions(admin: Engine) -> int:  # noqa: F811
     return int(count) - 2
 
 
+def test_browser_sign_out_leads_to_sign_in(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend, issuer = auth
+    alex, sam = USERS
+    shots = os.environ.get("SCREENSHOTS")
+    with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": 390, "height": 844})
+        page = context.new_page()
+        email = page.get_by_label("Email address")
+        rows = page.locator("[data-transaction-id]")
+        main = page.get_by_role("main")
+        notice = page.get_by_text("You’re signed out.")
+        leaving = page.get_by_role("status").filter(has_text="Signing out…")
+
+        # Neither a visit nor a sign-in that someone gives up says it.
+        page.goto(url + "/sign-in")
+        expect(email).to_be_visible()
+        expect(notice).to_have_count(0)
+        email_code(page, alex)
+        page.get_by_role("button", name="Cancel sign-in").click()
+        expect(email).to_be_visible()
+        expect(page.get_by_role("heading", level=1)).to_be_focused()
+        page.wait_for_timeout(300)
+        expect(notice).to_have_count(0)
+
+        sign_in(page, alex)
+        page.wait_for_url(url + "/overview")
+        with opening_recorded(page, "transactions"):
+            menu(page).get_by_role("link", name="Transactions").click()
+        expect(rows).to_contain_text("owner 1")
+        other = context.new_page()
+        other.goto(url + "/transactions")
+        expect(other.locator("[data-transaction-id]")).to_have_count(1)
+
+        # Two quick presses ask once. Nothing private stays while the answer is awaited.
+        held: list[Route] = []
+        page.route("**/auth/sign-out", held.append)
+        profile(page).click()
+        with page.expect_request("**/auth/sign-out"):
+            page.get_by_role("button", name="Sign out", exact=True).dblclick()
+        expect(leaving).to_be_visible()
+        expect(page.get_by_role("alertdialog")).to_have_count(0)
+        for gone in (rows, menu(page), profile(page), email, notice):
+            expect(gone).to_have_count(0)
+        expect(main).not_to_contain_text("example")
+        expect(page).to_have_url(url + "/transactions")
+        assert page.evaluate(STORED) == 0
+        page.wait_for_timeout(500)
+        assert len(held) == 1
+        # Another tab can't know whether the server has confirmed it.
+        signed_out(other, "You signed out in another tab")
+        expect(other.get_by_text("You’re signed out.")).to_have_count(0)
+
+        # A failure never claims success, and stays where it can be tried again.
+        held.pop().fulfill(status=503, json={})
+        alert = page.locator("main [role=alert]")
+        expect(alert).to_contain_text("did not confirm that the session ended")
+        expect(notice).to_have_count(0)
+        expect(page).to_have_url(url + "/transactions")
+        assert open_sessions(admin) == 1
+        expect(alert).to_be_focused()
+        page.get_by_role("button", name="Retry").press("Enter")
+        expect(leaving).to_be_visible()
+        held.pop().fulfill(status=503, json={})
+        expect(alert).to_be_focused()
+        page.get_by_role("button", name="Retry").click()
+        expect(leaving).to_be_visible()
+        expect(alert).to_have_count(0)
+        held.pop().continue_()
+        page.wait_for_url(url + "/sign-in")
+        expect(notice).to_be_visible()
+        expect(email).to_be_visible()
+        expect(email).to_have_value("")
+        heading = main.get_by_role("heading", level=1)
+        expect(heading).to_be_focused()
+        expect(heading).to_have_accessible_description("You’re signed out.")
+        assert open_sessions(admin) == 0
+        assert_fits(page, "signed out")
+        if shots:
+            page.screenshot(path=f"{shots}/signed-out-phone.png")
+
+        # Someone who never needed the sign-in steps, and whose connection fails.
+        away = browser.new_context()
+        lost = away.new_page()
+        lost.goto(url + "/transactions")
+        sign_in(lost, sam)
+        expect(lost.locator("[data-transaction-id]")).to_have_count(1)
+        lost.reload(wait_until="networkidle")
+        away.set_offline(True)
+        sign_out(lost)
+        problem = lost.locator("main [role=alert]")
+        expect(problem).to_contain_text("did not confirm that the session ended")
+        away.set_offline(False)
+        lost.get_by_role("button", name="Retry").click()
+        lost.wait_for_url(url + "/sign-in")
+        expect(lost.get_by_text("You’re signed out.")).to_be_visible()
+        assert open_sessions(admin) == 0
+        away.close()
+
+        # Back, forward and a reload bring nothing back, nor the notice.
+        for move, path in (
+            (page.go_back, "/overview"),
+            (page.go_forward, "/sign-in"),
+            (page.reload, "/sign-in"),
+        ):
+            move()
+            expect(page).to_have_url(url + path)
+            expect(email).to_be_visible()
+            expect(notice).to_have_count(0)
+            expect(rows).to_have_count(0)
+            expect(main).not_to_contain_text("$")
+
+        # Whoever signs in next sees only their own, also when going back.
+        sign_in(page, sam)
+        page.wait_for_url(url + "/overview")
+        menu(page).get_by_role("link", name="Transactions").click()
+        expect(rows).to_contain_text("owner 2")
+        expect(main).not_to_contain_text("owner 1")
+
+        # A slow answer still leads there after someone went back to another page.
+        choose_settings(page)
+        expect(page).to_have_url(url + "/settings")
+        sign_out(page)
+        expect(leaving).to_be_visible()
+        page.go_back()
+        expect(page).to_have_url(url + "/transactions")
+        expect(leaving).to_be_visible()
+        expect(rows).to_have_count(0)
+        held.pop().continue_()
+        page.wait_for_url(url + "/sign-in")
+        expect(notice).to_be_visible()
+
+        # Leaving the page for the homepage and coming back is an ordinary visit.
+        page.get_by_role("link", name="aadaa", exact=True).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(HOME)
+        page.get_by_role("link", name="Sign in").first.click()
+        expect(email).to_be_visible()
+        expect(notice).to_have_count(0)
+        assert pretend.logout_status == 204
+        browser.close()
+
+
 def test_browser_tabs_share_one_sign_in(
     admin: Engine,  # noqa: F811
     auth: tuple[PretendAuth, str],
@@ -539,7 +697,7 @@ def test_browser_tabs_share_one_sign_in(
         page = context.new_page()
         page.goto(url + "/transactions")
         email_code(page, alex)
-        code = page.get_by_label("6-digit authenticator code")
+        code = page.get_by_label("Authenticator code")
         expect(code).to_be_focused()
 
         # Half a sign-in opens nothing in another tab.
@@ -568,6 +726,7 @@ def test_browser_tabs_share_one_sign_in(
 
         # An export still asks for a new code there.
         home.goto(url + "/settings")
+        open_section(home, "Privacy & data")
         home.get_by_role("button", name="Download my data").click()
         expect(
             home.get_by_label("New code from your authenticator app")
@@ -606,8 +765,8 @@ def test_browser_tabs_share_one_sign_in(
         # Signing out in one tab ends all of them.
         sign_out(home)
         for tab in (page, other):
-            signed_out(tab, "You have signed out")
-        expect(home).to_have_url(url + "/")
+            signed_out(tab, "You signed out in another tab")
+        expect(home).to_have_url(url + "/sign-in")
         assert open_sessions(admin) == 0
 
         # The next person's sign-in opens in every tab, with nothing of the first.
@@ -756,23 +915,61 @@ def test_browser_says_when_someone_has_no_access_yet(
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 360, "height": 800})
         page.goto(url + "/sign-in")
+        page.get_by_role("button", name="First time here?").click()
         email_code(page, next(iter(USERS)))
         page.get_by_role("button", name="Show my QR code").click()
-        code = page.get_by_label("6-digit code from the app")
+        code = page.get_by_label("Authenticator code")
         expect(code).to_be_visible()
         [first] = pretend.factors[1]
         code.fill(pretend.codes[first["id"]])
         page.keyboard.press("Enter")
         # The first setup stays open until they are let in.
-        welcome = page.get_by_role("heading", name="You are signed in")
+        welcome = page.get_by_role("heading", name="You’re ready")
         expect(welcome).to_be_visible()
         page.wait_for_timeout(1000)
         expect(welcome).to_be_visible()
-        page.get_by_role("link", name="Go to Overview").click()
-        signed_out(page, "You don't have access yet")
+        page.reload()
+        expect(welcome).to_be_visible()
+        assert open_sessions(admin) == 1
+        # Whoever goes on after a sign-out that failed still hears that it worked later.
+        pretend.logout_status = 500
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        retry = page.get_by_role("button", name="Retry")
+        expect(retry).to_be_visible()
+        page.get_by_role("button", name="Continue with email").click()
+        pretend.logout_status = 204
+        retry.click()
+        expect(page.get_by_text("You’re signed out.")).to_be_visible()
+        assert open_sessions(admin) == 0
+        # Then they sign in like everyone, which leads to Overview.
+        page.get_by_role("button", name="Continue with email").click()
+        page.wait_for_timeout(1100)
+        email_code(page, next(iter(USERS)))
+        code.fill(pretend.codes[first["id"]])
+        page.keyboard.press("Enter")
+        expect(page.get_by_text("You don't have access yet")).to_be_visible()
+        expect(menu(page)).to_have_count(0)
         assert_fits(page, "no-access")
         if shots := os.environ.get("SCREENSHOTS"):
             page.screenshot(path=f"{shots}/no-access.png", full_page=True)
+        assert open_sessions(admin) == 0
+        assert page.evaluate(STORED) == 0
+        # The next screen no longer says it.
+        page.get_by_role("button", name="Continue with email").click()
+        expect(page.get_by_label("Email address")).to_be_focused()
+        expect(page.get_by_text("You don't have access yet")).to_have_count(0)
+        # Giving up half-way that fails can be tried again, whatever they press first.
+        email_code(page, next(iter(USERS)))
+        pretend.logout_status = 500
+        page.get_by_role("button", name="Cancel sign-in").click()
+        expect(retry).to_be_visible()
+        page.get_by_role("button", name="Continue with email").click()
+        expect(retry).to_be_visible()
+        assert open_sessions(admin) == 1
+        pretend.logout_status = 204
+        retry.click()
+        expect(retry).to_have_count(0)
+        expect(page.get_by_role("heading", level=1)).to_be_focused()
         assert open_sessions(admin) == 0
         browser.close()
 
@@ -813,7 +1010,7 @@ def test_browser_says_when_the_api_refuses_a_session(
             other.goto(url + "/transactions")
             pretend.first_method = "password"
             email_code(page, alex)
-            page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
+            page.get_by_label("Authenticator code").fill(MFA_CODE)
             asked.clear()
             page.keyboard.press("Enter")
 
@@ -881,7 +1078,7 @@ def test_browser_private_homepage(
         page.get_by_role("link", name="Sign in").first.click()
         email_code(page, next(iter(USERS)))
         pretend.logout_status = 500
-        page.get_by_role("button", name="Back to sign in").click()
+        page.get_by_role("button", name="Cancel sign-in").click()
         retry = page.get_by_role("button", name="Retry")
         expect(retry).to_be_visible()
         pretend.logout_status = 204
@@ -893,8 +1090,8 @@ def test_browser_private_homepage(
         # The homepage's sign-in ends on Overview.
         email_code(page, next(iter(USERS)))
         assert drawn == {"homepage"}
-        page.get_by_label("6-digit authenticator code").fill(MFA_CODE)
-        page.get_by_role("button", name="Verify code").click()
+        page.get_by_label("Authenticator code").fill(MFA_CODE)
+        page.get_by_role("button", name="Sign in", exact=True).click()
         expect(title).to_have_text("Overview")
         expect(page).to_have_url(url + "/overview")
         expect(page.get_by_role("main")).to_be_focused()
@@ -908,6 +1105,7 @@ def test_browser_private_homepage(
         page.wait_for_url(url + "/overview")
         expect(title).to_have_text("Overview")
         choose_settings(page)
+        open_section(page, "Sign-in methods")
         expect(page.get_by_role("heading", name="Authenticator apps")).to_be_visible()
         page.get_by_role("link", name="Overview", exact=True).click()
         expect(title).to_have_text("Overview")
@@ -915,8 +1113,7 @@ def test_browser_private_homepage(
         assert drawn == {"menu"}
 
         sign_out(page)
-        expect(title).to_have_text(HOME)
-        expect(page).to_have_url(url + "/")
+        expect(page).to_have_url(url + "/sign-in")
         assert page.evaluate(STORED) == 0
 
         # Without a session no page draws the menu, not even for a moment.
@@ -925,24 +1122,6 @@ def test_browser_private_homepage(
             page.goto(url + path)
             expect(page.get_by_label("Email address")).to_be_visible()
         assert "menu" not in drawn
-
-        # Someone who opens another page while signing out stays there.
-        page.goto(url + "/overview")
-        sign_in(page, next(iter(USERS)))
-        choose_settings(page)
-        held: list[Route] = []
-        page.route("**/auth/sign-out", held.append)
-        profile(page).click()
-        page.get_by_role("button", name="Sign out", exact=True).click()
-        with page.expect_request("**/auth/sign-out"):
-            page.get_by_role("button", name="Confirm sign out").click()
-        page.go_back()
-        expect(page).to_have_url(url + "/overview")
-        expect(page.get_by_label("Email address")).to_be_visible()
-        with page.expect_response("**/auth/sign-out"):
-            held.pop().continue_()
-        page.wait_for_timeout(500)
-        expect(page).to_have_url(url + "/overview")
         browser.close()
 
 
@@ -977,7 +1156,8 @@ def test_browser_authenticator_setup_backup_and_reset(
         assert pretend.factors[1] == []
         fits("setup-intro")
         page.get_by_role("button", name="Show my QR code").click()
-        expect(page.get_by_role("heading", name="Scan this with")).to_be_focused()
+        expect(heading).to_be_focused()
+        expect(page.get_by_role("heading")).to_have_count(1)
         picture = page.get_by_role("img", name="QR code")
         assert picture.evaluate("image => image.complete && image.naturalWidth > 0")
         expect(page.get_by_text(SETUP_KEY)).to_be_visible()
@@ -1000,7 +1180,7 @@ def test_browser_authenticator_setup_backup_and_reset(
         expect(heading).to_be_visible()
         expect(page.get_by_text(SETUP_KEY)).to_have_count(0)
         page.get_by_role("button", name="Show my QR code").click()
-        code = page.get_by_label("6-digit code from the app")
+        code = page.get_by_label("Authenticator code")
         code.fill("000000")
         page.keyboard.press("Enter")
         expect(page.locator("main [role=alert]")).to_contain_text("did not match")
@@ -1008,10 +1188,14 @@ def test_browser_authenticator_setup_backup_and_reset(
         [first] = pretend.factors[1]
         code.fill(pretend.codes[first["id"]])
         page.keyboard.press("Enter")
-        expect(page.get_by_role("heading", name="You are signed in")).to_be_visible()
+        expect(page.get_by_role("heading", name="You’re ready")).to_be_focused()
         expect(page.get_by_text(SETUP_KEY)).to_have_count(0)
+        fits("ready")
 
-        # A backup needs a code from the first one.
+        # A backup is added in Settings, and needs a code from the first one.
+        page.get_by_role("link", name="Review sign-in methods").click()
+        expect(page).to_have_url(url + "/settings#sign-in-methods")
+        code = page.get_by_label("6-digit code from the app")
         page.get_by_role("button", name="Add a backup").click()
         current = page.get_by_label("Code from your current authenticator")
         current.fill("000000")
@@ -1060,14 +1244,13 @@ def test_browser_authenticator_setup_backup_and_reset(
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(url + "/sign-in")
         email_code(page, email)
-        page.get_by_text("Lost your authenticator?").click()
+        page.get_by_text("Can’t access your app?").click()
         expect(page.get_by_text("contact the person who invited you")).to_be_visible()
         fits("lost")
-        page.get_by_label("6-digit authenticator code").fill(
-            pretend.codes[second["id"]]
-        )
-        page.get_by_role("button", name="Verify code").click()
+        page.get_by_label("Authenticator code").fill(pretend.codes[second["id"]])
+        page.get_by_role("button", name="Sign in", exact=True).click()
         choose_settings(page)
+        open_section(page, "Sign-in methods")
         page.get_by_role("button", name=f"Remove {first['friendly_name']}").click()
         keep = page.get_by_label("Code from the one you are keeping")
         expect(keep).to_be_focused()
@@ -1083,11 +1266,30 @@ def test_browser_authenticator_setup_backup_and_reset(
         assert len(pretend.factors[1]) == 2
         pretend.logout_status = 204
         keep.fill(pretend.codes[second["id"]])
+        # The old list is not offered while the new one is on its way.
+        removals: list[str] = []
+        slow: list[Route] = []
+
+        def hold_new_list(route: Route) -> None:
+            if route.request.method == "DELETE":
+                removals.append(route.request.url)
+            if removals and route.request.url.endswith("/user"):
+                slow.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/auth/v1/**", hold_new_list)
         page.keyboard.press("Enter")
         expect(page.get_by_text("Authenticator 1 was removed")).to_be_visible()
+        expect(page.get_by_text(first["friendly_name"], exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="Add a backup")).to_have_count(0)
+        removals.clear()
+        while slow:
+            slow.pop().continue_()
+        expect(page.get_by_role("button", name="Add a backup")).to_be_visible()
         assert pretend.factors[1] == [second]
         old = lost.pages[0]
-        old.get_by_role("link", name="Go to Overview").click()
+        menu(old).get_by_role("link", name="Overview", exact=True).click()
         expect(old.get_by_label("Email address")).to_be_visible()
         page.get_by_role("link", name="Overview", exact=True).click()
         with opening_recorded(page, "transactions"):
@@ -1114,7 +1316,7 @@ def test_browser_authenticator_setup_backup_and_reset(
 
 
 def heading_on(page: Page) -> Locator:
-    return page.get_by_role("heading", name="Set up your authenticator app")
+    return page.get_by_role("heading", name="Set up your authenticator")
 
 
 def test_browser_sign_in_says_when_it_cannot_start(
