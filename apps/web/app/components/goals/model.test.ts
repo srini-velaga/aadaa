@@ -83,18 +83,19 @@ it("says what a goal needs when there is no suggestion", () => {
   expect(explain(paused, MONTH).at(-1)).toContain("while it is paused");
   expect(monthlyText(paused)).toBeNull();
   // The owner's own amount is never more than what is missing.
-  const own = (missing: string, amount: string) =>
+  const own = (missing: string, added = "0") =>
     monthlyText(
       goal({
         monthly: "500.00",
         missing,
-        this_month: { amount, added: "0", left: amount },
+        this_month: { amount: added, added, left: "0" },
       }),
     );
-  expect(own("3000", "500")).toBe("500.00");
-  expect(own("100", "100")).toBe("100");
-  expect(own("3000", "0")).toBe("500.00");
-  expect(own("100", "0")).toBe("100");
+  expect(own("3000")).toBe("500.00");
+  expect(own("100")).toBe("100.00");
+  expect(own("60", "40")).toBe("100.00");
+  // Something can be added before the first month.
+  expect(own("5950", "50")).toBe("500.00");
   // Some of the last month's amount is still to come.
   const last = goal({
     ...none,
