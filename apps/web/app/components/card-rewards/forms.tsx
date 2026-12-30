@@ -82,7 +82,10 @@ export function AddCategory({
       aria-busy={busy}
       noValidate
       onKeyDown={(e) => {
-        if (e.key === "Escape") cancel();
+        if (e.key !== "Escape") return;
+        // The sheet around it stays open.
+        e.preventDefault();
+        cancel();
       }}
       onSubmit={(e) => {
         e.preventDefault();
@@ -228,7 +231,10 @@ export function PickCard({
       className={panel}
       aria-busy={busy}
       onKeyDown={(e) => {
-        if (e.key === "Escape") cancel();
+        if (e.key !== "Escape") return;
+        // The sheet around it stays open.
+        e.preventDefault();
+        cancel();
       }}
     >
       <label className={LABEL_CLASS}>

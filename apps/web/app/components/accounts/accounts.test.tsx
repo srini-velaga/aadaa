@@ -203,10 +203,14 @@ it("leaves foreign balances in their own currency outside the total", () => {
 it("hides archived accounts, except one that counts until its bank has a balance", () => {
   const old = { ...checking, id: "old", archived_at: "2026-01-01T00:00:00Z" };
   const next = { ...checking, id: "next", balance: null };
-  const ids = (rows: Parameters<typeof currentAccounts>[0]) =>
-    currentAccounts(rows).map(({ id }) => id);
+  const ids = (...given: Parameters<typeof currentAccounts>) =>
+    currentAccounts(...given).map(({ id }) => id);
   expect(ids([old, card])).toEqual(["1"]);
   expect(ids([{ ...old, continued_by: "next" }, next])).toEqual(["old"]);
+  // It took over already, and the total misses its latest balance.
+  expect(
+    ids([{ ...old, continued_by: "next" }, next], new Set(["next"])),
+  ).toEqual(["next"]);
   expect(
     ids([
       { ...old, continued_by: "next" },

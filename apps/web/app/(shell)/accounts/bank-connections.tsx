@@ -87,7 +87,11 @@ function contents(banks: readonly Bank[] | null | undefined) {
  * The connections, kept current while the background worker still has something to do.
  * Undefined while they load, and null if they could not be loaded.
  */
-export function useBanks(source: BankSource, onNewContents: () => void) {
+export function useBanks(
+  source: BankSource,
+  /** With whether something is new since these were first read. */
+  onNewContents: (since: boolean) => void,
+) {
   const [banks, setBanks] = useState<BankView[] | null>();
   /** Null until they are known. The API refuses a bank too many by itself. */
   const [links, setLinks] = useState<Links | null>(null);
@@ -112,7 +116,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       const changed = before
         ? contents(before) !== contents(next)
         : next?.some((bank) => !isOver(bank) && bank.accounts.length);
-      if (next && changed) onNewContents();
+      if (next && changed) onNewContents(before !== undefined);
     },
     [onNewContents],
   );
@@ -263,6 +267,8 @@ export function BankConnections({
 }) {
   const [task, setTask] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Whether a sign-in at Plaid waits for an answer. */
+  const [questioned, setQuestioned] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [asked, setAsked] = useState<readonly Asked[]>([]);
   const questionRefs = useRef(new Map<string, HTMLElement>());
@@ -285,7 +291,7 @@ export function BankConnections({
     reached.current = target;
     headings.current.get(target.bank)?.focus();
   }, [banks, target]);
-  const connecting = busy && way === "bank";
+  const connecting = (busy || questioned) && way === "bank";
   useEffect(() => {
     onConnecting(connecting);
     return () => onConnecting(false);
@@ -737,6 +743,7 @@ export function BankConnections({
             />
           }
           onBusy={setBusy}
+          onQuestion={setQuestioned}
           onDuplicate={read}
           onUnsure={() => {
             expectBank();

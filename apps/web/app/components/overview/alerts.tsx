@@ -6,7 +6,7 @@ import { use, useRef, useState, type ReactNode } from "react";
 import { AccountsLink, MANAGE_ACCOUNTS } from "../accounts/sheet-state";
 import { quarterLink } from "../card-rewards/model";
 import { useCategories } from "../category-list";
-import { Section, useRequest } from "../report";
+import { Section, type useRequest } from "../report";
 import {
   alertText,
   destination,
@@ -21,7 +21,7 @@ import { sendToTrends } from "../cash-flow-view/return";
 
 type Source = Pick<
   OverviewSource,
-  "sessionId" | "loadAlerts" | "readAlert" | "bringAlertsBack" | "openPayment"
+  "sessionId" | "readAlert" | "bringAlertsBack" | "openPayment"
 >;
 const row =
   "flex min-h-11 items-center gap-2 rounded-xl px-3 py-2 font-semibold wrap-anywhere hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -90,19 +90,23 @@ export function QuarterLabel({
 /** What to do comes first, and the list of everything after the rest of the page. */
 export function Alerts({
   source,
-  initial,
+  request,
   count,
   accounts,
   children,
 }: {
   source: Source;
-  initial: OverviewRequests["alerts"];
+  request: ReturnType<typeof useRequest<AlertList>>;
   count?: number;
   accounts: OverviewRequests["accounts"];
   children?: ReactNode;
 }) {
-  const request = useRequest(initial, source.loadAlerts);
-  const [latest, update] = useState<AlertList>();
+  // What was read or restored here, until they are loaded again.
+  const [saved, save] = useState<{
+    list: AlertList;
+    since: typeof request.request;
+  }>();
+  const latest = saved?.since === request.request ? saved.list : undefined;
   const review = <Decisions alerts={[]} count={count} />;
   return (
     <>
@@ -140,7 +144,7 @@ export function Alerts({
             source={source}
             list={latest ?? list}
             accounts={accounts}
-            update={update}
+            update={(next) => save({ list: next, since: request.request })}
           />
         )}
       </Section>

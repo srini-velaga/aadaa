@@ -26,9 +26,12 @@ const [ongoing, over] = [monthNames({}), monthNames({ year: "numeric" })];
 export function activityScope(
   { coverage }: Pick<CashFlow, "coverage">,
   names: Names,
+  /** Accounts with transactions on screen, which are not missed. */
+  seen: readonly string[] = [],
 ) {
-  const { included, unavailable, unsupported } = coverage;
-  const missing = new Set([...unavailable, ...unsupported]);
+  const gaps = new Set([...coverage.unavailable, ...coverage.unsupported]);
+  const missing = new Set([...gaps].filter((id) => !seen.includes(id)));
+  const included = coverage.included + gaps.size - missing.size;
   const active = new Set(names?.map(({ id }) => id));
   const total =
     included + [...missing].filter((id) => !names || active.has(id)).length;
@@ -51,22 +54,26 @@ function Part({ name, amount }: { name: string; amount: string }) {
 /** The latest month with transactions, by the same rules as Cash flow on Trends. */
 export function MonthSoFar({
   report,
-  names,
+  scope,
 }: {
   report: CashFlow;
-  /** The active accounts. Null when they are not known. */
-  names: Names;
+  /** Which accounts it is from, unless that is all of them. */
+  scope: string | null;
 }) {
   const month = report.months.at(-1);
   if (!month || month.spending === null) return null;
-  const { period, spending, income, net } = month;
+  const { period, spending, income, net, partial } = month;
   const open = unfinishedMonth(report) === period;
   const day = new Date(period + "-01");
   const less = net !== null && amountDirection(net) === "out";
   return (
     <Tile
-      name={open ? `${ongoing.format(day)} so far` : over.format(day)}
-      note={activityScope(report, names)}
+      name={
+        open
+          ? `${ongoing.format(day)} so far`
+          : over.format(day) + (partial ? " (partial)" : "")
+      }
+      note={scope}
     >
       <p className="mt-2">
         <BigAmount amount={spending} className="text-[2rem]" />

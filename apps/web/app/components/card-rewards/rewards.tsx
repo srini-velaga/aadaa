@@ -339,6 +339,8 @@ function Details({
               </ul>
               {mode === "add" ? (
                 <AddCategory
+                  // Another alert starts a new form, with its own rate and dates.
+                  key={open?.quarter?.starts_on ?? "own"}
                   {...controls}
                   initial={
                     open?.quarter ?? defaults(card, report.year, report.as_of)

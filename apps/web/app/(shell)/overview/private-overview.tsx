@@ -5,7 +5,11 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useAccountsSheet } from "../../components/accounts/sheet-state";
 import { CategoryList } from "../../components/category-list";
-import { PendingReports, Reports } from "../../components/overview/reports";
+import {
+  PendingReports,
+  Reports,
+  type OnChanged,
+} from "../../components/overview/reports";
 import { fitHistory } from "../../components/overview/history-range";
 import { Loading, Retry } from "../../components/report";
 import { Sheet } from "../../components/sheet";
@@ -36,7 +40,7 @@ function AccountsSheet({
   onChanged,
 }: {
   session: Session;
-  onChanged: () => void;
+  onChanged: OnChanged;
 }) {
   const sheet = useAccountsSheet()!;
   const title = useRef<HTMLHeadingElement>(null);

@@ -265,6 +265,24 @@ def test_browser_overview_stages(
                     assert line.count("M") == 2
                     said = change.inner_text()
                     assert Decimal(re.sub(r"[^\d.].*", "", said[2:])) < 5000
+                # The choice stays in place while the whole year is read again.
+                page.evaluate(
+                    """() => {
+                        const gone = () => !document.querySelector(
+                            '[role=group][aria-label=Period]');
+                        window.lost = false;
+                        new MutationObserver(() => { window.lost ||= gone(); })
+                            .observe(document.body, {childList: true, subtree: true});
+                    }"""
+                )
+                for button in (period.get_by_role("button").nth(n) for n in (0, 2)):
+                    button.press("Enter")
+                    expect(button).to_have_attribute("aria-pressed", "true")
+                    expect(
+                        period.locator(".motion-safe\\:animate-pulse")
+                    ).to_have_count(0)
+                    expect(button).to_be_focused()
+                assert not page.evaluate("window.lost")
             assert_fits(page, stage)
             shot(page, f"{stage}-{width}")
             page.close()

@@ -241,8 +241,18 @@ function usePeriod(
 
   // What there is to choose from only a year can tell, and it stays for the others.
   const [year, setYear] = useState<FittedOverview | null>();
-  if (period === YEAR && worthIs.current && worth && year !== worth)
+  if (
+    period === YEAR &&
+    !changing &&
+    worthIs.current &&
+    worth !== year &&
+    worth
+  )
     setYear(worth);
+  // Which accounts have any activity does not depend on the choice either.
+  const [covered, setCovered] = useState<Schema["CashFlow"]>();
+  if (period === YEAR && !changing && flowsAre.current && flows !== covered)
+    if (flows) setCovered(flows);
 
   // Once a choice is answered, a refresh of it stays quiet: the old figures still hold.
   if (settled && !answered) setAnswered(true);
@@ -260,6 +270,7 @@ function usePeriod(
     overview,
     cashFlow,
     year,
+    covered: covered ?? flows ?? null,
     periods: periodsFor(year, month),
     /** After something was added, archived or read from a bank. */
     refresh() {
@@ -288,15 +299,19 @@ const active = (accounts?: Awaited<OverviewRequests["accounts"]>) =>
 /** The sections beside the accounts. Each loads and fails by itself. */
 function Activity({
   cashFlow,
+  covered,
   recent,
   accounts,
 }: {
   cashFlow: ReturnType<typeof useRequest<Schema["CashFlow"]>>;
+  /** What tells the accounts that have activity. */
+  covered: Pick<Schema["CashFlow"], "coverage"> | null;
   recent: ReturnType<typeof useRequest<readonly TransactionRecord[]>>;
   accounts: Awaited<OverviewRequests["accounts"]>;
 }) {
-  const flow = useAnswer(cashFlow.request);
   const names = active(accounts);
+  const seen = useAnswer(recent.request)?.map(({ accountId }) => accountId);
+  const scope = covered && activityScope(covered, names, seen);
   return (
     <div className="grid grid-cols-1 gap-4">
       <Section
@@ -305,7 +320,7 @@ function Activity({
         fallback={<LoadingTile name="This month" />}
         failureWrapper={FailedTile}
       >
-        {(report) => <MonthSoFar report={report} names={names} />}
+        {(report) => <MonthSoFar report={report} scope={scope} />}
       </Section>
       <Section
         {...recent}
@@ -314,11 +329,7 @@ function Activity({
         failureWrapper={FailedTile}
       >
         {(items) => (
-          <RecentActivity
-            items={items}
-            accounts={accounts}
-            scope={flow ? activityScope(flow, names) : null}
-          />
+          <RecentActivity items={items} accounts={accounts} scope={scope} />
         )}
       </Section>
     </div>
@@ -344,10 +355,12 @@ function Page({
     overview,
     cashFlow,
     year,
+    covered,
     periods,
     refresh,
   } = usePeriod(source, balances, flow);
   const list = useRequest(accounts, source.loadAccounts);
+  const notices = useRequest(alerts, source.loadAlerts);
   const recent = useRequest(firstRecent, source.loadRecent);
   // Always count the same queue as Transactions, independent of the chosen range.
   const questions = useRequest<number | Schema["CashFlow"]>(
@@ -393,7 +406,7 @@ function Page({
         <AfterSummary first={balances}>
           <Alerts
             source={source}
-            initial={alerts}
+            request={notices}
             count={count}
             accounts={list.request}
           >
@@ -448,6 +461,7 @@ function Page({
                           },
                         }
                   }
+                  covered={covered}
                   recent={recent}
                   accounts={all ?? null}
                 />
@@ -457,7 +471,9 @@ function Page({
         </AfterSummary>
       </Suspense>
       {accountsSheet ? (
-        accountsSheet(() => {
+        accountsSheet((what) => {
+          notices.refresh(false);
+          if (what === "banks") return;
           refresh();
           list.refresh(true);
           recent.refresh(true);
@@ -480,11 +496,14 @@ function KnownAccounts({
   return <AccountsTile {...tile} report={use(request)} />;
 }
 
+/** The banks alone only decide what needs a sign-in. */
+export type OnChanged = (what: "figures" | "banks") => void;
+
 type ReportsProps = OverviewRequests & {
   source: OverviewSource;
   signedIn?: boolean;
   /** Where people sign in, given what to do after they changed something in it. */
-  accountsSheet?: (onChanged: () => void) => ReactNode;
+  accountsSheet?: (onChanged: OnChanged) => ReactNode;
 };
 
 export function Reports(props: ReportsProps) {

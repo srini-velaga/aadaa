@@ -456,6 +456,24 @@ def test_browser_bank_connections(
             BANK
         )
 
+        # Once the bank is read again, an account from before could count twice.
+        pick(page, "Connect a bank")
+        agree.click()
+        at_plaid("Finish")
+        expect(names).to_have_text(["Everyday Checking", "Rewards Card"])
+        archived.get_by_role("button", name="Archived accounts").click()
+        old = archived.get_by_role("article", name="Everyday Checking")
+        restore = old.get_by_role("button", name="Restore", exact=True)
+        restore.click()
+        warning = old.get_by_role("alertdialog")
+        expect(warning).to_contain_text("its money counts twice")
+        shot(page, f"restore-{width}")
+        page.keyboard.press("Escape")
+        expect(restore).to_be_focused()
+        restore.click()
+        warning.get_by_role("button", name="Restore anyway").click()
+        expect(main.get_by_text("Everyday Checking is back.")).to_be_focused()
+
         # Tokens are in memory only. The pretend Plaid is the one place that saw them.
         tokens = re.compile("link-sandbox|public-sandbox|access-sandbox")
         kept_here = page.evaluate(
@@ -494,11 +512,22 @@ def test_browser_duplicate_choices(
         page.reload()
         connect_again()
         expect(main.get_by_role("alert")).to_contain_text("needs your attention")
+        # The sign-in is not lost with a look at the page behind the sheet.
+        page.keyboard.press("Escape")
+        expect(main).to_have_count(0)
+        fix = page.get_by_role("link", name=f"Reconnect {BANK}")
+        expect(fix).to_be_visible()
+        page.get_by_role("link", name="Manage banks & accounts").click()
+        expect(main.get_by_role("alert")).to_contain_text("needs your attention")
         main.get_by_role("region", name="Connect a bank").get_by_role(
             "button", name=f"Reconnect {BANK}"
         ).click()
         expect(main).to_contain_text("is connected again")
         assert len(rows(admin, ProviderConnection)) == 1
+        page.keyboard.press("Escape")
+        expect(main).to_have_count(0)
+        expect(fix).to_have_count(0)
+        page.get_by_role("link", name="Manage banks & accounts").click()
 
         connect_again()
         main.get_by_role("button", name="Connect it anyway").click()
@@ -509,7 +538,8 @@ def test_browser_duplicate_choices(
         pick(page, "Connect a bank")
         main.get_by_role("button", name="I agree").click()
         expect(window).to_be_visible()
-        page.evaluate("history.back()")
+        # Back closes the sheet first.
+        page.evaluate("history.go(-2)")
         expect(window).to_have_count(0)
         browser.close()
 

@@ -7,6 +7,7 @@ import { inTurn } from "../../(shell)/transactions/private";
 import { CategoryList } from "../../components/category-list";
 import { Alerts } from "../../components/overview/alerts";
 import type { AlertList } from "../../components/overview/alert-model";
+import { useRequest } from "../../components/report";
 import type { OverviewSource } from "../../components/overview/reports";
 import { own } from "../cash-flow/fixtures";
 import { fixture } from "./fixtures";
@@ -28,7 +29,6 @@ function start(name: string) {
     return list;
   });
   const source: Parameters<typeof Alerts>[0]["source"] = {
-    loadAlerts: async () => list,
     readAlert: save,
     bringAlertsBack: () => save(null),
   };
@@ -40,10 +40,11 @@ function start(name: string) {
       name === "loading" ? 3000 : 0,
     ),
   );
-  return { source, first, accounts };
+  return { source, first, accounts, load: async () => list };
 }
 function Example({ name }: { name: string }) {
-  const [{ source, first, accounts }] = useState(() => start(name));
+  const [{ source, first, accounts, load }] = useState(() => start(name));
+  const request = useRequest(first, load);
 
   return (
     <CategoryList value={[...categories, own]}>
@@ -52,7 +53,7 @@ function Example({ name }: { name: string }) {
         <div className="grid max-w-[29.25rem] gap-4">
           <Alerts
             source={source}
-            initial={first}
+            request={request}
             accounts={accounts}
             count={name === "all" ? 2 : 0}
           />

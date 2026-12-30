@@ -33,14 +33,22 @@ const PLAIN_ROWS = 6;
 
 /**
  * The accounts that the total counts now. A typed-in one goes on counting after it was
- * archived, until the bank's account that takes over from it has a balance.
+ * archived, until the bank's account that takes over from it has had a balance. From then
+ * on the total misses that one when its latest balance is unknown.
  */
-export function currentAccounts(accounts: readonly Account[]): Account[] {
+export function currentAccounts(
+  accounts: readonly Account[],
+  missed: ReadonlySet<string> = new Set(),
+): Account[] {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const waiting = new Map(
     accounts.flatMap(({ id, archived_at, continued_by }) => {
       const next = byId.get(continued_by ?? "");
-      return archived_at && next && !next.archived_at && !next.balance?.amount
+      return archived_at &&
+        next &&
+        !next.archived_at &&
+        !next.balance?.amount &&
+        !missed.has(next.id)
         ? [[id, next.id] as const]
         : [];
     }),
@@ -175,11 +183,11 @@ export function AccountsTile({
       ?.querySelector<HTMLElement>(`[data-account="${left.account}"]`)
       ?.focus();
   }, [sessionId]);
-  const current = currentAccounts(accounts);
-  const { groups, sides } = accountTotals(current, report);
   const leftOut = new Set(
     report && [...report.coverage.unavailable, ...report.coverage.unsupported],
   );
+  const current = currentAccounts(accounts, leftOut);
+  const { groups, sides } = accountTotals(current, report);
   // The summary above says so already.
   if (current.length === 0) return null;
   const rows = (some: readonly Account[]) =>

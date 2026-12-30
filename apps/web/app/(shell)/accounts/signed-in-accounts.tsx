@@ -38,8 +38,8 @@ export default function SignedInAccounts({
   session: Session;
   sheet: AccountsSheet;
   titleRef: RefObject<HTMLElement | null>;
-  /** After anything that the figures on Overview count can have changed. */
-  onChanged: () => void;
+  /** After anything that Overview shows can have changed. */
+  onChanged: (what: "figures" | "banks") => void;
 }) {
   const { way, setWay } = sheet;
   const [accounts, setAccounts] = useState<ManualAccountRecord[] | null>();
@@ -78,23 +78,48 @@ export default function SignedInAccounts({
     };
   }, [readAccounts, attempt]);
 
-  const readBankAccounts = useCallback(async () => {
-    const read = await readAccounts();
-    if (!read) return;
-    const found = read.rows;
-    if (found)
+  // A bank has something new, such as transactions, until the accounts are read again.
+  const news = useRef({ expected: false, arrived: false });
+  const readBankAccounts = useCallback(
+    async (since: boolean) => {
+      news.current.expected ||= since;
+      const read = await readAccounts();
+      const found = read?.rows;
+      if (!found) return;
+      news.current = { expected: false, arrived: news.current.expected };
       setAccounts((rows) => (rows ? withBankAccounts(rows, found) : found));
-  }, [readAccounts]);
+    },
+    [readAccounts],
+  );
   const banks = useBanks(bank, readBankAccounts);
 
-  // The first list is the one that Overview has read itself.
-  const known = useRef<typeof accounts>(undefined);
+  // The first list is the one that Overview has read itself, unless it could not be read
+  // at first. Reading the same again changes nothing.
+  const known = useRef<string | null>(undefined);
   const tell = useEffectEvent(onChanged);
   useEffect(() => {
-    if (!accounts || known.current === accounts) return;
-    if (known.current) tell();
-    known.current = accounts;
+    if (accounts === undefined) return;
+    const now = accounts && JSON.stringify(accounts);
+    const { arrived } = news.current;
+    if (
+      now &&
+      (arrived || (known.current !== undefined && now !== known.current))
+    )
+      tell("figures");
+    if (now) news.current.arrived = false;
+    known.current = now;
   }, [accounts]);
+
+  // Which banks need a sign-in is said on Overview too.
+  const states = banks.banks
+    ?.map(({ id, state }) => `${id} ${state}`)
+    .join(" ");
+  const knownStates = useRef<string>(undefined);
+  useEffect(() => {
+    if (states === undefined || states === knownStates.current) return;
+    if (knownStates.current !== undefined) tell("banks");
+    knownStates.current = states;
+  }, [states]);
 
   const { status, say, archive, restore } = useArchiving(source);
   const actions = {
@@ -111,12 +136,24 @@ export default function SignedInAccounts({
       .flatMap((row) => row.accounts.map(({ account_id }) => account_id)),
   );
   const waiting = waitingForBank(accounts ?? []);
+  // The banks that are read now. An account of an earlier connection to one of them can
+  // be there a second time.
+  const read = new Set(
+    accounts
+      ?.filter((row) => row.readOnly && !row.archivedAt && !over.has(row.id))
+      .map((row) => row.institutionName),
+  );
   const rows = accounts?.map((account) =>
     over.has(account.id)
       ? { ...account, archivable: true }
       : waiting.has(account.id)
         ? { ...account, stillCounts: true }
-        : account,
+        : account.archivedAt &&
+            account.readOnly &&
+            account.institutionName &&
+            read.has(account.institutionName)
+          ? { ...account, mayBeTwice: true }
+          : account,
   );
   const inTiles = new Set(
     shownBanks(banks.banks ?? [], rows).flatMap((bank) =>
@@ -170,7 +207,7 @@ export default function SignedInAccounts({
         {outdated && accounts ? (
           <Retry
             name="The latest accounts from your bank"
-            retry={() => void readBankAccounts()}
+            retry={() => void readBankAccounts(true)}
           />
         ) : null}
         {status}

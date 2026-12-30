@@ -278,6 +278,10 @@ def test_browser_manual_accounts(
         remove = card.get_by_role("button", name="Remove Dining, 5x")
         expect(remove).to_be_visible()
         card.get_by_role("button", name="Change card").click()
+        # Escape leaves only what is open in the sheet.
+        page.keyboard.press("Escape")
+        expect(card.get_by_role("searchbox")).to_have_count(0)
+        card.get_by_role("button", name="Change card").click()
         card.get_by_role("searchbox").fill("lantern")
         card.get_by_role("button", name=re.compile("Lantern Plain")).click()
         expect(

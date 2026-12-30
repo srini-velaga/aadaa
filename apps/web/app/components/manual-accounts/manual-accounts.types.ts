@@ -32,6 +32,8 @@ export interface ManualAccountRecord {
   continuedBy?: string;
   /** An archived account that counts until that bank's account has a balance. */
   stillCounts?: boolean;
+  /** An archived account of a bank that aadaa reads again through a new connection. */
+  mayBeTwice?: boolean;
   historyFailed?: boolean;
   /** Bank transactions that could not be saved, so its history is partial. */
   unsavedTransactions?: number;
