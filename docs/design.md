@@ -134,7 +134,7 @@ Net worth is the only headline. How much of the page it takes follows from what 
 - Beside the accounts on desktop, and below them on phones, are the month so far with a link to Cash flow, and up to five recent transactions. Both use the rules of Trends and Transactions. They name the accounts they come from when some are missing (“Everyday checking only”). Each tile loads, fails and tries again by itself.
 - What is below the summary waits for its first answer, also when that is a failure, because its height is not known before. Then nothing moves.
 
-Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. A gap or a selected period never moves the artwork.
+Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. Only text about twice as large takes their place there. A gap or a selected period never moves the artwork.
 
 ### The accounts sheet
 

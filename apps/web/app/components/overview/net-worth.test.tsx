@@ -397,6 +397,9 @@ it("keeps the same two birds beside the sun without a gap or a drawable history"
     expect(html.match(/hills-birds/g)).toHaveLength(1);
     const birds = html.split("hills-birds")[1].split("</svg>")[0];
     expect(birds.match(/<path/g)).toHaveLength(2);
-    expect(birds).not.toMatch(/hidden|invisible/);
+    // Only very large text on a phone takes their place.
+    expect(birds.replace("@max-[15rem]:hidden", "")).not.toMatch(
+      /hidden|invisible/,
+    );
   }
 });
