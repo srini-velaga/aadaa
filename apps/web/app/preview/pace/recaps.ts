@@ -132,6 +132,8 @@ export function recaps(name: string): Recaps | null {
       net_worth: null,
       rewards: null,
     },
+    // It has transactions until then, so the month looks complete.
+    stopped: { kept: null, percent: null, missing: [CARD], change: null },
     unsaved: { percent: null, unsaved: true, change: null },
     quiet: {
       change: {

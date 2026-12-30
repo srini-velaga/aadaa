@@ -89,11 +89,18 @@ export function dates(p: Pick<Period, "start" | "end">, asOf: string) {
   last.setUTCDate(last.getUTCDate() - 1);
   const today = new Date(asOf.slice(0, 10));
   const start = new Date(p.start);
-  const until = today < last && today > start ? today : last;
+  const until = today < last && today >= start ? today : last;
   return days.formatRange(start, until).replace(/\s–\s/, "–");
 }
 export function suffix(p: Period, asOf: string) {
   return p.end > asOf.slice(0, 10) ? "so far" : p.partial ? "(partial)" : "";
+}
+function firstDay(period: string) {
+  const [year, part] = period.split("-");
+  const month = part?.startsWith("Q")
+    ? String(1 + 3 * (Number(part[1]) - 1)).padStart(2, "0")
+    : (part ?? "01");
+  return year + "-" + month + "-01";
 }
 export function comparison({
   before,
@@ -106,11 +113,7 @@ export function comparison({
   const sameYear = before.period.slice(0, 4) === start.slice(0, 4);
   if (before.end >= start)
     return { prefix: "in", name: periodName(before.period, sameYear) };
-  const [year, part] = before.period.split("-");
-  const month = part?.startsWith("Q")
-    ? String(1 + 3 * (Number(part[1]) - 1)).padStart(2, "0")
-    : (part ?? "01");
-  const first = year + "-" + month + "-01";
+  const first = firstDay(before.period);
   const end = new Date(before.end);
   end.setUTCDate(end.getUTCDate() - 1);
   const last = end.toISOString().slice(0, 10);
@@ -119,7 +122,7 @@ export function comparison({
   const days = dayLabel(first) + (last === first ? "" : " to " + to);
   return {
     prefix: last === first ? "on" : "from",
-    name: days + (sameYear ? "" : ", " + year),
+    name: days + (sameYear ? "" : ", " + first.slice(0, 4)),
   };
 }
 
@@ -193,21 +196,35 @@ export function categoryAmount(p: Period, key: string) {
 }
 
 /**
- * What can be said about a period. A finished month follows its review (ADR 0052). For
- * any other, an account that begins within it leaves open what was kept.
+ * What can be said about a period. A finished month follows its review (ADR 0052), and so
+ * does a longer period with its finished months. For any other, an account that begins
+ * within it leaves open what was kept.
  */
 export function standing(p: Period, recaps?: Recaps | null) {
-  const at = recaps?.months.findIndex(({ month }) => month === p.period) ?? -1;
-  const recap = at < 0 ? undefined : recaps!.months[at];
+  const months = recaps?.months ?? [];
+  const between = (start: string, end: string) =>
+    months.filter(({ month }) => month + "-01" >= start && month + "-01" < end);
+  const incomplete = (month: Recap) =>
+    month.missing.length > 0 || month.unsaved || month.other_currencies;
+  const at = months.findIndex(({ month }) => month === p.period);
+  const recap = at < 0 ? undefined : months[at];
+  const within = between(p.start, p.end);
+  const earlier = p.before
+    ? between(firstDay(p.before.period), p.start)
+    : undefined;
+  /** The accounts that a finished month has a gap from. */
+  const missing = [...new Set(within.flatMap((month) => month.missing))];
   const known =
-    p.net !== null && (recap ? recap.kept !== null : !p.late?.length);
+    p.net !== null && !missing.length && (!!recap || !p.late?.length);
   // The oldest one was never compared there, so it says nothing about this.
-  const apart = !!recap && !recap.change && at < recaps!.months.length - 1;
+  const apart = !!recap && !recap.change && at < months.length - 1;
   return {
     recap,
-    before: at < 0 ? undefined : recaps!.months[at + 1],
+    before: at < 0 ? undefined : months[at + 1],
+    missing,
     known,
-    comparable: known && !!p.before && !apart,
+    comparable:
+      known && !!earlier && !apart && ![...within, ...earlier].some(incomplete),
   };
 }
 

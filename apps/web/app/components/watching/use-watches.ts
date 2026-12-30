@@ -6,15 +6,17 @@ const never = async () => null;
 
 /**
  * What the person watches, in the month that is on screen. The last answer stays until
- * the next one arrives, and a month that was read is not asked for again.
+ * the next one arrives, and a month that was read is not asked for again. A new version
+ * asks again without a word if that fails, because nothing is known to have changed.
  */
-export function useWatches(source?: WatchSource) {
+export function useWatches(source?: WatchSource, version = 0) {
   const [month, showMonth] = useState<{ period?: string }>();
   const [round, setRound] = useState(0);
   const period = month?.period;
   const { answer } = useAnswers(
     source && month ? `${round}:${period ?? "latest"}` : undefined,
     source ? () => source.load(period) : never,
+    version,
   );
   const [report, setReport] = useState<Watches>();
   if (answer && answer !== report) setReport(answer);

@@ -49,7 +49,8 @@ null when the income can't be compared.
 Each period names the accounts (`late`) whose first row is more than a week into it, when they have
 income or spending there. What they did before that day is not known, so neither is what was kept.
 The website then shows what is recorded, without a difference, a percentage or a comparison. For a
-finished month the [recap](0052-monthly-review.md) knows more and decides. It is the same week as
+finished month the [recap](0052-monthly-review.md) knows more and decides, also for the quarter and the
+year that it is in, and nothing is compared with a month that it calls incomplete. It is the same week as
 above, and the same price: a new card leaves its first month, quarter and year without them.
 
 ## Vendors

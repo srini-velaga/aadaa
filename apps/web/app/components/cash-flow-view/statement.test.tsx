@@ -1,9 +1,9 @@
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AS_OF, breakdown } from "../../preview/pace/cash";
-import { accounts, CARD } from "../../preview/pace/fixtures";
+import { accounts } from "../../preview/pace/fixtures";
 import { recaps } from "../../preview/pace/recaps";
-import { incomeBefore, standing, totals, type Period } from "./model";
+import { dates, incomeBefore, standing, totals, type Period } from "./model";
 import { Headline } from "./statement";
 
 const month = (name: string, label: string): Period =>
@@ -22,6 +22,7 @@ function headline(p: Period, name: string, change = {}) {
         period={p}
         asOf={AS_OF}
         recap={found.recap && { ...found.recap, ...change }}
+        missing={found.missing}
         known={found.known}
         accounts={accounts}
         numbers="always"
@@ -43,6 +44,35 @@ describe("what can be said about a period", () => {
       comparable: false,
     });
     expect(standing(p, recaps("unsaved")).comparable).toBe(false);
+  });
+
+  it("compares nothing with a month that has a gap", () => {
+    const p = month("normal", "2026-12");
+    expect(standing(p, recaps("normal")).comparable).toBe(true);
+    for (const name of ["missing", "unsaved", "currencies"])
+      expect(standing(p, recaps(name))).toMatchObject({
+        known: true,
+        comparable: false,
+      });
+  });
+
+  it("follows the finished months of a quarter and a year", () => {
+    for (const interval of ["quarter", "year"] as const) {
+      const [p] = breakdown("normal", interval).periods.slice(-1);
+      expect(standing(p, recaps("normal")).known).toBe(true);
+      expect(standing(p, recaps("missing"))).toMatchObject({
+        known: false,
+        comparable: false,
+        missing: [accounts[0].id],
+      });
+    }
+  });
+
+  it("has the dates so far, also on the first day", () => {
+    const p = month("normal", "2026-12");
+    expect(dates(p, "2026-12-01T09:00:00Z")).toBe("Dec 1, 2026");
+    expect(dates(p, "2026-12-30T09:00:00Z")).toBe("Dec 1–30, 2026");
+    expect(dates(p, "2027-01-05T09:00:00Z")).toBe("Dec 1–31, 2026");
   });
 
   it("follows the first day of each account without one", () => {
@@ -124,9 +154,7 @@ describe("the headline", () => {
       "Recorded spending $892.40 Partial coverage · Nov 1–30, 2026 Recorded income $2,400.00. Activity from Synthetic travel card starts Nov 18.",
     );
     expect(found).not.toMatch(/kept|1,507/);
-    expect(
-      headline(month("normal", "2026-11"), "missing", { missing: [CARD] }),
-    ).toContain(
+    expect(headline(month("normal", "2026-11"), "missing")).toContain(
       "Part of November is missing from Synthetic travel card. That may need a new sign-in or a newer file.",
     );
   });

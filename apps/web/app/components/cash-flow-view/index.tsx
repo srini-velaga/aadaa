@@ -46,6 +46,9 @@ import { Pending, useAnswers, type Source } from "./requests";
 import { Changes, Headline, Lists, Ribbons } from "./statement";
 export type { Source } from "./requests";
 
+/** Undefined while they load, and null when they could not be loaded. */
+type KnownRecaps = { answer?: Recaps | null; retry?: () => void };
+
 const round =
   "grid size-[44px] shrink-0 place-items-center rounded-full bg-on-ink-control";
 export function useCashFlow(
@@ -59,8 +62,7 @@ export function useCashFlow(
     alerts?: Alert[];
     returnTo?: string;
     accounts?: AccountNames;
-    /** What the finished months are known to be, once it is there. */
-    recaps?: Recaps | null;
+    recaps?: KnownRecaps;
   } = {},
 ) {
   const [target, setTarget] = useState<Target>();
@@ -154,7 +156,7 @@ export function useCashFlow(
             target={target}
             alerts={alerts}
             accounts={accounts}
-            recaps={{ answer: recaps }}
+            recaps={recaps}
           />
         )}
       </dialog>
@@ -216,8 +218,8 @@ export function View({
   returnTo?: string;
   section?: "Spending" | "Cash flow";
   accounts?: AccountNames;
-  /** Undefined while they load, and null when they could not be loaded. */
-  recaps?: { answer?: Recaps | null; retry?: () => void };
+  /** Left out where nobody asks for them. */
+  recaps?: KnownRecaps;
   /** Opens on the newest finished month instead of the newest one. */
   latestRecap?: boolean;
   /** Opens a period full screen. */
@@ -264,11 +266,12 @@ export function View({
   const [initial, setInitial] = useState(target ?? saved);
   const [toRecap, setToRecap] = useState(latestRecap);
   const newest = recaps?.answer?.months[0];
-  if (toRecap && recaps?.answer !== undefined) {
+  if (toRecap && recaps?.answer) {
     setToRecap(false);
     if (newest) setInitial({ period: newest.month, compare: false });
   }
-  if (initial && saved && section !== saved.section) setInitial(undefined);
+  if (saved && initial === saved && section !== saved.section)
+    setInitial(undefined);
   else if (initial && answer) {
     const start = opening(periods, initial, categories);
     setInitial(undefined);
@@ -299,18 +302,25 @@ export function View({
   const result = answer
     ? { periods, period: p, asOf: answer.as_of, interval }
     : previous;
-  const { recap, before, known, comparable } = p
-    ? standing(p, interval === "month" ? recaps?.answer : null)
-    : { known: false, comparable: false };
+  const { recap, before, missing, known, comparable } = p
+    ? standing(p, recaps?.answer)
+    : { missing: [], known: false, comparable: false };
   // The full screen view says itself that there is nothing to compare with.
-  const compare = !spending && comparing && (paged ? comparable : true);
-  // A finished month can look complete until its review says that an account is missing.
+  const canCompare =
+    comparable || (!paged && (!p || (known && comparison(p) === null)));
+  const compare = !spending && comparing && canCompare;
+  /** Whether finished months are in it, which can have gaps that only a recap knows. */
+  const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
+  const asking = !!recaps && recaps.answer === undefined;
   const waiting =
-    paged &&
-    !!p &&
-    interval === "month" &&
-    !goesOn(p, answer!.as_of) &&
-    recaps?.answer === undefined;
+    !spending && asking && !!p && (reviewed || toRecap || comparing);
+  const unreviewed =
+    !spending &&
+    recaps?.answer === null &&
+    recaps.retry &&
+    (reviewed || toRecap)
+      ? recaps.retry
+      : undefined;
   const key = panel?.category;
   const moved = placeOf(cursor);
   const detailIndex = key && moved >= 0 ? moved : at;
@@ -330,13 +340,19 @@ export function View({
   const selected = group?.key ?? panel?.key;
 
   function goTo(period: string) {
+    setToRecap(false);
     setPanel(undefined);
     setPicked(period);
+  }
+  /** Until the periods of another length are there. */
+  function keepShown() {
+    if (result?.period) setPrevious({ ...result, period: result.period });
   }
   function changeInterval(value: Interval) {
     if (value === interval) return;
     setPanel(undefined);
-    if (result?.period) setPrevious({ ...result, period: result.period });
+    setToRecap(false);
+    keepShown();
     setPicked(undefined);
     setInitial(undefined);
     setIntervalName(value);
@@ -347,6 +363,7 @@ export function View({
   }
   function openRecap(month: string) {
     setPanel(undefined);
+    keepShown();
     setIntervalName("month");
     setInitial({ period: month, compare: false });
     select.current?.focus({ preventScroll: true });
@@ -459,10 +476,17 @@ export function View({
             asOf={result?.asOf ?? ""}
             interval={result?.interval ?? interval}
             busy={answer === undefined ? interval : undefined}
+            none={
+              answer
+                ? "No transactions"
+                : answer === null
+                  ? "Not available"
+                  : "Loading…"
+            }
             onPick={goTo}
             onInterval={changeInterval}
           >
-            {comparable && !waiting && (
+            {comparable && !asking && (
               <Choices
                 strong
                 label="View"
@@ -496,6 +520,7 @@ export function View({
                     period={p}
                     asOf={answer.as_of}
                     recap={recap}
+                    missing={missing}
                     known={known}
                     accounts={accounts}
                     numbers={bands?.exact ? "phone" : "always"}
@@ -565,12 +590,7 @@ export function View({
             remember={() => remember()}
           />
         )}
-        {p &&
-          !waiting &&
-          interval === "month" &&
-          !goesOn(p, answer!.as_of) &&
-          recaps?.answer === null &&
-          recaps.retry && <Retry name="Monthly recap" retry={recaps.retry} />}
+        {unreviewed && <Retry name="Monthly recap" retry={unreviewed} />}
         {answer && coverage?.(detail, answer.as_of)}
       </>
     );
@@ -578,29 +598,31 @@ export function View({
 
   const tabs = !spending && (
     <header className="flex items-center justify-between gap-2">
-      <div
-        role="group"
-        aria-label="View"
-        className="flex rounded-full bg-on-ink-control p-1"
-      >
-        {(["Flow", "Compare"] as const).map((name, i) => (
-          <button
-            key={name}
-            aria-pressed={compare === Boolean(i)}
-            className="min-h-11 rounded-full px-[16px] text-[0.9375rem] font-bold aria-pressed:bg-paper"
-            style={{
-              color: compare === Boolean(i) ? palette.ink : palette.white,
-            }}
-            onClick={() => changeView(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
+      {(canCompare || waiting) && (
+        <div
+          role="group"
+          aria-label="View"
+          className="flex rounded-full bg-on-ink-control p-1"
+        >
+          {(["Flow", "Compare"] as const).map((name, i) => (
+            <button
+              key={name}
+              aria-pressed={compare === Boolean(i)}
+              className="min-h-11 rounded-full px-[16px] text-[0.9375rem] font-bold aria-pressed:bg-paper"
+              style={{
+                color: compare === Boolean(i) ? palette.ink : palette.white,
+              }}
+              onClick={() => changeView(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {close && (
         <button
           aria-label={"Back to " + returnTo}
-          className={round}
+          className={round + " ml-auto"}
           onClick={close}
         >
           <X size={20} />
@@ -695,11 +717,13 @@ export function View({
             {spending
               ? result?.period && <Summary period={result.period} />
               : result &&
+                !waiting &&
                 (result.period?.net != null && !known && answer ? (
                   <Headline
                     period={result.period}
                     asOf={result.asOf}
                     recap={recap}
+                    missing={missing}
                     known={false}
                     accounts={accounts}
                     numbers="always"
@@ -708,7 +732,7 @@ export function View({
                   <FullHeadline p={result.period} compare={compare} />
                 ))}
           </section>
-          {!answer ? (
+          {!answer || waiting ? (
             <Pending name={section} failed={answer === null} retry={retry} />
           ) : !p ? (
             <p>Posted transactions will appear here.</p>
@@ -737,6 +761,9 @@ export function View({
               </div>
               {detailPanel}
             </div>
+          )}
+          {unreviewed && (
+            <Pending name="Monthly recap" failed retry={unreviewed} />
           )}
         </div>
       </div>

@@ -60,8 +60,14 @@ function start(name: string, recap: string) {
       setTimeout(() => resolve(pace("below")), 2000),
     );
   const source: OverviewSource = {
-    loadPace: async () => (name === "old-api" ? null : pace("below")),
-    loadRecaps: async () => recaps(asked++ ? later(recap) : recap),
+    // Another month can have begun by then.
+    loadPace: async () =>
+      name === "old-api" ? null : pace(name === "february" ? "first" : "below"),
+    loadRecaps: async () => {
+      if (recap === "slow")
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      return recaps(asked++ ? later(recap) : recap);
+    },
     loadCashFlow: async () => flow,
     loadBreakdown: async (interval) =>
       recap === "no-flow" && !read++

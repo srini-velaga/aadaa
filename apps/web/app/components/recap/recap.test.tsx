@@ -107,7 +107,7 @@ describe("the recap of a finished month", () => {
     for (const name of ["missing", "unsaved", "currencies", "old-parts"])
       expect(text(show(name))).not.toContain("What changed");
     expect(text(show("normal", undefined, 1))).toContain(
-      "This is the earliest month here, so it is not compared.",
+      "This is the oldest recap, so nothing is compared here.",
     );
   });
 

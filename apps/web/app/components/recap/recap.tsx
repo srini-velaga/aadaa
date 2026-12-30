@@ -22,7 +22,7 @@ function reason(recap: Recap, before?: Recap) {
   if (recap.change) return null;
   return before
     ? "Nothing to compare with. It takes two months in a row that are known from start to end."
-    : "This is the earliest month here, so it is not compared.";
+    : "This is the oldest recap, so nothing is compared here.";
 }
 
 /** Why the amounts can still be other ones. What is missing stands beside the total. */

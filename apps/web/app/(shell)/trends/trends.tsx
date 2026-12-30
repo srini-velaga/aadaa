@@ -209,12 +209,11 @@ export function Trends({
   const spendingAlerts = list ? knownAlerts(list) : [];
   const history = useRequest(flow, source.loadCashFlow);
   const thisMonth = useRequest(pace, source.loadPace);
-  const watches = useWatches(source.watches);
   const returns = useReturns(() => {
     history.refresh(false);
     thisMonth.refresh(false);
-    watches.refresh();
   });
+  const watches = useWatches(source.watches, returns);
   const shown = useAnswer(history.request);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
@@ -230,7 +229,7 @@ export function Trends({
     alerts: spendingAlerts,
     returnTo: section === "Spending" ? "Trends" : section,
     accounts: names,
-    recaps: recaps.answer,
+    recaps,
   });
   const paced = useAnswer(thisMonth.request);
   // The history is there for a month that nothing is known about yet, and where the pace
@@ -267,6 +266,8 @@ export function Trends({
             >
               {(report) => (
                 <PaceScene
+                  // A picked day belongs to its month.
+                  key={report.month}
                   pace={report}
                   accounts={names}
                   onOpen={source.openTransactions}
@@ -288,7 +289,13 @@ export function Trends({
               fallback={<SpendingScene />}
               failureWrapper={Frame}
             >
-              {(report) => <SpendingScene report={report} accounts={names} />}
+              {(report) => (
+                <SpendingScene
+                  key={report.months.at(-1)?.period}
+                  report={report}
+                  accounts={names}
+                />
+              )}
             </Section>
           )}
         </div>

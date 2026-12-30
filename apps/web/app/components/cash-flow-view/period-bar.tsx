@@ -54,6 +54,7 @@ export function PeriodBar({
   asOf,
   interval,
   busy,
+  none,
   ref,
   onPick,
   onInterval,
@@ -65,6 +66,8 @@ export function PeriodBar({
   asOf: string;
   interval: Interval;
   busy?: Interval;
+  /** What to say while there is no period. */
+  none: string;
   ref?: Ref<HTMLSelectElement>;
   onPick: (period: string) => void;
   onInterval: (interval: Interval) => void;
@@ -94,7 +97,7 @@ export function PeriodBar({
               disabled={!!busy}
               onChange={(event) => onPick(event.target.value)}
             >
-              {!periods.length && <option value="">No transactions</option>}
+              {!periods.length && <option value="">{none}</option>}
               {periods
                 .map((p) => (
                   <option key={p.period} value={p.period}>

@@ -192,6 +192,30 @@ def test_partial_coverage_shows_only_what_is_known(
     expect(recap).to_contain_text("needed on Oct 31 and Nov 30")
 
 
+def test_a_gap_is_compared_with_nothing(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    """A bank stopped answering in November, which only its recap knows."""
+    shown = cash_flow(page, preview_url, "stopped")
+    expect(shown).to_contain_text("You kept$2,659.20")
+    expect(button(page, "View November recap")).to_be_visible()
+    expect(button(page, "Compare")).to_have_count(0)
+    button(page, "Quarter").click()
+    expect(shown).to_contain_text("Recorded spending")
+    expect(shown).to_contain_text("Part of Q4 is missing from Synthetic travel card.")
+    # The full screen view says the same, also when it opens from another place.
+    button(page, "Spending").click()
+    page.get_by_role("button", name="History", exact=True).click()
+    page.get_by_text("Period totals", exact=True).click()
+    button(page, "Expand cash flow").filter(visible=True).click()
+    dialog = page.get_by_role("dialog", name="Cash flow")
+    expect(dialog).to_contain_text("December 2026")
+    button(dialog, "Earlier").click()
+    expect(dialog).to_contain_text("Recorded spending")
+    expect(button(dialog, "Compare")).to_have_count(0)
+
+
 def test_a_first_day_shows_no_zero_and_no_recap(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811
@@ -227,6 +251,12 @@ def test_an_import_shows_without_a_reload(
     page.clock.install()
     shown = cash_flow(page, preview_url, "importing")
     expect(shown).to_contain_text("Recorded spending$53.60")
+    leave_and_return(page)
+    expect(shown).to_contain_text("You kept$2,659.20")
+    expect(button(page, "View November recap")).to_be_visible()
+
+
+def leave_and_return(page: Page) -> None:  # noqa: F811
     turn = """hidden => {
         Object.defineProperty(document, "visibilityState",
             { value: hidden ? "hidden" : "visible", configurable: true })
@@ -235,8 +265,21 @@ def test_an_import_shows_without_a_reload(
     page.evaluate(turn, True)
     page.clock.fast_forward(120_000)
     page.evaluate(turn, False)
-    expect(shown).to_contain_text("You kept$2,659.20")
-    expect(button(page, "View November recap")).to_be_visible()
+
+
+def test_a_picked_day_ends_with_its_month(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    page.goto(preview_url + "?fixture=february", wait_until="networkidle")
+    slider = page.get_by_role("slider", name="Spending by day")
+    slider.press("ArrowLeft")
+    expect(slider).to_have_attribute("aria-valuetext", re.compile("^Feb 27, 2027"))
+    leave_and_return(page)
+    expect(slider).to_have_attribute(
+        "aria-valuetext", re.compile(r"^Dec 1, 2026, \$1,500.00 spent")
+    )
 
 
 def test_a_failed_recap_leaves_the_cash_flow(
@@ -271,6 +314,23 @@ def test_an_older_api_still_compares_spending(
     expect(shown).to_contain_text("Compared with November")
     expect(shown).to_contain_text("than November")
     expect(shown.get_by_role("heading", name="Income")).to_have_count(0)
+
+
+def test_the_link_to_the_recap_keeps_a_choice(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "?recap=slow#review", wait_until="commit")
+    period(page).select_option("2026-10")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(2_000)
+    expect(period(page)).to_have_value("2026-10")
+    # Where the recaps fail, the link still gets there once they are read again.
+    page.goto("about:blank")
+    page.goto(preview_url + "?recap=failing#review", wait_until="networkidle")
+    button(page, "Try again: Monthly recap").click()
+    expect(period(page)).to_have_value("2026-11")
+    expect(page.get_by_role("region", name="November recap")).to_be_visible()
 
 
 @pytest.mark.parametrize("fragment", ["review", "recap"])

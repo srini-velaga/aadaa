@@ -37,10 +37,10 @@ function share(percent: string) {
 }
 
 /** Which accounts are not known for all of a period, and since when. */
-function gaps(p: Period, recap: Recap | undefined, accounts: AccountNames) {
+function gaps(p: Period, missing: string[], accounts: AccountNames) {
   const list = new Intl.ListFormat("en-US");
   const late = p.late ?? [];
-  const others = (recap?.missing ?? []).filter(
+  const others = missing.filter(
     (id) => !late.some(({ account_id }) => account_id === id),
   );
   const names = (ids: string[]) =>
@@ -67,6 +67,7 @@ export function Headline({
   period: p,
   asOf,
   recap,
+  missing,
   known,
   accounts,
   numbers,
@@ -75,6 +76,8 @@ export function Headline({
   period: Period;
   asOf: string;
   recap?: Recap;
+  /** The accounts that a finished month of it has a gap from. */
+  missing: string[];
   known: boolean;
   accounts: AccountNames;
   /** Where nothing below says the income and the spending. */
@@ -123,7 +126,7 @@ export function Headline({
             {p.income !== null && nonzero(p.income)
               ? `Recorded income ${money(p.income)}. `
               : "No income is known for these dates, so we can’t say what you kept. "}
-            {gaps(p, recap, accounts)}
+            {gaps(p, missing, accounts)}
           </p>
         )}
       </div>
