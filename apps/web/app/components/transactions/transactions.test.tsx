@@ -995,7 +995,7 @@ describe("transaction filters", () => {
         dateFieldsKey={0}
         onChange={noop}
         onSubmit={noop}
-        onClear={noop}
+        onRemove={noop}
       />,
     );
   }
@@ -1010,7 +1010,7 @@ describe("transaction filters", () => {
         dateFieldsKey={0}
         onChange={noop}
         onSubmit={noop}
-        onClear={noop}
+        onRemove={noop}
       />,
     );
     expect(html).toContain("Accounts unavailable");

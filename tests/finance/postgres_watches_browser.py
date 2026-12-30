@@ -144,8 +144,11 @@ def test_browser_watches(
         assert page.url == url + "/transactions"
         assert_fits(page, "the transactions")
         shot("watch-transactions-phone")
-        page.get_by_role("button", name=f"Leave the filter Watching {CAFE}").click()
+        page.get_by_role("button", name=f"Leave the filter Watching {CAFE}").press(
+            "Enter"
+        )
         expect(results.locator("[data-transaction-id]")).to_have_count(4)
+        expect(results.get_by_role("heading", level=2)).to_be_focused()
 
         # A row that leaves what is watched says why it is gone.
         page.goto(url + "/trends")

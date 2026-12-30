@@ -808,7 +808,7 @@ export function TransactionExplorer({
         dateFieldsKey={dateFieldsKey}
         onChange={changeFilters}
         onSubmit={() => applyFilters(draft)}
-        onClear={() => replaceFilters(EMPTY_TRANSACTION_FILTERS)}
+        onRemove={replaceFilters}
       />
 
       <div className="flex flex-wrap items-center gap-1 empty:hidden">

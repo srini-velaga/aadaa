@@ -6,6 +6,7 @@ import {
   UNCATEGORIZED_FILTER,
   UNFINISHED_DATE,
   describeActiveFilters,
+  EMPTY_TRANSACTION_FILTERS,
   isUnfinishedDate,
   type DateProblem,
 } from "./transactions.filters";
@@ -33,7 +34,8 @@ export interface TransactionFiltersFormProps {
   onChange: (change: Partial<TransactionFilters>) => void;
   /** Enter was pressed, so apply typed values now. */
   onSubmit: () => void;
-  onClear: () => void;
+  /** From a button that disappears when used. The focus has to go somewhere. */
+  onRemove: (change: Partial<TransactionFilters>) => void;
 }
 
 /**
@@ -94,7 +96,7 @@ export function TransactionFiltersForm({
   dateFieldsKey,
   onChange,
   onSubmit,
-  onClear,
+  onRemove,
 }: TransactionFiltersFormProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -258,7 +260,7 @@ export function TransactionFiltersForm({
             <button
               type="button"
               aria-label={`Leave the filter Watching ${filters.watch.name}`}
-              onClick={() => onChange({ watch: null })}
+              onClick={() => onRemove({ watch: null })}
               className={`${pill(1)} inline-flex min-w-0 max-w-full max-sm:grow items-center gap-1.5 cursor-pointer`}
             >
               <span className="truncate">Watching {filters.watch.name}</span>
@@ -268,7 +270,7 @@ export function TransactionFiltersForm({
           {active.length > 0 ? (
             <button
               type="button"
-              onClick={onClear}
+              onClick={() => onRemove(EMPTY_TRANSACTION_FILTERS)}
               aria-label="Clear filters"
               className={`${SECONDARY_BUTTON_CLASS} ${filters.watch ? "" : "max-sm:grow"}`}
             >
