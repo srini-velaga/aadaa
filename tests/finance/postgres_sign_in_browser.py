@@ -928,7 +928,22 @@ def test_browser_says_when_someone_has_no_access_yet(
         page.reload()
         expect(welcome).to_be_visible()
         assert open_sessions(admin) == 1
-        page.get_by_role("link", name="Go to Overview").click()
+        # Whoever goes on after a sign-out that failed still hears that it worked later.
+        pretend.logout_status = 500
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        retry = page.get_by_role("button", name="Retry")
+        expect(retry).to_be_visible()
+        page.get_by_role("button", name="Continue with email").click()
+        pretend.logout_status = 204
+        retry.click()
+        expect(page.get_by_text("You’re signed out.")).to_be_visible()
+        assert open_sessions(admin) == 0
+        # Then they sign in like everyone, which leads to Overview.
+        page.get_by_role("button", name="Continue with email").click()
+        page.wait_for_timeout(1100)
+        email_code(page, next(iter(USERS)))
+        code.fill(pretend.codes[first["id"]])
+        page.keyboard.press("Enter")
         expect(page.get_by_text("You don't have access yet")).to_be_visible()
         expect(menu(page)).to_have_count(0)
         assert_fits(page, "no-access")
@@ -944,7 +959,6 @@ def test_browser_says_when_someone_has_no_access_yet(
         email_code(page, next(iter(USERS)))
         pretend.logout_status = 500
         page.get_by_role("button", name="Cancel sign-in").click()
-        retry = page.get_by_role("button", name="Retry")
         expect(retry).to_be_visible()
         page.get_by_role("button", name="Continue with email").click()
         expect(retry).to_be_visible()

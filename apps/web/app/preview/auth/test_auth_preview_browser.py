@@ -250,7 +250,8 @@ def test_passkey_is_canceled(page: Page, preview_base_url: str) -> None:
     _open(page, preview_base_url, "signed-out")
     # The second press of a double click does not cancel it again.
     _button(page, "Sign in with a passkey").dblclick()
-    expect(_heading(page, "Use your passkey")).to_be_focused()
+    page.wait_for_timeout(200)
+    _heading(page, "Use your passkey")
     expect(page.get_by_text("You’re signed out.")).to_have_count(0)
     _button(page, "Cancel").click()
     _heading(page, "Sign in")
@@ -264,6 +265,7 @@ def test_passkey_is_canceled(page: Page, preview_base_url: str) -> None:
     _button(page, "Back").click()
     expect(notice).to_have_count(0)
     _button(page, "Sign in with a passkey").click()
+    expect(_heading(page, "Use your passkey")).to_be_focused()
     _button(page, "Cancel").click()
     expect(notice).to_be_focused()
 

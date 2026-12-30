@@ -325,7 +325,12 @@ export function AuthPanel({
             <button
               type="button"
               disabled={busy}
-              onClick={onRetry}
+              onClick={() => {
+                // Back where the answer is said, if they went on meanwhile.
+                setView(null);
+                setMoved(false);
+                onRetry();
+              }}
               className={`${MAIN_BUTTON} my-2`}
             >
               Retry
