@@ -134,21 +134,27 @@ def monthly_plan(
         for day in bill.given_up(today)
         if day + bill.rhythm.late >= start and day < end
     ]
-    # One that posted and is no spending, such as a transfer, moves no bill on.
-    other = [
+    out = [
         row
         for row in transactions
-        if row.amount.currency == "USD"
-        and row.amount.amount < 0
-        and not row.pending
-        and row.id not in income.spent
+        if row.amount.currency == "USD" and row.amount.amount < 0
     ]
-    unspent = [row for row in other if row.id not in income.unclear]
+    pending = [
+        row
+        for row in out
+        if row.pending and not row.left_out and row.category not in INTERNAL
+    ]
+    # A payment that is not spent yet, because it is pending or nobody knows what it is.
+    # Its bill stays due for as long as that takes in this month.
+    waiting = [
+        *pending,
+        *(r for r in out if r.id in income.unclear and r.posted_on >= start),
+    ]
+    # Any other one that is no spending, such as a transfer, moves no bill on.
+    known = income.spent | {row.id for row in waiting}
+    unspent = [row for row in out if row.id not in known]
     left = list(without_paid([*gone, *due_payments(bills, date.min, end)], unspent))
-    # While nobody knows what a payment of this month is, it is not spent yet. So its
-    # bill stays due for as long as that takes.
-    unclear = [r for r in other if r.id in income.unclear and r.posted_on >= start]
-    unpaid = list(without_paid(left, unclear))
+    unpaid = without_paid(left, waiting)
     dropped = {
         (day, bill.id)
         for day, bill in unpaid
@@ -188,15 +194,7 @@ def monthly_plan(
         stopped=stopped,
         unconfirmed=income.suggested,
         silent=silent,
-        pending=tuple(
-            row
-            for row in transactions
-            if row.pending
-            and row.amount.currency == "USD"
-            and row.amount.amount < 0
-            and not row.left_out
-            and row.category not in INTERNAL
-        ),
+        pending=tuple(pending),
         to_review=len(flow.unclassified),
         cards_to_review=sum(
             not card.counted and not card.linked for card in flow.unlinked_cards

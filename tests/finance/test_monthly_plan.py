@@ -410,3 +410,20 @@ def test_a_bill_of_a_closed_account_is_named_at_once() -> None:
         ]
     found = plan(RENT, accounts=accounts, today=date(2027, 2, 1))
     assert not found.given_up
+
+
+def test_a_payment_of_last_month_is_not_taken_off_again() -> None:
+    old = bill("-1700", 1, "Oak Homes", (10, 11, 12))
+    paid = row("2026-12-30", "-1700", None, "Oak Homes")
+    back = row("2027-01-02", "1700", None, "Deposit", SAVINGS)
+    for day in (3, 12):
+        found = plan([*old, paid, back], today=date(2027, 1, day))
+        assert not found.bills and not found.given_up
+
+
+def test_a_late_bill_stays_due_while_its_payment_is_pending() -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    charge = row("2027-01-15", "-1700", None, "Oak Homes", pending=True)
+    found = plan([*old, charge], today=date(2027, 1, 16))
+    assert [b.name for _, b in found.bills] == ["Oak Homes"]
+    assert found.pending == (charge,) and not found.given_up
