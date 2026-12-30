@@ -198,7 +198,8 @@ def monthly_plan(
     named = {bill.id for _, bill in gone} | {
         bill.id
         for bill in over
-        if bill.stopped and bill.following + bill.rhythm.late >= news
+        if bill.stopped
+        and any(day + bill.rhythm.late >= news for day in bill.given_up(today))
     }
     never_came = [
         (day, bill)

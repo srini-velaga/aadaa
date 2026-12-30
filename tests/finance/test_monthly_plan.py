@@ -367,7 +367,9 @@ def test_each_time_that_a_bill_did_not_come_is_named_in_its_month() -> None:
         (date(2027, 1, 16), [], [date(2027, 1, 5)]),
         (date(2027, 2, 15), [date(2027, 2, 5)], []),
         (date(2027, 2, 16), [], [date(2027, 2, 5)]),
-        (date(2027, 3, 6), [], []),
+        # It has stopped, which the next month still names.
+        (date(2027, 3, 6), [], [date(2027, 3, 5)]),
+        (date(2027, 4, 6), [], []),
     ):
         found = plan(old, today=today, schedules=[schedule])
         assert [day for day, _ in found.bills] == due
