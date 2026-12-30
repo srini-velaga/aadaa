@@ -1478,6 +1478,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/monthly-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly Plan
+         * @description The plan of this calendar month. No other figure counts it.
+         *
+         *     While it is off, it has the lines to look over and no amount.
+         */
+        get: operations["monthly_plan_v1_monthly_plan_get"];
+        /**
+         * Set Monthly Plan
+         * @description Turn it on, or say again that paydays, bills and goals are complete.
+         *
+         *     Repeating it is safe.
+         */
+        put: operations["set_monthly_plan_v1_monthly_plan_put"];
+        post?: never;
+        /**
+         * Delete Monthly Plan
+         * @description Turn it off. Paydays, bills, goals and transactions stay.
+         */
+        delete: operations["delete_monthly_plan_v1_monthly_plan_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/overview": {
         parameters: {
             query?: never;
@@ -2645,6 +2677,16 @@ export interface components {
              */
             stopped_on: string | null;
         };
+        /** BillsLine */
+        BillsLine: {
+            /** Amount */
+            amount: string;
+            /**
+             * Bills
+             * @description From any account or card, until the end of the month.
+             */
+            bills: components["schemas"]["ExpectedThisMonth"][];
+        };
         /** Breakdown */
         Breakdown: {
             /**
@@ -3670,6 +3712,37 @@ export interface components {
              */
             id: string;
         };
+        /** ExpectedThisMonth */
+        ExpectedThisMonth: {
+            /**
+             * About
+             * @description The amount is about what it will be.
+             */
+            about: boolean;
+            /**
+             * Amount
+             * @description Always above zero.
+             */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the payday or the recurring payment.
+             */
+            id: string;
+            /**
+             * Late
+             * @description Its day has passed.
+             */
+            late: boolean;
+            /** Name */
+            name: string;
+        };
         /**
          * FileFormat
          * @enum {string}
@@ -3996,6 +4069,25 @@ export interface components {
              */
             transaction_id: string;
         };
+        /** IncomeLine */
+        IncomeLine: {
+            /**
+             * Amount
+             * @description Both parts. It stays when expected pay arrives.
+             */
+            amount: string;
+            /** Expected */
+            expected: string;
+            /**
+             * Paydays
+             * @description Confirmed paydays still to come this month.
+             */
+            paydays: components["schemas"]["ExpectedThisMonth"][];
+            /** Posted */
+            posted: string;
+            /** Transactions */
+            transactions: components["schemas"]["LedgerRow"][];
+        };
         /** IncomeSource */
         IncomeSource: {
             /**
@@ -4214,6 +4306,34 @@ export interface components {
              */
             spending: string | null;
         };
+        /** MissedBill */
+        MissedBill: {
+            /** Amount */
+            amount: string;
+            /**
+             * Closed
+             * @description Whether its account was closed, so that it can't come from there any more.
+             */
+            closed: boolean;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * Missing
+         * @description Why nobody can say what is left.
+         * @enum {string}
+         */
+        Missing: "payday" | "pay_stopped" | "bank_news";
         /** MonthlyFlow */
         MonthlyFlow: {
             /**
@@ -4241,6 +4361,118 @@ export interface components {
              * @description Positive when money is spent.
              */
             spending: string | null;
+        };
+        /** MonthlyPlan */
+        MonthlyPlan: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When this was worked out.
+             */
+            as_of: string;
+            bills_due: components["schemas"]["BillsLine"];
+            /**
+             * Cards To Review
+             * @description Cards that are paid here, but whose purchases are missing.
+             */
+            cards_to_review: number;
+            /**
+             * Checked On
+             * @description When the owner turned it on or checked it. Null while it is off.
+             */
+            checked_on: string | null;
+            covers: components["schemas"]["PlanCovers"];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            income: components["schemas"]["IncomeLine"];
+            /**
+             * Incomplete
+             * @description A bank sent something for this month that could not be stored.
+             */
+            incomplete: boolean;
+            /**
+             * Late Pay
+             * @description Each day that passed without it. It does not count until it posts.
+             */
+            late_pay: components["schemas"]["LatePay"][];
+            /**
+             * Missed Bills
+             * @description Every day of this month on which one is not due any more, soonest first. It did not come, or its account was closed. The day can be ahead.
+             */
+            missed_bills: components["schemas"]["MissedBill"][];
+            /**
+             * Missing
+             * @description Why there is no amount: no payday is confirmed, one has stopped, or a bank had no news for more than 2 days.
+             */
+            missing: components["schemas"]["Missing"][];
+            /**
+             * Month
+             * Format: date
+             * @description The first day of this month.
+             */
+            month: string;
+            /** No Income */
+            no_income: boolean;
+            /**
+             * Other Currency
+             * @description Transactions of this month that are not in dollars.
+             */
+            other_currency: number;
+            /**
+             * Paused Pay
+             * @description Nothing is expected until they go on.
+             */
+            paused_pay: string[];
+            /**
+             * Pending
+             * @description Charges that count as spent once they post.
+             */
+            pending: components["schemas"]["LedgerRow"][];
+            /**
+             * Planned
+             * @description Payments to someone else that the owner planned for this month. Each counts as spent once it posts.
+             */
+            planned: components["schemas"]["PlannedThisMonth"][];
+            /**
+             * Remaining
+             * @description Income less what is spent, still due and reserved. Below zero it is over plan. Null while it is off or something is missing. It is no promise that money is safe to spend.
+             */
+            remaining: string | null;
+            savings: components["schemas"]["SavingsLine"];
+            /**
+             * Shortfalls
+             * @description Each cash account that falls below zero in its next 30 days, whatever is left in the plan.
+             */
+            shortfalls: components["schemas"]["Shortfall"][];
+            /** Silent Banks */
+            silent_banks: components["schemas"]["SilentBank"][];
+            spent: components["schemas"]["SpentLine"];
+            /** Stopped Pay */
+            stopped_pay: string[];
+            /**
+             * To Review
+             * @description Transactions of this month that count only after an answer.
+             */
+            to_review: number;
+            /**
+             * Unconfirmed Pay
+             * @description Who seems to pay regularly. It does not count until confirmed.
+             */
+            unconfirmed_pay: string[];
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+            /**
+             * Warnings
+             * @description Accounts that count nowhere until the owner says whether they are a copy of one that is already here.
+             */
+            warnings: components["schemas"]["DataWarning"][];
         };
         /** MonthOfGoal */
         MonthOfGoal: {
@@ -5114,6 +5346,39 @@ export interface components {
              */
             card_id: string;
         };
+        /**
+         * PlanChoice
+         * @description The owner looked over their paydays, bills and goals, and they are complete.
+         */
+        PlanChoice: {
+            /**
+             * No Income
+             * @description No regular income is expected. It counts while there is no payday.
+             */
+            no_income: boolean;
+        };
+        /**
+         * PlanCovers
+         * @description What the owner looks over before they turn it on.
+         */
+        PlanCovers: {
+            /** Bills */
+            bills: string[];
+            /**
+             * Goals
+             * @description Those with an amount for this month.
+             */
+            goals: string[];
+            /**
+             * Idle Goals
+             * @description Nothing is reserved for them. They start later, their date has passed, or they have neither a date nor a monthly amount.
+             */
+            idle_goals: string[];
+            /** Paused Goals */
+            paused_goals: string[];
+            /** Paydays */
+            paydays: string[];
+        };
         /** PlannedChoice */
         PlannedChoice: {
             /**
@@ -5176,6 +5441,21 @@ export interface components {
             state: components["schemas"]["PlanState"];
             /** To Account Id */
             to_account_id: string | null;
+        };
+        /** PlannedThisMonth */
+        PlannedThisMonth: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /**
          * PlanState
@@ -5642,6 +5922,23 @@ export interface components {
              */
             valued: string | null;
         };
+        /** ReservedGoal */
+        ReservedGoal: {
+            /** Added */
+            added: string;
+            /**
+             * Amount
+             * @description All of this month's, already added or not.
+             */
+            amount: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** Review */
         Review: {
             /**
@@ -5867,6 +6164,13 @@ export interface components {
              */
             reserved: string;
         };
+        /** SavingsLine */
+        SavingsLine: {
+            /** Amount */
+            amount: string;
+            /** Goals */
+            goals: components["schemas"]["ReservedGoal"][];
+        };
         /** SelectedTransaction */
         SelectedTransaction: {
             /** @description The one in effect now. Null without one, or when not found. */
@@ -5893,6 +6197,23 @@ export interface components {
             /** Transaction Ids */
             transaction_ids: string[];
         };
+        /** Shortfall */
+        Shortfall: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Below Again On */
+            below_again_on: string | null;
+            /**
+             * Below Zero On
+             * Format: date
+             */
+            below_zero_on: string;
+            /** Recovers On */
+            recovers_on: string | null;
+        };
         /** SignInAlert */
         SignInAlert: {
             /**
@@ -5917,6 +6238,22 @@ export interface components {
              * @description Always false in the demo, which stores nothing.
              */
             read: boolean;
+        };
+        /** SilentBank */
+        SilentBank: {
+            /**
+             * Heard On
+             * @description Null if it never sent anything.
+             */
+            heard_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Of the bank connection.
+             */
+            id: string;
+            /** Name */
+            name: string | null;
         };
         /** SpendingAlert */
         SpendingAlert: {
@@ -5983,6 +6320,16 @@ export interface components {
              * @description Positive when more was spent than before.
              */
             change: string | null;
+        };
+        /** SpentLine */
+        SpentLine: {
+            /**
+             * Amount
+             * @description Purchases less refunds, as in the cash flow.
+             */
+            amount: string;
+            /** Transactions */
+            transactions: components["schemas"]["LedgerRow"][];
         };
         /** SpentVendor */
         SpentVendor: {
@@ -10192,6 +10539,142 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    monthly_plan_v1_monthly_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyPlan"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_monthly_plan_v1_monthly_plan_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyPlan"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_monthly_plan_v1_monthly_plan_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyPlan"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {

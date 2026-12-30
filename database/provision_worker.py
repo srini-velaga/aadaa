@@ -232,6 +232,7 @@ ERASABLE = (
     "holding_snapshots",
     "holdings",
     "import_previews",
+    "monthly_plans",
     "imports",
     "job_outbox",
     "own_categories",

@@ -2,7 +2,7 @@
 
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from itertools import accumulate, batched
@@ -814,20 +814,29 @@ def _merged(one: Unsaved, other: Unsaved) -> Unsaved:
     return Unsaved(one.places | other.places, one.stored | other.stored)
 
 
-def load_ledger_and_gaps(
-    conn: Connection, owner_id: UUID
-) -> tuple[list[Transaction], list[TransferDecision], list[Unsaved]]:
-    """Load the ledger with everything that may be missing from it.
+def gaps_around[Read](
+    conn: Connection, owner_id: UUID, read: Callable[[], Read]
+) -> tuple[Read, list[Unsaved]]:
+    """Read something of the ledger, with everything that may be missing from it.
 
     A sync can commit at any time. One that ends before the ledger is read can add a
     gap, and one that ends after it can close a gap whose row was not read. So look
     for gaps on both sides. For a moment this can list a gap that was just closed.
     """
     gaps = unsaved_transactions(conn, owner_id)
-    rows, decisions = load_ledger(conn, owner_id)
+    found = read()
     for key, gap in unsaved_transactions(conn, owner_id).items():
         gaps[key] = _merged(gaps.get(key, gap), gap)
-    return rows, decisions, list(gaps.values())
+    return found, list(gaps.values())
+
+
+def load_ledger_and_gaps(
+    conn: Connection, owner_id: UUID
+) -> tuple[list[Transaction], list[TransferDecision], list[Unsaved]]:
+    (rows, decisions), gaps = gaps_around(
+        conn, owner_id, lambda: load_ledger(conn, owner_id)
+    )
+    return rows, decisions, gaps
 
 
 def _saved_gaps(

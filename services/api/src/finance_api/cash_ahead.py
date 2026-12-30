@@ -1,6 +1,6 @@
 """The next 30 days of each cash account, and what the owner plans. See ADR 0056."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -21,6 +21,7 @@ from financial_core.cash_ahead import (
     cash_ahead,
 )
 from financial_core.connections import closing_day
+from financial_core.ledger import Unsaved
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Connection, and_, select
 
@@ -34,12 +35,12 @@ from database.planned_payments import (
     save_planned,
 )
 from database.recurring import last_heard
-from database.sync import unsaved_transactions
+from database.sync import gaps_around
 
 from .accounts import NOT_FOUND, Access, Day, today
 from .bill_schedules import _positive
 from .connections import stale_balances
-from .paydays import known_income
+from .paydays import KnownIncome, known_income
 from .recurring import _amount, _row
 from .transactions import SIGN_IN, LedgerRow
 
@@ -294,22 +295,37 @@ def _readings(
     }
 
 
-def project(conn: Connection, owner_id: UUID) -> CashAhead:
-    day = _today()
+@dataclass(frozen=True)
+class KnownToday:
+    """The ledger, the recurring payments and the expected income as of today."""
+
+    income: KnownIncome
+    heard: dict[UUID, datetime | None]
+    gaps: list[Unsaved]
+
+
+def known_today(conn: Connection, owner_id: UUID) -> KnownToday:
     # Asked first, so that a refresh in between can't hide that something is missing.
     heard = last_heard(conn, owner_id)
-    found = known_income(conn, owner_id)
-    found = replace(found, ledger=replace(found.ledger, day=day))
-    ledger = found.ledger
+    found, gaps = gaps_around(conn, owner_id, lambda: known_income(conn, owner_id))
+    found = replace(found, ledger=replace(found.ledger, day=_today()))
+    return KnownToday(found, heard, gaps)
+
+
+def project(
+    conn: Connection, owner_id: UUID, known: KnownToday | None = None
+) -> CashAhead:
+    known = known or known_today(conn, owner_id)
+    found, ledger = known.income, known.income.ledger
     return cash_ahead(
         ledger.accounts,
         ledger.ledger,
         ledger.current,
         found.current,
         load_planned(conn, owner_id),
-        _readings(conn, owner_id, heard),
-        day,
-        gaps=unsaved_transactions(conn, owner_id).values(),
+        _readings(conn, owner_id, known.heard),
+        ledger.day,
+        gaps=known.gaps,
     )
 
 

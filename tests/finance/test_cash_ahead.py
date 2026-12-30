@@ -132,6 +132,12 @@ def test_rent_a_card_payment_and_pay_in_one_account() -> None:
     assert first.day == lowest.day == date(2027, 1, 3)
     assert lowest.balance == usd("-400")
     assert checking.recovers.day == date(2027, 1, 5)
+    assert checking.below_again is None
+    later = [plan("1400", "2027-01-03"), plan("3150", "2027-01-08")]
+    checking = of(
+        ahead([*THREE, *rent()], confirmed(THREE, "2027-01-05"), planned=later)
+    )
+    assert checking.below_again and checking.below_again.day == date(2027, 1, 8)
     # Today and the 30 days after it.
     assert len(checking.closings) == 31
     assert checking.closings[0].day == TODAY
@@ -542,3 +548,11 @@ def test_nothing_waits_for_a_closed_account_that_the_other_one_has() -> None:
     into = row("2027-01-01", "500", Category.TRANSFER, "Move", CHECKING)
     today = date(2027, 1, 1)
     assert ahead([into], accounts=accounts, planned=[move], today=today).done
+
+
+def test_a_bill_that_came_very_late_is_not_expected_again() -> None:
+    today = date(2027, 1, 8)
+    assert changes(of(ahead(rent(), today=today)))[0] == "Jan 8 1000"
+    paid = row("2027-01-07", "-2200", Category.HOUSING, "Oak Homes", CHECKING)
+    checking = of(ahead([*rent(), paid], today=today))
+    assert not [event for event in checking.events if event.day.month == 1]

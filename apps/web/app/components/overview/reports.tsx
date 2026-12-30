@@ -21,6 +21,7 @@ import { Balances } from "./balances";
 import type { PaydaySource } from "../paydays/draft";
 import type { CashAheadSource } from "../cash-ahead/model";
 import type { GoalSource } from "../goals/model";
+import type { MonthlyPlanSource } from "../monthly-plan/model";
 import type { Forecast, OpenPayment } from "./payments";
 import type { LoadMonth } from "./expected-detail";
 
@@ -71,6 +72,8 @@ export interface OverviewSource extends DetailSource {
   cashAhead?: CashAheadSource;
   /** The same for savings goals. */
   goals?: GoalSource;
+  /** The same for the monthly plan. */
+  monthlyPlan?: MonthlyPlanSource;
   loadAhead: () => Promise<Forecast | null>;
   /** The purchases behind one month of the estimate. */
   loadAheadMonth: LoadMonth;

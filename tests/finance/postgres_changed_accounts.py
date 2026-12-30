@@ -99,6 +99,10 @@ class Linked:
         """What the reviews of the finished months warn about."""
         return codes(self.send(1, "GET", "/v1/recaps", 200))
 
+    def plan(self) -> dict[str, Any]:
+        plan: dict[str, Any] = self.send(1, "GET", "/v1/monthly-plan", 200)
+        return plan
+
     def update(self) -> None:
         """Let the next planned update run."""
         make_due(self.engine)
@@ -232,6 +236,8 @@ def test_transactions_of_a_dropped_question_are_not_missing_for_ever(
     for found in (linked.total()[1], linked.spending()[1]):
         assert {"possible_copies", "unsaved_transactions"} <= set(found)
     assert linked.reviewed() == ["possible_copies"]
+    assert codes(plan := linked.plan()) == ["possible_copies"]
+    assert not plan["incomplete"]
     assert linked.unsaved()
 
     linked.report(*then)

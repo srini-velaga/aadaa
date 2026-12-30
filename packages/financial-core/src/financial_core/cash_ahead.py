@@ -4,7 +4,8 @@ It starts from a balance that is known and adds only movements that have a date.
 expects never enters a balance, income, spending or net worth.
 """
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import StrEnum
@@ -21,13 +22,16 @@ from financial_core.breakdown import ZERO, vendor_key
 from financial_core.ledger import Transaction, Unsaved
 from financial_core.paydays import ExpectedPay, Income, SuggestedPay
 from financial_core.recurring import RecurringPayment, due_payments
+from financial_core.rhythms import RULES
 from financial_core.schedules import (
     CHANGED,
+    SIMILAR,
     SLACK,
     Payee,
     payee_words,
     ratio,
     times_as_much,
+    without_refunds,
 )
 
 DAYS = 30
@@ -171,6 +175,18 @@ class AccountAhead:
             None,
         )
 
+    @property
+    def below_again(self) -> Closing | None:
+        back = self.recovers
+        return next(
+            (
+                c
+                for c in self.closings
+                if back and c.day > back.day and c.balance.amount < 0
+            ),
+            None,
+        )
+
 
 @dataclass(frozen=True)
 class CashAhead:
@@ -217,7 +233,7 @@ def cash_ahead(
     day, the last reading of each account, and the bank's transactions that could not
     be saved.
     """
-    accounts, planned = list(accounts), list(planned)
+    accounts, bills, planned = list(accounts), list(bills), list(planned)
     rows = [row for row in transactions if row.amount.currency == "USD"]
     until = today + timedelta(days=DAYS)
     end = until + timedelta(days=1)
@@ -283,7 +299,9 @@ def cash_ahead(
         for row in rows
         if row.amount.amount < 0 and (row.pending or row.id not in income.spent)
     ]
-    due = _without_paid(due_payments(bills, date.min, end), leaves)
+    due = without_paid(due_payments(bills, date.min, end), leaves)
+    late = unmatched_spending(rows, bills, income.spent)
+    due = without_paid(due, late, spent=True)
 
     events: dict[UUID, list[Event]] = {}
 
@@ -445,13 +463,23 @@ def _as_seen(side: _Side) -> PlannedPayment:
     return replace(side.plan, from_account=side.account_id, to_account=end)
 
 
-def _without_paid(
-    due: Sequence[tuple[date, RecurringPayment]], rows: Iterable[Transaction]
-) -> Iterator[tuple[date, RecurringPayment]]:
-    """Leave out each bill that one of these is already, from whichever account."""
+def paid_by(
+    due: Sequence[tuple[date, RecurringPayment]],
+    rows: Iterable[Transaction],
+    *,
+    spent: bool = False,
+) -> dict[int, Transaction]:
+    """Find what each of these bills was paid with, from whichever account.
+
+    Set spent for rows that count as spending and were not found as a payment of a bill.
+    They can be another purchase there. So one is only a bill that it came too late to
+    be found for, and has its price, or a similar one if that varies.
+    """
     payees = {bill.id: Payee(bill.payments) for _, bill in due}
+    known: dict[UUID, Transaction] = {}
     pairs = []
     for row in rows:
+        known[row.id] = row
         name, words = vendor_key(row.merchant), payee_words(row.merchant)
         for at, (day, bill) in enumerate(due):
             apart = abs(row.posted_on - day)
@@ -460,7 +488,13 @@ def _without_paid(
             near = SLACK[bill.rhythm]
             if late:
                 near = max(near, bill.rhythm.late)
-            if apart > near or not payees[bill.id].fits(name, words):
+            if apart > near:
+                continue
+            # Any closer, it was looked at already and is something else.
+            looked = SLACK[bill.rhythm] if bill.schedule else RULES[bill.rhythm].slack
+            if spent and row.posted_on <= day + looked:
+                continue
+            if not payees[bill.id].fits(name, words):
                 continue
             # The owner said that it is something else.
             if bill.schedule and row.id in bill.schedule.refused:
@@ -470,15 +504,45 @@ def _without_paid(
                 ratio(row, bill.payments[-1]),
                 times_as_much(-row.amount.amount, bill.expected.amount),
             )
-            if change <= CHANGED:
+            most = (SIMILAR if bill.varies else 1) if spent else CHANGED
+            if change <= most:
                 pairs.append((change, not late, apart, row.id, at))
-    found: set[int] = set()
+    found: dict[int, Transaction] = {}
     used: set[UUID] = set()
     for _, _, _, row_id, at in sorted(pairs):
         if at not in found and row_id not in used:
-            found.add(at)
+            found[at] = known[row_id]
             used.add(row_id)
-    return (each for at, each in enumerate(due) if at not in found)
+    return found
+
+
+def without_paid(
+    due: Sequence[tuple[date, RecurringPayment]],
+    rows: Iterable[Transaction],
+    *,
+    spent: bool = False,
+) -> list[tuple[date, RecurringPayment]]:
+    """Leave out each bill that one of these is already."""
+    found = paid_by(due, rows, spent=spent)
+    return [each for at, each in enumerate(due) if at not in found]
+
+
+def unmatched_spending(
+    transactions: Iterable[Transaction],
+    bills: Iterable[RecurringPayment],
+    spent: Collection[UUID],
+) -> list[Transaction]:
+    """What was spent and kept, and was not found as a payment of one of these bills.
+
+    One of them can be a bill that came too late. It would be taken off twice.
+    """
+    found = {row.id for bill in bills for row in bill.payments}
+    payees: dict[str | None, list[Transaction]] = defaultdict(list)
+    for row in transactions:
+        if row.id in spent:
+            payees[vendor_key(row.merchant)].append(row)
+    kept = (row for rows in payees.values() for row in without_refunds(rows))
+    return [row for row in kept if row.id not in found]
 
 
 def _account(

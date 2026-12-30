@@ -55,6 +55,9 @@ class Activity(StrEnum):
     SAVINGS_GOAL_REMOVED = "savings_goal_removed"
     GOAL_PROGRESS_SAVED = "goal_progress_saved"
     GOAL_PROGRESS_REMOVED = "goal_progress_removed"
+    # Turned on or checked again, and turned off. An owner has only one.
+    MONTHLY_PLAN_CHECKED = "monthly_plan_checked"
+    MONTHLY_PLAN_REMOVED = "monthly_plan_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.

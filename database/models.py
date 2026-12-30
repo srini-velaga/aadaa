@@ -617,6 +617,19 @@ class GoalProgress(Base):
     )
 
 
+class MonthlyPlanRow(Base):
+    """The owner turned the monthly plan on. Its amounts are never stored. ADR 0058."""
+
+    __tablename__ = "monthly_plans"
+    owner_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    # When they last said that their paydays, bills and goals are complete.
+    checked_on: Mapped[date]
+    # Without any payday, they expect none.
+    no_income: Mapped[bool]
+
+
 class CategoryRule(Base):
     """The category that the owner always wants for a merchant or a keyword.
 
