@@ -15,8 +15,8 @@ export default function SignInMethods({
 }) {
   return (
     <div className="space-y-8">
-      {passkeys && <Passkeys part session={session} supported={supported} />}
-      <Authenticators part actions={session.authenticators} />
+      {passkeys && <Passkeys session={session} supported={supported} />}
+      <Authenticators actions={session.authenticators} />
     </div>
   );
 }

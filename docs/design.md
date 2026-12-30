@@ -317,7 +317,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
 | `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
 
-Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and the auth preview also uses orange. It carries no data.
+Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and sign-in also uses orange. It carries no data.
 
 ## Layout, type and controls
 
@@ -332,7 +332,7 @@ Except for the hills, the fields and the cash flow view, pair [ChartPanel](../ap
 
 Charts stay still, apart from the hills and the fields. Overview figures fade in over 200 ms with no movement and appear immediately under reduced motion. Loading pulses and spinners use `motion-safe` so reduced motion suppresses them. Controls can still transition between colors.
 
-On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a period is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`. The auth preview stays still.
+On each visit the sun and the hills or fields of a scene rise once and the birds glide in. The ink ground stays still, and nothing moves again when a month or a period is picked. The tile keeps its size from the route placeholder through loading, failures and retries. Use only CSS transforms and opacity with `cubic-bezier(.16, 1, .3, 1)`. Everything settles in 3.2 seconds (3.5 seconds maximum). Keep the resting pose in the SVG and enable motion only under `prefers-reduced-motion: no-preference`.
 
 ## Homepage
 
@@ -344,7 +344,18 @@ The demo and the private site share the page. It asks the API for nothing, so it
 
 ## Sign-in
 
-[Sign-in](../apps/web/app/components/public-frame.tsx), the authenticator steps and the page after a deletion are white tiles in the homepage's sky, one below the other and at most 576px wide. The homepage's landscape stays at the bottom and keeps its size from step to step. It carries no data and follows the same motion rules. From 640px it has no birds, because they would fly half behind a tile. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
+[Sign-in](../apps/web/app/components/auth/auth-panel.tsx) is one white tile in the homepage's sky, at most 408px wide, with “By invitation” at the top right. The page after a deletion is like it, at most 576px wide. The homepage's landscape stays at the bottom and keeps its size from step to step, and a tall tile stands in front of it. It carries no data and follows the same motion rules. From 640px it has no birds, because they would fly half behind a tile. The page hides what sticks out of its width, so long words must wrap, also at 320px with text twice as large.
+
+Each screen has one task, one heading and one filled button, and nothing counts the steps. `make dev-web` shows them all with made-up answers at [`/preview/auth`](../apps/web/app/preview/auth/auth-preview.tsx).
+
+- **Sign in** offers the passkey first and “Continue with email” right below it. Where passkeys are off or the browser has none, it is “Sign in with email” at once, and no passkey is mentioned.
+- **First time here?** opens “Welcome to aadaa”, which says what comes next. Everyone takes the same steps after it, so nobody has to pick it. The privacy policy is linked here and wherever an email address is asked for.
+- **Email code** and **Authenticator code** are always called that, so that they can't be mixed up. The address is masked. The page never says whether it has an account, and it always says what to do if no code comes.
+- A refused code is said below its field, which keeps the focus. Once an emailed code is too old, “This code expired” offers a new one or another address, without a field.
+- A passkey that was canceled is a plain notice, not a warning, with “Try passkey again” and email.
+- When a request fails, the button that was pressed tries again. “Retry” is only there when no such button is left, as after a failed sign-out.
+- A returning person goes straight to Overview. Only a first setup ends on “You’re ready”, with the way to Overview and to the sign-in methods in Settings, and with “Sign out”, because there is no menu. It tells a new person to wait until their account is open, because every other page would sign them out before that.
+- The focus goes to the field of a form, and otherwise to the heading. What a button waits for is written on it and announced.
 
 [Signing out](../apps/web/app/session/private-shell.tsx) starts at once and never asks first, because signing in again undoes it. The page gives way to “Signing out…” right away. Only when the session is confirmed to be over does sign-in take its place, with “You’re signed out.” above the heading. There is no page in between, and the line is gone after a reload or another visit. A sign-out that fails says so and offers “Retry”, and never claims that it worked. Other tabs say “You signed out in another tab”. Actions that can’t be undone still ask first and need a fresh code.
 

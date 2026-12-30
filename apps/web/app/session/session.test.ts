@@ -146,7 +146,7 @@ async function signedIn() {
   const opened = await open();
   await opened.session.signIn({ email: EMAIL });
   await opened.session.verifyEmail("246810");
-  await opened.session.verifyMfa({ code: "135791", method: "authenticator" });
+  await opened.session.verifyMfa("135791");
   expect(opened.session.getSnapshot().flow?.step).toBe("authenticated");
   calls = [];
   return opened;
@@ -171,7 +171,7 @@ it("signs in with an email code and then an authenticator code", async () => {
 
   await session.verifyEmail("246810");
   expect(session.getSnapshot()).toMatchObject({
-    flow: { step: "mfa_challenge", email: EMAIL, method: "authenticator" },
+    flow: { step: "mfa_challenge", email: EMAIL },
     sessionId: null,
   });
   await expect(
@@ -179,7 +179,7 @@ it("signs in with an email code and then an authenticator code", async () => {
   ).rejects.toThrow();
   expect(paths()).not.toContain("/api/private/v1/accounts");
 
-  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  await session.verifyMfa("135791");
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "authenticated", user: { email: EMAIL } },
     sessionId: "session-1",
@@ -311,15 +311,31 @@ it("keeps the step and offers a retry when the sign-in service fails", async () 
   });
 });
 
-it("rejects a wrong email code without a pointless retry", async () => {
+it("asks for a refused email code again, and for a new one once it is too old", async () => {
   answers["/auth/v1/verify"] = () => fail(403, "otp_expired");
   const { session, storage } = await open();
   await session.signIn({ email: EMAIL });
-  await session.verifyEmail("000000");
-  expect(session.getSnapshot()).toMatchObject({
-    flow: { step: "verification_required" },
-    error: { kind: "invalid_code", canRetry: false },
+  const status = async () => {
+    await session.verifyEmail("000000");
+    const { flow, error } = session.getSnapshot();
+    expect(error).toBeNull();
+    return flow?.step === "verification_required" && flow.codeStatus;
+  };
+  expect(await status()).toBe("invalid");
+  const asked = Date.now();
+  const now = vi.spyOn(Date, "now");
+  now.mockReturnValue(asked + 9 * 60_000);
+  expect(await status()).toBe("invalid");
+  now.mockReturnValue(asked + 11 * 60_000);
+  expect(await status()).toBe("expired");
+  // The next one has its own ten minutes.
+  await session.resendCode();
+  expect(session.getSnapshot().flow).toMatchObject({
+    codeStatus: "active",
+    resendCount: 1,
   });
+  expect(await status()).toBe("invalid");
+  now.mockRestore();
   expect(kept(storage)).toEqual([]);
 });
 
@@ -344,9 +360,9 @@ it("keeps the session at the first level after a wrong authenticator code", asyn
   const { session } = await open();
   await session.signIn({ email: EMAIL });
   await session.verifyEmail("246810");
-  await session.verifyMfa({ code: "000000", method: "authenticator" });
+  await session.verifyMfa("000000");
   expect(session.getSnapshot()).toMatchObject({
-    flow: { step: "mfa_challenge", challengeStatus: "invalid" },
+    flow: { step: "mfa_challenge", codeStatus: "invalid" },
     sessionId: null,
     pendingAction: null,
   });
@@ -670,7 +686,7 @@ it("keeps a backup that is accepted while the person leaves the page", async () 
 it("never confirms an unfinished authenticator during a normal sign-in", async () => {
   keepFactors([{ ...FACTOR, id: "planted", status: "unverified" }, FACTOR]);
   const { session } = await settingUp();
-  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  await session.verifyMfa("135791");
   expect(session.getSnapshot().flow?.step).toBe("authenticated");
   expect(paths().join()).not.toContain("planted");
 });
@@ -799,7 +815,7 @@ it("starts over when the session ends during the MFA step", async () => {
   await session.signIn({ email: EMAIL });
   await session.verifyEmail("246810");
   answers["/auth/v1/user"] = () => fail(403, "session_not_found");
-  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  await session.verifyMfa("135791");
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out", reason: "session_expired" },
     pendingAction: null,
@@ -877,6 +893,7 @@ it("says so when the server did not confirm the sign-out, and can retry", async 
       kind: "transient",
       canRetry: true,
       message: expect.stringContaining("not confirm"),
+      during: "signing_out",
     },
   });
   expect(kept(storage)).toEqual([]);
@@ -947,10 +964,7 @@ it("never stores an answer that arrives after signing out", async () => {
   let answer: (response: Response) => void = () => {};
   answers["/auth/v1/factors/factor-1/verify"] = () =>
     new Promise((resolve) => (answer = resolve));
-  const verifying = session.verifyMfa({
-    code: "135791",
-    method: "authenticator",
-  });
+  const verifying = session.verifyMfa("135791");
   await vi.waitFor(() =>
     expect(paths()).toContain("/auth/v1/factors/factor-1/verify"),
   );
@@ -968,8 +982,8 @@ it("never stores an answer that arrives after signing out", async () => {
   answers["/auth/v1/verify"] = () => fail(403, "otp_expired");
   await session.verifyEmail("000000");
   expect(session.getSnapshot()).toMatchObject({
-    flow: { step: "verification_required" },
-    error: { kind: "invalid_code" },
+    flow: { step: "verification_required", codeStatus: "invalid" },
+    error: null,
   });
 });
 
@@ -1134,7 +1148,7 @@ type Tab = Awaited<ReturnType<ReturnType<typeof browser>["tab"]>>;
 async function finish({ session }: Tab) {
   await session.signIn({ email: EMAIL });
   await session.verifyEmail("246810");
-  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  await session.verifyMfa("135791");
 }
 
 const read = ({ session }: Tab) =>
@@ -1154,7 +1168,7 @@ it("shares a finished sign-in with every tab, and never half of one", async () =
   await first.session.verifyEmail("246810");
   const other = await tab();
   expect(other.shown().flow).toEqual({ step: "signed_out" });
-  await first.session.verifyMfa({ code: "135791", method: "authenticator" });
+  await first.session.verifyMfa("135791");
 
   const opened = { sessionId: "session-1", flow: { step: "authenticated" } };
   expect(other.shown()).toMatchObject(opened);
@@ -1173,7 +1187,7 @@ it("finishes a sign-in in a duplicated tab without ending it", async () => {
   const { own } = unfinished();
   const copy = await tab(own);
   expect(copy.shown().flow?.step).toBe("mfa_challenge");
-  await first.session.verifyMfa({ code: "135791", method: "authenticator" });
+  await first.session.verifyMfa("135791");
   for (const { shown, own } of [first, copy]) {
     expect(shown().sessionId).toBe("session-1");
     expect(own.items.size).toBe(0);
@@ -1280,7 +1294,7 @@ it("goes ahead when a paused tab never gives way", async () => {
   const { session } = await open();
   await session.signIn({ email: EMAIL });
   await session.verifyEmail("246810");
-  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  await session.verifyMfa("135791");
   expect(session.getSnapshot().flow?.step).toBe("authenticated");
   release();
 });
@@ -1632,7 +1646,7 @@ it("does not finish a sign-in whose answer comes after the limit", async () => {
     vi.setSystemTime(Date.now() + 31 * MINUTE);
     return Response.json(tokens("aal2"));
   };
-  await session.verifyMfa({ code: "135791", method: "authenticator" });
+  await session.verifyMfa("135791");
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out", reason: "inactive" },
     sessionId: null,
@@ -1709,7 +1723,7 @@ it("lets a duplicated tab that slept half-way leave the finished sign-in alone",
     return Response.json(tokens("aal2"));
   };
   const used = () => Date.now() - Number(shared.getItem(ACTIVITY_KEY));
-  await copy.session.verifyMfa({ code: "135791", method: "authenticator" });
+  await copy.session.verifyMfa("135791");
   expect(copy.shown().sessionId).toBe("session-1");
   expect(used()).toBe(10 * MINUTE);
   expect(paths()).not.toContain("/api/private/v1/auth/sign-out");
@@ -1855,12 +1869,79 @@ it("goes on as before when the person closes the device's window", async () => {
   expect(session.getSnapshot()).toMatchObject({
     flow: { step: "signed_out" },
     pendingAction: null,
-    error: expect.anything(),
+    error: { kind: "canceled", during: "using_passkey" },
   });
   expect(paths()).toEqual(["/auth/v1/passkeys/authentication/options"]);
   expect(kept(storage)).toEqual([]);
   await session.signIn({ email: EMAIL });
   expect(session.getSnapshot().flow?.step).toBe("verification_required");
+});
+
+it("takes the device's window away when the person cancels on the page", async () => {
+  let answer: (credential: unknown) => void = () => {};
+  const get = device(
+    () => new Promise((resolve) => (answer = resolve)) as never,
+  );
+  const { session, storage } = await open();
+  const using = session.usePasskey();
+  await vi.waitFor(() => expect(get).toHaveBeenCalled());
+  const { signal } = get.mock.calls[0][0];
+  expect(signal?.aborted).toBe(false);
+  session.cancelPasskey();
+  expect(signal?.aborted).toBe(true);
+  const canceled = {
+    flow: { step: "signed_out" },
+    sessionId: null,
+    pendingAction: null,
+    error: { kind: "canceled", during: "using_passkey" },
+  };
+  expect(session.getSnapshot()).toMatchObject(canceled);
+  // A device that answers all the same opens nothing.
+  answer(ANSWER);
+  await using;
+  expect(session.getSnapshot()).toMatchObject(canceled);
+  expect(paths()).toEqual(["/auth/v1/passkeys/authentication/options"]);
+  expect(kept(storage)).toEqual([]);
+  // Nothing to cancel any more, so an error that came later stays.
+  await session.signIn({ email: EMAIL });
+  session.cancelPasskey();
+  expect(session.getSnapshot().error).toBeNull();
+});
+
+it("ends a passkey's session that arrives after the person canceled", async () => {
+  device();
+  let answer: (response: Response) => void = () => {};
+  answers[SAVED] = () => new Promise((resolve) => (answer = resolve));
+  const { session, storage } = await open();
+  const using = session.usePasskey();
+  await vi.waitFor(() => expect(paths()).toContain(SAVED));
+  session.cancelPasskey();
+  answer(new Response(null, { status: 204 }));
+  await using;
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out" },
+    sessionId: null,
+    error: { kind: "canceled" },
+  });
+  expect(kept(storage)).toEqual([]);
+  await vi.waitFor(() =>
+    expect(paths()).toContain("/api/private/v1/auth/sign-out"),
+  );
+});
+
+it("goes on ending a session when a passkey is tried after a failed sign-out", async () => {
+  const { session } = await signedIn();
+  const SIGN_OUT = "/api/private/v1/auth/sign-out";
+  answers[SIGN_OUT] = () => Response.json({}, { status: 503 });
+  await session.signOut();
+  device(() => {
+    throw new DOMException("Closed", "NotAllowedError");
+  });
+  answers[SIGN_OUT] = () => new Response(null, { status: 204 });
+  await session.usePasskey();
+  const ends = () => paths().filter((path) => path === SIGN_OUT).length;
+  await vi.waitFor(() => expect(ends()).toBe(2));
+  expect(session.getSnapshot().error).toMatchObject({ kind: "canceled" });
 });
 
 it("knows when the only authenticator is newer than the sign-in", async () => {

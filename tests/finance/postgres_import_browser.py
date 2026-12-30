@@ -702,8 +702,8 @@ def test_browser_import_problems(
         assert imported(admin) == 5010
 
         # Someone else sees none of it.
-        page.goto(url + "/sign-in")
-        page.get_by_role("button", name="Sign out").click()
+        page.get_by_role("button", name="Profile").click()
+        page.get_by_role("button", name="Sign out", exact=True).click()
         page.get_by_text("You’re signed out.").wait_for()
         page.goto(url + "/transactions/import")
         expect(main.get_by_label("Email address")).to_be_visible()

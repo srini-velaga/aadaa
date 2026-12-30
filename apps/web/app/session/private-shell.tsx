@@ -16,6 +16,7 @@ import {
   shownDeletion,
   useDeletion,
 } from "../(shell)/settings/deletion";
+import { SignInFrame } from "../components/auth/sign-in-frame";
 import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
@@ -33,14 +34,19 @@ import { useSession } from "./use-session";
 function NotLoaded({ config }: { config: SignInConfig }) {
   const { snapshot, session } = useSession(config);
   // Reloading would lose what is needed to try a sign-out again.
-  if (session && snapshot.error?.canRetry)
-    return (
-      <SignOutFailed
-        message={snapshot.error.message}
-        retry={() => void session.retry()}
-      />
-    );
-  return <Retry name="Sign-in" retry={() => window.location.reload()} />;
+  return (
+    <>
+      <h1 className="sr-only">Sign in</h1>
+      {session && snapshot.error?.canRetry ? (
+        <SignOutFailed
+          message={snapshot.error.message}
+          retry={() => void session.retry()}
+        />
+      ) : (
+        <Retry name="Sign-in" retry={() => window.location.reload()} />
+      )}
+    </>
+  );
 }
 
 // Loaded only where people sign in, so the demo never gets the forms.
@@ -81,17 +87,27 @@ function SignedOut({
       </PublicFrame>
     );
   return (
-    <PublicFrame title="Sign in">
+    <SignInFrame>
       {leaving ? (
-        <p role="status" className={TILE_CLASS}>
-          Signing out…
-        </p>
+        <>
+          <h1 className="sr-only">Sign in</h1>
+          <p role="status" className={TILE_CLASS}>
+            Signing out…
+          </p>
+        </>
       ) : (
-        <Suspense fallback={<SessionStatus error={null} />}>
+        <Suspense
+          fallback={
+            <>
+              <h1 className="sr-only">Sign in</h1>
+              <SessionStatus error={null} />
+            </>
+          }
+        >
           <SignInSteps config={config} />
         </Suspense>
       )}
-    </PublicFrame>
+    </SignInFrame>
   );
 }
 

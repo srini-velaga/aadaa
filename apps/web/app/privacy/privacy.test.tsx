@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import Settings from "../(shell)/settings/page";
-import { AuthPanel } from "../components/auth/auth-panel";
 import HomePage from "../page";
+import { AuthPreview } from "../preview/auth/auth-preview";
 import PrivacyPage from "./page";
 
 vi.mock("next/navigation", () => ({
@@ -48,13 +48,9 @@ it("says how long backups, emails and bank keys stay", () => {
 it("is linked from the homepage, sign-in and Settings", async () => {
   for (const page of [
     await HomePage(),
-    <AuthPanel key="sign-in" live state={{ step: "signed_out" }} />,
+    <AuthPreview key="passkey" scene="returning" />,
+    <AuthPreview key="email" scene="no-passkey" />,
     <Settings key="settings" />,
   ])
     expect(renderToStaticMarkup(page).match(LINK)).toHaveLength(1);
-});
-
-it("is not offered by the preview of sign-in, which stores nothing", () => {
-  const preview = <AuthPanel state={{ step: "signed_out" }} />;
-  expect(renderToStaticMarkup(preview)).not.toMatch(LINK);
 });
