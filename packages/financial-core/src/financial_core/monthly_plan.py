@@ -74,6 +74,9 @@ class MonthlyPlan:
     reserved: Money
     goals: tuple[GoalAhead, ...]
 
+    # Every bill that it counts, now or in another month.
+    covered: tuple[RecurringPayment, ...]
+
     # What does not count, or not yet.
     # Pay that did not arrive, with each day that has passed.
     late_pay: tuple[tuple[date, ExpectedPay], ...]
@@ -272,6 +275,11 @@ def monthly_plan(
         spent_rows=flow.spent,
         due=sum((bill.expected for _, bill in due), ZERO),
         bills=tuple(due),
+        covered=tuple(
+            bill
+            for bill in counted
+            if not bill.stopped or bill.id in {each.id for _, each in due}
+        ),
         reserved=reserved(goals),
         goals=tuple(goal for goal in goals if goal.this_month.amount.amount),
         # Also yesterday's, which is not called late yet.

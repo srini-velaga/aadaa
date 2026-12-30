@@ -262,7 +262,6 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         gaps=known.gaps,
     )
     ahead = project(conn, owner_id, known)
-    due = {bill.id for _, bill in plan.bills}
     return MonthlyPlan(
         as_of=datetime.now(UTC),
         month=plan.start,
@@ -362,11 +361,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
                 for pay in found.current.paydays
                 if pay.state not in (PaydayState.STOPPED, PaydayState.PAUSED)
             ],
-            bills=[
-                bill.name or ""
-                for bill in ledger.current
-                if bill.id in due or not (bill.dropped or bill.stopped)
-            ],
+            bills=[bill.name or "" for bill in plan.covered],
             goals=[g.goal.name for g in plan.goals],
             paused_goals=[
                 g.goal.name

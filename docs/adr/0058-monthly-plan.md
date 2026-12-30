@@ -65,6 +65,8 @@ goals and transactions. Nothing else in the app changes with it.
   bill that is late for long enough is not expected any more there either, and is named. After 62 days
   without anything new, [0044](0044-recurring-payments.md) says nothing about its bills, and nor does
   the plan.
+- A deposit of more than twice the usual pay is not taken for that pay, see [0055](0055-paydays.md). So
+  pay that comes with a large bonus is still expected until its day has passed.
 - What the owner left out can be taken for a bill of the same payee near its day, at up to twice or half
   its price, as in [0056](0056-cash-ahead.md).
 - Past months are not kept. The plan of a month that is over can’t be read again.
