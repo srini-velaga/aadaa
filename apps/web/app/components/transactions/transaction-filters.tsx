@@ -135,7 +135,7 @@ export function TransactionFiltersForm({
     >
       <div className="flex flex-wrap items-center gap-2">
         <div
-          className={`relative min-w-0 grow basis-0 ${narrowed ? "max-sm:basis-full" : ""}`}
+          className={`relative min-w-0 grow basis-0 sm:basis-48 ${narrowed ? "max-sm:basis-full" : ""}`}
         >
           <label htmlFor={`${id}-search`} className="sr-only">
             Search

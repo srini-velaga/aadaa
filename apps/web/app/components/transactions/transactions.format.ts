@@ -53,7 +53,7 @@ const kept = new Set(["ACH", "ATM", "IRS", "LLC", "UPS", "USA", "USPS"]);
 const reference = /^(?:#?\d{3,}|POS)$/;
 
 function isRaw(text: string): boolean {
-  return text.includes("_") || (/[A-Z]/.test(text) && !/[a-z]/.test(text));
+  return text.includes("_") || (/\p{Lu}/u.test(text) && !/\p{Ll}/u.test(text));
 }
 
 /** Only a text in capitals or with underscores is a bank's own. Others stay as they are. */
@@ -70,11 +70,13 @@ function readable(text: string): string {
     words
       .map((word) =>
         // Without a vowel it is likely an abbreviation, such as CVS.
-        kept.has(word) || !/[AEIOUY]/.test(word) || /[a-z\d]/.test(word)
+        kept.has(word) ||
+        !/[AEIOUY]/.test(word.normalize("NFD")) ||
+        /[\p{Ll}\d]/u.test(word)
           ? word
           : word
               .toLowerCase()
-              .replace(/[a-z]/, (letter) => letter.toUpperCase()),
+              .replace(/\p{L}/u, (letter) => letter.toUpperCase()),
       )
       .join(" ") || text
   );
@@ -82,17 +84,18 @@ function readable(text: string): string {
 
 /**
  * The name of a transaction on the page. The details keep the bank's own text. A transfer
- * without a readable name is called after the account on the other side.
+ * without a readable name is called after the account on the other side, if that is known.
  */
 export function transactionName(
   { merchant, exclusion }: Pick<TransactionRecord, "merchant" | "exclusion">,
-  /** Such as "To Savings". */
-  direction?: string,
+  /** Such as "To Savings", or "Own transfer" where the other account is not known. */
+  sign?: { label: string; namesAccount?: boolean } | null,
 ): string {
   const moved =
     exclusion?.kind === "internal_transfer" ||
     exclusion?.kind === "card_payment";
-  if (moved && direction && (!merchant || isRaw(merchant))) return direction;
+  if (moved && sign && (!merchant || (sign.namesAccount && isRaw(merchant))))
+    return sign.label;
   return merchant ? readable(merchant) : "Unknown merchant";
 }
 

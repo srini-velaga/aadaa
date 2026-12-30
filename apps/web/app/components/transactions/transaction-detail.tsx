@@ -142,7 +142,7 @@ export function TransactionDetail({
   const pressedBackdropRef = useRef(false);
   const exclusion = describeExclusion(transaction, accounts, categories);
   const sign = transactionSign(transaction, accounts, categories, other);
-  const name = transactionName(transaction, sign?.label);
+  const name = transactionName(transaction, sign);
   const { unlinkedCard } = transaction;
   // Only what counts as spending can be expected again.
   const canRepeat =

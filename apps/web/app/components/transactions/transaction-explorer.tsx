@@ -227,7 +227,7 @@ function UnsavedChange({
         {subject}{" "}
         {transactionName(
           transaction,
-          transactionSign(transaction, accounts, categories)?.label,
+          transactionSign(transaction, accounts, categories),
         )}{" "}
         ({formatTransactionDate(transaction.date)},{" "}
         <TransactionAmount transaction={transaction} />) may not have been
@@ -429,6 +429,8 @@ export function TransactionExplorer({
   const [changedMessage, setChangedMessage] = useState("");
   const [picking, setPicking] = useState<TransactionRecord | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  // What became of a file is told in "More", so it stays open until then.
+  const [downloading, setDownloading] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
@@ -842,7 +844,8 @@ export function TransactionExplorer({
             type="button"
             aria-expanded={moreOpen}
             aria-controls={moreId}
-            onClick={() => setMoreOpen(!moreOpen)}
+            aria-disabled={downloading}
+            onClick={() => downloading || setMoreOpen(!moreOpen)}
             className={`${SECONDARY_BUTTON_CLASS} absolute right-0 bottom-full mb-2 border-transparent sm:mb-4.5`}
           >
             More
@@ -863,7 +866,14 @@ export function TransactionExplorer({
                     state.items.length > 0 ||
                     state.nextCursor !== null)
                 }
-                onDownload={onDownload}
+                onDownload={async (request) => {
+                  setDownloading(true);
+                  try {
+                    return await onDownload(request);
+                  } finally {
+                    setDownloading(false);
+                  }
+                }}
               />
             )}
             {selection && !ticks && state.items.length > 0 && (
@@ -871,7 +881,7 @@ export function TransactionExplorer({
                 type="button"
                 onClick={() => {
                   tick([]);
-                  setMoreOpen(false);
+                  if (!downloading) setMoreOpen(false);
                   headingRef.current?.focus();
                 }}
                 className={SECONDARY_BUTTON_CLASS}

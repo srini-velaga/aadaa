@@ -127,7 +127,7 @@ function TransactionRow({
     transaction.exclusion?.kind === "card_payment";
   // Which side of a move comes first can change, so the name does not depend on it.
   const names = [transaction, other ?? transaction].map((side) =>
-    transactionName(side, sign?.label),
+    transactionName(side, sign),
   );
   const name = names.find((found) => found === sign?.label) ?? names[0];
   const account =
@@ -598,8 +598,10 @@ export function TransactionResults({
       ) : null}
       <p
         role="status"
+        // Without a row it says why there is more to load.
         className={
-          state.phase === "ready" && rows.length > 0
+          state.phase === "ready" &&
+          (rows.length > 0 || state.nextCursor !== null)
             ? "text-sm text-muted"
             : "sr-only"
         }

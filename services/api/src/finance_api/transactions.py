@@ -127,7 +127,15 @@ class Filters(BaseModel):
                 or (row.shown_category or "uncategorized") == self.category
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
-            and self.search.casefold() in (row.merchant or "").casefold()
+            and self._found_in(row.merchant or "")
+        )
+
+    def _found_in(self, merchant: str) -> bool:
+        """In the bank's own text, or without underscores, as the website shows it."""
+        wanted, text = self.search.casefold(), merchant.casefold()
+        shown = " ".join(wanted.replace("_", " ").split())
+        return wanted in text or (
+            shown != "" and shown in " ".join(text.replace("_", " ").split())
         )
 
     def could_match(self, account_id: UUID | None, day: date | None) -> bool:

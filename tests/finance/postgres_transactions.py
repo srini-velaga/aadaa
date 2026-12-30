@@ -178,6 +178,14 @@ def test_filters(
     assert names(search=" ") == set(rows)
     assert names(search="shop", status="posted", start="2026-03-01") == {"moved"}
 
+    # The website shows underscores as spaces, so both ways of typing it find the row.
+    with admin.begin() as conn:
+        rows["raw"] = record(conn, owner, "raw", merchant="CROSS_ACCOUNT  TRANSFER")
+    for text in ("cross account", "Cross Account Transfer", "cross_account", "t_t"):
+        assert names(search=text) == {"raw"}
+    assert names(search="_") == {"raw"}
+    assert names(search="crossaccount") == set()
+
     call(2, "GET", LIST, 404, params={"account_id": str(uuid4())})
     for name, value in (
         ("account_id", "x"),

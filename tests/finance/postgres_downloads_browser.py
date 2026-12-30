@@ -142,6 +142,8 @@ def test_browser_downloads(
         page.unroute("**/v1/transactions/download")
 
         def click_text(route: Route) -> None:
+            # What becomes of the file is told in the panel, so it stays open meanwhile.
+            page.get_by_role("button", name="More", exact=True).click(force=True)
             results.get_by_text("Money in is positive").click()
             route.continue_()
 

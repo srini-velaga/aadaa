@@ -225,15 +225,15 @@ it("uses spending for a refund", () => {
 });
 
 describe("the name of a transaction", () => {
-  const name = (merchant: string | null, direction?: string) =>
+  const name = (merchant: string | null, label?: string, namesAccount = true) =>
     transactionName(
       {
         merchant,
-        exclusion: direction
+        exclusion: label
           ? { kind: "internal_transfer", counterpartAccountId: null }
           : null,
       },
-      direction,
+      label ? { label, namesAccount } : null,
     );
 
   it("makes a bank's own text readable and leaves names alone", () => {
@@ -244,6 +244,9 @@ describe("the name of a transaction", () => {
     expect(name("MAPLE MKT #12045 POS")).toBe("Maple MKT");
     expect(name("SQ *GARDEN CAFÉ")).toBe("SQ *Garden Café");
     expect(name("CVS PHARMACY")).toBe("CVS Pharmacy");
+    expect(name("ÉCOLE DU SUD")).toBe("École Du Sud");
+    expect(name("ÅHLÉNS CITY")).toBe("Åhléns City");
+    expect(name("ÜBER Eats")).toBe("ÜBER Eats");
     expect(name("CHECK 1042")).toBe("Check 1042");
     expect(name("CROSS_ACCOUNT_TRANSFER")).toBe("Cross Account Transfer");
     expect(name("0042 1204")).toBe("0042 1204");
@@ -254,6 +257,11 @@ describe("the name of a transaction", () => {
   it("calls a transfer without a readable name after its other account", () => {
     expect(name("CROSS_ACCOUNT_TRANSFER", "To Savings")).toBe("To Savings");
     expect(name(null, "From Savings")).toBe("From Savings");
+    // Which account is not known, so the bank's text says more.
+    expect(name("CEDAR BROKERAGE TRANSFER", "Own transfer", false)).toBe(
+      "Cedar Brokerage Transfer",
+    );
+    expect(name(null, "Own transfer", false)).toBe("Own transfer");
     expect(name("Transfer to Savings", "To Savings")).toBe(
       "Transfer to Savings",
     );
@@ -504,7 +512,9 @@ describe("transaction edge cases", () => {
 
   it("keeps looking when an empty page still has a cursor", () => {
     const html = renderResults(ready([], { nextCursor: "opaque" }));
-    expect(html).toContain("Load more to keep looking");
+    expect(html).toMatch(
+      /role="status" class="text-sm text-muted">[^<]*Load more to keep looking/,
+    );
     expect(html).not.toContain("No transactions yet");
     expect(html).not.toContain("No matching transactions");
   });
