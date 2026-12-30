@@ -39,7 +39,8 @@ def test_paydays_are_confirmed_and_changed(
     _, issuer = auth
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         with admin.begin() as conn:
-            paychecks(conn, FIRST)
+            # With fewer, it could also be twice a month on some days of the year.
+            paychecks(conn, FIRST, times=5)
             record(
                 conn,
                 FIRST,
@@ -84,8 +85,8 @@ def test_paydays_are_confirmed_and_changed(
         offered = tile.get_by_role("list", name="Suggested paydays")
         expect(offered).to_contain_text("Every two weeks, $1,500")
         expect(offered).to_contain_text(f"Next {shown(7)}")
-        offered.get_by_text("From 3 deposits").click()
-        expect(offered.locator("details li:visible")).to_have_count(3)
+        offered.get_by_text("From 5 deposits").click()
+        expect(offered.locator("details li:visible")).to_have_count(5)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         offered.get_by_role("button", name=re.compile("^Dismiss")).click()
         undo = tile.get_by_role("button", name="Undo")

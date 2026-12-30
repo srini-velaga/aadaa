@@ -41,7 +41,9 @@ def test_a_goal_from_the_first_to_the_last_step(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         context = browser.new_context(
-            viewport={"width": width, "height": 800}, reduced_motion="reduce"
+            viewport={"width": width, "height": 800},
+            reduced_motion="reduce",
+            timezone_id="America/New_York",  # As in now().
         )
         page = context.new_page()
         pictures = tmp_path_factory.getbasetemp()

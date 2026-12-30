@@ -75,10 +75,13 @@ def test_the_next_30_days_of_one_account(
                     provider_category=Category.HOUSING,
                 )
             record_balance(conn, FIRST, SAVINGS, "USD", Decimal(10_000), now())
-            paychecks(conn, FIRST)
+            # With fewer, it could also be twice a month on some days of the year.
+            paychecks(conn, FIRST, times=5)
         browser = playwright.chromium.launch()
         context = browser.new_context(
-            viewport={"width": width, "height": 800}, reduced_motion="reduce"
+            viewport={"width": width, "height": 800},
+            reduced_motion="reduce",
+            timezone_id="America/New_York",  # As in now().
         )
         page = context.new_page()
         pictures = tmp_path_factory.getbasetemp()
