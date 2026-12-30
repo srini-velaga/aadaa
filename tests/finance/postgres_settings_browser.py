@@ -268,14 +268,14 @@ def test_browser_export_and_deletion(
         expect(waiting).to_be_focused()
         page.get_by_role("link", name="Sign in", exact=True).click()
         email_code(page, second)
-        mfa = page.get_by_label("6-digit authenticator code")
+        mfa = page.get_by_label("Authenticator code")
         expect(mfa).to_be_visible()
         with page.expect_response("**/api/private/v1/me?*"):
             held.pop().fulfill(status=202)
         page.wait_for_timeout(500)
         expect(mfa).to_be_visible()
         mfa.fill(MFA_CODE)
-        page.get_by_role("button", name="Verify code").click()
+        page.get_by_role("button", name="Sign in", exact=True).click()
         expect(profile(page)).to_be_visible()
         # The record of this page comes a second later. After the deletion it would be
         # refused, which ends the session.

@@ -54,8 +54,10 @@ export async function makePasskey(
 /** Asks for one of the person's passkeys. The device shows which ones it has. */
 export async function askForPasskey(
   options: Omit<PublicKeyCredentialRequestOptionsJSON, "extensions">,
+  signal: AbortSignal,
 ) {
   const found = (await navigator.credentials.get({
+    signal,
     publicKey: {
       ...options,
       challenge: decode(options.challenge),

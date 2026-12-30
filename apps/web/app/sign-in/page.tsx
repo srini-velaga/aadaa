@@ -1,6 +1,6 @@
 import type { Viewport } from "next";
 import { notFound } from "next/navigation";
-import { PublicFrame } from "../components/public-frame";
+import { SignInFrame } from "../components/auth/sign-in-frame";
 import { signInConfig } from "../session/config";
 import { SignInClient } from "./sign-in-client";
 
@@ -18,8 +18,8 @@ export default function SignInPage() {
   const config = signInConfig();
   if (!config) notFound();
   return (
-    <PublicFrame title="Sign in">
+    <SignInFrame>
       <SignInClient config={config} />
-    </PublicFrame>
+    </SignInFrame>
   );
 }
