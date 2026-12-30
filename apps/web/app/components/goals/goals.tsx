@@ -139,7 +139,7 @@ function Row({
   source: GoalSource;
   changes: Changes;
 }) {
-  const monthly = monthlyText(goal);
+  const monthly = monthlyText(goal, month);
   return (
     <li className={open ? "rounded-[1.125rem] bg-page" : ""}>
       <button

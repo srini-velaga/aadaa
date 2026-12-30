@@ -37,7 +37,7 @@ const MONTH = "2026-01-01";
 
 it("shows how the date and the progress lead to the amount", () => {
   expect(stateText(goal())).toBe("$3,000.00 of $6,000.00, by June 2026");
-  expect(monthlyText(goal())).toBe("500.00");
+  expect(monthlyText(goal(), MONTH)).toBe("500.00");
   expect(explain(goal(), MONTH)).toEqual([
     "$3,000.00 is missing and 6 months count, until June 2026. That is $500.00 a month.",
   ]);
@@ -78,24 +78,27 @@ it("says what a goal needs when there is no suggestion", () => {
   expect(stateText(passed)).toContain("needs a new date");
   const reached = goal({ ...none, state: "reached", missing: "0" });
   expect(explain(reached, MONTH)).toHaveLength(1);
-  expect(monthlyText(reached)).toBeNull();
+  expect(monthlyText(reached, MONTH)).toBeNull();
   const paused = goal({ state: "paused", paused: true });
   expect(explain(paused, MONTH).at(-1)).toContain("while it is paused");
-  expect(monthlyText(paused)).toBeNull();
+  expect(monthlyText(paused, MONTH)).toBeNull();
   // The owner's own amount is never more than what is missing.
-  const own = (missing: string, added = "0") =>
+  const own = (missing: string, added = "0", starts_on = MONTH) =>
     monthlyText(
       goal({
         monthly: "500.00",
+        starts_on,
         missing,
         this_month: { amount: added, added, left: "0" },
       }),
+      MONTH,
     );
   expect(own("3000")).toBe("500.00");
   expect(own("100")).toBe("100.00");
   expect(own("60", "40")).toBe("100.00");
-  // Something can be added before the first month.
-  expect(own("5950", "50")).toBe("500.00");
+  // What is added before the first month is no part of one.
+  expect(own("5950", "50", "2026-02-01")).toBe("500.00");
+  expect(own("100", "50", "2026-02-01")).toBe("100.00");
   // Some of the last month's amount is still to come.
   const last = goal({
     ...none,
@@ -103,7 +106,7 @@ it("says what a goal needs when there is no suggestion", () => {
     this_month: { amount: "3000", added: "100", left: "2900" },
   });
   expect(explain(last, MONTH)[0]).toContain("No other month is left");
-  expect(monthlyText(last)).toBe("3000");
+  expect(monthlyText(last, MONTH)).toBe("3000");
 });
 
 it("counts what was added this month once", () => {

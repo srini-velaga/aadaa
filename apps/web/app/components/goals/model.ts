@@ -55,12 +55,14 @@ export function stateText(goal: Goal) {
 }
 
 /** What it needs each month, or nothing that anyone can say. */
-export function monthlyText(goal: Goal) {
+export function monthlyText(goal: Goal, month: string) {
   const { state, monthly, suggested, this_month } = goal;
   if (state === "reached" || state === "paused") return null;
   if (monthly) {
-    // The last one is only what was missing when the month began.
-    const most = Number(goal.missing) + Number(this_month.added);
+    // The last one is only what was missing when the month began. What is added before
+    // the first month is no part of one.
+    const added = goal.starts_on > month ? 0 : Number(this_month.added);
+    const most = Number(goal.missing) + added;
     return most < Number(monthly) ? most.toFixed(2) : monthly;
   }
   // The last month has no next one, but it can still miss something.
