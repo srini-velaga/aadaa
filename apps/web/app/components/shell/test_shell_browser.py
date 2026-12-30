@@ -222,6 +222,11 @@ def test_an_icon_tells_its_name_on_hover_and_focus(page: Page) -> None:
     expect(name).to_be_visible()
     page.keyboard.press("Escape")
     expect(name).to_be_hidden()
+    # Pressed with no name showing, it keeps none back.
+    page.mouse.move(180, 5)
+    page.keyboard.press("Escape")
+    link.hover()
+    expect(name).to_be_visible()
     page.mouse.move(180, 5)
     page.get_by_role("link", name="aadaa", exact=True).focus()
     page.keyboard.press("Tab")

@@ -33,7 +33,6 @@ export function MainNav() {
     // and names in a pill in the header of a wide one. globals.css places it.
     <nav
       aria-label="Main"
-      onPointerLeave={() => setQuiet(false)}
       onFocus={() => setQuiet(false)}
       className="main-menu w-full max-lg:order-last border-t border-ink/10 bg-white lg:w-auto lg:rounded-[1.75rem] lg:border-0 lg:p-1"
     >
@@ -43,6 +42,7 @@ export function MainNav() {
             <Link
               href={href}
               aria-label={label}
+              onPointerEnter={() => setQuiet(false)}
               aria-current={currentState(pathname, href)}
               className="group relative flex h-[min(4rem,72px)] items-center justify-center text-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink aria-[current]:text-ink lg:h-auto lg:min-h-11 lg:rounded-full lg:border-2 lg:border-transparent lg:px-4 lg:text-[0.9375rem] lg:font-medium lg:hover:bg-soft lg:aria-[current]:bg-ink lg:aria-[current]:font-semibold lg:aria-[current]:text-white lg:focus-visible:outline-offset-2 lg:forced-colors:border-[Canvas] lg:forced-colors:aria-[current]:border-[Highlight]"
             >
