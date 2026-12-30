@@ -11,7 +11,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from financial_core.accounts import Money
 from financial_core.investments import HoldingsSnapshot, Position, Security
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from database.demo import DEMO
@@ -24,7 +24,7 @@ from database.history import (
     transactions,
 )
 from database.holdings import record_holdings
-from database.models import Observation
+from database.models import HoldingSnapshotRow, Observation
 from database.seed import OBSERVED
 
 
@@ -157,12 +157,21 @@ def stored_values() -> list[dict[str, object]]:
 
 
 def seed_portfolio(engine: Engine) -> None:
-    """Add the values and the holdings. Rows already there are left alone."""
+    """Add the values and the holdings, unless there are some.
+
+    They may be of an older version, which database.update_samples replaces.
+    """
     with engine.begin() as conn:
         conn.execute(
             text("SELECT set_config('finance.owner_id', :owner, true)"),
             {"owner": str(DEMO)},
         )
+        held = select(HoldingSnapshotRow.as_of).where(
+            HoldingSnapshotRow.owner_id == DEMO,
+            HoldingSnapshotRow.account_id == BROKERAGE,
+        )
+        if conn.scalar(held.limit(1)):
+            return
         add_brokerage(conn)
         conn.execute(insert(Observation).on_conflict_do_nothing(), stored_values())
         for snapshot in snapshots():

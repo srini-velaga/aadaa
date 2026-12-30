@@ -278,6 +278,7 @@ def test_an_older_sample_becomes_the_current_one(
     # Seeding again never mixes two samples.
     seed(hosted)
     seed_history(hosted)
+    seed_portfolio(hosted)
     assert stored() == older
 
     # An answer about a row that has to go stops it, and nothing changes.

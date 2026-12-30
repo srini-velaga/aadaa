@@ -6,6 +6,7 @@ from dataclasses import asdict, astuple, dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
+from unicodedata import combining, normalize
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
@@ -65,6 +66,14 @@ class Status(StrEnum):
     PENDING = "pending"
 
 
+def _plain(text: str) -> str:
+    """For a search: Café, CAFÉ and cafe are the same."""
+    text = text.casefold()
+    if text.isascii():
+        return text
+    return "".join(c for c in normalize("NFD", text) if not combining(c))
+
+
 @dataclass(frozen=True, order=True)
 class Position:
     """A place in the list. It names no owner, so it grants access to nothing."""
@@ -106,7 +115,10 @@ class Filters(BaseModel):
     )
     status: Status | None = None
     search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
-        Field("", description="Part of the merchant name, in any letter case.")
+        Field(
+            "",
+            description="Part of the merchant name, without regard to case or accents.",
+        )
     )
 
     @field_validator("end")
@@ -127,7 +139,7 @@ class Filters(BaseModel):
                 or (row.shown_category or "uncategorized") == self.category
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
-            and self.search.casefold() in (row.merchant or "").casefold()
+            and _plain(self.search) in _plain(row.merchant or "")
         )
 
     def could_match(self, account_id: UUID | None, day: date | None) -> bool:

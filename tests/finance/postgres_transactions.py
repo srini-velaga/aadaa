@@ -171,7 +171,7 @@ def test_filters(
     assert names(category="shopping") == {"cafe", "early", "late"}
     assert names(category="uncategorized") == {"bare"}
     # Search ignores case and takes every character literally.
-    assert names(search=" café ") == {"cafe"}
+    assert names(search=" café ") == names(search="cafe") == {"cafe"}
     assert names(search="100%") == {"cafe"}
     assert names(search="%") == {"cafe"}
     assert names(search="_") == set()
