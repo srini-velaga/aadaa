@@ -289,6 +289,17 @@ def test_totals_cover_every_match_and_not_only_the_page(
     toward = totals(search=other["name"], account_id=str(CHECKING))
     assert toward["matches"] == 1
     assert totals(2, search=other["name"])["matches"] == 0
+    [own] = [a for a in call(1, "GET", "/v1/accounts") if a["id"] == str(CHECKING)]
+    for text, account, matches in (
+        (f"To {other['name']}", CHECKING, 1),
+        (f"From {own['name']}", CARD, 1),
+        (f"{own['name']} to {other['name']}", CHECKING, 1),
+        (f"{own['name']} to {other['name']}", CARD, 1),
+        (f"From {other['name']}", CHECKING, 0),
+        (f"{other['name']} to {own['name']}", CHECKING, 0),
+    ):
+        found = totals(search=text, account_id=str(account))
+        assert found["matches"] == matches, (text, account)
     # What does not count is no zero, and neither is a list without a match.
     nothing = {"counted": 0, "income": None, "spending": None, "net": None}
     assert totals(status="pending") == cafe | nothing | {

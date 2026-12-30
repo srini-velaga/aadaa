@@ -25,7 +25,7 @@ from .transactions import (
     Status,
     _found,
     _ledger,
-    _other_accounts,
+    _move_names,
     _watch,
 )
 
@@ -78,7 +78,7 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
         body,
         ledger,
         _watch(conn, owner, body),
-        _other_accounts(conn, owner, body, ledger),
+        _move_names(conn, owner, body, ledger),
     )
     reasons = ledger.reasons
     names = {row.id: row.name for row in _accounts(conn, owner)}

@@ -119,7 +119,7 @@ class Filters(BaseModel):
             raise ValueError("The end date cannot be before the start date")
         return end
 
-    def match(self, row: Transaction, other_account: str = "") -> bool:
+    def match(self, row: Transaction, move_name: str = "") -> bool:
         return (
             (self.account_id is None or row.account_id == self.account_id)
             and (self.start is None or row.posted_on >= self.start)
@@ -129,7 +129,7 @@ class Filters(BaseModel):
                 or (row.shown_category or "uncategorized") == self.category
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
-            and (self._found_in(row.merchant or "") or self._found_in(other_account))
+            and (self._found_in(row.merchant or "") or self._found_in(move_name))
         )
 
     def _found_in(self, merchant: str) -> bool:
@@ -553,22 +553,35 @@ def _watch(
     raise HTTPException(404, "Watch not found")
 
 
-def _other_accounts(
+def _move_names(
     conn: Connection, owner: UUID, filters: Filters, ledger: Ledger
 ) -> dict[UUID, str]:
-    """The account on the other side of each move, which names its row on the page."""
+    """How the page can name each move, such as "To Savings"."""
     if not filters.search:
         return {}
     names = {account.id: account.name for account in _accounts(conn, owner)}
-    others = {row: why.counterpart_account_id for row, why in ledger.reasons.items()}
-    return {row: names[other] for row, other in others.items() if other in names}
+    moves = {}
+    for row in ledger.rows:
+        reason = ledger.reasons.get(row.id)
+        own, other = (
+            names.get(account)
+            for account in (row.account_id, reason and reason.counterpart_account_id)
+        )
+        if own is None or other is None:
+            continue
+        moves[row.id] = (
+            f"{own} to {other}"
+            if row.amount.amount < 0
+            else f"{other} to {own} from {other}"
+        )
+    return moves
 
 
 def _found(
     filters: Filters,
     ledger: Ledger,
     watch: Watch | None = None,
-    other_accounts: Mapping[UUID, str] = MappingProxyType({}),
+    move_names: Mapping[UUID, str] = MappingProxyType({}),
 ) -> list[Transaction]:
     """Every row that matches, pending ones first, then the newest."""
     if filters.account_id is not None and filters.account_id not in ledger.account_ids:
@@ -576,7 +589,7 @@ def _found(
     found = [
         row
         for row in ledger.rows
-        if filters.match(row, other_accounts.get(row.id, ""))
+        if filters.match(row, move_names.get(row.id, ""))
         and (watch is None or watch.includes(row))
     ]
     return sorted(found, key=Position.of, reverse=True)
@@ -615,7 +628,7 @@ def _page(
         filters,
         ledger,
         _watch(conn, owner, filters, demo),
-        _other_accounts(conn, owner, filters, ledger),
+        _move_names(conn, owner, filters, ledger),
     )
     found = [
         row
