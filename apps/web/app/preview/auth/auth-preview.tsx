@@ -157,9 +157,15 @@ export function AuthPreview({ scene }: { scene: Scene }) {
           }}
           onRetry={() => setError(null)}
           onBack={() => show({ step: "signed_out" })}
-          onSignOut={() =>
-            show({ step: "signed_out", reason: "user_signed_out" })
-          }
+          onSignOut={() => {
+            // As for real: the page is cleared first, and the answer comes later.
+            show({ step: "signed_out" });
+            setPending("signing_out");
+            setTimeout(() => {
+              show({ step: "signed_out", reason: "user_signed_out" });
+              setPending(null);
+            }, 300);
+          }}
         />
       )}
       <nav

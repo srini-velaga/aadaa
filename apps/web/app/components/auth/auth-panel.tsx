@@ -146,7 +146,11 @@ export function AuthPanel({
     setMoved(false);
     // It ended without them asking to change the address, so they start over.
     if (state.step === "signed_out" && state.reason) setView(null);
-    if (lastStep === "authenticated") setEmail("");
+    // The reason comes later, once a sign-out is confirmed.
+    if (lastStep === "authenticated") {
+      setView(null);
+      setEmail("");
+    }
   }
 
   const headingId = useId();
