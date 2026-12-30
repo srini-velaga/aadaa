@@ -5,7 +5,7 @@ expects never enters a balance, income, spending or net worth.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import StrEnum
@@ -298,7 +298,8 @@ def cash_ahead(
         if row.amount.amount < 0 and (row.pending or row.id not in income.spent)
     ]
     due = without_paid(due_payments(bills, date.min, end), leaves)
-    due = without_paid_late(list(due), rows, bills, income)
+    late = unmatched_spending(rows, bills, income.spent)
+    due = without_paid(due, late, spent=True)
 
     events: dict[UUID, list[Event]] = {}
 
@@ -460,21 +461,23 @@ def _as_seen(side: _Side) -> PlannedPayment:
     return replace(side.plan, from_account=side.account_id, to_account=end)
 
 
-def without_paid(
+def paid_by(
     due: Sequence[tuple[date, RecurringPayment]],
     rows: Iterable[Transaction],
     *,
     spent: bool = False,
-) -> Iterator[tuple[date, RecurringPayment]]:
-    """Leave out each bill that one of these is already, from whichever account.
+) -> dict[int, Transaction]:
+    """Find what each of these bills was paid with, from whichever account.
 
     Set spent for rows that count as spending and were not found as a payment of a bill.
     They can be another purchase there, so one is only a bill whose day has come, and
     has its price unless that varies.
     """
     payees = {bill.id: Payee(bill.payments) for _, bill in due}
+    known: dict[UUID, Transaction] = {}
     pairs = []
     for row in rows:
+        known[row.id] = row
         name, words = vendor_key(row.merchant), payee_words(row.merchant)
         for at, (day, bill) in enumerate(due):
             apart = abs(row.posted_on - day)
@@ -497,33 +500,42 @@ def without_paid(
             )
             if change <= (1 if spent and not bill.varies else CHANGED):
                 pairs.append((change, not late, apart, row.id, at))
-    found: set[int] = set()
+    found: dict[int, Transaction] = {}
     used: set[UUID] = set()
     for _, _, _, row_id, at in sorted(pairs):
         if at not in found and row_id not in used:
-            found.add(at)
+            found[at] = known[row_id]
             used.add(row_id)
-    return (each for at, each in enumerate(due) if at not in found)
+    return found
 
 
-def without_paid_late(
+def without_paid(
     due: Sequence[tuple[date, RecurringPayment]],
+    rows: Iterable[Transaction],
+    *,
+    spent: bool = False,
+) -> list[tuple[date, RecurringPayment]]:
+    """Leave out each bill that one of these is already."""
+    found = paid_by(due, rows, spent=spent)
+    return [each for at, each in enumerate(due) if at not in found]
+
+
+def unmatched_spending(
     transactions: Iterable[Transaction],
     bills: Iterable[RecurringPayment],
-    income: Income,
-) -> Iterator[tuple[date, RecurringPayment]]:
-    """Leave out each bill whose payment came too late to be found as this bill.
+    spent: Collection[UUID],
+) -> list[Transaction]:
+    """What was spent and kept, and was not found as a payment of one of these bills.
 
-    It counts as spending, so the bill would be taken off twice. One that was paid back
-    is no payment.
+    One of them can be a bill that came too late. It would be taken off twice.
     """
     found = {row.id for bill in bills for row in bill.payments}
-    spent: dict[str | None, list[Transaction]] = defaultdict(list)
+    payees: dict[str | None, list[Transaction]] = defaultdict(list)
     for row in transactions:
-        if row.id in income.spent:
-            spent[vendor_key(row.merchant)].append(row)
-    kept = (row for rows in spent.values() for row in without_refunds(rows))
-    return without_paid(due, [row for row in kept if row.id not in found], spent=True)
+        if row.id in spent:
+            payees[vendor_key(row.merchant)].append(row)
+    kept = (row for rows in payees.values() for row in without_refunds(rows))
+    return [row for row in kept if row.id not in found]
 
 
 def _account(

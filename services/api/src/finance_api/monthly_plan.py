@@ -1,6 +1,7 @@
 """What is left of this month after bills and goals, once it is on. See ADR 0058."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
@@ -235,15 +236,18 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
     ledger, day = found.ledger, found.ledger.day
     goals = goals_ahead(conn, owner_id)
     checked = load_plan(conn, owner_id)
+    flow = cash_flow(
+        owner_id,
+        ledger.accounts,
+        ledger.ledger,
+        ledger.decisions,
+        start=month_of(day),
+        end=month_after(day),
+    )
+    waiting = rules.waiting_payments(flow, ledger.ledger, found.current)
+    settled = replace(ledger, ledger=rules.as_if_spent(ledger.ledger, waiting))
     plan = rules.monthly_plan(
-        cash_flow(
-            owner_id,
-            ledger.accounts,
-            ledger.ledger,
-            ledger.decisions,
-            start=month_of(day),
-            end=month_after(day),
-        ),
+        flow,
         ledger.ledger,
         found.current,
         ledger.current,
@@ -251,6 +255,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         banks,
         day,
         checked=checked,
+        settled=settled.current if waiting else None,
         gaps=known.gaps,
     )
     ahead = project(conn, owner_id, known)

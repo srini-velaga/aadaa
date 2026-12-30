@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 from financial_core.accounts import Account, AccountType
-from financial_core.cash_flow import cash_flow
+from financial_core.cash_flow import TransferDecision, cash_flow
 from financial_core.ledger import Category, Transaction
 from financial_core.paydays import (
     Calendar,
@@ -48,6 +48,7 @@ def income(
     heard: Mapping[UUID, date] | None = None,
     dismissed: Collection[UUID] = (),
     accounts: Iterable[Account] = OWNED,
+    decisions: Iterable[TransferDecision] = (),
 ) -> Income:
     # The banks were heard today, unless a test says otherwise.
     fresh = {CHECKING: today, SAVINGS: today, CARD: today}
@@ -55,7 +56,7 @@ def income(
         OWNER,
         accounts,
         rows,
-        (),
+        decisions,
         today,
         heard=fresh if heard is None else heard,
         paydays=paydays,

@@ -15,11 +15,13 @@ from financial_core.monthly_plan import (
     Checked,
     Missing,
     MonthlyPlan,
+    as_if_spent,
     month_after,
     monthly_plan,
+    waiting_payments,
 )
 from financial_core.paydays import Payday, PayRhythm
-from financial_core.recurring import recurring_payments
+from financial_core.recurring import RecurringPayment, recurring_payments
 from financial_core.rhythms import Rhythm
 from financial_core.schedules import Schedule
 from test_breakdown import CARD, CHECKING, OWNER, SAVINGS, row, usd
@@ -63,13 +65,20 @@ def plan(
     rows, decisions, accounts = list(rows), list(decisions), list(accounts)
     fresh = heard or dict.fromkeys((CHECKING, SAVINGS, CARD), today)
     start = today.replace(day=1)
-    return monthly_plan(
-        cash_flow(
-            OWNER, accounts, rows, decisions, start=start, end=month_after(today)
-        ),
+    flow = cash_flow(
+        OWNER, accounts, rows, decisions, start=start, end=month_after(today)
+    )
+    earned = income(
         rows,
-        income(rows, *paydays, today=today, heard=fresh, accounts=accounts),
-        recurring_payments(
+        *paydays,
+        today=today,
+        heard=fresh,
+        accounts=accounts,
+        decisions=decisions,
+    )
+
+    def bills(rows: list[Transaction]) -> list[RecurringPayment]:
+        return recurring_payments(
             OWNER,
             accounts,
             rows,
@@ -78,11 +87,19 @@ def plan(
             heard=fresh,
             dropped=set(dropped),
             schedules=list(schedules),
-        ),
+        )
+
+    waiting = waiting_payments(flow, rows, earned)
+    return monthly_plan(
+        flow,
+        rows,
+        earned,
+        bills(rows),
         [goal_ahead(each, today) for each in goals],
         [Bank(uuid4(), "First Bank", today)] if banks is None else banks,
         today,
         checked=checked,
+        settled=bills(as_if_spent(rows, waiting)) if waiting else None,
         gaps=gaps,
     )
 
@@ -433,33 +450,78 @@ def test_a_late_bill_stays_due_while_its_payment_is_pending() -> None:
     assert found.pending == (charge,) and not found.given_up
 
 
-@pytest.mark.parametrize("review", [True, False])
-def test_a_weekly_bill_that_stopped_is_due_again_with_its_payments(
-    review: bool,
-) -> None:
-    def lesson(day: str, *, pending: bool = False) -> Transaction:
-        category = None if review and not pending else Category.OTHER
-        return row(day, "-50", category, "Oak Piano School", pending=pending)
+def lesson(day: str, category: Category | None = Category.OTHER) -> Transaction:
+    return row(day, "-50", category, "Oak Piano School", CHECKING)
 
-    old = [
-        row(f"2026-12-{day:02}", "-50", Category.OTHER, "Oak Piano School")
-        for day in (7, 14, 21, 28)
-    ]
-    # Nothing came on January 4. Later ones wait for an answer, or are pending.
-    later = [lesson(f"2027-01-{day}", pending=not review) for day in (11, 18)]
-    backs = [
-        row(f"2027-01-{day}", "50", None, "Deposit", SAVINGS)
-        for day in ((12, 19) if review else ())
-    ]
-    found = plan([*old, *later, *backs], today=date(2027, 1, 20))
-    assert found.spent == usd("0")
-    # The first of them can be the late one of January 4, and so on.
-    assert len(found.bills) == 2 and found.due == usd("100")
-    assert [day.day for day, _ in found.given_up] == [18, 25]
-    # Without them it is over, for each day of this month.
-    found = plan(old, today=date(2027, 1, 20))
+
+LESSONS = [lesson(f"2026-12-{day:02}") for day in (7, 14, 21, 28)]
+
+
+def test_each_day_of_a_weekly_bill_that_stopped_is_named() -> None:
+    found = plan(LESSONS, today=date(2027, 1, 20))
     assert not found.bills
     assert [day.day for day, _ in found.given_up] == [4, 11, 18, 25]
+
+
+@pytest.mark.parametrize("scheduled", [False, True])
+@pytest.mark.parametrize("review", [False, True])
+@pytest.mark.parametrize(
+    ("posted", "waiting"),
+    [
+        ((), (4,)),
+        ((), (10,)),
+        ((), (11,)),
+        ((), (11, 18)),
+        ((11,), (4,)),
+        ((4,), (11,)),
+    ],
+)
+def test_nothing_changes_when_a_payment_posts_or_is_answered(
+    posted: tuple[int, ...], waiting: tuple[int, ...], review: bool, scheduled: bool
+) -> None:
+    here = [*LESSONS, *(lesson(f"2027-01-{day:02}") for day in posted)]
+    later = [
+        lesson(f"2027-01-{day:02}", None if review else Category.OTHER)
+        for day in waiting
+    ]
+    backs = [
+        row(f"2027-01-{day + 1:02}", "50", None, "Deposit", SAVINGS)
+        for day in (waiting if review else ())
+    ]
+    schedules = [
+        Schedule(
+            UUID(int=1),
+            Rhythm.WEEKLY,
+            date(2027, 1, 4),
+            False,
+            frozenset(each.id for each in LESSONS),
+        )
+    ]
+    answers = [
+        TransferDecision(TransferPair(each.id, back.id), accepted=False)
+        for each in later
+        for back in backs
+    ]
+    for day in range(max(*waiting, *posted, 1) + 1, 32):
+        today = date(2027, 1, day)
+
+        def on(
+            rows: Iterable[Transaction],
+            decisions: Iterable[TransferDecision] = (),
+            today: date = today,
+        ) -> MonthlyPlan:
+            return plan(
+                [*here, *rows, *backs],
+                today=today,
+                decisions=decisions,
+                schedules=schedules if scheduled else (),
+            )
+
+        before = on(later if review else [replace(r, pending=True) for r in later])
+        after = on(later, answers)
+        assert before.spent.amount < after.spent.amount
+        assert before.spent + before.due == after.spent + after.due, today
+        assert [d for d, _ in before.given_up] == [d for d, _ in after.given_up]
 
 
 @pytest.mark.parametrize("linked", [False, True])
