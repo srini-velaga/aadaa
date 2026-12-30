@@ -47,9 +47,11 @@ const flow = {
 function later(recap: string) {
   return recap === "importing"
     ? "signup"
-    : recap === "failing"
-      ? "normal"
-      : recap;
+    : recap === "undoing"
+      ? "undone"
+      : recap === "failing"
+        ? "normal"
+        : recap;
 }
 
 function start(name: string, recap: string) {
@@ -70,7 +72,10 @@ function start(name: string, recap: string) {
       // Read before the month that has just finished.
       return known && recap === "outdated"
         ? { ...known, as_of: "2026-11-30T23:00:00Z" }
-        : known;
+        : // Only the first and the third answer arrive.
+          recap === "halfway" && asked === 2
+          ? null
+          : known;
     },
     loadCashFlow: async () => flow,
     loadBreakdown: async (interval) => {

@@ -48,7 +48,11 @@ import { Changes, Headline, Lists, Ribbons } from "./statement";
 export type { Source } from "./requests";
 
 /** Undefined while they load, and null when they could not be loaded. */
-type KnownRecaps = { answer?: Recaps | null; retry?: () => void };
+type KnownRecaps = {
+  answer?: Recaps | null;
+  behind?: boolean;
+  retry?: () => void;
+};
 
 const round =
   "grid size-[44px] shrink-0 place-items-center rounded-full bg-on-ink-control";
@@ -266,7 +270,7 @@ export function View({
   const categories = useCategories();
   const root = useRef<HTMLDivElement>(null);
   const select = useRef<HTMLSelectElement>(null);
-  const { answer, retry } = useAnswers(
+  const { answer, behind, retry } = useAnswers(
     interval,
     () => source.loadBreakdown(interval),
     version,
@@ -296,13 +300,15 @@ export function View({
   const chosen = placeOf(picked);
   const at = chosen < 0 ? periods.length - 1 : chosen;
   const p = periods[at];
-  // Someone can come back in another month before its recap is there.
-  const recapped =
-    recaps?.answer &&
-    answer &&
-    recaps.answer.as_of.slice(0, 7) < answer.as_of.slice(0, 7)
-      ? null
-      : recaps?.answer;
+  // Both are read again when someone comes back. If only one arrives, or the month
+  // has changed since, they can be about different transactions.
+  const apart =
+    behind ||
+    recaps?.behind ||
+    (!!recaps?.answer &&
+      !!answer &&
+      recaps.answer.as_of.slice(0, 7) < answer.as_of.slice(0, 7));
+  const recapped = recaps?.answer && apart ? null : recaps?.answer;
   const stood = p
     ? standing(p, recapped)
     : {
@@ -346,7 +352,12 @@ export function View({
     ? [...sides.left, ...sides.right].find(({ key }) => key === opened.key)
     : opened;
   const unreviewed =
-    (!spending || panel) && p && recapped === null ? recaps?.retry : undefined;
+    (!spending || panel) && p && recapped === null
+      ? () => {
+          if (behind) retry();
+          recaps?.retry?.();
+        }
+      : undefined;
   // Once, when what was open or asked for is on screen.
   const focused = useRef(false);
   useLayoutEffect(() => {
@@ -463,7 +474,7 @@ export function View({
     detail && !asking
       ? standing(detail, recapped).comparable && recapped !== null
       : undefined;
-  const detailPanel = panel && answer && (
+  const detailPanel = panel && answer && detail && (
     <div className="on-ink w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
       <Panel
         line={panel}

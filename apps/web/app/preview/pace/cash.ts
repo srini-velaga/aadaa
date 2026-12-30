@@ -59,6 +59,8 @@ const next = (month: string, by = 1) => {
 /** The months that are there, the oldest first. */
 function months(name: string): Month[] {
   switch (name) {
+    case "undone":
+      return [];
     case "empty":
     case "importing":
       // Two purchases, and nothing about what came in.

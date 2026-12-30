@@ -277,6 +277,32 @@ def leave_and_return(page: Page) -> None:  # noqa: F811
     page.evaluate(turn, False)
 
 
+def test_a_refresh_that_arrives_halfway_vouches_for_nothing(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    shown = cash_flow(page, preview_url, "halfway")
+    period(page).select_option("2026-11")
+    expect(shown).to_contain_text("52% of income")
+    leave_and_return(page)
+    expect(shown).to_contain_text("Recorded spending$2,312.00")
+    button(page, "Try again: Monthly recap").click()
+    expect(shown).to_contain_text("52% of income")
+
+
+def test_an_open_category_survives_an_undone_import(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    shown = cash_flow(page, preview_url, "undoing")
+    button(shown, "Groceries").click()
+    expect(shown.get_by_role("region", name="Groceries")).to_be_visible()
+    leave_and_return(page)
+    expect(shown).to_contain_text("Posted transactions will appear here.")
+
+
 def test_a_picked_day_ends_with_its_month(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811

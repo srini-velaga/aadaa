@@ -16,9 +16,12 @@ export function useAnswers<T>(
   version = 0,
 ) {
   const asked = useRef(new Map<string, number>());
-  const [answers, setAnswers] = useState<Record<string, T | null>>({});
+  const [answers, setAnswers] = useState<
+    Record<string, { value: T | null; behind: boolean }>
+  >({});
   // Retry clears a failed answer even when the key and reader stay the same.
-  const answer = key ? answers[key] : undefined;
+  const found = key ? answers[key] : undefined;
+  const answer = found?.value;
   useEffect(() => {
     if (!key || asked.current.get(key) === version) return;
     asked.current.set(key, version);
@@ -26,11 +29,16 @@ export function useAnswers<T>(
       .catch(() => null)
       .then((next) => {
         if (asked.current.get(key) === version)
-          setAnswers((all) => ({ ...all, [key]: next ?? all[key] ?? null }));
+          setAnswers((all) => {
+            const value = next ?? all[key]?.value ?? null;
+            return { ...all, [key]: { value, behind: value !== next } };
+          });
       });
   }, [key, read, answer, version]);
   return {
     answer,
+    /** Whether a newer one was asked for and could not be read. */
+    behind: found?.behind ?? false,
     retry() {
       if (!key) return;
       asked.current.delete(key);
