@@ -519,12 +519,26 @@ def test_a_bill_that_came_very_late_last_month_is_not_due_again() -> None:
     paid = row("2026-12-30", "-1700", Category.HOUSING, "Oak Homes")
     # A refund from someone else is not of this one.
     back = row("2026-12-31", "1700", merchant="Air North")
+    # Only this month's is left.
     for day in (2, 5):
         found = plan([*old, paid, back], today=date(2027, 1, day))
-        # Only this month's is left. After a while, nobody expects that one either.
-        due, given_up = found.bills, found.given_up
-        assert [each for each, _ in (*due, *given_up)] == [date(2027, 1, 24)]
-        assert len(due) == (1 if day == 2 else 0)
+        assert [each for each, _ in found.bills] == [date(2027, 1, 24)]
+        assert not found.given_up
+
+
+def test_a_bill_goes_on_after_it_came_very_late() -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    paid = row("2027-01-11", "-1700", Category.HOUSING, "Oak Homes")
+    for today, due, given_up in (
+        (date(2027, 2, 1), [5], []),
+        (date(2027, 2, 15), [5], []),
+        (date(2027, 2, 16), [], [5]),
+    ):
+        found = plan([*old, paid], today=today)
+        assert [day.day for day, _ in found.bills] == due
+        assert [day.day for day, _ in found.given_up] == given_up
+    # Without that payment, it has stopped.
+    assert not plan(old, today=date(2027, 2, 1)).bills
 
 
 def test_a_payment_that_came_back_leaves_the_bill_due() -> None:

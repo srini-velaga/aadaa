@@ -202,14 +202,18 @@ def monthly_plan(
         if row.id not in found
     ]
     left = list(without_paid(left, paid, spent=True))
+    # A bill that seems to have stopped only because it came so late still goes on.
+    missed = [(b.following, b) for b in over if b.stopped and not b.closed]
+    never = {bill.id for _, bill in without_paid(missed, paid, spent=True)}
+    goes_on = {bill.id for _, bill in missed} - never
     unpaid = without_paid(left, waiting)
     dropped = {
         (day, bill.id)
         for day, bill in unpaid
-        if bill.stopped or day + bill.rhythm.late < today
+        if (bill.stopped and bill.id not in goes_on) or day + bill.rhythm.late < today
     }
     due = [(day, bill) for day, bill in left if (day, bill.id) not in dropped]
-    named = {bill.id for _, bill in gone}
+    named = goes_on | {bill.id for _, bill in gone}
     never_came = [
         (day, bill)
         for day, bill in left
