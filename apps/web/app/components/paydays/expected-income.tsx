@@ -8,8 +8,10 @@ import { useAnswers } from "../cash-flow-view/requests";
 import { dayLabel } from "../cash-flow-view/model";
 import type { AccountNames } from "../overview/coverage";
 import { exactMoney, money } from "../overview/format";
+import { ledgerLink, type OpenTransactions } from "../overview/period";
 import { linkClass, Tile } from "../overview/tile";
 import { Retry } from "../report";
+import { UNCATEGORIZED_FILTER } from "../transactions/transactions.filters";
 import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
@@ -39,6 +41,7 @@ import { PaydayForm } from "./payday-form";
 
 const action = linkClass + " min-h-11 text-sm font-medium";
 const NAME = "Expected income";
+const ANY_DAY = { dateFrom: "", dateTo: "" };
 const payer = (name: string) => name || "Unknown source";
 const about = ({ varies, expected }: Pick<Payday, "varies" | "expected">) =>
   (varies ? "about " : "") + money(expected);
@@ -47,10 +50,12 @@ const about = ({ varies, expected }: Pick<Payday, "varies" | "expected">) =>
 export function ExpectedIncome({
   source,
   accounts,
+  onOpen,
   onChange,
 }: {
   source: PaydaySource;
   accounts: AccountNames;
+  onOpen?: OpenTransactions;
   /** Something was changed that other figures may use. */
   onChange?: () => void;
 }) {
@@ -73,6 +78,7 @@ export function ExpectedIncome({
       initial={answer}
       source={source}
       accounts={accounts}
+      onOpen={onOpen}
       onChange={onChange}
     />
   );
@@ -115,11 +121,13 @@ function Income({
   initial,
   source,
   accounts,
+  onOpen,
   onChange,
 }: {
   initial: Paydays;
   source: PaydaySource;
   accounts: AccountNames;
+  onOpen?: OpenTransactions;
   onChange?: () => void;
 }) {
   const [list, setList] = useState(initial);
@@ -512,11 +520,11 @@ function Income({
         )}
         {!paydays.length && !suggestions.length && !sources.length && (
           <Link
-            href="/transactions#review"
+            {...ledgerLink(ANY_DAY, onOpen, UNCATEGORIZED_FILTER)}
             prefetch={false}
             className={action + " inline-flex items-center"}
           >
-            Review transactions
+            See those without a category
           </Link>
         )}
         {(chosen || sources.length > 0) &&

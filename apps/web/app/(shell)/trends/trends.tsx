@@ -329,6 +329,7 @@ export function Trends({
           <ExpectedIncome
             source={source.paydays}
             accounts={names}
+            onOpen={source.openTransactions}
             onChange={paydaysChanged}
           />
         </div>

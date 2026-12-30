@@ -91,9 +91,14 @@ def test_the_plan_is_set_up_read_and_turned_off(
         # Pay from a file has no category yet, so it is not found.
         income = page.get_by_role("region", name="Expected income")
         expect(income).to_contain_text("once three deposits count as income")
-        expect(income.get_by_role("link")).to_have_attribute(
-            "href", "/transactions#review"
-        )
+        income.get_by_role("link", name="See those without a category").click()
+        page.wait_for_url(url + "/transactions")
+        if width == 360:
+            page.get_by_role("button", name=re.compile("^Filters")).click()
+        chosen = page.get_by_label("Category", exact=True)
+        expect(chosen).to_have_value("uncategorized")
+        page.goto(url + "/trends")
+        forecast.click()
 
         # Without a payday, the owner has to say that none is expected.
         start = tile.get_by_role("button", name="Set up a plan")
