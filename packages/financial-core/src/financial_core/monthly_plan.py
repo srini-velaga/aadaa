@@ -185,6 +185,11 @@ def monthly_plan(
     all_due = [*gone, *again, *due_payments(bills, date.min, end)]
     all_due.sort(key=lambda found: (found[0], found[1].id))
     left = list(without_paid(all_due, unspent))
+    # One that came too late to be found as its bill is spent, so it is not due as well.
+    found = {row.id for bill in bills for row in bill.payments}
+    paid = [row for row in flow.spent if row.amount.amount < 0 and row.id not in found]
+    overdue = without_paid([each for each in left if each[0] < today], paid)
+    left = [*overdue, *(each for each in left if each[0] >= today)]
     unpaid = without_paid(left, waiting)
     dropped = {
         (day, bill.id)
@@ -193,12 +198,11 @@ def monthly_plan(
     }
     due = [(day, bill) for day, bill in left if (day, bill.id) not in dropped]
     named = {bill.id for _, bill in gone}
-    # One that came too late to be found as this bill is spent. It did come.
-    found = {row.id for bill in bills for row in bill.payments}
-    never_came = without_paid(
-        [(d, b) for d, b in left if (d, b.id) in dropped and b.id in named],
-        [row for row in flow.spent if row.id not in found],
-    )
+    never_came = [
+        (day, bill)
+        for day, bill in left
+        if (day, bill.id) in dropped and bill.id in named
+    ]
     stopped = tuple(p for p in income.paydays if p.state == PaydayState.STOPPED)
     silent = tuple(b for b in banks if not b.heard or today - b.heard > FRESH_BANK)
 

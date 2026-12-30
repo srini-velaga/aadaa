@@ -505,9 +505,17 @@ def test_each_payday_that_passed_is_named() -> None:
     assert [day.day for day, _ in found.pay] == [22, 29]
 
 
-def test_a_bill_that_came_very_late_is_not_said_to_be_missing() -> None:
+@pytest.mark.parametrize("day", [12, 13, 15, 16])
+def test_a_bill_that_came_very_late_is_only_spent(day: int) -> None:
     old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
     paid = row("2027-01-12", "-1700", Category.HOUSING, "Oak Homes")
-    found = plan([*old, paid], today=date(2027, 1, 16))
+    found = plan([*old, paid], today=date(2027, 1, day))
     assert found.spent == usd("1700")
     assert not found.bills and not found.given_up
+
+
+def test_another_purchase_there_leaves_the_bill_due() -> None:
+    old = bill("-100", 20, "Tall Tower Mobile", (10, 11, 12))
+    cable = row("2027-01-09", "-90", Category.SHOPPING, "Tall Tower Mobile")
+    found = plan([*old, cable], today=date(2027, 1, 10))
+    assert found.spent == usd("90") and found.due == usd("100")
