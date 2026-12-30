@@ -12,6 +12,7 @@ from postgres_goals import now
 from postgres_sign_in_browser import (  # noqa: F401
     USERS,
     PretendAuth,
+    assert_fits,
     auth,
     running,
     sign_in,
@@ -95,7 +96,7 @@ def test_a_goal_from_the_first_to_the_last_step(
         expect(form.get_by_text("Enter a name")).to_be_visible()
         expect(form.get_by_label("Name")).to_be_focused()
         expect(form.get_by_text("Enter an amount")).to_be_visible()
-        assert fits(page)
+        assert_fits(page, "goal form")
         picture("form")
         form.get_by_label("Name").fill("Emergency fund")
         form.get_by_label("Target").fill("6,000")

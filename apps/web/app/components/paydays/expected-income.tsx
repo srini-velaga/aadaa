@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { localToday } from "../bills/draft";
 import { useAnswers } from "../cash-flow-view/requests";
@@ -506,8 +507,17 @@ function Income({
           <p className="text-sm text-muted">
             {sources.length
               ? "No regular pay found."
-              : "Regular pay shows here once it has arrived three times."}
+              : "Regular pay shows here once three deposits count as income. Without a category, they don’t."}
           </p>
+        )}
+        {!paydays.length && !suggestions.length && !sources.length && (
+          <Link
+            href="/transactions#review"
+            prefetch={false}
+            className={action + " inline-flex items-center"}
+          >
+            Review transactions
+          </Link>
         )}
         {(chosen || sources.length > 0) &&
           (chosen ? (
