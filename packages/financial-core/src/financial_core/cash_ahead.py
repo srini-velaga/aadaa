@@ -171,6 +171,18 @@ class AccountAhead:
             None,
         )
 
+    @property
+    def below_again(self) -> Closing | None:
+        back = self.recovers
+        return next(
+            (
+                c
+                for c in self.closings
+                if back and c.day > back.day and c.balance.amount < 0
+            ),
+            None,
+        )
+
 
 @dataclass(frozen=True)
 class CashAhead:

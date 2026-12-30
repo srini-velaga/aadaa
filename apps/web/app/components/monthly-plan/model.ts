@@ -170,10 +170,12 @@ export function whyMissing(plan: MonthlyPlan) {
 
 /** Accounts that fall below zero, whatever the plan says. */
 export function shortfalls({ shortfalls }: MonthlyPlan, accounts: Accounts) {
-  return shortfalls.map(({ account_id, below_zero_on, recovers_on }) => {
+  return shortfalls.map((shortfall) => {
+    const { account_id, below_zero_on, recovers_on, below_again_on } =
+      shortfall;
     const name = accounts ? nameOf(accounts, account_id) : "A cash account";
     const back = recovers_on
-      ? `, until ${dayLabel(recovers_on)}`
+      ? `, until ${dayLabel(recovers_on)}${below_again_on ? `, and again on ${dayLabel(below_again_on)}` : ""}`
       : " and stays there for the next 30 days";
     return `${name} is expected to fall below zero on ${dayLabel(below_zero_on)}${back}.`;
   });
@@ -184,12 +186,17 @@ const total = (rows: { amount: string }[]) =>
   rows.reduce((sum, { amount }) => sum + Math.round(Number(amount) * 100), 0) /
   100;
 
+/** The days of each payday or bill together. */
+function byId<Day extends { id: string }>(days: Day[]) {
+  const found = new Map<string, Day[]>();
+  for (const day of days)
+    found.set(day.id, [...(found.get(day.id) ?? []), day]);
+  return [...found.values()];
+}
+
 /** One line for each bill, with all of its days. */
 function missedBills(missed: MonthlyPlan["missed_bills"]) {
-  const bills = new Map<string, typeof missed>();
-  for (const each of missed)
-    bills.set(each.id, [...(bills.get(each.id) ?? []), each]);
-  return [...bills.values()].map((days) => {
+  return byId(missed).map((days) => {
     const [{ name, closed }] = days;
     const why = closed ? "is in a closed account" : "did not come";
     const dates = listed(days.map(({ due_on }) => dayLabel(due_on)));
@@ -204,9 +211,9 @@ export function leftOut(plan: MonthlyPlan) {
   const many = (count: number, one: string, more: string) =>
     count === 1 ? `1 ${one}` : `${count} ${more}`;
   return [
-    ...late_pay.map(
-      ({ name, late_on, amount }) =>
-        `${name || "Pay"}, ${money(amount)}, was due ${dayLabel(late_on)}. It counts once it arrives.`,
+    ...byId(late_pay).map(
+      (days) =>
+        `${days[0].name || "Pay"}, ${money(`${total(days)}`)}, was due ${listed(days.map(({ late_on }) => dayLabel(late_on)))}. It counts once it arrives.`,
     ),
     ...(paused_pay.length
       ? [

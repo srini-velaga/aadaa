@@ -157,17 +157,20 @@ it("names an account that falls below zero", () => {
     account_id: "main",
     below_zero_on: "2027-01-12",
     recovers_on: "2027-01-15",
+    below_again_on: null,
   };
+  const again = { ...one, below_again_on: "2027-01-20" };
   const accounts = [{ id: "main", name: "Everyday" }] as unknown as Parameters<
     typeof shortfalls
   >[1];
   expect(
     shortfalls(
-      plan({ shortfalls: [one, { ...one, recovers_on: null }] }),
+      plan({ shortfalls: [one, again, { ...one, recovers_on: null }] }),
       accounts,
     ),
   ).toEqual([
     "Everyday is expected to fall below zero on Jan 12, until Jan 15.",
+    "Everyday is expected to fall below zero on Jan 12, until Jan 15, and again on Jan 20.",
     "Everyday is expected to fall below zero on Jan 12 and stays there for the next 30 days.",
   ]);
   expect(shortfalls(plan({ shortfalls: [one] }), null)[0]).toContain(
@@ -180,7 +183,8 @@ it("names what does not count", () => {
   const notes = leftOut(
     plan({
       late_pay: [
-        { id: "p", name: "ACME", late_on: "2027-01-08", amount: "3000" },
+        { id: "p", name: "ACME", late_on: "2027-01-08", amount: "500" },
+        { id: "p", name: "ACME", late_on: "2027-01-15", amount: "500" },
       ],
       unconfirmed_pay: ["Side job"],
       pending: [row("a", "-10.10"), row("b", "-20.20")],
@@ -191,7 +195,7 @@ it("names what does not count", () => {
   );
   expect(notes).toHaveLength(6);
   expect(notes[0]).toBe(
-    "ACME, $3,000.00, was due Jan 8. It counts once it arrives.",
+    "ACME, $1,000.00, was due Jan 8 and Jan 15. It counts once it arrives.",
   );
   expect(notes[1]).toContain("Side job seems to pay regularly.");
   expect(notes[2]).toBe(

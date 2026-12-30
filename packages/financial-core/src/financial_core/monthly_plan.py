@@ -72,7 +72,8 @@ class MonthlyPlan:
     goals: tuple[GoalAhead, ...]
 
     # What does not count, or not yet.
-    late_pay: tuple[ExpectedPay, ...]
+    # Pay that did not arrive, with each day that has passed.
+    late_pay: tuple[tuple[date, ExpectedPay], ...]
     paused_pay: tuple[ExpectedPay, ...]
     # Bills that are not waited for any more, with every day of this month that it is
     # about. They counted as due until this month.
@@ -192,6 +193,12 @@ def monthly_plan(
     }
     due = [(day, bill) for day, bill in left if (day, bill.id) not in dropped]
     named = {bill.id for _, bill in gone}
+    # One that came too late to be found as this bill is spent. It did come.
+    found = {row.id for bill in bills for row in bill.payments}
+    never_came = without_paid(
+        [(d, b) for d, b in left if (d, b.id) in dropped and b.id in named],
+        [row for row in flow.spent if row.id not in found],
+    )
     stopped = tuple(p for p in income.paydays if p.state == PaydayState.STOPPED)
     silent = tuple(b for b in banks if not b.heard or today - b.heard > FRESH_BANK)
 
@@ -219,13 +226,14 @@ def monthly_plan(
         reserved=reserved(goals),
         goals=tuple(goal for goal in goals if goal.this_month.amount.amount),
         # Also yesterday's, which is not called late yet.
-        late_pay=tuple(p for p in income.paydays if p.late_on and p not in stopped),
-        paused_pay=tuple(p for p in income.paydays if p.state == PaydayState.PAUSED),
-        given_up=tuple(
-            (day, bill)
-            for day, bill in left
-            if (day, bill.id) in dropped and bill.id in named
+        late_pay=tuple(
+            (day, each)
+            for each in income.paydays
+            if each not in stopped
+            for day in each.late_days
         ),
+        paused_pay=tuple(p for p in income.paydays if p.state == PaydayState.PAUSED),
+        given_up=tuple(never_came),
         stopped=stopped,
         unconfirmed=income.suggested,
         silent=silent,

@@ -18,7 +18,7 @@ from financial_core.monthly_plan import (
     month_after,
     monthly_plan,
 )
-from financial_core.paydays import Payday
+from financial_core.paydays import Payday, PayRhythm
 from financial_core.recurring import recurring_payments
 from financial_core.rhythms import Rhythm
 from financial_core.schedules import Schedule
@@ -180,7 +180,7 @@ def test_pending_pay_and_pending_charges_count_when_they_post() -> None:
 def test_late_pay_does_not_count_until_it_posts() -> None:
     found = plan(MONTH, twice(), today=date(2027, 1, 17))
     assert lines(found)[:2] == ("3000", "0")
-    assert [p.late_on for p in found.late_pay] == [date(2027, 1, 15)]
+    assert [day for day, _ in found.late_pay] == [date(2027, 1, 15)]
     # It is only late, so there still is an amount.
     assert found.remaining == usd("-300")
 
@@ -336,7 +336,7 @@ def test_pay_of_yesterday_is_named_too() -> None:
     for day in (16, 17):
         found = plan(MONTH, twice(), today=date(2027, 1, day))
         assert not found.pay
-        assert [p.late_on for p in found.late_pay] == [date(2027, 1, 15)]
+        assert [day for day, _ in found.late_pay] == [date(2027, 1, 15)]
 
 
 def test_what_does_not_count_any_more_is_named() -> None:
@@ -408,6 +408,7 @@ def test_a_bill_of_a_closed_account_is_named_at_once() -> None:
         assert [(day, b.name) for day, b in found.given_up] == [
             (date(2027, 1, 20), "Oak Homes")
         ]
+        assert found.given_up[0][1].closed
     found = plan(RENT, accounts=accounts, today=date(2027, 2, 1))
     assert not found.given_up
 
@@ -456,7 +457,6 @@ def test_a_weekly_bill_that_stopped_is_due_again_with_its_payments(
     found = plan(old, today=date(2027, 1, 20))
     assert not found.bills
     assert [day.day for day, _ in found.given_up] == [4, 11, 18, 25]
-    assert not found.given_up[0][1].closed(date(2027, 1, 20))
     assert not plan(old, today=date(2027, 2, 2)).given_up
 
 
@@ -493,3 +493,21 @@ def test_a_pending_payment_to_a_card_that_counts_is_pending_spending(
     found = plan(rows, today=date(2027, 1, 16), schedules=[schedule])
     assert found.pending == (() if linked else (charge,))
     assert [day.day for day, _ in found.bills] == ([] if linked else [5])
+
+
+def test_each_payday_that_passed_is_named() -> None:
+    old = [pay(f"2026-12-{day}", "500") for day in (11, 18, 25)] + [
+        pay("2027-01-01", "500")
+    ]
+    weekly = confirmed(old, "2027-01-08", PayRhythm.WEEKLY)
+    found = plan(old, weekly, today=date(2027, 1, 16))
+    assert [day.day for day, _ in found.late_pay] == [8, 15]
+    assert [day.day for day, _ in found.pay] == [22, 29]
+
+
+def test_a_bill_that_came_very_late_is_not_said_to_be_missing() -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    paid = row("2027-01-12", "-1700", Category.HOUSING, "Oak Homes")
+    found = plan([*old, paid], today=date(2027, 1, 16))
+    assert found.spent == usd("1700")
+    assert not found.bills and not found.given_up

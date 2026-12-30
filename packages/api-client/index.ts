@@ -4312,7 +4312,7 @@ export interface components {
             amount: string;
             /**
              * Closed
-             * @description Whether it is not waited for because its account was closed, and not because it did not come.
+             * @description Whether its account was closed, so that it can't come from there any more.
              */
             closed: boolean;
             /**
@@ -4396,7 +4396,7 @@ export interface components {
             incomplete: boolean;
             /**
              * Late Pay
-             * @description It does not count until it posts.
+             * @description Each day that passed without it. It does not count until it posts.
              */
             late_pay: components["schemas"]["LatePay"][];
             /**
@@ -6199,6 +6199,8 @@ export interface components {
              * Format: uuid
              */
             account_id: string;
+            /** Below Again On */
+            below_again_on: string | null;
             /**
              * Below Zero On
              * Format: date

@@ -268,6 +268,7 @@ def test_an_account_below_zero_is_named_beside_a_positive_plan(
             "account_id": str(CHECKING),
             "below_zero_on": plan["due_on"],
             "recovers_on": f"{now() + timedelta(days=14)}",
+            "below_again_on": None,
         }
     ]
 

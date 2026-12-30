@@ -232,6 +232,17 @@ class ExpectedPay:
         return self.state in (PaydayState.PAUSED, PaydayState.STOPPED)
 
     @property
+    def late_days(self) -> list[date]:
+        """Each day from late_on until today that has passed without a deposit."""
+        if self.late_on is None:
+            return []
+        calendar = self.payday.calendar
+        times = range(self._first, calendar.after(self._today))
+        days = (calendar.day(time) for time in times)
+        skipped = self.payday.skipped
+        return [day for day in days if day >= self.late_on and day not in skipped]
+
+    @property
     def open_skips(self) -> list[date]:
         """The skipped days from today on that no deposit arrived for."""
         calendar = self.payday.calendar

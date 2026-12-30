@@ -94,6 +94,7 @@ class Shortfall(BaseModel):
     account_id: UUID
     below_zero_on: date
     recovers_on: date | None
+    below_again_on: date | None
 
 
 class MissedBill(BaseModel):
@@ -103,8 +104,7 @@ class MissedBill(BaseModel):
     amount: str
     closed: bool = Field(
         description=(
-            "Whether it is not waited for because its account was closed, and not "
-            "because it did not come."
+            "Whether its account was closed, so that it can't come from there any more."
         )
     )
 
@@ -156,7 +156,9 @@ class MonthlyPlan(BaseModel):
     spent: SpentLine
     bills_due: BillsLine
     savings: SavingsLine
-    late_pay: list[LatePay] = Field(description="It does not count until it posts.")
+    late_pay: list[LatePay] = Field(
+        description="Each day that passed without it. It does not count until it posts."
+    )
     stopped_pay: list[str]
     paused_pay: list[str] = Field(description="Nothing is expected until they go on.")
     missed_bills: list[MissedBill] = Field(
@@ -296,11 +298,10 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
             LatePay(
                 id=pay.id,
                 name=pay.name or "",
-                late_on=pay.late_on,
+                late_on=late,
                 amount=_amount(pay.expected),
             )
-            for pay in plan.late_pay
-            if pay.late_on
+            for late, pay in plan.late_pay
         ],
         stopped_pay=[pay.name or "" for pay in plan.stopped],
         paused_pay=[pay.name or "" for pay in plan.paused_pay],
@@ -310,7 +311,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
                 name=bill.name or "",
                 due_on=missed,
                 amount=_amount(bill.expected),
-                closed=bill.closed(day),
+                closed=bill.closed,
             )
             for missed, bill in plan.given_up
         ],
@@ -339,6 +340,9 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
                 account_id=account.account_id,
                 below_zero_on=account.below_zero.day,
                 recovers_on=account.recovers.day if account.recovers else None,
+                below_again_on=(
+                    account.below_again.day if account.below_again else None
+                ),
             )
             for account in ahead.accounts
             if account.below_zero

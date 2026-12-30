@@ -75,6 +75,8 @@ class RecurringPayment:
     _day: Callable[[int], date] = field(compare=False, repr=False)
     # Set when the owner said how often it comes. See ADR 0048.
     schedule: Schedule | None = None
+    # Whether the account of its last payment was closed.
+    closed: bool = False
 
     @property
     def id(self) -> UUID:
@@ -157,11 +159,6 @@ class RecurringPayment:
         if self.next_on is None:
             days = (self._day(time) for time in count(self._waited + 1))
             yield from takewhile(lambda day: day < end, days)
-
-    def closed(self, today: date) -> bool:
-        """Whether nobody waits for it because its account was closed."""
-        given_up_after = self._day(self._waited) + self.rhythm.late
-        return self.stopped and given_up_after >= today
 
     @property
     def _waited(self) -> int:
@@ -246,7 +243,8 @@ def recurring_and_ended(
         claimed |= {row.id for row in claim.rows}
         until = known[claim.rows[-1].account_id]
         # A closed account can't have missed what is still to come, perhaps elsewhere.
-        found.append(_scheduled(claim, own, min(until, today), today))
+        payment = _scheduled(claim, own, min(until, today), today)
+        found.append(replace(payment, closed=until == date.max))
 
     merchants: dict[str, list[Transaction]] = defaultdict(list)
     for row in spent:
@@ -283,6 +281,7 @@ def recurring_and_ended(
                 next_on=None if stopped else _next(series, today),
                 dropped_by=dropped_by,
                 _day=partial(_expected, series.rhythm, series.rows, series.times),
+                closed=until == date.max,
             )
             (ended if stopped and due < today - LISTED else here).append(payment)
         for payment in here:
