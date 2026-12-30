@@ -29,7 +29,8 @@ is $6,000 − $1,500 − $1,800 − $700 = $2,000.
   One that posted and is no spending, because the owner left it out or it is a transfer, is not due.
   While a payment is pending or waits for an answer, it is not spent yet, so its bill is due with what
   it costs. For the days after it, it counts as if it had posted. So the result stays the same when it
-  posts, or when the answer is that it was no transfer.
+  posts, or when the answer is that it was no transfer. One that is pending for more than 30 days is
+  forgotten.
 - **Savings reserved** is this month’s amount of each [goal](0057-savings-goals.md), already added or
   not. Moving money to savings is a transfer, so it never counts twice.
 - **Typical spending** is not taken off. Whoever reads the plan decides what the rest is for.

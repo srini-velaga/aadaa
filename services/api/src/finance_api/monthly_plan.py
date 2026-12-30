@@ -244,7 +244,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         start=month_of(day),
         end=month_after(day),
     )
-    waiting = rules.waiting_payments(flow, ledger.ledger, found.current)
+    waiting = rules.waiting_payments(flow, ledger.ledger, found.current, day)
     settled = replace(ledger, ledger=rules.as_if_spent(ledger.ledger, waiting))
     plan = rules.monthly_plan(
         flow,

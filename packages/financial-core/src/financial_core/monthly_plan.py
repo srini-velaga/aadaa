@@ -21,6 +21,8 @@ from financial_core.recurring import RecurringPayment, due_payments
 from financial_core.schedules import cost
 
 ZERO = Money(Decimal(0), "USD")
+# One that is pending for longer never posts, such as after its bank was disconnected.
+PENDING = timedelta(days=30)
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,7 @@ def month_after(day: date) -> date:
 
 
 def waiting_payments(
-    flow: CashFlow, transactions: Iterable[Transaction], income: Income
+    flow: CashFlow, transactions: Iterable[Transaction], income: Income, today: date
 ) -> list[Transaction]:
     """What will be spent, but is pending or could still be a transfer."""
     out = [
@@ -128,7 +130,7 @@ def waiting_payments(
     cards = {row.card for row in out if row.id in paid_cards}
 
     def will_count(row: Transaction) -> bool:
-        if row.left_out:
+        if row.left_out or row.posted_on < today - PENDING:
             return False
         card = row.card in cards and row.user_category is None
         return row.category not in INTERNAL or card
@@ -185,7 +187,7 @@ def monthly_plan(
         ((day, each) for each in income.paydays for day in each.due(end)),
         key=lambda found: (found[0], found[1].id),
     )
-    every = waiting_payments(flow, transactions, income)
+    every = waiting_payments(flow, transactions, income, today)
     waiting = {row.id: row for row in every if row.pending or row.posted_on >= start}
     if settled is not None:
         # What only looks like a bill with them is none yet.

@@ -22,8 +22,10 @@ from financial_core.breakdown import ZERO, vendor_key
 from financial_core.ledger import Transaction, Unsaved
 from financial_core.paydays import ExpectedPay, Income, SuggestedPay
 from financial_core.recurring import RecurringPayment, due_payments
+from financial_core.rhythms import RULES
 from financial_core.schedules import (
     CHANGED,
+    SIMILAR,
     SLACK,
     Payee,
     payee_words,
@@ -470,8 +472,8 @@ def paid_by(
     """Find what each of these bills was paid with, from whichever account.
 
     Set spent for rows that count as spending and were not found as a payment of a bill.
-    They can be another purchase there, so one is only a bill whose day has come, and
-    has its price unless that varies.
+    They can be another purchase there. So one is only a bill that it came too late to
+    be found for, and has its price, or a similar one if that varies.
     """
     payees = {bill.id: Payee(bill.payments) for _, bill in due}
     known: dict[UUID, Transaction] = {}
@@ -486,7 +488,11 @@ def paid_by(
             near = SLACK[bill.rhythm]
             if late:
                 near = max(near, bill.rhythm.late)
-            if apart > near or (spent and row.posted_on < day):
+            if apart > near:
+                continue
+            # Any closer, it was looked at already and is something else.
+            looked = SLACK[bill.rhythm] if bill.schedule else RULES[bill.rhythm].slack
+            if spent and row.posted_on <= day + looked:
                 continue
             if not payees[bill.id].fits(name, words):
                 continue
@@ -498,7 +504,8 @@ def paid_by(
                 ratio(row, bill.payments[-1]),
                 times_as_much(-row.amount.amount, bill.expected.amount),
             )
-            if change <= (1 if spent and not bill.varies else CHANGED):
+            most = (SIMILAR if bill.varies else 1) if spent else CHANGED
+            if change <= most:
                 pairs.append((change, not late, apart, row.id, at))
     found: dict[int, Transaction] = {}
     used: set[UUID] = set()

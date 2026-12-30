@@ -89,7 +89,7 @@ def plan(
             schedules=list(schedules),
         )
 
-    waiting = waiting_payments(flow, rows, earned)
+    waiting = waiting_payments(flow, rows, earned, today)
     return monthly_plan(
         flow,
         rows,
@@ -624,3 +624,24 @@ def test_another_purchase_there_leaves_the_bill_due(bought: int, day: int) -> No
     cable = row(f"2027-01-{bought}", "-90", Category.SHOPPING, "Tall Tower Mobile")
     found = plan([*old, cable], today=date(2027, 1, day))
     assert found.spent == usd("90") and found.due == usd("100")
+
+
+def test_a_side_charge_is_not_the_late_bill() -> None:
+    power = [
+        row(f"2026-{month}-05", amount, Category.UTILITIES, "City Power")
+        for month, amount in ((10, "-100"), (11, "-112"), (12, "-95"))
+    ]
+    power.append(row("2026-12-07", "-60", Category.UTILITIES, "City Power"))
+    for posted in (7, 12):
+        side = row(f"2027-01-{posted:02}", "-60", Category.UTILITIES, "City Power")
+        found = plan([*power, side], today=date(2027, 1, 13))
+        assert found.spent == usd("60")
+        assert [day.day for day, _ in found.bills] == [5]
+
+
+def test_a_charge_that_never_posts_is_forgotten() -> None:
+    old = bill("-1700", 5, "Oak Homes", (9, 10, 11))
+    stuck = row("2026-12-05", "-1700", Category.HOUSING, "Oak Homes", pending=True)
+    for today, pending in ((date(2027, 1, 4), 1), (date(2027, 1, 5), 0)):
+        assert len(plan([*old, stuck], today=today).pending) == pending
+    assert not plan([*old, stuck], today=date(2027, 2, 10)).bills
