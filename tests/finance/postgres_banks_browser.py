@@ -461,7 +461,6 @@ def test_browser_bank_connections(
         agree.click()
         at_plaid("Finish")
         expect(names).to_have_text(["Everyday Checking", "Rewards Card"])
-        archived.get_by_role("button", name="Archived accounts").click()
         old = archived.get_by_role("article", name="Everyday Checking")
         restore = old.get_by_role("button", name="Restore", exact=True)
         restore.click()
@@ -473,6 +472,12 @@ def test_browser_bank_connections(
         restore.click()
         warning.get_by_role("button", name="Restore anyway").click()
         expect(main.get_by_text("Everyday Checking is back.")).to_be_focused()
+        # It is with its old bank again, where it can be archived once more.
+        expect(
+            section.get_by_role("article", name="Everyday Checking").get_by_role(
+                "button", name="Archive"
+            )
+        ).to_have_count(1)
 
         # Tokens are in memory only. The pretend Plaid is the one place that saw them.
         tokens = re.compile("link-sandbox|public-sandbox|access-sandbox")
@@ -739,7 +744,7 @@ def test_browser_late_answers(
         page.route("**/connections/*/resume", cut_off, times=1)
         card.get_by_role("button", name=f"Try again: {BANK}").click()
         # Only the bank's own message. Other reads may time out in these ten seconds.
-        problem = card.get_by_role("alert")
+        problem = card.get_by_role("alert").filter(has_not_text="History for")
         until(page, problem.count)
         expect(problem).to_contain_text("this may still work")
         # Another try that fails at once does not end the wait for the first one.

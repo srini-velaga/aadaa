@@ -1,15 +1,11 @@
 "use client";
 
 import { ArrowLeft, Plus } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { useAccountsSheet } from "../../components/accounts/sheet-state";
 import { CategoryList } from "../../components/category-list";
-import {
-  PendingReports,
-  Reports,
-  type OnChanged,
-} from "../../components/overview/reports";
+import { PendingReports, Reports } from "../../components/overview/reports";
 import { fitHistory } from "../../components/overview/history-range";
 import { Loading, Retry } from "../../components/report";
 import { Sheet } from "../../components/sheet";
@@ -37,11 +33,11 @@ function NotLoaded() {
 /** Adding and managing accounts, over the page that they are on. */
 function AccountsSheet({
   session,
-  onChanged,
-}: {
-  session: Session;
-  onChanged: OnChanged;
-}) {
+  ...overview
+}: Pick<
+  ComponentProps<typeof SignedInAccounts>,
+  "session" | "onOverview" | "onChanged"
+>) {
   const sheet = useAccountsSheet()!;
   const title = useRef<HTMLHeadingElement>(null);
   const adding = sheet.way !== null;
@@ -93,7 +89,7 @@ function AccountsSheet({
             session={session}
             sheet={sheet}
             titleRef={title}
-            onChanged={onChanged}
+            {...overview}
           />
         </Suspense>
       )}
@@ -135,8 +131,12 @@ function Loaded({ own, session, reports }: ReturnType<typeof load>) {
       <Reports
         {...reports}
         signedIn
-        accountsSheet={(onChanged) => (
-          <AccountsSheet session={session} onChanged={onChanged} />
+        accountsSheet={(onChanged, accounts) => (
+          <AccountsSheet
+            session={session}
+            onOverview={accounts}
+            onChanged={onChanged}
+          />
         )}
       />
     </CategoryList>

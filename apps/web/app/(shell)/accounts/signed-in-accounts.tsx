@@ -15,6 +15,8 @@ import {
   AccountLists,
   useArchiving,
 } from "../../components/manual-accounts/manual-accounts-workspace";
+import type { components } from "@finance/api-client";
+import type { OnChanged } from "../../components/overview/reports";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
 import { sendToForecast } from "../../components/cash-flow-view/return";
 import { Loading, Retry } from "../../components/report";
@@ -25,21 +27,27 @@ import type { Session } from "../../session/session";
 import { BankConnections, shownBanks, useBanks } from "./bank-connections";
 import { isOver } from "./bank-state";
 import { bankSource } from "./banks";
+import { ignoreEnded } from "./plaid-steps";
 import { privateSource } from "./private";
 import { waitingForBank, withBankAccounts } from "./with-bank-accounts";
+
+type Schema = components["schemas"];
 
 /** Everything about the accounts and their banks, in the sheet on Overview. */
 export default function SignedInAccounts({
   session,
   sheet,
   titleRef,
+  onOverview,
   onChanged,
 }: {
   session: Session;
   sheet: AccountsSheet;
   titleRef: RefObject<HTMLElement | null>;
+  /** The accounts that Overview shows, unless they are not known. */
+  onOverview: readonly Schema["DemoAccount"][] | null;
   /** After anything that Overview shows can have changed. */
-  onChanged: (what: "figures" | "banks") => void;
+  onChanged: OnChanged;
 }) {
   const { way, setWay } = sheet;
   const [accounts, setAccounts] = useState<ManualAccountRecord[] | null>();
@@ -93,10 +101,20 @@ export default function SignedInAccounts({
   );
   const banks = useBanks(bank, readBankAccounts);
 
-  // The first list is the one that Overview has read itself, unless it could not be read
-  // at first. Reading the same again changes nothing.
+  // Overview may have read the first list itself, unless a bank had something new since.
+  // Reading the same again changes nothing.
   const known = useRef<string | null>(undefined);
   const tell = useEffectEvent(onChanged);
+  const compare = useEffectEvent((rows: readonly ManualAccountRecord[]) => {
+    const balances = onOverview?.map(({ id, archived_at, balance }) =>
+      [id, archived_at, balance?.amount, balance?.as_of].join(),
+    );
+    const now = rows.map(({ id, archivedAt, currentBalance }) =>
+      [id, archivedAt, currentBalance?.amount, currentBalance?.asOfDate].join(),
+    );
+    if (balances && balances.sort().join() !== now.sort().join())
+      onChanged("balances");
+  });
   useEffect(() => {
     if (accounts === undefined) return;
     const now = accounts && JSON.stringify(accounts);
@@ -106,6 +124,7 @@ export default function SignedInAccounts({
       (arrived || (known.current !== undefined && now !== known.current))
     )
       tell("figures");
+    else if (accounts && known.current === undefined) compare(accounts);
     if (now) news.current.arrived = false;
     known.current = now;
   }, [accounts]);
@@ -125,7 +144,12 @@ export default function SignedInAccounts({
   const actions = {
     ...source,
     onArchiveAccount: archive,
-    onRestoreAccount: restore,
+    onRestoreAccount: async (input: { accountId: string }) => {
+      const result = await restore!(input);
+      // An account of a disconnected bank gets its place there back.
+      if (result.ok) banks.read().catch(ignoreEnded);
+      return result;
+    },
     onOpenForecast: (id: string) =>
       sendToForecast({ sessionId: session.getSnapshot().sessionId }, id),
   };
@@ -216,18 +240,21 @@ export default function SignedInAccounts({
             No accounts yet.
           </p>
         )}
-        {rows && way === null && (
-          <AccountLists
-            canImport
-            accounts={rows.filter((row) => !fromBank(row))}
-            // While the banks load at first, their accounts may still get a tile.
-            fromBanks={
-              banks.banks === undefined && !banks.failed
-                ? []
-                : rows.filter((row) => fromBank(row) && !inTiles.has(row.id))
-            }
-            {...actions}
-          />
+        {rows && (
+          // What is typed or saved there is not lost while an account is added.
+          <div hidden={way !== null} className="grid grid-cols-1 gap-4">
+            <AccountLists
+              canImport
+              accounts={rows.filter((row) => !fromBank(row))}
+              // While the banks load at first, their accounts may still get a tile.
+              fromBanks={
+                banks.banks === undefined && !banks.failed
+                  ? []
+                  : rows.filter((row) => fromBank(row) && !inTiles.has(row.id))
+              }
+              {...actions}
+            />
+          </div>
         )}
       </div>
     </Rewards>

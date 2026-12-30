@@ -273,12 +273,12 @@ function usePeriod(
     covered: covered ?? flows ?? null,
     periods: periodsFor(year, month),
     /** After something was added, archived or read from a bank. */
-    refresh() {
+    refresh(changed: boolean) {
       first.current = null;
       latest.current = {};
       asked.current = undefined;
-      overview.refresh(true);
-      cashFlow.refresh(true);
+      overview.refresh(changed);
+      cashFlow.refresh(changed);
     },
     choose(next: Period) {
       setPeriod(next);
@@ -474,11 +474,12 @@ function Page({
         accountsSheet((what) => {
           notices.refresh(false);
           if (what === "banks") return;
-          refresh();
-          list.refresh(true);
-          recent.refresh(true);
+          const changed = what === "figures";
+          refresh(changed);
+          list.refresh(changed);
+          recent.refresh(changed);
           questions.refresh(false);
-        })
+        }, all ?? null)
       ) : (
         <DemoAccountsSheet accounts={list} report={overview.request} />
       )}
@@ -496,14 +497,20 @@ function KnownAccounts({
   return <AccountsTile {...tile} report={use(request)} />;
 }
 
-/** The banks alone only decide what needs a sign-in. */
-export type OnChanged = (what: "figures" | "banks") => void;
+/**
+ * What changed in the sheet. Newer balances alone may still fail to load, and then the
+ * ones on screen stay. The banks alone only decide what needs a sign-in.
+ */
+export type OnChanged = (what: "figures" | "balances" | "banks") => void;
 
 type ReportsProps = OverviewRequests & {
   source: OverviewSource;
   signedIn?: boolean;
   /** Where people sign in, given what to do after they changed something in it. */
-  accountsSheet?: (onChanged: OnChanged) => ReactNode;
+  accountsSheet?: (
+    onChanged: OnChanged,
+    accounts: Awaited<OverviewRequests["accounts"]>,
+  ) => ReactNode;
 };
 
 export function Reports(props: ReportsProps) {

@@ -131,7 +131,7 @@ Net worth is the only headline. How much of the page it takes follows from what 
 - A date that all balances share is said once, under the amount. A row says “As of Dec 20” only when its balance is older. Don't call a balance “stale”. A bank that has to be signed in to again is a [decision](#alerts), with the button that solves it.
 - The accounts come directly below, in the order cash, investments, other assets and debts, with their amounts in one line. Up to six are one list. More are in groups, with a subtotal only for groups of two or more. A debt says “Owed” or “Credit in your favor” beside its type. The rows add up to the total above them, and archived accounts are not among them.
 - A row leads to what happened in it: the account's transactions, or its own part of Investments. Something else, such as a car, opens the sheet. Going back returns to the same row.
-- Beside the accounts on desktop, and below them on phones, are the month so far with a link to Cash flow, and up to five recent transactions. Both use the rules of Trends and Transactions. They name the accounts they come from when some are missing (“Everyday checking only”). Each tile loads, fails and tries again by itself.
+- Beside the accounts on desktop, and below them on phones, are the month so far with a link to Cash flow, and the latest three transactions. Both use the rules of Trends and Transactions. They name the accounts they come from when some are missing (“Everyday checking only”). Each tile loads, fails and tries again by itself.
 - What is below the summary waits for its first answer, also when that is a failure, because its height is not known before. Then nothing moves.
 
 Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. Only text about twice as large takes their place there. A gap or a selected period never moves the artwork.
@@ -140,7 +140,7 @@ Keep both line-drawn birds beside the sun in the mint sky even without a chart. 
 
 Adding and managing accounts opens [a sheet](../apps/web/app/components/sheet.tsx) over Overview, from the right on desktop and from the bottom on phones. There is no page of its own for either.
 
-- “Add account” beside the accounts opens the three ways to add one directly. “Manage banks & accounts” below them opens the banks with their accounts, those kept by hand, and the archived ones, folded, with “Restore”.
+- “Add account” beside the accounts opens the three ways to add one directly. “Manage banks & accounts” below them opens the banks with their accounts, those kept by hand, and the archived ones, folded, with “Restore”. When the account's bank is read again through a new connection, “Restore” first says that the money could count twice.
 - The page behind it stays where it was and can't be reached meanwhile. The title gets the focus, Tab stays in the sheet, and Escape, Close, the browser's Back and a press beside it close it. The focus returns to what opened it. Typed text and a bank that is being connected stay until the page is left.
 - Leaving a way to add an account closes the sheet when Overview opened that way, and otherwise goes back to managing. A failure to read the banks offers “Try again” in both places.
 - After every change Overview reads its figures and accounts again, with the old ones in place until then.

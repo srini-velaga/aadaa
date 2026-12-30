@@ -345,6 +345,15 @@ def test_browser_accounts_sheet(
             "button", name=re.compile("^(Confirm|Yes|Archive)")
         ).last.click()
         expect(archived).to_be_visible()
+
+        # What is typed for one account is not lost while another one is added.
+        cash = sheet.get_by_role("article", name="Everyday checking")
+        cash.get_by_role("button", name="Update balance").click()
+        amount = cash.get_by_label(re.compile("^Amount|^Balance")).first
+        amount.fill("5200")
+        sheet.get_by_role("button", name="Add account").click()
+        adding.get_by_role("button", name="Manage accounts").click()
+        expect(amount).to_have_value("5200")
         page.go_back()
         expect(sheet).to_have_count(0)
         expect(rows).to_have_count(4)
@@ -424,3 +433,12 @@ def test_browser_zero_is_a_balance(
         expect(main).not_to_contain_text("Unavailable")
         # Nothing was bought, so there is no empty tile either.
         expect(main.get_by_text("Recent activity")).to_have_count(0)
+
+        # What the sheet finds out later is not kept from the page behind it.
+        with admin.begin() as conn:
+            record_balance(conn, OWNER, EVERYDAY, "USD", Decimal("12"), today())
+        page.get_by_role("link", name="Manage banks & accounts").click()
+        expect(sheet_of(page, "Manage accounts")).to_contain_text("$12.00")
+        page.keyboard.press("Escape")
+        expect(rows_of(page)).to_contain_text("$12.00")
+        expect(main.get_by_role("region", name="Balances")).to_contain_text("$12.00")
