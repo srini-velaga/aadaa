@@ -134,14 +134,15 @@ def monthly_plan(
         for day in bill.given_up(today)
         if day + bill.rhythm.late >= start
     ]
-    # One that posted and is no spending, such as a transfer, moves no bill on.
+    # One that posted and is no spending, such as a transfer, moves no bill on. While
+    # nobody knows what it is, it is not spent yet, so its bill stays due.
     unspent = [
         row
         for row in transactions
         if row.amount.currency == "USD"
         and row.amount.amount < 0
         and not row.pending
-        and row.id not in income.spent
+        and row.id not in income.spent | income.unclear
     ]
     left = list(without_paid([*gone, *due_payments(bills, date.min, end)], unspent))
     due = [(day, bill) for day, bill in left if day + bill.rhythm.late >= today]

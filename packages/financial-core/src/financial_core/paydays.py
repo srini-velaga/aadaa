@@ -299,6 +299,8 @@ class Income:
     earned: tuple[Transaction, ...]
     # The transactions that count as spending.
     spent: frozenset[UUID]
+    # Those that count as nothing until the owner says what they are.
+    unclear: frozenset[UUID]
     # The source of each deposit that stands for a dismissal, also if it doesn't count
     # any more.
     _dismissed: Mapping[UUID, _Source]
@@ -460,6 +462,7 @@ def expected_income(
         sources=tuple(offered),
         earned=tuple(deposits),
         spent=frozenset(row.id for row in flow.spent),
+        unclear=frozenset(flow.unclassified),
         _dismissed=declines,
     )
 

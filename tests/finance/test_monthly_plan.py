@@ -375,3 +375,16 @@ def test_a_bill_that_posted_as_no_spending_is_not_due(day: int) -> None:
     paid = row("2027-01-05", "-1700", Category.TRANSFER, "Oak Homes")
     found = plan([*old, paid], today=date(2027, 1, day))
     assert not found.bills and not found.given_up
+
+
+def test_a_bill_stays_due_while_its_payment_waits_for_an_answer() -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    paid = row("2027-01-05", "-1700", None, "Oak Homes")
+    back = row("2027-01-07", "1700", None, "Deposit", SAVINGS)
+    found = plan([*old, paid, back])
+    assert found.to_review and found.spent == usd("0")
+    assert [b.name for _, b in found.bills] == ["Oak Homes"]
+    # Once it is no transfer, it is spent and not due.
+    decision = TransferDecision(TransferPair(paid.id, back.id), accepted=False)
+    found = plan([*old, paid, back], decisions=[decision])
+    assert found.spent == usd("1700") and not found.bills
