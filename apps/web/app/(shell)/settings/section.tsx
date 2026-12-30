@@ -88,7 +88,17 @@ export function Section({
       }}
       className="group scroll-mt-4"
     >
-      <summary className="flex min-h-18 cursor-pointer list-none items-center gap-3.5 rounded-2xl py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
+      <summary
+        // The one above closes, which can move this line out of a window that was
+        // scrolled down.
+        onClick={(event) => {
+          const line = event.currentTarget;
+          requestAnimationFrame(() =>
+            line.scrollIntoView({ block: "nearest" }),
+          );
+        }}
+        className="flex min-h-18 cursor-pointer list-none items-center gap-3.5 rounded-2xl py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden"
+      >
         {/* With very large text, the words need its room. */}
         <span
           aria-hidden="true"

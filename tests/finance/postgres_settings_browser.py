@@ -237,8 +237,20 @@ def test_browser_export_and_deletion(
         open_deletion()
         with page.expect_request("**/api/private/v1/me?*"):
             try_to_delete()
+        failing = True
+        # Taking a route away would let the request that is held go on.
+        page.route(
+            "**/auth/sign-out",
+            lambda route: fail(route) if failing else route.continue_(),
+        )
         sign_out(page)
         expect(waiting).to_be_focused()
+        # A sign-out that failed says so here too.
+        expect(main.get_by_role("alert")).to_contain_text("did not confirm")
+        failing = False
+        main.get_by_role("button", name="Retry").click()
+        expect(main.get_by_role("alert")).to_have_count(0)
+        expect(waiting).to_be_visible()
         held.pop().fulfill(status=403)
         expect(page).to_have_url(url + "/sign-in")
         expect(main.get_by_text("You’re signed out.")).to_be_visible()

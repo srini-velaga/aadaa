@@ -27,9 +27,19 @@ import { InactivityWarning } from "./inactivity-warning";
 import { PasskeyOffer } from "./passkey-offer";
 import { recordPage } from "./record-page";
 import { SessionStatus } from "./session-status";
+import { SignOutFailed } from "./sign-out-failed";
 import { useSession } from "./use-session";
 
-function NotLoaded() {
+function NotLoaded({ config }: { config: SignInConfig }) {
+  const { snapshot, session } = useSession(config);
+  // Reloading would lose what is needed to try a sign-out again.
+  if (session && snapshot.error?.canRetry)
+    return (
+      <SignOutFailed
+        message={snapshot.error.message}
+        retry={() => void session.retry()}
+      />
+    );
   return <Retry name="Sign-in" retry={() => window.location.reload()} />;
 }
 
@@ -42,10 +52,13 @@ const SignInSteps = lazy(() =>
 function SignedOut({
   config,
   deletion,
+  failure,
   leaving,
 }: {
   config: SignInConfig;
   deletion: ShownDeletion | null;
+  /** Why a sign-out that began here was not confirmed. */
+  failure: ReactNode;
   /** While a sign-out that began here is on its way, there is nothing to sign in to. */
   leaving: boolean;
 }) {
@@ -62,6 +75,7 @@ function SignedOut({
           </Link>
         }
       >
+        {failure}
         {/* The key moves the focus to each new heading. */}
         <AfterDeletion key={deletion} state={deletion} />
       </PublicFrame>
@@ -149,6 +163,14 @@ export function PrivateShell({
       <SignedOut
         config={config}
         deletion={deletion}
+        failure={
+          leaving && session && snapshot.error ? (
+            <SignOutFailed
+              message={snapshot.error.message}
+              retry={() => void session.retry()}
+            />
+          ) : null
+        }
         // After a failure, the sign-in step in this page's place offers to try again.
         leaving={
           leaving && (confirmed || snapshot.pendingAction === "signing_out")

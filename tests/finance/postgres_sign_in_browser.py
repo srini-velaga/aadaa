@@ -617,6 +617,24 @@ def test_browser_sign_out_leads_to_sign_in(
         if shots:
             page.screenshot(path=f"{shots}/signed-out-phone.png")
 
+        # Someone who never needed the sign-in steps, and whose connection fails.
+        away = browser.new_context()
+        lost = away.new_page()
+        lost.goto(url + "/transactions")
+        sign_in(lost, sam)
+        expect(lost.locator("[data-transaction-id]")).to_have_count(1)
+        lost.reload(wait_until="networkidle")
+        away.set_offline(True)
+        sign_out(lost)
+        problem = lost.locator("main [role=alert]")
+        expect(problem).to_contain_text("did not confirm that the session ended")
+        away.set_offline(False)
+        lost.get_by_role("button", name="Retry").click()
+        lost.wait_for_url(url + "/sign-in")
+        expect(lost.get_by_text("You’re signed out.")).to_be_visible()
+        assert open_sessions(admin) == 0
+        away.close()
+
         # Back, forward and a reload bring nothing back, nor the notice.
         for move, path in (
             (page.go_back, "/overview"),
