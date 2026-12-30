@@ -39,6 +39,7 @@ export default function SignInSteps({ config }: { config: SignInConfig }) {
       onVerifyMfa={(code) => void session.verifyMfa(code)}
       onRetry={() => void session.retry()}
       onBack={() => void session.back()}
+      onSignOut={() => void session.signOut()}
     />
   );
 }

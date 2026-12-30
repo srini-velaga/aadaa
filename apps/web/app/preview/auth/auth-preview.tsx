@@ -157,6 +157,9 @@ export function AuthPreview({ scene }: { scene: Scene }) {
           }}
           onRetry={() => setError(null)}
           onBack={() => show({ step: "signed_out" })}
+          onSignOut={() =>
+            show({ step: "signed_out", reason: "user_signed_out" })
+          }
         />
       )}
       <nav

@@ -841,6 +841,9 @@ export function createSession(
    * answer of the device again before any tab may use it.
    */
   async function usePasskey() {
+    // This takes the place of the button that would try a failed sign-out again.
+    if (unconfirmed) keepTrying(unconfirmed);
+    unconfirmed = null;
     await run("using_passkey", async () => {
       const mine = generation;
       const asking = new AbortController();
@@ -906,7 +909,11 @@ export function createSession(
       if (snapshot.pendingAction !== "using_passkey") return;
       generation += 1;
       stopAsking();
-      emit({ pendingAction: null, error: { ...CANCELED }, statusMessage: null });
+      emit({
+        pendingAction: null,
+        error: { ...CANCELED },
+        statusMessage: null,
+      });
     },
 
     /** Whether a passkey can't be added before the person has signed in again. */

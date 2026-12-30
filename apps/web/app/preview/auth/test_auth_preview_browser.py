@@ -241,6 +241,9 @@ def test_first_sign_in(page: Page, preview_base_url: str) -> None:
     expect(overview).to_have_attribute("href", "/overview")
     methods = page.get_by_role("link", name="Review sign-in methods")
     expect(methods).to_have_attribute("href", "/settings#sign-in-methods")
+    _button(page, "Sign out").click()
+    expect(page.get_by_text("You’re signed out.")).to_be_visible()
+    expect(_heading(page, "Sign in")).to_be_focused()
 
 
 def test_passkey_is_canceled(page: Page, preview_base_url: str) -> None:

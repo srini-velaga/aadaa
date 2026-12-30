@@ -57,6 +57,7 @@ const actions = {
   onVerifyMfa: nothing,
   onRetry: nothing,
   onBack: nothing,
+  onSignOut: nothing,
 };
 const withPasskeys = { onUsePasskey: nothing };
 
@@ -192,6 +193,7 @@ it("ends a first setup with a way on, and offers what can be added", () => {
   expect(html).toContain('href="/overview"');
   expect(html).toContain('href="/settings#sign-in-methods"');
   expect(html).toContain("passkey");
+  expect(html).toContain(">Sign out<");
   expect(render(steps.signedIn)).not.toContain("passkey");
 });
 

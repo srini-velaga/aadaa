@@ -1929,6 +1929,21 @@ it("ends a passkey's session that arrives after the person canceled", async () =
   );
 });
 
+it("goes on ending a session when a passkey is tried after a failed sign-out", async () => {
+  const { session } = await signedIn();
+  const SIGN_OUT = "/api/private/v1/auth/sign-out";
+  answers[SIGN_OUT] = () => Response.json({}, { status: 503 });
+  await session.signOut();
+  device(() => {
+    throw new DOMException("Closed", "NotAllowedError");
+  });
+  answers[SIGN_OUT] = () => new Response(null, { status: 204 });
+  await session.usePasskey();
+  const ends = () => paths().filter((path) => path === SIGN_OUT).length;
+  await vi.waitFor(() => expect(ends()).toBe(2));
+  expect(session.getSnapshot().error).toMatchObject({ kind: "canceled" });
+});
+
 it("knows when the only authenticator is newer than the sign-in", async () => {
   const began = Date.parse(FACTOR.created_at) / 1000;
   for (const [timestamp, isNew] of [

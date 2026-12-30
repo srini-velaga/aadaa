@@ -131,6 +131,7 @@ export function AuthPanel({
   onVerifyMfa,
   onRetry,
   onBack,
+  onSignOut,
 }: AuthPanelProps) {
   const [view, setView] = useState<View>(null);
   const [email, setEmail] = useState("");
@@ -630,6 +631,14 @@ export function AuthPanel({
           >
             Review sign-in methods
           </Link>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onSignOut}
+            className={`${LINK} w-full`}
+          >
+            Sign out
+          </button>
         </>
       ) : null}
     </section>

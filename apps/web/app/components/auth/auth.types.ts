@@ -102,6 +102,7 @@ export interface AuthPanelCallbacks {
   onRetry: () => void;
   /** Gives the sign-in up, also half-way. */
   onBack: () => void;
+  onSignOut: () => void;
 }
 
 export type AuthFieldValidationResult =
