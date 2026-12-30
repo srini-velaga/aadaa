@@ -44,7 +44,11 @@ function headline({
         : `${money(spending, currency)} spent`,
     );
   if (income !== null && !isZeroDecimalString(income))
-    parts.push(`${money(income, currency)} received`);
+    parts.push(
+      income.startsWith("-")
+        ? `${money(income.slice(1), currency)} of income returned`
+        : `${money(income, currency)} received`,
+    );
   // Purchases and refunds that cancel out are a known zero.
   return parts.join(" · ") || `${money("0", currency)} spent`;
 }

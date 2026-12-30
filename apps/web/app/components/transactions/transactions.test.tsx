@@ -1081,6 +1081,13 @@ describe("transaction filters", () => {
     );
     expect(html).toContain("Clear filters");
     expect(renderFilters()).not.toContain("Clear filters");
+    // Dates that are not in use are not named as if they were.
+    const dates = (dateFrom: string, dateTo = "") =>
+      renderFilters({ ...EMPTY_TRANSACTION_FILTERS, dateFrom, dateTo });
+    expect(dates("0000")).toContain(">unfinished dates<");
+    expect(dates("2026-12-20", "2026-12-01")).toContain(
+      ">end date before start date<",
+    );
   });
 
   it("explains a reversed date range and keeps the last usable one", () => {

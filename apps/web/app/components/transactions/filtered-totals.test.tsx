@@ -59,6 +59,7 @@ describe("totals of the matches", () => {
     expect(head("2400", "1255.4")).toBe("$1,255.40 spent · $2,400.00 received");
     expect(head("2400", "0")).toBe("$2,400.00 received");
     expect(head("0", "-20.25")).toBe("$20.25 refunded");
+    expect(head("-50", "0")).toBe("$50.00 of income returned");
     // Cancelled out, which is a known zero.
     expect(head("0", "0.00")).toBe("$0.00 spent");
   });

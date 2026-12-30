@@ -284,6 +284,11 @@ def test_totals_cover_every_match_and_not_only_the_page(
     # Both sides of a move are matches of their own, and one alone is no move.
     alone = totals(search="savings", account_id=str(CARD))
     assert (alone["matches"], alone["moves"]) == (1, 0)
+    # The page calls a move after the account on its other side, so that finds it too.
+    [other] = [a for a in call(1, "GET", "/v1/accounts") if a["id"] == str(CARD)]
+    toward = totals(search=other["name"], account_id=str(CHECKING))
+    assert toward["matches"] == 1
+    assert totals(2, search=other["name"])["matches"] == 0
     # What does not count is no zero, and neither is a list without a match.
     nothing = {"counted": 0, "income": None, "spending": None, "net": None}
     assert totals(status="pending") == cafe | nothing | {

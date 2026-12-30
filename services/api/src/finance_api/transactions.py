@@ -2,9 +2,11 @@
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import asdict, astuple, dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
@@ -46,7 +48,7 @@ from database.sync import load_ledger_and_gaps
 from database.unlinked_cards import PaymentsChanged, count_card_payments
 from database.watches import load_watches
 
-from .accounts import NOT_FOUND, Access, Day
+from .accounts import NOT_FOUND, Access, Day, _accounts
 from .demo import DemoAccess
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
@@ -117,7 +119,7 @@ class Filters(BaseModel):
             raise ValueError("The end date cannot be before the start date")
         return end
 
-    def match(self, row: Transaction) -> bool:
+    def match(self, row: Transaction, other_account: str = "") -> bool:
         return (
             (self.account_id is None or row.account_id == self.account_id)
             and (self.start is None or row.posted_on >= self.start)
@@ -127,7 +129,7 @@ class Filters(BaseModel):
                 or (row.shown_category or "uncategorized") == self.category
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
-            and self._found_in(row.merchant or "")
+            and (self._found_in(row.merchant or "") or self._found_in(other_account))
         )
 
     def _found_in(self, merchant: str) -> bool:
@@ -551,15 +553,32 @@ def _watch(
     raise HTTPException(404, "Watch not found")
 
 
+def _other_accounts(
+    conn: Connection, owner: UUID, filters: Filters, ledger: Ledger
+) -> dict[UUID, str]:
+    """The account on the other side of each move, which names its row on the page."""
+    if not filters.search:
+        return {}
+    names = {account.id: account.name for account in _accounts(conn, owner)}
+    others = {row: why.counterpart_account_id for row, why in ledger.reasons.items()}
+    return {row: names[other] for row, other in others.items() if other in names}
+
+
 def _found(
-    filters: Filters, ledger: Ledger, watch: Watch | None = None
+    filters: Filters,
+    ledger: Ledger,
+    watch: Watch | None = None,
+    other_accounts: Mapping[UUID, str] = MappingProxyType({}),
 ) -> list[Transaction]:
     """Every row that matches, pending ones first, then the newest."""
     if filters.account_id is not None and filters.account_id not in ledger.account_ids:
         raise HTTPException(404, "Account not found")
-    found = filter(filters.match, ledger.rows)
-    if watch:
-        found = filter(watch.includes, found)
+    found = [
+        row
+        for row in ledger.rows
+        if filters.match(row, other_accounts.get(row.id, ""))
+        and (watch is None or watch.includes(row))
+    ]
     return sorted(found, key=Position.of, reverse=True)
 
 
@@ -592,7 +611,12 @@ def _page(
     demo: bool = False,
 ) -> TransactionPage:
     ledger = _ledger(conn, owner, rows, decisions, demo)
-    matches = _found(filters, ledger, _watch(conn, owner, filters, demo))
+    matches = _found(
+        filters,
+        ledger,
+        _watch(conn, owner, filters, demo),
+        _other_accounts(conn, owner, filters, ledger),
+    )
     found = [
         row
         for row in matches
