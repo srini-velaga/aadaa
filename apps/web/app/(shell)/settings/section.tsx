@@ -30,6 +30,9 @@ export function openSection(id: string) {
   return true;
 }
 
+/** The browser keeps one section with this name open. */
+const GROUP = "settings-section";
+
 /**
  * One line of Settings that opens in place and closes the others. A link to its id
  * opens it too.
@@ -58,7 +61,11 @@ export function Section({
 
   // The browser keeps track of which one is open, and `open` never changes here.
   const reopen = useCallback(() => {
-    if (root.current) root.current.open = true;
+    const section = root.current;
+    if (!section || section.open) return;
+    // Beside the open one, where someone may be typing.
+    section.name = "";
+    section.open = true;
   }, []);
   useEffect(() => {
     function follow() {
@@ -73,10 +80,11 @@ export function Section({
     <details
       ref={root}
       id={id}
-      name="settings-section"
+      name={GROUP}
       open={open}
       onToggle={(event) => {
         if (event.currentTarget.open) setOpened(true);
+        else event.currentTarget.name = GROUP;
       }}
       className="group scroll-mt-4"
     >

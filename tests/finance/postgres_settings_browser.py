@@ -275,6 +275,8 @@ def test_browser_export_and_deletion(
         fail(held.pop())
         warning = main.get_by_role("alert").filter(has_text="could not confirm")
         expect(warning).to_be_focused()
+        # Beside that section, where they may have been typing.
+        expect(main.get_by_role("radio", name="System")).to_be_visible()
         page.route("**/api/private/v1/me/confirmations", held.append, times=1)
         with page.expect_request("**/api/private/v1/me/confirmations"):
             try_to_delete()
@@ -283,6 +285,13 @@ def test_browser_export_and_deletion(
         open_section(page, "Appearance")
         fail(held.pop())
         expect(main.get_by_text("not available right now")).to_be_visible()
+        # Once closed, it opens in place of the others again.
+        privacy = main.get_by_role("heading", name="Privacy & data")
+        privacy.click()
+        expect(warning).to_be_hidden()
+        privacy.click()
+        expect(warning).to_be_visible()
+        expect(main.get_by_role("radio", name="System")).to_be_hidden()
         expect(warning).to_be_visible()
 
         # The request arrives, but its answer never does. A phone must show that beside
