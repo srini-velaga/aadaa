@@ -427,3 +427,66 @@ def test_a_late_bill_stays_due_while_its_payment_is_pending() -> None:
     found = plan([*old, charge], today=date(2027, 1, 16))
     assert [b.name for _, b in found.bills] == ["Oak Homes"]
     assert found.pending == (charge,) and not found.given_up
+
+
+@pytest.mark.parametrize("review", [True, False])
+def test_a_weekly_bill_that_stopped_is_due_again_with_its_payments(
+    review: bool,
+) -> None:
+    def lesson(day: str, *, pending: bool = False) -> Transaction:
+        category = None if review and not pending else Category.OTHER
+        return row(day, "-50", category, "Oak Piano School", pending=pending)
+
+    old = [
+        row(f"2026-12-{day:02}", "-50", Category.OTHER, "Oak Piano School")
+        for day in (7, 14, 21, 28)
+    ]
+    # Nothing came on January 4. Later ones wait for an answer, or are pending.
+    later = [lesson(f"2027-01-{day}", pending=not review) for day in (11, 18)]
+    backs = [
+        row(f"2027-01-{day}", "50", None, "Deposit", SAVINGS)
+        for day in ((12, 19) if review else ())
+    ]
+    found = plan([*old, *later, *backs], today=date(2027, 1, 20))
+    assert found.spent == usd("0")
+    # The first of them can be the late one of January 4.
+    assert len(found.bills) == 2 and found.due == usd("100")
+    assert not found.given_up
+    # Without them it is just over.
+    found = plan(old, today=date(2027, 1, 20))
+    assert not found.bills and [day.day for day, _ in found.given_up] == [4]
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_pending_payment_to_a_card_that_counts_is_pending_spending(
+    linked: bool,
+) -> None:
+    def paid(day: str, pending: bool = False) -> Transaction:
+        return replace(
+            row(
+                day,
+                "-200",
+                Category.CARD_PAYMENT,
+                "Store Card",
+                CHECKING,
+                pending=pending,
+            ),
+            card="store card",
+            card_counts=True,
+        )
+
+    old = [paid("2026-11-05"), paid("2026-12-05")]
+    charge = paid("2027-01-05", pending=True)
+    # A payment that arrived on a linked card shows that this is the one.
+    arrived = [row("2026-12-05", "200", Category.CARD_PAYMENT, "Payment", CARD)]
+    schedule = Schedule(
+        UUID(int=1),
+        Rhythm.MONTHLY,
+        date(2027, 1, 5),
+        False,
+        frozenset(each.id for each in old),
+    )
+    rows = [*old, charge, *(arrived if linked else ())]
+    found = plan(rows, today=date(2027, 1, 16), schedules=[schedule])
+    assert found.pending == (() if linked else (charge,))
+    assert [day.day for day, _ in found.bills] == ([] if linked else [5])

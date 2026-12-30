@@ -24,7 +24,7 @@ is $6,000 − $1,500 − $1,800 − $700 = $2,000.
   The same goes at once when its account is closed.
   One that posted and is no spending, because the owner left it out or it is a transfer, is not due.
   While a payment is pending or waits for an answer, it is not spent yet and its bill stays due
-  for as long as that takes in this month.
+  for as long as that takes in this month. This goes for one that was not expected any more, too.
 - **Savings reserved** is this month’s amount of each [goal](0057-savings-goals.md), already added or
   not. Moving money to savings is a transfer, so it never counts twice.
 - **Typical spending** is not taken off. Whoever reads the plan decides what the rest is for.

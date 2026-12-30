@@ -127,22 +127,47 @@ def monthly_plan(
         ((day, each) for each in income.paydays for day in each.due(end)),
         key=lambda found: (found[0], found[1].id),
     )
-    gone = [
-        (day, bill)
+    # The owner ended the others, so nobody misses them.
+    over = [
+        bill
         for bill in bills
         if not bill.dropped and not (bill.schedule and bill.schedule.stopped_on)
+    ]
+    gone = [
+        (day, bill)
+        for bill in over
         for day in bill.given_up(today)
         if day + bill.rhythm.late >= start and day < end
+    ]
+    # Only due once there is a payment for it.
+    again = [
+        (day, bill)
+        for bill in over
+        for day in bill.after_all(end)
+        if day + bill.rhythm.late >= start
     ]
     out = [
         row
         for row in transactions
         if row.amount.currency == "USD" and row.amount.amount < 0
     ]
+    # What the owner pays to a card that is not linked counts, see ADR 0042.
+    paid_cards = {
+        row_id
+        for card in flow.unlinked_cards
+        if card.counted and not card.linked
+        for row_id in card.payments
+    }
+    cards = {row.card for row in out if row.id in paid_cards}
     pending = [
         row
         for row in out
-        if row.pending and not row.left_out and row.category not in INTERNAL
+        if row.pending
+        and not row.left_out
+        and (
+            row.category not in INTERNAL
+            or (row.card in cards and row.user_category is None)
+        )
     ]
     # A payment that is not spent yet, because it is pending or nobody knows what it is.
     # Its bill stays due for as long as that takes in this month.
@@ -153,8 +178,11 @@ def monthly_plan(
     # Any other one that is no spending, such as a transfer, moves no bill on.
     known = income.spent | {row.id for row in waiting}
     unspent = [row for row in out if row.id not in known]
-    left = list(without_paid([*gone, *due_payments(bills, date.min, end)], unspent))
+    all_due = [*gone, *again, *due_payments(bills, date.min, end)]
+    all_due.sort(key=lambda found: (found[0], found[1].id))
+    left = list(without_paid(all_due, unspent))
     unpaid = without_paid(left, waiting)
+    named = {(day, bill.id) for day, bill in gone}
     dropped = {
         (day, bill.id)
         for day, bill in unpaid
@@ -190,7 +218,11 @@ def monthly_plan(
         # Also yesterday's, which is not called late yet.
         late_pay=tuple(p for p in income.paydays if p.late_on and p not in stopped),
         paused_pay=tuple(p for p in income.paydays if p.state == PaydayState.PAUSED),
-        given_up=tuple(each for each in left if (each[0], each[1].id) in dropped),
+        given_up=tuple(
+            (day, bill)
+            for day, bill in left
+            if (day, bill.id) in dropped and (day, bill.id) in named
+        ),
         stopped=stopped,
         unconfirmed=income.suggested,
         silent=silent,

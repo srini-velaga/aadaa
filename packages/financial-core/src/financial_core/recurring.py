@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import IntEnum
 from functools import partial
-from itertools import count
+from itertools import count, takewhile
 from statistics import median, median_low
 from uuid import UUID
 
@@ -144,14 +144,24 @@ class RecurringPayment:
         They can still be ahead if its account was closed.
         """
         if self.next_on is None:
-            # One with a schedule stops at the second one, and others at the first.
-            yield from (self._day(time) for time in range(1, 3 if self.schedule else 2))
+            yield from (self._day(time) for time in range(1, self._waited + 1))
             return
         for time in count(1):
             day = self._day(time)
             if day + self.rhythm.late >= today or day >= self.next_on:
                 return
             yield day
+
+    def after_all(self, end: date) -> Iterator[date]:
+        """The later days up to end on which one that has stopped can still come."""
+        if self.next_on is None:
+            days = (self._day(time) for time in count(self._waited + 1))
+            yield from takewhile(lambda day: day < end, days)
+
+    @property
+    def _waited(self) -> int:
+        """One with a schedule stops at the second missed time, others at the first."""
+        return 2 if self.schedule else 1
 
 
 def due_payments(
