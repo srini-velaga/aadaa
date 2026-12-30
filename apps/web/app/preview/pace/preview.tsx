@@ -69,10 +69,13 @@ function start(name: string, recap: string) {
       return recaps(asked++ ? later(recap) : recap);
     },
     loadCashFlow: async () => flow,
-    loadBreakdown: async (interval) =>
-      recap === "no-flow" && !read++
+    loadBreakdown: async (interval) => {
+      if ("slowly" in window)
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      return recap === "no-flow" && !read++
         ? null
-        : breakdown(read++ ? later(recap) : recap, interval),
+        : breakdown(read++ ? later(recap) : recap, interval);
+    },
     loadVendors: async (period, category) =>
       vendors(later(recap), period, category),
     loadAlerts: async () => null,

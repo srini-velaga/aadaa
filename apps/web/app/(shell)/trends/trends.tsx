@@ -2,6 +2,7 @@
 
 import { PeriodTotals } from "./period-totals";
 import type { components } from "@finance/api-client";
+import { usePathname } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -186,10 +187,12 @@ export function Trends({
         ? { period: saved.opened, compare: false }
         : undefined),
   );
+  const path = usePathname();
   // Empty while the page is first drawn, because a server never gets the fragment.
   const fragment = useSyncExternalStore(
     onFragment,
-    () => location.hash,
+    // The page can be drawn just before the address changes from another one.
+    () => (location.pathname === path ? location.hash : ""),
     () => "",
   );
   // An alert has this one and says more, and Back knows what was open.

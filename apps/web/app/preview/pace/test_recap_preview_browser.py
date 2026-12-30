@@ -214,6 +214,12 @@ def test_a_gap_is_compared_with_nothing(
     button(dialog, "Earlier").click()
     expect(dialog).to_contain_text("Recorded spending")
     expect(button(dialog, "Compare")).to_have_count(0)
+    # A quarter that takes a while leaves the words about the month as they are.
+    page.evaluate("() => { window.slowly = true }")
+    button(dialog, "Quarter").click()
+    expect(dialog).to_contain_text("November 2026")
+    expect(dialog).to_contain_text("Recorded spending")
+    expect(dialog).to_contain_text("Q4 2026")
 
 
 def test_a_first_day_shows_no_zero_and_no_recap(
@@ -287,6 +293,9 @@ def test_a_failed_recap_leaves_the_cash_flow(
     preview_url: str,  # noqa: F811
 ) -> None:
     shown = cash_flow(page, preview_url, "failing")
+    # Nobody knows yet whether November has a gap.
+    expect(button(page, "Compare")).to_have_count(0)
+    expect(button(page, "Try again: Monthly recap")).to_be_visible()
     period(page).select_option("2026-11")
     expect(shown).to_contain_text("You kept$2,488.00")
     expect(shown).not_to_contain_text("of income")

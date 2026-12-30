@@ -32,6 +32,7 @@ import {
   standing,
   totals,
   type Interval,
+  type Recap,
   type Recaps,
   type Target,
   periodName,
@@ -244,6 +245,9 @@ export function View({
     period: Period;
     asOf: string;
     interval: Interval;
+    recap?: Recap;
+    missing: string[];
+    known: boolean;
   }>();
   const [comparing, setCompare] = useState(target?.compare ?? false);
   const [panel, setPanel] = useState<Line>();
@@ -298,29 +302,41 @@ export function View({
   const chosen = placeOf(picked);
   const at = chosen < 0 ? periods.length - 1 : chosen;
   const p = periods[at];
+  const stood = p
+    ? standing(p, recaps?.answer)
+    : {
+        recap: undefined,
+        before: undefined,
+        missing: [],
+        known: false,
+        comparable: false,
+      };
+  const { recap, before, missing, known } = stood;
+  const asking = !!recaps && recaps.answer === undefined;
+  // Without the recaps nobody knows whether the month before has a gap.
+  const comparable = stood.comparable && recaps?.answer !== null;
   // Keep the last named result above the loading status until the new one arrives.
   const result = answer
-    ? { periods, period: p, asOf: answer.as_of, interval }
+    ? {
+        periods,
+        period: p,
+        asOf: answer.as_of,
+        interval,
+        recap,
+        missing,
+        known,
+      }
     : previous;
-  const { recap, before, missing, known, comparable } = p
-    ? standing(p, recaps?.answer)
-    : { missing: [], known: false, comparable: false };
   // The full screen view says itself that there is nothing to compare with.
   const canCompare =
     comparable || (!paged && (!p || (known && comparison(p) === null)));
   const compare = !spending && comparing && canCompare;
   /** Whether finished months are in it, which can have gaps that only a recap knows. */
   const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
-  const asking = !!recaps && recaps.answer === undefined;
   const waiting =
     !spending && asking && !!p && (reviewed || toRecap || comparing);
   const unreviewed =
-    !spending &&
-    recaps?.answer === null &&
-    recaps.retry &&
-    (reviewed || toRecap)
-      ? recaps.retry
-      : undefined;
+    !spending && p && recaps?.answer === null ? recaps.retry : undefined;
   const key = panel?.category;
   const moved = placeOf(cursor);
   const detailIndex = key && moved >= 0 ? moved : at;
@@ -718,12 +734,12 @@ export function View({
               ? result?.period && <Summary period={result.period} />
               : result &&
                 !waiting &&
-                (result.period?.net != null && !known && answer ? (
+                (result.period?.net != null && !result.known ? (
                   <Headline
                     period={result.period}
                     asOf={result.asOf}
-                    recap={recap}
-                    missing={missing}
+                    recap={result.recap}
+                    missing={result.missing}
                     known={false}
                     accounts={accounts}
                     numbers="always"
