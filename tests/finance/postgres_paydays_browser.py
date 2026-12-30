@@ -94,6 +94,9 @@ def test_paydays_are_confirmed_and_changed(
         expect(undo).to_be_focused()
         expect(offered).to_have_count(0)
         expect(tile).to_contain_text("is not suggested any more")
+        # One other deposit is income, and more could still lack a category.
+        expect(tile).to_contain_text("No regular pay found")
+        expect(tile.get_by_role("link", name="without a category")).to_be_visible()
         undo.press("Enter")
         expect(tile.get_by_text("Undone.")).to_be_focused()
         confirm = offered.get_by_role("button", name=re.compile("^Confirm"))

@@ -90,7 +90,7 @@ def test_the_plan_is_set_up_read_and_turned_off(
 
         # Pay from a file has no category yet, so it is not found.
         income = page.get_by_role("region", name="Expected income")
-        expect(income).to_contain_text("once three deposits count as income")
+        expect(income).to_contain_text("after three similar deposits")
         income.get_by_role("link", name="See those without a category").click()
         page.wait_for_url(url + "/transactions")
         if width == 360:

@@ -512,20 +512,22 @@ function Income({
           </ul>
         )}
         {!paydays.length && !suggestions.length && (
-          <p className="text-sm text-muted">
-            {sources.length
-              ? "No regular pay found."
-              : "Regular pay shows here once three deposits count as income. Without a category, they don’t."}
-          </p>
-        )}
-        {!paydays.length && !suggestions.length && !sources.length && (
-          <Link
-            {...ledgerLink(ANY_DAY, onOpen, UNCATEGORIZED_FILTER)}
-            prefetch={false}
-            className={action + " inline-flex items-center"}
-          >
-            See those without a category
-          </Link>
+          <>
+            <p className="text-sm text-muted">
+              {sources.length
+                ? "No regular pay found. It takes"
+                : "Regular pay shows here after"}{" "}
+              three similar deposits that count as income. Without a category,
+              they don’t.
+            </p>
+            <Link
+              {...ledgerLink(ANY_DAY, onOpen, UNCATEGORIZED_FILTER)}
+              prefetch={false}
+              className={action + " inline-flex items-center"}
+            >
+              See those without a category
+            </Link>
+          </>
         )}
         {(chosen || sources.length > 0) &&
           (chosen ? (
