@@ -197,6 +197,18 @@ def test_the_bottom_bar_has_three_equal_icons(
     assert min(min(p["width"], p["height"]) for p in places[0]) >= 44
 
 
+@pytest.mark.parametrize("text", ["100%", "200%"])
+def test_every_name_fits_a_narrow_phone(page: Page, text: str) -> None:
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("/settings", wait_until="networkidle")
+    page.add_style_tag(content=f"html {{ font-size: {text} }}")
+    for _, title in ROUTES:
+        link = main_nav(page).get_by_role("link", name=title)
+        link.hover()
+        name = box(link.get_by_text(title))
+        assert name["x"] >= 0 and name["x"] + name["width"] <= 320, title
+
+
 def test_an_icon_tells_its_name_on_hover_and_focus(page: Page) -> None:
     page.set_viewport_size({"width": 360, "height": 640})
     page.goto("/settings", wait_until="networkidle")

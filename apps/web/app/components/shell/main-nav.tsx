@@ -53,8 +53,9 @@ export function MainNav() {
                   className="size-[min(1.375rem,30px)] stroke-[1.75] group-aria-[current]:stroke-[2.5]"
                 />
               </span>
+              {/* On a narrow phone the outer ones would stick out of the window. */}
               <span
-                className={`max-lg:invisible max-lg:absolute max-lg:bottom-full max-lg:rounded-full max-lg:bg-night max-lg:px-3 max-lg:py-1 max-lg:text-[min(0.875rem,20px)] max-lg:font-semibold max-lg:text-paper forced-colors:max-lg:border ${quiet ? "" : "max-lg:group-hover:visible max-lg:group-focus-visible:visible"}`}
+                className={`max-sm:in-[li:first-child]:left-1 max-sm:in-[li:last-child]:right-1 max-lg:invisible max-lg:absolute max-lg:bottom-full max-lg:rounded-full max-lg:bg-night max-lg:px-2.5 max-lg:py-1 max-lg:text-[min(0.8125rem,20px)] max-lg:font-semibold max-lg:text-paper forced-colors:max-lg:border ${quiet ? "" : "max-lg:group-hover:visible max-lg:group-focus-visible:visible"}`}
               >
                 {label}
               </span>
