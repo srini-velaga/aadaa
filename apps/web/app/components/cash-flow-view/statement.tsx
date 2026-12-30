@@ -69,6 +69,7 @@ export function Headline({
   recap,
   missing,
   known,
+  unchecked = false,
   accounts,
   numbers,
   action,
@@ -79,6 +80,8 @@ export function Headline({
   /** The accounts that a finished month of it has a gap from. */
   missing: string[];
   known: boolean;
+  /** Whether nobody could look for gaps in its finished months. */
+  unchecked?: boolean;
   accounts: AccountNames;
   /** Where nothing below says the income and the spending. */
   numbers: "always" | "phone";
@@ -119,7 +122,7 @@ export function Headline({
         <p className="mt-1.5 text-sm text-muted">
           {known
             ? covered + (p.partial && !goesOn(p, asOf) ? " · Partial" : "")
-            : "Partial coverage · " + covered}
+            : (unchecked ? "" : "Partial coverage · ") + covered}
         </p>
         {!known && (
           <p className="mt-3 max-w-prose text-sm leading-6 text-muted">
@@ -127,6 +130,7 @@ export function Headline({
               ? `Recorded income ${money(p.income)}. `
               : "No income is known for these dates, so we can’t say what you kept. "}
             {gaps(p, missing, accounts)}
+            {unchecked && " We couldn’t check it for gaps."}
           </p>
         )}
       </div>

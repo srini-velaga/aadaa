@@ -54,6 +54,7 @@ export function PeriodBar({
   asOf,
   interval,
   busy,
+  still = false,
   none,
   ref,
   onPick,
@@ -66,6 +67,8 @@ export function PeriodBar({
   asOf: string;
   interval: Interval;
   busy?: Interval;
+  /** Whether no other period can be shown now. */
+  still?: boolean;
   /** What to say while there is no period. */
   none: string;
   ref?: Ref<HTMLSelectElement>;
@@ -83,7 +86,7 @@ export function PeriodBar({
             type="button"
             aria-label="Earlier"
             className={arrow}
-            disabled={at <= 0 || !!busy}
+            disabled={at <= 0 || still}
             onClick={step(-1)}
           >
             <ChevronLeft size={20} />
@@ -94,7 +97,7 @@ export function PeriodBar({
               aria-label="Period shown"
               className="min-h-11 w-full appearance-none rounded-2xl bg-white pr-9 pl-4 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2"
               value={periods[at]?.period ?? ""}
-              disabled={!!busy}
+              disabled={still}
               onChange={(event) => onPick(event.target.value)}
             >
               {!periods.length && <option value="">{none}</option>}
@@ -118,7 +121,7 @@ export function PeriodBar({
             type="button"
             aria-label="Later"
             className={arrow}
-            disabled={at >= periods.length - 1 || !!busy}
+            disabled={at >= periods.length - 1 || still}
             onClick={step(1)}
           >
             <ChevronRight size={20} />

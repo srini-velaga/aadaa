@@ -59,11 +59,14 @@ export function useCashFlow(
     returnTo = "Overview",
     accounts = null,
     recaps,
+    version,
   }: {
     alerts?: Alert[];
     returnTo?: string;
     accounts?: AccountNames;
     recaps?: KnownRecaps;
+    /** A new one reads the figures again. */
+    version?: number;
   } = {},
 ) {
   const [target, setTarget] = useState<Target>();
@@ -158,6 +161,7 @@ export function useCashFlow(
             alerts={alerts}
             accounts={accounts}
             recaps={recaps}
+            version={version}
           />
         )}
       </dialog>
@@ -248,6 +252,7 @@ export function View({
     recap?: Recap;
     missing: string[];
     known: boolean;
+    unchecked: boolean;
   }>();
   const [comparing, setCompare] = useState(target?.compare ?? false);
   const [panel, setPanel] = useState<Line>();
@@ -311,7 +316,11 @@ export function View({
         known: false,
         comparable: false,
       };
-  const { recap, before, missing, known } = stood;
+  const { recap, before, missing } = stood;
+  /** Whether finished months are in it, which can have gaps that only a recap knows. */
+  const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
+  const unchecked = reviewed && recaps?.answer === null;
+  const known = stood.known && !unchecked;
   const asking = !!recaps && recaps.answer === undefined;
   // Without the recaps nobody knows whether the month before has a gap.
   const comparable = stood.comparable && recaps?.answer !== null;
@@ -325,14 +334,13 @@ export function View({
         recap,
         missing,
         known,
+        unchecked,
       }
     : previous;
   // The full screen view says itself that there is nothing to compare with.
   const canCompare =
     comparable || (!paged && (!p || (known && comparison(p) === null)));
   const compare = !spending && comparing && canCompare;
-  /** Whether finished months are in it, which can have gaps that only a recap knows. */
-  const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
   const waiting =
     !spending && asking && !!p && (reviewed || toRecap || comparing);
   const unreviewed =
@@ -434,6 +442,11 @@ export function View({
       selected: p.period,
       ...what,
     });
+  // Undefined while the recaps are asked for.
+  const detailComparable =
+    detail && !asking
+      ? standing(detail, recaps?.answer).comparable && recaps?.answer !== null
+      : undefined;
   const detailPanel = panel && answer && (
     <div className="on-ink w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
       <Panel
@@ -445,7 +458,8 @@ export function View({
         periods={periods}
         end={at}
         at={detailIndex}
-        compare={compare && !!detail.before}
+        comparable={detailComparable}
+        compare={compare && !!detailComparable}
         pick={pick}
         back={back}
         jump={(index) => setCursor(periods[index].period)}
@@ -492,6 +506,7 @@ export function View({
             asOf={result?.asOf ?? ""}
             interval={result?.interval ?? interval}
             busy={answer === undefined ? interval : undefined}
+            still={!answer}
             none={
               answer
                 ? "No transactions"
@@ -538,6 +553,7 @@ export function View({
                     recap={recap}
                     missing={missing}
                     known={known}
+                    unchecked={unchecked}
                     accounts={accounts}
                     numbers={bands?.exact ? "phone" : "always"}
                     action={
@@ -741,6 +757,7 @@ export function View({
                     recap={result.recap}
                     missing={result.missing}
                     known={false}
+                    unchecked={result.unchecked}
                     accounts={accounts}
                     numbers="always"
                   />

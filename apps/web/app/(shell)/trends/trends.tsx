@@ -207,12 +207,14 @@ export function Trends({
       choose("Cash flow");
     }
   }
-  const names = useAnswer(accounts) ?? null;
+  const named = useRequest(accounts, source.loadAccounts);
+  const names = useAnswer(named.request) ?? null;
   const list = useAnswer(alerts);
   const spendingAlerts = list ? knownAlerts(list) : [];
   const history = useRequest(flow, source.loadCashFlow);
   const thisMonth = useRequest(pace, source.loadPace);
   const returns = useReturns(() => {
+    named.refresh(false);
     history.refresh(false);
     thisMonth.refresh(false);
   });
@@ -222,17 +224,14 @@ export function Trends({
     section === "Forecast" ? section : undefined,
     source.loadAhead,
   );
-  // Every place that can open the full screen view needs to know what is missing.
-  const recaps = useAnswers(
-    section !== "Spending" || expanded ? "recaps" : undefined,
-    source.loadRecaps,
-    returns,
-  );
+  // Every comparison needs to know what is missing from the months before.
+  const recaps = useAnswers("recaps", source.loadRecaps, returns);
   const { dialog, show, expand } = useCashFlow(source, {
     alerts: spendingAlerts,
     returnTo: section === "Spending" ? "Trends" : section,
     accounts: names,
     recaps,
+    version: returns,
   });
   const paced = useAnswer(thisMonth.request);
   // The history is there for a month that nothing is known about yet, and where the pace
