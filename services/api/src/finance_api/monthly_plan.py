@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from financial_core import monthly_plan as rules
 from financial_core.accounts import Money
+from financial_core.cash_ahead import PlanState
 from financial_core.cash_flow import cash_flow
 from financial_core.goals import GoalState, month_of
 from financial_core.ledger import Transaction
@@ -18,7 +19,6 @@ from sqlalchemy import Connection
 
 from database.ledger import lock_ledger
 from database.monthly_plan import banks_in_use, load_plan, remove_plan, save_plan
-from database.sync import unsaved_transactions
 
 from .accounts import Access
 from .cash_ahead import LatePay, known_today, project
@@ -103,10 +103,16 @@ class MissedBill(BaseModel):
     amount: str
     closed: bool = Field(
         description=(
-            "Whether it is not waited for because its account was closed. Its day can "
-            "be ahead then."
+            "Whether it is not waited for because its account was closed, and not "
+            "because it did not come."
         )
     )
+
+
+class PlannedThisMonth(BaseModel):
+    id: UUID
+    due_on: date
+    amount: str
 
 
 class PlanCovers(BaseModel):
@@ -114,8 +120,14 @@ class PlanCovers(BaseModel):
 
     paydays: list[str]
     bills: list[str]
-    goals: list[str] = Field(description="Also one that was reached this month.")
+    goals: list[str] = Field(description="Those with an amount for this month.")
     paused_goals: list[str]
+    idle_goals: list[str] = Field(
+        description=(
+            "Nothing is reserved for them. They start later, their date has passed, or "
+            "they have neither a date nor a monthly amount."
+        )
+    )
 
 
 class MonthlyPlan(BaseModel):
@@ -148,7 +160,10 @@ class MonthlyPlan(BaseModel):
     stopped_pay: list[str]
     paused_pay: list[str] = Field(description="Nothing is expected until they go on.")
     missed_bills: list[MissedBill] = Field(
-        description="They were due and never came, so they are not due any more."
+        description=(
+            "Every day of this month on which one is not due any more, soonest first. "
+            "It did not come, or its account was closed. The day can be ahead."
+        )
     )
     unconfirmed_pay: list[str] = Field(
         description="Who seems to pay regularly. It does not count until confirmed."
@@ -162,6 +177,15 @@ class MonthlyPlan(BaseModel):
     )
     cards_to_review: int = Field(
         description="Cards that are paid here, but whose purchases are missing."
+    )
+    other_currency: int = Field(
+        description="Transactions of this month that are not in dollars."
+    )
+    planned: list[PlannedThisMonth] = Field(
+        description=(
+            "Payments to someone else that the owner planned for this month. Each "
+            "counts as spent once it posts."
+        )
     )
     incomplete: bool = Field(
         description="A bank sent something for this month that could not be stored."
@@ -225,7 +249,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         banks,
         day,
         checked=checked,
-        gaps=unsaved_transactions(conn, owner_id).values(),
+        gaps=known.gaps,
     )
     ahead = project(conn, owner_id, known)
     return MonthlyPlan(
@@ -286,7 +310,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
                 name=bill.name or "",
                 due_on=missed,
                 amount=_amount(bill.expected),
-                closed=missed + bill.rhythm.late >= day,
+                closed=bill.closed(day),
             )
             for missed, bill in plan.given_up
         ],
@@ -298,6 +322,17 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         pending=_newest(plan.pending),
         to_review=plan.to_review,
         cards_to_review=plan.cards_to_review,
+        other_currency=plan.other_currency,
+        planned=[
+            PlannedThisMonth(
+                id=planned.id, due_on=planned.due_on, amount=_amount(planned.amount)
+            )
+            for planned, state in ahead.planned
+            # Others are transfers, have posted, or are among the pending charges.
+            if planned.to_account is None
+            and planned.due_on <= plan.until
+            and state in (PlanState.UPCOMING, PlanState.LATE)
+        ],
         incomplete=plan.incomplete,
         shortfalls=[
             Shortfall(
@@ -319,16 +354,17 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
                 for bill in ledger.current
                 if not bill.dropped and not bill.stopped
             ],
-            goals=[
-                g.goal.name
-                for g in goals
-                if g in plan.goals
-                or g.state not in (GoalState.REACHED, GoalState.PAUSED)
-            ],
+            goals=[g.goal.name for g in plan.goals],
             paused_goals=[
                 g.goal.name
                 for g in goals
                 if g.state == GoalState.PAUSED and g not in plan.goals
+            ],
+            idle_goals=[
+                g.goal.name
+                for g in goals
+                if g.state in (GoalState.ACTIVE, GoalState.OVERDUE)
+                and g not in plan.goals
             ],
         ),
     )

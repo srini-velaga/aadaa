@@ -146,8 +146,10 @@ def test_the_plan_is_set_up_read_and_turned_off(
         expect(tile).not_to_contain_text(re.compile("safe", re.IGNORECASE))
         lines = tile.get_by_role("list", name="What it is made of")
         spent = lines.get_by_role("button", name=re.compile("^Spent so far"))
+        # On the first, the rent of yesterday is due, and that of this month too.
+        rents = 2 if now().day == 1 else 1
         expect(lines.get_by_role("button", name=re.compile("^Bills"))).to_contain_text(
-            "-$100.00"
+            f"-${rents}00.00"
         )
         savings = lines.get_by_role("button", name=re.compile("^Savings"))
         expect(savings).to_contain_text("-$700.00")

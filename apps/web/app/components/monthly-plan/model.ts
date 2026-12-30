@@ -179,15 +179,28 @@ export function shortfalls({ shortfalls }: MonthlyPlan, accounts: Accounts) {
   });
 }
 
-const total = (rows: LedgerRow[]) =>
+const total = (rows: { amount: string }[]) =>
   // Whole cents, so that nothing is lost on the way.
   rows.reduce((sum, { amount }) => sum + Math.round(Number(amount) * 100), 0) /
   100;
 
+/** One line for each bill, with all of its days. */
+function missedBills(missed: MonthlyPlan["missed_bills"]) {
+  const bills = new Map<string, typeof missed>();
+  for (const each of missed)
+    bills.set(each.id, [...(bills.get(each.id) ?? []), each]);
+  return [...bills.values()].map((days) => {
+    const [{ name, closed }] = days;
+    const why = closed ? "is in a closed account" : "did not come";
+    const dates = listed(days.map(({ due_on }) => dayLabel(due_on)));
+    return `${name || "A bill"} ${why}, so ${money(`${total(days)}`)} for ${dates} is not taken off.`;
+  });
+}
+
 /** What does not count, or not yet. */
 export function leftOut(plan: MonthlyPlan) {
   const { late_pay, paused_pay, missed_bills, unconfirmed_pay } = plan;
-  const { pending, to_review, cards_to_review } = plan;
+  const { pending, planned, to_review, cards_to_review, covers } = plan;
   const many = (count: number, one: string, more: string) =>
     count === 1 ? `1 ${one}` : `${count} ${more}`;
   return [
@@ -200,10 +213,7 @@ export function leftOut(plan: MonthlyPlan) {
           `${listed(paused_pay)} ${paused_pay.length === 1 ? "is" : "are"} paused, so no pay is expected from there.`,
         ]
       : []),
-    ...missed_bills.map(
-      ({ name, due_on, amount, closed }) =>
-        `${name || "A bill"}, ${money(amount)}, ${closed ? `is not taken off for ${dayLabel(due_on)}, because its account is closed.` : `was due ${dayLabel(due_on)} and did not come. It is not taken off any more.`}`,
-    ),
+    ...missedBills(missed_bills),
     ...(unconfirmed_pay.length
       ? [
           `${listed(unconfirmed_pay)} ${unconfirmed_pay.length === 1 ? "seems" : "seem"} to pay regularly. Confirm it under “Expected income” to count it.`,
@@ -214,6 +224,13 @@ export function leftOut(plan: MonthlyPlan) {
           `${many(pending.length, "pending charge", "pending charges")}, ${money(`${-total(pending)}`)}, ${pending.length === 1 ? "counts" : "count"} as spent once posted.`,
         ]
       : []),
+    ...planned.map(
+      ({ due_on, amount }) =>
+        `Your planned payment of ${money(amount)} for ${dayLabel(due_on)} counts as spent once posted.`,
+    ),
+    ...(covers.idle_goals.length
+      ? [`Nothing is reserved this month for ${listed(covers.idle_goals)}.`]
+      : []),
     ...(to_review
       ? [
           `${many(to_review, "transaction needs", "transactions need")} review before ${to_review === 1 ? "it counts" : "they count"}.`,
@@ -222,6 +239,11 @@ export function leftOut(plan: MonthlyPlan) {
     ...(cards_to_review
       ? [
           `${many(cards_to_review, "card is", "cards are")} paid from here, but the purchases are missing.`,
+        ]
+      : []),
+    ...(plan.other_currency
+      ? [
+          `${many(plan.other_currency, "transaction is", "transactions are")} not in dollars.`,
         ]
       : []),
     ...(plan.incomplete

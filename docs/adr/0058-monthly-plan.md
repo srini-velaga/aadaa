@@ -21,7 +21,8 @@ is $6,000 − $1,500 − $1,800 − $700 = $2,000.
   of the month, from any account or card, and those that are late. A bill that posts moves to “spent”,
   so the result stays the same unless its price changed. One that never came is not expected any more
   after a while, such as 10 days for a monthly one. Then it is named, because more seems to be left.
-  The same goes at once when its account is closed.
+  The same goes at once when its account is closed. For a weekly bill, every day of the month
+  is named.
   One that posted and is no spending, because the owner left it out or it is a transfer, is not due.
   While a payment is pending or waits for an answer, it is not spent yet and its bill stays due
   for as long as that takes in this month. This goes for one that was not expected any more, too.
@@ -50,6 +51,9 @@ goals and transactions. Nothing else in the app changes with it.
   [0048](0048-bill-schedules.md). One that they don’t find, such as one paid much too early, is spent
   while its bill stays due as well. So too little is left, until the owner picks the payment for the
   bill or the bill is not expected any more.
+- A one-off payment planned for the [next 30 days](0056-cash-ahead.md) is named, and counts once it
+  posts. A goal without an amount for this month and transactions that are not in dollars are named
+  too, and nothing is taken off for them.
 - Transactions that wait for an answer, cards whose purchases are missing, and rows of a bank that
   could not be stored are named. They do not take the amount away.
 - Accounts without a bank have no news of their own. The owner keeps them up to date.

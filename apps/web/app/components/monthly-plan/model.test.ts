@@ -76,6 +76,8 @@ const plan = (changes: Partial<MonthlyPlan> = {}): MonthlyPlan => ({
   pending: [],
   to_review: 0,
   cards_to_review: 0,
+  other_currency: 0,
+  planned: [],
   incomplete: false,
   shortfalls: [],
   covers: {
@@ -83,6 +85,7 @@ const plan = (changes: Partial<MonthlyPlan> = {}): MonthlyPlan => ({
     bills: ["Oak Homes"],
     goals: [],
     paused_goals: [],
+    idle_goals: [],
   },
   ...changes,
 });
@@ -213,13 +216,31 @@ it("names what does not count any more", () => {
         paused_pay: ["ACME"],
         missed_bills: [
           { ...rent, amount: "1700", closed: false },
-          { ...rent, due_on: "2027-01-20", amount: "1700", closed: true },
+          ...["04", "11", "18"].map((day) => ({
+            id: "piano",
+            name: "Piano School",
+            due_on: `2027-01-${day}`,
+            amount: "50.10",
+            closed: true,
+          })),
         ],
+        planned: [{ id: "tax", due_on: "2027-01-28", amount: "1200" }],
+        covers: {
+          paydays: [],
+          bills: [],
+          goals: [],
+          paused_goals: [],
+          idle_goals: ["Trip"],
+        },
+        other_currency: 2,
       }),
     ),
   ).toEqual([
     "ACME is paused, so no pay is expected from there.",
-    "Oak Homes, $1,700.00, was due Jan 5 and did not come. It is not taken off any more.",
-    "Oak Homes, $1,700.00, is not taken off for Jan 20, because its account is closed.",
+    "Oak Homes did not come, so $1,700.00 for Jan 5 is not taken off.",
+    "Piano School is in a closed account, so $150.30 for Jan 4, Jan 11 and Jan 18 is not taken off.",
+    "Your planned payment of $1,200.00 for Jan 28 counts as spent once posted.",
+    "Nothing is reserved this month for Trip.",
+    "2 transactions are not in dollars.",
   ]);
 });

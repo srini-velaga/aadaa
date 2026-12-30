@@ -74,7 +74,8 @@ class MonthlyPlan:
     # What does not count, or not yet.
     late_pay: tuple[ExpectedPay, ...]
     paused_pay: tuple[ExpectedPay, ...]
-    # Bills with the day on which each never came. Until this month they counted as due.
+    # Bills that are not waited for any more, with every day of this month that it is
+    # about. They counted as due until this month.
     given_up: tuple[tuple[date, RecurringPayment], ...]
     stopped: tuple[ExpectedPay, ...]
     unconfirmed: tuple[SuggestedPay, ...]
@@ -83,6 +84,8 @@ class MonthlyPlan:
     pending: tuple[Transaction, ...]
     # Rows that could be income, spending or a transfer.
     to_review: int
+    # Posted rows that are not in dollars.
+    other_currency: int
     # Cards whose purchases are missing, and nobody said what their payments are.
     cards_to_review: int
     # A bank listed a transaction of this month that could not be stored.
@@ -139,7 +142,7 @@ def monthly_plan(
         for day in bill.given_up(today)
         if day + bill.rhythm.late >= start and day < end
     ]
-    # Only due once there is a payment for it.
+    # Only due once there is a payment for it. It is no news in a later month.
     again = [
         (day, bill)
         for bill in over
@@ -182,13 +185,13 @@ def monthly_plan(
     all_due.sort(key=lambda found: (found[0], found[1].id))
     left = list(without_paid(all_due, unspent))
     unpaid = without_paid(left, waiting)
-    named = {(day, bill.id) for day, bill in gone}
     dropped = {
         (day, bill.id)
         for day, bill in unpaid
         if bill.stopped or day + bill.rhythm.late < today
     }
     due = [(day, bill) for day, bill in left if (day, bill.id) not in dropped]
+    named = {bill.id for _, bill in gone}
     stopped = tuple(p for p in income.paydays if p.state == PaydayState.STOPPED)
     silent = tuple(b for b in banks if not b.heard or today - b.heard > FRESH_BANK)
 
@@ -221,13 +224,14 @@ def monthly_plan(
         given_up=tuple(
             (day, bill)
             for day, bill in left
-            if (day, bill.id) in dropped and (day, bill.id) in named
+            if (day, bill.id) in dropped and bill.id in named
         ),
         stopped=stopped,
         unconfirmed=income.suggested,
         silent=silent,
         pending=tuple(pending),
         to_review=len(flow.unclassified),
+        other_currency=len(flow.unsupported),
         cards_to_review=sum(
             not card.counted and not card.linked for card in flow.unlinked_cards
         ),

@@ -158,6 +158,11 @@ class RecurringPayment:
             days = (self._day(time) for time in count(self._waited + 1))
             yield from takewhile(lambda day: day < end, days)
 
+    def closed(self, today: date) -> bool:
+        """Whether nobody waits for it because its account was closed."""
+        given_up_after = self._day(self._waited) + self.rhythm.late
+        return self.stopped and given_up_after >= today
+
     @property
     def _waited(self) -> int:
         """One with a schedule stops at the second missed time, others at the first."""

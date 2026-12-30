@@ -315,7 +315,11 @@ function Check({
   const paused = (names: string[]) =>
     names.map((name) => `${name || "Unknown"} (paused)`);
   const paydays = [...plan.covers.paydays, ...paused(plan.paused_pay)];
-  const goals = [...plan.covers.goals, ...paused(plan.covers.paused_goals)];
+  const goals = [
+    ...plan.covers.goals,
+    ...paused(plan.covers.paused_goals),
+    ...plan.covers.idle_goals.map((name) => `${name} (nothing this month)`),
+  ];
   const stopped = plan.stopped_pay.length > 0;
   const asks = !paydays.length && !stopped;
   const parts: [string, string[], string][] = [

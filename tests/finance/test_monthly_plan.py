@@ -449,12 +449,15 @@ def test_a_weekly_bill_that_stopped_is_due_again_with_its_payments(
     ]
     found = plan([*old, *later, *backs], today=date(2027, 1, 20))
     assert found.spent == usd("0")
-    # The first of them can be the late one of January 4.
+    # The first of them can be the late one of January 4, and so on.
     assert len(found.bills) == 2 and found.due == usd("100")
-    assert not found.given_up
-    # Without them it is just over.
+    assert [day.day for day, _ in found.given_up] == [18, 25]
+    # Without them it is over, for each day of this month. It is no news in the next.
     found = plan(old, today=date(2027, 1, 20))
-    assert not found.bills and [day.day for day, _ in found.given_up] == [4]
+    assert not found.bills
+    assert [day.day for day, _ in found.given_up] == [4, 11, 18, 25]
+    assert not found.given_up[0][1].closed(date(2027, 1, 20))
+    assert not plan(old, today=date(2027, 2, 2)).given_up
 
 
 @pytest.mark.parametrize("linked", [False, True])

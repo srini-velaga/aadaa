@@ -21,6 +21,7 @@ from financial_core.cash_ahead import (
     cash_ahead,
 )
 from financial_core.connections import closing_day
+from financial_core.ledger import Unsaved
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Connection, and_, select
 
@@ -34,7 +35,7 @@ from database.planned_payments import (
     save_planned,
 )
 from database.recurring import last_heard
-from database.sync import unsaved_transactions
+from database.sync import gaps_around
 
 from .accounts import NOT_FOUND, Access, Day, today
 from .bill_schedules import _positive
@@ -300,14 +301,15 @@ class KnownToday:
 
     income: KnownIncome
     heard: dict[UUID, datetime | None]
+    gaps: list[Unsaved]
 
 
 def known_today(conn: Connection, owner_id: UUID) -> KnownToday:
     # Asked first, so that a refresh in between can't hide that something is missing.
     heard = last_heard(conn, owner_id)
-    found = known_income(conn, owner_id)
+    found, gaps = gaps_around(conn, owner_id, lambda: known_income(conn, owner_id))
     found = replace(found, ledger=replace(found.ledger, day=_today()))
-    return KnownToday(found, heard)
+    return KnownToday(found, heard, gaps)
 
 
 def project(
@@ -323,7 +325,7 @@ def project(
         load_planned(conn, owner_id),
         _readings(conn, owner_id, known.heard),
         ledger.day,
-        gaps=unsaved_transactions(conn, owner_id).values(),
+        gaps=known.gaps,
     )
 
 

@@ -4312,7 +4312,7 @@ export interface components {
             amount: string;
             /**
              * Closed
-             * @description Whether it is not waited for because its account was closed. Its day can be ahead then.
+             * @description Whether it is not waited for because its account was closed, and not because it did not come.
              */
             closed: boolean;
             /**
@@ -4401,7 +4401,7 @@ export interface components {
             late_pay: components["schemas"]["LatePay"][];
             /**
              * Missed Bills
-             * @description They were due and never came, so they are not due any more.
+             * @description Every day of this month on which one is not due any more, soonest first. It did not come, or its account was closed. The day can be ahead.
              */
             missed_bills: components["schemas"]["MissedBill"][];
             /**
@@ -4418,6 +4418,11 @@ export interface components {
             /** No Income */
             no_income: boolean;
             /**
+             * Other Currency
+             * @description Transactions of this month that are not in dollars.
+             */
+            other_currency: number;
+            /**
              * Paused Pay
              * @description Nothing is expected until they go on.
              */
@@ -4427,6 +4432,11 @@ export interface components {
              * @description Charges that count as spent once they post.
              */
             pending: components["schemas"]["LedgerRow"][];
+            /**
+             * Planned
+             * @description Payments to someone else that the owner planned for this month. Each counts as spent once it posts.
+             */
+            planned: components["schemas"]["PlannedThisMonth"][];
             /**
              * Remaining
              * @description Income less what is spent, still due and reserved. Below zero it is over plan. Null while it is off or something is missing. It is no promise that money is safe to spend.
@@ -5351,9 +5361,14 @@ export interface components {
             bills: string[];
             /**
              * Goals
-             * @description Also one that was reached this month.
+             * @description Those with an amount for this month.
              */
             goals: string[];
+            /**
+             * Idle Goals
+             * @description Nothing is reserved for them. They start later, their date has passed, or they have neither a date nor a monthly amount.
+             */
+            idle_goals: string[];
             /** Paused Goals */
             paused_goals: string[];
             /** Paydays */
@@ -5421,6 +5436,21 @@ export interface components {
             state: components["schemas"]["PlanState"];
             /** To Account Id */
             to_account_id: string | null;
+        };
+        /** PlannedThisMonth */
+        PlannedThisMonth: {
+            /** Amount */
+            amount: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /**
          * PlanState

@@ -120,6 +120,7 @@ def test_the_plan_is_turned_on_and_off(
         "bills": ["Oak Homes"],
         "goals": ["Emergency fund"],
         "paused_goals": [],
+        "idle_goals": [],
     }
     for _ in range(2):
         on = call(1, "PUT", PLAN, json=ON)
@@ -269,6 +270,58 @@ def test_an_account_below_zero_is_named_beside_a_positive_plan(
             "recovers_on": f"{now() + timedelta(days=14)}",
         }
     ]
+
+
+def test_what_is_not_taken_off_is_named(
+    admin: Engine,  # noqa: F811
+    owners: dict[int, UUID],  # noqa: F811
+    call: Call,  # noqa: F811
+) -> None:
+    today = now()
+    with admin.begin() as conn:
+        rows = fill(conn, owners[1])
+        euros = uuid4()
+        add_account(conn, owners[1], euros.int, kind="savings", currency="EUR")
+        record(
+            conn,
+            owners[1],
+            "hotel",
+            "-900",
+            account_id=euros,
+            currency="EUR",
+            posted_on=today,
+        )
+    confirm(call, rows)
+    goal = {
+        "name": "Trip",
+        "target": "3000",
+        "start_amount": "0",
+        "starts_on": f"{today.replace(day=1)}",
+        "due_on": None,
+        "monthly": None,
+        "paused": False,
+        "is_new": True,
+    }
+    call(1, "PUT", f"/v1/savings-goals/{uuid4()}", json=goal)
+    before = call(1, "PUT", PLAN, json=ON)
+    assert before["covers"]["goals"] == []
+    assert before["covers"]["idle_goals"] == ["Trip"]
+    assert (before["other_currency"], before["planned"]) == (1, [])
+    # The month can end today. One for the next month and a transfer are not in it.
+    later = month_shift(today.replace(day=1), 1)
+    for due_on, to in ((today, None), (later, None), (today, str(CARD))):
+        plan = {
+            "from_account_id": str(CHECKING),
+            "to_account_id": to,
+            "amount": "1200",
+            "due_on": f"{due_on}",
+        }
+        call(1, "PUT", f"/v1/planned-payments/{uuid4()}", json=plan)
+    found = call(1, "GET", PLAN)
+    assert [(each["due_on"], each["amount"]) for each in found["planned"]] == [
+        (f"{today}", "1200")
+    ]
+    assert found["remaining"] == before["remaining"]
 
 
 def test_what_is_refused(owners: dict[int, UUID], call: Call) -> None:  # noqa: F811
