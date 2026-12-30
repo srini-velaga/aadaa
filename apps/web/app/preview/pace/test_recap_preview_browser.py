@@ -310,6 +310,30 @@ def test_a_failed_recap_leaves_the_cash_flow(
     expect(shown).to_contain_text("52% of income")
 
 
+def test_an_outdated_recap_vouches_for_nothing(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    shown = cash_flow(page, preview_url, "outdated")
+    period(page).select_option("2026-11")
+    expect(shown).to_contain_text("Recorded spending$2,312.00")
+    expect(button(page, "Try again: Monthly recap")).to_be_visible()
+
+
+def test_spending_can_ask_for_the_recaps_too(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "?recap=failing", wait_until="networkidle")
+    again = button(page, "Try again")
+    expect(again).to_have_count(0)
+    page.locator('[data-line="groceries"]').click()
+    detail = page.get_by_role("region", name="Groceries")
+    expect(detail).to_contain_text("No comparison")
+    again.click()
+    expect(detail).to_contain_text("below November")
+
+
 def test_a_failed_flow_can_be_asked_for_again(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811

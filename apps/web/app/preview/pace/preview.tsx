@@ -66,7 +66,11 @@ function start(name: string, recap: string) {
     loadRecaps: async () => {
       if (recap === "slow")
         await new Promise((resolve) => setTimeout(resolve, 1500));
-      return recaps(asked++ ? later(recap) : recap);
+      const known = recaps(asked++ ? later(recap) : recap);
+      // Read before the month that has just finished.
+      return known && recap === "outdated"
+        ? { ...known, as_of: "2026-11-30T23:00:00Z" }
+        : known;
     },
     loadCashFlow: async () => flow,
     loadBreakdown: async (interval) => {

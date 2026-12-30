@@ -376,6 +376,7 @@ export function Trends({
                 flow={history.request}
                 accounts={names}
                 expand={expand}
+                version={returns}
               />
             )}
           </details>

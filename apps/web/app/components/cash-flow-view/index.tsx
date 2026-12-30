@@ -255,7 +255,7 @@ export function View({
     unchecked: boolean;
   }>();
   const [comparing, setCompare] = useState(target?.compare ?? false);
-  const [panel, setPanel] = useState<Line>();
+  const [opened, setPanel] = useState<Line>();
   const spending = section === "Spending";
   const paged = section === "Cash flow";
   const [lastSection, setLastSection] = useState(section);
@@ -291,24 +291,20 @@ export function View({
       start.cursor === undefined ? undefined : periods[start.cursor].period,
     );
   }
-  useLayoutEffect(() => {
-    if (
-      initial ||
-      (!saved && !(target && window.matchMedia("(width < 700px)").matches))
-    )
-      return;
-    const back = root.current?.querySelector<HTMLButtonElement>("[data-back]");
-    // The dialog itself takes focus on opening. On the page, leave anyone
-    // who moved to a calendar control while the breakdown loaded there.
-    if (back && !wentOnFrom(section ? back : root.current)) back.focus();
-  }, [initial, target, saved, section]);
   const placeOf = (label?: string) =>
     label ? periods.findIndex(({ period }) => period === label) : -1;
   const chosen = placeOf(picked);
   const at = chosen < 0 ? periods.length - 1 : chosen;
   const p = periods[at];
+  // Someone can come back in another month before its recap is there.
+  const recapped =
+    recaps?.answer &&
+    answer &&
+    recaps.answer.as_of.slice(0, 7) < answer.as_of.slice(0, 7)
+      ? null
+      : recaps?.answer;
   const stood = p
-    ? standing(p, recaps?.answer)
+    ? standing(p, recapped)
     : {
         recap: undefined,
         before: undefined,
@@ -319,11 +315,11 @@ export function View({
   const { recap, before, missing } = stood;
   /** Whether finished months are in it, which can have gaps that only a recap knows. */
   const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
-  const unchecked = reviewed && recaps?.answer === null;
+  const unchecked = reviewed && recapped === null;
   const known = stood.known && !unchecked;
   const asking = !!recaps && recaps.answer === undefined;
   // Without the recaps nobody knows whether the month before has a gap.
-  const comparable = stood.comparable && recaps?.answer !== null;
+  const comparable = stood.comparable && recapped !== null;
   // Keep the last named result above the loading status until the new one arrives.
   const result = answer
     ? {
@@ -343,8 +339,30 @@ export function View({
   const compare = !spending && comparing && canCompare;
   const waiting =
     !spending && asking && !!p && (reviewed || toRecap || comparing);
+  const sides =
+    p && !compare && !spending ? flow(p, categories) : { left: [], right: [] };
+  // The rows of a group can have changed since it was opened.
+  const panel = opened?.items
+    ? [...sides.left, ...sides.right].find(({ key }) => key === opened.key)
+    : opened;
   const unreviewed =
-    !spending && p && recaps?.answer === null ? recaps.retry : undefined;
+    (!spending || panel) && p && recapped === null ? recaps?.retry : undefined;
+  // Once, when what was open or asked for is on screen.
+  const focused = useRef(false);
+  useLayoutEffect(() => {
+    if (
+      focused.current ||
+      initial ||
+      waiting ||
+      (!saved && !(target && window.matchMedia("(width < 700px)").matches))
+    )
+      return;
+    focused.current = true;
+    const back = root.current?.querySelector<HTMLButtonElement>("[data-back]");
+    // The dialog itself takes focus on opening. On the page, leave anyone
+    // who moved to a calendar control while the breakdown loaded there.
+    if (back && !wentOnFrom(section ? back : root.current)) back.focus();
+  }, [initial, waiting, target, saved, section]);
   const key = panel?.category;
   const moved = placeOf(cursor);
   const detailIndex = key && moved >= 0 ? moved : at;
@@ -354,8 +372,6 @@ export function View({
     () => source.loadVendors(detail.period, key!),
     version,
   );
-  const sides =
-    p && !compare && !spending ? flow(p, categories) : { left: [], right: [] };
   const group = key
     ? [...sides.left, ...sides.right].find((row) =>
         row.items?.some((item) => item.key === key),
@@ -445,7 +461,7 @@ export function View({
   // Undefined while the recaps are asked for.
   const detailComparable =
     detail && !asking
-      ? standing(detail, recaps?.answer).comparable && recaps?.answer !== null
+      ? standing(detail, recapped).comparable && recapped !== null
       : undefined;
   const detailPanel = panel && answer && (
     <div className="on-ink w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
