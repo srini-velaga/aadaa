@@ -8,32 +8,32 @@ aadaa is a view-only personal finance web app for US accounts, so it can't move 
 
 Adding up bank data naively gives wrong answers. A card payment looks like spending even though the purchases were already counted. A missing balance looks like zero. A pending charge comes back later under a new ID and gets counted twice.
 
-In the demo's sample year, adding up every outflow gives $44,300.03. The app counts $30,195.33 as spending. The difference is transfers between the owner's own accounts, card payments, pending charges and refunds. The app's job is to get the second number, and to show why a row wasn't counted.
+In the demo's sample year, adding up every outflow gives $54,391.52. The app counts $30,195.33 as spending. The difference is transfers between the owner's own accounts, card payments and refunds. The app's job is to get the second number, and to show why a row wasn't counted.
 
 <!-- The next paragraph is in the owner's own words. Don't reword it. -->
 I always needed a place where I can dive deep into my personal finances: my spending patterns, current savings, debt and custom alerts. I checked multiple sites that offer similar services, but none fully met my expectations, and most were restricted in one way or another. This was a good time to start the application I had long wanted.
 
 ## A two-minute walkthrough
 
-1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $21,429.52, marked "Partial: 4 of 5 accounts included". One sample account has no known balance, so it is left out. It is not treated as zero.
-2. **Look at the net worth hills.** August 2025 is a pale gap marked "No data", because a balance that is normally known is missing that month. No line is drawn across it.
-3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts) and compare the two savings accounts.** Emergency savings shows $0.00, a known balance. Vacation savings shows "Unavailable", because its balance is unknown. Use the browser's back button to return to the overview.
+1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $26,929.52, and the page says that 5 of 5 accounts are included. The sample year is complete. With a real bank that stops answering, the same line says "Partial", and the missing account is left out instead of counted as zero.
+2. **Look at the net worth hills.** Hover, tap or use the arrow keys to read each month. A month without a balance would be a pale gap marked "No data", with no line across it.
+3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts).** The four accounts and the card add up to the figure on the overview, and the $642.18 owed on the card is taken off. Use the browser's back button to return to the overview.
 4. **Open [Trends](https://aadaa-seven.vercel.app/trends) and select Dining.** It shows the last six months, and "View 4 purchases" opens the transaction list with the same dates and category, so a category total can be traced to its rows.
-5. **Go back and select "Forecast".** The sample year makes January likely to cost $2,319, of which $1,701 is recurring. Select "All recurring", then "Power company", to see the bills that its estimate comes from.
+5. **Go back and select "Forecast".** The sample year makes January likely to cost $2,319, of which $1,701 is recurring. Select "All recurring", then "City Power", to see the bills that its estimate comes from.
 6. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** Its amount is gray, and a small sign names the other account. Select it for the reason: the purchases on the card are already counted.
-7. **Open [Investments](https://aadaa-seven.vercel.app/investments).** One holding has no price. It is listed as unavailable, and the page says that 91.5% of the account has a price.
+7. **Open [Investments](https://aadaa-seven.vercel.app/investments).** Three funds and cash explain all of the $17,786.20 that the brokerage reports. A holding without a price would be listed as unavailable, and the page would say how much of the account has one.
 
-![Overview page: net worth $21,429.52, marked Partial: 4 of 5 accounts included, and net worth drawn as hills with a pale gap marked No data for August 2025](case-study/overview.png)
+![Overview page: net worth $26,929.52 on January 1, 2026, drawn as hills over the twelve months before](case-study/overview.png)
 
-*The overview says the total is partial, and the hills leave a gap for the month it can't know.*
+*Net worth over the sample year. The hills start above zero, and the page says where.*
 
 ![Trends page: $3,283.13 spent by December 31, 2025. That is $959.73 above the usual $2,323.40, drawn as a black hill that ends above a dashed line for the usual month](case-study/trends.png)
 
 *December against a usual month. The categories follow below, and each leads to the purchases behind it.*
 
-![Transactions page: pending charges and card payments have gray amounts, each with a small sign that says why](case-study/transactions.png)
+![Transactions page: moves between own accounts and card payments have gray amounts, each with a small sign that says why](case-study/transactions.png)
 
-*Pending charges and card payments don't count as spending. Their amounts are gray, and a small sign says why.*
+*Card payments and moves between accounts don't count as spending. Their amounts are gray, and a small sign says why.*
 
 ## Architecture
 
@@ -75,7 +75,7 @@ The spending, the tests and the length of the full check are from December 30, 2
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
-| Spending in the sample year | $30,195.33, against $44,300.03 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
+| Spending in the sample year | $30,195.33, against $54,391.52 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
 | Automated tests | 4,561 passed on commit `9ab369e`: 2,443 Python, 694 against PostgreSQL, 1,095 web and 329 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
 | Database outage | API and worker stay up, report "not ready", and recover without a restart | `make build-api build-worker smoke-services` |
 | Full check of the main branch | Median 14.6 minutes over the last 20 successful runs. It takes longer as tests are added: 18.9 minutes for commit `9ab369e`, up from a median of 7.0 over the first 43 runs | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |

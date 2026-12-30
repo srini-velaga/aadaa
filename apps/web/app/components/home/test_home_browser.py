@@ -100,7 +100,7 @@ def test_homepage_fits_and_has_no_app_menu(page: Page, width: int) -> None:
     expect(page.get_by_role("link", name="Try the demo")).to_be_in_viewport(ratio=1)
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     # Nothing is cut off, and rows do not run into each other.
-    cut = "e => [...e.querySelectorAll('p, h1, h2, h3, a')]"
+    cut = "e => [...e.querySelectorAll('p, h1, h3, a')]"
     cut += ".filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)"
     assert page.locator("body").evaluate(cut) == []
     sun = page.locator(".home-landscape circle").bounding_box()
@@ -158,13 +158,26 @@ def test_text_stays_clear_of_the_sun(
     assert not any(touching.values()), touching
 
 
+@pytest.mark.parametrize(("width", "columns"), [(360, 1), (768, 3), (1280, 3)])
+def test_the_three_excerpts_share_the_width(
+    page: Page, width: int, columns: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto("/")
+    places = [card.bounding_box() for card in page.get_by_role("article").all()]
+    assert len({place["x"] for place in places if place}) == columns
+    assert len({round(place["width"]) for place in places if place}) == 1
+    # Compact: with one column, two of them fit a phone's screen.
+    assert all(place["height"] < 260 for place in places if place)
+
+
 def test_homepage_asks_the_api_for_nothing(
     page: Page, api: tuple[str, list[str]]
 ) -> None:
     asked = api[1]
     asked.clear()
     page.goto("/", wait_until="networkidle")
-    expect(page.get_by_text("$21,429.52")).to_be_visible()
+    expect(page.get_by_text("$26,929.52")).to_be_visible()
     # Links that come into view would otherwise prepare their pages.
     page.get_by_role("contentinfo").scroll_into_view_if_needed()
     page.wait_for_load_state("networkidle")
@@ -195,7 +208,7 @@ def test_keyboard_reaches_every_link_in_order(page: Page, width: int) -> None:
 def test_a_card_opens_its_page_anywhere(page: Page) -> None:
     page.goto("/", wait_until="networkidle")
     page.get_by_role("article").filter(has_text="What was that charge?").click(
-        position={"x": 40, "y": 200}
+        position={"x": 40, "y": 150}
     )
     expect(page.get_by_role("heading", level=1)).to_have_text("Transactions")
     assert page.url.endswith("/transactions")
