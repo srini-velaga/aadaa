@@ -245,17 +245,20 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
         end=month_after(day),
     )
     waiting = rules.waiting_payments(flow, ledger.ledger, found.current, day)
-    settled = replace(ledger, ledger=rules.as_if_spent(ledger.ledger, waiting))
+    # Worked out again only if it can differ.
+    settled = ledger
+    if waiting:
+        rows = rules.as_if_spent(ledger.ledger, waiting)
+        settled = replace(ledger, ledger=rows)
     plan = rules.monthly_plan(
         flow,
         ledger.ledger,
         found.current,
-        ledger.current,
+        settled.current,
         goals,
         banks,
         day,
         checked=checked,
-        settled=settled.current if waiting else None,
         gaps=known.gaps,
     )
     ahead = project(conn, owner_id, known)

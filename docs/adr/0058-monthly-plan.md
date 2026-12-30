@@ -62,7 +62,11 @@ goals and transactions. Nothing else in the app changes with it.
 - Transactions that wait for an answer, cards whose purchases are missing, and rows of a bank that
   could not be stored are named. They do not take the amount away.
 - Accounts without a bank have no news of their own. The owner keeps them up to date. Until then, a
-  bill that is late for long enough is not expected any more there either, and is named.
+  bill that is late for long enough is not expected any more there either, and is named. After 62 days
+  without anything new, [0044](0044-recurring-payments.md) says nothing about its bills, and nor does
+  the plan.
+- What the owner left out can be taken for a bill of the same payee near its day, at up to twice or half
+  its price, as in [0056](0056-cash-ahead.md).
 - Past months are not kept. The plan of a month that is over can’t be read again.
 
 ## What is stored

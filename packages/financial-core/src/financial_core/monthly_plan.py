@@ -172,14 +172,13 @@ def monthly_plan(
     today: date,
     *,
     checked: Checked | None,
-    settled: Iterable[RecurringPayment] | None = None,
     gaps: Iterable[Unsaved] = (),
 ) -> MonthlyPlan:
     """Plan the calendar month of today.
 
     Pass the cash flow of that whole month, the whole ledger, and the rest as it is
-    known today. If payments are waiting, pass as settled what the bills would be with
-    as_if_spent. So the plan stays the same when one of them posts or is answered.
+    known today. Pass the bills as they would be with as_if_spent, so that the plan
+    stays the same when a payment that waits posts or is answered.
     """
     transactions, bills = list(transactions), list(bills)
     start, end = month_of(today), month_after(today)
@@ -189,11 +188,14 @@ def monthly_plan(
     )
     every = waiting_payments(flow, transactions, income, today)
     waiting = {row.id: row for row in every if row.pending or row.posted_on >= start}
-    if settled is not None:
-        # What only looks like a bill with them is none yet.
-        ids = {row.id for bill in bills for row in bill.payments}
-        bills = [b for b in settled if any(row.id in ids for row in b.payments)]
-    counted = [bill for bill in bills if not bill.dropped]
+    ids = {row.id for row in every}
+    # One that nobody set up and that has only such payments can be a transfer.
+    counted = [
+        bill
+        for bill in bills
+        if not bill.dropped
+        and (bill.schedule or any(row.id not in ids for row in bill.payments))
+    ]
 
     # A payment that waits is not spent yet, so its bill is due with what it costs.
     due = [
@@ -217,7 +219,7 @@ def monthly_plan(
 
     # A payment that is no spending, such as a transfer, moves no bill on. What is still
     # expected comes first, and then what was given up.
-    known = income.spent | {row.id for row in every}
+    known = income.spent | ids
     unspent = [
         row
         for row in transactions
@@ -227,7 +229,10 @@ def monthly_plan(
     ]
     late = unmatched_spending(transactions, bills, known)
     never_came: list[tuple[date, RecurringPayment]] = []
-    for expected, group in ((True, due_payments(bills, date.min, end)), (False, gone)):
+    for expected, group in (
+        (True, due_payments(counted, date.min, end)),
+        (False, gone),
+    ):
         paid = paid_by(group, unspent)
         used = {row.id for row in paid.values()}
         unspent = [row for row in unspent if row.id not in used]

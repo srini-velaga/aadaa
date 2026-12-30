@@ -94,12 +94,11 @@ def plan(
         flow,
         rows,
         earned,
-        bills(rows),
+        bills(as_if_spent(rows, waiting)),
         [goal_ahead(each, today) for each in goals],
         [Bank(uuid4(), "First Bank", today)] if banks is None else banks,
         today,
         checked=checked,
-        settled=bills(as_if_spent(rows, waiting)) if waiting else None,
         gaps=gaps,
     )
 
@@ -645,3 +644,22 @@ def test_a_charge_that_never_posts_is_forgotten() -> None:
     for today, pending in ((date(2027, 1, 4), 1), (date(2027, 1, 5), 0)):
         assert len(plan([*old, stuck], today=today).pending) == pending
     assert not plan([*old, stuck], today=date(2027, 2, 10)).bills
+
+
+@pytest.mark.parametrize("months", [(12,), (10, 11, 12)])
+def test_a_bill_whose_first_payments_wait_stays_due(months: tuple[int, ...]) -> None:
+    old = bill("-1700", 12, "Oak Homes", months)
+    old[-1] = replace(old[-1], provider_category=None)
+    back = row("2026-12-13", "1700", None, "Deposit", SAVINGS)
+    schedule = Schedule(
+        UUID(int=1), Rhythm.MONTHLY, date(2027, 1, 12), False, frozenset({old[-1].id})
+    )
+    schedules = [schedule] if len(months) == 1 else []
+    found = plan([*old, back], today=date(2027, 1, 10), schedules=schedules)
+    assert [day for day, _ in found.bills] == [date(2027, 1, 12)]
+
+
+def test_transfers_that_wait_are_no_bill() -> None:
+    saved = [row(f"2026-{m}-12", "-300", None, "Oak Bank") for m in (10, 11, 12)]
+    backs = [row(f"2026-{m}-13", "300", None, "Deposit", SAVINGS) for m in (10, 11, 12)]
+    assert not plan([*saved, *backs], today=date(2027, 1, 10)).bills
