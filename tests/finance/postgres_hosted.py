@@ -4,7 +4,7 @@ Hosted administrators are not superusers, and Supabase grants its own API roles
 access to every new table.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from secrets import token_hex
 from typing import Any
@@ -21,14 +21,21 @@ from sqlalchemy import Engine
 
 from database.connection import maintenance_url
 from database.demo import DEMO, checking, reader_engine
-from database.history import seed_history, transactions
-from database.models import AccountRow, Base, Observation, TransactionRow
-from database.portfolio import BROKERAGE, seed_portfolio
+from database.history import BROKERAGE, MERCHANTS, seed_history, transactions
+from database.models import (
+    AccountRow,
+    Base,
+    HoldingRow,
+    Observation,
+    SecurityRow,
+    TransactionRow,
+)
+from database.portfolio import seed_portfolio
 from database.provision_demo import provision
 from database.provision_worker import provision_worker
 from database.rename_samples import rename_samples
 from database.seed import ACCOUNTS, seed
-from database.update_samples import update_samples
+from database.update_samples import OLD_SECURITIES, update_samples
 from scripts.check_demo import check_pages
 
 API_ROLES = ("anon", "authenticated", "service_role")
@@ -141,6 +148,12 @@ def test_old_sample_names_become_readable(
                 .where(AccountRow.id == account_id)
                 .values(name=f"Synthetic {kind}")
             )
+        for name, old_name in {v: k for k, v in MERCHANTS.items()}.items():
+            conn.execute(
+                sa.update(TransactionRow)
+                .where(TransactionRow.merchant == name)
+                .values(merchant=old_name)
+            )
         conn.exec_driver_sql(
             "UPDATE transactions SET merchant = 'Synthetic ' || lower(merchant)"
         )
@@ -157,7 +170,7 @@ def test_old_sample_names_become_readable(
                     source=source,
                 )
             )
-    assert rename_samples(hosted) == 7 + 307 + 4
+    assert rename_samples(hosted) == 7 + len(transactions()) + 3
     assert rename_samples(hosted) == 0
     with admin.begin() as conn:
         kept = conn.execute(
@@ -203,6 +216,8 @@ def test_an_older_sample_becomes_the_current_one(
                     "* FROM balance_observations",
                     "* FROM accounts",
                     "* FROM holding_snapshots",
+                    "* FROM holdings",
+                    "* FROM securities",
                 )
             ]
 
@@ -238,6 +253,27 @@ def test_an_older_sample_becomes_the_current_one(
             )
             .values(amount=1)
         )
+        # Holdings never change, so an older sample has other ones at the same instant.
+        year_end = datetime(2025, 12, 31, 21, tzinfo=UTC)
+        note = {"owner_id": DEMO, "id": OLD_SECURITIES[1]}
+        conn.execute(sa.insert(SecurityRow).values(**note, name="Private note"))
+        conn.execute(
+            sa.insert(HoldingRow).values(
+                owner_id=DEMO,
+                account_id=BROKERAGE,
+                as_of=year_end,
+                security_id=note["id"],
+                quantity=1,
+            )
+        )
+        conn.execute(
+            sa.update(Observation)
+            .where(
+                Observation.account_id == UUID(int=104),
+                Observation.as_of == date(2026, 1, 1),
+            )
+            .values(amount=None)
+        )
     older = stored()
     # Seeding again never mixes two samples.
     seed(hosted)
@@ -260,7 +296,7 @@ def test_an_older_sample_becomes_the_current_one(
     with admin.begin() as conn:
         conn.exec_driver_sql("DELETE FROM category_overrides")
 
-    assert update_samples(hosted) == (1, 3, 1)
+    assert update_samples(hosted) == (1, 3, 2)
     assert stored() == current
     assert update_samples(hosted) == (0, 0, 0)
 

@@ -98,7 +98,9 @@ names of sample rows.
 When the [sample year](../database/history.py) changes, run
 `make db-update-samples ENV_FILE=.env.demo` to replace the stored one. It needs no
 migration and can run before or after the new API is deployed. It changes only the sample
-transactions and month-end balances, all at once, and a repeated run changes nothing.
+transactions, balances and holdings, all at once, and a repeated run changes nothing. For
+the hosted demo, [the release](#updates) does this once you approve it. The
+website is live before that, so it must not promise figures that only the new sample has.
 
 ## 3. Google Cloud
 

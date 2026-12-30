@@ -202,14 +202,14 @@ def test_the_demo_has_an_estimate(
         "ready_in": None,
         "saved": {
             "month": "2025-11",
-            "income": "2600.00",
+            "income": "4800.00",
             "spending": "2183.47",
-            "saved": "416.53",
+            "saved": "2616.53",
             "overspent": None,
-            "percent": "16.02",
-            "moved": "300.00",
-            "in_cash": "116.53",
-            # Nothing was ever reported for the vacation savings.
-            "partial": True,
+            "percent": "54.51",
+            # To both savings accounts and the brokerage.
+            "moved": "2250.00",
+            "in_cash": "366.53",
+            "partial": False,
         },
     }

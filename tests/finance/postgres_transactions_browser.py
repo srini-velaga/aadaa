@@ -4,13 +4,15 @@ import os
 import sys
 from datetime import timedelta
 
+from financial_core.accounts import Account, AccountType
 from financial_core.cash_flow import cash_flow
+from incomplete_sample import PENDING, add_pending
 from playwright.sync_api import expect, sync_playwright
 from postgres import admin, demo, server, web_server  # noqa: F401
 from sqlalchemy import Engine
 
 from database.demo import DEMO
-from database.history import seed_history, transactions
+from database.history import BROKERAGE, seed_history, transactions
 from database.seed import ACCOUNTS, seed
 
 
@@ -30,13 +32,17 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(page.get_by_text("No transactions yet")).to_be_visible()
         seed(demo)
         seed_history(demo)
+        add_pending(demo)
         page.set_viewport_size({"width": 360, "height": 780})
         page.reload()
         rows = page.locator("[data-transaction-id]")
         ordered = sorted(
-            transactions(), key=lambda r: (r.pending, r.posted_on, r.id), reverse=True
+            [*transactions(), *PENDING],
+            key=lambda r: (r.pending, r.posted_on, r.id),
+            reverse=True,
         )
         owned = [account for account in ACCOUNTS if account.owner_id == DEMO]
+        owned.append(Account(DEMO, BROKERAGE, AccountType.INVESTMENT, "USD", None))
         pairs = cash_flow(DEMO, owned, ordered).transfers.matched
         position = {row.id: index for index, row in enumerate(ordered)}
         hidden = {
@@ -75,7 +81,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             expect(page).to_have_url(route)
         expect(more).to_have_count(0)
         expect(
-            page.get_by_text("26 moves between your accounts", exact=False)
+            page.get_by_text("51 moves between your accounts", exact=False)
         ).to_be_visible()
         expect(
             page.get_by_role("row").filter(has_text="Card payment").first
@@ -123,7 +129,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         page.get_by_role("button", name="History", exact=True).click()
         expect(scene).to_contain_text("Spent in Dec 2025")
         expect(scene).to_contain_text("$3,283.13")
-        expect(scene).to_contain_text("$2,600.00 came in")
+        expect(scene).to_contain_text("$4,800.00 came in")
         slider = scene.get_by_role("slider", name="Spending by month")
         slider.press("End")
         expect(scene.locator("[data-part=selected]")).to_be_visible()

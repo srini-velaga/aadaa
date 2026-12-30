@@ -107,9 +107,12 @@ index and load only the rows that 0007 needs around it.
 
 `make db-seed` adds fixed rows for 2025 with fixed IDs. Month-end balances are
 calculated backwards from the seeded accounts, so they agree with the posted rows
-and end at the existing 2026-01-01 balances. The savings balance for 2025-08-31
-is stored as unknown. Account 104 has no known balance at any time. The dates do
-not follow the clock, so screens should open on the latest data and not on today.
+and end at the existing 2026-01-01 balances. The dates do not follow the clock, so
+screens should open on the latest data and not on today.
+
+Until RKI-259 the year had an unknown balance, an account without any, pending rows and a
+holding without a price. Visitors took those for faults of the app, so the sample is
+complete now. Tests make the gaps they need.
 
 Its last month has something for each alert of [0043](0043-alerts.md) that needs no bank.
 Seeding adds the year only where there is none, because two versions of it would add up to
