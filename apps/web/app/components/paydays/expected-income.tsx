@@ -523,7 +523,7 @@ function Income({
             <Link
               {...ledgerLink(ANY_DAY, onOpen, UNCATEGORIZED_FILTER)}
               prefetch={false}
-              className={action + " inline-flex items-center"}
+              className={action + " flex w-fit items-center"}
             >
               See those without a category
             </Link>
