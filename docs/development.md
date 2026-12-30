@@ -120,6 +120,7 @@ committed TypeScript client. Without the API, the overview shows
 | `make db-worker` | Create the logins of the private sync worker and the webhook receiver. See [ADR 0018](adr/0018-bank-events-and-jobs.md) |
 | `make db-private`, `make db-invite`, `make check-private` | Set up, open and check the hosted [private environment](private-environment.md) |
 | `make check-bank-updates` | Try the hosted [bank updates](bank-updates.md) with pretend banks. Only for a version from before real ones |
+| `make try-devices` | Show sign-in codes for a test user on real devices. Only for such a version too |
 | `make db-expire-imports` | Delete uploaded CSV files that nobody confirmed within 24 hours. See [ADR 0014](adr/0014-csv-imports.md) |
 | `make activity OWNER=ID` | Print what one person changed, in order. See [ADR 0031](adr/0031-activity-log.md) |
 | `make db-usage`, `make usage` | Set up and print how many people use what. See [ADR 0032](adr/0032-usage.md) |
@@ -318,12 +319,13 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
 | `make check-api` / `make check-worker` | Run Ruff, strict mypy, health tests and import boundaries for one service |
 | `make check-database` | Run domain tests and a disposable PostgreSQL 17 suite on random loopback ports |
 | `make check-plaid-sandbox` | Link a pretend bank in [Plaid's Sandbox](#plaids-sandbox). Needs keys, so CI does not run it |
-| `make build` | Build the web app and both service images independently |
-| `make build-web` / `make build-api` / `make build-worker` | Build one of them |
+| `make build` | Build the web app, both service images and the backup image independently |
+| `make build-web` / `make build-api` / `make build-worker` / `make build-backup` | Build one of them |
 | `make smoke` | Read the running overview, probe both services and execute SELECT 1 |
 | `make smoke-web` / `make smoke-services` | Start and verify the previously built targets with default ports free |
 | `make check-dev` | Exercise the full development lifecycle and a real PostgreSQL outage |
-| `make check-demo` | Build the web app and test the overview in Chromium with a fresh database |
+| `make check-demo` | Build the web app, then run `make test-demo` |
+| `make test-demo` | Run the browser tests that use a database, in Chromium. Needs `make build-web` |
 | `make test-previews` | Run the browser tests beside the web code. Needs `make build-web` |
 
 - `make smoke-services` checks package isolation and tests database loss and
@@ -380,6 +382,10 @@ FastAPI schema without writing files or starting services.
   messages. Use number types that refuse `NaN` and `Infinity`. A new path parameter or
   body type also needs `body_fields()` in `tests/services/test_api_errors.py`.
 - Demo routes take `DemoAccess` from `finance_api/demo.py`.
+- A regular expression over text from people, files or banks must run in linear time, also in
+  the packages and the web app. Python and JavaScript try again from every place where a
+  pattern can start, so avoid nested repeats and a `.*` after a word that can occur many
+  times. Limit how long the text can be, and test with a long one that almost matches.
 - Never log an error's text. Use `service_runtime.logs.describe(error)`. An `ERROR` line
   of a hosted service emails the owner, so log expected trouble as `INFO` or `WARNING`.
 - Keep amounts, names, emails, addresses, keywords and session IDs out of logs and out
@@ -413,7 +419,27 @@ FastAPI schema without writing files or starting services.
 
 ## Code boundaries
 
-The API and worker share only library packages, and never import each other. Keep
-the financial core standard-library only. See
-[ADR 0001](adr/0001-monorepo-and-local-development.md) for the workspace and build
+| Path | Holds |
+| --- | --- |
+| `apps/web` | The website. It reads data only through `packages/api-client` |
+| `services/api`, `services/worker` | The two services. They never import each other |
+| `packages/financial-core` | Every money rule, with the standard library only |
+| `packages/providers` | Plaid, CSV files, the card list and the pretend bank |
+| `packages/service-runtime` | Health checks, database probes and logs of both services |
+| `database` | Tables, migrations, queries, sample data and the commands above |
+| `infrastructure`, `scripts` | Images and deployment, and the checks of hosted environments |
+| `tests` | Tests across the parts. Those of one web page are beside its code |
+
+See [ADR 0001](adr/0001-monorepo-and-local-development.md) for the workspace and build
 decisions.
+
+## Changing the documentation
+
+- A guide says how things are now. Why they are so goes into a
+  [decision record](adr/README.md).
+- Some tests run the commands and SQL in `docs/`, and CI skips them when a pull request
+  changes nothing else. `grep -rlF NAME_OF_THE_FILE tests` lists them. Run those with
+  Docker, such as
+  `.venv/bin/python -m pytest -n 4 tests/finance/postgres_provider_details.py`.
+- Search for a heading's anchor before you rename it. No check finds a broken link.
+- When the demo changes, follow the walkthrough of the [case study](case-study.md) again.

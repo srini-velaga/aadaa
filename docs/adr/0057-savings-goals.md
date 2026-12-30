@@ -16,7 +16,7 @@ The code is `financial_core.goals`.
   which something was added does not count any more. So after a part of this month’s amount, the page
   says that the suggestion is for when nothing else is added this month.
 - **An own amount** replaces the suggestion for this month and in the
-  [monthly plan](https://linear.app/rkive15/issue/RKI-233). Without a date and without an own amount,
+  [monthly plan](0058-monthly-plan.md). Without a date and without an own amount,
   nothing is set aside.
 - **Progress** is typed in too: what was added or taken out, and on which day. Only what is there can
   be taken out.

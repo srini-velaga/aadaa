@@ -9,14 +9,13 @@ the [deployment guide](deployment.md).
 and for anything shared passed. The owner did the sign-in checks by hand and tried
 [going back](#going-back) on 2026-12-25.
 
-**What may go in:** the first check in
-[RKI-92](https://linear.app/rkive15/issue/RKI-92) passed on 2026-12-25, so the owner may
-type in real balances. Real CSV files wait until the version with the upload is online here
-and checked, and real banks may be connected since the second check passed.
+**What may go in:** real balances and real banks, because both checks in
+[RKI-92](https://linear.app/rkive15/issue/RKI-92) passed. A new copy starts with made-up
+data until it has passed the same checks.
 
-Nothing here updates by itself. A merge to main changes only the demo. Once it all works,
-add the bank worker with [Bank updates](bank-updates.md) and the emails about failures
-with [Alerts](alerts.md).
+Nothing here updates by itself. A merge to main changes only the demo. The bank worker in
+[Bank updates](bank-updates.md) and the emails about failures in [Alerts](alerts.md) are
+set up after the steps below.
 
 ## Cost
 

@@ -39,7 +39,7 @@ Mark **Verify affected targets** as required. It is the last job in `.github/wor
 
 | Job | Runs |
 | --- | --- |
-| Code, images and previews | Formatting, types, unit tests, API client drift, web build, `make test-previews`, service images, local startup |
+| Code, images and previews | Formatting, types, unit tests, API client drift, web build, `make test-previews`, service and backup images, local startup |
 | Database tests | `make check-database` |
 | Browser tests | `make check-demo` |
 
@@ -61,6 +61,8 @@ Also select **Require branches to be up to date before merging** when several PR
 | `packages/api-client/` | API client drift, web checks and build |
 | `packages/financial-core/`, `packages/providers/`, `packages/service-runtime/`, `database/` | Both service images, API client drift, web checks and build |
 | README, AGENTS, CONTRIBUTING and `docs/` | Nothing beyond setup and the path selection tests |
+
+Some database tests run commands and SQL from `docs/`, and a pull request that changes only documentation skips them. [Run them yourself](docs/development.md#changing-the-documentation), or the next change of the code fails.
 
 API client drift means `make check-client`: the committed TypeScript client must match the API. Tests are selected by where they live:
 

@@ -2,7 +2,8 @@
 
 For [RKI-196](https://linear.app/rkive15/issue/RKI-196). The owner wants to know what next month
 will probably cost, and how much of the last one was saved. The code is
-`financial_core.looking_ahead`.
+`financial_core.looking_ahead`. What is left of this month is another question, for the
+[monthly plan](0058-monthly-plan.md).
 
 ## The money rule
 

@@ -36,5 +36,5 @@ and costs from USD 25 a month.
 Running the API on Vercel as well would remove one account, but the API already
 builds as a container that any host can run.
 
-OpenTofu, automated deployment, staging and promotion stay in
-[RKI-58](https://linear.app/rkive15/issue/RKI-58).
+Automated deployment came with [0054](0054-publishing-the-demo.md), for the demo only. It also
+says why there is no OpenTofu and no permanent staging copy.
