@@ -940,6 +940,20 @@ def test_browser_says_when_someone_has_no_access_yet(
         page.get_by_role("button", name="Continue with email").click()
         expect(page.get_by_label("Email address")).to_be_focused()
         expect(page.get_by_text("You don't have access yet")).to_have_count(0)
+        # Giving up half-way that fails can be tried again, whatever they press first.
+        email_code(page, next(iter(USERS)))
+        pretend.logout_status = 500
+        page.get_by_role("button", name="Cancel sign-in").click()
+        retry = page.get_by_role("button", name="Retry")
+        expect(retry).to_be_visible()
+        page.get_by_role("button", name="Continue with email").click()
+        expect(retry).to_be_visible()
+        assert open_sessions(admin) == 1
+        pretend.logout_status = 204
+        retry.click()
+        expect(retry).to_have_count(0)
+        expect(page.get_by_role("heading", level=1)).to_be_focused()
+        assert open_sessions(admin) == 0
         browser.close()
 
 

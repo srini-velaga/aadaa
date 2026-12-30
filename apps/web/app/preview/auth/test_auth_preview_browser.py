@@ -255,6 +255,12 @@ def test_passkey_is_canceled(page: Page, preview_base_url: str) -> None:
     _button(page, "Continue with email").click()
     expect(page.get_by_label("Email address")).to_be_focused()
     expect(notice).to_have_count(0)
+    # The next one is said again.
+    _button(page, "Back").click()
+    expect(notice).to_have_count(0)
+    _button(page, "Sign in with a passkey").click()
+    _button(page, "Cancel").click()
+    expect(notice).to_be_focused()
 
     # The device's own prompt can be closed too, which ends in the same place.
     _open(page, preview_base_url, "canceled")

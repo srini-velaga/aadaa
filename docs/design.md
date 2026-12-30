@@ -349,7 +349,7 @@ Each screen has one task, one heading and one filled button, and nothing counts 
 - A refused code is said below its field, which keeps the focus. Once an emailed code is too old, “This code expired” offers a new one or another address, without a field.
 - A passkey that was canceled is a plain notice, not a warning, with “Try passkey again” and email.
 - When a request fails, the button that was pressed tries again. “Retry” is only there when no such button is left, as after a failed sign-out.
-- A returning person goes straight to Overview. Only a first setup ends on “You’re ready”, with the way to Overview and to the sign-in methods in Settings.
+- A returning person goes straight to Overview. Only a first setup ends on “You’re ready”, with the way to Overview and to the sign-in methods in Settings. It tells a new person to wait until their account is open, because every other page would sign them out before that.
 - The focus goes to the field of a form, and otherwise to the heading. What a button waits for is written on it and announced.
 
 [Signing out](../apps/web/app/session/private-shell.tsx) starts at once and never asks first, because signing in again undoes it. The page gives way to “Signing out…” right away. Only when the session is confirmed to be over does sign-in take its place, with “You’re signed out.” above the heading. There is no page in between, and the line is gone after a reload or another visit. A sign-out that fails says so and offers “Retry”, and never claims that it worked. Other tabs say “You signed out in another tab”. Actions that can’t be undone still ask first and need a fresh code.

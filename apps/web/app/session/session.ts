@@ -906,7 +906,7 @@ export function createSession(
       if (snapshot.pendingAction !== "using_passkey") return;
       generation += 1;
       stopAsking();
-      emit({ pendingAction: null, error: CANCELED, statusMessage: null });
+      emit({ pendingAction: null, error: { ...CANCELED }, statusMessage: null });
     },
 
     /** Whether a passkey can't be added before the person has signed in again. */

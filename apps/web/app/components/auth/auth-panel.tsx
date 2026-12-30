@@ -74,6 +74,12 @@ export interface AuthPanelProps extends AuthPanelCallbacks {
   statusMessage?: string | null;
 }
 
+/** Whether no other button of the page does what failed. */
+const needsRetry = (error: AuthErrorState | null) =>
+  error !== null &&
+  error.canRetry &&
+  (!error.during || error.during === "signing_out");
+
 /** What someone who is signed out picked. Nothing yet means the first screen. */
 type View = "email" | "first" | null;
 
@@ -202,7 +208,8 @@ export function AuthPanel({
     setView(next);
     setEmailProblem(null);
     setMoved(true);
-    setReadError(latestError);
+    // Not a sign-out that is still to be tried again, or a start that failed.
+    if (!needsRetry(latestError)) setReadError(latestError);
   }
 
   function submitEmail(event: React.FormEvent<HTMLFormElement>) {
@@ -266,8 +273,7 @@ export function AuthPanel({
 
   const passkeyFailed = error?.during === "using_passkey";
   // Elsewhere the button that failed is still there to press again.
-  const canRetry =
-    error?.canRetry && (!error.during || error.during === "signing_out");
+  const canRetry = needsRetry(error);
 
   return (
     <section
@@ -606,9 +612,12 @@ export function AuthPanel({
         <>
           {title(
             "You’re ready",
-            onUsePasskey
-              ? "In Settings you can add a backup authenticator now, and a passkey after your next sign-in."
-              : "In Settings you can add a backup authenticator.",
+            <>
+              New here? Go on once the person who invited you says that your
+              account is open. In Settings you can then add a backup
+              authenticator
+              {onUsePasskey ? ", and a passkey after your next sign-in" : null}.
+            </>,
           )}
           {/* In place of this page, because Back would only lead here again. */}
           <Link href="/overview" replace className={`${MAIN_BUTTON} mt-6`}>

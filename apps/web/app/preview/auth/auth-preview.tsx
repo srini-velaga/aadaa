@@ -113,7 +113,7 @@ export function AuthPreview({ scene }: { scene: Scene }) {
           }
           onCancelPasskey={() => {
             setPending(null);
-            setError(CANCELED);
+            setError({ ...CANCELED });
           }}
           onResendCode={() => {
             if (state.step === "verification_required")
