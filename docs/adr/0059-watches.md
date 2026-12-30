@@ -12,7 +12,8 @@ Overview. Nothing is watched until someone asks for it.
 - **It counts what the breakdown counts** ([0007](0007-cash-flow-and-transfers.md)): posted spending
   in USD, without transfers and what was left out. Refunds lower it, so it can be below zero.
 - **A merchant** counts with every spelling that the breakdown puts under one vendor, in any
-  category. It is kept as one of its transactions wrote it.
+  category. It is kept as one of its transactions wrote it. A payment to a card that isn't linked
+  belongs to the card and never to a merchant, also when they have the same name.
 - **A category** is one that counts as spending, also a person's own.
 - **A transaction counts once in a watch**, also if its merchant and its category are both in it.
 - **Two watches can count the same transaction.** They are never added up.

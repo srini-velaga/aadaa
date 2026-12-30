@@ -1,12 +1,13 @@
 """What an owner watches. See ADR 0059."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 from financial_core.ledger import Category
 from financial_core.watches import Watch, watched
-from test_breakdown import report, row, usd
+from test_breakdown import CHECKING, report, row, usd
 
 DINING, GROCERIES = Category.DINING, Category.GROCERIES
 
@@ -35,6 +36,23 @@ def test_a_transaction_counts_once_and_a_refund_lowers_it() -> None:
     assert both and both.amount == usd("43")
     everything = watched(month, watch(categories=(DINING, GROCERIES)))
     assert everything and everything.amount == month.spending == usd("143")
+
+
+def test_a_merchant_is_not_the_card_of_the_same_name() -> None:
+    paid = row(
+        "2026-02-03", "-900", Category.CARD_PAYMENT, "Synth Card payment", CHECKING
+    )
+    month = report(
+        [
+            row("2026-02-02", "-20", Category.FEES, "Synth Card"),
+            replace(paid, card="synth card", card_counts=True),
+        ]
+    )["2026-02"]
+    assert month.spending == usd("920")
+    fees = watched(month, watch("Synth Card"))
+    assert fees and fees.amount == usd("20")
+    cards = watched(month, watch(categories=(Category.UNLINKED_CARDS,)))
+    assert cards and cards.amount == usd("900")
 
 
 def test_unknown_is_not_zero() -> None:

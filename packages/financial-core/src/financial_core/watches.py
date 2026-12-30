@@ -53,7 +53,12 @@ class Watch:
 
     def includes(self, row: Transaction) -> bool:
         """Whether it belongs, also when both its vendor and its category do."""
-        return row.shown_category in self.categories or vendor_of(row) in self.vendors
+        if row.shown_category in self.categories:
+            return True
+        # The breakdown groups these by card, which is not a merchant.
+        if row.shown_category == Category.UNLINKED_CARDS:
+            return False
+        return vendor_of(row) in self.vendors
 
 
 def watched(period: PeriodFlow, watch: Watch) -> Share | None:
