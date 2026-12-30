@@ -23,8 +23,9 @@ is $6,000 − $1,500 − $1,800 − $700 = $2,000.
   after a while, such as 10 days for a monthly one. Then it is named, because more seems to be left.
   The same goes at once when its account is closed, except for a bill that the owner set up, because
   it can be paid from elsewhere. For a weekly bill, every day of the month is named.
-  One that posted too late to be found as this bill is spent, so it is not due as well. It needs the
-  same price unless that varies, and the money did not come back.
+  One that posted too late to be found as this bill is spent, so it is not due as well, as in
+  [0056](0056-cash-ahead.md). A bill that has stopped is named for one more month, because it can
+  have come in a way that was not found. The owner can then pick its payments.
   One that posted and is no spending, because the owner left it out or it is a transfer, is not due.
   While a payment is pending or waits for an answer, it is not spent yet and its bill stays due
   for as long as that takes in this month. This goes for one that was not expected any more, too.

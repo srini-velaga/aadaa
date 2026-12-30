@@ -548,3 +548,11 @@ def test_nothing_waits_for_a_closed_account_that_the_other_one_has() -> None:
     into = row("2027-01-01", "500", Category.TRANSFER, "Move", CHECKING)
     today = date(2027, 1, 1)
     assert ahead([into], accounts=accounts, planned=[move], today=today).done
+
+
+def test_a_bill_that_came_very_late_is_not_expected_again() -> None:
+    today = date(2027, 1, 8)
+    assert changes(of(ahead(rent(), today=today)))[0] == "Jan 8 1000"
+    paid = row("2027-01-07", "-2200", Category.HOUSING, "Oak Homes", CHECKING)
+    checking = of(ahead([*rent(), paid], today=today))
+    assert not [event for event in checking.events if event.day.month == 1]

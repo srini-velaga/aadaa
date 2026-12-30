@@ -241,7 +241,7 @@ it("names what does not count any more", () => {
     ),
   ).toEqual([
     "ACME is paused, so no pay is expected from there.",
-    "Oak Homes did not come, so $1,700.00 for Jan 5 is not taken off.",
+    "Oak Homes did not come as expected, so $1,700.00 for Jan 5 is not taken off.",
     "Piano School is in a closed account, so $150.30 for Jan 4, Jan 11 and Jan 18 is not taken off.",
     "Your planned payment of $1,200.00 for Jan 28 counts as spent once posted.",
     "Nothing is reserved this month for Trip.",

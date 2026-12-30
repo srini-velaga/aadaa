@@ -4,6 +4,7 @@ It starts from a balance that is known and adds only movements that have a date.
 expects never enters a balance, income, spending or net worth.
 """
 
+from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -28,6 +29,7 @@ from financial_core.schedules import (
     payee_words,
     ratio,
     times_as_much,
+    without_refunds,
 )
 
 DAYS = 30
@@ -229,7 +231,7 @@ def cash_ahead(
     day, the last reading of each account, and the bank's transactions that could not
     be saved.
     """
-    accounts, planned = list(accounts), list(planned)
+    accounts, bills, planned = list(accounts), list(bills), list(planned)
     rows = [row for row in transactions if row.amount.currency == "USD"]
     until = today + timedelta(days=DAYS)
     end = until + timedelta(days=1)
@@ -296,6 +298,7 @@ def cash_ahead(
         if row.amount.amount < 0 and (row.pending or row.id not in income.spent)
     ]
     due = without_paid(due_payments(bills, date.min, end), leaves)
+    due = without_paid_late(list(due), rows, bills, income)
 
     events: dict[UUID, list[Event]] = {}
 
@@ -501,6 +504,26 @@ def without_paid(
             found.add(at)
             used.add(row_id)
     return (each for at, each in enumerate(due) if at not in found)
+
+
+def without_paid_late(
+    due: Sequence[tuple[date, RecurringPayment]],
+    transactions: Iterable[Transaction],
+    bills: Iterable[RecurringPayment],
+    income: Income,
+) -> Iterator[tuple[date, RecurringPayment]]:
+    """Leave out each bill whose payment came too late to be found as this bill.
+
+    It counts as spending, so the bill would be taken off twice. One that was paid back
+    is no payment.
+    """
+    found = {row.id for bill in bills for row in bill.payments}
+    spent: dict[str | None, list[Transaction]] = defaultdict(list)
+    for row in transactions:
+        if row.id in income.spent:
+            spent[vendor_key(row.merchant)].append(row)
+    kept = (row for rows in spent.values() for row in without_refunds(rows))
+    return without_paid(due, [row for row in kept if row.id not in found], spent=True)
 
 
 def _account(

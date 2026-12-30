@@ -198,7 +198,7 @@ function byId<Day extends { id: string }>(days: Day[]) {
 function missedBills(missed: MonthlyPlan["missed_bills"]) {
   return byId(missed).map((days) => {
     const [{ name, closed }] = days;
-    const why = closed ? "is in a closed account" : "did not come";
+    const why = closed ? "is in a closed account" : "did not come as expected";
     const dates = listed(days.map(({ due_on }) => dayLabel(due_on)));
     return `${name || "A bill"} ${why}, so ${money(`${total(days)}`)} for ${dates} is not taken off.`;
   });

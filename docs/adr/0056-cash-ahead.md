@@ -20,7 +20,8 @@ that is known and with movements that have a date. The code is `financial_core.c
   counts today. A pending charge of the same payee, near the day of the bill or as late as it is waited for, and at most twice or
   half of the last one or of what is expected, is that bill, so only the charge counts. It can be in another account, such as a
   card. So is one that posted and is no spending, because the owner left it
-  out or it is a transfer.
+  out or it is a transfer. So is one that posted too late to be found as this bill, on or after its
+  day, with the same price unless that varies, if the money did not come back.
 - **Pay** is what the owner confirmed in [0055](0055-paydays.md), on its day. Late pay does not count
   until it posts. Regular pay that nobody confirmed is named and does not count.
 - **Card payments and transfers** count only if the owner plans them: how much, on which day, from

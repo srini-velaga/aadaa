@@ -4,7 +4,6 @@ It is a plan that the owner turned on, and no promise that money is safe to spen
 other figure comes from it.
 """
 
-from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -13,14 +12,12 @@ from enum import StrEnum
 from uuid import UUID
 
 from financial_core.accounts import Money
-from financial_core.breakdown import vendor_key
-from financial_core.cash_ahead import FRESH_BANK, without_paid
+from financial_core.cash_ahead import FRESH_BANK, without_paid, without_paid_late
 from financial_core.cash_flow import INTERNAL, CashFlow
 from financial_core.goals import GoalAhead, month_of, reserved
 from financial_core.ledger import Transaction, Unsaved
 from financial_core.paydays import ExpectedPay, Income, PaydayState, SuggestedPay
 from financial_core.recurring import RecurringPayment, due_payments
-from financial_core.schedules import without_refunds
 
 ZERO = Money(Decimal(0), "USD")
 
@@ -146,7 +143,7 @@ def monthly_plan(
         for day in bill.given_up(today)
         if day + bill.rhythm.late >= start and day < end
     ]
-    # Only due once there is a payment for it. It is no news in a later month.
+    # Only due once there is a payment for it.
     again = [
         (day, bill)
         for bill in over
@@ -188,32 +185,21 @@ def monthly_plan(
     all_due = [*gone, *again, *due_payments(bills, date.min, end)]
     all_due.sort(key=lambda found: (found[0], found[1].id))
     left = list(without_paid(all_due, unspent))
-    # One that came too late to be found as its bill is spent, so it is not due as well.
-    # It can have come last month. One that was paid back is no payment.
-    found = {row.id for bill in bills for row in bill.payments}
-    spent: dict[str | None, list[Transaction]] = defaultdict(list)
-    for row in transactions:
-        if row.id in income.spent:
-            spent[vendor_key(row.merchant)].append(row)
-    paid = [
-        row
-        for rows in spent.values()
-        for row in without_refunds(rows)
-        if row.id not in found
-    ]
-    left = list(without_paid(left, paid, spent=True))
-    # A bill that seems to have stopped only because it came so late still goes on.
-    missed = [(b.following, b) for b in over if b.stopped and not b.closed]
-    never = {bill.id for _, bill in without_paid(missed, paid, spent=True)}
-    goes_on = {bill.id for _, bill in missed} - never
+    left = list(without_paid_late(left, transactions, bills, income))
     unpaid = without_paid(left, waiting)
     dropped = {
         (day, bill.id)
         for day, bill in unpaid
-        if (bill.stopped and bill.id not in goes_on) or day + bill.rhythm.late < today
+        if bill.stopped or day + bill.rhythm.late < today
     }
     due = [(day, bill) for day, bill in left if (day, bill.id) not in dropped]
-    named = goes_on | {bill.id for _, bill in gone}
+    # One that stopped last month is still news, because it may only have come late.
+    news = month_of(start - timedelta(days=1))
+    named = {bill.id for _, bill in gone} | {
+        bill.id
+        for bill in over
+        if bill.stopped and bill.following + bill.rhythm.late >= news
+    }
     never_came = [
         (day, bill)
         for day, bill in left
