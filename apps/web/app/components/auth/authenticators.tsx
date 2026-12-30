@@ -29,10 +29,14 @@ const added = (iso: string) =>
 /** The authenticators of the person who is signed in. Key it by session. */
 export function Authenticators({
   actions,
+  part = false,
 }: {
+  /** Inside a section of Settings, not a tile of its own. */
+  part?: boolean;
   actions: Session["authenticators"];
 }) {
   const headingId = useId();
+  const Heading = part ? "h3" : "h2";
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [list, setList] = useState<Authenticator[] | null>(null);
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
@@ -87,6 +91,8 @@ export function Authenticators({
   function finish(message: string | null) {
     begin(null);
     setNotice(message);
+    // The old list must not be used while the new one is on its way.
+    if (message) setList(null);
     void load();
     headingRef.current?.focus();
   }
@@ -113,16 +119,16 @@ export function Authenticators({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className={`${TILE_CLASS} mt-4 text-ink`}
+      className={part ? "text-ink" : `${TILE_CLASS} mt-4 text-ink`}
     >
-      <h2
+      <Heading
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className={`${part ? "text-lg" : "text-2xl"} w-fit rounded-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink`}
       >
         Authenticator apps
-      </h2>
+      </Heading>
       <p
         role="status"
         className={

@@ -384,41 +384,14 @@ def test_preserves_sign_out_mfa_retry_and_isolation_boundaries(
         page.wait_for_timeout(100)
         assert page.get_by_role("button", name="Retry", exact=True).count() == 0
 
-        # Sign-out Cancel clears stale retry and restores focus to Sign out.
-        page.get_by_role("button", name="Sign-out dialog").click()
-        page.get_by_role("alertdialog").wait_for()
+        # A failed sign-out says so, and Retry finishes it.
+        page.get_by_role("button", name="Signed in").click()
         page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Confirm sign out").click()
+        page.get_by_role("button", name="Sign out", exact=True).click()
         page.get_by_role("alert").filter(
             has_text="Action could not be completed"
         ).wait_for()
-        page.get_by_role("button", name="Cancel").click()
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        assert (
-            page.evaluate("document.activeElement?.textContent?.trim()") == "Sign out"
-        )
-
-        # Sign-out Escape (error alert focused) clears stale retry and restores focus.
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("alertdialog").wait_for()
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Confirm sign out").click()
-        page.get_by_role("alert").filter(
-            has_text="Action could not be completed"
-        ).wait_for()
-        page.keyboard.press("Escape")
-        page.wait_for_timeout(100)
-        assert page.get_by_role("button", name="Retry", exact=True).count() == 0
-        assert (
-            page.evaluate("document.activeElement?.textContent?.trim()") == "Sign out"
-        )
-
-        # Normal sign-out Retry without Cancel still succeeds.
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("alertdialog").wait_for()
-        page.get_by_label("Simulate next error").check()
-        page.get_by_role("button", name="Confirm sign out").click()
+        assert page.get_by_text("You’re signed out.").count() == 0
         page.get_by_role("button", name="Retry", exact=True).click()
         page.get_by_role("heading", name="Sign in to aadaa").wait_for()
 

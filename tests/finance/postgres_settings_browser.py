@@ -18,6 +18,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     auth,
     choose_settings,
     email_code,
+    open_section,
     profile,
     running,
     sign_in,
@@ -34,6 +35,7 @@ def open_settings(page: Page, url: str, email: str) -> None:
     page.goto(url + "/sign-in")
     sign_in(page, email)
     page.goto(url + "/settings")
+    open_section(page, "Privacy & data")
 
 
 def end_session(page: Page) -> None:
@@ -89,7 +91,8 @@ def test_browser_export_and_deletion(
         start.click()
         expect(code).to_be_focused()
         main.get_by_role("button", name="Cancel").click()
-        expect(main.get_by_role("heading", name="Download your data")).to_be_focused()
+        expect(start).to_be_focused()
+        expect(start).to_have_attribute("aria-expanded", "false")
         start.click()
         page.keyboard.type("000000")
         page.keyboard.press("Enter")
@@ -99,7 +102,7 @@ def test_browser_export_and_deletion(
         with page.expect_download() as download:
             page.keyboard.press("Enter")
         expect(
-            main.get_by_role("region", name="Download your data").get_by_role("status")
+            main.get_by_role("region", name="Download my data").get_by_role("status")
         ).to_contain_text("has started")
         name = download.value.suggested_filename
         assert re.fullmatch(r"aadaa-export-\d{4}-\d\d-\d\d\.zip", name)
@@ -143,7 +146,7 @@ def test_browser_export_and_deletion(
         page.route("**/api/private/v1/me?*", held.append, times=1)
         with page.expect_request("**/api/private/v1/me?*"):
             page.keyboard.press("Enter")
-        page.get_by_role("link", name="Read the privacy policy").click()
+        page.get_by_role("link", name="Privacy policy").click()
         expect(page).to_have_url(url + "/privacy")
         held[0].continue_()
         done = main.get_by_role("heading", name="Your data is being deleted")
@@ -182,7 +185,8 @@ def test_browser_export_and_deletion(
             choose_settings(page)
             expect(main).to_contain_text("asking for the deletion")
             delete = main.get_by_role("button", name="Delete everything", exact=True)
-            expect(delete).to_be_disabled()
+            # Settings opens where the request is.
+            expect(delete).to_have_attribute("aria-disabled", "true")
 
         held.clear()
         page.route("**/api/private/v1/me/confirmations", held.append, times=1)
@@ -214,6 +218,7 @@ def test_browser_export_and_deletion(
         main.get_by_role("link", name="sign in").click()
         sign_in(page, second)
         choose_settings(page)
+        open_section(page, "Privacy & data")
         page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
         with page.expect_request("**/api/private/v1/me?*"):
@@ -236,6 +241,7 @@ def test_browser_export_and_deletion(
         with page.expect_response("**/api/private/v1/page-openings"):
             page.goto(url + "/settings")
 
+        open_section(page, "Privacy & data")
         page.route("**/api/private/v1/me?*", fail, times=1)
         open_deletion()
         try_to_delete()

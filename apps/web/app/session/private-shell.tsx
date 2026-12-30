@@ -18,6 +18,7 @@ import {
 } from "../(shell)/settings/deletion";
 import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
+import { TILE_CLASS } from "../components/transactions/transactions.styles";
 import { AppShell } from "../components/shell/app-shell";
 import { payment, quarter, dropBank } from "../(shell)/accounts/handover";
 import { dropHandOver } from "../(shell)/transactions/handover";
@@ -40,11 +41,10 @@ const SignInSteps = lazy(() =>
 function SignedOut({
   config,
   leaving,
-  onSignedOut,
 }: {
   config: SignInConfig;
+  /** While a sign-out that began here is on its way, there is nothing to sign in to. */
   leaving: boolean;
-  onSignedOut: () => void;
 }) {
   const deletion = shownDeletion(useDeletion());
   if (deletion)
@@ -66,13 +66,15 @@ function SignedOut({
     );
   return (
     <PublicFrame title="Sign in">
-      <Suspense fallback={<SessionStatus error={null} />}>
-        <SignInSteps
-          config={config}
-          leaving={leaving}
-          onSignedOut={onSignedOut}
-        />
-      </Suspense>
+      {leaving ? (
+        <p role="status" className={TILE_CLASS}>
+          Signing out…
+        </p>
+      ) : (
+        <Suspense fallback={<SessionStatus error={null} />}>
+          <SignInSteps config={config} />
+        </Suspense>
+      )}
     </PublicFrame>
   );
 }
@@ -92,22 +94,20 @@ export function PrivateShell({
   const pathname = usePathname();
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
-  function leave() {
-    // What is known about a deletion they asked for is already in this page's place.
-    if (!shownDeletion(lastDeletion())) router.push("/");
-  }
-  async function signOut() {
-    if (!session) return;
-    const from = window.location.pathname;
-    // The sign-in step that takes this page's place finishes a sign-out that failed.
+  function signOut() {
+    // The menu is gone at once, but a second press can still be on its way.
+    if (!session?.getSnapshot().sessionId) return;
     setLeaving(true);
-    await session.signOut();
-    const { flow, pendingAction, error } = session.getSnapshot();
-    const ended = flow?.step === "signed_out" && flow.reason;
-    // A failure stays on this page, where the sign-in step offers to try again.
-    if (ended !== "user_signed_out" || pendingAction || error) return;
-    if (window.location.pathname === from) leave();
+    void session.signOut();
   }
+  const confirmed =
+    snapshot.flow?.step === "signed_out" &&
+    snapshot.flow.reason === "user_signed_out";
+  useEffect(() => {
+    // What is known about a deletion they asked for is already in this page's place.
+    if (leaving && confirmed && !shownDeletion(lastDeletion()))
+      router.replace("/sign-in");
+  }, [leaving, confirmed, router]);
   useEffect(() => {
     if (pathname !== "/transactions") dropHandOver();
     if (pathname !== "/accounts") {
@@ -140,9 +140,17 @@ export function PrivateShell({
     if (signedIn && session) return recordPage(session, pathname);
   }, [signedIn, session, pathname]);
   if (signedOut)
-    return <SignedOut config={config} leaving={leaving} onSignedOut={leave} />;
+    return (
+      <SignedOut
+        config={config}
+        // After a failure, the sign-in step in this page's place offers to try again.
+        leaving={
+          leaving && (confirmed || snapshot.pendingAction === "signing_out")
+        }
+      />
+    );
   return (
-    <AppShell signOut={() => void signOut()} hideMenu={!signedIn}>
+    <AppShell signOut={signOut} hideMenu={!signedIn}>
       {config.passkeys && signedIn && session ? (
         <PasskeyOffer key={snapshot.sessionId} session={session} />
       ) : null}

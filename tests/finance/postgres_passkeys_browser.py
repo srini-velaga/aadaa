@@ -148,11 +148,8 @@ def test_passkeys(
         def sign_out() -> None:
             page.goto(f"{SITE}/sign-in")
             page.get_by_role("button", name="Sign out", exact=True).click()
-            sure = page.get_by_role("alertdialog")
-            sure.get_by_role("button", name="Sign out").click()
-            page.wait_for_url(re.compile(r"/$"))
+            page.get_by_text("You’re signed out.").wait_for()
             assert session() is None
-            page.goto(f"{SITE}/sign-in")
 
         alert = page.locator("main [role=alert]")
         passkeys = page.get_by_role("region", name="Passkeys")

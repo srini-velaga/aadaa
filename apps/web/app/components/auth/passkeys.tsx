@@ -35,12 +35,16 @@ const added = (iso: string) =>
 export function Passkeys({
   session,
   supported,
+  part = false,
 }: {
+  /** Inside a section of Settings, not a tile of its own. */
+  part?: boolean;
   session: Session;
   /** Whether this browser can make one. */
   supported: boolean;
 }) {
   const headingId = useId();
+  const Heading = part ? "h3" : "h2";
   const headingRef = useRef<HTMLHeadingElement>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState<Passkey[] | null>(null);
@@ -78,6 +82,8 @@ export function Passkeys({
   function finish(message: string | null) {
     begin(null);
     setNotice(message);
+    // The old list must not be used while the new one is on its way.
+    if (message) setList(null);
     void load();
     headingRef.current?.focus();
   }
@@ -124,16 +130,16 @@ export function Passkeys({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className={`${TILE_CLASS} mt-4 text-ink`}
+      className={part ? "text-ink" : `${TILE_CLASS} mt-4 text-ink`}
     >
-      <h2
+      <Heading
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className="w-fit rounded-lg text-2xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+        className={`${part ? "text-lg" : "text-2xl"} w-fit rounded-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink`}
       >
         Passkeys
-      </h2>
+      </Heading>
       <p className="mt-3 text-sm leading-6 text-muted">
         Sign in with your face, your fingerprint or your device’s PIN instead of
         two codes. The codes keep working too.

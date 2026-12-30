@@ -129,7 +129,6 @@ export function AuthPreviewClient() {
           statusMessage={snapshot.statusMessage}
           initialEmail={snapshot.initialEmail}
           initialCode={snapshot.initialCode}
-          initialSignOutDialogOpen={snapshot.initialSignOutDialogOpen}
           onSignIn={(input) => controller.signIn(input)}
           onEmailChange={() => controller.invalidateSignInRetry()}
           onResendVerification={() => controller.resendVerification()}
@@ -141,7 +140,6 @@ export function AuthPreviewClient() {
           onRetry={() => controller.retry()}
           onBackToSignIn={() => controller.backToSignIn()}
           onSignOut={() => controller.signOut()}
-          onCancelSignOut={() => controller.cancelSignOut()}
         />
 
         <aside

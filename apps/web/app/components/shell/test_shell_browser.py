@@ -172,10 +172,10 @@ def test_menu_stays_at_the_bottom_of_a_phone(page: Page, text: str) -> None:
 def test_menu_never_covers_the_focused_control(page: Page) -> None:
     page.set_viewport_size({"width": 360, "height": 640})
     page.goto("/settings", wait_until="networkidle")
-    link = page.get_by_role("link", name="Read the privacy policy")
+    link = page.locator("summary").filter(has_text="Privacy policy")
     nav = main_nav(page)
-    # The tile above it is taller than this window.
-    page.add_style_tag(content="section[aria-labelledby^=appearance] { display: none }")
+    # The section above it is taller than this window.
+    page.add_style_tag(content="#appearance { display: none }")
     # Inside the window but behind the menu, so a browser alone sees no need to scroll.
     down = box(nav)["y"] + 8 - box(link)["y"]
     page.add_style_tag(content=f"main {{ padding: {down}px 0 600px }}")
@@ -211,7 +211,7 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     skip = page.get_by_role("link", name="Skip to main content")
     demo = page.get_by_role("button", name="Demo", exact=True)
     built = page.get_by_role("link", name="How it was built")
-    privacy = page.get_by_role("link", name="Read the privacy policy")
+    appearance, privacy = page.locator("summary").all()
     expect(skip).not_to_be_in_viewport()
     expect(built).to_be_hidden()
     assert box(demo)["height"] >= 44
@@ -245,49 +245,58 @@ def test_keyboard_order_and_skip_link(page: Page, width: int) -> None:
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Profile")).to_be_focused()
     page.keyboard.press("Tab")
+    expect(appearance).to_be_focused()
+    page.keyboard.press("Tab")
     expect(page.get_by_role("radio", name="System")).to_be_focused()
     page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
-    page.keyboard.press("Tab")
-    expect(page.get_by_role("button", name="Check API")).to_be_focused()
 
     skip.focus()
     page.keyboard.press("Enter")
     expect(page.get_by_role("main")).to_be_focused()
     expect(skip).not_to_be_in_viewport()
     page.keyboard.press("Tab")
+    expect(appearance).to_be_focused()
+    page.keyboard.press("Tab")
     expect(page.get_by_role("radio", name="System")).to_be_focused()
     page.keyboard.press("Tab")
     expect(privacy).to_be_focused()
-    page.keyboard.press("Tab")
-    expect(page.get_by_role("button", name="Check API")).to_be_focused()
 
 
-@pytest.mark.parametrize("width", [360, 1280])
-def test_check_api_on_settings(page: Page, width: int) -> None:
+@pytest.mark.parametrize("width", [320, 1280])
+def test_settings_sections_open_one_at_a_time(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/settings", wait_until="networkidle")
-    button = page.get_by_role("button", name="Check API")
-    assert box(button)["height"] >= 44
-
-    # The skip link, the logo, the navigation, the Demo and profile buttons,
-    # the appearance, the privacy policy, then the button.
-    for _ in range(len(ROUTES) + 7):
-        page.keyboard.press("Tab")
-    expect(button).to_be_focused()
-    outline = """e => {
-        const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(e);
-        return [outlineStyle, outlineWidth, outlineOffset];
-    }"""
-    assert button.evaluate(outline) == ["solid", "2px", "2px"]
-
-    page.keyboard.press("Enter")
-    expect(page.get_by_role("main").get_by_role("status")).to_have_text(
-        "API unavailable"
+    main = page.get_by_role("main")
+    expect(main.get_by_role("heading", level=2)).to_have_text(
+        ["Appearance", "Privacy policy"]
     )
+    appearance = main.get_by_role("radio", name="System")
+    privacy = main.get_by_role("link", name="Privacy policy")
+    expect(appearance).to_be_visible()
+    expect(privacy).to_be_hidden()
+    first, second = main.locator("summary").all()
+    for line in (first, second):
+        assert box(line)["height"] >= 44
+    second.focus()
+    page.keyboard.press("Enter")
+    expect(privacy).to_be_visible()
+    expect(appearance).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    page.keyboard.press("Enter")
+    expect(privacy).to_be_hidden()
+    first.click()
+    expect(appearance).to_be_visible()
 
-    page.goto("/overview", wait_until="networkidle")
-    expect(page.get_by_role("button", name="Check API")).to_have_count(0)
+    # A link to a section opens it, also from a page that is open already.
+    page.goto("/settings#privacy")
+    expect(privacy).to_be_visible()
+    expect(appearance).to_be_hidden()
+    expect(second).to_be_focused()
+
+    # Nothing here is for operators or for someone who is signed in.
+    for name in ("Check API", "Sign out", "Download my data", "Delete everything"):
+        expect(page.get_by_text(name)).to_have_count(0)
 
 
 def test_current_page_follows_client_navigation(page: Page) -> None:

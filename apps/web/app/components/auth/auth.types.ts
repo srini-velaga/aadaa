@@ -3,7 +3,13 @@ export type MfaMethod = "authenticator" | "recovery_code";
 export type MfaChallengeStatus = "active" | "invalid" | "expired";
 
 export type SignedOutReason =
-  "user_signed_out" | "session_expired" | "inactive" | "no_access";
+  /** Asked for in this tab, and confirmed. */
+  | "user_signed_out"
+  /** Another tab of this browser signed out. Only that one hears of a failure. */
+  | "signed_out_elsewhere"
+  | "session_expired"
+  | "inactive"
+  | "no_access";
 
 export interface AuthPreviewUser {
   /** Synthetic display name (never real user data). Preview only. */
@@ -120,7 +126,6 @@ export interface AuthPanelCallbacks {
   onRetry?: () => void | Promise<void>;
   onBackToSignIn?: () => void;
   onSignOut?: () => void | Promise<void>;
-  onCancelSignOut?: () => void;
 }
 
 export type AuthFieldValidationResult =

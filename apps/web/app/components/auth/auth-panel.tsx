@@ -53,7 +53,6 @@ export interface AuthPanelProps extends AuthPanelCallbacks {
   statusMessage?: string | null;
   initialEmail?: string;
   initialCode?: string;
-  initialSignOutDialogOpen?: boolean;
 }
 
 const FLOW_STEPS: Array<{
@@ -90,7 +89,10 @@ function getInlineStatusAnnouncement(
     return copy.pending[pendingAction];
   }
   if (state.step === "signed_out" && state.reason === "user_signed_out") {
-    return copy.signedOut.announcement;
+    return copy.signedOut;
+  }
+  if (state.step === "signed_out" && state.reason === "signed_out_elsewhere") {
+    return copy.elsewhere.announcement;
   }
   if (state.step === "signed_out" && state.reason === "session_expired") {
     return copy.expired.announcement;
@@ -165,7 +167,6 @@ export function AuthPanel({
   statusMessage = null,
   initialEmail = "",
   initialCode = "",
-  initialSignOutDialogOpen = false,
   onSignIn,
   onUsePasskey,
   onEmailChange,
@@ -181,7 +182,6 @@ export function AuthPanel({
   onRetry,
   onBackToSignIn,
   onSignOut,
-  onCancelSignOut,
 }: AuthPanelProps) {
   const copy = live ? LIVE_COPY : PREVIEW_COPY;
   const isHydrated = useSyncExternalStore(
@@ -193,9 +193,6 @@ export function AuthPanel({
   const [codeDraft, setCodeDraft] = useState(initialCode);
   const [emailFieldError, setEmailFieldError] = useState<string | null>(null);
   const [codeFieldError, setCodeFieldError] = useState<string | null>(null);
-  const [signOutDialogOpen, setSignOutDialogOpen] = useState(
-    initialSignOutDialogOpen,
-  );
   const [prevStep, setPrevStep] = useState(state.step);
 
   if (prevStep !== state.step) {
@@ -208,9 +205,6 @@ export function AuthPanel({
     if (prevStep === "authenticated" && state.step === "signed_out") {
       setEmailDraft("");
     }
-    if (state.step !== "authenticated") {
-      setSignOutDialogOpen(false);
-    }
   }
 
   const headingId = useId();
@@ -220,16 +214,13 @@ export function AuthPanel({
   const codeInputId = useId();
   const codeHintId = useId();
   const codeErrorId = useId();
-  const signOutTitleId = useId();
-  const signOutDescId = useId();
+  const noticeId = useId();
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
   const requestNewCodeRef = useRef<HTMLButtonElement>(null);
   const errorAlertRef = useRef<HTMLDivElement>(null);
-  const signOutTriggerRef = useRef<HTMLButtonElement>(null);
-  const cancelSignOutRef = useRef<HTMLButtonElement>(null);
 
   const hasMountedRef = useRef(false);
   const prevStepRef = useRef<AuthFlowState["step"]>(state.step);
@@ -237,12 +228,13 @@ export function AuthPanel({
     state.step === "mfa_challenge" ? state.challengeStatus : null,
   );
   const prevErrorMessageRef = useRef<string | null>(error?.message ?? null);
-  const prevDialogOpenRef = useRef(signOutDialogOpen);
 
   const isBusy = pendingAction !== null;
-  const dialogVisible = state.step === "authenticated" && signOutDialogOpen;
+  const endedBecause = state.step === "signed_out" ? state.reason : undefined;
+  const justSignedOut =
+    endedBecause === "user_signed_out" && !isBusy && !error && !statusMessage;
 
-  // Move keyboard focus intentionally when views, challenge states, errors, or dialogs change.
+  // Move keyboard focus intentionally when views, challenge states, or errors change.
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -290,18 +282,10 @@ export function AuthPanel({
     prevErrorMessageRef.current = currentErrorMessage;
   }, [error]);
 
+  // Also on arrival from another page. The notice describes the heading, so both are read.
   useEffect(() => {
-    if (dialogVisible && !prevDialogOpenRef.current) {
-      cancelSignOutRef.current?.focus();
-    } else if (
-      !dialogVisible &&
-      prevDialogOpenRef.current &&
-      state.step === "authenticated"
-    ) {
-      signOutTriggerRef.current?.focus();
-    }
-    prevDialogOpenRef.current = dialogVisible;
-  }, [dialogVisible, state.step]);
+    if (justSignedOut) headingRef.current?.focus();
+  }, [justSignedOut]);
 
   function handleSignInSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -344,36 +328,24 @@ export function AuthPanel({
     });
   }
 
-  function handleCancelSignOut() {
-    setSignOutDialogOpen(false);
-    onCancelSignOut?.();
-  }
-
-  function handlePanelKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape" && dialogVisible && !isBusy) {
-      event.stopPropagation();
-      handleCancelSignOut();
-    }
-  }
-
   const liveAnnouncement = getInlineStatusAnnouncement(
     pendingAction,
     statusMessage,
     state,
     copy,
   );
-  const ended = {
-    session_expired: copy.expired,
-    inactive: copy.inactive,
-    no_access: copy.noAccess,
-    user_signed_out: copy.signedOut,
-  }[(state.step === "signed_out" && state.reason) || "user_signed_out"];
+  const ended =
+    endedBecause && endedBecause !== "user_signed_out"
+      ? {
+          session_expired: copy.expired,
+          inactive: copy.inactive,
+          no_access: copy.noAccess,
+          signed_out_elsewhere: copy.elsewhere,
+        }[endedBecause]
+      : null;
+  // A sign-out that failed has an error, and never also a notice that it worked.
   const showSuccessNotice =
-    !isBusy &&
-    Boolean(
-      statusMessage ||
-      (state.step === "signed_out" && state.reason !== undefined),
-    );
+    !isBusy && Boolean(statusMessage || (endedBecause && !error));
 
   // Live sign-in has no hints, because they only offer sample values.
   const describe = (hintId: string, errorId: string, hasError: boolean) =>
@@ -394,12 +366,19 @@ export function AuthPanel({
   const mfaHasError = Boolean(codeFieldError || isMfaInvalid);
   const describedByCode = describe(codeHintId, codeErrorId, mfaHasError);
 
+  // There is nothing to sign in to until the session has ended.
+  if (state.step === "signed_out" && pendingAction === "signing_out")
+    return (
+      <p role="status" className={`${TILE_CLASS} w-full text-ink`}>
+        {liveAnnouncement}
+      </p>
+    );
+
   return (
     <section
       aria-labelledby={headingId}
       // Not while something asks the person, because a screen reader may skip a busy part.
       aria-busy={isBusy && !statusMessage ? "true" : undefined}
-      onKeyDown={handlePanelKeyDown}
       className={`${TILE_CLASS} w-full min-w-0 text-ink`}
     >
       <StepProgress currentStep={state.step} lastStep={copy.lastStep} />
@@ -432,13 +411,13 @@ export function AuthPanel({
               className="mt-0.5 shrink-0 text-action"
             />
             <div className="min-w-0">
-              {!statusMessage && state.step === "signed_out" && state.reason ? (
+              {!statusMessage && ended ? (
                 <>
                   <p className="font-medium">{ended.title}</p>
                   <p className="mt-0.5 text-muted">{ended.detail}</p>
                 </>
               ) : (
-                <span>{liveAnnouncement}</span>
+                <span id={noticeId}>{liveAnnouncement}</span>
               )}
             </div>
           </>
@@ -486,6 +465,7 @@ export function AuthPanel({
             id={headingId}
             ref={headingRef}
             tabIndex={-1}
+            aria-describedby={justSignedOut ? noticeId : undefined}
             className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
           >
             Sign in to aadaa
@@ -1092,81 +1072,15 @@ export function AuthPanel({
             </div>
           </dl>
 
-          {!dialogVisible ? (
-            <div className="mt-6">
-              <button
-                ref={signOutTriggerRef}
-                type="button"
-                disabled={isBusy}
-                onClick={() => setSignOutDialogOpen(true)}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-              >
-                <LogOut size={16} aria-hidden="true" />
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <div
-              role="alertdialog"
-              aria-labelledby={signOutTitleId}
-              aria-describedby={signOutDescId}
-              className="mt-6 rounded-2xl border border-warning bg-caution p-5"
-            >
-              <h3
-                id={signOutTitleId}
-                className="font-semibold text-2xl tracking-tight text-ink"
-              >
-                Sign out of aadaa?
-              </h3>
-              <p
-                id={signOutDescId}
-                className="mt-2 text-sm leading-6 text-muted"
-              >
-                {copy.signOut}
-              </p>
-
-              <fieldset
-                disabled={isBusy}
-                className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-end"
-              >
-                <legend className="sr-only">Sign-out confirmation</legend>
-                <button
-                  ref={cancelSignOutRef}
-                  type="button"
-                  onClick={handleCancelSignOut}
-                  className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-muted bg-white px-5 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCodeDraft("");
-                    setEmailFieldError(null);
-                    setCodeFieldError(null);
-                    void onSignOut?.();
-                  }}
-                  className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-                >
-                  {pendingAction === "signing_out" ? (
-                    <>
-                      <Loader2
-                        size={15}
-                        aria-hidden="true"
-                        className="motion-safe:animate-spin"
-                      />
-                      Signing out…
-                    </>
-                  ) : (
-                    <>
-                      <LogOut size={15} aria-hidden="true" />
-                      Confirm sign out
-                    </>
-                  )}
-                </button>
-              </fieldset>
-            </div>
-          )}
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void onSignOut?.()}
+            className="mt-6 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+          >
+            <LogOut size={16} aria-hidden="true" />
+            Sign out
+          </button>
         </div>
       ) : null}
     </section>

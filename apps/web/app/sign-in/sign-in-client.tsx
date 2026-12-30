@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { lastDeletion, shownDeletion } from "../(shell)/settings/deletion";
 import { Authenticators } from "../components/auth/authenticators";
 import { Passkeys } from "../components/auth/passkeys";
@@ -20,8 +20,10 @@ export function SignInClient({ config }: { config: SignInConfig }) {
   const step = snapshot.flow?.step;
   const [lastStep, setLastStep] = useState(step);
   const [entering, setEntering] = useState(false);
+  const [leftHere, setLeftHere] = useState(false);
   if (step !== lastStep) {
     setLastStep(step);
+    setLeftHere(lastStep === "authenticated" && step === "signed_out");
     // A first setup ends here instead, where a backup can be added at once.
     setEntering(
       step === "authenticated" &&
@@ -33,10 +35,26 @@ export function SignInClient({ config }: { config: SignInConfig }) {
     if (entering) router.replace("/overview");
   }, [entering, router]);
 
-  function leave() {
+  const confirmed =
+    snapshot.flow?.step === "signed_out" &&
+    snapshot.flow.reason === "user_signed_out";
+  useEffect(() => {
     // Settings says what is known about a deletion they asked for.
-    router.push(shownDeletion(lastDeletion()) ? "/settings" : "/");
-  }
+    if (leftHere && confirmed && shownDeletion(lastDeletion()))
+      router.push("/settings");
+  }, [leftHere, confirmed, router]);
+
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+      // Later, because React takes a page away and puts it back while developing.
+      queueMicrotask(() => {
+        if (!onPage.current) session?.forgetSignOut();
+      });
+    };
+  }, [session]);
 
   if (entering)
     return (
@@ -46,7 +64,7 @@ export function SignInClient({ config }: { config: SignInConfig }) {
     );
   return (
     <>
-      <SignInSteps config={config} onSignedOut={leave} />
+      <SignInSteps config={config} />
       {session && snapshot.sessionId ? (
         <>
           {config.passkeys ? (
