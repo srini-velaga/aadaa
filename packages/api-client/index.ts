@@ -1722,6 +1722,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/savings-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Savings Goals
+         * @description Every goal with what it needs this month. No other figure counts them.
+         */
+        get: operations["savings_goals_v1_savings_goals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/savings-goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Savings Goal
+         * @description Add a goal, or change one. Its progress stays. It never moves money.
+         *
+         *     Create an ID for a new one and send the same one again when retrying. Returns all
+         *     of the goals.
+         */
+        put: operations["set_savings_goal_v1_savings_goals__goal_id__put"];
+        post?: never;
+        /**
+         * Delete Savings Goal
+         * @description Remove a goal and its progress. One that is gone is fine. Transactions stay.
+         */
+        delete: operations["delete_savings_goal_v1_savings_goals__goal_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/savings-goals/{goal_id}/progress/{progress_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Goal Progress
+         * @description Record what was added to a goal or taken out. It is no transaction.
+         *
+         *     Create an ID for a new one and send the same one again when retrying.
+         */
+        put: operations["set_goal_progress_v1_savings_goals__goal_id__progress__progress_id__put"];
+        post?: never;
+        /**
+         * Delete Goal Progress
+         * @description Remove one entry. One that is gone is fine.
+         */
+        delete: operations["delete_goal_progress_v1_savings_goals__goal_id__progress__progress_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transactions": {
         parameters: {
             query?: never;
@@ -3695,6 +3768,50 @@ export interface components {
              */
             spending: string | null;
         };
+        /** GoalChoice */
+        GoalChoice: {
+            /**
+             * Due On
+             * @description Its month counts too. Null for no date.
+             */
+            due_on: string | null;
+            /**
+             * Is New
+             * @description Whether to add it. Otherwise it has to be there, so that a goal that was removed elsewhere does not come back.
+             * @default false
+             */
+            is_new: boolean;
+            /**
+             * Monthly
+             * @description The owner's own amount for each month, instead of the suggestion.
+             */
+            monthly: string | null;
+            /** Name */
+            name: string;
+            /** Paused */
+            paused: boolean;
+            /**
+             * Start Amount
+             * @description What there was before any progress.
+             */
+            start_amount: string;
+            /**
+             * Starts On
+             * Format: date
+             * @description Any day of the first month in which something is set aside.
+             */
+            starts_on: string;
+            /**
+             * Target
+             * @description In USD, as every amount of a goal.
+             */
+            target: string;
+        };
+        /**
+         * GoalState
+         * @enum {string}
+         */
+        GoalState: "active" | "paused" | "overdue" | "reached";
         /** HeldCash */
         HeldCash: {
             /**
@@ -4124,6 +4241,18 @@ export interface components {
              * @description Positive when money is spent.
              */
             spending: string | null;
+        };
+        /** MonthOfGoal */
+        MonthOfGoal: {
+            /** Added */
+            added: string;
+            /**
+             * Amount
+             * @description All that is set aside this month. It stays when it is added.
+             */
+            amount: string;
+            /** Left */
+            left: string;
         };
         /** MonthPurchases */
         MonthPurchases: {
@@ -5222,6 +5351,35 @@ export interface components {
              */
             rise: string;
         };
+        /** ProgressChoice */
+        ProgressChoice: {
+            /**
+             * Amount
+             * @description Below zero for what was taken out.
+             */
+            amount: string;
+            /**
+             * Made On
+             * Format: date
+             * @description Not in the future.
+             */
+            made_on: string;
+        };
+        /** ProgressItem */
+        ProgressItem: {
+            /** Amount */
+            amount: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Made On
+             * Format: date
+             */
+            made_on: string;
+        };
         /**
          * RateKind
          * @enum {string}
@@ -5622,6 +5780,92 @@ export interface components {
             saved: string | null;
             /** Spending */
             spending: string;
+        };
+        /** SavingsGoalItem */
+        SavingsGoalItem: {
+            /** Due On */
+            due_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Amount
+             * @description What the last of those months takes. It is only the rest.
+             */
+            last_amount: string | null;
+            /**
+             * Missing
+             * @description Never below zero.
+             */
+            missing: string;
+            /** Monthly */
+            monthly: string | null;
+            /**
+             * Months
+             * @description Those that still count, the month of the date included. This month does not once something was added in it. Null without a date.
+             */
+            months: number | null;
+            /** Name */
+            name: string;
+            /** Paused */
+            paused: boolean;
+            /**
+             * Progress
+             * @description Newest first.
+             */
+            progress: components["schemas"]["ProgressItem"][];
+            /** Saved */
+            saved: string;
+            /** Start Amount */
+            start_amount: string;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
+            /** @description Overdue when the date has passed. It needs a new one. */
+            state: components["schemas"]["GoalState"];
+            /**
+             * Suggested
+             * @description What is missing, spread over those months and rounded up.
+             */
+            suggested: string | null;
+            /** Target */
+            target: string;
+            this_month: components["schemas"]["MonthOfGoal"];
+        };
+        /** SavingsGoals */
+        SavingsGoals: {
+            /**
+             * As Of
+             * Format: date-time
+             * @description When these were worked out.
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Goals
+             * @description Those that need a new date first, then the soonest date.
+             */
+            goals: components["schemas"]["SavingsGoalItem"][];
+            /**
+             * Month
+             * Format: date
+             * @description The first day of this month.
+             */
+            month: string;
+            /**
+             * Reserved
+             * @description What all goals together set aside this month.
+             */
+            reserved: string;
         };
         /** SelectedTransaction */
         SelectedTransaction: {
@@ -10672,6 +10916,300 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    savings_goals_v1_savings_goals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_savings_goal_v1_savings_goals__goal_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The date has passed, is before the first month or too far ahead, more was taken out than there is, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_savings_goal_v1_savings_goals__goal_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_goal_progress_v1_savings_goals__goal_id__progress__progress_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+                progress_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgressChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The date has passed, is before the first month or too far ahead, more was taken out than there is, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_goal_progress_v1_savings_goals__goal_id__progress__progress_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goal_id: string;
+                progress_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsGoals"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The date has passed, is before the first month or too far ahead, more was taken out than there is, or there are too many */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Unavailable */
             503: {

@@ -27,6 +27,7 @@ import type {
   OverviewSource,
   OverviewRequests,
 } from "../../components/overview/reports";
+import { SavingsGoals } from "../../components/goals/goals";
 import { CashAheadTile } from "../../components/cash-ahead/cash-ahead";
 import { ExpectedIncome } from "../../components/paydays/expected-income";
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
@@ -325,6 +326,11 @@ export function Trends({
             accounts={names}
             onChange={paydaysChanged}
           />
+        </div>
+      )}
+      {section === "Forecast" && source.goals && (
+        <div className="mt-4">
+          <SavingsGoals source={source.goals} />
         </div>
       )}
       {dialog}

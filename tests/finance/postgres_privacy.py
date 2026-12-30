@@ -30,6 +30,7 @@ from financial_core.activity import Page
 from financial_core.cash_ahead import PlannedPayment
 from financial_core.cash_flow import TransferPair
 from financial_core.connections import RETRY_DELAYS
+from financial_core.goals import Goal, Progress
 from financial_core.investments import HoldingsSnapshot, Position, Security
 from financial_core.jobs import JobCause
 from financial_core.ledger import Category
@@ -65,6 +66,7 @@ from database.export import (
     columns_of,
     load_export,
 )
+from database.goals import save_goal, save_progress
 from database.holdings import record_holdings
 from database.imports import save_preview
 from database.jobs import add_job, owners_with_work
@@ -94,6 +96,7 @@ from database.models import (
     PlannedPaymentRow,
     PossibleCopy,
     ProviderConnection,
+    SavingsGoal,
     SyncJob,
     TransactionRow,
     UnreadableRow,
@@ -306,6 +309,11 @@ def fill(engine: Engine, owner: UUID, connection: UUID) -> None:
             UUID(int=906), Money(Decimal(5), "USD"), day, CHECKING, CARD, day
         )
         save_planned(conn, owner, plan)
+        five = Money(Decimal(5), "USD")
+        first = day.replace(day=1)
+        save_goal(conn, owner, Goal(UUID(int=907), "Synthetic", five, five, first))
+        step = Progress(UUID(int=908), five, day)
+        save_progress(conn, owner, UUID(int=907), step)
         assert save_rule(conn, owner, out, Category.HEALTH, SHOP, None)
         assert answer_transfer(conn, owner, TransferPair(out, back), True)
         security = Security(UUID(int=901), "Synthetic fund", "SYN")
@@ -1047,6 +1055,7 @@ def test_rollback_and_upgrade(two: Owners) -> None:
         conn.execute(sa.delete(PaydayRow))
         conn.execute(sa.delete(NotPayday))
         conn.execute(sa.delete(PlannedPaymentRow))
+        conn.execute(sa.delete(SavingsGoal))
         conn.execute(sa.delete(PickedCard))
     two.disconnect()
     before = rows_of(two.admin, two.ids[1])

@@ -17,7 +17,10 @@ export function useChanges<List>(
   load: () => Promise<List | "none" | null>,
 ) {
   const [list, setList] = useState(initial);
-  const [busy, wait] = useState(false);
+  // Two can overlap, such as a save and the reading after a form was closed.
+  const [waiting, count] = useState(0);
+  const wait = (more: boolean) => count((n) => n + (more ? 1 : -1));
+  const busy = waiting > 0;
   const [failed, fail] = useState<string>();
   // The list could not be read again after something changed.
   const [old, setOld] = useState(false);
@@ -102,15 +105,20 @@ export function useChanges<List>(
     wait(false);
   }
 
-  /** Saves what the form with this key has, and tells the form what is wrong. */
+  /**
+   * Saves what the form with this key has, and tells the form what is wrong. Give as
+   * `then` what follows if nobody left the form meanwhile.
+   */
   async function saveForm(
     key: string,
     request: Promise<Result<List>>,
-    next: Changed<List>,
+    { then, ...next }: Changed<List> & { then?: () => void },
   ): Promise<string | undefined> {
+    // Another change would send what the list had before this one.
+    wait(true);
     const before = reads.current;
     const answer = await request;
-    // Another form can be open by now, or none.
+    // Another item can be open by now, or none.
     const stays = shown.current === key;
     if (answer.ok) {
       unsure.current = false;
@@ -119,29 +127,41 @@ export function useChanges<List>(
       setChanged(next);
       if (stays) {
         edit(undefined);
+        then?.();
         focus.current = next.undo ? "undo" : "done";
       }
+      wait(false);
       return;
     }
     if (stays) unsure.current = true;
     else {
       fail(answer.error);
-      void readAgain();
+      // It may have been stored.
+      await readAgain();
     }
+    wait(false);
     return answer.error;
+  }
+
+  /** After a form was left whose save may have been stored. */
+  function lookUp() {
+    if (!unsure.current) return;
+    wait(true);
+    void readAgain().finally(() => wait(false));
   }
 
   /** Opens a form, or a question whose button with `target` gets the focus. */
   function open(key: string | undefined, target?: string) {
     edit(key);
     if (target) focus.current = target;
+    lookUp();
   }
 
   /** Leaves a form without saving it. Give the key to go back to its button. */
   function close(key?: string) {
     edit(undefined);
     focus.current = key;
-    if (unsure.current) void readAgain();
+    lookUp();
   }
 
   return {

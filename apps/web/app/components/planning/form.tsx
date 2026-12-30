@@ -40,6 +40,8 @@ export function PlanningForm<Name extends string>({
 }) {
   const id = useId();
   const [checked, check] = useState(false);
+  // Dates that are not whole yet. Their value is empty, as if nobody had typed one.
+  const [halfTyped, setHalfTyped] = useState<readonly string[]>([]);
   const [state, setState] = useState<"saving" | { error: string }>();
   const form = useRef<HTMLFormElement>(null);
   useEffect(
@@ -47,12 +49,20 @@ export function PlanningForm<Name extends string>({
     [],
   );
   const saving = state === "saving";
+  const problemOf = (each: Name) =>
+    halfTyped.includes(each) ? "Enter a whole date." : problems[each];
 
   async function submit() {
     if (saving) return;
     check(true);
+    const bad = [
+      ...(form.current?.querySelectorAll<HTMLInputElement>("input") ?? []),
+    ]
+      .filter(({ validity }) => validity.badInput)
+      .map((input) => input.name);
+    setHalfTyped(bad);
     const wrong = (Object.keys(problems) as Name[]).filter(
-      (each) => problems[each],
+      (each) => problems[each] || bad.includes(each),
     );
     if (wrong.length) {
       // The first one on the page.
@@ -68,14 +78,18 @@ export function PlanningForm<Name extends string>({
     if (error) setState({ error });
   }
 
+  const changed = () => {
+    setState(undefined);
+    setHalfTyped([]);
+  };
   const field = (each: Name) => ({
     id: `${id}-${each}`,
     name: each,
     disabled: saving,
     className: INPUT_CLASS,
-    "aria-invalid": checked && !!problems[each],
+    "aria-invalid": checked && !!problemOf(each),
     "aria-describedby":
-      checked && problems[each] ? `${id}-${each}-problem` : undefined,
+      checked && problemOf(each) ? `${id}-${each}-problem` : undefined,
   });
   const row = (each: Name, label: ReactNode, control: ReactNode) => (
     <div>
@@ -83,9 +97,9 @@ export function PlanningForm<Name extends string>({
         {label}
       </label>
       {control}
-      {checked && problems[each] && (
+      {checked && problemOf(each) && (
         <p id={`${id}-${each}-problem`} className="mt-2 text-sm text-error">
-          {problems[each]}
+          {problemOf(each)}
         </p>
       )}
     </div>
@@ -103,7 +117,7 @@ export function PlanningForm<Name extends string>({
       }}
     >
       <div className="grid gap-5 sm:grid-cols-2">
-        {children({ field, row, changed: () => setState(undefined) })}
+        {children({ field, row, changed })}
       </div>
       {typeof state === "object" ? (
         <p role="alert" className={`${ERROR_BOX_CLASS} mt-4`}>

@@ -63,6 +63,7 @@ UPDATES = {
     "0048-bill-schedules.md": 2,
     "0055-paydays.md": 2,
     "0056-cash-ahead.md": 2,
+    "0057-savings-goals.md": 2,
 }
 DETAILS = {
     "merchant_entity_id": "synthetic-merchant",

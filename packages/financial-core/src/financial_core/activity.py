@@ -50,6 +50,11 @@ class Activity(StrEnum):
     # The record is the planned payment. Never how much or between which accounts.
     PLANNED_PAYMENT_SAVED = "planned_payment_saved"
     PLANNED_PAYMENT_REMOVED = "planned_payment_removed"
+    # The record is the goal. Never its name or an amount.
+    SAVINGS_GOAL_SAVED = "savings_goal_saved"
+    SAVINGS_GOAL_REMOVED = "savings_goal_removed"
+    GOAL_PROGRESS_SAVED = "goal_progress_saved"
+    GOAL_PROGRESS_REMOVED = "goal_progress_removed"
     TRANSFER_ANSWERED = "transfer_answered"
     TRANSFER_ANSWER_REMOVED = "transfer_answer_removed"
     # The record is the owner's own category. Never its name.

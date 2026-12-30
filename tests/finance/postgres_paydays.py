@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from finance_api.accounts import today
 from financial_core.accounts import Money
 from financial_core.breakdown import month_shift
 from financial_core.ledger import Category
@@ -47,9 +48,9 @@ def soon(days: int) -> str:
 
 
 def paychecks(
-    conn: Connection, owner: UUID, name: str = NAME, last: int = 7
+    conn: Connection, owner: UUID, name: str = NAME, last: int = 7, times: int = 3
 ) -> list[UUID]:
-    """Three, 14 days apart. The next one is in a week, unless the last one was not."""
+    """14 days apart. The next one is in a week, unless the last one was not."""
     return [
         record(
             conn,
@@ -60,7 +61,7 @@ def paychecks(
             posted_on=now() - timedelta(days=ago),
             provider_category=Category.INCOME,
         )
-        for ago in (last + 28, last + 14, last)
+        for ago in (last + 14 * n for n in reversed(range(times)))
     ]
 
 
@@ -160,23 +161,27 @@ def test_a_confirmed_suggestion_expects_what_it_said(
     owners: dict[int, UUID],  # noqa: F811
     call: Call,  # noqa: F811
 ) -> None:
+    # A weekend payday may be paid on the Friday, and the bonus is close to that one.
+    ahead = next(n for n in (2, 3, 4) if (now() + timedelta(days=n)).weekday() < 5)
     with admin.begin() as conn:
-        rows = paychecks(conn, owners[1], last=10)
+        # With three and the bonus, it could also be twice a month around February.
+        rows = paychecks(conn, owners[1], last=14 - ahead, times=4)
         bonus = record(
             conn,
             owners[1],
             "bonus",
             "1000",
             merchant=NAME,
-            posted_on=now() - timedelta(days=1),
+            posted_on=now() - timedelta(days=5 - ahead),
             provider_category=Category.INCOME,
         )
     [suggestion] = call(1, "GET", PAYDAYS)["suggestions"]
-    assert suggestion["next_on"] == soon(4)
+    assert suggestion["rhythm"] == "every_two_weeks"
+    assert suggestion["next_on"] == soon(ahead)
     assert suggestion["not_deposits"] == [str(bonus)]
-    choice = body(rows, next_on=soon(4), not_deposits=suggestion["not_deposits"])
+    choice = body(rows, next_on=soon(ahead), not_deposits=suggestion["not_deposits"])
     [payday] = call(1, "PUT", f"{PAYDAYS}/{uuid4()}", json=choice)["paydays"]
-    assert (payday["next_on"], payday["expected"]) == (soon(4), "1500.00")
+    assert (payday["next_on"], payday["expected"]) == (soon(ahead), "1500.00")
 
 
 def test_twice_a_month_names_both_days(
@@ -486,18 +491,20 @@ def test_it_can_be_paused_after_the_bank_moved_a_deposit(
     with admin.begin() as conn:
         rows = paychecks(conn, owners[1])
     url = f"{PAYDAYS}/{uuid4()}"
-    choice = body(rows, next_on=soon(1))
+    # The day that is already tomorrow somewhere is the last one whose deposits count.
+    last = today()
+    choice = body(rows, next_on=f"{last}")
     call(1, "PUT", url, json=choice)
     with admin.begin() as conn:
         conn.execute(
             sa.update(TransactionRow)
             .where(TransactionRow.id == rows[2])
-            .values(posted_on=now() + timedelta(days=1))
+            .values(posted_on=last)
         )
     [payday] = call(1, "PUT", url, json=choice | {"paused_on": soon(0)})["paydays"]
     assert payday["state"] == "paused"
     # Another day still has to be after it.
-    call(1, "PUT", url, 409, json=choice | {"next_on": soon(0)})
+    call(1, "PUT", url, 409, json=choice | {"next_on": f"{last - timedelta(days=1)}"})
 
 
 def test_what_is_refused(

@@ -139,6 +139,14 @@ EXPECTED: dict[str, set[Activity] | str] = {
     ),
     "PUT /v1/planned-payments/{plan_id}": {Activity.PLANNED_PAYMENT_SAVED},
     "DELETE /v1/planned-payments/{plan_id}": {Activity.PLANNED_PAYMENT_REMOVED},
+    "PUT /v1/savings-goals/{goal_id}": {Activity.SAVINGS_GOAL_SAVED},
+    "DELETE /v1/savings-goals/{goal_id}": {Activity.SAVINGS_GOAL_REMOVED},
+    "PUT /v1/savings-goals/{goal_id}/progress/{progress_id}": {
+        Activity.GOAL_PROGRESS_SAVED
+    },
+    "DELETE /v1/savings-goals/{goal_id}/progress/{progress_id}": {
+        Activity.GOAL_PROGRESS_REMOVED
+    },
     "PUT /v1/payday-suggestions/{deposit_id}": {
         Activity.PAYDAY_DISMISSED,
         Activity.PAYDAY_DISMISSAL_REMOVED,
@@ -568,6 +576,25 @@ def own_accounts(person: Person) -> str:
     person.once("PUT", path, 200, plan, Activity.PLANNED_PAYMENT_SAVED, bill)
     person.does("PUT", path, 409, plan | {"due_on": "2020-01-01"})
     person.once("DELETE", path, 200, None, Activity.PLANNED_PAYMENT_REMOVED, bill)
+    goal = {
+        "name": "Synthetic goal",
+        "target": "100",
+        "start_amount": "0",
+        "starts_on": str(tomorrow),
+        "due_on": None,
+        "monthly": None,
+        "paused": False,
+        "is_new": True,
+    }
+    path = f"/v1/savings-goals/{bill}"
+    step = f"{path}/progress/{uuid4()}"
+    more = {"amount": "5", "made_on": str(tomorrow - timedelta(days=1))}
+    person.does("PUT", step, 404, more)
+    person.once("PUT", path, 200, goal, Activity.SAVINGS_GOAL_SAVED, bill)
+    person.does("PUT", path, 409, goal | {"due_on": "2020-01-01"})
+    person.once("PUT", step, 200, more, Activity.GOAL_PROGRESS_SAVED, bill)
+    person.once("DELETE", step, 200, None, Activity.GOAL_PROGRESS_REMOVED, bill)
+    person.once("DELETE", path, 200, None, Activity.SAVINGS_GOAL_REMOVED, bill)
     pair = f"/v1/transfers/{out}/{back}"
     for accepted, action in (
         (False, Activity.TRANSFER_ANSWERED),
