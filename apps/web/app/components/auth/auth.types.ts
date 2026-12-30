@@ -1,6 +1,5 @@
-export type MfaMethod = "authenticator" | "recovery_code";
-
-export type MfaChallengeStatus = "active" | "invalid" | "expired";
+/** A refused code is entered again. An expired one needs a new email. */
+export type CodeStatus = "active" | "invalid" | "expired";
 
 export type SignedOutReason =
   /** Asked for in this tab, and confirmed. */
@@ -10,14 +9,6 @@ export type SignedOutReason =
   | "session_expired"
   | "inactive"
   | "no_access";
-
-export interface AuthPreviewUser {
-  /** Synthetic display name (never real user data). Preview only. */
-  displayName?: string;
-  email: string;
-  /** Synthetic owner label illustrating tenant-isolation boundary copy. */
-  workspaceLabel?: string;
-}
 
 /** What an authenticator app needs. Shown once, and never stored. */
 export interface AuthenticatorSetup {
@@ -53,30 +44,27 @@ export type AuthFlowState =
   | {
       step: "verification_required";
       email: string;
-      sentAtLabel: string;
+      /** In milliseconds. */
+      sentAt: number;
+      codeStatus: CodeStatus;
       resendCount: number;
     }
   | {
       step: "mfa_challenge";
       email: string;
-      method: MfaMethod;
-      challengeStatus: MfaChallengeStatus;
-      attemptsRemaining?: number;
-      expiresAtLabel?: string;
+      codeStatus: Exclude<CodeStatus, "expired">;
     }
   | {
-      /** Live only. The account has no authenticator app yet. */
+      /** The account has no authenticator app yet. */
       step: "authenticator_setup";
       email: string;
       /** Null until the person asks for it. */
       setup: AuthenticatorSetup | null;
-      codeStatus: "active" | "invalid";
+      codeStatus: Exclude<CodeStatus, "expired">;
     }
   | {
       step: "authenticated";
-      user: AuthPreviewUser;
-      verifiedAtLabel?: string;
-      mfaVerifiedLabel?: string;
+      user: { email: string };
     };
 
 export type AuthPendingAction =
@@ -86,46 +74,34 @@ export type AuthPendingAction =
   | "confirming_verification"
   | "starting_setup"
   | "verifying_mfa"
-  | "refreshing_challenge"
   | "signing_out"
   | null;
 
-export type AuthErrorKind =
-  "transient" | "invalid_code" | "expired_challenge" | "rate_limited";
-
 export interface AuthErrorState {
-  kind: AuthErrorKind;
+  kind: "transient" | "canceled" | "expired_challenge" | "rate_limited";
   message: string;
   canRetry: boolean;
+  /** What was asked for. Without it, the page could not even start. */
+  during?: Exclude<AuthPendingAction, null>;
 }
 
 export interface AuthSignInInput {
   email: string;
 }
 
-export interface AuthMfaInput {
-  code: string;
-  method: MfaMethod;
-}
-
 export interface AuthPanelCallbacks {
-  onSignIn?: (input: AuthSignInInput) => void | Promise<void>;
+  onSignIn: (input: AuthSignInInput) => void;
   /** Only where passkeys are on and the browser knows them. */
-  onUsePasskey?: () => void | Promise<void>;
-  onEmailChange?: (email: string) => void;
-  onResendVerification?: () => void | Promise<void>;
-  /** Preview only. The live panel asks for the emailed code instead. */
-  onConfirmVerification?: () => void | Promise<void>;
-  onVerifyEmailCode?: (code: string) => void | Promise<void>;
-  onStartSetup?: () => void | Promise<void>;
-  onConfirmSetup?: (code: string) => void | Promise<void>;
-  onVerifyMfa?: (input: AuthMfaInput) => void | Promise<void>;
-  onMfaCodeChange?: (code: string) => void;
-  onSwitchMfaMethod?: (method: MfaMethod) => void;
-  onRequestNewChallenge?: () => void | Promise<void>;
-  onRetry?: () => void | Promise<void>;
-  onBackToSignIn?: () => void;
-  onSignOut?: () => void | Promise<void>;
+  onUsePasskey?: () => void;
+  onCancelPasskey: () => void;
+  onResendCode: () => void;
+  onVerifyEmailCode: (code: string) => void;
+  onStartSetup: () => void;
+  onConfirmSetup: (code: string) => void;
+  onVerifyMfa: (code: string) => void;
+  onRetry: () => void;
+  /** Gives the sign-in up, also half-way. */
+  onBack: () => void;
 }
 
 export type AuthFieldValidationResult =

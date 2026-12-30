@@ -13,7 +13,6 @@ import {
   ERROR_BOX_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
 } from "../transactions/transactions.styles";
 import type { Passkey } from "./auth.types";
 import { validateAuthenticatorCode } from "./auth.validation";
@@ -36,16 +35,12 @@ const added = (iso: string) =>
 export function Passkeys({
   session,
   supported,
-  part = false,
 }: {
-  /** Inside a section of Settings, not a tile of its own. */
-  part?: boolean;
   session: Session;
   /** Whether this browser can make one. */
   supported: boolean;
 }) {
   const headingId = useId();
-  const Heading = part ? "h3" : "h2";
   const headingRef = useRef<HTMLHeadingElement>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState<Passkey[] | null>(null);
@@ -132,16 +127,16 @@ export function Passkeys({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className={part ? "text-ink" : `${TILE_CLASS} mt-4 text-ink`}
+      className="text-ink"
     >
-      <Heading
+      <h3
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className={`${part ? "text-lg" : "text-2xl"} w-fit rounded-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink`}
+        className="w-fit rounded-lg text-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         Passkeys
-      </Heading>
+      </h3>
       <p className="mt-3 text-sm leading-6 text-muted">
         Sign in with your face, your fingerprint or your device’s PIN instead of
         two codes. The codes keep working too.

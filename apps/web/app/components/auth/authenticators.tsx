@@ -6,7 +6,6 @@ import type { Outcome, Session } from "../../session/session";
 import {
   ERROR_BOX_CLASS,
   SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
 } from "../transactions/transactions.styles";
 import type { Authenticator, AuthenticatorSetup } from "./auth.types";
 import { validateAuthenticatorCode } from "./auth.validation";
@@ -30,14 +29,10 @@ const added = (iso: string) =>
 /** The authenticators of the person who is signed in. Key it by session. */
 export function Authenticators({
   actions,
-  part = false,
 }: {
-  /** Inside a section of Settings, not a tile of its own. */
-  part?: boolean;
   actions: Session["authenticators"];
 }) {
   const headingId = useId();
-  const Heading = part ? "h3" : "h2";
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [list, setList] = useState<Authenticator[] | null>(null);
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
@@ -122,16 +117,16 @@ export function Authenticators({
     <section
       aria-labelledby={headingId}
       aria-busy={busy || undefined}
-      className={part ? "text-ink" : `${TILE_CLASS} mt-4 text-ink`}
+      className="text-ink"
     >
-      <Heading
+      <h3
         id={headingId}
         ref={headingRef}
         tabIndex={-1}
-        className={`${part ? "text-lg" : "text-2xl"} w-fit rounded-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink`}
+        className="w-fit rounded-lg text-lg font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       >
         Authenticator apps
-      </Heading>
+      </h3>
       <p
         role="status"
         className={
@@ -227,6 +222,7 @@ export function Authenticators({
       {task?.kind === "setup" ? (
         <AuthenticatorSetupForm
           key={task.setup.id}
+          title="Scan this with your authenticator app"
           setup={task.setup}
           disabled={busy}
           refusal={refusal}

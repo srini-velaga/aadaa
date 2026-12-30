@@ -276,7 +276,7 @@ cannot publish to it.
 Until they set up an authenticator, anyone who can read their email could do it first.
 So arrange a time and create their user under **Authentication → Users** with **Create new
 user**, a random password that nobody keeps, and **Auto Confirm User**. Send them to
-`/sign-in` on the private site and stay in touch until they see **You are signed in**. If
+`/sign-in` on the private site and stay in touch until they see **You’re ready**. If
 no code arrives, it may be in their spam folder. They should stop there, because opening a
 page without access signs them out and says "You don't have access yet". Then check in the
 SQL editor that the account has only the authenticator they just added:

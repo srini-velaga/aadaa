@@ -6,284 +6,166 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
+  type ReactNode,
+  type Ref,
 } from "react";
 import {
   AlertCircle,
-  ArrowLeft,
   Check,
-  CheckCircle2,
-  Clock,
-  Fingerprint,
+  ChevronLeft,
   KeyRound,
   Loader2,
-  LogOut,
-  MailCheck,
-  RefreshCw,
-  ShieldCheck,
-  ShieldOff,
-  Smartphone,
+  Mail,
 } from "lucide-react";
-import { LIVE_COPY, PREVIEW_COPY } from "./auth.copy";
-import { AuthenticatorSetupForm } from "./authenticator-setup";
-import { CodeForm } from "./code-form";
-import { DEMO_EMAIL, DEMO_MFA_CODE, DEMO_RECOVERY_CODE } from "./auth.fixtures";
-import { ICON_CLASS, TILE_CLASS } from "../transactions/transactions.styles";
+import { TILE_CLASS } from "../transactions/transactions.styles";
 import type {
   AuthErrorState,
   AuthFlowState,
   AuthPanelCallbacks,
   AuthPendingAction,
-  MfaMethod,
+  SignedOutReason,
 } from "./auth.types";
 import {
   maskEmailForDisplay,
-  normalizeMfaInput,
+  validateAuthenticatorCode,
   validateEmailCode,
-  validateMfaCode,
   validateSignInIdentifier,
 } from "./auth.validation";
+import { AuthenticatorSetupForm } from "./authenticator-setup";
+import { CodeForm, SubmitButton } from "./code-form";
+
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+const BUTTON = `inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-2.5 text-center text-sm font-semibold transition-colors ${FOCUS} disabled:cursor-not-allowed`;
+const MAIN_BUTTON = `${BUTTON} bg-action text-ivory hover:bg-ink disabled:bg-muted`;
+const OTHER_BUTTON = `${BUTTON} bg-page text-ink hover:bg-soft disabled:text-ink/65`;
+const LINK = `inline-flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-lg text-center text-sm font-semibold text-action hover:text-ink hover:underline ${FOCUS} disabled:cursor-not-allowed disabled:text-ink/65 disabled:no-underline`;
+
+const PENDING: Record<Exclude<AuthPendingAction, null>, string> = {
+  signing_in: "Sending a code…",
+  using_passkey: "Waiting for your passkey…",
+  resending_verification: "Sending another code…",
+  confirming_verification: "Checking the code…",
+  starting_setup: "Making your QR code…",
+  verifying_mfa: "Checking the code…",
+  signing_out: "Signing out…",
+};
+
+const ENDED: Record<
+  Exclude<SignedOutReason, "user_signed_out">,
+  [title: string, detail: string]
+> = {
+  signed_out_elsewhere: [
+    "You signed out in another tab",
+    "This browser no longer shows your private data.",
+  ],
+  session_expired: ["Your session ended", "Sign in again to continue."],
+  inactive: [
+    "You were signed out",
+    "aadaa was not used for 30 minutes. Sign in again to continue.",
+  ],
+  no_access: ["You don't have access yet", "Ask the person who invited you."],
+};
 
 export interface AuthPanelProps extends AuthPanelCallbacks {
-  /** Real sign-in. Without it the panel is the synthetic preview. */
-  live?: boolean;
   state: AuthFlowState;
   pendingAction?: AuthPendingAction;
   error?: AuthErrorState | null;
   statusMessage?: string | null;
-  initialEmail?: string;
-  initialCode?: string;
 }
 
-const FLOW_STEPS: Array<{
-  id: AuthFlowState["step"];
-  label?: string;
-}> = [
-  { id: "signed_out", label: "Sign in" },
-  { id: "verification_required", label: "Verify identity" },
-  { id: "mfa_challenge", label: "MFA" },
-  { id: "authenticated" },
-];
+/** What someone who is signed out picked. Nothing yet means the first screen. */
+type View = "email" | "first" | null;
 
-function emptySubscribe() {
-  return () => {};
-}
-
-function getStepIndex(step: AuthFlowState["step"]): number {
-  // A first sign-in sets up MFA in place of the challenge.
-  const shown = step === "authenticator_setup" ? "mfa_challenge" : step;
-  return FLOW_STEPS.findIndex((item) => item.id === shown);
-}
-
-function getInlineStatusAnnouncement(
-  pendingAction: AuthPendingAction,
-  statusMessage: string | null | undefined,
+function screenOf(
   state: AuthFlowState,
-  copy: typeof LIVE_COPY,
-): string {
-  // Also while something runs, because that can wait for the person.
-  if (statusMessage) {
-    return statusMessage;
+  view: View,
+  passkeys: boolean,
+  pendingAction: AuthPendingAction,
+) {
+  switch (state.step) {
+    case "signed_out":
+      if (pendingAction === "using_passkey") return "passkey";
+      return view ?? (passkeys ? "choose" : "email");
+    case "verification_required":
+      return state.codeStatus === "expired" ? "expired" : "email_code";
+    case "authenticator_setup":
+      return state.setup ? "scan" : "setup";
+    case "mfa_challenge":
+      return "authenticator";
+    case "authenticated":
+      return "ready";
   }
-  if (pendingAction) {
-    return copy.pending[pendingAction];
-  }
-  if (state.step === "signed_out" && state.reason === "user_signed_out") {
-    return copy.signedOut;
-  }
-  if (state.step === "signed_out" && state.reason === "signed_out_elsewhere") {
-    return copy.elsewhere.announcement;
-  }
-  if (state.step === "signed_out" && state.reason === "session_expired") {
-    return copy.expired.announcement;
-  }
-  if (state.step === "signed_out" && state.reason === "inactive") {
-    return copy.inactive.announcement;
-  }
-  if (state.step === "signed_out" && state.reason === "no_access") {
-    return copy.noAccess.announcement;
-  }
-  return "";
 }
 
-function StepProgress({
-  currentStep,
-  lastStep,
-}: {
-  currentStep: AuthFlowState["step"];
-  lastStep: string;
-}) {
-  const activeIndex = getStepIndex(currentStep);
-
+function PrivacyLink() {
   return (
-    <nav aria-label="Authentication flow progress" className="mb-6">
-      <ol className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-        {FLOW_STEPS.map((item, index) => {
-          const isCurrent = index === activeIndex;
-          const isComplete = index < activeIndex;
-          return (
-            <li key={item.id} className="flex items-center">
-              <span
-                aria-current={isCurrent ? "step" : undefined}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-1 sm:text-xs ${
-                  isCurrent
-                    ? "border-ink bg-action text-ivory"
-                    : isComplete
-                      ? "border-action bg-mint text-ink"
-                      : "border-transparent bg-page text-muted"
-                }`}
-              >
-                {isComplete ? (
-                  <Check size={12} aria-hidden="true" className="shrink-0" />
-                ) : (
-                  <span
-                    className={`tabular-nums ${
-                      isCurrent ? "text-ivory" : "text-muted"
-                    }`}
-                  >
-                    {index + 1}
-                  </span>
-                )}
-                <span>{item.label ?? lastStep}</span>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
+    <Link href="/privacy" prefetch={false} className={LINK}>
+      Privacy policy
+    </Link>
   );
 }
 
 /**
- * Prop-driven, accessible authentication state card in the aadaa design language.
- * Performs no network requests, browser storage, cookies, or session enforcement
- * itself. The preview passes mock callbacks, and live sign-in passes real ones.
+ * The steps from an email address or a passkey to a session, one task and one heading
+ * at a time. It asks no server and stores nothing. The session behind it does.
  */
 export function AuthPanel({
-  live = false,
   state,
   pendingAction = null,
-  error = null,
+  error: latestError = null,
   statusMessage = null,
-  initialEmail = "",
-  initialCode = "",
   onSignIn,
   onUsePasskey,
-  onEmailChange,
-  onResendVerification,
-  onConfirmVerification,
+  onCancelPasskey,
+  onResendCode,
   onVerifyEmailCode,
   onStartSetup,
   onConfirmSetup,
   onVerifyMfa,
-  onMfaCodeChange,
-  onSwitchMfaMethod,
-  onRequestNewChallenge,
   onRetry,
-  onBackToSignIn,
-  onSignOut,
+  onBack,
 }: AuthPanelProps) {
-  const copy = live ? LIVE_COPY : PREVIEW_COPY;
-  const isHydrated = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
-  const [emailDraft, setEmailDraft] = useState(initialEmail);
-  const [codeDraft, setCodeDraft] = useState(initialCode);
-  const [emailFieldError, setEmailFieldError] = useState<string | null>(null);
-  const [codeFieldError, setCodeFieldError] = useState<string | null>(null);
-  const [prevStep, setPrevStep] = useState(state.step);
-
-  if (prevStep !== state.step) {
-    setPrevStep(state.step);
-    setEmailFieldError(null);
-    setCodeFieldError(null);
-    if (prevStep === "mfa_challenge") {
-      setCodeDraft("");
-    }
-    if (prevStep === "authenticated" && state.step === "signed_out") {
-      setEmailDraft("");
-    }
+  const [view, setView] = useState<View>(null);
+  const [email, setEmail] = useState("");
+  const [emailProblem, setEmailProblem] = useState<string | null>(null);
+  const [canceled, setCanceled] = useState(0);
+  const [moved, setMoved] = useState(false);
+  const [readError, setReadError] = useState<AuthErrorState | null>(null);
+  const [lastStep, setLastStep] = useState(state.step);
+  if (lastStep !== state.step) {
+    setLastStep(state.step);
+    setEmailProblem(null);
+    setMoved(false);
+    // It ended without them asking to change the address, so they start over.
+    if (state.step === "signed_out" && state.reason) setView(null);
+    if (lastStep === "authenticated") setEmail("");
   }
 
   const headingId = useId();
-  const emailInputId = useId();
-  const emailHintId = useId();
-  const emailErrorId = useId();
-  const codeInputId = useId();
-  const codeHintId = useId();
-  const codeErrorId = useId();
+  const introId = useId();
   const noticeId = useId();
-
+  const emailId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const emailInputRef = useRef<HTMLInputElement>(null);
-  const codeInputRef = useRef<HTMLInputElement>(null);
-  const requestNewCodeRef = useRef<HTMLButtonElement>(null);
-  const errorAlertRef = useRef<HTMLDivElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
 
-  const hasMountedRef = useRef(false);
-  const prevStepRef = useRef<AuthFlowState["step"]>(state.step);
-  const prevChallengeStatusRef = useRef<string | null>(
-    state.step === "mfa_challenge" ? state.challengeStatus : null,
-  );
-  // Real sign-in can come onto the page with an error, in place of what was pressed.
-  const prevErrorMessageRef = useRef<string | null>(
-    live ? null : (error?.message ?? null),
-  );
+  const busy = pendingAction !== null;
+  const error = latestError === readError ? null : latestError;
+  const screen = screenOf(state, view, Boolean(onUsePasskey), pendingAction);
+  const reason =
+    state.step === "signed_out" && !moved && !error ? state.reason : undefined;
+  const justSignedOut = reason === "user_signed_out" && !statusMessage;
 
-  const isBusy = pendingAction !== null;
-  const endedBecause = state.step === "signed_out" ? state.reason : undefined;
-  const justSignedOut =
-    endedBecause === "user_signed_out" && !isBusy && !error && !statusMessage;
-
-  // Move keyboard focus intentionally when views, challenge states, or errors change.
+  const shown = useRef(screen);
   useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      return;
-    }
-
-    const prevStep = prevStepRef.current;
-    const prevChallengeStatus = prevChallengeStatusRef.current;
-    const currentChallengeStatus =
-      state.step === "mfa_challenge" ? state.challengeStatus : null;
-
-    if (prevStep !== state.step) {
-      if (state.step === "mfa_challenge") {
-        if (state.challengeStatus === "expired") {
-          requestNewCodeRef.current?.focus();
-        } else {
-          codeInputRef.current?.focus();
-        }
-      } else {
-        headingRef.current?.focus();
-      }
-    } else if (
-      state.step === "mfa_challenge" &&
-      prevChallengeStatus !== currentChallengeStatus
-    ) {
-      if (currentChallengeStatus === "expired") {
-        requestNewCodeRef.current?.focus();
-      } else {
-        codeInputRef.current?.focus();
-      }
-    }
-
-    prevStepRef.current = state.step;
-    prevChallengeStatusRef.current = currentChallengeStatus;
-  }, [state]);
-
-  useEffect(() => {
-    const currentErrorMessage = error?.message ?? null;
-    if (
-      currentErrorMessage &&
-      currentErrorMessage !== prevErrorMessageRef.current
-    ) {
-      errorAlertRef.current?.focus();
-    }
-    prevErrorMessageRef.current = currentErrorMessage;
-  }, [error]);
+    if (shown.current === screen) return;
+    shown.current = screen;
+    // A form for a code takes the focus itself.
+    if (screen === "email" || screen === "first") emailRef.current?.focus();
+    else if (screen !== "email_code" && screen !== "authenticator")
+      headingRef.current?.focus();
+  }, [screen]);
 
   // The heading was not there to take the focus while the session ended.
   const leaving =
@@ -299,802 +181,516 @@ export function AuthPanel({
     if (justSignedOut) headingRef.current?.focus();
   }, [justSignedOut]);
 
-  function handleSignInSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (isBusy) return;
-
-    const result = validateSignInIdentifier(emailDraft);
-    if (!result.ok) {
-      setEmailFieldError(result.error);
-      emailInputRef.current?.focus();
-      return;
-    }
-    setEmailFieldError(null);
-    setEmailDraft(result.value);
-    void onSignIn?.({ email: result.value });
-  }
-
-  function handleMfaSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (isBusy || state.step !== "mfa_challenge") return;
-    if (state.challengeStatus === "expired") return;
-
-    const result = validateMfaCode(codeDraft, state.method);
-    if (!result.ok) {
-      setCodeFieldError(result.error);
-      codeInputRef.current?.focus();
-      return;
-    }
-    setCodeFieldError(null);
-    setCodeDraft(result.value);
-    void onVerifyMfa?.({ code: result.value, method: state.method });
-  }
-
-  function handleMethodSwitch(nextMethod: MfaMethod) {
-    if (isBusy) return;
-    setCodeFieldError(null);
-    setCodeDraft("");
-    onSwitchMfaMethod?.(nextMethod);
-    queueMicrotask(() => {
-      codeInputRef.current?.focus();
-    });
-  }
-
-  const liveAnnouncement = getInlineStatusAnnouncement(
-    pendingAction,
-    statusMessage,
-    state,
-    copy,
-  );
-  const ended =
-    endedBecause && endedBecause !== "user_signed_out"
-      ? {
-          session_expired: copy.expired,
-          inactive: copy.inactive,
-          no_access: copy.noAccess,
-          signed_out_elsewhere: copy.elsewhere,
-        }[endedBecause]
-      : null;
-  // A sign-out that failed has an error, and never also a notice that it worked.
-  const showSuccessNotice =
-    !isBusy && Boolean(statusMessage || (endedBecause && !error));
-
-  // Live sign-in has no hints, because they only offer sample values.
-  const describe = (hintId: string, errorId: string, hasError: boolean) =>
-    [!live && hintId, hasError && errorId].filter(Boolean).join(" ") ||
-    undefined;
-  const describedByEmail = describe(
-    emailHintId,
-    emailErrorId,
-    Boolean(emailFieldError),
-  );
-
-  const sampleCode =
-    state.step === "mfa_challenge" && state.method === "recovery_code"
-      ? DEMO_RECOVERY_CODE
-      : DEMO_MFA_CODE;
-  const isMfaInvalid =
-    state.step === "mfa_challenge" && state.challengeStatus === "invalid";
-  const mfaHasError = Boolean(codeFieldError || isMfaInvalid);
-  const describedByCode = describe(codeHintId, codeErrorId, mfaHasError);
+  // Also one that is there from the start, in place of what was pressed.
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   // There is nothing to sign in to until the session has ended.
   if (leaving)
     return (
-      <p role="status" className={`${TILE_CLASS} w-full text-ink`}>
-        {liveAnnouncement}
-      </p>
+      <>
+        <h1 className="sr-only">Sign in</h1>
+        <p role="status" className={`${TILE_CLASS} w-full text-ink`}>
+          {PENDING.signing_out}
+        </p>
+      </>
     );
+
+  /** What the screen before said about itself does not come along. */
+  function go(next: View) {
+    setView(next);
+    setEmailProblem(null);
+    setMoved(true);
+    setReadError(latestError);
+  }
+
+  function submitEmail(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const result = validateSignInIdentifier(email);
+    setEmailProblem(result.ok ? null : result.error);
+    if (!result.ok) return emailRef.current?.focus();
+    setEmail(result.value);
+    onSignIn({ email: result.value });
+  }
+
+  function giveUp() {
+    setView(null);
+    onBack();
+  }
+
+  let notice: ReactNode = null;
+  if (statusMessage) notice = statusMessage;
+  else if (reason === "user_signed_out")
+    notice = (
+      <span id={noticeId} className="font-medium">
+        <Check size={15} aria-hidden="true" className="mr-1.5 inline" />
+        You’re signed out.
+      </span>
+    );
+  else if (reason) {
+    const [title, detail] = ENDED[reason];
+    notice = (
+      <>
+        <p className="font-semibold">{title}</p>
+        <p className="mt-0.5">{detail}</p>
+      </>
+    );
+  } else if (screen === "email_code" && !busy && !error)
+    notice =
+      state.step === "verification_required" &&
+      state.resendCount > 0 &&
+      state.codeStatus === "active"
+        ? "New code requested. Check your inbox."
+        : null;
+
+  const title = (text: string, intro?: ReactNode) => (
+    <Title
+      id={headingId}
+      introId={introId}
+      headingRef={headingRef}
+      describedBy={justSignedOut ? noticeId : undefined}
+      text={text}
+      intro={intro}
+    />
+  );
+  const pending = (...actions: AuthPendingAction[]) =>
+    pendingAction && actions.includes(pendingAction)
+      ? PENDING[pendingAction]
+      : null;
+  const changeEmail = () => {
+    setView(view ?? "email");
+    onBack();
+  };
+
+  const passkeyFailed = error?.during === "using_passkey";
+  // Elsewhere the button that failed is still there to press again.
+  const canRetry =
+    error?.canRetry && (!error.during || error.during === "signing_out");
 
   return (
     <section
       aria-labelledby={headingId}
       // Not while something asks the person, because a screen reader may skip a busy part.
-      aria-busy={isBusy && !statusMessage ? "true" : undefined}
-      className={`${TILE_CLASS} w-full min-w-0 text-ink`}
+      aria-busy={busy && !statusMessage ? "true" : undefined}
+      className={`${TILE_CLASS} w-full min-w-0 text-ink sm:p-8`}
     >
-      <StepProgress currentStep={state.step} lastStep={copy.lastStep} />
-
-      {/* Persistent polite status region so screen readers receive async and post-action updates */}
+      {/* Both stay on the page, so that what they say later is read out. */}
       <div
         role="status"
-        aria-live="polite"
-        aria-atomic="true"
         className={
-          isBusy || showSuccessNotice
-            ? "mb-5 flex items-start gap-2.5 rounded-2xl border border-action bg-soft px-4 py-3 text-sm text-ink"
+          notice
+            ? "mb-5 rounded-2xl bg-soft px-4 py-3 text-sm leading-6 text-ink"
             : "sr-only"
         }
       >
-        {isBusy ? (
-          <>
-            <Loader2
-              size={17}
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-ink motion-safe:animate-spin"
-            />
-            <span>{liveAnnouncement}</span>
-          </>
-        ) : showSuccessNotice ? (
-          <>
-            <CheckCircle2
-              size={17}
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-action"
-            />
-            <div className="min-w-0">
-              {!statusMessage && ended ? (
-                <>
-                  <p className="font-medium">{ended.title}</p>
-                  <p className="mt-0.5 text-muted">{ended.detail}</p>
-                </>
-              ) : (
-                <span id={noticeId}>{liveAnnouncement}</span>
-              )}
-            </div>
-          </>
-        ) : null}
+        {notice}
       </div>
+      <p role="status" className="sr-only">
+        {pendingAction && !statusMessage ? PENDING[pendingAction] : null}
+      </p>
 
-      {live ? <div data-robot-check /> : null}
+      {/* Giving up takes an open question away with it. */}
+      <div key={canceled} data-robot-check />
 
-      {/* Recoverable error / retry banner */}
       {error ? (
         <div
-          ref={errorAlertRef}
+          ref={errorRef}
           tabIndex={-1}
           role="alert"
-          className="mb-5 rounded-2xl border border-warning bg-caution p-4 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className={`mb-5 rounded-2xl px-4 py-3 text-sm leading-6 text-ink ${FOCUS} ${
+            error.kind === "canceled"
+              ? "bg-soft"
+              : "border border-warning bg-caution"
+          }`}
         >
-          <div className="flex flex-wrap items-start gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-warning bg-caution text-warning">
-              <AlertCircle size={16} aria-hidden="true" />
-            </div>
-            <div className="min-w-0 flex-1 basis-40">
-              <p className="font-semibold text-ink">
-                Action could not be completed
-              </p>
-              <p className="mt-1 leading-6 text-muted">{error.message}</p>
-              {error.canRetry && onRetry ? (
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => void onRetry()}
-                  className="mt-3 inline-flex whitespace-nowrap min-h-11 cursor-pointer items-center gap-2 rounded-full border border-ink bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-                >
-                  <RefreshCw size={14} aria-hidden="true" />
-                  Retry
-                </button>
-              ) : null}
-            </div>
-          </div>
+          <p>{error.message}</p>
+          {canRetry ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRetry}
+              className={`${MAIN_BUTTON} my-2`}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
 
-      {state.step === "signed_out" ? (
-        <div>
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            aria-describedby={justSignedOut ? noticeId : undefined}
-            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+      {screen === "choose" ? (
+        <>
+          {title(
+            "Sign in",
+            passkeyFailed
+              ? "Try your passkey again or use email."
+              : "Use a passkey on this device or continue with email.",
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onUsePasskey}
+            className={`${MAIN_BUTTON} mt-6`}
           >
-            Sign in to aadaa
-          </h2>
-          {onUsePasskey ? (
-            <div className="mt-6 border-b border-ink/10 pb-6">
+            <KeyRound size={17} aria-hidden="true" className="shrink-0" />
+            {passkeyFailed ? "Try passkey again" : "Sign in with a passkey"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => go("email")}
+            className={`${OTHER_BUTTON} mt-2.5`}
+          >
+            <Mail size={17} aria-hidden="true" className="shrink-0" />
+            Continue with email
+          </button>
+          {passkeyFailed ? null : (
+            <div className="mt-3 flex flex-col items-center">
               <button
                 type="button"
-                disabled={isBusy}
-                onClick={() => void onUsePasskey()}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+                disabled={busy}
+                onClick={() => go("first")}
+                className={LINK}
               >
-                <Fingerprint size={16} aria-hidden="true" />
-                Sign in with a passkey
+                First time here?
               </button>
-              <p className="mt-3 text-sm leading-6 text-muted">
-                Your face, your fingerprint or your device’s PIN, and no codes.
-                You can set it up after signing in with your email once.
-              </p>
+              <PrivacyLink />
             </div>
-          ) : null}
-          <p
-            className={`${onUsePasskey ? "mt-6" : "mt-2"} text-sm leading-6 text-muted`}
+          )}
+        </>
+      ) : null}
+
+      {screen === "passkey" ? (
+        <>
+          {title(
+            "Use your passkey",
+            "Follow the prompt on your device to finish signing in.",
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCanceled(canceled + 1);
+              onCancelPasskey();
+            }}
+            className={`${OTHER_BUTTON} mt-6`}
           >
-            {copy.signIn.intro}
-          </p>
+            Cancel
+          </button>
+        </>
+      ) : null}
 
-          <form onSubmit={handleSignInSubmit} noValidate className="mt-6">
-            <fieldset disabled={isBusy} className="space-y-5">
-              <legend className="sr-only">{copy.signIn.legend}</legend>
-
-              <div>
-                <label
-                  htmlFor={emailInputId}
-                  className="block text-sm font-medium text-ink"
+      {screen === "email" || screen === "first" ? (
+        <>
+          {onUsePasskey ? (
+            <BackButton disabled={busy} onClick={() => go(null)}>
+              Back
+            </BackButton>
+          ) : null}
+          {screen === "first"
+            ? title(
+                "Welcome to aadaa",
+                "Use your invited email address. Then we’ll help you set up an authenticator app.",
+              )
+            : title(
+                "Sign in with email",
+                "We’ll ask for an email code, then a code from your authenticator app.",
+              )}
+          <form onSubmit={submitEmail} noValidate className="mt-6">
+            <fieldset disabled={busy}>
+              <legend className="sr-only">Your address</legend>
+              <label htmlFor={emailId} className="block text-sm font-semibold">
+                Email address
+              </label>
+              <input
+                ref={emailRef}
+                id={emailId}
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setEmailProblem(null);
+                }}
+                aria-required="true"
+                aria-invalid={emailProblem ? "true" : undefined}
+                aria-describedby={`${introId}${emailProblem ? ` ${emailId}-problem` : ""}`}
+                className={`mt-2 block min-h-12 w-full min-w-0 rounded-xl border bg-white px-4 py-2.5 text-base text-ink ${FOCUS} disabled:cursor-not-allowed disabled:text-ink/65 ${
+                  emailProblem ? "border-warning" : "border-muted"
+                }`}
+              />
+              {emailProblem ? (
+                <p
+                  id={`${emailId}-problem`}
+                  role="alert"
+                  className="mt-2 flex items-start gap-1.5 text-xs font-medium text-warning"
                 >
-                  {copy.signIn.label}
-                </label>
-                <input
-                  ref={emailInputRef}
-                  id={emailInputId}
-                  type="email"
-                  inputMode="email"
-                  autoComplete={live ? "email" : "off"}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder={live ? undefined : DEMO_EMAIL}
-                  value={emailDraft}
-                  onChange={(event) => {
-                    const nextValue = event.target.value;
-                    if (nextValue !== emailDraft) {
-                      onEmailChange?.(nextValue);
-                    }
-                    setEmailDraft(nextValue);
-                    if (emailFieldError) setEmailFieldError(null);
-                  }}
-                  aria-required="true"
-                  aria-invalid={emailFieldError ? "true" : undefined}
-                  aria-describedby={describedByEmail}
-                  className={`mt-2 block min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
-                    emailFieldError ? "border-warning" : "border-muted"
-                  }`}
-                />
-                {live ? null : (
-                  <p
-                    id={emailHintId}
-                    className="mt-2 text-xs leading-5 text-muted"
-                  >
-                    Try{" "}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (DEMO_EMAIL !== emailDraft) {
-                          onEmailChange?.(DEMO_EMAIL);
-                        }
-                        setEmailDraft(DEMO_EMAIL);
-                        setEmailFieldError(null);
-                      }}
-                      className="cursor-pointer font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-                    >
-                      {DEMO_EMAIL}
-                    </button>
-                    . No password is collected in this demo.
-                  </p>
-                )}
-                {emailFieldError ? (
-                  <p
-                    id={emailErrorId}
-                    role="alert"
-                    className="mt-2 flex items-start gap-1.5 text-xs font-medium text-warning"
-                  >
-                    <AlertCircle
-                      size={14}
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>{emailFieldError}</span>
-                  </p>
-                ) : null}
-              </div>
-
-              {live ? (
-                <p className="text-sm leading-6 text-muted">
-                  Before your first sign-in, read what we store and why in our{" "}
-                  <Link
-                    href="/privacy"
-                    prefetch={false}
-                    className="font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-                  >
-                    privacy policy
-                  </Link>
-                  .
+                  <AlertCircle
+                    size={14}
+                    aria-hidden="true"
+                    className="mt-0.5 shrink-0"
+                  />
+                  {emailProblem}
                 </p>
               ) : null}
-
-              <div className="pt-1">
-                <button
-                  type="submit"
-                  disabled={!isHydrated || isBusy}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-                >
-                  {pendingAction === "signing_in" ? (
-                    <>
-                      <Loader2
-                        size={16}
-                        aria-hidden="true"
-                        className="motion-safe:animate-spin"
-                      />
-                      Continuing…
-                    </>
-                  ) : (
-                    copy.signIn.submit
-                  )}
-                </button>
-              </div>
+              <SubmitButton pending={pending("signing_in")}>
+                Email me a code
+              </SubmitButton>
             </fieldset>
           </form>
-        </div>
+          <div className="mt-3 flex flex-col items-center">
+            <PrivacyLink />
+          </div>
+        </>
       ) : null}
 
-      {state.step === "verification_required" ? (
-        <div>
-          <div className={`${ICON_CLASS} mb-4`}>
-            <MailCheck size={20} aria-hidden="true" />
-          </div>
-
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
+      {screen === "email_code" && state.step === "verification_required" ? (
+        <>
+          <BackButton disabled={busy} onClick={changeEmail}>
+            Change email
+          </BackButton>
+          {title(
+            "Check your email",
+            <>
+              Enter the code for{" "}
+              <strong className="font-semibold text-ink">
+                {maskEmailForDisplay(state.email)}
+              </strong>
+              . If none comes, check your spam folder, or try again in a few
+              minutes.
+            </>,
+          )}
+          <CodeForm
+            // Another code starts with an empty field.
+            key={state.resendCount}
+            label="Email code"
+            legend="Code from the email"
+            submit="Continue"
+            pending={pending("confirming_verification")}
+            validate={validateEmailCode}
+            disabled={busy}
+            focusFirst
+            describedBy={introId}
+            refusal={
+              state.codeStatus === "invalid"
+                ? "That code is wrong or has expired. Check it, or send another code."
+                : null
+            }
+            onSubmit={onVerifyEmailCode}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onResendCode}
+            className={`${LINK} mt-3 w-full`}
           >
-            {copy.verify.title}
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            {live
-              ? "If this address has an account, we sent a code to"
-              : "In the real app, aadaa will require a verified email before opening any private ledger. In this preview, a link was simulated for"}{" "}
-            <strong className="font-semibold text-ink [overflow-wrap:anywhere]">
-              {maskEmailForDisplay(state.email)}
-            </strong>
-            .{live ? " If none comes, try again in a few minutes." : null}
-          </p>
+            {pending("resending_verification") ?? "Send another code"}
+          </button>
+        </>
+      ) : null}
 
-          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-page px-4 py-3 text-xs text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <Clock size={14} aria-hidden="true" className="shrink-0" />
-              {live ? "Requested" : "Sent"} {state.sentAtLabel}
-            </span>
-            {state.resendCount > 0 ? (
-              <span className="rounded-full bg-mint px-2.5 py-0.5 font-medium text-ink tabular-nums">
-                {live ? "Requested again" : "Resent"} {state.resendCount}{" "}
-                {state.resendCount === 1 ? "time" : "times"}
-              </span>
-            ) : null}
-          </div>
-
-          {live ? (
-            <CodeForm
-              label="Code from the email"
-              legend="Emailed code"
-              submit="Continue"
-              validate={validateEmailCode}
-              disabled={!isHydrated || isBusy}
-              onSubmit={(code) => void onVerifyEmailCode?.(code)}
-            />
-          ) : null}
-
-          <fieldset
-            disabled={isBusy}
-            className={`${live ? "mt-3" : "mt-6"} space-y-3`}
+      {screen === "expired" ? (
+        <>
+          {title(
+            "This code expired",
+            "Request another email code to continue.",
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onResendCode}
+            className={`${MAIN_BUTTON} mt-6`}
           >
-            <legend className="sr-only">Identity verification actions</legend>
-
-            {live ? null : (
-              <button
-                type="button"
-                onClick={() => void onConfirmVerification?.()}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-              >
-                {pendingAction === "confirming_verification" ? (
-                  <>
-                    <Loader2
-                      size={16}
-                      aria-hidden="true"
-                      className="motion-safe:animate-spin"
-                    />
-                    Checking verification…
-                  </>
-                ) : (
-                  "Simulate verified & continue"
-                )}
-              </button>
-            )}
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => void onResendVerification?.()}
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-              >
-                <RefreshCw size={15} aria-hidden="true" />
-                {copy.verify.resend}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEmailFieldError(null);
-                  onBackToSignIn?.();
-                }}
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
-              >
-                <ArrowLeft size={15} aria-hidden="true" />
-                Use a different email
-              </button>
-            </div>
-          </fieldset>
-        </div>
+            {pending("resending_verification") ? <Spinner /> : null}
+            {pending("resending_verification") ?? "Send a new code"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={changeEmail}
+            className={`${LINK} mt-3 w-full`}
+          >
+            Change email
+          </button>
+        </>
       ) : null}
 
       {state.step === "authenticator_setup" ? (
-        <div>
-          <div className={`${ICON_CLASS} mb-4`}>
-            <Smartphone size={20} aria-hidden="true" />
-          </div>
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
-          >
-            Set up your authenticator app
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            Each time you sign in, aadaa asks for a code from an app that only
-            you have. Any authenticator app works, such as Google Authenticator,
-            1Password or Apple Passwords.
-          </p>
+        <>
+          {title(
+            "Set up your authenticator",
+            state.setup
+              ? "Add aadaa in your authenticator app, then enter the code it shows."
+              : "An authenticator app on your phone gives you the second code. Any works, such as Google Authenticator, 1Password or Apple Passwords.",
+          )}
           {state.setup ? (
             <AuthenticatorSetupForm
               key={state.setup.id}
               setup={state.setup}
-              disabled={isBusy}
-              refusal={
-                state.codeStatus === "invalid"
-                  ? `That code did not match. ${copy.mfa.invalid}`
-                  : null
-              }
-              onSubmit={(code) => void onConfirmSetup?.(code)}
+              label="Authenticator code"
+              submit="Verify and continue"
+              pending={pending("verifying_mfa")}
+              disabled={busy}
+              refusal={state.codeStatus === "invalid" ? WRONG_CODE : null}
+              onSubmit={onConfirmSetup}
             />
           ) : (
             <button
               type="button"
-              disabled={!isHydrated || isBusy}
-              onClick={() => void onStartSetup?.()}
-              className="mt-6 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
+              disabled={busy}
+              onClick={onStartSetup}
+              className={`${MAIN_BUTTON} mt-6`}
             >
-              Show my QR code
+              {pending("starting_setup") ? <Spinner /> : null}
+              {pending("starting_setup") ?? "Show my QR code"}
             </button>
           )}
           <button
             type="button"
-            disabled={isBusy}
-            onClick={() => onBackToSignIn?.()}
-            className="mt-3 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:border-dashed disabled:text-ink/65"
+            disabled={busy}
+            onClick={giveUp}
+            className={`${LINK} mt-3 w-full`}
           >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to sign in
+            Cancel setup
           </button>
-        </div>
+        </>
       ) : null}
 
       {state.step === "mfa_challenge" ? (
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className={ICON_CLASS}>
-              <KeyRound size={20} aria-hidden="true" />
-            </div>
-
-            {state.expiresAtLabel ? (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-                  state.challengeStatus === "expired"
-                    ? "border-warning bg-caution text-ink"
-                    : "border-transparent bg-page text-muted"
-                }`}
-              >
-                <Clock size={13} aria-hidden="true" className="shrink-0" />
-                {state.expiresAtLabel}
-              </span>
-            ) : null}
-          </div>
-
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
-          >
-            Multi-factor verification
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-muted [overflow-wrap:anywhere]">
-            {state.method === "authenticator"
-              ? copy.mfa.intro(maskEmailForDisplay(state.email))
-              : `Enter a synthetic recovery code for ${maskEmailForDisplay(state.email)}.`}
-          </p>
-
-          {state.challengeStatus === "expired" ? (
-            <div
-              role="alert"
-              className="mt-5 rounded-2xl border border-warning bg-caution p-4 text-sm text-ink"
+        <>
+          {title(
+            "Open your authenticator",
+            "Enter the current code for aadaa from your authenticator app.",
+          )}
+          <CodeForm
+            label="Authenticator code"
+            legend="Code from the app"
+            submit="Sign in"
+            pending={pending("verifying_mfa")}
+            validate={validateAuthenticatorCode}
+            disabled={busy}
+            focusFirst
+            describedBy={introId}
+            refusal={state.codeStatus === "invalid" ? WRONG_CODE : null}
+            onSubmit={onVerifyMfa}
+          />
+          <details className="mt-3 text-sm text-muted">
+            <summary
+              className={`${LINK} w-full list-none [&::-webkit-details-marker]:hidden`}
             >
-              <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-warning bg-caution text-warning">
-                  <Clock size={16} aria-hidden="true" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">This challenge expired</p>
-                  <p className="mt-1 leading-6 text-muted">
-                    For security, expired MFA codes cannot be submitted. Request
-                    a fresh synthetic challenge to continue.
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          <form onSubmit={handleMfaSubmit} noValidate className="mt-6">
-            <fieldset disabled={isBusy} className="space-y-5">
-              <legend className="sr-only">Multi-factor code entry</legend>
-
-              <div>
-                <label
-                  htmlFor={codeInputId}
-                  className="block text-sm font-medium text-ink"
-                >
-                  {state.method === "authenticator"
-                    ? copy.mfa.label
-                    : "Recovery code (synthetic)"}
-                </label>
-
-                <input
-                  ref={codeInputRef}
-                  id={codeInputId}
-                  type="text"
-                  inputMode={
-                    state.method === "authenticator" ? "numeric" : "text"
-                  }
-                  pattern={
-                    state.method === "authenticator" ? "[0-9]*" : undefined
-                  }
-                  maxLength={state.method === "recovery_code" ? 24 : undefined}
-                  autoComplete={live ? "one-time-code" : "off"}
-                  autoCapitalize={
-                    state.method === "recovery_code" ? "characters" : "none"
-                  }
-                  autoCorrect="off"
-                  spellCheck={false}
-                  disabled={state.challengeStatus === "expired"}
-                  placeholder={live ? undefined : sampleCode}
-                  value={codeDraft}
-                  onChange={(event) => {
-                    const nextValue =
-                      state.method === "authenticator"
-                        ? normalizeMfaInput(event.target.value, "authenticator")
-                        : event.target.value;
-                    if (nextValue !== codeDraft) {
-                      onMfaCodeChange?.(nextValue);
-                    }
-                    setCodeDraft(nextValue);
-                    if (codeFieldError) setCodeFieldError(null);
-                  }}
-                  aria-required="true"
-                  aria-invalid={mfaHasError ? "true" : undefined}
-                  aria-describedby={describedByCode}
-                  className={`mt-2 block min-h-12 w-full rounded-xl border bg-white px-4 py-2.5 text-center font-mono text-lg tracking-[0.22em] text-ink placeholder:tracking-normal placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 ${
-                    mfaHasError ? "border-warning" : "border-muted"
-                  }`}
-                />
-
-                {live ? null : (
-                  <p
-                    id={codeHintId}
-                    className="mt-2 text-xs leading-5 text-muted"
-                  >
-                    Synthetic demo code:{" "}
-                    <button
-                      type="button"
-                      disabled={state.challengeStatus === "expired"}
-                      onClick={() => {
-                        if (sampleCode !== codeDraft) {
-                          onMfaCodeChange?.(sampleCode);
-                        }
-                        setCodeDraft(sampleCode);
-                        setCodeFieldError(null);
-                        codeInputRef.current?.focus();
-                      }}
-                      className="cursor-pointer font-mono font-semibold text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
-                    >
-                      {sampleCode}
-                    </button>
-                  </p>
-                )}
-                {codeFieldError ? (
-                  <p
-                    id={codeErrorId}
-                    role="alert"
-                    className="mt-2 flex items-start gap-1.5 text-xs font-medium text-warning"
-                  >
-                    <AlertCircle
-                      size={14}
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>{codeFieldError}</span>
-                  </p>
-                ) : isMfaInvalid ? (
-                  <p
-                    id={codeErrorId}
-                    role="alert"
-                    className="mt-2 flex items-start gap-1.5 text-xs font-medium text-warning"
-                  >
-                    <AlertCircle
-                      size={14}
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>
-                      That code did not match.{" "}
-                      {typeof state.attemptsRemaining === "number"
-                        ? `${state.attemptsRemaining} ${
-                            state.attemptsRemaining === 1
-                              ? "attempt"
-                              : "attempts"
-                          } remaining before challenge reset.`
-                        : copy.mfa.invalid}
-                    </span>
-                  </p>
-                ) : null}
-              </div>
-
-              {state.challengeStatus === "expired" ? (
-                <button
-                  ref={requestNewCodeRef}
-                  type="button"
-                  onClick={() => {
-                    setCodeFieldError(null);
-                    setCodeDraft("");
-                    void onRequestNewChallenge?.();
-                  }}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-                >
-                  <RefreshCw size={16} aria-hidden="true" />
-                  Request new code
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!isHydrated || isBusy}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-action px-5 py-2.5 text-sm font-medium text-ivory transition-colors hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-muted"
-                >
-                  {pendingAction === "verifying_mfa" ? (
-                    <>
-                      <Loader2
-                        size={16}
-                        aria-hidden="true"
-                        className="motion-safe:animate-spin"
-                      />
-                      Verifying…
-                    </>
-                  ) : (
-                    "Verify code"
-                  )}
-                </button>
-              )}
-
-              <div className="flex flex-col gap-2.5 border-t border-ink/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                {live ? null : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleMethodSwitch(
-                        state.method === "authenticator"
-                          ? "recovery_code"
-                          : "authenticator",
-                      )
-                    }
-                    className="cursor-pointer text-left text-xs font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
-                  >
-                    {state.method === "authenticator"
-                      ? "Use a recovery code instead"
-                      : "Use authenticator code instead"}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCodeFieldError(null);
-                    setCodeDraft("");
-                    onBackToSignIn?.();
-                  }}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-medium text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65"
-                >
-                  <ArrowLeft size={13} aria-hidden="true" />
-                  Back to sign in
-                </button>
-              </div>
-            </fieldset>
-          </form>
-
-          {live ? (
-            <details className="mt-4 border-t border-ink/10 pt-2 text-sm text-muted">
-              <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-lg font-medium text-ink underline decoration-action underline-offset-2 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-                Lost your authenticator?
-              </summary>
-              <p className="leading-6">
-                If you added a backup, enter a code from it here. Then remove
-                the lost one after you sign in. If you have no backup, contact
-                the person who invited you. They will check it is you and reset
-                it. An email can’t do this.
-              </p>
-            </details>
-          ) : null}
-        </div>
-      ) : null}
-
-      {state.step === "authenticated" ? (
-        <div>
-          <div className={`${ICON_CLASS} mb-4`}>
-            <ShieldCheck size={20} aria-hidden="true" />
-          </div>
-
-          <h2
-            id={headingId}
-            ref={headingRef}
-            tabIndex={-1}
-            className="w-fit rounded-lg text-3xl font-extrabold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action sm:text-4xl"
-          >
-            {copy.signedIn.title}
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            {copy.signedIn.intro}
-          </p>
-
-          <dl className="mt-6 space-y-3 rounded-2xl bg-page p-4 text-sm">
-            {state.user.displayName ? (
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <dt className="text-muted">Synthetic owner</dt>
-                <dd className="font-semibold text-ink">
-                  {state.user.displayName}
-                </dd>
-              </div>
-            ) : null}
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-ink/10 not-first:border-t not-first:pt-3">
-              <dt className="text-muted">Email</dt>
-              <dd className="min-w-0 font-mono text-xs text-ink [overflow-wrap:anywhere] sm:text-sm">
-                {maskEmailForDisplay(state.user.email)}
-              </dd>
-            </div>
-            {state.user.workspaceLabel ? (
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-ink/10 pt-3">
-                <dt className="text-muted">Workspace</dt>
-                <dd className="text-ink">{state.user.workspaceLabel}</dd>
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-2 border-t border-ink/10 pt-3">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-action bg-mint px-3 py-1 text-xs font-medium text-ink">
-                <MailCheck size={13} aria-hidden="true" />
-                Identity verified
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-action bg-mint px-3 py-1 text-xs font-medium text-ink">
-                <ShieldCheck size={13} aria-hidden="true" />
-                MFA verified
-              </span>
-              {live ? null : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white px-3 py-1 text-xs font-medium text-muted">
-                  <ShieldOff size={13} aria-hidden="true" />
-                  No real session cookie
-                </span>
-              )}
-            </div>
-          </dl>
-
+              Can’t access your app?
+            </summary>
+            <p className="pb-2 leading-6">
+              If you added a backup authenticator, use its code here. Then
+              remove the lost one in Settings. If you have no backup, contact
+              the person who invited you. They will check it is you and reset
+              it. An email can’t do this.
+            </p>
+          </details>
           <button
             type="button"
-            disabled={isBusy}
-            onClick={() => void onSignOut?.()}
-            className="mt-6 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-muted bg-white px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:text-ink/65 disabled:border-dashed"
+            disabled={busy}
+            onClick={giveUp}
+            className={`${LINK} w-full`}
           >
-            <LogOut size={16} aria-hidden="true" />
-            Sign out
+            Cancel sign-in
           </button>
-        </div>
+        </>
+      ) : null}
+
+      {screen === "ready" ? (
+        <>
+          {title(
+            "You’re ready",
+            onUsePasskey
+              ? "In Settings you can add a backup authenticator now, and a passkey after your next sign-in."
+              : "In Settings you can add a backup authenticator.",
+          )}
+          {/* In place of this page, because Back would only lead here again. */}
+          <Link href="/overview" replace className={`${MAIN_BUTTON} mt-6`}>
+            Go to Overview
+          </Link>
+          <Link
+            href="/settings#sign-in-methods"
+            replace
+            className={`${LINK} mt-3 w-full`}
+          >
+            Review sign-in methods
+          </Link>
+        </>
       ) : null}
     </section>
+  );
+}
+
+const WRONG_CODE =
+  "That code did not match. Check your authenticator app and try again.";
+
+function Title({
+  id,
+  introId,
+  headingRef,
+  describedBy,
+  text,
+  intro,
+}: {
+  id: string;
+  introId: string;
+  headingRef: Ref<HTMLHeadingElement>;
+  describedBy?: string;
+  text: string;
+  intro: ReactNode;
+}) {
+  return (
+    <>
+      <h1
+        id={id}
+        ref={headingRef}
+        tabIndex={-1}
+        aria-describedby={describedBy}
+        className="w-fit rounded-lg text-3xl font-extrabold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-action"
+      >
+        {text}
+      </h1>
+      <p id={introId} className="mt-2 text-sm leading-6 text-muted">
+        {intro}
+      </p>
+    </>
+  );
+}
+
+function BackButton({
+  disabled,
+  onClick,
+  children,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`${LINK} -mt-2 mb-1`}
+    >
+      <ChevronLeft size={16} aria-hidden="true" className="-ml-1 shrink-0" />
+      {children}
+    </button>
+  );
+}
+
+function Spinner() {
+  return (
+    <Loader2
+      size={16}
+      aria-hidden="true"
+      className="shrink-0 motion-safe:animate-spin"
+    />
   );
 }

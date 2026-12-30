@@ -11,11 +11,20 @@ import { CodeForm } from "./code-form";
  */
 export function AuthenticatorSetupForm({
   setup,
+  title,
+  label = "6-digit code from the app",
+  submit = "Confirm",
+  pending,
   disabled,
   refusal,
   onSubmit,
 }: {
   setup: AuthenticatorSetup;
+  /** For a page that has a heading of its own for more than this. */
+  title?: string;
+  label?: string;
+  submit?: string;
+  pending?: string | null;
   disabled: boolean;
   refusal: string | null;
   onSubmit: (code: string) => void;
@@ -25,21 +34,23 @@ export function AuthenticatorSetupForm({
 
   return (
     <div className="mt-6">
-      <h3
-        ref={headingRef}
-        tabIndex={-1}
-        className="w-fit rounded-lg text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      >
-        Scan this with your authenticator app
-      </h3>
-      {/* The white of the tile is the quiet edge that a scanner needs. */}
+      {title ? (
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="w-fit rounded-lg text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          {title}
+        </h3>
+      ) : null}
+      {/* White also in the dark: a scanner needs a light edge around it. */}
       {/* eslint-disable-next-line @next/next/no-img-element -- made in memory */}
       <img
         src={setup.qrCode}
         alt="QR code for your authenticator app. The setup key below does the same."
-        width={200}
-        height={200}
-        className="mx-auto mt-5 mb-2 size-[200px] max-w-full object-contain"
+        width={216}
+        height={216}
+        className="mx-auto mt-5 mb-2 size-[216px] max-w-full rounded-xl bg-paper object-contain p-2"
       />
       <a
         href={setup.uri}
@@ -63,9 +74,10 @@ export function AuthenticatorSetupForm({
         codes.
       </p>
       <CodeForm
-        label="6-digit code from the app"
+        label={label}
         legend="Confirm your authenticator app"
-        submit="Confirm"
+        submit={submit}
+        pending={pending}
         validate={validateAuthenticatorCode}
         disabled={disabled}
         refusal={refusal}
