@@ -18,12 +18,13 @@ api() { gcloud run services update aadaa-api --region "$region" "$@"; }
 
 # After a rollback Cloud Run keeps sending visitors to the older version, which has the
 # settings it was made with.
+# Inside a trap, a bare return in bash gives back the status from before the trap.
 uses_latest() {
     gcloud run services describe aadaa-api --region "$region" --format json | python3 -c '
 import json, sys
 status = json.load(sys.stdin)["status"]
 serving = {t["revisionName"] for t in status["traffic"] if t.get("percent")}
-sys.exit(serving != {status["latestReadyRevisionName"]})' && return
+sys.exit(serving != {status["latestReadyRevisionName"]})' && return 0
     echo "The API is held at an older version, so this did not reach it. Run:" >&2
     echo "gcloud run services update-traffic aadaa-api --region $region --project $CLOUDSDK_CORE_PROJECT --to-latest" >&2
     return 1
@@ -85,8 +86,10 @@ since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     # Prove that the schedule can sign in and that the worker reaches the database.
     gcloud scheduler jobs run $schedule
 }
+# The answer can take minutes to appear in Google's log.
+echo "Waiting up to five minutes for the worker's answer."
 answer=
-for _ in $(seq 24); do
+for _ in $(seq 60); do
     sleep 5
     # One failed look at the log is no answer yet.
     answer=$(gcloud logging read "resource.type=cloud_run_revision AND
