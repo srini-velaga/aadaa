@@ -1,8 +1,11 @@
 # 0043 · Alerts on Overview
 
 For [RKI-194](https://linear.app/rkive15/issue/RKI-194). The owner wants to be told when
-spending is out of the ordinary or pay has arrived, in a few short lines that go away once
-read. A click opens the chart behind the alert. The code is `financial_core.alerts`.
+spending is out of the ordinary or pay has arrived, in a few short lines. A click opens
+the chart behind the alert and marks it as read. The code is `financial_core.alerts`.
+
+Since [RKI-218](https://linear.app/rkive15/issue/RKI-218) the full list stays closed on Overview, and
+only a bank that needs a new sign-in stands [above it](../design.md#alerts) until that is solved.
 
 | Alert | Told when | Until |
 | --- | --- | --- |

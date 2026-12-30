@@ -2,7 +2,7 @@
 
 For [RKI-113](https://linear.app/rkive15/issue/RKI-113). The owner wants every payment that
 comes back in one place, with what it costs and when it is due. The code is
-`financial_core.recurring`.
+`financial_core.recurring`. Income that comes back is in [0055](0055-paydays.md).
 
 ## What is recurring
 
