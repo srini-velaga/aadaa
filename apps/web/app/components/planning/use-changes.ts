@@ -143,19 +143,25 @@ export function useChanges<List>(
     return answer.error;
   }
 
+  /** After a form was left whose save may have been stored. */
+  function lookUp() {
+    if (!unsure.current) return;
+    wait(true);
+    void readAgain().finally(() => wait(false));
+  }
+
   /** Opens a form, or a question whose button with `target` gets the focus. */
   function open(key: string | undefined, target?: string) {
     edit(key);
     if (target) focus.current = target;
+    lookUp();
   }
 
   /** Leaves a form without saving it. Give the key to go back to its button. */
   function close(key?: string) {
     edit(undefined);
     focus.current = key;
-    if (!unsure.current) return;
-    wait(true);
-    void readAgain().finally(() => wait(false));
+    lookUp();
   }
 
   return {

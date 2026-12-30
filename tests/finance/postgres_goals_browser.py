@@ -170,6 +170,20 @@ def test_a_goal_from_the_first_to_the_last_step(
         expect(pause).to_have_attribute("aria-disabled", "false")
         undo.click()
         expect(row).to_contain_text("of $6,000.00")
+        # One whose answer was lost is looked up, also when another form opens.
+        page.route("**/api/private/v1/savings-goals/*", lose)
+        change.click()
+        form.get_by_label("Target").fill("7000")
+        form.get_by_role("button", name="Save goal").click()
+        expect(form.get_by_role("alert")).to_contain_text("could not confirm")
+        page.unroute("**/api/private/v1/savings-goals/*")
+        add.click()
+        expect(row).to_contain_text("of $7,000.00")
+        form.get_by_role("button", name="Cancel").click()
+        change.click()
+        form.get_by_label("Target").fill("6000")
+        form.get_by_role("button", name="Save goal").click()
+        expect(row).to_contain_text("of $6,000.00")
 
         # Paused, resumed, changed and reached.
         tile.get_by_role("button", name="Pause").click()
