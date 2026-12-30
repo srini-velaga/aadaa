@@ -3,7 +3,7 @@ description: Install the pinned Python tools and the workspace, without the webs
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version-file: .python-version
     - name: Install pinned tools and workspace

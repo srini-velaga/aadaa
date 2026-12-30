@@ -27,10 +27,10 @@ runs:
         MODE: ${{ github.event_name == 'pull_request' && '--pull-request' || '' }}
       run: python3 scripts/affected.py $MODE | tee -a "$GITHUB_OUTPUT"
       shell: bash
-    - uses: actions/setup-node@v6
+    - uses: actions/setup-node@v7
       with:
         node-version-file: .node-version
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7
       with:
         python-version-file: .python-version
     - name: Install pinned tools and workspace
