@@ -370,3 +370,13 @@ def test_previews_are_reachable_and_outside_the_shell(page: Page) -> None:
         expect(page.get_by_role("img", name="aadaa", exact=True)).to_be_visible()
         expect(page.get_by_role("main")).to_have_count(1)
         expect(main_nav(page)).to_have_count(0)
+
+
+def test_settings_give_very_large_text_the_whole_line(page: Page) -> None:
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.goto("/settings", wait_until="networkidle")
+    icon = page.locator("summary > span[aria-hidden]").first
+    expect(icon).to_be_visible()
+    page.add_style_tag(content="html { font-size: 200% }")
+    expect(icon).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360

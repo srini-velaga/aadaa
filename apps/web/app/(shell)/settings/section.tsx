@@ -7,7 +7,7 @@ import { ICON_CLASS } from "../../components/transactions/transactions.styles";
 /** A white tile whose sections open one at a time. */
 export function SectionTile({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-4 divide-y divide-hairline rounded-[1.75rem] bg-white px-4 py-1.5 wrap-anywhere text-ink sm:px-6">
+    <div className="@container mt-4 divide-y divide-hairline rounded-[1.75rem] bg-white px-4 py-1.5 wrap-anywhere text-ink sm:px-6">
       {children}
     </div>
   );
@@ -71,7 +71,11 @@ export function Section({
       className="group scroll-mt-4"
     >
       <summary className="flex min-h-18 cursor-pointer list-none items-center gap-3.5 rounded-2xl py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
-        <span aria-hidden="true" className={ICON_CLASS}>
+        {/* With very large text, the words need its room. */}
+        <span
+          aria-hidden="true"
+          className={`${ICON_CLASS} @max-[13rem]:hidden`}
+        >
           {icon}
         </span>
         <span className="min-w-0 flex-1">
