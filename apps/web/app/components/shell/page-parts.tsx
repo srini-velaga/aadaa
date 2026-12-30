@@ -6,7 +6,7 @@ export function PageTitle({
   withButton = false,
   children,
 }: {
-  /** The menu names the page on a phone, so there the title is only spoken. */
+  /** The menu marks the page on a phone, so there the title is only spoken. */
   inMenu?: boolean;
   /** Shares its line with a button of the page, so it is on a phone too. */
   withButton?: boolean;
