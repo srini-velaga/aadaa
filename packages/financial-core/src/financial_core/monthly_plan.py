@@ -4,6 +4,7 @@ It is a plan that the owner turned on, and no promise that money is safe to spen
 other figure comes from it.
 """
 
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -12,12 +13,14 @@ from enum import StrEnum
 from uuid import UUID
 
 from financial_core.accounts import Money
+from financial_core.breakdown import vendor_key
 from financial_core.cash_ahead import FRESH_BANK, without_paid
 from financial_core.cash_flow import INTERNAL, CashFlow
 from financial_core.goals import GoalAhead, month_of, reserved
 from financial_core.ledger import Transaction, Unsaved
 from financial_core.paydays import ExpectedPay, Income, PaydayState, SuggestedPay
 from financial_core.recurring import RecurringPayment, due_payments
+from financial_core.schedules import without_refunds
 
 ZERO = Money(Decimal(0), "USD")
 
@@ -186,10 +189,19 @@ def monthly_plan(
     all_due.sort(key=lambda found: (found[0], found[1].id))
     left = list(without_paid(all_due, unspent))
     # One that came too late to be found as its bill is spent, so it is not due as well.
+    # It can have come last month. One that was paid back is no payment.
     found = {row.id for bill in bills for row in bill.payments}
-    paid = [row for row in flow.spent if row.amount.amount < 0 and row.id not in found]
-    overdue = without_paid([each for each in left if each[0] < today], paid)
-    left = [*overdue, *(each for each in left if each[0] >= today)]
+    spent: dict[str | None, list[Transaction]] = defaultdict(list)
+    for row in transactions:
+        if row.id in income.spent:
+            spent[vendor_key(row.merchant)].append(row)
+    paid = [
+        row
+        for rows in spent.values()
+        for row in without_refunds(rows)
+        if row.id not in found
+    ]
+    left = list(without_paid(left, paid, only_late=True))
     unpaid = without_paid(left, waiting)
     dropped = {
         (day, bill.id)

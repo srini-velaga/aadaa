@@ -514,8 +514,30 @@ def test_a_bill_that_came_very_late_is_only_spent(day: int) -> None:
     assert not found.bills and not found.given_up
 
 
-def test_another_purchase_there_leaves_the_bill_due() -> None:
+def test_a_bill_that_came_very_late_last_month_is_not_due_again() -> None:
+    old = bill("-1700", 24, "Oak Homes", (9, 10, 11))
+    paid = row("2026-12-30", "-1700", Category.HOUSING, "Oak Homes")
+    # A refund from someone else is not of this one.
+    back = row("2026-12-31", "1700", merchant="Air North")
+    for day in (2, 5):
+        found = plan([*old, paid, back], today=date(2027, 1, day))
+        # Only this month's is left. After a while, nobody expects that one either.
+        due, given_up = found.bills, found.given_up
+        assert [each for each, _ in (*due, *given_up)] == [date(2027, 1, 24)]
+        assert len(due) == (1 if day == 2 else 0)
+
+
+def test_a_payment_that_came_back_leaves_the_bill_due() -> None:
+    old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
+    paid = row("2027-01-07", "-1700", Category.HOUSING, "Oak Homes")
+    back = row("2027-01-08", "1700", Category.HOUSING, "Oak Homes")
+    found = plan([*old, paid, back], today=date(2027, 1, 9))
+    assert found.spent == usd("0") and found.due == usd("1700")
+
+
+@pytest.mark.parametrize("day", [13, 20, 21, 25])
+def test_another_purchase_there_leaves_the_bill_due(day: int) -> None:
     old = bill("-100", 20, "Tall Tower Mobile", (10, 11, 12))
-    cable = row("2027-01-09", "-90", Category.SHOPPING, "Tall Tower Mobile")
-    found = plan([*old, cable], today=date(2027, 1, 10))
+    cable = row("2027-01-12", "-90", Category.SHOPPING, "Tall Tower Mobile")
+    found = plan([*old, cable], today=date(2027, 1, day))
     assert found.spent == usd("90") and found.due == usd("100")

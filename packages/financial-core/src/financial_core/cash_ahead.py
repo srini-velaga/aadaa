@@ -458,9 +458,15 @@ def _as_seen(side: _Side) -> PlannedPayment:
 
 
 def without_paid(
-    due: Sequence[tuple[date, RecurringPayment]], rows: Iterable[Transaction]
+    due: Sequence[tuple[date, RecurringPayment]],
+    rows: Iterable[Transaction],
+    *,
+    only_late: bool = False,
 ) -> Iterator[tuple[date, RecurringPayment]]:
-    """Leave out each bill that one of these is already, from whichever account."""
+    """Leave out each bill that one of these is already, from whichever account.
+
+    With only_late, a row can only be a bill whose day it came after.
+    """
     payees = {bill.id: Payee(bill.payments) for _, bill in due}
     pairs = []
     for row in rows:
@@ -472,7 +478,9 @@ def without_paid(
             near = SLACK[bill.rhythm]
             if late:
                 near = max(near, bill.rhythm.late)
-            if apart > near or not payees[bill.id].fits(name, words):
+            if apart > near or (only_late and not late):
+                continue
+            if not payees[bill.id].fits(name, words):
                 continue
             # The owner said that it is something else.
             if bill.schedule and row.id in bill.schedule.refused:
