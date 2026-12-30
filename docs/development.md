@@ -164,6 +164,7 @@ revision from the current one.
 
 | From | Removes | Stops without changes when |
 | --- | --- | --- |
+| 0036 | What people watch, with its names and targets. The transactions stay | Anything is watched |
 | 0035 | That people turned the monthly plan on. Paydays, bills and goals stay | Any plan is on |
 | 0034 | The savings goals and their progress. Transactions stay | Any goal is stored |
 | 0033 | The payments and transfers people plan | Any is stored |
@@ -229,7 +230,8 @@ worker logins). For 0012 and 0015, create the logins again as described in
 [ADR 0055](adr/0055-paydays.md#rollout) those for 0032 (private and worker logins).
 [ADR 0056](adr/0056-cash-ahead.md#rollout) has those for 0033 (private and worker logins), and
 [ADR 0057](adr/0057-savings-goals.md#rollout) those for 0034 (private and worker logins).
-[ADR 0058](adr/0058-monthly-plan.md#rollout) has those for 0035 (private and worker logins). After
+[ADR 0058](adr/0058-monthly-plan.md#rollout) has those for 0035 (private and worker logins), and
+[ADR 0059](adr/0059-watches.md#rollout) those for 0036 (private and worker logins). After
 rolling back 0002 or 0001, drop the logins and create them again as described in ADRs
 [0003](adr/0003-local-checking.md) and [0004](adr/0004-verified-sessions.md).
 

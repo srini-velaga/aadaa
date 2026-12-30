@@ -217,6 +217,14 @@ def provision_private() -> None:
             GRANT INSERT (owner_id, id, name, counts_as), DELETE,
                 UPDATE (name, counts_as) ON public.own_categories TO finance_private
         """)
+        # What the owner watches, ADR 0059.
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE, UPDATE (name, target) ON public.watches
+                TO finance_private
+        """)
+        conn.execute("""
+            GRANT SELECT, INSERT, DELETE ON public.watch_members TO finance_private
+        """)
         conn.execute("""
             GRANT INSERT, DELETE, UPDATE (accepted)
                 ON public.transfer_links TO finance_private

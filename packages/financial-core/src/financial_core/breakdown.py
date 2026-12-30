@@ -88,7 +88,7 @@ def month_shift(day: date, months: int) -> date:
     return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
-def _spent(rows: Iterable[Transaction]) -> Money:
+def spent_in(rows: Iterable[Transaction]) -> Money:
     # Refunds are inflows, so they lower it.
     return sum((ZERO - row.amount for row in rows), ZERO)
 
@@ -112,7 +112,7 @@ def _category(row: Transaction) -> Category | UUID | None:
     return row.shown_category
 
 
-def _vendor(row: Transaction) -> str | None:
+def vendor_of(row: Transaction) -> str | None:
     # Two cards of one bank can differ only in their digits.
     if row.shown_category == Category.UNLINKED_CARDS:
         return row.card
@@ -122,7 +122,7 @@ def _vendor(row: Transaction) -> str | None:
 def _sources(rows: Iterable[Transaction]) -> tuple[tuple[str | None, Money], ...]:
     found = [
         (same[-1].merchant, sum((row.amount for row in same), ZERO))
-        for same in _grouped(rows, _vendor).values()
+        for same in _grouped(rows, vendor_of).values()
     ]
     return tuple(sorted(found, key=lambda s: (-s[1].amount, s[0] or "")))
 
@@ -134,8 +134,8 @@ def _categories(
     earlier = None if before is None else _grouped(before, _category)
     shares = {
         category: Share(
-            _spent(current.get(category, ())),
-            None if earlier is None else _spent(earlier.get(category, ())),
+            spent_in(current.get(category, ())),
+            None if earlier is None else spent_in(earlier.get(category, ())),
         )
         for category in {*current, *(earlier or ())}
     }
@@ -238,7 +238,7 @@ def breakdown(
                 spending=_total(f.spending for f in known) if known else None,
                 sources=_sources(earned),
                 categories=_categories(spent, before),
-                spending_before=None if before is None else _spent(before),
+                spending_before=None if before is None else spent_in(before),
                 compared_until=None if before is None else until,
                 earned=earned,
                 spent=spent,
@@ -272,7 +272,7 @@ def vendors(period: PeriodFlow, category: Category | UUID | None) -> list[Vendor
     return _parties(
         (row for row in period.spent if _category(row) == category),
         (row for row in period.spent_before if _category(row) == category),
-        _spent,
+        spent_in,
         compared=period.spending_before is not None,
     )
 
@@ -293,7 +293,7 @@ def _parties(
     *,
     compared: bool,
 ) -> list[Vendor]:
-    now, before = _grouped(current, _vendor), _grouped(earlier, _vendor)
+    now, before = _grouped(current, vendor_of), _grouped(earlier, vendor_of)
     found = []
     for key in {**now, **before}:
         rows = [*before.get(key, ()), *now.get(key, ())][::-1]

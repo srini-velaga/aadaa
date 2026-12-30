@@ -119,6 +119,9 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/categories": {Activity.OWN_CATEGORY_ADDED},
     "PUT /v1/categories/{category_id}": {Activity.OWN_CATEGORY_CHANGED},
     "DELETE /v1/categories/{category_id}": {Activity.OWN_CATEGORY_REMOVED},
+    "POST /v1/watches": {Activity.WATCH_ADDED},
+    "PUT /v1/watches/{watch_id}": {Activity.WATCH_CHANGED},
+    "DELETE /v1/watches/{watch_id}": {Activity.WATCH_REMOVED},
     "PUT /v1/transactions/{transaction_id}/left-out": {
         Activity.TRANSACTION_LEFT_OUT,
         Activity.TRANSACTION_BROUGHT_BACK,
@@ -470,6 +473,16 @@ def own_accounts(person: Person) -> str:
     removed = (Activity.OWN_CATEGORY_REMOVED, added)
     person.does("DELETE", path, 204, None, removed, agreed_changes="0")
     person.does("DELETE", path, 204, None, agreed_changes="0")
+    watch = {"name": "Orchid spending", "merchants": ["Juniper note"]}
+    new = watch | {"request_id": str(uuid4())}
+    answer = person.request("POST", "/v1/watches", 201, new)
+    added, seen = answer["id"], {"version": answer["version"]}
+    event = person.log()[-1]
+    assert (event.action, str(event.record_id)) == ("watch_added", added)
+    path, target = f"/v1/watches/{added}", {"target": "40"}
+    person.once("PUT", path, 200, watch | target | seen, Activity.WATCH_CHANGED, added)
+    person.does("DELETE", path, 204, None, (Activity.WATCH_REMOVED, added))
+    person.does("DELETE", path, 204, None)
     for left_out, action in (
         (True, Activity.TRANSACTION_LEFT_OUT),
         (False, Activity.TRANSACTION_BROUGHT_BACK),

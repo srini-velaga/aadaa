@@ -19,6 +19,7 @@ export const EMPTY_TRANSACTION_FILTERS: TransactionFilters = {
   dateTo: "",
   status: "",
   categoryId: "",
+  watch: null,
 };
 
 export function matchesCategoryFilter(
@@ -94,6 +95,14 @@ export function describeActiveFilters(
   categories: readonly TransactionCategoryOption[],
 ): ActiveFilter[] {
   const active: ActiveFilter[] = [];
+  if (filters.watch) {
+    active.push({
+      name: "watching",
+      value: filters.watch.name,
+      cleared: { watch: null },
+      folded: false,
+    });
+  }
   const search = filters.search.trim();
   if (search) {
     active.push({

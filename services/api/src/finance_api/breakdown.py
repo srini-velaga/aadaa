@@ -5,7 +5,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from financial_core.breakdown import Interval, PeriodFlow, Share, breakdown, vendors
+from financial_core.breakdown import (
+    Interval,
+    PeriodFlow,
+    Share,
+    breakdown,
+    vendor_key,
+    vendors,
+)
 from financial_core.ledger import SPENDING, Category
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection
@@ -121,6 +128,12 @@ class Breakdown(BaseModel):
 
 class SpentVendor(Compared):
     name: str | None = Field(description="From its newest transaction.")
+    key: str | None = Field(
+        description=(
+            "The same for every name of one merchant, as in GET /v1/watches. Null "
+            "for a card that isn't linked and for one without a name."
+        )
+    )
     count: int = Field(description="Its transactions in both periods.")
     transactions: list[LedgerRow] = Field(
         description=(
@@ -232,6 +245,9 @@ def _vendors(query: VendorsQuery, periods: list[PeriodFlow]) -> Vendors:
             SpentVendor.model_validate(
                 {
                     "name": vendor.name,
+                    "key": None
+                    if category == Category.UNLINKED_CARDS
+                    else vendor_key(vendor.name),
                     "count": vendor.count,
                     **_compared(vendor.share),
                     "transactions": [

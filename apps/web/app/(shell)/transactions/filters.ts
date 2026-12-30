@@ -112,6 +112,8 @@ export function readFilters(params: URLSearchParams): TransactionFilters {
       category === UNCATEGORIZED_FILTER ? category : (builtIn(category) ?? ""),
     status: status === "pending" || status === "posted" ? status : "",
     search: search.length <= 100 && !/[\r\n]/.test(search) ? search : "",
+    // Only a signed-in person has any, and theirs are never in an address.
+    watch: null,
   };
 }
 
@@ -128,6 +130,7 @@ export function filterQuery(filters: TransactionFilters) {
       filters.categoryId === UNCATEGORIZED_FILTER
         ? UNCATEGORIZED_FILTER
         : (readCategory(filters.categoryId) ?? undefined),
+    watch: filters.watch?.id,
     status: filters.status || undefined,
     search: filters.search || undefined,
   };

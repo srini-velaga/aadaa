@@ -122,7 +122,7 @@ def runtime(admin: Engine) -> Iterator[Engine]:
             "not_recurring, picked_cards, added_card_rates, "
             "bill_schedules, bill_payments, paydays, payday_deposits, "
             "not_paydays, planned_payments, savings_goals, goal_progress, "
-            "monthly_plans TO app"
+            "monthly_plans, watches, watch_members TO app"
         )
     engine = sa.create_engine(
         maintenance_url().set(username="app", password=password),
@@ -326,6 +326,8 @@ def test_private_sessions(
         "monthly_plans",
         "category_rules",
         "own_categories",
+        "watches",
+        "watch_members",
         "securities",
         "holding_snapshots",
         "holdings",

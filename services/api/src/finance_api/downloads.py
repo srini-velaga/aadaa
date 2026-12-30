@@ -20,7 +20,7 @@ from .accounts import NOT_FOUND, Access, _accounts
 from .auth import Verified
 from .export import write_csv
 from .privacy import CONFIRMED, require_new_code
-from .transactions import Filters, Status, _found, _ledger
+from .transactions import Filters, Status, _found, _ledger, _watch
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
 COLUMNS = (
@@ -67,7 +67,7 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
     record_activity(conn, owner, Activity.TRANSACTIONS_DOWNLOADED, body.confirmation_id)
     every, decisions = load_ledger(conn, owner)
     ledger = _ledger(conn, owner, every, decisions)
-    found = _found(body, ledger)
+    found = _found(body, ledger, _watch(conn, owner, body))
     reasons = ledger.reasons
     names = {row.id: row.name for row in _accounts(conn, owner)}
     own: dict[UUID | None, str | None] = {

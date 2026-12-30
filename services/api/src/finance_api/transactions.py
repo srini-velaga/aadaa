@@ -20,6 +20,7 @@ from financial_core.exclusions import Exclusion, ExclusionKind, explain
 from financial_core.filtered_totals import filtered_totals
 from financial_core.ledger import Category, Transaction
 from financial_core.unlinked_cards import UnlinkedCard, with_answers
+from financial_core.watches import Watch
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -43,6 +44,7 @@ from database.ledger import (
 )
 from database.sync import load_ledger_and_gaps
 from database.unlinked_cards import PaymentsChanged, count_card_payments
+from database.watches import load_watches
 
 from .accounts import NOT_FOUND, Access, Day
 from .demo import DemoAccess
@@ -98,6 +100,9 @@ class Filters(BaseModel):
     category: Category | Literal["uncategorized"] | UUID | None = Field(
         None,
         description="The category in effect, after overrides, rules and labels.",
+    )
+    watch: UUID | None = Field(
+        None, description="Only what belongs to this one of GET /v1/watches."
     )
     status: Status | None = None
     search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
@@ -526,11 +531,28 @@ def _item(row: Transaction, ledger: Ledger) -> TransactionItem:
     )
 
 
-def _found(filters: Filters, ledger: Ledger) -> list[Transaction]:
+def _watch(
+    conn: Connection, owner: UUID, filters: Filters, demo: bool = False
+) -> Watch | None:
+    if filters.watch is None:
+        return None
+    # The demo has none, and its database does not know the table.
+    for watch in [] if demo else load_watches(conn, owner):
+        if watch.id == filters.watch:
+            return watch
+    raise HTTPException(404, "Watch not found")
+
+
+def _found(
+    filters: Filters, ledger: Ledger, watch: Watch | None = None
+) -> list[Transaction]:
     """Every row that matches, pending ones first, then the newest."""
     if filters.account_id is not None and filters.account_id not in ledger.account_ids:
         raise HTTPException(404, "Account not found")
-    return sorted(filter(filters.match, ledger.rows), key=Position.of, reverse=True)
+    found = filter(filters.match, ledger.rows)
+    if watch:
+        found = filter(watch.includes, found)
+    return sorted(found, key=Position.of, reverse=True)
 
 
 def _text(amount: Money | None) -> str | None:
@@ -562,7 +584,7 @@ def _page(
     demo: bool = False,
 ) -> TransactionPage:
     ledger = _ledger(conn, owner, rows, decisions, demo)
-    matches = _found(filters, ledger)
+    matches = _found(filters, ledger, _watch(conn, owner, filters, demo))
     found = [
         row
         for row in matches
