@@ -120,8 +120,9 @@ The first script checks that the receiver reaches the database and refuses a for
 update, and that nobody can call the worker from the internet, you included. If the
 forged update gets a 503, the receiver could not ask Plaid, so check the Plaid keys.
 
-The second one runs the schedule once and waits for the worker's answer. Only then does
-it let the API offer links. If any step fails, it turns everything off again.
+The second one runs the schedule once and waits up to five minutes for the worker's
+answer to appear in Google's log. Only then does it let the API offer links. If any step
+fails, it turns everything off again.
 Right after the first deployment, Google can need a few minutes to apply new roles, so
 try it once more then.
 

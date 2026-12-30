@@ -32,6 +32,8 @@ RECEIVES = {
 # The key that seals bank tokens, and the one that it replaced.
 RING, KEY, OLD_KEY = "aadaa", "bank-tokens", "bank-token-keys"
 DEMO_SECRETS = {"demo-db-password", "supabase-ca"}
+# Only GitHub needs this one, to publish the demo (ADR 0054). No service may receive it.
+DEMO_ADMIN = "demo-admin-password"
 BANK_APIS = {"cloudtasks.googleapis.com", "cloudscheduler.googleapis.com"}
 INGRESS = "run.googleapis.com/ingress"
 UNCHECKED = "run.googleapis.com/invoker-iam-disabled"
@@ -170,7 +172,8 @@ def check_private(project: Project) -> list[str]:
 
 
 def check_demo(project: Project) -> list[str]:
-    services, secrets = set(project.services) - {API}, project.secrets - DEMO_SECRETS
+    services = set(project.services) - {API}
+    secrets = project.secrets - DEMO_SECRETS - {DEMO_ADMIN}
     # Without these APIs there can be no queue and no schedule.
     enabled = gcloud("services", "list", "--enabled", *project.where)
     apis = {api["config"]["name"] for api in enabled} & BANK_APIS
@@ -180,6 +183,8 @@ def check_demo(project: Project) -> list[str]:
     extra = services | secrets | apis | accounts
     problems = [f"The demo has {name}" for name in sorted(extra)]
     for service in project.services.values():
+        if DEMO_ADMIN in received(service):
+            problems.append(f"A service of the demo receives {DEMO_ADMIN}")
         settings = service["spec"]["template"]["spec"]["containers"][0].get("env", [])
         for name in sorted(e["name"] for e in settings):
             if name.startswith(("PLAID_", "BANK_", "TASKS_", "WORKER_", "WEBHOOK_")):

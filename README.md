@@ -54,7 +54,7 @@ make db-up db-migrate db-demo db-seed
 make dev
 ```
 
-Open http://127.0.0.1:3000/overview. The overview should show net worth and cash flow.
+Open http://127.0.0.1:3000/overview. Overview should show net worth, and **Trends** the spending.
 
 Press Ctrl-C to stop the app, then run `make down` to stop the database. Your
 data is kept. Next time, you only need Docker Desktop running and `make dev`.
@@ -73,4 +73,5 @@ data is kept. Next time, you only need Docker Desktop running and `make dev`.
 
 - [Development guide](docs/development.md): all commands, tests, database and API client
 - [Contributing](CONTRIBUTING.md): branches, reviews and CI
-- [Design decisions](docs/adr)
+- [Design guide](docs/design.md): what the pages show and how they look
+- [Design decisions](docs/adr/README.md): the rules behind the figures, sign-in and storage

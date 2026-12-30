@@ -44,8 +44,10 @@ def run(
     *args: str,
     jwks: str = "",
     stdin: str = "",
+    shell: str = "sh",
     **replies: str,
 ) -> tuple[int, str]:
+    """Return the exit code and the commands. Error messages go to the file errors."""
     log = tmp_path / "log"
     log.write_text("")
     scripts = tmp_path / "infrastructure"
@@ -62,10 +64,11 @@ def run(
         "POSTGRES_PASSWORD": "synthetic-admin",
         "JWKS": jwks,
     }
-    command = ["sh", str(scripts / script), *args]
+    command = [shell, str(scripts / script), *args]
     result = subprocess.run(
         command, env=env, input=stdin.encode(), capture_output=True, check=False
     )
+    (tmp_path / "errors").write_bytes(result.stderr)
     return result.returncode, log.read_text()
 
 

@@ -36,9 +36,9 @@
   <text x="512" y="228" font-size="11.5" fill="#5c5b57">Private endpoints with verified</text>
   <text x="512" y="244" font-size="11.5" fill="#5c5b57">sessions and a second factor</text>
   <text x="512" y="268" font-size="11.5" fill="#5c5b57">Bank connection through Plaid,</text>
-  <text x="512" y="284" font-size="11.5" fill="#5c5b57">in its test environment only</text>
+  <text x="512" y="284" font-size="11.5" fill="#5c5b57">used on a private copy</text>
   <text x="512" y="308" font-size="11.5" fill="#5c5b57">Background worker for bank updates</text>
   <text x="512" y="372" font-size="11.5" fill="#1a1a19" font-weight="600">Not proven yet</text>
-  <text x="512" y="392" font-size="11.5" fill="#5c5b57">Real bank connections</text>
-  <text x="512" y="416" font-size="11.5" fill="#5c5b57">Real users</text>
+  <text x="512" y="392" font-size="11.5" fill="#5c5b57">Months of real bank updates</text>
+  <text x="512" y="416" font-size="11.5" fill="#5c5b57">More than a few users</text>
 </svg>

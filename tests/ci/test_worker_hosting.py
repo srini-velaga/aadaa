@@ -269,12 +269,17 @@ ON = GCLOUD.replace("echo PAUSED", "echo ENABLED")
 
 
 def switch(
-    tmp_path: Path, to: str, gcloud: str | None = None, sleep: str = "true"
+    tmp_path: Path,
+    to: str,
+    gcloud: str | None = None,
+    sleep: str = "true",
+    shell: str = "sh",
 ) -> tuple[int, str]:
     """Without another answer from Google, start from the opposite state."""
     gcloud = gcloud or (GCLOUD if to == "on" else ON)
     replies = {"gcloud": gcloud, "sleep": sleep}
-    return run(tmp_path, "bank-updates.sh", to, "aadaa-private", **replies)
+    args = ("bank-updates.sh", to, "aadaa-private")
+    return run(tmp_path, *args, shell=shell, **replies)
 
 
 def remembering(tmp_path: Path) -> str:
@@ -342,14 +347,30 @@ def test_on_starts_the_worker_before_it_offers_links(tmp_path: Path) -> None:
     }
 
 
+# Cloud Shell's sh is bash, which returns from a trap in its own way.
+@pytest.mark.parametrize("shell", ["sh", "bash"])
 @pytest.mark.parametrize("answer", ["403", "503", ""])
 def test_a_worker_that_does_not_answer_is_turned_off_again(
-    tmp_path: Path, answer: str
+    tmp_path: Path, answer: str, shell: str
 ) -> None:
     broken = remembering(tmp_path).replace("echo 204", f"echo {answer}")
-    code, log = switch(tmp_path, "on", broken)
+    code, log = switch(tmp_path, "on", broken, shell=shell)
     assert code == 1
     assert_off(log)
+    errors = (tmp_path / "errors").read_text()
+    assert "Turning everything off again" in errors
+    assert "NOT everything is off" not in errors
+
+
+def test_an_answer_that_reaches_the_log_late_counts(tmp_path: Path) -> None:
+    # Four minutes, in steps of five seconds.
+    late = f'[ "$(grep -c ^sleep {tmp_path / "log"})" -lt 48 ] || echo 204'
+    google = GCLOUD.replace("echo 204", late)
+    assert google != GCLOUD
+    code, log = switch(tmp_path, "on", google)
+    assert code == 0
+    assert set(lines(log, "sleep")) == {"sleep 5"}
+    assert not lines(log, "pause")
 
 
 @pytest.mark.parametrize(

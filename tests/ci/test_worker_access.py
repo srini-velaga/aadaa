@@ -72,7 +72,8 @@ def cloud(monkeypatch: pytest.MonkeyPatch) -> Cloud:
             "services": [
                 service(access.API, "demo", access.DEMO_SECRETS, "POSTGRES_HOST")
             ],
-            "secrets": set(access.DEMO_SECRETS),
+            # GitHub publishes the demo with this one. See setup-github-deploy.sh.
+            "secrets": {*access.DEMO_SECRETS, "demo-admin-password"},
             "apis": {"run.googleapis.com"},
             "accounts": {access.API},
         },
@@ -191,6 +192,9 @@ WRONG: dict[str, Callable[[Cloud], object]] = {
     ),
     "demo has aadaa-invoker": lambda cloud: cloud["demo"]["accounts"].add(
         access.INVOKER
+    ),
+    "demo receives demo-admin-password": lambda cloud: cloud["demo"].update(
+        services=[service(access.API, "demo", {"demo-admin-password"})]
     ),
     "demo has PLAID_ENV": lambda cloud: cloud["demo"].update(
         services=[service(access.API, "demo", set(), "PLAID_ENV")]

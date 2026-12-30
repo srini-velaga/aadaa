@@ -27,9 +27,9 @@ I always needed a place where I can dive deep into my personal finances: my spen
 
 *The overview says the total is partial, and the hills leave a gap for the month it can't know.*
 
-![Trends page: $3,283.13 spent in December 2025, the year drawn as hills, and every category with a bar, its share and its amount](case-study/trends.png)
+![Trends page: $3,283.13 spent by December 31, 2025. That is $959.73 above the usual $2,323.40, drawn as a black hill that ends above a dashed line for the usual month](case-study/trends.png)
 
-*Every category has its share and its exact amount, and leads to the purchases behind it.*
+*December against a usual month. The categories follow below, and each leads to the purchases behind it.*
 
 ![Transactions page: pending charges and card payments have gray amounts, each with a small sign that says why](case-study/transactions.png)
 
@@ -39,7 +39,7 @@ I always needed a place where I can dive deep into my personal finances: my spen
 
 One repository holds three separately built parts: the web app, the API and a background worker. The main money calculations live in a plain Python package that the services share, so they can be tested without a server or a database.
 
-![Diagram of the demo. A visitor's browser gets pages from the Next.js web app on Vercel. The web app calls the FastAPI service on Cloud Run, which holds the main money calculations in a plain Python package. The API reads PostgreSQL on Supabase through a read-only login. Not in the hosted demo, but built and tested: private endpoints, bank connection through Plaid's test environment, and a background worker. Not proven yet: real bank connections and real users.](case-study/architecture.svg)
+![Diagram of the demo. A visitor's browser gets pages from the Next.js web app on Vercel. The web app calls the FastAPI service on Cloud Run, which holds the main money calculations in a plain Python package. The API reads PostgreSQL on Supabase through a read-only login. Not in the hosted demo, but built and tested: private endpoints, bank connection through Plaid, which is used on a private copy, and a background worker. Not proven yet: months of real bank updates and more than a few users.](case-study/architecture.svg)
 
 *What runs in the demo, and what doesn't.*
 
@@ -67,18 +67,18 @@ The fix was to stop reacting to each event. After every write, the app looks at 
 
 The tests replay each of these cases against a real PostgreSQL database. To see that the lock matters, make `lock_ledger` return immediately and run `.venv/bin/python -m pytest tests/finance/postgres_ledger.py -k concurrent`. It fails, because the owner's answer is left attached to a row that has been replaced.
 
-This has been proven with synthetic data only.
+These tests use synthetic data only.
 
 ## Measured results
 
-Measured on December 24, 2026, except the spending, which is that of the sample year since December 27. The commands assume a clone set up with the [README](../README.md). The browser tests also need `.venv/bin/playwright install chromium --only-shell`.
+The spending, the tests and the length of the full check are from December 30, 2026. The outage and the two live timings were measured on December 24. The commands assume a clone set up with the [README](../README.md). The browser tests also need `.venv/bin/playwright install chromium --only-shell`.
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
 | Spending in the sample year | $30,195.33, against $44,300.03 if every outflow is added up | Add the negative amounts from [`/v1/demo/transactions`](https://aadaa-api-tjjgekboia-ul.a.run.app/v1/demo/transactions), following `next_cursor`, and compare with the overview |
-| Automated tests | 1,711 passed on commit `0790b4f`: 880 Python, 303 against PostgreSQL, 418 web and 110 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
+| Automated tests | 4,561 passed on commit `9ab369e`: 2,443 Python, 694 against PostgreSQL, 1,095 web and 329 in a real browser | `make test`, `make check-database`, `make check-demo`, `make test-previews` |
 | Database outage | API and worker stay up, report "not ready", and recover without a restart | `make build-api build-worker smoke-services` |
-| Full check of the main branch | Median 7.0 minutes over the first 43 successful runs. It takes longer as tests are added: 10.9 minutes for commit `3abd67c` | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |
+| Full check of the main branch | Median 14.6 minutes over the last 20 successful runs. It takes longer as tests are added: 18.9 minutes for commit `9ab369e`, up from a median of 7.0 over the first 43 runs | [CI runs on GitHub](https://github.com/srini-velaga/aadaa/actions/workflows/ci.yml?query=branch%3Amain) |
 | Live overview page, HTML only | Median 438 ms over 20 requests, down from 745 ms that morning | `curl -s -o /dev/null -w '%{time_total}\n' https://aadaa-seven.vercel.app/overview` |
 | Live overview API | Median 271 ms over 20 requests, down from 664 ms. A health check with no database takes 103 ms | The same command with `/v1/demo/overview` and `/health` on the API address |
 
@@ -101,9 +101,9 @@ I let the AI agents do the work. I decided which stack to use, and I suggested c
 
 ## What it does not do yet
 
-- **No real users or real banks.** All data in the demo is made up. Connecting a bank through Plaid is built, and has run on a private copy with the pretend banks of Plaid's free test environment.
-- **No sign-in on the demo.** Sign-in with an email code and an authenticator app is built and tested, and switched off here. It has only run on a private copy.
-- **Alerts are only in the app.** They tell me about unusual spending, a recurring payment that went up, a paycheck, or a bank that needs a new sign-in. Nothing goes out by email or to a phone, and I can't set my own limits yet.
-- **The demo is view only.** Its Settings page has nothing to change, and categories can't be edited.
+- **Real banks are new.** All data in the demo is made up. Real banks can be connected only on a private copy, by invitation. That works, but it has run for days, not months.
+- **No sign-in on the demo.** Sign-in with a passkey, or with an email code and an authenticator app, is built and tested, and switched off here. It has only run on a private copy.
+- **Alerts are only in the app.** They tell me about unusual spending, a recurring payment that went up, a paycheck, a new quarter for a card's rewards, or a bank that needs a new sign-in. Nothing goes out by email or to a phone. I can set my own monthly target for a category or merchant, but going over it shows only in Trends.
+- **The demo is view only.** Categories can't be edited. My own targets, the next 30 days of cash, expected income, savings goals and the monthly plan need a sign-in, so the demo leaves them out.
 - **Deployment is partly manual.** The demo's website updates on merges to main. GitHub tries each new API on a temporary database, and I approve it before visitors get it. The private copy is still updated by hand. There, I rehearsed going back one version of the website and the API. Nightly backups are set up too, and I restored the first one on my own computer.
 - **It runs on free hosting.** The database can pause after a quiet week and has to be resumed by hand.

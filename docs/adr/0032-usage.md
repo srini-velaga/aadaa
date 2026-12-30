@@ -15,7 +15,7 @@ sign-in page record nothing.
 | `owner_id` | The person's random ID |
 | `id` | The record's own random ID |
 | `opened_at` | The time, from the database's clock |
-| `page` | One of six names: `overview`, `accounts`, `transactions`, `import`, `investments` or `settings` |
+| `page` | One of seven names: `overview`, `trends`, `accounts`, `transactions`, `import`, `investments` or `settings` |
 
 **Nothing else fits in.** The website knows which address belongs to which name and sends only
 the name. The API refuses any other name or field, and the database any that is not
