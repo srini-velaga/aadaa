@@ -4311,6 +4311,11 @@ export interface components {
             /** Amount */
             amount: string;
             /**
+             * Closed
+             * @description Whether it is not waited for because its account was closed. Its day can be ahead then.
+             */
+            closed: boolean;
+            /**
              * Due On
              * Format: date
              */

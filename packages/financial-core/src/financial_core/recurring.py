@@ -139,16 +139,17 @@ class RecurringPayment:
                 yield day
 
     def given_up(self, today: date) -> Iterator[date]:
-        """The expected days on which it never came, so that nobody waits any more."""
+        """The expected days on which it never came, so that nobody waits any more.
+
+        They can still be ahead if its account was closed.
+        """
+        if self.next_on is None:
+            # One with a schedule stops at the second one, and others at the first.
+            yield from (self._day(time) for time in range(1, 3 if self.schedule else 2))
+            return
         for time in count(1):
             day = self._day(time)
-            if day + self.rhythm.late >= today:
-                return
-            if self.next_on is None:
-                # One with a schedule stops at the second one, and others at the first.
-                if time > (2 if self.schedule else 1):
-                    return
-            elif day >= self.next_on:
+            if day + self.rhythm.late >= today or day >= self.next_on:
                 return
             yield day
 

@@ -101,6 +101,12 @@ class MissedBill(BaseModel):
     name: str
     due_on: date
     amount: str
+    closed: bool = Field(
+        description=(
+            "Whether it is not waited for because its account was closed. Its day can "
+            "be ahead then."
+        )
+    )
 
 
 class PlanCovers(BaseModel):
@@ -280,6 +286,7 @@ def _answer(conn: Connection, owner_id: UUID) -> MonthlyPlan:
                 name=bill.name or "",
                 due_on=missed,
                 amount=_amount(bill.expected),
+                closed=missed + bill.rhythm.late >= day,
             )
             for missed, bill in plan.given_up
         ],

@@ -2,10 +2,11 @@
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from financial_core.accounts import Account
 from financial_core.cash_flow import TransferDecision, TransferPair, cash_flow
 from financial_core.goals import Goal, Progress, goal_ahead
 from financial_core.ledger import Category, Transaction, Unsaved
@@ -57,17 +58,20 @@ def plan(
     dropped: Iterable[UUID] = (),
     heard: dict[UUID, date] | None = None,
     schedules: Iterable[Schedule] = (),
+    accounts: Iterable[Account] = OWNED,
 ) -> MonthlyPlan:
-    rows, decisions = list(rows), list(decisions)
+    rows, decisions, accounts = list(rows), list(decisions), list(accounts)
     fresh = heard or dict.fromkeys((CHECKING, SAVINGS, CARD), today)
     start = today.replace(day=1)
     return monthly_plan(
-        cash_flow(OWNER, OWNED, rows, decisions, start=start, end=month_after(today)),
+        cash_flow(
+            OWNER, accounts, rows, decisions, start=start, end=month_after(today)
+        ),
         rows,
-        income(rows, *paydays, today=today, heard=fresh),
+        income(rows, *paydays, today=today, heard=fresh, accounts=accounts),
         recurring_payments(
             OWNER,
-            OWNED,
+            accounts,
             rows,
             decisions,
             today,
@@ -381,10 +385,28 @@ def test_a_bill_stays_due_while_its_payment_waits_for_an_answer() -> None:
     old = bill("-1700", 5, "Oak Homes", (10, 11, 12))
     paid = row("2027-01-05", "-1700", None, "Oak Homes")
     back = row("2027-01-07", "1700", None, "Deposit", SAVINGS)
-    found = plan([*old, paid, back])
-    assert found.to_review and found.spent == usd("0")
-    assert [b.name for _, b in found.bills] == ["Oak Homes"]
+    for day in (10, 16, 31):
+        found = plan([*old, paid, back], today=date(2027, 1, day))
+        assert found.to_review and found.spent == usd("0")
+        assert [b.name for _, b in found.bills] == ["Oak Homes"]
+        assert not found.given_up
     # Once it is no transfer, it is spent and not due.
     decision = TransferDecision(TransferPair(paid.id, back.id), accepted=False)
     found = plan([*old, paid, back], decisions=[decision])
     assert found.spent == usd("1700") and not found.bills
+
+
+def test_a_bill_of_a_closed_account_is_named_at_once() -> None:
+    closed = datetime(2027, 1, 5, tzinfo=UTC)
+    accounts = [
+        replace(a, archived_at=closed) if a.id == RENT[0].account_id else a
+        for a in OWNED
+    ]
+    for day in (6, 31):
+        found = plan(RENT, accounts=accounts, today=date(2027, 1, day))
+        assert not found.bills
+        assert [(day, b.name) for day, b in found.given_up] == [
+            (date(2027, 1, 20), "Oak Homes")
+        ]
+    found = plan(RENT, accounts=accounts, today=date(2027, 2, 1))
+    assert not found.given_up

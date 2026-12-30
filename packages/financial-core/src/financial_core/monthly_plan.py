@@ -132,20 +132,29 @@ def monthly_plan(
         for bill in bills
         if not bill.dropped and not (bill.schedule and bill.schedule.stopped_on)
         for day in bill.given_up(today)
-        if day + bill.rhythm.late >= start
+        if day + bill.rhythm.late >= start and day < end
     ]
-    # One that posted and is no spending, such as a transfer, moves no bill on. While
-    # nobody knows what it is, it is not spent yet, so its bill stays due.
-    unspent = [
+    # One that posted and is no spending, such as a transfer, moves no bill on.
+    other = [
         row
         for row in transactions
         if row.amount.currency == "USD"
         and row.amount.amount < 0
         and not row.pending
-        and row.id not in income.spent | income.unclear
+        and row.id not in income.spent
     ]
+    unspent = [row for row in other if row.id not in income.unclear]
     left = list(without_paid([*gone, *due_payments(bills, date.min, end)], unspent))
-    due = [(day, bill) for day, bill in left if day + bill.rhythm.late >= today]
+    # While nobody knows what a payment of this month is, it is not spent yet. So its
+    # bill stays due for as long as that takes.
+    unclear = [r for r in other if r.id in income.unclear and r.posted_on >= start]
+    unpaid = list(without_paid(left, unclear))
+    dropped = {
+        (day, bill.id)
+        for day, bill in unpaid
+        if bill.stopped or day + bill.rhythm.late < today
+    }
+    due = [(day, bill) for day, bill in left if (day, bill.id) not in dropped]
     stopped = tuple(p for p in income.paydays if p.state == PaydayState.STOPPED)
     silent = tuple(b for b in banks if not b.heard or today - b.heard > FRESH_BANK)
 
@@ -175,7 +184,7 @@ def monthly_plan(
         # Also yesterday's, which is not called late yet.
         late_pay=tuple(p for p in income.paydays if p.late_on and p not in stopped),
         paused_pay=tuple(p for p in income.paydays if p.state == PaydayState.PAUSED),
-        given_up=tuple(each for each in left if each not in due),
+        given_up=tuple(each for each in left if (each[0], each[1].id) in dropped),
         stopped=stopped,
         unconfirmed=income.suggested,
         silent=silent,

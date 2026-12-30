@@ -106,6 +106,7 @@ def test_the_plan_is_turned_on_and_off(
         "due_on": None,
         "monthly": "700",
         "paused": False,
+        "is_new": True,
     }
     call(1, "PUT", f"/v1/savings-goals/{uuid4()}", json=goal)
     before = everything(admin)

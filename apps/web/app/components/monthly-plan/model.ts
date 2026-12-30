@@ -201,8 +201,8 @@ export function leftOut(plan: MonthlyPlan) {
         ]
       : []),
     ...missed_bills.map(
-      ({ name, due_on, amount }) =>
-        `${name || "A bill"}, ${money(amount)}, was due ${dayLabel(due_on)} and did not come. It is not taken off any more.`,
+      ({ name, due_on, amount, closed }) =>
+        `${name || "A bill"}, ${money(amount)}, ${closed ? `is not taken off for ${dayLabel(due_on)}, because its account is closed.` : `was due ${dayLabel(due_on)} and did not come. It is not taken off any more.`}`,
     ),
     ...(unconfirmed_pay.length
       ? [

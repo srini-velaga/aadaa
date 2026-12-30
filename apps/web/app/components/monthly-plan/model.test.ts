@@ -211,11 +211,15 @@ it("names what does not count any more", () => {
     leftOut(
       plan({
         paused_pay: ["ACME"],
-        missed_bills: [{ ...rent, amount: "1700" }],
+        missed_bills: [
+          { ...rent, amount: "1700", closed: false },
+          { ...rent, due_on: "2027-01-20", amount: "1700", closed: true },
+        ],
       }),
     ),
   ).toEqual([
     "ACME is paused, so no pay is expected from there.",
     "Oak Homes, $1,700.00, was due Jan 5 and did not come. It is not taken off any more.",
+    "Oak Homes, $1,700.00, is not taken off for Jan 20, because its account is closed.",
   ]);
 });
