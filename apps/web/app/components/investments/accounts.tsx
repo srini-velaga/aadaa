@@ -3,7 +3,7 @@
 import type { components } from "@finance/api-client";
 import { ChartLine } from "lucide-react";
 import Link from "next/link";
-import { Suspense, use, type ReactNode } from "react";
+import { Suspense, use, useEffect, useRef, type ReactNode } from "react";
 import { LoadingScene, SceneFrame } from "../fields/field-scene";
 import { Section, useRequest } from "../report";
 import { NOTICE_BOX_CLASS } from "../transactions/transactions.styles";
@@ -54,7 +54,7 @@ function KnownNotice({ request }: { request: PendingNotice }) {
         <p>{notice.text}</p>
         {notice.atBanks ? (
           <Link
-            href="/accounts"
+            href="/overview#accounts"
             className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             See your banks
@@ -83,7 +83,10 @@ export function InvestmentAccount({
   account: { name, holdings, notice },
   load,
   alone,
+  wanted = false,
 }: {
+  /** Whether a link asked for this one. */
+  wanted?: boolean;
   account: {
     name: string;
     holdings: Holdings;
@@ -94,8 +97,17 @@ export function InvestmentAccount({
   alone: boolean;
   inline?: boolean;
 }) {
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (wanted) section.current?.focus();
+  }, [wanted]);
   return (
-    <section aria-label={name} className="grid grid-cols-1 gap-4">
+    <section
+      ref={section}
+      aria-label={name}
+      tabIndex={-1}
+      className="grid scroll-mt-6 grid-cols-1 gap-4 rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+    >
       <Notice request={notice} />
       <Section
         {...useRequest(holdings, load)}
@@ -140,8 +152,11 @@ export function InvestmentAccount({
 export function InvestmentAccounts({
   source,
   accounts,
+  wanted,
   signedIn = false,
 }: {
+  /** The account that a link on Overview asked for. */
+  wanted?: string;
   source: InvestmentsSource;
   accounts: ReturnType<InvestmentsSource["loadInvestments"]>;
   signedIn?: boolean;
@@ -164,7 +179,7 @@ export function InvestmentAccounts({
                     Add one with its value to see it here.
                   </span>
                   <Link
-                    href="/accounts"
+                    href="/overview#add-account"
                     className="inline-flex min-h-11 items-center font-medium text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     Add an investment account
@@ -181,6 +196,7 @@ export function InvestmentAccounts({
                 account={account}
                 load={() => source.loadHoldings(account.id)}
                 alone={items.length === 1}
+                wanted={account.id === wanted}
               />
             ))
           )}

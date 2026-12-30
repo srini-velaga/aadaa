@@ -1,5 +1,7 @@
 import { Reports } from "../../components/overview/reports";
 import { loadOverview } from "../../overview";
+import { fitHistory } from "../../components/overview/history-range";
+import { loadRecent } from "../../transactions";
 import { demoReports } from "./demo";
 import { signInConfig } from "../../session/config";
 import { PageTitle } from "../../components/shell";
@@ -21,7 +23,11 @@ export default function Overview() {
         {config ? (
           <PrivateOverview config={config} />
         ) : (
-          <Reports {...demoReports()} balances={loadOverview()} />
+          <Reports
+            {...demoReports()}
+            balances={fitHistory(loadOverview(), loadOverview)}
+            recent={loadRecent()}
+          />
         )}
       </div>
     </>

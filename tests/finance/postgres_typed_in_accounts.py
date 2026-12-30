@@ -153,6 +153,8 @@ def test_the_same_account_counts_once_on_every_day(
     assert found[typed]["archived_at"] and found[copy]["balance"] is None
     assert found[copy]["archived_at"] is None
     assert (found[typed]["continued_by"], found[copy]["continued_by"]) == (copy, None)
+    # Its money is in the bank's account now, so only the answer can bring it back.
+    linked.send(1, "POST", f"/v1/accounts/{typed}/restore", 409)
 
     # Plaid's balance is from the 20th, days before the answer.
     linked.deliver()

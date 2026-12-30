@@ -60,7 +60,7 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
         assert shown(saved, served) == saved
 
         for title, figures in (
-            ("Overview", ("$21,429.52", "Partial: 4 of 5", "$642.18 owed")),
+            ("Overview", ("$21,429.52", "4 of 5 accounts", "$642.18")),
             ("Trends", ("$3,283.13", "Partial: 3 of 5", "$1,043.35")),
             ("Transactions", ("Pharmacy", "Pending", "Main checking to Rewards card")),
         ):
@@ -82,4 +82,4 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
                 ).to_contain_text("above usual")
                 expect(
                     main.get_by_role("region", name="Accounts", exact=True)
-                ).to_have_count(0)
+                ).to_be_visible()

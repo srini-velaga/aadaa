@@ -1,6 +1,7 @@
-"""Accounts through Next.js, the demo API and PostgreSQL."""
+"""The accounts of the demo through Next.js, the demo API and PostgreSQL."""
 
 import os
+import re
 import sys
 from uuid import UUID
 
@@ -22,19 +23,21 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
     ):
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 360, "height": 800})
+        # The old address opens the accounts over Overview.
         page.goto(url + "/accounts")
-        main = page.get_by_role("main")
-        empty = main.get_by_role("heading", name="No accounts", exact=True)
+        expect(page).to_have_url(url + "/overview#accounts")
+        sheet = page.get_by_role("dialog", name="Accounts", exact=True)
+        empty = sheet.get_by_text("No accounts yet.")
         expect(empty).to_be_visible()
-        rows = main.get_by_role("listitem")
+        rows = sheet.get_by_role("listitem")
         expect(rows).to_have_count(0)
 
         seed(demo)
         seed_portfolio(demo)
         page.reload()
-        expect(empty).to_have_count(0)
         expect(rows).to_have_count(5)
-        cash = main.get_by_role("list", name="Cash", exact=True)
+        expect(empty).to_have_count(0)
+        cash = sheet.get_by_role("list", name="Cash", exact=True)
         expect(cash.get_by_role("listitem")).to_have_count(3)
         for number, kind, amount in (
             (101, "Checking", "$4,285.50"),
@@ -49,37 +52,27 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
             expect(row.get_by_text(amount, exact=True)).to_be_visible()
             label = "Unknown on" if number == 104 else "As of"
             expect(row.get_by_text(f"{label} Jan 1, 2026", exact=True)).to_be_visible()
-
-        # The fields and the debt come from the same totals as Overview.
-        scene = main.locator(".scene")
-        expect(scene).to_contain_text("What you have$22,071.70in 3 accounts, as of Jan")
-        expect(scene).to_contain_text("You owe $642.18")
-        expect(main).to_contain_text("Partial: 4 of 5 accounts included")
-        fields = scene.get_by_role("slider", name="Parts of what you have")
-        expect(fields).to_have_attribute("aria-valuetext", "What you have: $22,071.70")
-        box = fields.bounding_box()
-        fields.press("ArrowRight")
-        fields.press("ArrowRight")
-        expect(fields).to_have_attribute(
-            "aria-valuetext", "Cash: $4,285.50. 19.4% of what you have, in 2 accounts"
-        )
-        assert fields.bounding_box() == box
-        fields.press("Escape")
-        expect(scene).to_contain_text("What you have$22,071.70")
-        fields.hover(position={"x": 20, "y": 100})
-        expect(scene).to_contain_text("80.6% of what you have, in Brokerage")
-        assert fields.bounding_box() == box
-        page.mouse.move(5, 5)
-        expect(scene.get_by_text("80.6% of what you have")).to_have_count(0)
+        # Nothing here can be added, changed or put away.
+        changes = re.compile("Add|Archive|Restore|Connect|Edit")
+        expect(page.get_by_role("button", name=changes)).to_have_count(0)
         assert_fits(page, "accounts")
+
+        page.keyboard.press("Escape")
+        expect(sheet).to_have_count(0)
+        expect(page).to_have_url(url + "/overview")
+        details = page.get_by_role("main").get_by_role("link", name="Account details")
+        details.press("Enter")
+        expect(rows).to_have_count(5)
+        page.keyboard.press("Escape")
+        expect(details).to_be_focused()
 
         with demo.begin() as conn:
             conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")
         try:
-            page.reload(wait_until="networkidle")
-            retry = main.get_by_role("button", name="Try again: Accounts", exact=True)
+            page.goto(url + "/accounts", wait_until="networkidle")
+            retry = sheet.get_by_role("button", name="Try again: Accounts", exact=True)
             expect(retry).to_be_visible()
-            main.focus()
+            sheet.get_by_role("button", name="Close").focus()
             page.keyboard.press("Tab")
             expect(retry).to_be_focused()
         finally:
@@ -87,6 +80,5 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
                 conn.exec_driver_sql("GRANT SELECT ON accounts TO finance_demo_reader")
         page.keyboard.press("Enter")
         expect(rows).to_have_count(5)
-        expect(scene).to_contain_text("What you have$22,071.70")
         expect(retry).to_have_count(0)
         browser.close()

@@ -120,4 +120,10 @@ export interface ManualAccountCallbacks {
   onArchiveAccount: (
     input: ArchiveManualAccountInput,
   ) => Promise<ManualAccountActionResult>;
+  /** Left out where an archived account stays archived. */
+  onRestoreAccount?: (
+    input: ArchiveManualAccountInput,
+  ) => Promise<ManualAccountActionResult>;
+  /** Before a link to what the account will hold. Left out where nobody knows. */
+  onOpenForecast?: (id: string) => void;
 }

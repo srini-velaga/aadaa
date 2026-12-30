@@ -1,26 +1,47 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import type { AccountsSheet } from "../../components/accounts/sheet-state";
+import { flushSync } from "react-dom";
 import { ManualAccountItem } from "../../components/manual-accounts/manual-account-item";
 import {
   AccountLists,
   useArchiving,
 } from "../../components/manual-accounts/manual-accounts-workspace";
 import type { ManualAccountRecord } from "../../components/manual-accounts/manual-accounts.types";
-import { Retry } from "../../components/report";
+import { sendToForecast } from "../../components/cash-flow-view/return";
+import { Loading, Retry } from "../../components/report";
+import { TILE_CLASS } from "../../components/transactions/transactions.styles";
 import { Rewards } from "../../components/card-rewards/rewards";
 import { rewardsSource } from "./rewards";
-import { takeBank, quarter } from "./handover";
 import type { Session } from "../../session/session";
-import { privateSource as reportSource } from "../overview/private";
 import { BankConnections, shownBanks, useBanks } from "./bank-connections";
 import { isOver } from "./bank-state";
 import { bankSource } from "./banks";
 import { privateSource } from "./private";
-import { SignedInTotals, useTotals } from "./signed-in-totals";
 import { waitingForBank, withBankAccounts } from "./with-bank-accounts";
 
-export default function SignedInAccounts({ session }: { session: Session }) {
+/** Everything about the accounts and their banks, in the sheet on Overview. */
+export default function SignedInAccounts({
+  session,
+  sheet,
+  titleRef,
+  onChanged,
+}: {
+  session: Session;
+  sheet: AccountsSheet;
+  titleRef: RefObject<HTMLElement | null>;
+  /** After anything that the figures on Overview count can have changed. */
+  onChanged: () => void;
+}) {
+  const { way, setWay } = sheet;
   const [accounts, setAccounts] = useState<ManualAccountRecord[] | null>();
   const [source] = useState(() =>
     privateSource(session, (change) =>
@@ -28,7 +49,6 @@ export default function SignedInAccounts({ session }: { session: Session }) {
     ),
   );
   const [rewards] = useState(() => rewardsSource(session));
-  const takeQuarter = useCallback(() => quarter.take(session), [session]);
   const cards =
     accounts
       ?.filter((a) => a.accountType === "credit_card" && !a.archivedAt)
@@ -67,10 +87,23 @@ export default function SignedInAccounts({ session }: { session: Session }) {
   }, [readAccounts]);
   const banks = useBanks(bank, readBankAccounts);
 
-  const [{ loadOverview }] = useState(() => reportSource(session));
-  const totals = useTotals(loadOverview, accounts);
-  const { status, say, archive } = useArchiving(source.onArchiveAccount);
-  const actions = { ...source, onArchiveAccount: archive };
+  // The first list is the one that Overview has read itself.
+  const known = useRef<typeof accounts>(undefined);
+  const tell = useEffectEvent(onChanged);
+  useEffect(() => {
+    if (!accounts || known.current === accounts) return;
+    if (known.current) tell();
+    known.current = accounts;
+  }, [accounts]);
+
+  const { status, say, archive, restore } = useArchiving(source);
+  const actions = {
+    ...source,
+    onArchiveAccount: archive,
+    onRestoreAccount: restore,
+    onOpenForecast: (id: string) =>
+      sendToForecast({ sessionId: session.getSnapshot().sessionId }, id),
+  };
 
   const over = new Set(
     banks.banks
@@ -94,9 +127,10 @@ export default function SignedInAccounts({ session }: { session: Session }) {
     row.readOnly && row.archivedAt === null;
 
   return (
-    <Rewards source={rewards} cards={cards} take={takeQuarter}>
+    <Rewards source={rewards} cards={cards} quarter={sheet.target?.quarter}>
       <div className="relative grid grid-cols-1 gap-4">
-        {accounts === null ? (
+        {accounts === undefined && <Loading name="Accounts" />}
+        {accounts === null && (
           <Retry
             name="Accounts"
             retry={() => {
@@ -104,11 +138,18 @@ export default function SignedInAccounts({ session }: { session: Session }) {
               setAttempt((n) => n + 1);
             }}
           />
-        ) : (
-          <SignedInTotals accounts={rows} totals={totals} />
         )}
         <BankConnections
-          takeBank={() => takeBank(session)}
+          way={way}
+          setWay={setWay}
+          onLeave={() => {
+            if (sheet.direct) return sheet.close();
+            flushSync(() => setWay(null));
+            titleRef.current?.focus();
+          }}
+          titleRef={titleRef}
+          target={sheet.target}
+          onConnecting={sheet.setConnecting}
           source={bank}
           accounts={rows}
           renderAccount={(account) => (
@@ -133,7 +174,12 @@ export default function SignedInAccounts({ session }: { session: Session }) {
           />
         ) : null}
         {status}
-        {rows && (
+        {accounts?.length === 0 && way === null && !banks.banks?.length && (
+          <p className={`${TILE_CLASS} leading-7 text-muted`}>
+            No accounts yet.
+          </p>
+        )}
+        {rows && way === null && (
           <AccountLists
             canImport
             accounts={rows.filter((row) => !fromBank(row))}

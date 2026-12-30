@@ -14,7 +14,6 @@ import {
 import { loadRewards } from "../../accounts";
 import {
   defaults,
-  readQuarter,
   rows,
   summary,
   unit,
@@ -28,44 +27,35 @@ import {
 import { AddCategory, PickCard, pill } from "./forms";
 
 type Open = { id: string; mode: "rates" | "add" | "pick"; quarter?: Quarter };
-function useRewards(
-  source: Source,
-  cards: string,
-  take?: () => Quarter | undefined,
-  initial?: Promise<Report | null>,
-) {
+function useRewards(source: Source, cards: string, quarter?: Quarter) {
   const [report, show] = useState<Report | null>();
   const [loaded, markLoaded] = useState("");
   const [attempt, retry] = useState(0);
   const [open, setOpen] = useState<Open>();
   const [busy, wait] = useState(false);
   const products = useRef<Promise<Product[] | null>>(undefined);
-  const started = useRef(false);
+  // An alert can ask for its card again, after the first answer has long been here.
+  const [asked, setAsked] = useState<Quarter>();
+  if (quarter && asked !== quarter && report) {
+    setAsked(quarter);
+    if (report.cards.some((c) => c.account_id === quarter.account_id && c.card))
+      setOpen({ id: quarter.account_id, mode: "add", quarter });
+  }
   useEffect(() => {
     if (!cards) return;
     let current = true;
-    Promise.resolve(attempt === 0 && initial ? initial : source.load())
+    source
+      .load()
       .catch(() => null)
       .then((answer) => {
         if (!current) return;
         show(answer);
         markLoaded(cards);
-        if (answer && !started.current) {
-          started.current = true;
-          const quarter = take?.();
-          if (
-            quarter &&
-            answer.cards.some(
-              (c) => c.account_id === quarter.account_id && c.card,
-            )
-          )
-            setOpen({ id: quarter.account_id, mode: "add", quarter });
-        }
       });
     return () => {
       current = false;
     };
-  }, [source, cards, attempt, take, initial]);
+  }, [source, cards, attempt]);
   return {
     source,
     report,
@@ -96,33 +86,30 @@ const Context = createContext<ReturnType<typeof useRewards> | null>(null);
 export function Rewards({
   source,
   cards = "demo",
-  take,
+  quarter,
   children,
-  initial,
 }: {
   source: Source;
-  initial?: Promise<Report | null>;
   cards?: string;
-  take?: () => Quarter | undefined;
+  /** What an alert says that a card earns more on. */
+  quarter?: Quarter;
   children: ReactNode;
 }) {
-  const value = useRewards(source, cards, take, initial);
+  const value = useRewards(source, cards, quarter);
   return <Context value={value}>{children}</Context>;
 }
 
 const demo = { load: loadRewards };
-function fromAddress() {
-  return readQuarter(new URLSearchParams(window.location.search));
-}
+
 export function DemoRewards({
-  initial,
+  quarter,
   children,
 }: {
-  initial: Promise<Report | null>;
+  quarter?: Quarter;
   children: ReactNode;
 }) {
   return (
-    <Rewards source={demo} initial={initial} take={fromAddress}>
+    <Rewards source={demo} quarter={quarter}>
       {children}
     </Rewards>
   );

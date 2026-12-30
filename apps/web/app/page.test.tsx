@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import OverviewLayout from "./(shell)/overview/layout";
 import Overview from "./(shell)/overview/page";
 import LoadingOverview from "./(shell)/overview/loading";
-import LoadingAccounts from "./(shell)/accounts/loading";
 import LoadingInvestments from "./(shell)/investments/loading";
 import LoadingTransactions from "./(shell)/transactions/(list)/loading";
 import pkg from "../package.json";
@@ -24,7 +23,6 @@ it.each([
     "net worth",
   ],
   [LoadingRecurring, "Recurring payments", "recurring payments"],
-  [LoadingAccounts, "Accounts", "accounts"],
   [LoadingInvestments, "Investments", "investments"],
   [LoadingTransactions, "Transactions", "transactions"],
 ] as const)(
@@ -48,10 +46,9 @@ it("shows every loading state without inventing balances", () => {
   expect(html).not.toContain("Check API");
   expect(html).toMatch(/<h2[^>]*>Net worth<\/h2>/);
   expect(html.match(/Loading net worth…/g)).toHaveLength(1);
-  expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(4);
-  expect(html).toContain("Loading accounts");
+  // What is below it waits for the summary.
+  expect(html.match(/role="status"[^>]*>Loading/g)).toHaveLength(1);
   expect(html).not.toContain("Unavailable");
-  expect(html).toContain("Loading questions");
   expect(html).not.toMatch(/Loading (cash flow|spending|looking ahead)/);
   expect(html).not.toMatch(/local|synthetic/i);
   expect(html).not.toMatch(/\$\d/);

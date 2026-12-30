@@ -3,7 +3,7 @@
 Proposed for [RKI-9](https://linear.app/rkive15/issue/RKI-9). An owner links a bank
 through Plaid, and can repair the connection later without losing anything. This has
 run in the private environment since 2026-12-25, first with Plaid's free Sandbox.
-The screens are on Accounts ([RKI-88](https://linear.app/rkive15/issue/RKI-88)).
+The screens are in the accounts sheet on Overview ([RKI-88](https://linear.app/rkive15/issue/RKI-88)).
 
 ```text
 Page → API: agree to the terms          → consent stored, link token

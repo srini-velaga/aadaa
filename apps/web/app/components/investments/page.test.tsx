@@ -25,8 +25,10 @@ const report = {
   holdings: null,
 };
 
+const open = () => InvestmentsPage({ searchParams: Promise.resolve({}) });
+
 async function page() {
-  const stream = await renderToReadableStream(<InvestmentsPage />);
+  const stream = await renderToReadableStream(await open());
   await stream.allReady;
   return (await new Response(stream).text())
     .replace(/<span class="text-\[0\.5em\]">/g, "")
@@ -34,9 +36,9 @@ async function page() {
     .replace(/\s+/g, " ");
 }
 
-it("shows loading while waiting for investment accounts", () => {
+it("shows loading while waiting for investment accounts", async () => {
   vi.stubGlobal("fetch", async () => Response.json([]));
-  const html = renderToStaticMarkup(<InvestmentsPage />);
+  const html = renderToStaticMarkup(await open());
   expect(html.match(/<h1\b/g)).toHaveLength(1);
   expect(html).toMatch(/<h1[^>]*>Investments<\/h1>/);
   expect(html).toContain("Loading investments");

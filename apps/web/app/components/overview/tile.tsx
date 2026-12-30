@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { money } from "./format";
@@ -57,6 +58,8 @@ const shape = "min-w-0 rounded-[1.75rem] p-5 sm:p-7";
 /** About as tall as with figures, so that a tile that loads or fails moves no other. */
 const heights: Record<string, string> = {
   Accounts: "min-h-64",
+  "This month": "min-h-56",
+  "Recent activity": "min-h-64",
   Spending: "min-h-152 sm:min-h-104",
   "Looking ahead": "min-h-128 sm:min-h-129",
   "Cash flow": "min-h-152",
@@ -152,5 +155,48 @@ export function LoadingTile({
         Loading {name.toLowerCase()}…
       </p>
     </Tile>
+  );
+}
+
+/** Goes on a list of rows, which leave out their pictures where text is very large. */
+export const rowsClass = "@container wrap-anywhere tabular-nums";
+const picture = "shrink-0 @max-[12rem]:hidden";
+
+/** One line of a tile. The amount goes below the name where there is no room for both. */
+export function RowContent({
+  icon,
+  name,
+  about,
+  amount,
+  tone = "",
+  arrow = false,
+}: {
+  icon: ReactNode;
+  name: ReactNode;
+  about: string;
+  amount: ReactNode;
+  /** The color of the amount. */
+  tone?: string;
+  /** Whether it leads somewhere. */
+  arrow?: boolean;
+}) {
+  return (
+    <>
+      <span className={picture}>{icon}</span>
+      <span className="flex min-w-0 grow flex-wrap items-center justify-between gap-x-3">
+        <span className="min-w-0 grow basis-24">
+          <span className="block font-semibold">{name}</span>
+          <span className="block text-sm leading-5 text-muted">{about}</span>
+        </span>
+        <span className={`ml-auto text-right font-bold ${tone}`}>{amount}</span>
+      </span>
+      {arrow && (
+        <ChevronRight
+          aria-hidden
+          size={18}
+          className={`text-muted ${picture}`}
+        />
+      )}
+    </>
   );
 }

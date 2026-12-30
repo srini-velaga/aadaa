@@ -418,7 +418,7 @@ export function Review({
           <li>
             <Link
               prefetch={false}
-              href="/accounts"
+              href="/overview#accounts"
               onNavigate={() => remember(recap.month)}
               className={row}
             >

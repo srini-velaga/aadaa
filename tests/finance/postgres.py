@@ -632,6 +632,7 @@ def test_manual_account_api(
             ("GET", "", None),
             ("PATCH", "", {"name": "wrong"}),
             ("POST", "/archive", None),
+            ("POST", "/restore", None),
             ("POST", "/balances", entry),
             ("GET", "/balances", None),
         ):
@@ -810,6 +811,18 @@ def test_manual_account_api(
             "Old card"
         )
         call(1, "POST", "/v1/accounts", 409, json=debt)
+        # Restoring it changes every total back to what it was.
+        before_archiving = call(1, "GET", "/v1/overview", 200)
+        call(1, "POST", url(card, "/archive"), 200)
+        without = call(1, "GET", "/v1/overview", 200)
+        assert without["coverage"]["total"] == before_archiving["coverage"]["total"] - 1
+        for _ in range(2):
+            restored = call(1, "POST", url(card, "/restore"), 200)
+            assert restored["archived_at"] is None
+            assert restored == call(1, "GET", url(card), 200)
+        again = call(1, "GET", "/v1/overview", 200)
+        assert again | {"as_of": None} == before_archiving | {"as_of": None}
+
         archived = call(1, "POST", url(card, "/archive"), 200)
         assert archived["archived_at"]
         assert call(1, "POST", url(card, "/archive"), 200) == archived

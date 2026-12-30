@@ -309,6 +309,23 @@ export function privateSource(session: Session, update: Update) {
           message: `${saved.name} archived. History is retained.`,
         };
       }),
+    onRestoreAccount: ({ accountId }) =>
+      save(async () => {
+        const result = await session.call((api, options) =>
+          api.POST("/v1/accounts/{account_id}/restore", {
+            ...options,
+            params: params(accountId),
+          }),
+        );
+        if (!result.data) return rejected(result);
+        const saved = details(result.data);
+        archived.set(accountId, saved.archivedAt);
+        updateAccount(accountId, saved);
+        return {
+          ok: true,
+          message: `${saved.name} is back. Its last balance counts again.`,
+        };
+      }),
   };
   return {
     ...actions,
@@ -336,7 +353,7 @@ export function privateSource(session: Session, update: Update) {
       );
       return rows.map((row) =>
         archived.has(row.id) && !known.has(row.id)
-          ? { ...row, archivedAt: archived.get(row.id) ?? row.archivedAt }
+          ? { ...row, archivedAt: archived.get(row.id) ?? null }
           : row,
       );
     },

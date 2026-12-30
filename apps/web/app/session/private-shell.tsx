@@ -19,7 +19,7 @@ import {
 import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { AppShell } from "../components/shell/app-shell";
-import { payment, quarter, dropBank } from "../(shell)/accounts/handover";
+import { investment, payment } from "../(shell)/accounts/handover";
 import { dropHandOver } from "../(shell)/transactions/handover";
 import type { SignInConfig } from "./config";
 import { InactivityWarning } from "./inactivity-warning";
@@ -110,10 +110,7 @@ export function PrivateShell({
   }
   useEffect(() => {
     if (pathname !== "/transactions") dropHandOver();
-    if (pathname !== "/accounts") {
-      dropBank();
-      quarter.drop();
-    }
+    if (pathname !== "/investments") investment.drop();
     if (pathname !== "/overview/recurring") payment.drop();
   }, [pathname]);
   const signedIn = snapshot.sessionId !== null;

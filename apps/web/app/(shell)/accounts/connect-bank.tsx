@@ -191,7 +191,7 @@ export function ConnectBank({
             onClick={onClose}
             className={SECONDARY_BUTTON_CLASS}
           >
-            Close
+            Check later
           </button>
         </div>
       ) : question ? (

@@ -27,7 +27,6 @@ ROUTES = [
 ]
 # Pages that the menu does not name.
 OTHERS = [
-    ("/accounts", "Accounts"),
     ("/investments", "Investments"),
     ("/settings", "Settings"),
 ]

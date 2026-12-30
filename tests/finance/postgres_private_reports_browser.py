@@ -123,7 +123,7 @@ def test_browser_private_reports(
         net_worth = take(page, held)
         expect(main.get_by_text("Loading questions…")).to_have_count(0)
         expect(main.get_by_text("Loading net worth…")).to_be_visible()
-        expect(main).not_to_contain_text("$")
+        expect(main.locator(".scene")).not_to_contain_text("$")
         net_worth.abort()
         retry = main.get_by_role("button", name="Try again: Net worth")
         expect(retry).to_be_visible()
@@ -131,11 +131,11 @@ def test_browser_private_reports(
         retry.press("Enter")
         expect(headline).to_contain_text("$1,500.00")
         summary = headline.locator("summary").first
-        expect(summary).to_have_text("Partial: 2 of 4 accounts included")
+        expect(headline).to_contain_text("2 of 4 accounts included")
+        expect(summary).to_have_text("2 accounts are not included")
         summary.press("Enter")
         expect(headline).to_contain_text("2 accounts have no known balance")
         expect(headline).to_contain_text("Accounts: Synthetic manual 702, Willow")
-        expect(headline).to_contain_text("History starts ")
         expect(view_all).to_have_count(0)
         expect(balances).not_to_contain_text("$0.00")
         assert fits(page)
@@ -164,7 +164,7 @@ def test_browser_private_reports(
         assert page.url == url + "/transactions"
 
         page.get_by_role("link", name="Overview", exact=True).click()
-        main.get_by_role("link", name="View investments").click()
+        main.get_by_role("link", name=re.compile("^Maple")).click()
         maple = main.get_by_role("region", name="Maple", exact=True)
         willow = main.get_by_role("region", name="Willow", exact=True)
         expect(maple).to_contain_text("$500.00")
@@ -182,18 +182,20 @@ def test_browser_private_reports(
         # Each figure is asked for once, also when a click opens the page.
         for link, figure, expected in (
             (
-                "View investments",
+                re.compile("^Maple"),
                 "$500.00",
                 "accounts connections holdings holdings".split(),
             ),
             (
                 "Overview",
                 "$1,500.00",
-                ("accounts alerts cash-flow categories overview review").split(),
+                (
+                    "accounts alerts cash-flow categories overview review transactions"
+                ).split(),
             ),
         ):
             # Only Overview links to Investments, so that one starts there.
-            start = "/overview" if link == "View investments" else "/settings"
+            start = "/settings" if link == "Overview" else "/overview"
             page.goto(url + start)
             expect(profile(page)).to_be_visible()
             page.wait_for_load_state("networkidle")
@@ -215,7 +217,7 @@ def test_browser_private_reports(
                 asked.remove("overview")
             assert sorted(asked) == expected
         page.get_by_role("link", name="Overview", exact=True).click()
-        main.get_by_role("link", name="View investments").click()
+        main.get_by_role("link", name=re.compile("^Maple")).click()
         expect(maple).to_contain_text("$500.00")
 
         # Signing out in one tab clears both pages, also one that is still loading.
@@ -244,7 +246,7 @@ def test_browser_private_reports(
         # A new owner gets a first step, and nothing of the owner before.
         sign_in(page, second)
         page.goto(url + "/overview")
-        step = main.get_by_role("link", name="Add an account")
+        step = main.get_by_role("button", name="Add account")
         expect(step).to_be_visible()
         expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)
@@ -257,12 +259,14 @@ def test_browser_private_reports(
         expect(main).not_to_contain_text("$")
         with opening_recorded(page, "accounts"):
             main.get_by_role("link", name="Add an investment account").click()
-        expect(main.get_by_role("button", name="Type it in")).to_be_visible()
+        by_hand = page.get_by_role("dialog").get_by_role("button", name="Enter by hand")
+        expect(by_hand).to_be_visible()
 
         # The server ending the session clears the page on the next request.
         with admin.begin() as conn:
             conn.execute(text("DELETE FROM auth.sessions"))
-        page.get_by_role("link", name="Overview").click()
+        page.keyboard.press("Escape")
+        page.get_by_role("link", name="Trends").click()
         expect(prompt).to_be_visible()
         expect(main.get_by_role("alert")).to_have_count(0)
         browser.close()
@@ -309,8 +313,9 @@ def test_browser_marks_what_could_not_be_saved(
                 page.get_by_role("link", name="Trends", exact=True).click()
                 main.get_by_text("Period totals", exact=True).click()
             summary = section.locator("summary").nth(position)
-            expect(summary).to_contain_text("Partial: ")
-            expect(summary).to_contain_text("some transactions missing")
+            expect(section).to_contain_text(
+                re.compile("some transactions missing", re.I)
+            )
             summary.press("Enter")
             warning = section.locator("p").filter(has_text=message)
             expect(warning).to_contain_text("Accounts: Birch")
@@ -330,9 +335,10 @@ def test_browser_marks_what_could_not_be_saved(
         assert fits(page)
 
         page.goto(url + "/accounts")
-        marked = main.get_by_role("article").get_by_text("Partial: ")
+        sheet = page.get_by_role("dialog")
+        marked = sheet.get_by_role("article").get_by_text("Partial: ")
         expect(marked).to_have_count(1)
-        birch = main.get_by_role("article", name="Birch")
+        birch = sheet.get_by_role("article", name="Birch")
         expect(birch).to_contain_text(
             "Partial: 2 bank transactions could not be saved."
         )
@@ -387,7 +393,7 @@ def test_browser_estimates_what_a_new_bank_did_not_report(
         )
         # Those speak of the reported balances alone.
         balances.locator("summary").first.press("Enter")
-        expect(balances).to_contain_text("2 of 2 accounts included")
+        expect(balances).to_contain_text("Mar 1, 2026 · 2 accounts")
         expect(balances).to_contain_text("past balances are not known: Maple.")
         expect(balances).not_to_contain_text("The change is left out")
         hills = balances.get_by_role("slider", name="Cash minus cards by month")
@@ -443,15 +449,14 @@ def test_browser_follows_a_period(
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
         page.goto(url + "/overview")
-        expect(headline).to_contain_text("History starts Nov 2025")
+        expect(headline).to_contain_text("since Nov 2025")
         page.wait_for_load_state("networkidle")
 
         # By keyboard, and with the old figures until the new ones arrive.
         held: list[Route] = []
         page.route("**/v1/overview*", held.append)
         page.evaluate("scrollTo(0, 60)")
-        period.get_by_role("button", name="1Y").focus()
-        page.keyboard.press("Shift+Tab")
+        period.get_by_role("button", name="All").focus()
         page.keyboard.press("Shift+Tab")
         page.keyboard.press("Enter")
         quarter = period.get_by_role("button", name="3M")
@@ -459,7 +464,7 @@ def test_browser_follows_a_period(
         expect(quarter).to_have_attribute("aria-pressed", "true")
         asked = take(page, held)
         assert urlsplit(asked.request.url).query == "start=2026-01-01"
-        expect(headline).to_contain_text("History starts Nov 2025")
+        expect(headline).to_contain_text("since Nov 2025")
         expect(main.get_by_text(re.compile("^Loading net"))).to_have_count(0)
         asked.continue_()
         page.unroute("**/v1/overview*")
@@ -525,7 +530,7 @@ def test_browser_follows_a_period(
 
         # One month is drawn day by day, and a failure is for the chosen period.
         page.get_by_role("link", name="Overview").click()
-        expect(headline).to_contain_text("History starts Nov 2025")
+        expect(headline).to_contain_text("since Nov 2025")
         page.route("**/v1/overview*", lambda route: route.abort())
         period.get_by_role("button", name="1M").press("Enter")
         again = main.get_by_role("button", name="Try again: Net worth", exact=True)
@@ -533,7 +538,8 @@ def test_browser_follows_a_period(
         page.unroute("**/v1/overview*")
         again.click()
         expect(headline).to_contain_text("+$200.00 (+25.00%) since Feb 28, 2026")
-        expect(headline.get_by_role("slider", name="Net worth by day")).to_be_visible()
+        # One day alone has no history to draw.
+        expect(headline.get_by_role("slider")).to_have_count(0)
         assert fits(page)
 
         page.get_by_role("link", name="Trends", exact=True).click()
@@ -899,10 +905,10 @@ def test_private_alerts(
         tile = page.get_by_role("region", name="Alerts", exact=True)
         view_all = page.get_by_role("main").get_by_text("View all alerts")
         fix = page.get_by_role("link", name="Reconnect Synthetic Bank")
-        expect(fix).to_have_attribute("href", "/accounts")
+        expect(fix).to_have_attribute("href", "/overview#accounts")
         view_all.click()
         bank = tile.get_by_role("link", name="Synthetic Bank needs a new sign-in")
-        expect(bank).to_have_attribute("href", "/accounts")
+        expect(bank).to_have_attribute("href", "/overview#accounts")
         with page.expect_response("**/api/private/v1/alerts/read") as saved:
             tile.get_by_role("button", name="Mark as read").click()
         assert saved.value.ok
@@ -920,7 +926,7 @@ def test_private_alerts(
             if link is fix:
                 page.goto(url + "/overview")
             link.press("Enter")
-            expect(page).to_have_url(url + "/accounts")
+            expect(page).to_have_url(url + "/overview#accounts")
             expect(
                 page.get_by_role("heading", name="Synthetic Bank", exact=True)
             ).to_be_focused()

@@ -134,12 +134,14 @@ it("shows holdings before the banks have answered", async () => {
   expect(await accounts?.[0].holdings).toEqual({ account_id: "b" });
 });
 
-it("asks for no sample holdings where people sign in", () => {
+it("asks for no sample holdings where people sign in", async () => {
   vi.stubEnv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1");
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic");
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  const html = renderToStaticMarkup(<InvestmentsPage />);
+  const html = renderToStaticMarkup(
+    await InvestmentsPage({ searchParams: Promise.resolve({}) }),
+  );
   expect(html).toContain("Checking your session…");
   expect(html).not.toMatch(/\$\d/);
   expect(fetch).not.toHaveBeenCalled();

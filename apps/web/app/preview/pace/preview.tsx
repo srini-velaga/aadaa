@@ -62,7 +62,7 @@ function start(name: string, recap: string) {
     loadAheadMonth: async (month) => purchases(month),
     loadOverview: async () => null,
     loadAccounts: async () => null,
-    loadHoldings: async () => null,
+    loadRecent: async () => null,
   };
   return {
     source,

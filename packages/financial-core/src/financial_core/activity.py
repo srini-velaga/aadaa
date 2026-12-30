@@ -19,6 +19,7 @@ class Activity(StrEnum):
     ACCOUNT_ADDED = "account_added"
     ACCOUNT_RENAMED = "account_renamed"
     ACCOUNT_ARCHIVED = "account_archived"
+    ACCOUNT_RESTORED = "account_restored"
     BALANCE_ADDED = "balance_added"
 
     # The record is the import, which has one ID from the upload on.

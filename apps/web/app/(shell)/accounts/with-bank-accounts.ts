@@ -55,7 +55,7 @@ export function withBankAccounts(
                 continuedBy: typedIn.continuedBy,
               };
         const now = fresh.get(row.id);
-        // Archiving one of these can't be undone, so a read without it is older.
+        // It is archived and restored on this page, so a read without it is older.
         if (row.archivedAt || !now) return row;
         if (!now.historyFailed) return now;
         // The last known balance shows its date, so it says more than none.

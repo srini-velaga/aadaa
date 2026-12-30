@@ -81,7 +81,7 @@ describe("the review of a month", () => {
   it("asks about an account that may be a copy", () => {
     const html = show("copies");
     expect(text(html)).toContain("may be a copy of one you already have");
-    expect(html).toContain('href="/accounts"');
+    expect(html).toContain('href="/overview#accounts"');
     expect(text(show("normal"))).not.toContain("may be a copy");
   });
 

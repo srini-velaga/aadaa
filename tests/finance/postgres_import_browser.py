@@ -266,8 +266,8 @@ def test_browser_import_and_undo(
         expect(heading(page, "Overview")).to_be_visible()
 
         # From a manual account, which is then chosen already.
-        main.get_by_role("link", name="Add or manage accounts and banks").click()
-        card = main.get_by_role("article", name=CARD)
+        main.get_by_role("link", name="Manage banks & accounts").click()
+        card = page.get_by_role("dialog").get_by_role("article", name=CARD)
         card.get_by_role("link", name="Import transactions").click()
         chosen = page.get_by_label("Account", exact=True).locator("option:checked")
         expect(chosen).to_have_text(CARD)
@@ -693,7 +693,7 @@ def test_browser_import_problems(
             )
         page.goto(url + "/transactions/import")
         expect(main).to_contain_text("No account to import into")
-        expect(main.get_by_role("link", name="Accounts")).to_be_visible()
+        expect(main.get_by_role("link", name="Add an account")).to_be_visible()
         main.get_by_role("button", name="Undo April 1.csv").click()
         expect(dialog).to_contain_text("This account is archived")
         dialog.get_by_role("button", name="Undo import").click()

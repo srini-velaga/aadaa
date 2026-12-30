@@ -652,8 +652,9 @@ def test_browser_signs_out_without_activity(
         other.goto(url + "/sign-in")
 
         # Someone stops half-way through a form.
-        page.get_by_role("button", name="Add account").first.click()
-        page.get_by_role("button", name="Type it in", exact=True).click()
+        sheet = page.get_by_role("dialog", name=re.compile("account"))
+        sheet.get_by_role("button", name="Add account").click()
+        sheet.get_by_role("button", name="Enter by hand").click()
         name = page.get_by_label("Account name")
         name.fill("Synthetic half-typed name")
         context.clock.fast_forward("27:00")
@@ -681,7 +682,9 @@ def test_browser_signs_out_without_activity(
         context.clock.fast_forward("28:05")
         page.keyboard.press("Escape")
         expect(warning).to_have_count(0)
-        expect(menu(page)).to_be_visible()
+        # Only the warning closes, not the form behind it.
+        expect(name).to_have_value("Synthetic half-typed name")
+        expect(name).to_be_visible()
 
         # Nobody answers. Renewing tokens in the background has not kept it open.
         context.clock.fast_forward("28:05")

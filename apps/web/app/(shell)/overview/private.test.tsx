@@ -144,18 +144,20 @@ it("does not send a queued reset as a different owner", async () => {
   expect(api.POST).not.toHaveBeenCalled();
 });
 
-it("reads details for only the opened account in the original session", async () => {
-  const api = source(async () => ({ data: [], response: new Response() }));
-  expect(api.GET).not.toHaveBeenCalled();
-  await api.loadHistory!("a");
-  await api.loadHoldings("a");
-  const options = { ...api.options, params: { path: { account_id: "a" } } };
-  expect(api.GET.mock.calls).toEqual([
-    ["/v1/accounts/{account_id}/balances", options],
-    ["/v1/accounts/{account_id}/holdings", options],
-  ]);
+it("reads the latest transactions of the original session", async () => {
+  const items = [{ id: "t" }];
+  const api = source(async () => ({
+    data: { items },
+    response: new Response(),
+  }));
+  expect(await api.loadRecent()).toEqual(items);
+  expect(api.GET).toHaveBeenCalledWith(
+    "/v1/transactions",
+    expect.objectContaining({
+      params: { query: expect.objectContaining({ account_id: undefined }) },
+    }),
+  );
   api.getSnapshot.mockReturnValue({ sessionId: "another" });
-  expect(await api.loadHistory!("a")).toBeNull();
-  expect(await api.loadHoldings("a")).toBeNull();
-  expect(api.GET).toHaveBeenCalledTimes(2);
+  expect(await api.loadRecent()).toBeNull();
+  expect(api.GET).toHaveBeenCalledOnce();
 });

@@ -85,7 +85,7 @@ def test_browser_unlinked_cards(
         opens.press("Enter")
         expect(question).to_have_count(1)
         link = question.get_by_role("link", name="Link this card")
-        expect(link).to_have_attribute("href", "/accounts")
+        expect(link).to_have_attribute("href", "/overview#add-account")
         assert_fits(page, "a question on the list")
         question.scroll_into_view_if_needed()
         shot("question-phone")

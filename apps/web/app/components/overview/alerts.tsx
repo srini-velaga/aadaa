@@ -2,7 +2,8 @@
 
 import { Check, ChevronRight, CreditCard, X } from "lucide-react";
 import Link from "next/link";
-import { use, useRef, useState } from "react";
+import { use, useRef, useState, type ReactNode } from "react";
+import { AccountsLink, MANAGE_ACCOUNTS } from "../accounts/sheet-state";
 import { quarterLink } from "../card-rewards/model";
 import { useCategories } from "../category-list";
 import { Section, useRequest } from "../report";
@@ -20,13 +21,7 @@ import { sendToTrends } from "../cash-flow-view/return";
 
 type Source = Pick<
   OverviewSource,
-  | "sessionId"
-  | "loadAlerts"
-  | "readAlert"
-  | "bringAlertsBack"
-  | "openBank"
-  | "openQuarter"
-  | "openPayment"
+  "sessionId" | "loadAlerts" | "readAlert" | "bringAlertsBack" | "openPayment"
 >;
 const row =
   "flex min-h-11 items-center gap-2 rounded-xl px-3 py-2 font-semibold wrap-anywhere hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -34,11 +29,9 @@ const row =
 export function Decisions({
   alerts,
   count,
-  openBank,
 }: {
   alerts: Alert[];
   count?: number;
-  openBank?: Source["openBank"];
 }) {
   const banks = new Map<string, string>();
   for (const alert of alerts) {
@@ -53,15 +46,11 @@ export function Decisions({
     >
       {[...banks].map(([id, name]) => (
         <div key={id}>
-          <Link
-            href="/accounts"
-            onNavigate={() => openBank?.(id)}
-            className={row}
-          >
+          <AccountsLink target={{ bank: id }} className={row}>
             Reconnect {name}
             <span className="ml-auto text-action">Fix</span>
             <ChevronRight size={18} aria-hidden className="shrink-0" />
-          </Link>
+          </AccountsLink>
         </div>
       ))}
       {!!count && (
@@ -98,62 +87,78 @@ export function QuarterLabel({
   );
 }
 
+/** What to do comes first, and the list of everything after the rest of the page. */
 export function Alerts({
   source,
   initial,
   count,
   accounts,
+  children,
 }: {
   source: Source;
   initial: OverviewRequests["alerts"];
   count?: number;
   accounts: OverviewRequests["accounts"];
+  children?: ReactNode;
 }) {
   const request = useRequest(initial, source.loadAlerts);
   const [latest, update] = useState<AlertList>();
   const review = <Decisions alerts={[]} count={count} />;
   return (
-    <Section
-      {...request}
-      name="Alerts"
-      fallback={
-        <>
-          {review}
-          <p role="status" className="min-h-11 text-sm text-muted">
-            Loading alerts…
-          </p>
-        </>
-      }
-      failureWrapper={({ children }) => (
-        <>
-          {review}
-          {children}
-        </>
-      )}
-    >
-      {(list) => (
-        <Inbox
-          source={source}
-          list={latest ?? list}
-          count={count}
-          accounts={accounts}
-          update={update}
-        />
-      )}
-    </Section>
+    <>
+      <Section
+        {...request}
+        name="Alerts"
+        fallback={
+          <>
+            {review}
+            <p role="status" className="sr-only">
+              Loading alerts…
+            </p>
+          </>
+        }
+        failureWrapper={({ children }) => (
+          <>
+            {review}
+            {children}
+          </>
+        )}
+      >
+        {(list) => (
+          <Decisions alerts={knownAlerts(latest ?? list)} count={count} />
+        )}
+      </Section>
+      {children}
+      <Section
+        {...request}
+        name="Alerts"
+        fallback={<></>}
+        failureWrapper={Nothing}
+      >
+        {(list) => (
+          <Inbox
+            source={source}
+            list={latest ?? list}
+            accounts={accounts}
+            update={update}
+          />
+        )}
+      </Section>
+    </>
   );
 }
+
+/** The failure is already said above. */
+const Nothing = () => null;
 
 function Inbox({
   source,
   list,
-  count,
   accounts,
   update,
 }: {
   source: Source;
   list: AlertList;
-  count?: number;
   accounts: OverviewRequests["accounts"];
   update: (list: AlertList) => void;
 }) {
@@ -187,7 +192,6 @@ function Inbox({
   }
   return (
     <>
-      <Decisions alerts={alerts} count={count} openBank={source.openBank} />
       {alerts.length > 0 && !noAccount && (
         <details className="-my-2 rounded-3xl px-2 text-sm open:my-0 open:bg-white sm:px-4">
           <summary
@@ -205,36 +209,49 @@ function Inbox({
             <ul className="divide-y divide-ink/10">
               {alerts.map((alert) => {
                 const target = destination(alert);
-                const href =
-                  target.bank !== undefined
-                    ? "/accounts"
-                    : target.quarter
-                      ? quarterLink(target.quarter, !!source.openQuarter)
-                      : target.payment !== undefined
-                        ? paymentLink(target.payment, source.openPayment).href
-                        : "/trends#cash-flow";
+                const read = () => {
+                  if (!alert.read) void save(alert.id);
+                };
+                const label =
+                  alert.kind === "new_quarter" ? (
+                    <QuarterLabel alert={alert} />
+                  ) : (
+                    alertText(alert, categories)
+                  );
                 return (
                   <li key={alert.id} className="flex items-center gap-2">
-                    <Link
-                      href={href}
-                      className={row + " min-w-0 flex-1"}
-                      onNavigate={() => {
-                        if (target.bank !== undefined)
-                          source.openBank?.(target.bank);
-                        else if (target.quarter)
-                          source.openQuarter?.(target.quarter);
-                        else if (target.payment !== undefined)
-                          source.openPayment?.(target.payment);
-                        else sendToTrends(source, target);
-                        if (!alert.read) void save(alert.id);
-                      }}
-                    >
-                      {alert.kind === "new_quarter" ? (
-                        <QuarterLabel alert={alert} />
-                      ) : (
-                        alertText(alert, categories)
-                      )}
-                    </Link>
+                    {target.bank !== undefined || target.quarter ? (
+                      <AccountsLink
+                        target={target}
+                        href={
+                          target.quarter
+                            ? quarterLink(target.quarter, !!source.sessionId)
+                            : MANAGE_ACCOUNTS
+                        }
+                        className={row + " min-w-0 flex-1"}
+                        onNavigate={read}
+                      >
+                        {label}
+                      </AccountsLink>
+                    ) : (
+                      <Link
+                        href={
+                          target.payment !== undefined
+                            ? paymentLink(target.payment, source.openPayment)
+                                .href
+                            : "/trends#cash-flow"
+                        }
+                        className={row + " min-w-0 flex-1"}
+                        onNavigate={() => {
+                          if (target.payment !== undefined)
+                            source.openPayment?.(target.payment);
+                          else sendToTrends(source, target);
+                          read();
+                        }}
+                      >
+                        {label}
+                      </Link>
+                    )}
                     <button
                       type="button"
                       className="grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2"

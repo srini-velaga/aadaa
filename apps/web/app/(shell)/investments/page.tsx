@@ -11,7 +11,12 @@ export const metadata = {
   description: "Holdings across your accounts.",
 };
 
-export default function InvestmentsPage() {
+export default async function InvestmentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { account_id } = await searchParams;
   const config = signInConfig();
   return (
     <>
@@ -22,6 +27,7 @@ export default function InvestmentsPage() {
         <InvestmentAccounts
           source={{ loadInvestments, loadHoldings }}
           accounts={loadInvestments()}
+          wanted={typeof account_id === "string" ? account_id : undefined}
         />
       )}
     </>

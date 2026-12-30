@@ -29,7 +29,7 @@ export const palette = {
   "on-hill": "#ffffff",
   dusk: "#0b0b0b",
   "night-edge": "#0b0b0b",
-  // Fields on Accounts and Investments, after action and before ivory for cash.
+  // Fields on Investments, after action and before ivory for cash.
   wheat: "#f2b92e",
   lake: "#1b7f9e",
   clay: "#8c4a2f",
