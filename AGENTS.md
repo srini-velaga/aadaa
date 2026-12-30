@@ -1,7 +1,7 @@
 # Personal finance platform
 
-Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30db7e8) for scope and [Notion](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363) for architecture.
-The [decision records](docs/adr/README.md) say what was decided since that baseline.
+Use [Linear](https://linear.app/rkive15/project/personal-finance-tracker-04a6d30db7e8) for scope and the [decision records](docs/adr/README.md) for architecture.
+The [Notion page](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363) is the plan from before the first version, kept as history.
 Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 
 ## How to work
