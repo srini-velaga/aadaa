@@ -8,6 +8,7 @@ const email = "alex.mercer@example.test";
 const steps: Record<string, AuthFlowState> = {
   signedOut: { step: "signed_out" },
   signedOutByChoice: { step: "signed_out", reason: "user_signed_out" },
+  signedOutElsewhere: { step: "signed_out", reason: "signed_out_elsewhere" },
   expired: { step: "signed_out", reason: "session_expired" },
   noAccess: { step: "signed_out", reason: "no_access" },
   verify: {
@@ -53,7 +54,7 @@ function render(state: AuthFlowState, props = {}) {
 }
 
 it.each(Object.entries(steps))("shows no preview wording: %s", (_, state) => {
-  const html = render(state, { initialSignOutDialogOpen: true });
+  const html = render(state);
   expect(html).not.toMatch(/synthetic|preview|demo|simulat|in-memory/i);
   expect(html).not.toMatch(/recovery code|No password|No real/i);
 });
@@ -96,11 +97,26 @@ it("says how to get back in without an authenticator", () => {
   expect(html).toContain("contact the person who invited you");
 });
 
-it("prefers a message from the server's answer after signing out", () => {
-  expect(render(steps.signedOutByChoice)).toContain("You have signed out");
-  expect(
-    render(steps.signedOutByChoice, { statusMessage: "Already ended." }),
-  ).toContain("Already ended.");
+it("says that a sign-out worked only after it did", () => {
+  const done = "You’re signed out.";
+  const html = render(steps.signedOutByChoice);
+  const notice = html.match(/<span id="([^"]+)">You’re signed out\.<\/span>/)!;
+  expect(html).toMatch(
+    new RegExp(`<h2[^>]*aria-describedby="${notice[1]}"[^>]*>Sign in`),
+  );
+  expect(render(steps.signedOut)).not.toContain(done);
+  const leaving = render(steps.signedOut, { pendingAction: "signing_out" });
+  expect(leaving).toMatch(/^<p role="status"[^>]*>Signing out…<\/p>$/);
+  const error = { kind: "transient", message: "Not ended.", canRetry: true };
+  const failed = render(steps.signedOutByChoice, { error, onRetry: () => {} });
+  expect(failed).not.toContain(done);
+  expect(failed).toContain(">Retry<");
+});
+
+it("says that another tab signed out", () => {
+  expect(render(steps.signedOutElsewhere)).toContain(
+    "You signed out in another tab",
+  );
 });
 
 it("says what to do without access", () => {

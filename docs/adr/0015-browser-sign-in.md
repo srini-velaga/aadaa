@@ -66,8 +66,9 @@ tab. A late answer from Supabase cannot store the session again. Then
 the API's sign-out endpoint ends the session. If the access token has expired by then,
 the browser renews it first. After someone signs out, the page says the session is
 over only when the API confirms it or Supabase says it no longer exists. Otherwise it
-says so and offers a retry with the tokens kept in memory. A confirmed sign-out goes to the
-homepage, or to Settings if there is something to say about a deletion. When the API
+says so and offers a retry with the tokens kept in memory. It starts without asking first. A
+confirmed sign-out goes to the sign-in page, which says so once, or to Settings if there is
+something to say about a deletion ([RKI-255](https://linear.app/rkive15/issue/RKI-255)). When the API
 refuses a request for data, as for a session that it finds too old, every tab signs out and
 says that the session ended. Someone whose sign-in is complete, but who has not been given
 their accounts yet, reads that instead, in the tab that asked. Nothing signs in again by itself.

@@ -66,6 +66,10 @@ function timedFetch(
   return fetch(input, { ...init, cache: "no-store", signal: stop.signal });
 }
 
+/** The others show the reason that a tab tells them, except for its own sign-out. */
+const heard = (reason: SignedOutReason): SignedOutReason =>
+  reason === "user_signed_out" ? "signed_out_elsewhere" : reason;
+
 /** Whether Supabase says that a session no longer exists. */
 function isGone(error: unknown) {
   return (
@@ -441,7 +445,11 @@ export function createSession(
     generation += 1;
     retryAction = null;
     clear(reason);
-    emit({ ...LOADING, flow: signedOut(reason) });
+    // That someone signed out is said once the server has confirmed it.
+    emit({
+      ...LOADING,
+      flow: signedOut(reason === "user_signed_out" ? undefined : reason),
+    });
   }
 
   async function run(
@@ -594,8 +602,8 @@ export function createSession(
     });
 
   /**
-   * Ends a session that this tab has already forgotten. Resolves to true when the
-   * server confirms, or false when the session was already gone. Can be repeated.
+   * Ends a session that this tab has already forgotten. Resolves when the server
+   * confirms, also if the session was already gone. Can be repeated.
    */
   function ending({ access_token, refresh_token }: StoredSession) {
     const send = async () => {
@@ -608,13 +616,12 @@ export function createSession(
       if (status === 401) {
         // The token may only have expired, so ask Supabase for a new one.
         const { data, error } = await apart().refreshSession({ refresh_token });
-        if (isGone(error)) return false;
+        if (isGone(error)) return;
         if (!data.session) throw error;
         ({ access_token, refresh_token } = data.session);
         status = await send();
       }
       if (status !== 204) throw new Error("Not confirmed");
-      return true;
     };
   }
 
@@ -743,7 +750,7 @@ export function createSession(
         const before = idOf(parse(oldValue));
         const next = parse(newValue) as { reason?: SignedOutReason } | null;
         if (before && before !== idOf(parse(newValue))) over.add(before);
-        if (next?.reason) endedBecause = next.reason;
+        if (next?.reason) endedBecause = heard(next.reason);
       }
       checkActivity();
     });
@@ -800,26 +807,22 @@ export function createSession(
   }
   void start();
 
-  async function signOut() {
+  /** Ends the session, and shows `done` only once the server has confirmed it. */
+  async function leave(done: AuthFlowState) {
     // Whatever this browser is signed in with, also if another tab replaced it.
     const unfinished = parse(own.getItem(KEY));
     const session = inShared() ?? unfinished;
     shownId = idOf(session) ?? shownId;
     forget("user_signed_out");
     if (idOf(session) !== idOf(unfinished)) endUnused(unfinished);
-    if (!session) return;
-    const end = ending(session);
-    unconfirmed = end;
+    if (!session) return emit({ flow: done });
+    const confirm = ending(session);
+    unconfirmed = confirm;
     await run("signing_out", async () => {
       try {
-        const confirmed = await end();
-        if (unconfirmed === end) unconfirmed = null;
-        return confirmed
-          ? {}
-          : {
-              statusMessage:
-                "You have signed out. The server had already ended this session.",
-            };
+        await confirm();
+        if (unconfirmed === confirm) unconfirmed = null;
+        return { flow: done };
       } catch {
         throw new SessionProblem(
           "You are signed out in this browser, but the server did not confirm that the session ended. Retry before you leave this page.",
@@ -827,6 +830,9 @@ export function createSession(
       }
     });
   }
+
+  const signOut = () => leave(signedOut("user_signed_out"));
+  const end = () => leave(signedOut());
 
   /**
    * Signs in with a passkey. Supabase opens the session, and our API checks the same
@@ -1160,8 +1166,18 @@ export function createSession(
         }),
     },
 
+    /** Ends the session without a word, for a page that says something else. */
+    end,
+
     /** After the email step there is a session, so leaving must end it. */
-    back: () => (stored() ? signOut() : forget()),
+    back: () => (stored() ? end() : forget()),
+
+    /** For leaving the page that said it. Coming back is a visit like any other. */
+    forgetSignOut() {
+      const { flow } = snapshot;
+      if (flow?.step === "signed_out" && flow.reason === "user_signed_out")
+        emit({ flow: signedOut() });
+    },
 
     retry: async () => retryAction?.(),
 

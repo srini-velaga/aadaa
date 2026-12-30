@@ -29,7 +29,6 @@ export type ScenarioId =
   | "mfa_expired"
   | "error_retry"
   | "authenticated"
-  | "sign_out_dialog"
   | "after_sign_out";
 
 export const SCENARIO_PRESETS: Array<{ id: ScenarioId; label: string }> = [
@@ -40,7 +39,6 @@ export const SCENARIO_PRESETS: Array<{ id: ScenarioId; label: string }> = [
   { id: "mfa_expired", label: "Expired code" },
   { id: "error_retry", label: "Error / retry" },
   { id: "authenticated", label: "Signed in" },
-  { id: "sign_out_dialog", label: "Sign-out dialog" },
   { id: "after_sign_out", label: "After sign-out" },
 ];
 
@@ -54,7 +52,6 @@ export interface AuthPreviewSnapshot {
   panelKey: number;
   initialEmail: string;
   initialCode: string;
-  initialSignOutDialogOpen: boolean;
   activeScenario: ScenarioId;
 }
 
@@ -79,7 +76,6 @@ function createInitialSnapshot(): AuthPreviewSnapshot {
     panelKey: 0,
     initialEmail: "",
     initialCode: "",
-    initialSignOutDialogOpen: false,
     activeScenario: "signed_out",
   };
 }
@@ -153,7 +149,6 @@ export function createAuthPreviewController(
     let flowState: AuthFlowState = syntheticSignedOutState;
     let initialEmail = "";
     let initialCode = "";
-    let initialSignOutDialogOpen = false;
     let error: AuthErrorState | null = null;
 
     switch (scenario) {
@@ -185,10 +180,6 @@ export function createAuthPreviewController(
       case "authenticated":
         flowState = syntheticAuthenticatedState;
         break;
-      case "sign_out_dialog":
-        flowState = syntheticAuthenticatedState;
-        initialSignOutDialogOpen = true;
-        break;
       case "after_sign_out":
         flowState = syntheticSignedOutAfterSignOutState;
         break;
@@ -202,7 +193,6 @@ export function createAuthPreviewController(
       activeScenario: scenario,
       initialEmail,
       initialCode,
-      initialSignOutDialogOpen,
       panelKey: snapshot.panelKey + 1,
     });
   }
@@ -475,11 +465,6 @@ export function createAuthPreviewController(
     clearRetryFor("sign_in");
   }
 
-  function cancelSignOut() {
-    if (snapshot.pendingAction === "signing_out") return;
-    clearRetryFor("sign_out");
-  }
-
   function invalidateMfaRetry() {
     if (snapshot.pendingAction === "verifying_mfa") return;
     clearRetryFor("verify_mfa");
@@ -523,7 +508,6 @@ export function createAuthPreviewController(
     retry,
     backToSignIn,
     signOut,
-    cancelSignOut,
     reset,
   };
 }

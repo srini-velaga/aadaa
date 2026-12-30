@@ -417,7 +417,7 @@ def test_browser_manual_accounts(
             assert conn.scalar(text("SELECT count(*) FROM balance_observations")) == 6
 
         sign_out(page)
-        expect(page).to_have_url(url + "/")
+        expect(page).to_have_url(url + "/sign-in")
         page.goto(url + "/accounts")
         sign_in(page, second)
         expect(ways).to_be_visible()

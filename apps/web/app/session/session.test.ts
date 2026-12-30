@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PageLeft, robotCheck } from "./robot-check";
 import { createSession } from "./session";
-import { ACTIVITY_KEY, IDLE_LIMIT_MS, SESSION_KEY } from "./snapshot";
+import { ACTIVITY_KEY, IDLE_LIMIT_MS, LOADING, SESSION_KEY } from "./snapshot";
 
 vi.mock("./robot-check", async (original) => ({
   ...(await original<typeof import("./robot-check")>()),
@@ -834,7 +834,8 @@ it("ends the unfinished session when leaving the MFA step", async () => {
   await session.signIn({ email: EMAIL });
   await session.verifyEmail("246810");
   await session.back();
-  expect(session.getSnapshot().flow).toMatchObject({ step: "signed_out" });
+  // Nobody asked to sign out, so nothing says that they did.
+  expect(session.getSnapshot().flow).toEqual({ step: "signed_out" });
   expect(kept(storage)).toEqual([]);
   expect(paths()).toContain("/api/private/v1/auth/sign-out");
 });
@@ -846,18 +847,21 @@ it("clears private state before the server confirms the sign-out", async () => {
     new Promise((resolve) => (confirm = resolve));
   const done = session.signOut();
   expect(kept(storage)).toEqual([]);
-  expect(session.getSnapshot()).toMatchObject({
-    flow: { step: "signed_out", reason: "user_signed_out" },
-    sessionId: null,
+  expect(session.getSnapshot()).toEqual({
+    ...LOADING,
+    flow: { step: "signed_out" },
     pendingAction: "signing_out",
   });
   await vi.waitFor(() => expect(calls).toHaveLength(1));
   confirm(new Response(null, { status: 204 }));
   await done;
-  expect(session.getSnapshot()).toMatchObject({
-    pendingAction: null,
-    error: null,
+  expect(session.getSnapshot()).toEqual({
+    ...LOADING,
+    flow: { step: "signed_out", reason: "user_signed_out" },
   });
+  // It is said once, on the page that they came to.
+  session.forgetSignOut();
+  expect(session.getSnapshot().flow).toEqual({ step: "signed_out" });
 });
 
 it("says so when the server did not confirm the sign-out, and can retry", async () => {
@@ -866,17 +870,24 @@ it("says so when the server did not confirm the sign-out, and can retry", async 
   answers["/api/private/v1/auth/sign-out"] = () =>
     Response.json({}, { status: 503 });
   await session.signOut();
-  expect(session.getSnapshot()).toMatchObject({
+  expect(session.getSnapshot()).toEqual({
+    ...LOADING,
     flow: { step: "signed_out" },
-    sessionId: null,
-    error: { canRetry: true, message: expect.stringContaining("not confirm") },
+    error: {
+      kind: "transient",
+      canRetry: true,
+      message: expect.stringContaining("not confirm"),
+    },
   });
   expect(kept(storage)).toEqual([]);
 
   answers["/api/private/v1/auth/sign-out"] = () =>
     new Response(null, { status: 204 });
   await session.retry();
-  expect(session.getSnapshot().error).toBeNull();
+  expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "user_signed_out" },
+    error: null,
+  });
   const sent = calls.map(({ request }) => request.headers.get("authorization"));
   expect(sent).toEqual(Array(2).fill("Bearer " + access_token));
 });
@@ -924,8 +935,8 @@ it("believes a rejected sign-out only when Supabase says the session is gone", a
   answers["/auth/v1/token"] = () => fail(400, "refresh_token_not_found");
   await session.retry();
   expect(session.getSnapshot()).toMatchObject({
+    flow: { step: "signed_out", reason: "user_signed_out" },
     error: null,
-    statusMessage: expect.stringContaining("already ended"),
   });
 });
 
@@ -1186,7 +1197,7 @@ it("signs out every tab at once, and a late answer brings nothing back", async (
   const signingOut = first.session.signOut();
   const signedOut = {
     sessionId: null,
-    flow: { step: "signed_out", reason: "user_signed_out" },
+    flow: { step: "signed_out", reason: "signed_out_elsewhere" },
   };
   expect(other.shown()).toMatchObject(signedOut);
   await signingOut;
@@ -1197,9 +1208,14 @@ it("signs out every tab at once, and a late answer brings nothing back", async (
   // Even if the browser had stored it, no tab would use it.
   shared.setItem(ACTIVITY_KEY, String(Date.now()));
   shared.setItem(SESSION_KEY, late);
-  for (const { page, shown } of [first, other]) {
+  const said = { ...signedOut.flow, reason: "user_signed_out" };
+  expect(first.shown()).toMatchObject({ sessionId: null, flow: said });
+  for (const [{ page, shown }, flow] of [
+    [first, said],
+    [other, signedOut.flow],
+  ] as const) {
     page.dispatchEvent(new Event("visibilitychange"));
-    expect(shown()).toMatchObject(signedOut);
+    expect(shown()).toMatchObject({ sessionId: null, flow });
     expect(shared.items.size).toBe(0);
   }
 });
