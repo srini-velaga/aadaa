@@ -1,18 +1,25 @@
-import type { Recap, Recaps } from "../../components/recap/recap";
+import type { Recap, Recaps } from "../../components/cash-flow-view/model";
+import { AS_OF } from "./cash";
 import { CARD } from "./fixtures";
 
 type Parts = NonNullable<NonNullable<Recap["change"]>["parts"]>;
 
-const cafe = {
-  name: "Corner Café",
-  change: "112.00",
-  rest: "33.00",
+const market = {
+  name: "Maple Market",
+  change: "-72.00",
+  rest: "-26.00",
   alone: false,
 };
+const category = (
+  name: string,
+  amount: string,
+  before: string,
+  change: string,
+) => ({ category: name, amount, before, change, party: null });
 const parts: Parts = {
   threshold: "50",
   headlines: [
-    { part: "kept", category: null, change: "420.00", party: null },
+    { part: "kept", category: null, change: "468.00", party: null },
     {
       part: "income",
       category: null,
@@ -24,109 +31,100 @@ const parts: Parts = {
         alone: true,
       },
     },
-    { part: "spending", category: "dining", change: "145.00", party: cafe },
+    {
+      part: "spending",
+      category: "groceries",
+      change: "-98.00",
+      party: market,
+    },
   ],
   sources: [
     {
       name: "Synthetic Employer",
-      amount: "8000.00",
-      before: "7700.00",
+      amount: "4800.00",
+      before: "4500.00",
       change: "300.00",
     },
   ],
   categories: [
+    category("housing", "1250.00", "1250.00", "0"),
     {
-      category: "housing",
-      amount: "3200.00",
-      before: "3200.00",
-      change: "0",
-      party: null,
+      ...category("groceries", "478.00", "576.00", "-98.00"),
+      party: market,
     },
-    {
-      category: "groceries",
-      amount: "2655.00",
-      before: "2780.00",
-      change: "-125.00",
-      party: null,
-    },
-    {
-      category: "travel",
-      amount: "0",
-      before: "140.00",
-      change: "-140.00",
-      party: null,
-    },
-    {
-      category: "dining",
-      amount: "305.00",
-      before: "160.00",
-      change: "145.00",
-      party: cafe,
-    },
+    category("transport", "284.00", "300.00", "-16.00"),
+    category("dining", "210.20", "250.00", "-39.80"),
+    category("utilities", "89.80", "104.00", "-14.20"),
   ],
 };
 
-const december: Recap = {
-  month: "2025-12",
-  income: "8000.00",
-  spending: "6160.00",
-  kept: "1840.00",
-  percent: "23.00",
+const november: Recap = {
+  month: "2026-11",
+  income: "4800.00",
+  spending: "2312.00",
+  kept: "2488.00",
+  percent: "51.83",
   missing: [],
   unsaved: false,
   undecided: false,
   one_sided: [],
   other_currencies: false,
-  change: { income: "300.00", spending: "-120.00", kept: "420.00", parts },
+  change: { income: "300.00", spending: "-168.00", kept: "468.00", parts },
   net_worth: {
-    change: "1920.00",
-    since: "2025-11-30",
-    day: "2025-12-31",
+    change: "1960.00",
+    since: "2026-10-31",
+    day: "2026-11-30",
     oldest_balance: null,
     partial: false,
   },
-  rewards: "23.10",
+  rewards: "25.60",
 };
-const november: Recap = {
-  ...december,
-  month: "2025-11",
-  income: "7700.00",
-  spending: "6280.00",
-  kept: "1420.00",
-  percent: "18.44",
+const october: Recap = {
+  ...november,
+  month: "2026-10",
+  income: "4500.00",
+  spending: "2480.00",
+  kept: "2020.00",
+  percent: "44.89",
   change: null,
   net_worth: null,
   rewards: null,
 };
+/** More of them, for someone who imported two years. */
+const imported = Array.from({ length: 21 }, (_, i) => ({
+  ...october,
+  month: `${2026 - Math.floor((i + 3) / 12)}-${String(12 - ((i + 3) % 12)).padStart(2, "0")}`,
+}));
 
-/** Every review ends with the same November, which has nothing before it. */
+/** Every list ends with the same October, which has nothing before it. */
 export function recaps(name: string): Recaps | null {
   if (name === "failing") return null;
   const first: Record<string, Partial<Recap>> = {
     overspent: {
-      income: "0.00",
-      spending: "512.34",
-      kept: "-512.34",
+      income: "1800.00",
+      kept: "-512.00",
       percent: null,
       change: {
-        income: "-7700.00",
-        spending: "-5767.66",
-        kept: "-1932.34",
+        income: "-2700.00",
+        spending: "-168.00",
+        kept: "-2532.00",
         parts: {
           ...parts,
           headlines: [
-            { ...parts.headlines[1], change: "-7700.00", party: null },
-            { ...parts.headlines[2], change: "-5767.66", party: null },
-            { ...parts.headlines[0], change: "-1932.34" },
+            { ...parts.headlines[1], change: "-2700.00" },
+            { ...parts.headlines[0], change: "-2532.00" },
+            parts.headlines[2],
           ],
-          sources: [],
-          categories: [],
+          sources: [
+            { ...parts.sources[0], amount: "1800.00", change: "-2700.00" },
+          ],
         },
       },
-      net_worth: { ...december.net_worth!, change: "-88.10" },
-      rewards: "-0.90",
+      net_worth: { ...november.net_worth!, change: "312.00" },
     },
     missing: {
+      income: "2400.00",
+      spending: "892.40",
       kept: null,
       percent: null,
       missing: [CARD],
@@ -147,8 +145,8 @@ export function recaps(name: string): Recaps | null {
       // What the API answered before it had them.
       change: {
         income: "300.00",
-        spending: "-120.00",
-        kept: "420.00",
+        spending: "-168.00",
+        kept: "468.00",
       } as Recap["change"],
     },
     copies: { percent: null, undecided: true },
@@ -159,20 +157,22 @@ export function recaps(name: string): Recaps | null {
         {
           id: "00000000-0000-4000-8000-000000000001",
           account_id: CARD,
-          posted_on: "2025-12-20",
+          posted_on: "2026-11-20",
           merchant: "Synthetic transfer",
           amount: "-900.00",
           currency: "USD",
         },
       ],
-      net_worth: { ...december.net_worth!, partial: true },
+      net_worth: { ...november.net_worth!, partial: true },
     },
+    // Two years of transactions on the first day, and one balance.
+    signup: { net_worth: null },
     stale: {
-      net_worth: { ...december.net_worth!, oldest_balance: "2025-10-03" },
+      net_worth: { ...november.net_worth!, oldest_balance: "2026-09-03" },
     },
   };
   return {
-    as_of: "2026-01-09T13:25:00Z",
+    as_of: AS_OF,
     currency: "USD",
     warnings:
       name === "copies"
@@ -186,6 +186,14 @@ export function recaps(name: string): Recaps | null {
             },
           ]
         : [],
-    months: name === "empty" ? [] : [{ ...december, ...first[name] }, november],
+    months:
+      name === "empty" || name === "importing"
+        ? []
+        : [
+            { ...november, ...first[name] },
+            // The card was not known yet before.
+            ...(name === "missing" ? [] : [october]),
+            ...(name === "signup" ? imported : []),
+          ],
   };
 }

@@ -6,27 +6,34 @@ export type Source = Pick<
   "loadBreakdown" | "loadVendors" | "openTransactions" | "sessionId"
 >;
 
-/** One cache per mounted view. An answer only fills the slot that requested it. */
+/**
+ * One cache per mounted view. An answer only fills the slot that requested it. A new
+ * version asks again, and the old answer stays until there is another one.
+ */
 export function useAnswers<T>(
   key: string | undefined,
   read: () => Promise<T | null>,
+  version = 0,
 ) {
-  const started = useRef(new Set<string>());
+  const asked = useRef(new Map<string, number>());
   const [answers, setAnswers] = useState<Record<string, T | null>>({});
   // Retry clears a failed answer even when the key and reader stay the same.
   const answer = key ? answers[key] : undefined;
   useEffect(() => {
-    if (!key || answer !== undefined || started.current.has(key)) return;
-    started.current.add(key);
+    if (!key || asked.current.get(key) === version) return;
+    asked.current.set(key, version);
     read()
       .catch(() => null)
-      .then((answer) => setAnswers((all) => ({ ...all, [key]: answer })));
-  }, [key, read, answer]);
+      .then((next) => {
+        if (asked.current.get(key) === version)
+          setAnswers((all) => ({ ...all, [key]: next ?? all[key] ?? null }));
+      });
+  }, [key, read, answer, version]);
   return {
     answer,
     retry() {
       if (!key) return;
-      started.current.delete(key);
+      asked.current.delete(key);
       setAnswers((all) => {
         const next = { ...all };
         delete next[key];
@@ -34,6 +41,37 @@ export function useAnswers<T>(
       });
     },
   };
+}
+
+const AWAY = 60_000;
+
+/**
+ * Counts how often someone came back to the page after a while. A bank or an import can
+ * have finished by then.
+ */
+export function useReturns(onReturn?: () => void) {
+  const [returns, count] = useState(0);
+  const act = useRef(onReturn);
+  useEffect(() => {
+    act.current = onReturn;
+  });
+  useEffect(() => {
+    let left: number | undefined;
+    function changed() {
+      if (document.visibilityState === "hidden") {
+        left ??= Date.now();
+        return;
+      }
+      const away = left !== undefined && Date.now() - left >= AWAY;
+      left = undefined;
+      if (!away) return;
+      count((n) => n + 1);
+      act.current?.();
+    }
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  return returns;
 }
 
 export function Pending({

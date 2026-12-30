@@ -2,18 +2,26 @@
 
 import { PeriodTotals } from "./period-totals";
 import type { components } from "@finance/api-client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useCashFlow, View } from "../../components/cash-flow-view";
-import type { Period } from "../../components/cash-flow-view/model";
+import type { Period, Target } from "../../components/cash-flow-view/model";
 import {
   arrivingAccount,
   arrivingAlert,
   clearAccount,
   clearAlert,
-  rememberSelection,
   returningSelection,
 } from "../../components/cash-flow-view/return";
-import { useAnswers } from "../../components/cash-flow-view/requests";
+import {
+  useAnswers,
+  useReturns,
+} from "../../components/cash-flow-view/requests";
 import { knownAlerts } from "../../components/overview/alert-model";
 import { SpendingNotes } from "../../components/overview/spending";
 import {
@@ -42,15 +50,25 @@ import {
   Frame,
   SpendingScene,
 } from "../../components/spending/monthly-spending";
-import { Review } from "../../components/recap/recap";
 import { PaceScene, type Pace } from "../../components/spending/pace";
 
 const spendingViews = ["This month", "History"] as const;
 type SpendingChoice = (typeof spendingViews)[number];
 
+/** Addresses that open Cash flow, and whether on the newest finished month. */
+const links: Record<string, boolean> = {
+  "#cash-flow": false,
+  "#review": true,
+  "#recap": true,
+};
+function onFragment(changed: () => void) {
+  addEventListener("hashchange", changed);
+  return () => removeEventListener("hashchange", changed);
+}
+
 type CashFlowReport = components["schemas"]["CashFlow"];
 
-const sections = ["Spending", "Cash flow", "Review", "Forecast"] as const;
+const sections = ["Spending", "Cash flow", "Forecast"] as const;
 type Choice = (typeof sections)[number];
 
 function Picker({
@@ -66,14 +84,14 @@ function Picker({
       <div
         role="group"
         aria-label="Trends"
-        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(max(5.5rem,40%),1fr))] gap-1 rounded-[1.75rem] bg-white p-1 sm:flex sm:w-fit"
+        className="mb-4 flex flex-wrap gap-1 rounded-[1.75rem] bg-white p-1 sm:w-fit"
       >
         {sections.map((name) => (
           <button
             key={name}
             disabled={!choose}
             aria-pressed={name === section}
-            className="min-h-11 rounded-full px-4 font-semibold transition-colors hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
+            className="min-h-11 grow rounded-full px-4 font-semibold transition-colors hover:bg-page focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-ink aria-pressed:text-white forced-colors:aria-pressed:outline-2"
             onClick={() => choose?.(name)}
           >
             {name}
@@ -148,50 +166,78 @@ export function Trends({
     clearAccount();
   }, []);
   const [saved] = useState(() => returningSelection(source));
-  // The full screen view opens from the totals, a review or the forecast.
+  // The full screen view opens from the totals, the cash flow or the forecast.
   const [expanded, expandTotals] = useState(
-    !!saved &&
-      !saved.section &&
-      saved.from !== "Forecast" &&
-      saved.from !== "Review",
+    !!saved && !saved.section && saved.from === "Trends",
   );
   const [section, choose] = useState<Choice>(() => {
     if (alert) return "Cash flow";
     if (cashAccount) return "Forecast";
     if (saved && !expanded)
-      return saved.section ?? (saved.from === "Review" ? "Review" : "Forecast");
+      return (
+        saved.section ?? (saved.from === "Cash flow" ? saved.from : "Forecast")
+      );
     return "Spending";
   });
-  const [reviewed, review] = useState(() => {
-    if (saved?.from === "Review") return saved.opened;
-    return saved?.section === "Review" ? saved.period : undefined;
-  });
+  const [target] = useState<Target | undefined>(
+    () =>
+      alert ??
+      (saved?.from === "Cash flow" && saved.opened
+        ? { period: saved.opened, compare: false }
+        : undefined),
+  );
+  // Empty while the page is first drawn, because a server never gets the fragment.
+  const fragment = useSyncExternalStore(
+    onFragment,
+    () => location.hash,
+    () => "",
+  );
+  // An alert has this one and says more, and Back knows what was open.
+  const [seen, see] = useState(() =>
+    alert ? "#cash-flow" : saved ? location.hash : "",
+  );
+  const [linked, arriveBy] = useState<string>();
+  if (seen !== fragment) {
+    see(fragment);
+    if (fragment in links) {
+      arriveBy(fragment);
+      choose("Cash flow");
+    }
+  }
   const names = useAnswer(accounts) ?? null;
   const list = useAnswer(alerts);
   const spendingAlerts = list ? knownAlerts(list) : [];
-  const { dialog, show, expand } = useCashFlow(
-    source,
-    spendingAlerts,
-    section === "Forecast" || section === "Review" ? section : "Trends",
-  );
   const history = useRequest(flow, source.loadCashFlow);
+  const thisMonth = useRequest(pace, source.loadPace);
+  const watches = useWatches(source.watches);
+  const returns = useReturns(() => {
+    history.refresh(false);
+    thisMonth.refresh(false);
+    watches.refresh();
+  });
   const shown = useAnswer(history.request);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
   );
+  // Every place that can open the full screen view needs to know what is missing.
   const recaps = useAnswers(
-    section === "Review" ? section : undefined,
+    section !== "Spending" || expanded ? "recaps" : undefined,
     source.loadRecaps,
+    returns,
   );
-  const thisMonth = useRequest(pace, source.loadPace);
+  const { dialog, show, expand } = useCashFlow(source, {
+    alerts: spendingAlerts,
+    returnTo: section === "Spending" ? "Trends" : section,
+    accounts: names,
+    recaps: recaps.answer,
+  });
   const paced = useAnswer(thisMonth.request);
   // The history is there for a month that nothing is known about yet, and where the pace
   // could not be loaded. The demo's API can also be too old to have one.
   const usable = paced === undefined || !!paced?.through;
   const [chosen, chooseView] = useState<SpendingChoice>();
   const view = chosen ?? (usable ? "This month" : "History");
-  const watches = useWatches(source.watches);
   const watchList = watches.report?.watches ?? [];
   const [asked, ask] = useState<Asked>();
   const [said, say] = useState("");
@@ -230,6 +276,7 @@ export function Trends({
                     accounts={names}
                     period={monthOf(report)}
                     asOf={report.as_of}
+                    version={returns}
                   />
                 </PaceScene>
               )}
@@ -246,7 +293,13 @@ export function Trends({
           )}
         </div>
         <View
-          target={alert}
+          key={linked}
+          target={target}
+          latestRecap={!!linked && links[linked]}
+          recaps={recaps}
+          accounts={names}
+          show={show}
+          version={returns}
           section={section === "Cash flow" ? section : "Spending"}
           source={source}
           alerts={spendingAlerts}
@@ -289,6 +342,7 @@ export function Trends({
                     accounts={names}
                     period={period}
                     asOf={asOf}
+                    version={returns}
                     above={
                       section === "Spending" && view === "History"
                         ? (shown ?? undefined)
@@ -318,32 +372,6 @@ export function Trends({
           </details>
         )}
       </div>
-      {section === "Review" &&
-        (recaps.answer === undefined ? (
-          <LoadingTile name="Review" />
-        ) : recaps.answer ? (
-          <Review
-            recaps={recaps.answer}
-            accounts={names}
-            month={reviewed}
-            choose={review}
-            show={show}
-            onOpen={source.openTransactions}
-            remember={(period) =>
-              rememberSelection(source, {
-                interval: "month",
-                section,
-                compare: false,
-                period,
-                selected: period,
-              })
-            }
-          />
-        ) : (
-          <FailedTile name="Review">
-            <Retry name="Monthly review" retry={recaps.retry} />
-          </FailedTile>
-        ))}
       {section === "Forecast" &&
         (forecast.answer === undefined ? (
           <LoadingTile name="Looking ahead" />
@@ -436,6 +464,7 @@ function PeriodCoverage({
   source,
   accounts,
   above,
+  version,
 }: {
   period: Pick<Period, "period" | "start" | "end">;
   asOf: string;
@@ -443,13 +472,19 @@ function PeriodCoverage({
   accounts: AccountNames;
   /** The history over it already says what it covers, so the same is not said twice. */
   above?: CashFlowReport;
+  version: number;
 }) {
-  const { answer, retry } = useAnswers(period.period, () =>
-    source.loadCashFlow({
-      start: period.start.slice(0, 7),
-      // The API rejects a quarter or year ending in the future.
-      ...(period.end <= asOf.slice(0, 10) && { end: period.end.slice(0, 7) }),
-    }),
+  const { answer, retry } = useAnswers(
+    period.period,
+    () =>
+      source.loadCashFlow({
+        start: period.start.slice(0, 7),
+        // The API rejects a quarter or year ending in the future.
+        ...(period.end <= asOf.slice(0, 10) && {
+          end: period.end.slice(0, 7),
+        }),
+      }),
+    version,
   );
   if (answer === undefined)
     return (

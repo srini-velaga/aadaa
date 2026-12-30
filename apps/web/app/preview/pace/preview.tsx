@@ -4,8 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Trends } from "../../(shell)/trends/trends";
 import type { OverviewSource } from "../../components/overview/reports";
-import { breakdown, vendors } from "../cash-flow/fixtures";
 import { forecast, purchases } from "../looking-ahead/fixtures";
+import { breakdown, vendors } from "./cash";
 import { accounts, FIXTURES, pace } from "./fixtures";
 import { recaps } from "./recaps";
 
@@ -43,20 +43,32 @@ const flow = {
   cards_to_review: 0,
 };
 
+/** What fails works the second time, and an import can finish while the page is open. */
+function later(recap: string) {
+  return recap === "importing"
+    ? "signup"
+    : recap === "failing"
+      ? "normal"
+      : recap;
+}
+
 function start(name: string, recap: string) {
   let asked = 0;
+  let read = 0;
   const slowly = () =>
     new Promise<ReturnType<typeof pace>>((resolve) =>
       setTimeout(() => resolve(pace("below")), 2000),
     );
   const source: OverviewSource = {
     loadPace: async () => (name === "old-api" ? null : pace("below")),
-    // One that fails works the second time.
-    loadRecaps: async () => recaps(asked++ ? "normal" : recap),
+    loadRecaps: async () => recaps(asked++ ? later(recap) : recap),
     loadCashFlow: async () => flow,
-    loadBreakdown: async (interval) => breakdown("normal", interval),
+    loadBreakdown: async (interval) =>
+      recap === "no-flow" && !read++
+        ? null
+        : breakdown(read++ ? later(recap) : recap, interval),
     loadVendors: async (period, category) =>
-      vendors("normal", period, category),
+      vendors(later(recap), period, category),
     loadAlerts: async () => null,
     loadAhead: async () => forecast(),
     loadAheadMonth: async (month) => purchases(month),
