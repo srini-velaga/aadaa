@@ -131,7 +131,8 @@ def test_current_page_is_visible_in_forced_colors(page: Page, width: int) -> Non
     page.goto("/transactions")
     background = page.evaluate("getComputedStyle(document.body).backgroundColor")
     for link in main_nav(page).get_by_role("link").all():
-        color = link.evaluate("e => getComputedStyle(e).borderTopColor")
+        edge = link.locator("span").first if width < 1024 else link
+        color = edge.evaluate("e => getComputedStyle(e).borderTopColor")
         is_current = link.get_attribute("aria-current") is not None
         assert (color != background) is is_current
 
@@ -167,6 +168,88 @@ def test_menu_stays_at_the_bottom_of_a_phone(page: Page, text: str) -> None:
     assert bottom_edge() == 640
     main = box(page.get_by_role("main"))
     assert main["y"] + main["height"] <= box(nav)["y"], "covers the end of the page"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size", [(320, 640), (740, 360), (820, 1180)])
+def test_the_bottom_bar_has_three_equal_icons(
+    page: Page, size: tuple[int, int], scheme: str
+) -> None:
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    page.emulate_media(color_scheme="dark" if scheme == "dark" else "light")
+    page.goto("/settings", wait_until="networkidle")
+    places = []
+    for path, title in ROUTES * 2:
+        links = [main_nav(page).get_by_role("link", name=t) for _, t in ROUTES]
+        main_nav(page).get_by_role("link", name=title, exact=True).click()
+        page.wait_for_url(f"**{path}")
+        page.mouse.move(size[0] / 2, 5)
+        expect(main_nav(page).locator("[aria-current=page]")).to_have_count(1)
+        places.append([box(link) for link in links])
+        for (_, name), link in zip(ROUTES, links, strict=True):
+            expect(link.get_by_text(name)).to_be_hidden()
+            current = name == title
+            pill = link.locator("span").first
+            edge = pill.evaluate("e => getComputedStyle(e).borderTopColor")
+            assert (edge != "rgba(0, 0, 0, 0)") is current
+    assert all(place == places[0] for place in places), "nothing moves"
+    assert len({round(place["width"], 1) for place in places[0]}) == 1
+    assert min(min(p["width"], p["height"]) for p in places[0]) >= 44
+
+
+@pytest.mark.parametrize("text", ["100%", "200%"])
+def test_every_name_fits_a_narrow_phone(page: Page, text: str) -> None:
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("/settings", wait_until="networkidle")
+    page.add_style_tag(content=f"html {{ font-size: {text} }}")
+    for _, title in ROUTES:
+        link = main_nav(page).get_by_role("link", name=title)
+        link.hover()
+        name = box(link.get_by_text(title))
+        assert name["x"] >= 0 and name["x"] + name["width"] <= 320, title
+
+
+def test_an_icon_tells_its_name_on_hover_and_focus(page: Page) -> None:
+    page.set_viewport_size({"width": 360, "height": 640})
+    page.goto("/settings", wait_until="networkidle")
+    link = main_nav(page).get_by_role("link", name="Trends")
+    name = link.get_by_text("Trends")
+    link.hover()
+    expect(name).to_be_visible()
+    assert box(name)["y"] + box(name)["height"] <= box(link)["y"]
+    # Someone can point at the name itself, and Escape puts it away.
+    name.hover()
+    expect(name).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(name).to_be_hidden()
+    # Pressed with no name showing, it keeps none back.
+    page.mouse.move(180, 5)
+    page.keyboard.press("Escape")
+    link.hover()
+    expect(name).to_be_visible()
+    page.mouse.move(180, 5)
+    page.get_by_role("link", name="aadaa", exact=True).focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    expect(link).to_be_focused()
+    expect(name).to_be_visible()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    for _, title in ROUTES:
+        expect(main_nav(page).get_by_text(title)).to_be_visible()
+
+
+def test_a_keyboard_on_the_screen_leaves_the_field_in_view(page: Page) -> None:
+    # What is left of a phone above its keyboard, in browsers that shrink the page.
+    page.set_viewport_size({"width": 360, "height": 340})
+    page.goto("/settings", wait_until="networkidle")
+    page.evaluate("""() => {
+        const field = document.createElement("input");
+        field.setAttribute("aria-label", "A field");
+        document.querySelector("main").append(field);
+    }""")
+    field = page.get_by_label("A field")
+    field.focus()
+    assert box(field)["y"] + box(field)["height"] <= box(main_nav(page))["y"]
 
 
 def test_menu_never_covers_the_focused_control(page: Page) -> None:
