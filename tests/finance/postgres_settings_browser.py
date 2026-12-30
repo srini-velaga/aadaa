@@ -208,6 +208,7 @@ def test_browser_export_and_deletion(
         choose_settings(page)
         expect(main.get_by_role("radio", name="System")).to_be_visible()
         expect(refused).to_be_hidden()
+        expect(main.get_by_text("Your last deletion did not go")).to_be_visible()
         open_section(page, "Privacy & data")
         page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()

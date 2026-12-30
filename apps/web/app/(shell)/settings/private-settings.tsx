@@ -62,7 +62,9 @@ function AccountSettings({
         note={
           isUnsure(deletion)
             ? "We could not confirm your deletion"
-            : "Privacy policy, download and deletion"
+            : deletion?.state === "refused"
+              ? "Your last deletion did not go through"
+              : "Privacy policy, download and deletion"
         }
         icon={<CloudDownload size={20} />}
       >
