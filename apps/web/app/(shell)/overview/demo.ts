@@ -10,6 +10,7 @@ import {
   loadPace,
   loadRecaps,
   loadVendors,
+  loadMerchants,
 } from "../../overview";
 
 export function demoReports() {
@@ -25,6 +26,7 @@ export function demoReports() {
     loadPace,
     loadRecaps,
     loadVendors,
+    loadMerchants,
   };
   return {
     source,

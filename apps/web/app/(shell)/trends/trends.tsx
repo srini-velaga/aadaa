@@ -1,7 +1,6 @@
 "use client";
 
 import { PeriodTotals } from "./period-totals";
-import type { components } from "@finance/api-client";
 import { usePathname } from "next/navigation";
 import {
   useCallback,
@@ -47,11 +46,8 @@ import { has } from "../../components/watching/model";
 import { useWatches } from "../../components/watching/use-watches";
 import { WatchForm, type Asked } from "../../components/watching/watch-form";
 import { Watching } from "../../components/watching/watching";
-import {
-  Frame,
-  SpendingScene,
-} from "../../components/spending/monthly-spending";
 import { PaceScene, type Pace } from "../../components/spending/pace";
+import { Frame } from "../../components/spending/scene";
 
 const spendingViews = ["This month", "History"] as const;
 type SpendingChoice = (typeof spendingViews)[number];
@@ -66,8 +62,6 @@ function onFragment(changed: () => void) {
   addEventListener("hashchange", changed);
   return () => removeEventListener("hashchange", changed);
 }
-
-type CashFlowReport = components["schemas"]["CashFlow"];
 
 const sections = ["Spending", "Cash flow", "Forecast"] as const;
 type Choice = (typeof sections)[number];
@@ -224,7 +218,6 @@ export function Trends({
     onReturn?.();
   });
   const watches = useWatches(source.watches, returns);
-  const shown = useAnswer(history.request);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
@@ -242,8 +235,20 @@ export function Trends({
   // The history is there for a month that nothing is known about yet, and where the pace
   // could not be loaded. The demo's API can also be too old to have one.
   const usable = paced === undefined || !!paced?.through;
-  const [chosen, chooseView] = useState<SpendingChoice>();
+  const [chosen, chooseView] = useState<SpendingChoice | undefined>(() =>
+    expanded || (saved?.section === "Spending" && !saved.now)
+      ? "History"
+      : saved?.now && "This month",
+  );
   const view = chosen ?? (usable ? "This month" : "History");
+  const now = section !== "Cash flow" && view === "This month";
+  // What this month covers is said beside its amount and in full below.
+  const month = paced ? monthOf(paced) : undefined;
+  const covered = useAnswers(
+    now ? month?.period : undefined,
+    () => loadCoverage(source, month!, paced!.as_of),
+    returns,
+  );
   const watchList = watches.report?.watches ?? [];
   const [asked, ask] = useState<Asked>();
   const [said, say] = useState("");
@@ -262,50 +267,9 @@ export function Trends({
     <div className="wrap-anywhere">
       <Picker section={section} choose={choose} />
       <div hidden={!calendar} className="space-y-4">
-        <div hidden={section !== "Spending"}>
+        {section === "Spending" && (
           <SpendingPicker view={view} choose={chooseView} />
-          {view === "This month" ? (
-            <Section
-              {...thisMonth}
-              name="Spending this month"
-              fallback={<PaceScene />}
-              failureWrapper={Frame}
-            >
-              {(report) => (
-                <PaceScene
-                  // A picked day belongs to its month.
-                  key={report.month}
-                  pace={report}
-                  accounts={names}
-                  onOpen={source.openTransactions}
-                >
-                  <PeriodCoverage
-                    source={source}
-                    accounts={names}
-                    period={monthOf(report)}
-                    asOf={report.as_of}
-                    version={returns}
-                  />
-                </PaceScene>
-              )}
-            </Section>
-          ) : (
-            <Section
-              {...history}
-              name="Spending history"
-              fallback={<SpendingScene />}
-              failureWrapper={Frame}
-            >
-              {(report) => (
-                <SpendingScene
-                  key={report.months.at(-1)?.period}
-                  report={report}
-                  accounts={names}
-                />
-              )}
-            </Section>
-          )}
-        </div>
+        )}
         <View
           key={linked?.nth}
           target={target}
@@ -324,50 +288,84 @@ export function Trends({
               open: (member) => ask({ member }),
             }
           }
-          coverage={(period, asOf) => (
-            <>
-              {source.watches && (
-                <div
-                  ref={watching}
-                  tabIndex={-1}
-                  hidden={section !== "Spending"}
-                  className="rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  <Watching
-                    watches={watches}
-                    // Targets are for one month, so a quarter shows the latest one.
-                    month={
-                      period && /^\d{4}-\d{2}$/.test(period.period)
-                        ? period.period
-                        : undefined
-                    }
-                    onOpen={source.openTransactions}
-                    onEdit={(watch) => ask({ watch })}
-                  />
-                </div>
-              )}
-              {/* Not twice, where the scene has the same month. */}
-              {period &&
-                (section !== "Spending" ||
-                  view !== "This month" ||
-                  period.period !== paced?.month) && (
+          now={
+            now
+              ? {
+                  month:
+                    paced === undefined ? undefined : (month?.period ?? null),
+                  asOf: paced?.as_of,
+                  known: paced?.days.findLast(({ spent }) => spent !== null)
+                    ?.spent,
+                  scene: (period) => (
+                    <Section
+                      {...thisMonth}
+                      name="Spending this month"
+                      fallback={<PaceScene />}
+                      failureWrapper={Frame}
+                    >
+                      {(report) => (
+                        <PaceScene
+                          // A picked day belongs to its month.
+                          key={report.month}
+                          pace={report}
+                          period={period}
+                          silent={
+                            covered.answer?.warnings.find(
+                              ({ code }) => code === "missing_transactions",
+                            )?.account_ids
+                          }
+                          accounts={names}
+                          onOpen={source.openTransactions}
+                        />
+                      )}
+                    </Section>
+                  ),
+                }
+              : undefined
+          }
+          coverage={(of, asOf = paced?.as_of) => {
+            const period = of ?? (now ? month : undefined);
+            return (
+              <>
+                {source.watches && (
+                  <div
+                    ref={watching}
+                    tabIndex={-1}
+                    hidden={section !== "Spending"}
+                    className="rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <Watching
+                      watches={watches}
+                      // Targets are for one month, so a quarter shows the latest one.
+                      month={
+                        period && /^\d{4}-\d{2}$/.test(period.period)
+                          ? period.period
+                          : undefined
+                      }
+                      onOpen={source.openTransactions}
+                      onEdit={(watch) => ask({ watch })}
+                    />
+                  </div>
+                )}
+                {period && asOf && (
                   <PeriodCoverage
                     source={source}
                     accounts={names}
                     period={period}
                     asOf={asOf}
                     version={returns}
-                    above={
-                      section === "Spending" && view === "History"
-                        ? (shown ?? undefined)
+                    known={
+                      now && period.period === month?.period
+                        ? covered
                         : undefined
                     }
                   />
                 )}
-            </>
-          )}
+              </>
+            );
+          }}
         />
-        {section === "Spending" && (
+        {section === "Spending" && view === "History" && (
           <details
             open={expanded}
             onToggle={(e) => expandTotals(e.currentTarget.open)}
@@ -472,35 +470,44 @@ function monthOf({ month }: Pace) {
   };
 }
 
-// Coverage and exclusions belong to the selected calendar period, even outside the hills.
+type Covered = Pick<Period, "period" | "start" | "end">;
+
+function loadCoverage(source: OverviewSource, period: Covered, asOf: string) {
+  return source.loadCashFlow({
+    start: period.start.slice(0, 7),
+    // The API rejects a quarter or year ending in the future.
+    ...(period.end <= asOf.slice(0, 10) && { end: period.end.slice(0, 7) }),
+  });
+}
+
+// Coverage and exclusions belong to the selected calendar period.
 function PeriodCoverage({
   period,
   asOf,
   source,
   accounts,
-  above,
   version,
+  known,
 }: {
-  period: Pick<Period, "period" | "start" | "end">;
+  period: Covered;
   asOf: string;
   source: OverviewSource;
   accounts: AccountNames;
-  /** The history over it already says what it covers, so the same is not said twice. */
-  above?: CashFlowReport;
   version: number;
+  /** The answer, where it is used above too. */
+  known?: Pick<
+    ReturnType<
+      typeof useAnswers<Awaited<ReturnType<OverviewSource["loadCashFlow"]>>>
+    >,
+    "answer" | "retry"
+  >;
 }) {
-  const { answer, retry } = useAnswers(
-    period.period,
-    () =>
-      source.loadCashFlow({
-        start: period.start.slice(0, 7),
-        // The API rejects a quarter or year ending in the future.
-        ...(period.end <= asOf.slice(0, 10) && {
-          end: period.end.slice(0, 7),
-        }),
-      }),
+  const own = useAnswers(
+    known ? undefined : period.period,
+    () => loadCoverage(source, period, asOf),
     version,
   );
+  const { answer, retry } = known ?? own;
   if (answer === undefined)
     return (
       <p role="status" className="min-h-11 text-sm text-muted">
@@ -512,23 +519,7 @@ function PeriodCoverage({
     <div className="space-y-2">
       <PossibleCopies warnings={answer.warnings} />
       <SpendingNotes report={answer} accounts={accounts} />
-      {!(above && sameCoverage(above, answer)) && (
-        <Coverage report={answer} accounts={accounts} />
-      )}
+      <Coverage report={answer} accounts={accounts} />
     </div>
   );
-}
-
-function sameCoverage(one: CashFlowReport, other: CashFlowReport) {
-  const said = ({ coverage, warnings }: CashFlowReport) =>
-    JSON.stringify([
-      coverage.included,
-      coverage.total,
-      warnings
-        .map(({ code, message, account_ids }) =>
-          [code, message, ...account_ids].join(),
-        )
-        .sort(),
-    ]);
-  return said(one) === said(other);
 }

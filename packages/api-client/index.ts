@@ -499,6 +499,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cash-flow/merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cash Flow Merchants
+         * @description Read who most of the spending in one period went to.
+         */
+        get: operations["cash_flow_merchants_v1_cash_flow_merchants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cash-flow/pace": {
         parameters: {
             query?: never;
@@ -1049,6 +1069,26 @@ export interface paths {
          * @description The breakdown of the synthetic owner. No sign-in is needed.
          */
         get: operations["demo_cash_flow_breakdown_v1_demo_cash_flow_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/cash-flow/merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Cash Flow Merchants
+         * @description The merchants of the synthetic owner. No sign-in is needed.
+         */
+        get: operations["demo_cash_flow_merchants_v1_demo_cash_flow_merchants_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4419,6 +4459,52 @@ export interface components {
              * @description Refunds lower it, so it can be negative. Null when no match counts.
              */
             spending: string | null;
+        };
+        /** Merchant */
+        Merchant: {
+            /**
+             * Amount
+             * @description Refunds lower it.
+             */
+            amount: string;
+            /**
+             * Categories
+             * @description The one with the most spending first. Null is uncategorized.
+             */
+            categories: (components["schemas"]["Category"] | string | null)[];
+            /**
+             * Count
+             * @description Every transaction, with those not listed.
+             */
+            count: number;
+            /** Name */
+            name: string;
+            /**
+             * Transactions
+             * @description The newest first, at most 50.
+             */
+            transactions: components["schemas"]["LedgerRow"][];
+        };
+        /** Merchants */
+        Merchants: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Merchants
+             * @description The 5 with the most spending, the largest first. Checks, cash, payments to a card that isn't linked and text that names nobody are left out.
+             */
+            merchants: components["schemas"]["Merchant"][];
+            /** Period */
+            period: string;
         };
         /** MissedBill */
         MissedBill: {
@@ -8321,6 +8407,59 @@ export interface operations {
             };
         };
     };
+    cash_flow_merchants_v1_cash_flow_merchants_get: {
+        parameters: {
+            query: {
+                /** @description As the breakdown names it: 2026-03, 2026-Q1, 2026. */
+                period: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Merchants"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     cash_flow_pace_v1_cash_flow_pace_get: {
         parameters: {
             query?: never;
@@ -9825,6 +9964,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Breakdown"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    demo_cash_flow_merchants_v1_demo_cash_flow_merchants_get: {
+        parameters: {
+            query: {
+                /** @description As the breakdown names it: 2026-03, 2026-Q1, 2026. */
+                period: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Merchants"];
                 };
             };
             /** @description Validation Error */

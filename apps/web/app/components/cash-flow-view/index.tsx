@@ -13,11 +13,14 @@ import { wentOnFrom } from "../focus";
 import { useCategories } from "../category-list";
 import { usualMonth, type Alert } from "../overview/alert-model";
 import type { AccountNames } from "../overview/coverage";
+import { money } from "../overview/format";
 import { ledgerLink } from "../overview/period";
 import { BigAmount } from "../overview/tile";
 import { MonthRecap } from "../recap/recap";
 import { Retry } from "../report";
 import { amountDirection } from "../transactions/transactions.format";
+import { PeriodSummary, SpendingByPeriod } from "../spending/history";
+import { TopMerchants } from "../spending/merchants";
 import { RankedSpending } from "./ranked";
 import { Compare, Flow } from "./charts";
 import {
@@ -223,7 +226,10 @@ function FullHeadline({ p, compare }: { p?: Period; compare: boolean }) {
   );
 }
 
+/** Two that were asked for together are not further apart, in milliseconds. */
+const SAME_TIME = 30_000;
 const intervals = ["month", "quarter", "year"] as const;
+const tile = "min-w-0 rounded-[1.75rem] bg-white p-5 sm:p-7";
 
 export function View({
   coverage,
@@ -239,6 +245,7 @@ export function View({
   latestRecap = false,
   show,
   version,
+  now,
 }: {
   target?: Target;
   alerts: Alert[];
@@ -258,18 +265,28 @@ export function View({
   /** A new one reads the figures again, with the old ones on screen until then. */
   version?: number;
   /** Below the figures. Without a period there are no transactions yet. */
-  coverage?: (period: Period | undefined, asOf: string) => ReactNode;
+  coverage?: (period: Period | undefined, asOf?: string) => ReactNode;
+  /** Spending of this month only, without a choice of period. */
+  now?: {
+    /** Undefined while it loads, and null where it could not be loaded. */
+    month?: string | null;
+    /** When the scene was worked out. */
+    asOf?: string;
+    /** The amount in the scene. */
+    known?: string | null;
+    scene: (period?: Period) => ReactNode;
+  };
 }) {
   const [saved] = useState(() => {
     const value = returningSelection(source);
     return value?.section === section && !target ? value : undefined;
   });
-  const [interval, setIntervalName] = useState<Interval>(
+  const [chosenInterval, setIntervalName] = useState<Interval>(
     saved?.interval ?? (target ? intervalOf(target.period) : "month"),
   );
   // Periods are kept by name, because an import can add earlier and later ones.
   const [cursor, setCursor] = useState<string>();
-  const [picked, setPicked] = useState<string>();
+  const [picked, setPicked] = useState(saved?.now?.picked);
   const [previous, setPrevious] = useState<{
     periods: Period[];
     period: Period;
@@ -287,9 +304,11 @@ export function View({
   const spending = section === "Spending";
   const paged = section === "Cash flow";
   const [toRecap, setToRecap] = useState(latestRecap);
-  const [lastSection, setLastSection] = useState(section);
-  if (lastSection !== section) {
-    setLastSection(section);
+  const interval = now ? "month" : chosenInterval;
+  const shownIn = section + (now ? " now" : "");
+  const [lastShown, setLastShown] = useState(shownIn);
+  if (lastShown !== shownIn) {
+    setLastShown(shownIn);
     setToRecap(false);
     setPanel(undefined);
   }
@@ -315,10 +334,11 @@ export function View({
   }
   if (saved && initial === saved && section !== saved.section)
     setInitial(undefined);
-  else if (initial && answer) {
+  // What a link asked for waits while this month is shown, which has no other period.
+  else if (initial && answer && (!now || initial === saved)) {
     const start = opening(periods, initial, categories);
     setInitial(undefined);
-    setPicked(periods[start.index]?.period);
+    if (!now) setPicked(periods[start.index]?.period);
     setCompare(start.compare);
     setPanel(start.panel);
     setCursor(
@@ -328,7 +348,11 @@ export function View({
   const placeOf = (label?: string) =>
     label ? periods.findIndex(({ period }) => period === label) : -1;
   const chosen = placeOf(picked);
-  const at = chosen < 0 ? periods.length - 1 : chosen;
+  const at = now
+    ? placeOf(now.month ?? answer?.as_of.slice(0, 7))
+    : chosen < 0
+      ? periods.length - 1
+      : chosen;
   const p = periods[at];
   // Both are read again when someone comes back. If only one arrives, or the month
   // has changed since, they can be about different transactions. Two old ones still
@@ -383,7 +407,9 @@ export function View({
         known,
         unchecked,
       }
-    : previous;
+    : now
+      ? undefined
+      : previous;
   // The full screen view says itself that there is nothing to compare with.
   const canCompare =
     comparable || (!paged && (!p || (known && comparison(p) === null)));
@@ -399,7 +425,7 @@ export function View({
     ? [...sides.left, ...sides.right].find(({ key }) => key === opened.key)
     : opened;
   const unreviewed =
-    (!spending || panel) && p && recapped === null
+    (!spending || panel || (!now && unchecked)) && p && recapped === null
       ? () => {
           if (behind) again();
           recaps?.retry?.();
@@ -407,11 +433,12 @@ export function View({
       : undefined;
   // Once, when what was open or asked for is on screen.
   const focused = useRef(false);
+  const loading = waiting || (!!now && now.month === undefined);
   useLayoutEffect(() => {
     if (
       focused.current ||
       initial ||
-      waiting ||
+      loading ||
       (!saved && !(target && window.matchMedia("(width < 700px)").matches))
     )
       return;
@@ -420,7 +447,7 @@ export function View({
     // The dialog itself takes focus on opening. On the page, leave anyone
     // who moved to a calendar control while the breakdown loaded there.
     if (back && !wentOnFrom(section ? back : root.current)) back.focus();
-  }, [initial, waiting, target, saved, section]);
+  }, [initial, loading, target, saved, section]);
   const key = panel?.category;
   const moved = placeOf(cursor);
   const detailIndex = key && moved >= 0 ? moved : at;
@@ -430,6 +457,25 @@ export function View({
     () => source.loadVendors(detail.period, key!),
     version,
   );
+  const paid = useAnswers(
+    spending && p && p.spending !== null ? p.period : undefined,
+    async () => (await source.loadMerchants?.(p.period)) ?? null,
+    version,
+  );
+  // Older ones would not add up with the spending beside them.
+  const merchants =
+    !paid.answer || paid.of === of
+      ? paid
+      : paid.last?.value && paid.last.of === of
+        ? { ...paid, answer: paid.last.value }
+        : {
+            // One of the two could not be read again, or is still on its way.
+            answer: behind || paid.behind ? null : undefined,
+            retry() {
+              if (behind) again();
+              paid.retry();
+            },
+          };
   const group = key
     ? [...sides.left, ...sides.right].find((row) =>
         row.items?.some((item) => item.key === key),
@@ -502,14 +548,15 @@ export function View({
           row.getClientRects().length,
       );
       if (button) button.focus();
-      else if (paged) select.current?.focus();
+      else if (section) select.current?.focus();
       else focus("[aria-pressed=true]");
     });
   }
   const remember = (what: { category?: string; selected?: string } = {}) =>
     rememberSelection(source, {
-      interval,
+      interval: chosenInterval,
       section,
+      now: now && { picked },
       from: returnTo,
       opened: target?.period ?? saved?.opened,
       compare,
@@ -523,7 +570,12 @@ export function View({
       ? standing(detail, recapped).comparable && recapped !== null
       : undefined;
   const detailPanel = panel && answer && detail && (
-    <div className="on-ink w-full min-w-0 min-[700px]:w-[clamp(288px,38%,300px)]">
+    <div
+      className={
+        "on-ink w-full min-w-0 " +
+        (spending ? "" : "min-[700px]:w-[clamp(288px,38%,300px)]")
+      }
+    >
       <Panel
         line={panel}
         usual={usualMonth(alerts, interval, detail.period, panel.key)}
@@ -710,7 +762,162 @@ export function View({
     );
   }
 
-  const tabs = !spending && (
+  if (spending) {
+    // An older answer than that of the scene would contradict it.
+    const old =
+      behind &&
+      !!now?.asOf &&
+      Date.parse(now.asOf) - Date.parse(answer?.as_of ?? now.asOf) >
+        SAME_TIME &&
+      (!p ||
+        (p.spending !== null &&
+          now.known != null &&
+          Number(p.spending) !== Number(now.known)));
+    const pending =
+      !answer ||
+      loading ||
+      old ||
+      (!!now?.month && answer.as_of.slice(0, 7) < now.month);
+    const known = result?.period;
+    const label =
+      p &&
+      periodName(p.period, !!now) +
+        (goesOn(p, answer!.as_of) ? " so far" : p.partial ? " · Partial" : "");
+    // Some accounts can be known for longer than the amount in the scene goes.
+    const beyond =
+      now &&
+      p?.spending != null &&
+      Number(p.spending) !== Number(now.known ?? NaN) &&
+      ` · ${money(p.spending)}${now.known ? " with newer activity" : ""}`;
+    return (
+      <div className="space-y-4">
+        <section aria-label="Amount spent" className="space-y-3">
+          {now ? (
+            now.scene(pending ? undefined : p)
+          ) : (
+            <>
+              <PeriodBar
+                ref={select}
+                periods={result?.periods ?? []}
+                at={known ? result.periods.indexOf(known) : -1}
+                asOf={result?.asOf ?? ""}
+                interval={result?.interval ?? interval}
+                busy={answer === undefined ? interval : undefined}
+                still={!answer}
+                none={
+                  answer
+                    ? "No transactions"
+                    : answer === null
+                      ? "Not available"
+                      : "Loading…"
+                }
+                onPick={goTo}
+                onInterval={changeInterval}
+              />
+              {(known || answer === undefined) && (
+                <PeriodSummary
+                  period={known}
+                  asOf={result?.asOf ?? ""}
+                  missing={result?.missing ?? []}
+                  empty={result?.empty ?? []}
+                  unchecked={result?.unchecked}
+                  accounts={accounts}
+                />
+              )}
+            </>
+          )}
+        </section>
+        {pending ? (
+          <div className={tile + " min-h-80"}>
+            <Pending
+              name="Spending"
+              failed={answer === null || old}
+              retry={retry}
+            />
+          </div>
+        ) : !p ? (
+          <div className={tile}>
+            <p>
+              {now && periods.length
+                ? "No transactions this month yet."
+                : "Posted transactions will appear here."}
+            </p>
+          </div>
+        ) : (
+          <>
+            {!now && periods.length > 1 && (
+              <SpendingByPeriod
+                key={interval}
+                periods={periods}
+                at={at}
+                asOf={answer.as_of}
+                interval={interval}
+                onPick={goTo}
+              />
+            )}
+            {(now || p.spending !== null) && (
+              <div
+                ref={root}
+                className="grid items-start gap-4 wrap-anywhere min-[700px]:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2"
+              >
+                <section
+                  aria-label="Where it went"
+                  className={
+                    tile +
+                    (panel
+                      ? " max-[700px]:hidden"
+                      : merchants.answer?.merchants.length === 0
+                        ? " col-span-full"
+                        : "")
+                  }
+                >
+                  <h2 className="text-xl font-bold tracking-tight">
+                    Where it went
+                  </h2>
+                  <p className="mb-2 text-sm leading-6 text-muted">
+                    {label}
+                    {beyond}
+                  </p>
+                  <RankedSpending period={p} selected={selected} pick={pick} />
+                </section>
+                {detailPanel ||
+                  (p.spending !== null &&
+                    merchants.answer?.merchants.length !== 0 && (
+                      <section
+                        aria-label="Merchants"
+                        className={tile + (merchants.answer ? "" : " min-h-80")}
+                      >
+                        <h2 className="text-xl font-bold tracking-tight">
+                          Top merchants
+                        </h2>
+                        <p className="mb-1 text-sm leading-6 text-muted">
+                          {label}
+                        </p>
+                        {merchants.answer ? (
+                          <TopMerchants
+                            key={p.period}
+                            merchants={merchants.answer.merchants}
+                          />
+                        ) : (
+                          <Pending
+                            name="Top merchants"
+                            failed={merchants.answer === null}
+                            retry={merchants.retry}
+                          />
+                        )}
+                      </section>
+                    ))}
+              </div>
+            )}
+          </>
+        )}
+        {unreviewed && <Retry name="Monthly recap" retry={unreviewed} />}
+        {(answer || now) && coverage?.(detail, answer?.as_of)}
+      </div>
+    );
+  }
+
+  const tabs = (
     <header className="flex items-center justify-between gap-2">
       {(canCompare || waiting) && (
         <div
@@ -745,154 +952,107 @@ export function View({
     </header>
   );
   return (
-    <>
-      <div
-        className={
-          spending ? "min-h-140 rounded-[1.75rem] bg-white" : undefined
-        }
-      >
-        <div
-          ref={root}
-          className={
-            (spending ? "" : "on-ink ") +
-            "mx-auto flex max-w-[1280px] flex-col gap-5 wrap-anywhere [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 " +
-            (spending
-              ? "p-5 sm:p-7"
-              : "px-[16px] pt-5 pb-12 min-[700px]:px-[clamp(16px,4.6vw,64px)] min-[700px]:pt-[clamp(20px,2.4vw,32px)]")
-          }
-        >
-          {tabs}
-          <section aria-label="Result">
-            <div
-              className={
-                spending
-                  ? "flex flex-wrap-reverse items-center justify-between gap-x-4 sm:flex-row-reverse"
-                  : "flex flex-wrap items-center justify-between"
-              }
+    <div
+      ref={root}
+      className="on-ink mx-auto flex max-w-[1280px] flex-col gap-5 px-[16px] pt-5 pb-12 wrap-anywhere min-[700px]:px-[clamp(16px,4.6vw,64px)] min-[700px]:pt-[clamp(20px,2.4vw,32px)] [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2"
+    >
+      {tabs}
+      <section aria-label="Result">
+        <div className="flex flex-wrap items-center justify-between">
+          <div className="-ml-3 flex min-h-11 min-w-0 items-center gap-1">
+            <button
+              aria-label="Earlier"
+              className="grid size-11 shrink-0 place-items-center disabled:text-muted"
+              disabled={at <= 0 || !answer}
+              onClick={() => goTo(periods[at - 1].period)}
             >
-              <div className="-ml-3 flex min-h-11 min-w-0 items-center gap-1">
-                <button
-                  aria-label="Earlier"
-                  className="grid size-11 shrink-0 place-items-center disabled:text-muted"
-                  disabled={at <= 0 || !answer}
-                  onClick={() => goTo(periods[at - 1].period)}
-                >
-                  <ChevronLeft size={20} />
-                </button>
-                <strong
-                  aria-live="polite"
-                  className="text-center text-[1.0625rem] font-semibold sm:px-3"
-                >
-                  {result?.period && (
-                    <>
-                      {periodName(result.period.period)}{" "}
-                      <span className="font-normal text-muted">
-                        {spending && result.period.partial
-                          ? goesOn(result.period, result.asOf)
-                            ? "so far · Partial"
-                            : "· Partial"
-                          : suffix(result.period, result.asOf)}
-                      </span>
-                    </>
-                  )}
-                </strong>
-                <button
-                  aria-label="Later"
-                  className="grid size-11 shrink-0 place-items-center disabled:text-muted"
-                  disabled={at >= periods.length - 1}
-                  onClick={() => goTo(periods[at + 1].period)}
-                >
-                  <ChevronRight size={20} />
-                </button>
-              </div>
-              <div
-                role="group"
-                aria-label="Period"
-                className={
-                  spending ? "flex flex-wrap gap-1" : "flex flex-wrap -ml-2.5"
-                }
+              <ChevronLeft size={20} />
+            </button>
+            <strong
+              aria-live="polite"
+              className="text-center text-[1.0625rem] font-semibold sm:px-3"
+            >
+              {result?.period && (
+                <>
+                  {periodName(result.period.period)}{" "}
+                  <span className="font-normal text-muted">
+                    {suffix(result.period, result.asOf)}
+                  </span>
+                </>
+              )}
+            </strong>
+            <button
+              aria-label="Later"
+              className="grid size-11 shrink-0 place-items-center disabled:text-muted"
+              disabled={at >= periods.length - 1}
+              onClick={() => goTo(periods[at + 1].period)}
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
+          <div
+            role="group"
+            aria-label="Period"
+            className="flex flex-wrap -ml-2.5"
+          >
+            {intervals.map((value) => (
+              <button
+                key={value}
+                aria-pressed={(result?.interval ?? interval) === value}
+                aria-busy={answer === undefined && interval === value}
+                className="min-h-11 rounded-full px-2.5 text-[0.9375rem] text-muted capitalize aria-pressed:font-bold aria-pressed:text-inherit"
+                onClick={() => changeInterval(value)}
               >
-                {intervals.map((value) => (
-                  <button
-                    key={value}
-                    aria-pressed={(result?.interval ?? interval) === value}
-                    aria-busy={answer === undefined && interval === value}
-                    className={
-                      "min-h-11 rounded-full px-2.5 text-[0.9375rem] text-muted capitalize aria-pressed:font-bold aria-pressed:text-inherit " +
-                      (spending ? "aria-pressed:bg-page" : "")
-                    }
-                    onClick={() => changeInterval(value)}
-                  >
-                    {value[0].toUpperCase() + value.slice(1)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {spending
-              ? result?.period && <Summary period={result.period} />
-              : result &&
-                !held?.waiting &&
-                (result.period?.net != null && !result.known ? (
-                  <Headline
-                    period={result.period}
-                    asOf={result.asOf}
-                    recap={result.recap}
-                    missing={result.missing}
-                    empty={result.empty}
-                    known={false}
-                    unchecked={result.unchecked}
-                    accounts={accounts}
-                    numbers="always"
-                  />
-                ) : (
-                  <FullHeadline p={result.period} compare={!!held?.compare} />
-                ))}
-          </section>
-          {!answer || waiting ? (
-            <Pending name={section} failed={answer === null} retry={retry} />
-          ) : !p ? (
-            <p>Posted transactions will appear here.</p>
-          ) : (
-            <div className="flex items-start gap-[min(3vw,40px)]">
-              <div className={main}>
-                {spending ? (
-                  <RankedSpending period={p} selected={selected} pick={pick} />
-                ) : compare ? (
-                  p.before && (
-                    <Compare
-                      key={p.period}
-                      period={p}
-                      selected={selected}
-                      pick={pick}
-                    />
-                  )
-                ) : (
-                  p.net !== null &&
-                  (known ? (
-                    <Flow {...sides} selected={selected} pick={pick} />
-                  ) : (
-                    lists(p)
-                  ))
-                )}
-              </div>
-              {detailPanel}
-            </div>
-          )}
-          {unreviewed && (
-            <Pending name="Monthly recap" failed retry={unreviewed} />
-          )}
+                {value[0].toUpperCase() + value.slice(1)}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-      {answer && coverage?.(detail, answer.as_of)}
-    </>
-  );
-}
-
-export function Summary({ period }: { period: Period }) {
-  return (
-    <h2 className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 text-xl font-bold">
-      Spending{" "}
-      <BigAmount className="text-3xl sm:text-4xl" amount={period.spending} />
-    </h2>
+        {result &&
+          !held?.waiting &&
+          (result.period?.net != null && !result.known ? (
+            <Headline
+              period={result.period}
+              asOf={result.asOf}
+              recap={result.recap}
+              missing={result.missing}
+              empty={result.empty}
+              known={false}
+              unchecked={result.unchecked}
+              accounts={accounts}
+              numbers="always"
+            />
+          ) : (
+            <FullHeadline p={result.period} compare={!!held?.compare} />
+          ))}
+      </section>
+      {!answer || waiting ? (
+        <Pending failed={answer === null} retry={retry} />
+      ) : !p ? (
+        <p>Posted transactions will appear here.</p>
+      ) : (
+        <div className="flex items-start gap-[min(3vw,40px)]">
+          <div className={main}>
+            {compare
+              ? p.before && (
+                  <Compare
+                    key={p.period}
+                    period={p}
+                    selected={selected}
+                    pick={pick}
+                  />
+                )
+              : p.net !== null &&
+                (known ? (
+                  <Flow {...sides} selected={selected} pick={pick} />
+                ) : (
+                  lists(p)
+                ))}
+          </div>
+          {detailPanel}
+        </div>
+      )}
+      {unreviewed && <Pending name="Monthly recap" failed retry={unreviewed} />}
+    </div>
   );
 }

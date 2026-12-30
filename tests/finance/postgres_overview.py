@@ -476,6 +476,13 @@ def test_the_breakdown_is_exact_and_private(
         assert (whole["period"], whole["spending"]) == (period, "105.00")
         assert whole["partial"]
 
+    top = get(1, "/v1/cash-flow/merchants", period="2026-02")["merchants"]
+    # In two categories, and never what another owner spent.
+    assert [(m["amount"], m["count"], m["categories"]) for m in top] == [
+        ("29.90", 2, ["shopping", "dining"])
+    ]
+    assert get(1, "/v1/cash-flow/merchants", period="2020")["merchants"] == []
+
     path = "/v1/cash-flow/vendors"
     found = get(1, path, period="2026-02", category="shopping")
     assert found["start"] == "2026-02-01"
@@ -685,6 +692,10 @@ def test_demo_reads_only_the_synthetic_year(
         assert sum(Decimal(period["spending"]) for period in periods) == spent
         assert all(period["before"] for period in periods[1:])
         for period in periods:
+            top = read(f"/v1/demo/cash-flow/merchants?period={period['period']}")
+            for merchant in top["merchants"]:
+                listed = sum(Decimal(row["amount"]) for row in merchant["transactions"])
+                assert listed == -Decimal(merchant["amount"])
             for category in period["categories"]:
                 name = category["category"] or "uncategorized"
                 found = read(

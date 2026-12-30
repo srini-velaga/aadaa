@@ -141,6 +141,7 @@ def test_browser_private_reports(
         assert fits(page)
         assert page.url == url + "/overview"
         page.get_by_role("link", name="Trends", exact=True).click()
+        main.get_by_role("button", name="History", exact=True).click()
         main.get_by_text("Period totals", exact=True).click()
         expect(flow).to_contain_text("$80.50")
         expect(costs).to_contain_text(
@@ -307,6 +308,7 @@ def test_browser_marks_what_could_not_be_saved(
         ):
             if section is costs:
                 page.get_by_role("link", name="Trends", exact=True).click()
+                main.get_by_role("button", name="History", exact=True).click()
                 main.get_by_text("Period totals", exact=True).click()
             summary = section.locator("summary").nth(position)
             expect(summary).to_contain_text("Partial: ")
@@ -470,6 +472,7 @@ def test_browser_follows_a_period(
         # The totals have a choice of their own.
         def open_totals() -> None:
             page.get_by_role("link", name="Trends", exact=True).click()
+            main.get_by_role("button", name="History", exact=True).click()
             main.get_by_text("Period totals", exact=True).click()
 
         open_totals()
@@ -537,13 +540,14 @@ def test_browser_follows_a_period(
         assert fits(page)
 
         page.get_by_role("link", name="Trends", exact=True).click()
+        main.get_by_role("button", name="History", exact=True).click()
         period.get_by_role("button", name="Quarter").click()
-        result = main.get_by_role("region", name="Result")
+        result = main.get_by_role("region", name="Amount spent")
         expect(result).to_contain_text("Q1 2026")
         expect(result).to_contain_text("$117.00")
-        main.get_by_role("button", name="Earlier").click()
+        main.get_by_role("button", name="Earlier", exact=True).click()
         expect(result).to_contain_text("Q4 2025")
-        expect(result).to_contain_text("Unavailable")
+        expect(result).to_contain_text("No transactions")
         main.get_by_role("button", name="Later").click()
         dining = main.get_by_role("button", name=re.compile("^Dining"))
         dining.click()

@@ -3,9 +3,15 @@
 import type { components } from "@finance/api-client";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { axisFormatter, toPlotNumber } from "../charts/charts-format";
-import { magnitude, periodName } from "../cash-flow-view/model";
+import {
+  dayLabel,
+  magnitude,
+  periodName,
+  type Period,
+} from "../cash-flow-view/model";
+import { gaps } from "../cash-flow-view/statement";
 import { Ground } from "../hills/ground";
 import { drawHills, GROUND, HEIGHT, scaleOf, WIDTH, yOf } from "../hills/hills";
 import { BESIDE_SUN, Sun } from "../hills/sun";
@@ -19,7 +25,7 @@ import {
   amountDirection,
   formatTransactionDate as date,
 } from "../transactions/transactions.format";
-import { sceneHead, sceneTile } from "./monthly-spending";
+import { sceneHead, sceneTile, tallTile } from "./scene";
 
 export type Pace = components["schemas"]["Pace"];
 type Day = Pace["days"][number];
@@ -28,13 +34,32 @@ const across = (x: number) => `${(x / WIDTH) * 100}%`;
 const down = (y: number) => `${(y / HEIGHT) * 100}%`;
 /** Banks are asked every day, so a day or two is no news. */
 const LATE_DAYS = 3;
+/** Fewer days with spending are a list, and no line to follow. */
+const DRAWN_DAYS = 3;
 
+/** The difference, and what it is from. */
 export function beside({ difference, usual }: Day) {
   if (difference === null || usual === null) return null;
   const direction = amountDirection(difference);
   return direction === "none"
-    ? `The same as the usual ${money(usual)}`
-    : `${money(magnitude(difference))} ${direction === "in" ? "above" : "below"} the usual ${money(usual)}`;
+    ? ["The same", `as the usual ${money(usual)}`]
+    : [
+        `${money(magnitude(difference))} ${direction === "in" ? "above" : "below"}`,
+        `the usual ${money(usual)}`,
+      ];
+}
+
+/** Whether there is a line to show, whatever the age of the account. */
+export function isDrawn({ days, months, through }: Pace) {
+  if (through === null) return false;
+  let before = "0";
+  let changes = 0;
+  for (const { spent } of days) {
+    if (spent === null) continue;
+    if (Number(spent) !== Number(before)) changes++;
+    before = spent;
+  }
+  return months.length > 0 || changes >= DRAWN_DAYS;
 }
 
 /** The days whose number is written, without those too close to the picked one. */
@@ -74,10 +99,9 @@ function Picture({
       scale,
       spent: drawHills(spent, scale),
       usual: drawHills(usual, scale),
-      isUsual: usual.some((value) => value !== null),
     };
   }, [days]);
-  const { scale, spent, usual, isUsual } = picture;
+  const { scale, spent, usual } = picture;
   const last = known - 1;
   const shown = hovered ?? picked;
   const current = shown ?? last;
@@ -106,8 +130,6 @@ function Picture({
     "en-US",
   );
   const { day } = days[current];
-  const end = days.length - 1;
-  const usualEnd = usual.y[end];
   return (
     <div
       {...slider}
@@ -116,7 +138,7 @@ function Picture({
       aria-valuetext={[
         date(day),
         `${money(days[current].spent)} spent`,
-        beside(days[current]),
+        beside(days[current])?.join(" "),
       ]
         .filter(Boolean)
         .join(", ")}
@@ -154,19 +176,28 @@ function Picture({
         <clipPath id={id + "hill"}>
           <path d={spent.hill} />
         </clipPath>
+        <clipPath id={id + "sky"}>
+          <path
+            clipRule="evenodd"
+            d={`M0 0H${WIDTH}V${HEIGHT}H0Z ${spent.hill}`}
+          />
+        </clipPath>
         <g>
           <path data-part="hill" d={spent.hill} className="fill-dusk" />
-          {/* Drawn once more in the color of the sky where the hill is behind it. */}
-          {["stroke-ink", "stroke-peach"].map((color, inside) => (
+          {/* In the color of the hill on the sky, and of the sky on the hill. */}
+          {[
+            ["sky", "stroke-ink"],
+            ["hill", "stroke-peach"],
+          ].map(([where, color]) => (
             <path
-              key={color}
-              data-part={inside ? undefined : "usual"}
+              key={where}
+              data-part={"usual-" + where}
               d={usual.line}
               fill="none"
               strokeDasharray="7 6"
               strokeWidth="3"
               vectorEffect="non-scaling-stroke"
-              clipPath={inside ? `url(#${id}hill)` : undefined}
+              clipPath={`url(#${id}${where})`}
               className={color}
             />
           ))}
@@ -182,15 +213,6 @@ function Picture({
           {tick(value)}
         </span>
       ))}
-      {isUsual && usualEnd !== null && (
-        <span
-          aria-hidden="true"
-          className="absolute -translate-y-[calc(100%+0.625rem)] rounded-md bg-peach/80 px-1 text-xs font-semibold sm:text-sm"
-          style={{ right: across(WIDTH - usual.x[end]), top: down(usualEnd) }}
-        >
-          Usual
-        </span>
-      )}
       <Ground />
       {shown !== null && (
         <div
@@ -243,128 +265,156 @@ function usualMonths({ months }: Pace) {
 const cell = "py-2 pr-4 text-right whitespace-nowrap tabular-nums";
 const header = "py-2 pr-4 font-semibold";
 
-function Data({ pace }: { pace: Pace }) {
-  const { days, months } = pace;
+/** What the comparison is made of, with every figure. */
+function Compared({ pace }: { pace: Pace }) {
+  const { days, months, ready_in, full_months, needed_months } = pace;
+  const drawn = pace.through !== null;
+  if (!drawn && !ready_in) return null;
   return (
-    <details className="min-w-0 basis-full text-ink">
-      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 leading-6 font-semibold focus-visible:outline-2 focus-visible:outline-ink">
-        View data
+    <details className="min-w-0 open:basis-full">
+      <summary className="min-h-11 cursor-pointer rounded-md py-2.5 leading-6 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-ink">
+        How we compare
       </summary>
-      <div
-        role="region"
-        aria-label="Spending by day table"
-        tabIndex={0}
-        className="max-h-96 overflow-auto rounded-md focus-visible:outline-2 focus-visible:outline-ink"
-      >
-        {months.length > 0 && (
-          <table className="mb-4 w-full border-collapse text-left">
+      {months.length > 0 && <p className="pb-2">{usualMonths(pace)}</p>}
+      {months.length === 0 && ready_in && (
+        <p className="pb-2">
+          Your usual pace starts in {periodName(ready_in)}. It takes{" "}
+          {needed_months} full months, and there{" "}
+          {full_months === 1 ? "is" : "are"} {full_months || "none"} so far.
+        </p>
+      )}
+      {drawn && (
+        <div
+          role="region"
+          aria-label="Spending by day table"
+          tabIndex={0}
+          className="max-h-96 overflow-auto rounded-md text-ink focus-visible:outline-2 focus-visible:outline-ink"
+        >
+          {months.length > 0 && (
+            <table className="mb-4 w-full border-collapse text-left">
+              <caption className="sr-only">
+                The months behind the usual pace
+              </caption>
+              <thead>
+                <tr className="border-b border-muted">
+                  <th scope="col" className={header}>
+                    Month
+                  </th>
+                  <th scope="col" className={header + " text-right"}>
+                    By the same day
+                  </th>
+                  <th scope="col" className={header + " text-right"}>
+                    Whole month
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {months.map(({ month, by_now, total }) => (
+                  <tr key={month} className="border-b border-ink/10">
+                    <th scope="row" className="py-2 pr-4 font-normal">
+                      {periodName(month)}
+                    </th>
+                    <td className={cell}>{exactMoney(by_now)}</td>
+                    <td className={cell}>{exactMoney(total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <table className="w-full border-collapse text-left">
             <caption className="py-2 text-left text-muted">
-              {usualMonths(pace)}
+              Spent from the first of the month until each day
             </caption>
             <thead>
               <tr className="border-b border-muted">
                 <th scope="col" className={header}>
-                  Month
+                  Day
                 </th>
                 <th scope="col" className={header + " text-right"}>
-                  By the same day
+                  Spent
                 </th>
                 <th scope="col" className={header + " text-right"}>
-                  Whole month
+                  Usual
                 </th>
               </tr>
             </thead>
             <tbody>
-              {months.map(({ month, by_now, total }) => (
-                <tr key={month} className="border-b border-ink/10">
+              {days.map(({ day, spent, usual }) => (
+                <tr key={day} className="border-b border-ink/10">
                   <th scope="row" className="py-2 pr-4 font-normal">
-                    {periodName(month)}
+                    {date(day)}
                   </th>
-                  <td className={cell}>{exactMoney(by_now)}</td>
-                  <td className={cell}>{exactMoney(total)}</td>
+                  <td className={cell}>
+                    {spent === null ? "–" : exactMoney(spent)}
+                  </td>
+                  <td className={cell}>
+                    {usual === null ? "–" : exactMoney(usual)}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-        <table className="w-full border-collapse text-left">
-          <caption className="py-2 text-left text-muted">
-            Spent from the first of the month until each day
-          </caption>
-          <thead>
-            <tr className="border-b border-muted">
-              <th scope="col" className={header}>
-                Day
-              </th>
-              <th scope="col" className={header + " text-right"}>
-                Spent
-              </th>
-              <th scope="col" className={header + " text-right"}>
-                Usual
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {days.map(({ day, spent, usual }) => (
-              <tr key={day} className="border-b border-ink/10">
-                <th scope="row" className="py-2 pr-4 font-normal">
-                  {date(day)}
-                </th>
-                <td className={cell}>
-                  {spent === null ? "–" : exactMoney(spent)}
-                </td>
-                <td className={cell}>
-                  {usual === null ? "–" : exactMoney(usual)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+        </div>
+      )}
     </details>
   );
 }
 
-/** Why there is no comparison, or why it ends early. */
-function note(
-  { months, ready_in, full_months, needed_months, ...pace }: Pace,
+/** What is missing from the amount, or why there is none. */
+function missing(
+  pace: Pace,
   accounts: AccountNames,
+  period?: Period,
+  silent: string[] = [],
 ) {
-  const names = accounts
-    ? pace.held_back_by.map((id) => accountName(id, accounts)).join(", ")
-    : "an account";
-  const since = pace.through ?? pace.days[0].day;
+  const list = new Intl.ListFormat("en-US");
+  const names = (ids: string[], many: string) =>
+    accounts && ids.length < 3
+      ? list.format(ids.map((id) => accountName(id, accounts)))
+      : ids.length === 1
+        ? "an account"
+        : many;
+  const { held_back_by: held, through } = pace;
+  const since = through ?? pace.days[0].day;
   const late =
     (Date.parse(pace.as_of) - Date.parse(since)) / 86_400_000 > LATE_DAYS;
+  // A day or two is not worth a line, and then the account can still be a silent one.
+  const named = through === null || late ? held : [];
+  const others = silent.filter((id) => !named.includes(id));
   return [
-    pace.held_back_by.length > 0 &&
-      (pace.through === null
-        ? `Nothing is known yet about this month from ${names}.${late ? " Archive an account that you no longer use." : ""}`
-        : late &&
-          `Nothing newer is known from ${names}, so the comparison ends there.`),
+    through === null &&
+      held.length > 0 &&
+      `Nothing is known yet about this month from ${names(held, "some accounts")}.${late ? " Archive an account that you no longer use." : ""}`,
+    through !== null &&
+      held.length > 0 &&
+      late &&
+      `Nothing newer is known from ${names(held, "some accounts")}.`,
+    period && gaps(period, [], [], accounts),
+    others.length > 0 &&
+      `No activity yet from ${names(others, others.length + " accounts")}.`,
     pace.partial &&
       "Some bank transactions could not be saved, so these amounts can be wrong.",
-    months.length === 0 &&
-      ready_in &&
-      `Your usual pace starts in ${periodName(ready_in)}. It takes ${needed_months} full months, and there ${full_months === 1 ? "is" : "are"} ${full_months || "none"} so far.`,
-    pace.through === null &&
-      !pace.held_back_by.length &&
+    through === null &&
+      !held.length &&
       "Your spending appears here once an account has posted transactions in USD.",
-  ].filter((text) => typeof text === "string");
+  ].filter((text) => typeof text === "string" && text !== "") as string[];
 }
 
 /** Spending so far this month, beside the usual pace. */
 export function PaceScene({
   pace,
+  period,
+  silent,
   accounts = null,
   onOpen,
   announce = true,
-  children,
 }: {
-  /** What the figures cover. */
-  children?: ReactNode;
   /** Left out while loading. */
   pace?: Pace;
+  /** The same month in the breakdown, once it is there. */
+  period?: Period;
+  /** The accounts without any activity in the month. */
+  silent?: string[];
   accounts?: AccountNames;
   onOpen?: OpenTransactions;
   announce?: boolean;
@@ -372,77 +422,88 @@ export function PaceScene({
   const [picked, pick] = useState<number | null>(null);
   const [hovered, hover] = useState<number | null>(null);
   const known = pace?.through ? Number(pace.through.slice(8)) : 0;
+  const drawn = pace && isDrawn(pace);
   const kept = pace?.days[picked ?? known - 1];
   const day = pace?.days[hovered ?? picked ?? known - 1];
-  const drawn = pace && known > 0;
+  const difference = day && beside(day);
   return (
     <div className="scene">
-      <div className={sceneTile}>
-        {drawn && <Sun />}
-        <div className={`${sceneHead} ${BESIDE_SUN} @container`}>
+      <div
+        className={`${sceneTile} ${drawn || !pace ? tallTile : "sm:min-h-56"}`}
+      >
+        {known > 0 && <Sun />}
+        <div
+          className={`${sceneHead} ${BESIDE_SUN} @container ${drawn || !pace ? "" : "pb-6! sm:pb-8!"}`}
+        >
           <h2 className="font-semibold sm:text-lg">
             {!pace
               ? "Spending"
               : day
-                ? `Spent by ${date(day.day)}`
+                ? `Spent through ${dayLabel(day.day)}`
                 : `Spent in ${periodName(pace.month)}`}
           </h2>
           <SceneAmount amount={pace ? (day?.spent ?? null) : undefined} />
-          <p
-            className="figure mt-2 min-h-lh sm:text-lg"
-            role={!pace && announce ? "status" : undefined}
-          >
-            {pace
-              ? day
-                ? (beside(day) ?? "No usual pace yet")
-                : "No comparison yet"
-              : "Loading spending…"}
-          </p>
-        </div>
-        <div className="relative mt-8 min-h-44 flex-1 sm:mt-6">
-          {drawn ? (
-            <Picture
-              pace={pace}
-              known={known}
-              picked={picked}
-              pick={pick}
-              hovered={hovered}
-              hover={hover}
-            />
-          ) : (
-            <Ground />
+          {!pace && (
+            <p
+              className="figure mt-2 min-h-lh sm:text-lg"
+              role={announce ? "status" : undefined}
+            >
+              Loading spending…
+            </p>
           )}
-        </div>
-      </div>
-      {/* As tall as it will be, so that nothing below moves when the figures arrive. */}
-      <div className="mt-3 flex min-h-50 flex-wrap content-start items-center gap-x-8 text-sm leading-6 text-muted sm:min-h-39 sm:px-2">
-        {pace && (
-          <>
-            {note(pace, accounts).map((text) => (
-              <p key={text} className="basis-full">
+          {difference && (
+            <>
+              <p className="figure mt-2 sm:text-lg">
+                <strong>{difference[0]}</strong> {difference[1]}
+              </p>
+              <p
+                aria-hidden="true"
+                className="mt-1 flex items-center gap-2 text-sm"
+              >
+                <span className="w-6 border-t-[3px] border-dashed border-ink" />
+                Usual spending
+              </p>
+            </>
+          )}
+          {pace &&
+            missing(pace, accounts, period, silent).map((text) => (
+              <p key={text} className="figure mt-1.5 text-sm leading-6">
                 {text}
               </p>
             ))}
-            {pace.months.length > 0 && (
-              <p className="basis-full">{usualMonths(pace)}</p>
+        </div>
+        {(drawn || !pace) && (
+          <div className="relative mt-6 min-h-44 flex-1 sm:mt-4">
+            {drawn ? (
+              <Picture
+                pace={pace}
+                known={known}
+                picked={picked}
+                pick={pick}
+                hovered={hovered}
+                hover={hover}
+              />
+            ) : (
+              <Ground />
             )}
-            {kept && (
-              <Link
-                prefetch={false}
-                {...ledgerLink(
-                  { dateFrom: pace.days[0].day, dateTo: kept.day },
-                  onOpen,
-                )}
-                className="inline-flex min-h-11 items-center gap-1 font-semibold text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                View transactions through {date(kept.day)}
-                <ChevronRight size={16} aria-hidden />
-              </Link>
-            )}
-            <div className="min-w-0 basis-full text-ink">{children}</div>
-            {drawn && <Data pace={pace} />}
-          </>
+          </div>
         )}
+      </div>
+      <div className="mt-1 flex min-h-11 flex-wrap content-start items-start gap-x-8 text-sm leading-6 text-muted sm:px-2">
+        {kept && (
+          <Link
+            prefetch={false}
+            {...ledgerLink(
+              { dateFrom: pace!.days[0].day, dateTo: kept.day },
+              onOpen,
+            )}
+            className="inline-flex min-h-11 items-center gap-1 font-semibold text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            View transactions through {dayLabel(kept.day)}
+            <ChevronRight size={16} aria-hidden />
+          </Link>
+        )}
+        {pace && <Compared pace={pace} />}
       </div>
     </div>
   );

@@ -37,7 +37,7 @@ function share(percent: string) {
 }
 
 /** Which accounts are not known for all of a period, and since when. */
-function gaps(
+export function gaps(
   p: Period,
   missing: string[],
   empty: string[],

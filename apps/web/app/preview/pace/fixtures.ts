@@ -15,6 +15,75 @@ function byDay(length: number, spent: Record<number, number>) {
   return Array.from({ length }, (_, index) => (total += spent[index + 1] ?? 0));
 }
 
+type Purchase = [
+  day: number,
+  cents: number,
+  merchant: string,
+  category: string,
+];
+/** What December has in a synthetic home. It adds up to $2,140.80. */
+const DECEMBER: Purchase[] = [
+  [1, 125000, "Cedar Apartments", "housing"],
+  [2, 6850, "Maple Market", "groceries"],
+  [3, 6230, "Orchard Foods", "groceries"],
+  [5, 5510, "Oak Fuel", "transport"],
+  [6, 3120, "Birch Café", "dining"],
+  [8, 5430, "Maple Market", "groceries"],
+  [10, 8980, "City Power", "utilities"],
+  [12, 5240, "Oak Fuel", "transport"],
+  [13, 4200, "Juniper Kitchen", "dining"],
+  [15, 7140, "Maple Market", "groceries"],
+  [18, 4530, "Orchard Foods", "groceries"],
+  [20, 5210, "Oak Fuel", "transport"],
+  [21, 3800, "Juniper Kitchen", "dining"],
+  [22, 4620, "Maple Market", "groceries"],
+  [24, 2900, "Birch Café", "dining"],
+  [26, 6000, "Metro Rail", "transport"],
+  [28, 4500, "Harbor Parking", "transport"],
+  [30, 4820, "Maple Market", "groceries"],
+];
+const REPAIR: Purchase = [16, 70000, "Park Auto", "other"];
+
+/** The purchases of this month: a new account, half a year, and one with a repair. */
+export function purchasesOf(name: string): Purchase[] | null {
+  switch (name) {
+    case "two-days":
+      return [
+        [29, 540, "Birch Café", "dining"],
+        [30, 4820, "Maple Market", "groceries"],
+      ];
+    case "ahead":
+    case "growing":
+    case "established":
+      return DECEMBER;
+    case "repair":
+      return [...DECEMBER, REPAIR];
+    default:
+      return null;
+  }
+}
+export function sumBy<Key extends string | number>(
+  rows: Purchase[],
+  key: (row: Purchase) => Key,
+) {
+  const sums = {} as Record<Key, number>;
+  for (const row of rows) sums[key(row)] = (sums[key(row)] ?? 0) + row[1];
+  return sums;
+}
+
+/** By the 30th it is $2,460.00. */
+const sixMonths = {
+  1: 125000,
+  4: 9000,
+  7: 14000,
+  10: 18000,
+  14: 22000,
+  19: 20000,
+  23: 16000,
+  27: 12000,
+  30: 10000,
+};
+
 const usual = {
   1: 150000,
   4: 12000,
@@ -33,11 +102,12 @@ function build({
     number,
     number
   >,
+  pace: usually = usual as Record<number, number>,
   enough = true,
 }): Pace {
   const compared = enough && through !== null;
   const mine = byDay(length, spent);
-  const typical = byDay(length, usual);
+  const typical = byDay(length, usually);
   const days = mine.map((amount, index) => {
     const known = through !== null && index < through;
     return {
@@ -69,6 +139,11 @@ function build({
 }
 
 export const FIXTURES = [
+  "two-days",
+  "growing",
+  "ahead",
+  "repair",
+  "flat",
   "below",
   "above",
   "refunds",
@@ -85,6 +160,37 @@ export const FIXTURES = [
 
 export function pace(name: string): Pace | null {
   switch (name) {
+    case "two-days":
+      return {
+        ...build({
+          through: 30,
+          spent: sumBy(purchasesOf(name)!, ([day]) => day),
+          enough: false,
+        }),
+        full_months: 0,
+        ready_in: "2027-04",
+      };
+    case "ahead":
+    case "growing":
+    case "established":
+    case "repair":
+      return {
+        ...build({
+          // One account is known for longer than the others.
+          through: name === "ahead" ? 28 : 30,
+          spent: sumBy(purchasesOf(name)!, ([day]) => day),
+          pace: sixMonths,
+        }),
+        months: ["11", "10", "09", "08", "07", "06"].map((month, i) => ({
+          month: "2026-" + month,
+          by_now: cents(230000 + i * 6400),
+          total: cents(236000 + i * 6400),
+        })),
+        full_months: 6,
+      };
+    case "flat":
+      // Rent, and nothing since.
+      return build({ spent: { 1: 150000 }, enough: false });
     case "above":
       return {
         ...build({ spent: { 1: 150000, 6: 60000, 15: 98000 } }),

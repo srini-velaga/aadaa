@@ -4,7 +4,9 @@ import type { OverviewSource } from "../overview/reports";
 export type Source = Pick<
   OverviewSource,
   "loadBreakdown" | "loadVendors" | "openTransactions" | "sessionId"
->;
+> &
+  // Only Spending lists merchants.
+  Partial<Pick<OverviewSource, "loadMerchants">>;
 
 /** An answer, the version that it is about, and the newest version that was read. */
 interface Answer<T> {

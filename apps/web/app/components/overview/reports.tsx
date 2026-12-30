@@ -59,6 +59,10 @@ export interface OverviewSource extends DetailSource {
     period: string,
     category: string,
   ) => Promise<components["schemas"]["Vendors"] | null>;
+  /** Who most of one period's spending went to. */
+  loadMerchants: (
+    period: string,
+  ) => Promise<components["schemas"]["Merchants"] | null>;
   loadOverview: (
     range?: OverviewRange,
   ) => Promise<components["schemas"]["Overview"] | null>;

@@ -8,7 +8,8 @@ is `financial_core.breakdown`.
 | --- | --- |
 | `GET /v1/cash-flow/breakdown?interval=` | Every month, quarter or year with its income by source and spending by category, each beside the period before |
 | `GET /v1/cash-flow/vendors?period=&category=` | Who the spending of one category went to in one period, with the transactions |
-| Both under `/v1/demo` | The same for the synthetic owner, without sign-in |
+| `GET /v1/cash-flow/merchants?period=` | The five merchants with the most spending in one period, whatever the category, with the transactions |
+| All under `/v1/demo` | The same for the synthetic owner, without sign-in |
 
 ## No new money rule
 
@@ -60,8 +61,24 @@ store or reference number, as in [0037](0037-keyword-rules.md). "Grocer #1034" a
 #2210" are one. It is shown as its newest transaction writes it. All checks can end up as
 one vendor. Its transactions are listed below it, so nothing is hidden.
 
+## Top merchants
+
+Since [RKI-251](https://linear.app/rkive15/issue/RKI-251) Spending also ranks merchants over all
+categories. It adds no rule about money. The rows are those of the period's spending, grouped as
+above, so transfers are out and refunds lower a merchant.
+
+- A merchant whose refunds are as large as its purchases is not ranked.
+- What names nobody is left out, by the same list of words as in [0053](0053-what-changed.md): checks,
+  cash, payments to a card that isn't linked, and rows without a name. The ranking is therefore no
+  list of all spending, and says no share of it.
+- A name is what all of its texts begin with. References that differ are left out first, because a bank
+  can write one before the name.
+- The amount and the count are of every transaction in the period. As with vendors, the newest 50 are
+  listed. When some are not listed or money came back, the page says “transactions” and not “payments”.
+- It is asked for when the period is shown, and fails on its own.
+
 ## Rollback
 
 There is no migration. Deploy the older website first, then the older API. The website works with an
 API that has no `late` and no earlier income: it then compares spending, and income only for the
-months that have a recap.
+months that have a recap. Where the API has no merchants yet, the website leaves that list out.

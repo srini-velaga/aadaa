@@ -6,8 +6,8 @@ import { Trends } from "../../(shell)/trends/trends";
 import { CategoryList, useCategories } from "../../components/category-list";
 import type { OverviewSource } from "../../components/overview/reports";
 import { forecast, purchases } from "../looking-ahead/fixtures";
-import { breakdown, vendors } from "./cash";
-import { accounts, FIXTURES, pace } from "./fixtures";
+import { AS_OF, breakdown, merchants, vendors } from "./cash";
+import { accounts, CARD, FIXTURES, pace, purchasesOf } from "./fixtures";
 import { recaps } from "./recaps";
 
 const none = { income: null, spending: null, net: null };
@@ -60,6 +60,7 @@ function later(recap: string) {
 function start(name: string, recap: string) {
   let asked = 0;
   let read = 0;
+  let listed = 0;
   const slowly = () =>
     new Promise<ReturnType<typeof pace>>((resolve) =>
       setTimeout(() => resolve(pace("below")), 2000),
@@ -67,7 +68,12 @@ function start(name: string, recap: string) {
   const source: OverviewSource = {
     // Another month can have begun by then.
     loadPace: async () =>
-      name === "old-api" ? null : pace(name === "february" ? "first" : "below"),
+      name === "old-api" || "offline" in window
+        ? null
+        : name === "february"
+          ? pace("first")
+          : // Worked out again when someone comes back.
+            { ...pace("below")!, as_of: AS_OF.replace(":25:", ":30:") },
     loadRecaps: async () => {
       if (recap === "slow")
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -83,7 +89,22 @@ function start(name: string, recap: string) {
           ? null
           : known;
     },
-    loadCashFlow: async () => flow,
+    loadCashFlow: async () =>
+      recap === "two-days"
+        ? {
+            ...flow,
+            coverage: { ...flow.coverage, total: 2, unavailable: [CARD] },
+            warnings: [
+              {
+                code: "missing_transactions" as const,
+                count: 1,
+                message: "1 account has no transactions in this range.",
+                account_ids: [CARD],
+                transaction_ids: [],
+              },
+            ],
+          }
+        : flow,
     loadBreakdown: async (interval) => {
       if ("offline" in window) return null;
       if ("slowly" in window)
@@ -92,11 +113,19 @@ function start(name: string, recap: string) {
         );
       const before = read++;
       if (recap === "no-flow" && !before) return null;
-      if (recap === "no-refresh" && before === 1) return null;
+      if (["no-refresh", "old-flow"].includes(recap) && before === 1)
+        return null;
       return breakdown(before ? later(recap) : recap, interval);
     },
     loadVendors: async (period, category) =>
       vendors(later(recap), period, category),
+    loadMerchants: async (period) =>
+      // The first answer fails, or the one after coming back.
+      "offline" in window ||
+      (recap === "no-merchants" && !listed++) ||
+      (recap === "old-merchants" && listed++ === 1)
+        ? null
+        : merchants(later(recap), period),
     loadAlerts: async () => null,
     loadAhead: async () => forecast(),
     loadAheadMonth: async (month) => purchases(month),
@@ -132,9 +161,10 @@ function Scene({ name, recap }: { name: string; recap: string }) {
 export function Preview() {
   const params = useSearchParams();
   const name = params.get("fixture") ?? "below";
+  const recap = params.get("recap") ?? (purchasesOf(name) ? name : "normal");
   return (
     <main className="app-shell wrap py-6">
-      <Scene name={name} recap={params.get("recap") ?? "normal"} key={name} />
+      <Scene name={name} recap={recap} key={name} />
       <nav className="mt-6 flex flex-wrap gap-4">
         {FIXTURES.map((fixture) => (
           <a key={fixture} className="underline" href={"?fixture=" + fixture}>

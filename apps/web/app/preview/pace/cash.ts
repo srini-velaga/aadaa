@@ -1,5 +1,5 @@
 import type { components } from "@finance/api-client";
-import { CARD, CHECKING } from "./fixtures";
+import { CARD, CHECKING, purchasesOf, sumBy } from "./fixtures";
 
 type Schema = components["schemas"];
 type Period = Schema["BreakdownPeriod"];
@@ -10,6 +10,8 @@ type Month = {
   income: number;
   spent: Record<string, number>;
   late?: Period["late"];
+  /** Nothing is known about it. */
+  gap?: boolean;
 };
 
 const TODAY = "2026-12-30";
@@ -56,6 +58,9 @@ const next = (month: string, by = 1) => {
   return day.toISOString().slice(0, 7);
 };
 
+const categoriesOf = (name: string): Record<string, number> =>
+  sumBy(purchasesOf(name)!, ([, , , category]) => category);
+
 /** The months that are there, the oldest first. */
 function months(name: string): Month[] {
   switch (name) {
@@ -74,6 +79,42 @@ function months(name: string): Month[] {
             { account_id: CHECKING, first: "2026-12-29" },
           ],
         },
+      ];
+    case "two-days":
+      return [
+        {
+          month: "2026-12",
+          income: 0,
+          spent: categoriesOf(name),
+          late: [{ account_id: CHECKING, first: "2026-12-29" }],
+        },
+      ];
+    case "ahead":
+    case "growing":
+    case "repair":
+      return [
+        ...Array.from({ length: 4 }, (_, i) => ({
+          ...october,
+          month: next("2026-06", i),
+        })),
+        october,
+        november,
+        { ...december, spent: categoriesOf(name) },
+      ];
+    case "established":
+      // A gap, a month with nothing spent, one with only a refund, and two alike.
+      return [
+        ...[235000, 224000, null, 0, -4000, 251000, 218600, 244000, 244000].map(
+          (total, i): Month => ({
+            month: next("2026-01", i),
+            income: 480000,
+            spent: total ? { groceries: total } : {},
+            gap: total === null,
+          }),
+        ),
+        october,
+        november,
+        { ...december, spent: categoriesOf(name) },
       ];
     case "missing":
       return [
@@ -156,6 +197,7 @@ export function breakdown(
       end: next(first, { month: 1, quarter: 3, year: 12 }[interval]) + "-01",
       // The years and quarters of before begin in the middle here.
       whole: all[0].month === first,
+      gap: all.every((each) => each.gap),
     };
   });
   return {
@@ -165,7 +207,13 @@ export function breakdown(
     periods: sums.map((sum, i): Period => {
       const was = sums[i - 1];
       const before =
-        was?.whole && !was.late.length && !sum.late.length ? was : undefined;
+        was?.whole &&
+        !was.gap &&
+        !sum.gap &&
+        !was.late.length &&
+        !sum.late.length
+          ? was
+          : undefined;
       const net = sum.income - total(sum.spent);
       const newer = {
         income: before ? cents(before.income) : null,
@@ -182,13 +230,18 @@ export function breakdown(
         period: sum.label,
         start: sum.start,
         end: sum.end,
-        partial: !sum.whole,
-        income: cents(sum.income),
-        spending: cents(total(sum.spent)),
-        net: cents(net),
-        sources: sum.income
-          ? [{ name: "Synthetic Employer", amount: cents(sum.income) }]
-          : [],
+        partial:
+          !sum.whole ||
+          sum.gap ||
+          (!!purchasesOf(name) && i === sums.length - 1),
+        income: sum.gap ? null : cents(sum.income),
+        spending: sum.gap ? null : cents(total(sum.spent)),
+        net: sum.gap ? null : cents(net),
+        sources: sum.gap
+          ? []
+          : sum.income
+            ? [{ name: "Synthetic Employer", amount: cents(sum.income) }]
+            : [],
         categories: [...keys].map((category) => {
           const amount = sum.spent[category] ?? 0;
           const earlier = before && (before.spent[category] ?? 0);
@@ -260,5 +313,74 @@ export function vendors(
           },
         ]
       : [],
+  };
+}
+
+/** The same purchases by merchant, or one merchant where there is no list of them. */
+export function merchants(name: string, label: string): Schema["Merchants"] {
+  const answer = { as_of: AS_OF, currency: "USD" as const, period: label };
+  if (name === "older-api") return { ...answer, merchants: [] };
+  const row = (day: string, id: string, merchant: string, amount: number) => ({
+    id,
+    account_id: CARD,
+    merchant,
+    amount: cents(-amount),
+    posted_on: day,
+    currency: "USD",
+  });
+  const mine = label === "2026-12" ? purchasesOf(name) : null;
+  if (!mine) {
+    const interval = label.includes("Q")
+      ? "quarter"
+      : label.includes("-")
+        ? "month"
+        : "year";
+    const p = breakdown(name, interval).periods.find(
+      ({ period }) => period === label,
+    );
+    const category = p?.categories[0];
+    if (!p || !category || Number(category.amount) <= 0)
+      return { ...answer, merchants: [] };
+    // A refund, so that they are not all payments.
+    const amount = Math.round(Number(category.amount) * 100);
+    return {
+      ...answer,
+      merchants: [
+        {
+          name: "Maple Market",
+          amount: category.amount,
+          count: 2,
+          categories: [category.category],
+          transactions: [
+            row(p.start.slice(0, 8) + "09", "refund", "Maple Market", -1000),
+            row(p.start, "purchase", "Maple Market", amount + 1000),
+          ],
+        },
+      ],
+    };
+  }
+  const sums = sumBy(mine, ([, , merchant]) => merchant);
+  return {
+    ...answer,
+    merchants: Object.entries(sums)
+      .sort(([, one], [, other]) => other - one)
+      .slice(0, 5)
+      .map(([merchant, amount]) => {
+        const theirs = mine.filter((each) => each[2] === merchant).reverse();
+        return {
+          name: merchant,
+          amount: cents(amount),
+          count: theirs.length,
+          categories: [theirs[0][3] as Schema["Category"]],
+          transactions: theirs.map(([day, spent]) =>
+            row(
+              `${label}-${String(day).padStart(2, "0")}`,
+              merchant + day,
+              merchant,
+              spent,
+            ),
+          ),
+        };
+      }),
   };
 }
