@@ -207,6 +207,12 @@ def name_from_all(rows: Sequence[Transaction]) -> str | None:
     texts = [_words(row.merchant) for row in rows]
     if all(text == texts[0] for text in texts):
         return _named(rows[0].merchant or "")
+    # Only some of them can say "to", which is no reason to tell them apart.
+    plain = [[w for w in text if w.casefold() not in ("to", "from")] for text in texts]
+    return _common(texts) or _common(plain)
+
+
+def _common(texts: list[list[str]]) -> str | None:
     start = _start(texts)
     rest = [
         [word for word in text[len(start) :] if not _is_reference(word)]

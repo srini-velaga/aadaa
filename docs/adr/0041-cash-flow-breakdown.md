@@ -72,7 +72,8 @@ above, so transfers are out and refunds lower a merchant.
   cash, payments to a card that isn't linked, and rows without a name. The ranking is therefore no
   list of all spending, and says no share of it.
 - A name is what all of its texts begin with. References that differ are left out first, because a bank
-  can write one before the name.
+  can write one before the name. A word such as “CAFE12” can be either, so where such words differ
+  nobody is named, and the merchant is left out.
 - The amount and the count are of every transaction in the period. As with vendors, the newest 50 are
   listed. When some are not listed or money came back, the page says “transactions” and not “payments”.
 - It is asked for when the period is shown, and fails on its own.

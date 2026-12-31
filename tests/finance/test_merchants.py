@@ -104,6 +104,13 @@ def test_a_name_with_a_number_is_kept_beyond_those_listed() -> None:
         (("ZELLE FROM ANNA22", "ZELLE FROM BEN77"), None),
         (("SQ *CAFE12 SEATTLE WA", "SQ *CAB345 SEATTLE WA"), None),
         (("CHECK 1204", "CHECK 1205"), None),
+        (
+            ("Payment to Cedar Apartments", "Payment Cedar Apartments"),
+            "Payment Cedar Apartments",
+        ),
+        (("Payment to 1204", "Payment 1205"), None),
+        # "ABC1234" can be the name of a shop as well.
+        (("ABC1234 SHELL", "XYZ5678 SHELL"), None),
     ],
 )
 def test_a_reference_before_the_name_hides_nobody(

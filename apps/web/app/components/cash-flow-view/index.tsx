@@ -332,8 +332,15 @@ export function View({
       setInitial({ period: newest.month, compare: false });
     }
   }
-  if (saved && initial === saved && section !== saved.section)
+  if (
+    saved &&
+    initial === saved &&
+    (section !== saved.section || !now !== !saved.now)
+  ) {
+    // Someone went on to another view before it was there. History keeps its period.
     setInitial(undefined);
+    if (now) setPicked(saved.period);
+  }
   // What a link asked for waits while this month is shown, which has no other period.
   else if (initial && answer && (!now || initial === saved)) {
     const start = opening(periods, initial, categories);

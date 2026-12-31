@@ -396,6 +396,26 @@ def test_a_link_waits_while_this_month_is_shown(
     expect(period(page)).to_have_value("2026-11")
 
 
+def test_going_on_before_back_is_there_keeps_the_choice(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "?recap=normal", wait_until="networkidle")
+    views = page.get_by_role("group", name="Spending view")
+    button(views, "History").click()
+    period(page).select_option("2026-10")
+    button(views, "This month").click()
+    button(page, "Groceries").click()
+    panel = page.get_by_role("region", name="Groceries")
+    panel.get_by_role("link", name=re.compile("^View ")).click()
+    page.wait_for_url("**/transactions?*")
+    page.evaluate("window.slowly = 1_500")
+    page.go_back()
+    button(views, "History").click()
+    expect(period(page)).to_have_value("2026-10")
+    expect(panel).to_have_count(0)
+
+
 def test_history_says_when_gaps_are_unchecked(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811
