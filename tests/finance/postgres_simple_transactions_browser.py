@@ -177,8 +177,8 @@ def test_browser_summary_and_clear(
         filters.click()
 
         # The other views have no totals of their own, and Clear leaves them too.
-        search.fill("cafe")
-        expect(totals).to_contain_text("$5.40 spent1 transaction")
+        search.fill("cafe")  # Also finds Garden Café.
+        expect(totals).to_contain_text("$18.80 spent2 transactions")
         views.get_by_role("button", name="Needs review").click()
         expect(totals).to_have_count(0)
         clear.click()

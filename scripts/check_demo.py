@@ -5,10 +5,10 @@ import time
 
 import httpx
 
-from database.portfolio import BROKERAGE
+from database.history import BROKERAGE
 
 # What the addresses with a required value are asked for. A new one needs a line here.
-# November is a full month of the sample.
+# Every month of the sample is complete.
 VALUES = {
     "account_id": str(BROKERAGE),
     "month": "2025-11",

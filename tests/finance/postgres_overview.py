@@ -17,12 +17,14 @@ from finance_api import app
 from financial_core.cash_flow import MAX_PARTNERS, TransferPair
 from financial_core.ledger import Category
 from financial_core.own_categories import CountsAs
+from incomplete_sample import lose_balance
 from postgres import add_account, admin, invite_two_owners  # noqa: F401
 from postgres_ledger import CARD, CHECKING, record
 from sqlalchemy import Engine
 
 from database.balances import record_balance
-from database.history import seed_history, transactions
+from database.history import BROKERAGE as SAMPLE_BROKERAGE
+from database.history import SAVINGS, seed_history, transactions
 from database.ledger import (
     answer_transfer,
     remove_transaction,
@@ -30,7 +32,6 @@ from database.ledger import (
     set_left_out,
 )
 from database.own_categories import add_category
-from database.portfolio import BROKERAGE as SAMPLE_BROKERAGE
 from database.portfolio import seed_portfolio, values
 from database.private import private_engine
 from database.provision_demo import provision
@@ -650,39 +651,43 @@ def test_demo_reads_only_the_synthetic_year(
     # The demo opens on its latest balance and not on today.
     assert report["day"] == "2026-01-01"
     assert (report["net_worth"], report["assets"], report["debts"]) == (
-        "3643.32",
-        "4285.50",
+        "9143.32",
+        "9785.50",
         "642.18",
     )
-    unknown = UUID(int=104)
+    # Until its values are seeded below, only the brokerage is unknown.
+    unknown = SAMPLE_BROKERAGE
     assert report["coverage"] == {
-        "included": 3,
-        "total": 4,
+        "included": 4,
+        "total": 5,
         "unavailable": [str(unknown)],
         "unsupported": [],
     }
     history = {p["period"]: p["amount"] for p in report["history"]}
-    assert len(history) == 13 and history["2025-08"] is None
-    assert [p for p, amount in history.items() if amount is None] == ["2025-08"]
+    assert len(history) == 13 and None not in history.values()
     change = report["change"]
     assert change["since"] == "2024-12-31" and change["percent"] is not None
-    assert Decimal(change["baseline"]) + Decimal(change["amount"]) == Decimal("3643.32")
+    assert Decimal(change["baseline"]) + Decimal(change["amount"]) == Decimal("9143.32")
 
     flow = read("/v1/demo/cash-flow")
     assert [m["period"] for m in flow["months"]] == [
         f"2025-{month:02}" for month in range(1, 13)
     ]
-    assert {m["income"] for m in flow["months"]} == {"2600.00"}
+    # A new job starts in October.
+    assert [m["income"] for m in flow["months"]] == ["3000.00"] * 9 + ["4800.00"] * 3
+    assert not any(m["partial"] for m in flow["months"])
+    december = flow["months"][-1]
+    assert (december["spending"], december["net"]) == ("3283.13", "1516.87")
+    assert (flow["coverage"]["included"], flow["coverage"]["total"]) == (5, 5)
+    assert flow["warnings"] == []
     internal = {Category.TRANSFER, Category.CARD_PAYMENT, Category.INCOME}
     spent = -sum(
-        row.amount.amount
-        for row in transactions()
-        if not row.pending and row.category not in internal
+        row.amount.amount for row in transactions() if row.category not in internal
     )
     assert Decimal(flow["total"]["spending"]) == spent
     assert sum(Decimal(c["amount"]) for c in flow["categories"]) == spent
-    assert [row["reason"] for row in flow["excluded"]] == ["pending"] * 3
-    assert len(flow["matched_transfers"]) == 26
+    assert flow["excluded"] == flow["transfers_to_review"] == []
+    assert len(flow["matched_transfers"]) == 51
     assert client.get("/v1/demo/overview?owner_id=2").status_code == 422
 
     # Each interval has the same total as the report above.
@@ -713,16 +718,17 @@ def test_demo_reads_only_the_synthetic_year(
     last, first = (
         Decimal(worth[day]) for day in (date(2026, 1, 1), date(2024, 12, 31))
     )
-    assert Decimal(full["net_worth"]) == Decimal("3643.32") + last
+    assert Decimal(full["net_worth"]) == Decimal("9143.32") + last
     assert Decimal(full["change"]["baseline"]) == Decimal(change["baseline"]) + first
     assert full["change"]["percent"] is not None
-    assert (full["coverage"]["included"], full["coverage"]["total"]) == (4, 5)
+    assert (full["coverage"]["included"], full["coverage"]["total"]) == (5, 5)
+    assert full["net_worth"] == "26929.52"
     invested = read("/v1/demo/cash-flow")
     assert invested["total"] == flow["total"]
-    assert invested["coverage"]["unavailable"] == [
-        str(unknown),
-        str(SAMPLE_BROKERAGE),
-    ]
+    # A month without one balance has no net worth.
+    lose_balance(admin, SAVINGS, date(2025, 8, 31))
+    history = {p["period"]: p["amount"] for p in read("/v1/demo/overview")["history"]}
+    assert [p for p, amount in history.items() if amount is None] == ["2025-08"]
     with admin.begin() as conn:
         conn.execute(sa.text("REVOKE SELECT ON transactions FROM finance_demo_reader"))
     assert client.get("/v1/demo/cash-flow").status_code == 503

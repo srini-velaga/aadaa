@@ -16,9 +16,9 @@ SECOND = UUID(int=2)
 OBSERVED = datetime(2026, 1, 1, 12, tzinfo=UTC)
 ACCOUNTS = (
     Account(DEMO, UUID(int=101), AccountType.CHECKING, "USD", Decimal("4285.50")),
-    Account(DEMO, UUID(int=102), AccountType.SAVINGS, "USD", Decimal("0.00")),
+    Account(DEMO, UUID(int=102), AccountType.SAVINGS, "USD", Decimal("3000.00")),
     Account(DEMO, UUID(int=103), AccountType.CREDIT_CARD, "USD", Decimal("642.18")),
-    Account(DEMO, UUID(int=104), AccountType.SAVINGS, "USD", None),
+    Account(DEMO, UUID(int=104), AccountType.SAVINGS, "USD", Decimal("2500.00")),
     Account(SECOND, UUID(int=201), AccountType.CHECKING, "EUR", Decimal("950.00")),
     Account(SECOND, UUID(int=202), AccountType.CREDIT_CARD, "USD", Decimal("-5.20")),
 )
@@ -30,6 +30,17 @@ NAMES = {
     UUID(int=201): "Euro checking",
     UUID(int=202): "Travel card",
 }
+
+
+def stored_balance(account: Account) -> dict[str, object]:
+    return {
+        "owner_id": account.owner_id,
+        "account_id": account.id,
+        "currency": account.currency,
+        "observed_at": OBSERVED,
+        "as_of": OBSERVED.date(),
+        "amount": account.balance,
+    }
 
 
 def seed(engine: Engine) -> None:
@@ -56,14 +67,7 @@ def seed(engine: Engine) -> None:
             )
             conn.execute(
                 insert(Observation)
-                .values(
-                    owner_id=account.owner_id,
-                    account_id=account.id,
-                    currency=account.currency,
-                    observed_at=OBSERVED,
-                    as_of=OBSERVED.date(),
-                    amount=account.balance,
-                )
+                .values(stored_balance(account))
                 .on_conflict_do_nothing()
             )
 

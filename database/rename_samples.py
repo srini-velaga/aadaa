@@ -10,9 +10,9 @@ from sqlalchemy import Engine, create_engine, text, update
 
 from database.connection import maintenance_url
 from database.demo import DEMO
-from database.history import transactions
+from database.history import BROKERAGE, MERCHANTS, transactions
 from database.models import AccountRow, SecurityRow, TransactionRow
-from database.portfolio import BROKERAGE, BROKERAGE_NAME, snapshots
+from database.portfolio import snapshots
 from database.seed import ACCOUNTS, NAMES
 
 
@@ -22,11 +22,12 @@ def rename_samples(engine: Engine) -> int:
         (a.owner_id, a.id): (f"Synthetic {a.kind.value} {a.id.int}", NAMES[a.id])
         for a in ACCOUNTS
     }
-    accounts[DEMO, BROKERAGE] = (f"Synthetic brokerage {BROKERAGE.int}", BROKERAGE_NAME)
+    accounts[DEMO, BROKERAGE] = (f"Synthetic brokerage {BROKERAGE.int}", "Brokerage")
     merchants: dict[str, list[UUID]] = {}
     for row in transactions():
         if row.merchant:
             merchants.setdefault(row.merchant, []).append(row.id)
+    old_names = {name: old for old, name in MERCHANTS.items()}
     securities = {p.security for s in snapshots() for p in s.positions}
 
     changes = [
@@ -45,7 +46,7 @@ def rename_samples(engine: Engine) -> int:
         .where(
             TransactionRow.owner_id == DEMO,
             TransactionRow.id.in_(ids),
-            TransactionRow.merchant == f"Synthetic {name.lower()}",
+            TransactionRow.merchant == f"Synthetic {old_names.get(name, name.lower())}",
         )
         .values(merchant=name)
         for name, ids in merchants.items()

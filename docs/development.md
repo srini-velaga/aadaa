@@ -131,16 +131,18 @@ committed TypeScript client. Without the API, the overview shows
 The [seed](../database/seed.py) inserts two owners and six accounts, each with a
 balance dated 2026-01-01. The demo checking account (UUID integer 101 for owner 1)
 has USD 4285.50. It then adds a [year of history](../database/history.py) for
-owner 1: 307 transactions in 2025, three of them pending, and month-end balances
-for three accounts. The savings balance (account 102) is unknown on 2025-08-31 on
-purpose. December has something for each alert that needs no bank. Repeated runs also
+owner 1: 354 transactions in 2025 and the balances of four accounts. Nothing is
+unknown, pending or waiting for an answer, so every month is complete. December has
+something for each alert that needs no bank. Repeated runs also
 keep your changes to existing rows, and an older sample year as it is. Replace that one with
 `make db-update-samples`. It stops without changes if you gave a transaction that goes
 another category.
 
 Last, it adds a [brokerage account](../database/portfolio.py) (UUID integer 105) for
-owner 1 with month-end holdings and values. One holding has no price and one was sold
-in August.
+owner 1 with month-end holdings and values, all with a price.
+
+A test of partial figures takes the sample apart first, with
+[`incomplete_sample.py`](../tests/finance/incomplete_sample.py).
 
 The demo's credit card has a [made-up product](../database/sample_card.py) with rates and an
 annual fee. It is part of the code, so no command has to store it.
@@ -278,9 +280,9 @@ rolling back 0002 or 0001, drop the logins and create them again as described in
 **Sample data**
 
 Row IDs in `database/history.py` are made from the text `Synthetic <merchant>`, so don't
-change that text. `make db-update-samples` brings a seeded database up to date. The
-homepage's [excerpts](design.md#homepage) and the
-[case study's screenshots](case-study.md) follow the sample data.
+change that text. To show another name, add it to `MERCHANTS`. `make db-update-samples`
+brings a seeded database up to date. The homepage's [excerpts](design.md#homepage) and the
+[case study's screenshots](case-study.md) follow the sample data of the live demo.
 
 ### Start again with an empty database
 

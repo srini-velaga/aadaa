@@ -193,7 +193,7 @@ def test_browser_demo_loads_only_its_own_code(demo: Engine) -> None:  # noqa: F8
         # The menu only works once the page's scripts have run.
         page.get_by_role("link", name="Overview").first.click()
         expect(page.get_by_role("heading", level=1)).to_have_text("Overview")
-        expect(page.get_by_role("main")).to_contain_text("$21,429.52")
+        expect(page.get_by_role("main")).to_contain_text("$26,929.52")
         assert refused == []
 
         # The pages that Next.js could build ahead of time get their nonce too.

@@ -340,8 +340,8 @@ def test_the_demo_lists_its_bills(
             (p["name"], p["rhythm"], p["expected"], p["varies"], p["next_on"])
             for p in report["payments"]
         ] == [
-            ("Apartment rent", "monthly", "1450.00", False, "2026-01-03"),
-            ("Power company", "monthly", "87.13", True, "2026-01-09"),
+            ("Cedar Apartments", "monthly", "1450.00", False, "2026-01-03"),
+            ("City Power", "monthly", "87.13", True, "2026-01-09"),
             ("Internet", "monthly", "55.00", False, "2026-01-12"),
             ("Phone plan", "monthly", "45.00", False, "2026-01-20"),
             ("Gym", "monthly", "35.00", False, "2026-01-17"),

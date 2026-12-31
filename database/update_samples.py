@@ -1,24 +1,78 @@
 """Bring a database that has an older sample to the one of database.history.
 
-It changes only the demo owner's sample transactions and their month-end balances, in
-one transaction, so a repeated run changes nothing. It stops without changes when an
-answer, such as another category, is stored for a transaction that has to go.
+It changes only the demo owner's sample transactions, balances and holdings, in one
+transaction, so a repeated run changes nothing. It stops without changes when an answer,
+such as another category, is stored for a transaction that has to go.
 """
 
-from sqlalchemy import Engine, create_engine, delete, select, text, tuple_
+from uuid import NAMESPACE_URL, uuid5
+
+from sqlalchemy import (
+    Connection,
+    Engine,
+    create_engine,
+    delete,
+    select,
+    text,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import maintenance_url
 from database.demo import DEMO
-from database.history import SOURCE, stored_balances, stored_transactions
+from database.history import (
+    BROKERAGE,
+    SOURCE,
+    stored_balances,
+    stored_transactions,
+)
+from database.holdings import load_holdings, record_holdings
 from database.ledger import lock_ledger
-from database.models import AccountRow, Observation, TransactionRow
-from database.seed import ACCOUNTS
+from database.models import (
+    AccountRow,
+    HoldingRow,
+    HoldingSnapshotRow,
+    Observation,
+    SecurityRow,
+    TransactionRow,
+)
+from database.portfolio import snapshots, stored_values
+from database.seed import ACCOUNTS, stored_balance
+
+# Only in samples from before RKI-259. The note had no price.
+OLD_SECURITIES = [
+    uuid5(NAMESPACE_URL, f"{BROKERAGE}/Synthetic {name}")
+    for name in ("robotics company", "private note")
+]
+
+
+def _replace_holdings(conn: Connection) -> None:
+    """A stored list of holdings never changes, so write all of them again."""
+    new = snapshots()
+    if all(load_holdings(conn, DEMO, BROKERAGE, s.as_of) == s for s in new):
+        return
+    for table in (HoldingRow, HoldingSnapshotRow):
+        conn.execute(
+            delete(table).where(table.owner_id == DEMO, table.account_id == BROKERAGE)
+        )
+    conn.execute(
+        delete(SecurityRow).where(
+            SecurityRow.owner_id == DEMO, SecurityRow.id.in_(OLD_SECURITIES)
+        )
+    )
+    for snapshot in new:
+        record_holdings(conn, snapshot)
 
 
 def update_samples(engine: Engine) -> tuple[int, int, int]:
     """Return how many transactions went, how many were written, and balances too."""
-    rows, balances = stored_transactions(), stored_balances()
+    mine = [account for account in ACCOUNTS if account.owner_id == DEMO]
+    rows = stored_transactions()
+    balances = [
+        *stored_balances(),
+        *stored_values(),
+        *(stored_balance(account) for account in mine),
+    ]
     new = insert(TransactionRow).values(rows)
     facts = ("amount", "pending", "merchant", "provider_category")
     old_facts = tuple_(*(getattr(TransactionRow, name) for name in facts))
@@ -39,7 +93,7 @@ def update_samples(engine: Engine) -> tuple[int, int, int]:
             text("SELECT set_config('finance.owner_id', :owner, true)"),
             {"owner": str(DEMO)},
         )
-        samples = {account.id for account in ACCOUNTS if account.owner_id == DEMO}
+        samples = {BROKERAGE, *(account.id for account in mine)}
         stored = conn.scalars(
             select(AccountRow.id).where(
                 AccountRow.owner_id == DEMO,
@@ -59,6 +113,7 @@ def update_samples(engine: Engine) -> tuple[int, int, int]:
         ).rowcount
         written = conn.scalars(write.returning(TransactionRow.id)).all()
         corrected = conn.scalars(correct.returning(Observation.as_of)).all()
+        _replace_holdings(conn)
         return gone, len(written), len(corrected)
 
 
