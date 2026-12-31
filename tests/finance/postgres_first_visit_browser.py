@@ -48,7 +48,7 @@ from sqlalchemy import Engine
 FIRST, SECOND = USERS
 WAYS = ["Connect a bank", "Upload a file", "Enter by hand"]
 SKIPPED = "Your balances and activity will appear here"
-SOON = {"timeout": 15_000}
+SOON = 15_000
 
 
 @contextmanager
@@ -82,7 +82,7 @@ def shot(page: Page, name: str) -> None:
         return
     root = "document.documentElement.style.fontSize"
     for end, text, scheme in (("", "", "light"), ("-large", "200%", "dark")):
-        page.emulate_media(color_scheme=scheme)
+        page.emulate_media(color_scheme="dark" if scheme == "dark" else "light")
         page.evaluate(f"{root} = '{text}'")
         page.wait_for_timeout(700)
         page.screenshot(path=f"{folder}/{name}{end}.png", full_page=True)
@@ -284,7 +284,7 @@ def test_browser_first_bank(
         plaid.down = {"/transactions/sync"}
         deliver()
         scene = main.get_by_role("region", name="Balances").locator(".scene")
-        expect(scene).to_contain_text("$4,850.50", **SOON)
+        expect(scene).to_contain_text("$4,850.50", timeout=SOON)
         expect(scene.get_by_role("heading")).to_have_text("Known balance")
         expect(scene).to_contain_text("1 of 2 accounts included")
         expect(scene).to_contain_text("Rewards Card balance pending")
@@ -296,7 +296,7 @@ def test_browser_first_bank(
         plaid.item().accounts[1]["balances"] = unknown | {"current": 430}
         make_due(admin)
         deliver()
-        expect(scene).to_contain_text("$4,420.50", **SOON)
+        expect(scene).to_contain_text("$4,420.50", timeout=SOON)
         expect(scene.get_by_role("heading")).to_have_text("Net worth")
         expect(rows.nth(1)).to_contain_text("Owed")
         expect(rows.nth(1)).to_contain_text("$430.00")
