@@ -316,6 +316,14 @@ class Income:
     # any more.
     _dismissed: Mapping[UUID, _Source]
 
+    def due(self, start: date, end: date) -> list[tuple[date, ExpectedPay]]:
+        """The confirmed pay of these days, soonest first and without the end."""
+        found = [(day, pay) for pay in self.paydays for day in pay.due(end)]
+        return sorted(
+            (each for each in found if each[0] >= start),
+            key=lambda each: (each[0], each[1].id),
+        )
+
     def like(self, deposit_id: UUID) -> frozenset[UUID]:
         """The deposits of the same source and account, with this one."""
         sources = {

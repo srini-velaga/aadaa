@@ -223,6 +223,25 @@ def test_a_bonus_does_not_hide_the_pattern() -> None:
     assert found.pattern.expected == usd("1500")
 
 
+def test_the_pay_of_a_whole_month() -> None:
+    twice = confirmed(THREE, "2027-01-05", TWICE, 5, 20)
+    other = pay("2026-12-15", "900", "OTHER WORK")
+    monthly = confirmed([other], "2027-01-15", MONTHLY, 15)
+    paused = pay("2026-12-16", "700", "THIRD WORK")
+    idle = confirmed([paused], "2027-01-16", MONTHLY, 16, paused_on=TODAY)
+    found = income([*THREE, other, paused], twice, monthly, idle)
+    month = found.due(date(2027, 1, 1), date(2027, 2, 1))
+    assert [(day.day, f"{each.expected.amount:.0f}") for day, each in month] == [
+        (5, "1500"),
+        (15, "900"),
+        (20, "1500"),
+    ]
+    # It can be the month after the next 30 days.
+    later = found.due(date(2027, 2, 1), date(2027, 3, 1))
+    assert [day.day for day, _ in later] == [5, 15, 20]
+    assert not income(THREE).due(date(2027, 1, 1), date(2027, 2, 1))
+
+
 def test_two_jobs_and_two_accounts_are_each_their_own() -> None:
     other = [
         pay(day, "800", "BETA LLC PAYROLL")

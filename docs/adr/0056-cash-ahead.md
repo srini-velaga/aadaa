@@ -12,7 +12,8 @@ that is known and with movements that have a date. The code is `financial_core.c
   [0017](0017-balance-snapshots.md). What posted on a later day than that is added. The day is that
   of New York, like the days of the balances.
 - **When there is none.** The balance is unknown, not in USD, or too old: more than 2 days for a
-  bank, and more than 7 for one that was typed in. Then the page says why, and shows no figure.
+  bank, and more than 7 for one that was typed in. Then the page says why, and shows no figure. In USD, what has a date is
+  still listed.
 - **Pending.** Money on its way out counts today, also when the owner left it out of spending. Money
   on its way in does not count until it posts.
 - **Bills** are the payments of [0044](0044-recurring-payments.md) and

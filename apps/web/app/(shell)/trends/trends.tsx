@@ -29,17 +29,13 @@ import {
   PossibleCopies,
   type AccountNames,
 } from "../../components/overview/coverage";
-import { LookingAhead } from "../../components/overview/looking-ahead";
+import { Forecast } from "../../components/forecast/forecast";
 import { addMonths } from "../../components/overview/period";
 import type {
   OverviewSource,
   OverviewRequests,
 } from "../../components/overview/reports";
-import { SavingsGoals } from "../../components/goals/goals";
-import { MonthlyPlanTile } from "../../components/monthly-plan/monthly-plan";
-import { CashAheadTile } from "../../components/cash-ahead/cash-ahead";
-import { ExpectedIncome } from "../../components/paydays/expected-income";
-import { FailedTile, LoadingTile } from "../../components/overview/tile";
+import { LoadingTile } from "../../components/overview/tile";
 import { pays } from "../../components/spending/pays";
 import { Retry, Section, useAnswer, useRequest } from "../../components/report";
 import { PageTitle } from "../../components/shell";
@@ -152,14 +148,8 @@ export function Trends({
   onReturn?: () => void;
 }) {
   const [alert] = useState(() => arrivingAlert(source));
-  // Counts the changes of paydays, which the next 30 days use.
-  const [paydays, countPaydays] = useState(0);
-  const paydaysChanged = useCallback(() => countPaydays((n) => n + 1), []);
   const [cashAccount, setCashAccount] = useState(() => arrivingAccount(source));
   const arrived = useCallback(() => setCashAccount(undefined), []);
-  // The same for all that the monthly plan uses.
-  const [planned, countPlanned] = useState(0);
-  const planChanged = useCallback(() => countPlanned((n) => n + 1), []);
   useEffect(() => {
     clearAlert();
     clearAccount();
@@ -226,10 +216,6 @@ export function Trends({
     countTries((n) => n + 1);
   };
   const watches = useWatches(source.watches, returns);
-  const forecast = useAnswers(
-    section === "Forecast" ? section : undefined,
-    source.loadAhead,
-  );
   // Every comparison needs to know what is missing from the months before.
   const recaps = useAnswers("recaps", source.loadRecaps, version);
   const { dialog, show, expand } = useCashFlow(source, {
@@ -398,57 +384,13 @@ export function Trends({
           </details>
         )}
       </div>
-      {section === "Forecast" &&
-        (forecast.answer === undefined ? (
-          <LoadingTile name="Looking ahead" />
-        ) : forecast.answer ? (
-          <LookingAhead
-            forecast
-            {...forecast.answer}
-            open={source.openPayment}
-            show={show}
-            loadMonth={source.loadAheadMonth}
-          />
-        ) : (
-          <FailedTile name="Looking ahead">
-            <Retry name="Forecast" retry={forecast.retry} />
-          </FailedTile>
-        ))}
-      {section === "Forecast" && source.cashAhead && (
-        <div className="mt-4">
-          <CashAheadTile
-            source={source.cashAhead}
-            accounts={names}
-            first={cashAccount}
-            onArrived={arrived}
-            version={paydays}
-            onChange={planChanged}
-          />
-        </div>
-      )}
-      {section === "Forecast" && source.paydays && (
-        <div className="mt-4">
-          <ExpectedIncome
-            source={source.paydays}
-            accounts={names}
-            onOpen={source.openTransactions}
-            onChange={paydaysChanged}
-          />
-        </div>
-      )}
-      {section === "Forecast" && source.goals && (
-        <div className="mt-4">
-          <SavingsGoals source={source.goals} onChange={planChanged} />
-        </div>
-      )}
-      {section === "Forecast" && source.monthlyPlan && (
-        <div className="mt-4">
-          <MonthlyPlanTile
-            source={source.monthlyPlan}
-            accounts={names}
-            version={paydays + planned}
-          />
-        </div>
+      {section === "Forecast" && (
+        <Forecast
+          source={source}
+          accounts={names}
+          first={cashAccount}
+          onArrived={arrived}
+        />
       )}
       <p role="status" className="sr-only">
         {said}

@@ -1,4 +1,4 @@
-"""Exercise Looking ahead and the recurring list with synthetic data."""
+"""Exercise the recurring list with synthetic data."""
 
 import re
 from collections.abc import Iterator
@@ -75,46 +75,9 @@ def test_history_and_keyboard(page: Page, preview_url: str, width: int) -> None:
 
 
 @pytest.mark.parametrize("width", [360, 1280])
-def test_what_the_estimate_is_made_of(page: Page, preview_url: str, width: int) -> None:
-    page.set_viewport_size({"width": width, "height": 800})
-    visit(page, preview_url, "ready")
-    row = page.get_by_role("button", name=re.compile("^Recurring payments due"))
-    row.focus()
-    page.keyboard.press("Enter")
-    due = page.get_by_role("dialog", name="Due in January")
-    expect(due.get_by_role("listitem")).to_have_count(4)
-    expect(due).to_contain_text("about $87.13")
-    fits(page)
-    page.keyboard.press("Escape")
-    expect(due).to_have_count(0)
-    expect(row).to_be_focused()
-    page.get_by_role("button", name="All 4 payments due").click()
-    due.get_by_role("button", name="Close").click()
-    expect(due).to_have_count(0)
-
-    page.get_by_role("button", name=re.compile("^Other spending")).click()
-    other = page.get_by_role("dialog", name="Other spending")
-    expect(other).to_contain_text("Halfway between the middle two")
-    expect(other.get_by_text("Middle", exact=True)).to_have_count(2)
-    other.get_by_text("October 2025").click()
-    expect(other).to_contain_text("Groceries")
-    other.get_by_role("button", name="See 2 transactions").click()
-    expect(other).to_contain_text("Grocer")
-    expect(other).to_contain_text("$843.00")
-    fits(page)
-    page.add_style_tag(content="html { font-size: 200% }")
-    fits(page)
-
-
-@pytest.mark.parametrize("width", [360, 1280])
 def test_long_text(page: Page, preview_url: str, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     for name in (
-        "ready",
-        "new",
-        "partial",
-        "moved",
-        "back",
         "long",
         "varying",
         "rhythms",

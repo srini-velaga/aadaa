@@ -311,7 +311,9 @@ def test_only_a_known_and_recent_balance_can_start_it(
     assert checking.withheld == reason
     assert (checking.balance, checking.as_of) == (held, reading.as_of)
     if reason:
-        assert not checking.closings and not checking.events
+        assert not checking.closings
+        # The rent is still due, whatever is in the account.
+        assert [f"{event.day}" for event in checking.events] == ["2027-01-01"]
         assert checking.today is None and checking.lowest is None
 
 

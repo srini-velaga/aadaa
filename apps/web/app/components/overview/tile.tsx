@@ -61,7 +61,8 @@ const heights: Record<string, string> = {
   "This month": "min-h-56",
   "Recent activity": "min-h-64",
   Spending: "min-h-152 sm:min-h-104",
-  "Looking ahead": "min-h-128 sm:min-h-129",
+  Estimate: "min-h-80",
+  Upcoming: "min-h-52",
   "Cash flow": "min-h-152",
   Categories: "min-h-140 sm:min-h-83 lg:min-h-65",
 };

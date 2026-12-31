@@ -58,7 +58,8 @@ def test_paydays_are_confirmed_and_changed(
         page = context.new_page()
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
-        tile = page.get_by_role("region", name="Expected income")
+        tile = page.get_by_role("region", name="Forecast", exact=True)
+        known = page.get_by_role("region", name="Paydays")
         forecast = page.get_by_role("button", name="Forecast")
 
         # An older API does not have them, so there is nothing to show.
@@ -71,8 +72,8 @@ def test_paydays_are_confirmed_and_changed(
         page.route(LIST, missing)
         page.goto(url + "/trends")
         forecast.click()
-        expect(page.get_by_role("region", name="Forecast")).to_be_visible()
-        expect(tile).to_have_count(0)
+        expect(page.get_by_role("region", name="Upcoming")).to_be_visible()
+        expect(known).to_have_count(0)
         page.unroute(LIST)
         page.route(LIST, fail)
         page.goto(url + "/trends")

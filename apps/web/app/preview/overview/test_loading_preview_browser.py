@@ -35,7 +35,11 @@ RESPONSES: dict[str, Any] = {
         "next_month": "2026-01",
         "expected": {"recurring": "0", "other": "10", "total": "10"},
     },
-    "recurring-payments": {"payments": [], "upcoming": []},
+    "recurring-payments": {
+        "as_of": COMMON["as_of"],
+        "payments": [],
+        "upcoming": [],
+    },
     "alerts": {"alerts": [], "currency": "USD", "as_of": COMMON["as_of"]},
     "accounts": [
         {
@@ -263,7 +267,7 @@ def forecast(page: Page, gates: dict[str, Event]) -> None:
 def test_new_account(
     page: Page, gates: dict[str, Event], monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """One full month: an estimate has to wait, and what was saved is known."""
+    """One full month: an estimate has to wait, and no figure is made up."""
     monkeypatch.setitem(
         RESPONSES,
         "looking-ahead",
@@ -288,46 +292,49 @@ def test_new_account(
     forecast(page, gates)
     main = page.get_by_role("main")
     ahead = main.get_by_role("region", name="Forecast", exact=True)
-    status = main.get_by_role("status").filter(has_text="Loading looking ahead…")
+    status = main.get_by_role("status").filter(has_text="Loading estimate…")
     expect(status).to_have_count(1)
-    tops = "els => els.map(e => e.offsetTop)"
-    before = main.locator("[data-tile]").evaluate_all(tops)
     for gate in gates.values():
         gate.set()
-    expect(ahead).to_contain_text("Ready in February")
-    expect(ahead).to_contain_text("1 of 3 full months")
-    expect(ahead).to_contain_text("Saved in November$2,110.05, 40%")
-    expect(ahead).not_to_contain_text("Coming up")
+    expect(ahead).to_contain_text("There isn’t enough spending history")
+    expect(ahead).to_contain_text("It can be ready in February.")
+    expect(ahead).to_contain_text("No scheduled bills in the next 30 days.")
+    expect(ahead).not_to_contain_text("$")
+    # That belongs in the recap of Cash flow.
+    expect(ahead).not_to_contain_text("Saved in")
     expect(ahead.get_by_role("link")).to_have_count(0)
-    # No tile that comes later has moved.
-    assert main.locator("[data-tile]").evaluate_all(tops) == before
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [1280, 360])
-@pytest.mark.parametrize("failed", ["looking-ahead", "recurring-payments"])
+@pytest.mark.parametrize(
+    ("failed", "name"),
+    [("looking-ahead", "Estimate"), ("recurring-payments", "Scheduled bills")],
+)
 def test_one_failed_request(
-    page: Page, gates: dict[str, Event], width: int, failed: str
+    page: Page, gates: dict[str, Event], width: int, failed: str, name: str
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     gates[f"fail_{failed}"] = Event()
     forecast(page, gates)
     main = page.get_by_role("main")
     # React hides what it is about to replace.
-    tile = main.locator('[data-tile="Looking ahead"]').filter(visible=True)
+    tile = main.locator('[data-tile="Estimate"]').filter(visible=True)
     # Only the page announces it. The route's own placeholder is about to go.
-    status = main.get_by_role("status").filter(has_text="Loading looking ahead…")
+    status = main.get_by_role("status").filter(has_text="Loading estimate…")
     expect(status).to_have_count(1)
     height = tile.evaluate("el => el.offsetHeight")
     for gate in gates.values():
         gate.set()
-    again = main.get_by_role("button", name="Try again: Forecast")
+    again = main.get_by_role("button", name=f"Try again: {name}")
     expect(again).to_be_visible()
-    assert tile.evaluate("el => el.offsetHeight") == height
+    if name == "Estimate":
+        assert tile.evaluate("el => el.offsetHeight") == height
     # The others stay.
     expect(main.get_by_role("button", name="Try again")).to_have_count(1)
     again.click()
-    expect(tile).to_contain_text("Likely costs in January")
+    expect(main.get_by_role("heading", name="Estimated January costs")).to_be_visible()
+    expect(main).to_contain_text("No scheduled bills in the next 30 days.")
     expect(again).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 

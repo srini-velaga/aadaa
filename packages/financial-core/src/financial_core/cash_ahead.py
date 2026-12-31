@@ -565,13 +565,15 @@ def _account(
         fresh = FRESH_BANK if reading.linked else FRESH_TYPED
         if reading.stale or today - reading.as_of > fresh:
             withheld = Withheld.OLD_BALANCE
+    events = sorted(events, key=lambda e: (e.day, e.due_on, e.kind, e.id))
     if withheld or balance is None or not reading:
-        return AccountAhead(account.id, balance, as_of, withheld)
+        # What is expected has a day and an amount also without a balance.
+        known = () if withheld == Withheld.CURRENCY else tuple(events)
+        return AccountAhead(account.id, balance, as_of, withheld, events=known)
     since = sorted(
         (row for row in rows if not row.pending and row.posted_on > reading.as_of),
         key=lambda row: (row.posted_on, row.id),
     )
-    events = sorted(events, key=lambda e: (e.day, e.due_on, e.kind, e.id))
     changes = {today + timedelta(days=ahead): ZERO for ahead in range(DAYS + 1)}
     for event in events:
         changes[event.day] += event.amount

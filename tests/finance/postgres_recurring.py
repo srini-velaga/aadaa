@@ -9,7 +9,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 from finance_api import app
 from financial_core.breakdown import month_shift
-from financial_core.connections import ConnectionState
+from financial_core.connections import ConnectionState, closing_day
 from financial_core.ledger import Category
 from postgres import admin, runtime  # noqa: F401
 from postgres_ledger import CARD, CHECKING, CONFIG, add_accounts, everything, record
@@ -76,7 +76,7 @@ def test_the_list_is_exact_and_private(
     assert report.pop("as_of")
     last = now() - timedelta(days=3)
     due = month_shift(last, 1)
-    until = month_shift(now().replace(day=1), 2)
+    until = max(month_shift(now().replace(day=1), 2), now() + timedelta(days=31))
     upcoming = [
         {"id": str(rows[0]), "due_on": f"{day}", "amount": "15.99"}
         for day in (due, month_shift(last, 2))
@@ -118,6 +118,7 @@ def test_the_list_is_exact_and_private(
             }
         ],
         "upcoming": upcoming,
+        "upcoming_from": f"{closing_day(datetime.now(UTC))}",
         "upcoming_until": f"{until}",
     }
     empty = call(2, "GET", LIST)

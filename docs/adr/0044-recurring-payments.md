@@ -117,7 +117,7 @@ choice with the same ID.
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/recurring-payments` | The payments, what they cost together, and what is due until the end of next month |
+| `GET /v1/recurring-payments` | The payments, what they cost together, and what is due until the end of next month, or for 30 days if that is later |
 | `PUT /v1/recurring-payments/{id}` | Takes `dropped`, and returns the list again |
 | `GET /v1/demo/recurring-payments` | Those of the synthetic owner on the last day of the sample. None can be dropped |
 
