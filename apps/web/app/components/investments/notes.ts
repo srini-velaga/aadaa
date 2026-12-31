@@ -48,6 +48,17 @@ function leftOut({ portfolio }: InvestmentsData) {
   ];
 }
 
+/** Whose cash is unknown, and so not zero. */
+export function unknownCash({ portfolio }: InvestmentsData) {
+  const names = (portfolio?.accounts ?? [])
+    .filter(({ account_id }) => portfolio?.cashUnavailable.includes(account_id))
+    .map(({ name }) => name);
+  return (
+    names.length > 0 &&
+    about(names, "did not report its cash.", "did not report their cash.")
+  );
+}
+
 /** What the shares leave out, each with its reason. */
 function reasons(
   data: InvestmentsData,
@@ -60,12 +71,6 @@ function reasons(
       .map(({ name }) => name);
   const unpriced = names("unpriced");
   const unsupported = names("unsupported");
-  const accounts = data.portfolio?.accounts ?? [];
-  const noCash = accounts
-    .filter(({ account_id }) =>
-      data.portfolio?.cashUnavailable.includes(account_id),
-    )
-    .map(({ name }) => name);
   return [
     unpriced.length > 0 &&
       about(
@@ -79,11 +84,10 @@ function reasons(
         "is priced in another currency, so it is not in the shares.",
         "are priced in another currency, so they are not in the shares.",
       ),
-    noCash.length > 0
-      ? about(noCash, "did not report its cash.", "did not report their cash.")
-      : !data.portfolio &&
+    unknownCash(data) ||
+      (!data.portfolio &&
         data.cash === null &&
-        "Cash was not reported, so it is not in the shares.",
+        "Cash was not reported, so it is not in the shares."),
     holdings.some(({ amount }) => amount !== null) &&
       holdings.every(({ share }) => share === null) &&
       "Shares are left out because the known values do not add up to more than zero.",

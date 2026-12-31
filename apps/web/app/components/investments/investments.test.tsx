@@ -385,6 +385,38 @@ describe("Investments", () => {
     expect(text).not.toContain("holds nothing");
   });
 
+  it("does not call cash zero that one of the accounts did not report", () => {
+    const text = content(
+      renderToStaticMarkup(
+        <Investments
+          state="ready"
+          name="Portfolio"
+          data={{
+            ...portfolio,
+            positions: [],
+            cash: "0",
+            portfolio: {
+              ...portfolio.portfolio,
+              cash: [{ ...portfolio.portfolio.cash[0], amount: "0" }],
+              cashUnavailable: [portfolio.portfolio.accounts[1].account_id],
+            },
+          }}
+        />,
+      ),
+    );
+    expect(text).toContain(
+      "No positions were reported. Retirement did not report its cash.",
+    );
+    expect(text).not.toContain("cash is $0.00");
+  });
+
+  it("speaks of no chart when debt outweighs the holdings", () => {
+    const html = render({ ...brokerage, cash: "-20000" });
+    expect(html).not.toContain('data-part="field"');
+    expect(content(html)).not.toMatch(/The chart covers|has a price\./);
+    expect(content(html)).toContain("Shares are left out");
+  });
+
   it("compares in cents of each account, as the accounts report them", () => {
     const fund = portfolio.positions.find(({ name }) => name === "Bonds")!;
     const each = { amount: "10.005", currency: "USD" };

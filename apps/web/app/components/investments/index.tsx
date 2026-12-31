@@ -9,8 +9,8 @@ import { formatTransactionDate as date } from "../transactions/transactions.form
 import { closingDay, dayRange } from "./closing-day";
 import { HoldingsList } from "./holdings-list";
 import type { InvestmentsData, InvestmentsProps } from "./investments.types";
-import { readNotes } from "./notes";
-import { type Holding, readHoldings } from "./parts";
+import { readNotes, unknownCash } from "./notes";
+import { type Holding, isPositive, readHoldings } from "./parts";
 
 export type { InvestmentsData, InvestmentsProps } from "./investments.types";
 
@@ -31,6 +31,8 @@ function emptyText(data: InvestmentsData, holdings: readonly Holding[]) {
     return "No positions were reported. Cash was not reported.";
   if (/[1-9]/.test(data.cash)) return null;
   const cash = `cash is ${formatExactAmount(data.cash, data.currency, "en-US") ?? UNAVAILABLE}.`;
+  const unknown = unknownCash(data);
+  if (unknown) return `No positions were reported. ${unknown}`;
   // Another account can have a balance without a list, which is named above.
   return data.portfolio
     ? `No positions were reported, and ${cash}`
@@ -72,18 +74,18 @@ function scopeOf(
   holdings: readonly Holding[],
   drawn: readonly Holding[],
   { valued, whole }: ReturnType<typeof readNotes>,
-  inline: boolean,
+  chart: boolean,
 ) {
   if (!data.holdingsAsOf || holdings.length === 0) return [];
   const unpriced = holdings.filter(
     ({ position }) => position && position.status !== "valued",
   ).length;
-  const chart = drawn.length > 1 && !inline;
   if (whole) return drawn.length === 1 ? [`100% in ${drawn[0].name}`] : [];
   return [
     unpriced > 0 &&
       `${unpriced} ${unpriced === 1 ? "holding has" : "holdings have"} no price we can use.`,
-    valued !== null &&
+    // Debt can outweigh the rest, and then the shares have nothing to be of.
+    isPositive(valued) &&
       (chart
         ? `The chart covers ${money(valued, data.currency)} of priced holdings.`
         : `${money(valued, data.currency)} has a price.`),
@@ -104,15 +106,14 @@ function Holdings({
   const { holdings, fields, notes, scope } = useMemo(() => {
     const { holdings, fields, below } = readHoldings(data);
     const notes = readNotes(data, holdings, below);
-    const drawn = holdings.filter(
-      ({ amount }) => amount !== null && /^[^-]*[1-9]/.test(amount),
-    );
+    const drawn = holdings.filter(({ amount }) => isPositive(amount));
+    // One part alone would be a picture of nothing.
+    const shown = drawn.length > 1 ? fields : [];
     return {
       holdings,
-      // One part alone would be a picture of nothing.
-      fields: drawn.length > 1 ? fields : [],
+      fields: shown,
       notes,
-      scope: scopeOf(data, holdings, drawn, notes, inline),
+      scope: scopeOf(data, holdings, drawn, notes, shown.length > 0 && !inline),
     };
   }, [data, inline]);
   const { currency, accountValue, holdingsAsOf, portfolio } = data;

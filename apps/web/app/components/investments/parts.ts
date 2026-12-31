@@ -22,7 +22,7 @@ export interface Holding {
   position: InvestmentsData["positions"][number] | null;
 }
 
-const isPositive = (amount: ChartAmount): amount is string =>
+export const isPositive = (amount: ChartAmount): amount is string =>
   amount !== null && !amount.startsWith("-") && /[1-9]/.test(amount);
 const note = (share: string) => `${share} of the priced holdings`;
 
