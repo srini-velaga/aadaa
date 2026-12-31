@@ -3,6 +3,8 @@
 import { useId, useState, type ReactNode } from "react";
 import { useSceneSlider } from "../hills/use-scene-slider";
 import { money } from "../overview/format";
+import { Birds } from "../hills/birds";
+import { Sun } from "../hills/sun";
 import { SceneAmount } from "../overview/tile";
 import { FieldPicture } from "./field-picture";
 import type { Field } from "./fields";
@@ -16,21 +18,35 @@ const heights = {
 /** The scene without figures, for loading and failures in the same place. */
 export function SceneFrame({
   size,
+  sky = false,
   children,
   band,
   picture = <FieldPicture fields={[]} />,
 }: {
   size: keyof typeof heights;
+  /** The sun and both birds stand beside the words, with or without a picture. */
+  sky?: boolean;
   children: ReactNode;
   band?: ReactNode;
+  /** Null leaves out the ground as well. */
   picture?: ReactNode;
 }) {
   return (
-    <div className="scene overflow-hidden wrap-anywhere rounded-[1.75rem] bg-mint">
-      <div className="@container relative z-10 min-h-34 p-5 pb-0 sm:min-h-46 sm:p-8 sm:pb-0">
-        {children}
+    <div className="scene relative overflow-hidden wrap-anywhere rounded-[1.75rem] bg-mint">
+      {sky && (
+        <>
+          <Sun />
+          <Birds className="top-6 right-19 w-12 sm:top-12 sm:right-[calc(6%+8.5rem)] sm:w-20" />
+        </>
+      )}
+      <div
+        className={`relative z-10 min-h-34 p-5 sm:min-h-46 sm:p-8 ${picture === null ? "" : "pb-0 sm:pb-0"} ${sky ? "max-sm:pt-18 sm:pr-[calc(6%+14rem)]" : ""}`}
+      >
+        <div className="@container">{children}</div>
       </div>
-      <div className={`relative ${heights[size]}`}>{picture}</div>
+      {picture !== null && (
+        <div className={`relative ${heights[size]}`}>{picture}</div>
+      )}
       {band}
     </div>
   );
@@ -42,9 +58,11 @@ export function LoadingScene({
   title,
   name,
   announce = true,
+  sky,
   band,
 }: {
   size: keyof typeof heights;
+  sky?: boolean;
   title?: string;
   /** What is loading. */
   name: string;
@@ -53,7 +71,7 @@ export function LoadingScene({
 }) {
   const heading = "min-h-lh font-semibold sm:text-lg";
   return (
-    <SceneFrame size={size} band={band}>
+    <SceneFrame size={size} sky={sky} band={band}>
       {title ? (
         <h2 className={heading}>{title}</h2>
       ) : (
@@ -82,9 +100,12 @@ export function FieldScene({
   note,
   fields,
   label,
+  sky = false,
   band,
 }: {
   size: keyof typeof heights;
+  /** With the sun and the birds in the sky, and no ground without fields. */
+  sky?: boolean;
   title: string;
   amount: string | null;
   currency: string;
@@ -99,6 +120,7 @@ export function FieldScene({
   return (
     <SceneFrame
       size={size}
+      sky={sky}
       band={band}
       picture={
         fields.length > 0 ? (
@@ -110,8 +132,9 @@ export function FieldScene({
             selected={selected}
             onSelect={setSelected}
             last={!band}
+            sun={!sky}
           />
-        ) : undefined
+        ) : sky ? null : undefined
       }
     >
       {/* The total's own words keep their place, so that nothing moves under the pointer. */}
@@ -136,6 +159,7 @@ function Slider({
   selected,
   onSelect,
   last,
+  sun,
 }: {
   label: string;
   total: string;
@@ -145,6 +169,7 @@ function Slider({
   onSelect: (index: number | null) => void;
   /** Whether it ends the tile, whose corners are round. */
   last: boolean;
+  sun: boolean;
 }) {
   const id = useId();
   const slider = useSceneSlider({
@@ -162,13 +187,15 @@ function Slider({
   const field = selected === null ? null : fields[selected];
   return (
     <>
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 100 100"
-        className="hills-sun absolute -top-10 right-4 size-17 overflow-visible fill-sun sm:-top-19 sm:right-[9%] sm:size-36"
-      >
-        <circle cx="50" cy="50" r="50" />
-      </svg>
+      {sun && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          className="hills-sun absolute -top-10 right-4 size-17 overflow-visible fill-sun sm:-top-19 sm:right-[9%] sm:size-36"
+        >
+          <circle cx="50" cy="50" r="50" />
+        </svg>
+      )}
       <div
         {...slider}
         aria-label={label}

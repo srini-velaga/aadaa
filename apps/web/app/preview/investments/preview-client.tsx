@@ -5,10 +5,25 @@ import {
   Investments,
   type InvestmentsProps,
 } from "../../components/investments";
-import { syntheticInvestments as data } from "../../components/investments/investments.fixtures";
+import {
+  brokerage,
+  missingPrice,
+  portfolio,
+  singleHolding,
+  syntheticInvestments as data,
+} from "../../components/investments/investments.fixtures";
 
 const scenarios: Record<string, InvestmentsProps> = {
   "Partial coverage": { state: "ready", name: "Brokerage", data },
+  "Several accounts": { state: "ready", name: "Portfolio", data: portfolio },
+  "Full account": { state: "ready", name: "Brokerage", data: brokerage },
+  "Missing price": { state: "ready", name: "Brokerage", data: missingPrice },
+  "Single holding": { state: "ready", name: "Brokerage", data: singleHolding },
+  "Balance only": {
+    state: "ready",
+    name: "Brokerage",
+    data: { ...brokerage, holdingsAsOf: null, positions: [], cash: null },
+  },
   "Still loading": { state: "loading" },
   "Nothing recorded": { state: "empty" },
   "Load failed": { state: "failed" },

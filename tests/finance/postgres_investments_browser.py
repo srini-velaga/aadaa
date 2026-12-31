@@ -33,46 +33,56 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
             main.get_by_role("heading", name="No investment accounts")
         ).to_be_visible()
 
-        with demo.begin() as conn:
-            add_account(conn, DEMO, 106, kind="investment")
         seed_portfolio(demo)
         add_unpriced_note(demo)
         page.reload()
-        unknown = main.get_by_role("region", name="Synthetic manual 106", exact=True)
-        expect(unknown).to_contain_text("Holdings are unknown")
-        expect(unknown.get_by_role("slider")).to_have_count(0)
+        # One account needs neither a choice nor a total of its own.
         account = main.get_by_role("region", name="Brokerage", exact=True)
-        expect(account).to_contain_text("$19,286.20")
-        expect(account).to_contain_text("Reported account value, Jan 1, 2026")
-        expect(account).to_contain_text("Positions and cash as of Dec 31, 2025")
+        expect(main.get_by_label("Investment account")).to_have_count(0)
+        expect(account).to_contain_text("Brokerage value$19,286.20")
+        expect(account).to_contain_text("Reported account value · Jan 1, 2026")
+        expect(account).to_contain_text("As of Dec 31, 2025")
+        expect(account).to_contain_text("The chart covers $17,786.20 of priced")
         response = page.request.get(f"{api_url}/v1/demo/accounts/{BROKERAGE}/holdings")
         assert response.ok
         # The page rounds partial coverage away from 100% to one decimal.
         ratio = Decimal(response.json()["holdings"]["coverage"])
         assert 0 < ratio < 1
         percent = (ratio * 100).quantize(Decimal("0.1"), rounding=ROUND_DOWN)
-        priced = account.get_by_role("region", name="How much has a price")
-        expect(priced).to_contain_text(f"{percent}%")
+        why = page.get_by_text("Why do the amounts differ?")
+        priced = account.get_by_role("group").filter(has=why)
+        why.click()
+        expect(priced).to_contain_text(f"which is {percent}%")
         expect(priced).to_contain_text("$17,786.20 of the $19,286.20 that was reported")
         expect(priced).to_contain_text("Private note has no price we can use")
 
-        table = account.get_by_role("table", name="Positions and cash")
-        rows = table.get_by_role("row")
+        rows = account.get_by_role("region", name="Holdings").get_by_role("listitem")
         fund = rows.filter(has_text="US stocks")
-        for value in ("105", "$100.00", "$10,500.00", "59.0%"):
-            expect(fund.get_by_role("cell", name=value)).to_have_count(1)
+        expect(fund).to_contain_text("$10,500.00")
+        expect(fund).to_contain_text("59.0%")
+        price = fund.get_by_text("$100.00", exact=True)
+        expect(price).to_be_hidden()
+        fund.locator("summary").press("Enter")
+        expect(price).to_be_visible()
+        expect(fund).to_contain_text("Units105")
         expect(rows.filter(has_text="Cash")).to_contain_text("$686.20")
         note = rows.filter(has_text="Private note")
+        note.locator("summary").press("Enter")
+        # One row is open at a time.
+        expect(price).to_be_hidden()
         expect(note).to_contain_text("Unpriced")
-        expect(note.get_by_role("cell", name="Unavailable")).to_have_count(3)
+        expect(note).to_contain_text("Price per unitUnavailable")
         expect(note).not_to_contain_text("%")
 
         fields = account.get_by_role("slider", name="Holdings in Brokerage")
-        expect(fields).to_have_attribute("aria-valuetext", "Brokerage: $19,286.20")
+        expect(fields).to_have_attribute(
+            "aria-valuetext", "Brokerage value: $19,286.20"
+        )
+        fields.focus()
         box = fields.bounding_box()
         fields.press("End")
         expect(fields).to_have_attribute("aria-valuenow", "4")
-        expect(account.locator(".scene")).to_contain_text("BrokerageCash$686.20")
+        expect(account.locator(".scene")).to_contain_text("Cash$686.20")
         fields.press("ArrowLeft")
         expect(fields).to_have_attribute(
             "aria-valuetext", "Bonds: $2,400.00. 13.5% of the priced holdings"
@@ -114,7 +124,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
             with demo.begin() as conn:
                 conn.exec_driver_sql("GRANT SELECT ON holdings TO finance_demo_reader")
         again.press("Enter")
-        expect(inline.get_by_role("table")).to_contain_text("Private note")
+        expect(inline.get_by_role("list")).to_contain_text("Private note")
         expect(inline).to_contain_text("Unpriced")
         expect(inline).to_contain_text(f"{percent}%")
         expect(inline.get_by_role("slider")).to_have_count(0)
@@ -126,4 +136,28 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         retry.press("Enter")
         expect(fund).to_be_visible()
         expect(priced).to_contain_text(f"{percent}%")
+
+        # With a second account the page opens on both, or on the one in the address.
+        with demo.begin() as conn:
+            add_account(conn, DEMO, 106, kind="investment")
+        page.goto(url + "/investments")
+        together = main.get_by_role("region", name="All investments", exact=True)
+        expect(together).to_contain_text("Portfolio value$19,286.20")
+        expect(together).to_contain_text("1 of 2 accounts")
+        expect(together).to_contain_text("Synthetic manual 106 has no reported value")
+        together.get_by_role("button", name=re.compile("^Brokerage")).click()
+        expect(fund).to_be_visible()
+        assert page.url == f"{url}/investments?account_id={BROKERAGE}"
+        page.reload()
+        expect(fund).to_be_visible()
+        picker = main.get_by_label("Investment account")
+        picker.select_option(label="Synthetic manual 106")
+        unknown = main.get_by_role("region", name="Synthetic manual 106", exact=True)
+        expect(unknown).to_contain_text("Holdings are unknown")
+        expect(unknown.get_by_role("slider")).to_have_count(0)
+        page.go_back()
+        expect(fund).to_be_visible()
+        page.go_back()
+        expect(together).to_contain_text("Portfolio value$19,286.20")
+        assert page.url == url + "/investments"
         browser.close()
