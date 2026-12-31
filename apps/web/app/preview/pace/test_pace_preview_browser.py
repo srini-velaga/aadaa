@@ -127,7 +127,7 @@ def test_two_days_are_a_list_and_no_chart(
     expect(page.get_by_role("slider")).to_have_count(0)
     expect(tile(page, "Merchants").get_by_role("listitem")).to_have_count(2)
     expect(tile(page, "Merchants")).to_contain_text("Maple Market1 payment")
-    expect(page.get_by_text("Partial: 1 of 2 accounts included")).to_be_visible()
+    expect(page.get_by_text("Partial: 1 of 3 accounts included")).to_be_visible()
     fits(page)
     # One month is no history to compare.
     view(page, "History").click()

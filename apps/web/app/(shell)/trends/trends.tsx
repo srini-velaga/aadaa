@@ -63,6 +63,7 @@ function onFragment(changed: () => void) {
   return () => removeEventListener("hashchange", changed);
 }
 
+const PAYS = new Set(["checking", "credit_card", "cash"]);
 const sections = ["Spending", "Cash flow", "Forecast"] as const;
 type Choice = (typeof sections)[number];
 
@@ -217,19 +218,26 @@ export function Trends({
     thisMonth.refresh(false);
     onReturn?.();
   });
+  // One part that is read again takes the others along, so that they still agree.
+  const [tries, countTries] = useState(0);
+  const version = returns + tries;
+  const readAgain = () => {
+    history.refresh(false);
+    countTries((n) => n + 1);
+  };
   const watches = useWatches(source.watches, returns);
   const forecast = useAnswers(
     section === "Forecast" ? section : undefined,
     source.loadAhead,
   );
   // Every comparison needs to know what is missing from the months before.
-  const recaps = useAnswers("recaps", source.loadRecaps, returns);
+  const recaps = useAnswers("recaps", source.loadRecaps, version);
   const { dialog, show, expand } = useCashFlow(source, {
     alerts: spendingAlerts,
     returnTo: section === "Spending" ? "Trends" : section,
     accounts: names,
     recaps,
-    version: returns,
+    version,
   });
   const paced = useAnswer(thisMonth.request);
   // The history is there for a month that nothing is known about yet, and where the pace
@@ -247,8 +255,13 @@ export function Trends({
   const covered = useAnswers(
     now ? month?.period : undefined,
     () => loadCoverage(source, month!, paced!.as_of),
-    returns,
+    version,
   );
+  // A house or a loan has a balance and nothing to spend.
+  const everyMonth = (id: string) => {
+    const kind = names?.find((account) => account.id === id)?.kind;
+    return !kind || PAYS.has(kind);
+  };
   const watchList = watches.report?.watches ?? [];
   const [asked, ask] = useState<Asked>();
   const [said, say] = useState("");
@@ -277,7 +290,7 @@ export function Trends({
           recaps={recaps}
           accounts={names}
           show={show}
-          version={returns}
+          version={version}
           section={section === "Cash flow" ? section : "Spending"}
           source={source}
           alerts={spendingAlerts}
@@ -293,12 +306,17 @@ export function Trends({
               ? {
                   month:
                     paced === undefined ? undefined : (month?.period ?? null),
+                  again: readAgain,
                   asOf: paced?.as_of,
                   known: paced?.days.findLast(({ spent }) => spent !== null)
                     ?.spent,
                   scene: (period) => (
                     <Section
                       {...thisMonth}
+                      retry={() => {
+                        thisMonth.retry();
+                        readAgain();
+                      }}
                       name="Spending this month"
                       fallback={<PaceScene />}
                       failureWrapper={Frame}
@@ -309,11 +327,9 @@ export function Trends({
                           key={report.month}
                           pace={report}
                           period={period}
-                          silent={
-                            covered.answer?.warnings.find(
-                              ({ code }) => code === "missing_transactions",
-                            )?.account_ids
-                          }
+                          silent={covered.answer?.warnings
+                            .find(({ code }) => code === "missing_transactions")
+                            ?.account_ids.filter(everyMonth)}
                           accounts={names}
                           onOpen={source.openTransactions}
                         />
@@ -353,7 +369,7 @@ export function Trends({
                     accounts={names}
                     period={period}
                     asOf={asOf}
-                    version={returns}
+                    version={version}
                     known={
                       now && period.period === month?.period
                         ? covered
@@ -379,7 +395,7 @@ export function Trends({
                 flow={history.request}
                 accounts={names}
                 expand={expand}
-                version={returns}
+                version={version}
               />
             )}
           </details>

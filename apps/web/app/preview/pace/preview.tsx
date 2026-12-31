@@ -44,6 +44,7 @@ const flow = {
   cards_to_review: 0,
 };
 
+const HOUSE = { id: "house", name: "Synthetic house", kind: "other_asset" };
 const LATER = AS_OF.replace(":25:", ":30:");
 /** What fails works the second time, and an import can finish while the page is open. */
 function later(recap: string) {
@@ -94,13 +95,17 @@ function start(name: string, recap: string) {
       recap === "two-days"
         ? {
             ...flow,
-            coverage: { ...flow.coverage, total: 2, unavailable: [CARD] },
+            coverage: {
+              ...flow.coverage,
+              total: 3,
+              unavailable: [CARD, HOUSE.id],
+            },
             warnings: [
               {
                 code: "missing_transactions" as const,
-                count: 1,
-                message: "1 account has no transactions in this range.",
-                account_ids: [CARD],
+                count: 2,
+                message: "2 accounts have no transactions in this range.",
+                account_ids: [CARD, HOUSE.id],
                 transaction_ids: [],
               },
             ],
@@ -140,7 +145,9 @@ function start(name: string, recap: string) {
     flow: source.loadCashFlow(),
     alerts: source.loadAlerts(),
     accounts: Promise.resolve(
-      accounts.map((account) => ({ ...account })) as never,
+      (recap === "two-days" ? [...accounts, HOUSE] : accounts).map(
+        (account) => ({ ...account }),
+      ) as never,
     ),
     pace: name === "loading" ? slowly() : Promise.resolve(pace(name)),
   };

@@ -270,6 +270,8 @@ export function View({
   now?: {
     /** Undefined while it loads, and null where it could not be loaded. */
     month?: string | null;
+    /** Reads all of the page again, and keeps what is there until then. */
+    again: () => void;
     /** When the scene was worked out. */
     asOf?: string;
     /** The amount in the scene. */
@@ -490,16 +492,6 @@ export function View({
     Date.parse(now.asOf) - Date.parse(answer.as_of) > SAME_TIME;
   const lastMonth =
     !!now?.month && !!answer && answer.as_of.slice(0, 7) < now.month;
-  const differs =
-    now?.known != null && Number(p?.spending ?? NaN) !== Number(now.known);
-  const caughtUp = useRef<string>(undefined);
-  useEffect(() => {
-    if (!outrun || !(lastMonth || differs) || reading || behind) return;
-    // Once for each, because an answer can come from a cache.
-    if (caughtUp.current === now?.asOf) return;
-    caughtUp.current = now?.asOf;
-    retry();
-  });
   const group = key
     ? [...sides.left, ...sides.right].find((row) =>
         row.items?.some((item) => item.key === key),
@@ -849,8 +841,8 @@ export function View({
           <div className={tile + " min-h-80"}>
             <Pending
               name="Spending"
-              failed={answer === null || old || (lastMonth && !reading)}
-              retry={retry}
+              failed={answer === null || (!reading && (old || lastMonth))}
+              retry={answer && now ? now.again : retry}
             />
           </div>
         ) : !p ? (
