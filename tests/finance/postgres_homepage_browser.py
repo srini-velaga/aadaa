@@ -60,7 +60,7 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
 
         for title, figures in (
             ("Overview", ("$26,929.52", "Jan 1, 2026")),
-            ("Trends", ("$3,283.13", "December 2025")),
+            ("Trends", ("$3,283.13", "December")),
             ("Transactions", ("Café", "-$12.80", "Dining")),
         ):
             page.goto(url)

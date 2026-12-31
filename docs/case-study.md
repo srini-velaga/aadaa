@@ -15,13 +15,13 @@ I always needed a place where I can dive deep into my personal finances: my spen
 
 ## A two-minute walkthrough
 
-1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $26,929.52, and the page says that 5 of 5 accounts are included. The sample year is complete. With a real bank that stops answering, the same line says "Partial", and the missing account is left out instead of counted as zero.
+1. **Open the [overview](https://aadaa-seven.vercel.app/overview).** Net worth is $26,929.52 from 5 accounts. The sample year is complete. With a real bank that stops answering, the same line says "4 of 5 accounts included", and the missing account is left out instead of counted as zero.
 2. **Look at the net worth hills.** Hover, tap or use the arrow keys to read each month. A month without a balance would be a pale gap marked "No data", with no line across it.
-3. **Open [Accounts](https://aadaa-seven.vercel.app/accounts).** The four accounts and the card add up to the figure on the overview, and the $642.18 owed on the card is taken off. Use the browser's back button to return to the overview.
-4. **Open [Trends](https://aadaa-seven.vercel.app/trends) and select Dining.** It shows the last six months, and "View 4 purchases" opens the transaction list with the same dates and category, so a category total can be traced to its rows.
+3. **Read the accounts below them.** The four accounts add up, and the $642.18 owed on the card is taken off. Select one to see its transactions.
+4. **Open [Trends](https://aadaa-seven.vercel.app/trends) and select Dining.** It shows six months, and "View 4 purchases" opens the transaction list with the same dates and category, so a category total can be traced to its rows.
 5. **Go back and select "Forecast".** The sample year makes January likely to cost $2,319, of which $1,701 is recurring. Select "All recurring", then "City Power", to see the bills that its estimate comes from.
 6. **Open [Transactions](https://aadaa-seven.vercel.app/transactions) and find a card payment.** Its amount is gray, and a small sign names the other account. Select it for the reason: the purchases on the card are already counted.
-7. **Open [Investments](https://aadaa-seven.vercel.app/investments).** Three funds and cash explain all of the $17,786.20 that the brokerage reports. A holding without a price would be listed as unavailable, and the page would say how much of the account has one.
+7. **Open [Investments](https://aadaa-seven.vercel.app/investments).** Three funds and cash explain all of the $17,786.20 that the brokerage reports. A holding without a price would be listed as "Unpriced", and the page would say how much of the account has one.
 
 ![Overview page: net worth $26,929.52 on January 1, 2026, drawn as hills over the twelve months before](case-study/overview.png)
 
@@ -29,7 +29,7 @@ I always needed a place where I can dive deep into my personal finances: my spen
 
 ![Trends page: $3,283.13 spent by December 31, 2025. That is $959.73 above the usual $2,323.40, drawn as a black hill that ends above a dashed line for the usual month](case-study/trends.png)
 
-*December against a usual month. The categories follow below, and each leads to the purchases behind it.*
+*December against a usual month. Categories and top merchants follow below, and each leads to the purchases behind it.*
 
 ![Transactions page: moves between own accounts and card payments have gray amounts, each with a small sign that says why](case-study/transactions.png)
 
