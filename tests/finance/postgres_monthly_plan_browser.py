@@ -69,27 +69,31 @@ def test_the_plan_is_set_up_read_and_turned_off(
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
         tile = page.get_by_role("region", name="Monthly plan")
-        forecast = page.get_by_role("button", name="Forecast")
+
+        def planning() -> None:
+            """Open the part of the forecast that is closed at first."""
+            page.get_by_role("button", name="Forecast", exact=True).click()
+            page.get_by_text("Optional · Savings goals").click()
 
         # An older API does not have it, so there is nothing to show.
         page.route(
             PLAN, lambda route: route.fulfill(status=404, json={"detail": "Not Found"})
         )
         page.goto(url + "/trends")
-        forecast.click()
-        expect(page.get_by_role("region", name="Forecast")).to_be_visible()
+        planning()
+        expect(page.get_by_role("region", name="Upcoming")).to_be_visible()
         expect(tile).to_have_count(0)
         page.unroute(PLAN)
         page.route(PLAN, lambda route: route.abort())
         page.goto(url + "/trends")
-        forecast.click()
+        planning()
         again = tile.get_by_role("button", name=re.compile("Try again"))
         expect(again).to_be_visible()
         page.unroute(PLAN)
         again.click()
 
         # Pay from a file has no category yet, so it is not found.
-        income = page.get_by_role("region", name="Expected income")
+        income = page.get_by_role("region", name="Paydays")
         expect(income).to_contain_text("after three similar deposits")
         income.get_by_role("link", name="See those without a category").click()
         page.wait_for_url(url + "/transactions")
@@ -98,7 +102,7 @@ def test_the_plan_is_set_up_read_and_turned_off(
         chosen = page.get_by_label("Category", exact=True)
         expect(chosen).to_have_value("uncategorized")
         page.goto(url + "/trends")
-        forecast.click()
+        planning()
 
         # Without a payday, the owner has to say that none is expected.
         start = tile.get_by_role("button", name="Set up a plan")
@@ -132,7 +136,7 @@ def test_the_plan_is_set_up_read_and_turned_off(
             )
             save_goal(conn, FIRST, goal)
         page.reload()
-        forecast.click()
+        planning()
         start.click()
         for each in ("ACME CORP PAYROLL", "Oak Homes", "Emergency fund"):
             expect(form).to_contain_text(each)
@@ -183,7 +187,7 @@ def test_the_plan_is_set_up_read_and_turned_off(
         goals.get_by_role("button", name=re.compile("^Emergency fund")).click()
         goals.get_by_role("button", name="Pause").click()
         expect(savings).to_contain_text("$0.00")
-        ahead = page.get_by_role("region", name="Next 30 days")
+        ahead = page.get_by_role("region", name="Upcoming")
         ahead.get_by_role("button", name="Plan a payment or transfer").click()
         plan = ahead.get_by_role("form")
         plan.get_by_label("Amount").fill("400")
@@ -193,7 +197,7 @@ def test_the_plan_is_set_up_read_and_turned_off(
         with admin.begin() as conn:
             record(conn, FIRST, "car", "-90000", merchant="Cars", posted_on=now())
         page.reload()
-        forecast.click()
+        planning()
         expect(tile).to_contain_text("Over plan by")
         assert fits(page)
         picture("over")

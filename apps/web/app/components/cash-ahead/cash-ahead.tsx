@@ -2,12 +2,26 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { dayLabel } from "../cash-flow-view/model";
+import {
+  Bills,
+  billsSoon,
+  DateBox,
+  UPCOMING,
+  UpcomingTile,
+  upcomingRow,
+} from "../forecast/upcoming";
 import { useSceneSlider } from "../hills/use-scene-slider";
 import { money, signed } from "../overview/format";
-import { BigAmount, linkClass, Tile } from "../overview/tile";
-import { actionClass, Outcome } from "../planning/outcome";
+import {
+  paymentLink,
+  type OpenPayment,
+  type Recurring,
+} from "../overview/payments";
+import { BigAmount, linkClass, LoadingTile, Tile } from "../overview/tile";
+import { actionClass, OutOfDate, Outcome } from "../planning/outcome";
 import { localToday } from "../bills/draft";
 import { useChanges } from "../planning/use-changes";
 import { useNewVersion, useVersionedAnswers } from "../planning/use-version";
@@ -18,6 +32,7 @@ import {
   SECONDARY_BUTTON_CLASS,
 } from "../transactions/transactions.styles";
 import {
+  belowZero,
   canPayFrom,
   daysOf,
   drawSteps,
@@ -30,9 +45,13 @@ import {
   missed,
   missedText,
   movementName,
+  movingDays,
   movementNote,
   nameOf,
   planName,
+  sameDue,
+  listsMoves,
+  stillDue,
   stored,
   unseen,
   WIDTH,
@@ -42,14 +61,27 @@ import {
   type CashAhead,
   type CashAheadSource,
   type DayAhead,
+  type Moving,
   type Planned,
 } from "./model";
 import { PlanForm } from "./plan-form";
 
-const NAME = "Next 30 days";
+const NAME = "Projected balance";
 type Changes = ReturnType<typeof useChanges<CashAhead>>;
 
-/** Loads by itself, so that a forecast never waits for it. */
+/** Where the parts go that are not beside the balance. */
+interface Places {
+  warning: HTMLElement | null;
+  upcoming: HTMLElement | null;
+}
+interface Known {
+  recurring?: Recurring;
+  open?: OpenPayment;
+  /** What is upcoming where no account can show it. */
+  bills?: ReactNode;
+}
+
+/** Loads by itself, so that an estimate never waits for it. */
 export function CashAheadTile({
   source,
   accounts,
@@ -57,6 +89,7 @@ export function CashAheadTile({
   onArrived,
   version,
   onChange,
+  ...rest
 }: {
   source: CashAheadSource;
   accounts: Accounts;
@@ -68,20 +101,42 @@ export function CashAheadTile({
   version: number;
   /** Something was planned that other figures may use. */
   onChange?: () => void;
-}) {
+} & Places &
+  Known) {
   const { answer, retry } = useVersionedAnswers(NAME, source.load, version);
-  if (answer?.list === "none") return null;
-  if (!answer)
+  const { bills, recurring, open, upcoming } = rest;
+  if (answer === undefined)
     return (
-      <Tile name={NAME}>
-        {answer === undefined ? (
-          <p role="status" className="min-h-96 text-sm leading-6 text-muted">
+      <>
+        <Tile name={NAME}>
+          <p role="status" className="min-h-72 text-sm leading-6 text-muted">
             Loading the next 30 days…
           </p>
-        ) : (
-          <Retry name={NAME} retry={retry} />
+        </Tile>
+        {upcoming &&
+          createPortal(
+            <LoadingTile name={UPCOMING} announce={false} />,
+            upcoming,
+          )}
+      </>
+    );
+  if (!answer || answer.list === "none")
+    return (
+      <>
+        {!answer && (
+          <Tile name={NAME}>
+            <Retry name={NAME} retry={retry} />
+          </Tile>
         )}
-      </Tile>
+        {bills &&
+          upcoming &&
+          createPortal(
+            <UpcomingTile recurring={recurring} open={open}>
+              {bills}
+            </UpcomingTile>,
+            upcoming,
+          )}
+      </>
     );
   return (
     <Ahead
@@ -93,6 +148,7 @@ export function CashAheadTile({
       version={version}
       about={answer.about}
       onChange={onChange}
+      {...rest}
     />
   );
 }
@@ -196,47 +252,59 @@ function Chart({
   );
 }
 
-/** What one day starts with, what moves, and what is left. */
+/** What a day starts with and what is left, and what can be done about it. */
 function Day({
   day,
+  name,
   accounts,
+  open,
   children,
 }: {
-  day: DayAhead;
+  day: Moving;
+  name: string;
   accounts: Accounts;
-  children: (id: string) => React.ReactNode;
+  open?: OpenPayment;
+  children: (id: string) => ReactNode;
 }) {
-  const row = "flex justify-between gap-3 py-2";
+  const row = "flex justify-between gap-3 border-t border-ink/10 py-2";
+  const plans = day.movements.filter(({ kind }) => kind === "planned").length;
   return (
-    <dl className="px-3 pb-3 text-sm tabular-nums">
-      <div className={row}>
-        <dt className="text-muted">Before</dt>
-        <dd>{money(day.start)}</dd>
-      </div>
-      {day.movements.map((movement) => (
-        <div
-          key={movement.kind + movement.id}
-          className="border-t border-ink/10"
-        >
+    <div className="px-3 pb-3 text-sm">
+      {day.start !== undefined && day.end !== undefined && (
+        <dl className="tabular-nums">
           <div className={row}>
-            <dt className="min-w-0">
-              {movementName(movement, accounts)}
-              <span className="block text-xs leading-5 text-muted">
-                {movementNote(movement)}
-              </span>
-            </dt>
-            <dd className="shrink-0">
-              {signed(movement.amount, money(movement.amount))}
-            </dd>
+            <dt className="text-muted">{name} before</dt>
+            <dd>{money(day.start)}</dd>
           </div>
-          {movement.kind === "planned" && children(movement.id)}
-        </div>
-      ))}
-      <div className={row + " border-t border-ink/10 font-semibold"}>
-        <dt>End of the day</dt>
-        <dd>{money(day.end)}</dd>
-      </div>
-    </dl>
+          <div className={row + " font-semibold"}>
+            <dt>Projected after</dt>
+            <dd>{money(day.end)}</dd>
+          </div>
+        </dl>
+      )}
+      {day.movements.map((movement) =>
+        movement.kind === "bill" ? (
+          <Link
+            key={movement.kind + sameDue(movement)}
+            {...paymentLink(movement.id, open)}
+            className={linkClass + " flex min-h-11 w-fit items-center"}
+          >
+            Open {movement.name || "this bill"}
+          </Link>
+        ) : (
+          movement.kind === "planned" && (
+            <div key={movement.kind + sameDue(movement)}>
+              {plans > 1 && (
+                <p className="pt-2 font-medium">
+                  {movementName(movement, accounts)}
+                </p>
+              )}
+              {children(movement.id)}
+            </div>
+          )
+        ),
+      )}
+    </div>
   );
 }
 
@@ -315,6 +383,11 @@ function Ahead({
   version,
   about,
   onChange,
+  warning,
+  upcoming,
+  recurring,
+  open: openPayment,
+  bills,
 }: {
   initial: CashAhead;
   source: CashAheadSource;
@@ -325,7 +398,8 @@ function Ahead({
   /** The version that `initial` is about. */
   about: number;
   onChange?: () => void;
-}) {
+} & Places &
+  Known) {
   const id = useId();
   const changes = useChanges(initial, source.load);
   const { list, place, editing, edit, close, saveForm, readAgain, button } =
@@ -337,12 +411,13 @@ function Ahead({
   const [account, setAccount] = useState(first);
   const [day, setDay] = useState<string>();
   const [open, setOpen] = useState<string>();
+  const balance = useRef<HTMLDivElement>(null);
   // Someone who came from an account sees it at once, also when it is far below.
   useEffect(() => {
     if (!first) return;
-    place.current?.scrollIntoView({ block: "center" });
+    balance.current?.scrollIntoView({ block: "center" });
     onArrived();
-  }, [first, onArrived, place]);
+  }, [first, onArrived]);
 
   const current =
     list.accounts.find(({ account_id }) => account_id === account) ??
@@ -374,159 +449,333 @@ function Ahead({
     accounts?.find(
       (each) => each.id === current?.account_id && canPayFrom(each),
     ) ?? accounts?.find(canPayFrom);
+  const low = list.accounts.flatMap((each) => {
+    const owner = accounts?.find(({ id }) => id === each.account_id)?.name;
+    const text = belowZero(each, owner ?? "One account");
+    return text ? [{ ...text, id: each.account_id }] : [];
+  });
+  const moving = current ? movingDays(current) : [];
+  const here = new Set(current?.movements.map(sameDue));
+  const known = !!current && listsMoves(current, recurring);
+  const soon = recurring && billsSoon(recurring);
+  // Such as those that a card pays.
+  const others = (soon ?? []).filter(
+    ({ due, payment }) =>
+      !here.has(sameDue(due)) &&
+      stillDue(due, payment, list, accounts, recurring),
+  );
+  const elsewhere = known ? others : [];
+  const nothing =
+    soon?.length === 0 &&
+    list.accounts.every(({ movements }) => !movements.length);
+  const note = accounts ? `${name} · Next 30 days` : "Next 30 days";
   return (
-    <Tile
-      name={NAME}
-      action={
-        list.accounts.length > 1 && (
-          <div className="w-full sm:w-auto">
-            <label htmlFor={`${id}-account`} className="sr-only">
-              Account
-            </label>
-            <select
-              id={`${id}-account`}
-              value={current?.account_id}
-              onChange={(event) => {
-                setAccount(event.target.value);
-                setDay(undefined);
-                setOpen(undefined);
-                leaveDay();
-              }}
-              className={INPUT_CLASS + " mt-0"}
-            >
-              {list.accounts.map(({ account_id }) => (
-                <option key={account_id} value={account_id}>
-                  {nameOf(accounts, account_id)}
-                </option>
-              ))}
-            </select>
-          </div>
-        )
-      }
-      note={list.accounts.length === 1 && accounts ? name : undefined}
-    >
-      <div ref={place} className="mt-3 wrap-anywhere">
-        {asked.length > 0 && (
-          <ul aria-label="Did these happen?" className="mb-4 space-y-2">
-            {asked.map((each) => (
-              <li key={each.id} className={NOTICE_BOX_CLASS + " flex-col"}>
-                <p>
-                  {planName(each, accounts)}, {money(each.amount)},{" "}
-                  {missedText(each)} It does not count any more.
-                </p>
-                {actions(each)}
-              </li>
-            ))}
-          </ul>
-        )}
-        {!current ? (
-          <NoAccount />
-        ) : current.withheld ? (
-          <p className="text-sm text-muted">
-            {withheldText(current)}{" "}
-            {current.withheld !== "currency" && (
-              <Link
-                href="/overview#accounts"
-                prefetch={false}
-                className={linkClass}
+    <>
+      <Tile
+        name={NAME}
+        // The choice of an account names it.
+        note={list.accounts.length > 1 ? "Next 30 days" : current && note}
+        action={
+          list.accounts.length > 1 && (
+            <div className="w-full sm:w-auto">
+              <label htmlFor={`${id}-account`} className="sr-only">
+                Account
+              </label>
+              <select
+                id={`${id}-account`}
+                value={current?.account_id}
+                onChange={(event) => {
+                  setAccount(event.target.value);
+                  setDay(undefined);
+                  setOpen(undefined);
+                  leaveDay();
+                }}
+                className={INPUT_CLASS + " mt-0"}
               >
-                Open Accounts
-              </Link>
-            )}
-          </p>
-        ) : (
-          <Figures
-            key={current.account_id}
-            name={name}
-            ahead={current}
-            accounts={accounts}
-            day={day}
-            pick={setDay}
-            open={open}
-            setOpen={(next) => {
-              setOpen(next);
-              leaveDay();
-            }}
-            plan={(id) => actions(list.planned.find((each) => each.id === id))}
-          />
-        )}
-        {next.length > 0 && (
-          <details className="group mt-2">
-            <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2">
-              {next.length} {far ? "planned for later" : "more planned"}
-              <ChevronRight
-                size={18}
-                aria-hidden
-                className="shrink-0 group-open:rotate-90"
-              />
-            </summary>
-            <ul className="divide-y divide-ink/10 text-sm">
-              {next.map((each) => (
-                <li key={each.id} className="pt-2">
-                  <p className="flex justify-between gap-3">
-                    <span>
-                      {planName(each, accounts)}
-                      <span className="block text-xs leading-5 text-muted">
-                        {dayLabel(each.due_on)}
-                        {each.state === "pending" && ", pending"}
-                        {each.state === "left" && ", on its way"}
-                      </span>
-                    </span>
-                    <span className="tabular-nums">{money(each.amount)}</span>
-                  </p>
-                  {actions(each)}
+                {list.accounts.map(({ account_id }) => (
+                  <option key={account_id} value={account_id}>
+                    {nameOf(accounts, account_id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )
+        }
+      >
+        {changes.old && <OutOfDate {...changes} />}
+        <div ref={balance} className="mt-3">
+          {!current ? (
+            <NoAccount />
+          ) : current.withheld ? (
+            <p className="text-sm text-muted">
+              {withheldText(current)}{" "}
+              {current.withheld !== "currency" && (
+                <Link
+                  href="/overview#accounts"
+                  prefetch={false}
+                  className={linkClass}
+                >
+                  Open Accounts
+                </Link>
+              )}
+            </p>
+          ) : (
+            <Figures
+              key={current.account_id}
+              name={name}
+              ahead={current}
+              day={day}
+              pick={setDay}
+            />
+          )}
+        </div>
+      </Tile>
+      {warning &&
+        createPortal(
+          low.length > 0 && (
+            <ul
+              aria-label="Below zero"
+              className="space-y-1 rounded-[1.25rem] bg-caution px-4 py-3 leading-6 text-warning"
+            >
+              {low.map(({ id, falls, then }) => (
+                <li key={id}>
+                  <strong>{falls}</strong> {then}
                 </li>
               ))}
+              {changes.old && <li>This may be out of date.</li>}
             </ul>
-          </details>
+          ),
+          warning,
         )}
-        {from &&
-          accounts &&
-          (editing === "new" ? (
-            <PlanForm
-              start={{ from: from.id, to: "", amount: "", dueOn: "" }}
-              accounts={accounts}
-              save={(input) =>
-                saveForm("new", source.save(input), {
-                  done: "The plan is saved.",
-                  undo: () => source.remove(input.id),
-                })
-              }
-              onCancel={() => close("new")}
-            />
-          ) : (
-            <button
-              data-focus="new"
-              className={SECONDARY_BUTTON_CLASS + " mt-3"}
-              {...button(() => edit("new"))}
-            >
-              Plan a payment or transfer
-            </button>
-          ))}
-        <Outcome {...changes} />
-      </div>
-    </Tile>
+      {upcoming &&
+        createPortal(
+          <UpcomingTile
+            note={known ? note : undefined}
+            recurring={recurring}
+            open={openPayment}
+          >
+            <div ref={place}>
+              {asked.length > 0 && (
+                <ul aria-label="Did these happen?" className="mt-3 space-y-2">
+                  {asked.map((each) => (
+                    <li
+                      key={each.id}
+                      className={NOTICE_BOX_CLASS + " flex-col"}
+                    >
+                      <p>
+                        {planName(each, accounts)}, {money(each.amount)},{" "}
+                        {missedText(each)} It does not count any more.
+                      </p>
+                      {actions(each)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(!known || !recurring) &&
+                (recurring && current ? (
+                  <Bills soon={others} open={openPayment} />
+                ) : (
+                  bills
+                ))}
+              {moving.length > 0 && (
+                <ul aria-label="Days with movements" className="-mx-3 mt-2">
+                  {moving.map((each) => {
+                    if (!opens(each))
+                      return (
+                        <li key={each.day}>
+                          <div
+                            className={upcomingRow + " hover:bg-transparent"}
+                          >
+                            <DayRow day={each} accounts={accounts} />
+                          </div>
+                        </li>
+                      );
+                    const shown = open === each.day;
+                    return (
+                      <li
+                        key={each.day}
+                        className={shown ? "rounded-[1.125rem] bg-page" : ""}
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={shown}
+                          className={upcomingRow}
+                          onClick={() => {
+                            setOpen(shown ? undefined : each.day);
+                            setDay(each.day);
+                            leaveDay();
+                          }}
+                        >
+                          <DayRow day={each} accounts={accounts} />
+                        </button>
+                        {shown && (
+                          <Day
+                            day={each}
+                            name={name}
+                            accounts={accounts}
+                            open={openPayment}
+                          >
+                            {(plan) =>
+                              actions(
+                                list.planned.find(({ id }) => id === plan),
+                              )
+                            }
+                          </Day>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {known && !moving.length && (
+                <p className="mt-2 text-sm text-muted">
+                  {nothing
+                    ? "No scheduled payments or confirmed paydays yet."
+                    : "Nothing is scheduled for this account."}
+                </p>
+              )}
+              {elsewhere.length > 0 && (
+                <details className="group/more mt-1">
+                  <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2">
+                    {elsewhere.length === 1
+                      ? "1 bill from another account"
+                      : `${elsewhere.length} bills from other accounts`}
+                    <ChevronRight
+                      size={18}
+                      aria-hidden
+                      className="shrink-0 group-open/more:rotate-90"
+                    />
+                  </summary>
+                  <Bills soon={elsewhere} open={openPayment} />
+                </details>
+              )}
+              {next.length > 0 && (
+                <details className="group mt-2">
+                  <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2">
+                    {next.length} {far ? "planned for later" : "more planned"}
+                    <ChevronRight
+                      size={18}
+                      aria-hidden
+                      className="shrink-0 group-open:rotate-90"
+                    />
+                  </summary>
+                  <ul className="divide-y divide-ink/10 text-sm">
+                    {next.map((each) => (
+                      <li key={each.id} className="pt-2">
+                        <p className="flex justify-between gap-3">
+                          <span>
+                            {planName(each, accounts)}
+                            <span className="block text-xs leading-5 text-muted">
+                              {dayLabel(each.due_on)}
+                              {each.state === "pending" && ", pending"}
+                              {each.state === "left" && ", on its way"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">
+                            {money(each.amount)}
+                          </span>
+                        </p>
+                        {actions(each)}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {from &&
+                accounts &&
+                (editing === "new" ? (
+                  <PlanForm
+                    start={{ from: from.id, to: "", amount: "", dueOn: "" }}
+                    accounts={accounts}
+                    save={(input) =>
+                      saveForm("new", source.save(input), {
+                        done: "The plan is saved.",
+                        undo: () => source.remove(input.id),
+                      })
+                    }
+                    onCancel={() => close("new")}
+                  />
+                ) : (
+                  <button
+                    data-focus="new"
+                    className={SECONDARY_BUTTON_CLASS + " mt-3"}
+                    {...button(() => edit("new"))}
+                  >
+                    Plan a payment or transfer
+                  </button>
+                ))}
+              <Outcome {...changes} />
+            </div>
+          </UpcomingTile>,
+          upcoming,
+        )}
+    </>
   );
 }
 
+/** Without a balance, only a bill or a plan has something to open. */
+const opens = ({ start, movements }: Moving) =>
+  start !== undefined ||
+  movements.some(({ kind }) => kind === "bill" || kind === "planned");
+
+/** The day with all that moves on it. */
+function DayRow({ day, accounts }: { day: Moving; accounts: Accounts }) {
+  return (
+    <>
+      <DateBox day={day.day} />
+      <span className="min-w-0 flex-1 space-y-2">
+        {day.movements.map((movement) => (
+          <span
+            key={movement.kind + sameDue(movement)}
+            className="flex flex-wrap items-center justify-between gap-x-3"
+          >
+            <span className="min-w-0">
+              <span className="block font-semibold">
+                {movementName(movement, accounts)}
+              </span>
+              <span className="block text-sm text-muted">
+                {movementNote(movement)}
+              </span>
+            </span>
+            <span
+              className={
+                "ml-auto font-bold tabular-nums" +
+                (isNegative(movement.amount) ? "" : " text-action")
+              }
+            >
+              {movement.about && "about "}
+              {signed(movement.amount, money(movement.amount))}
+            </span>
+          </span>
+        ))}
+        {day.end !== undefined && isNegative(day.end) && (
+          <span className="block text-sm font-semibold text-error">
+            Below zero after this
+          </span>
+        )}
+      </span>
+      {opens(day) && (
+        <ChevronRight
+          size={20}
+          aria-hidden
+          className="shrink-0 text-muted group-aria-expanded:rotate-90"
+        />
+      )}
+    </>
+  );
+}
+
+/** The balance alone, with the day that the chart has picked. */
 function Figures({
   name,
   ahead,
-  accounts,
   day,
   pick,
-  open,
-  setOpen,
-  plan,
 }: {
   name: string;
   ahead: AccountAhead;
-  accounts: Accounts;
   day?: string;
   pick: (day: string) => void;
-  open?: string;
-  setOpen: (day?: string) => void;
-  plan: (id: string) => React.ReactNode;
 }) {
   const days = daysOf(ahead);
   const summary = headline(ahead);
@@ -534,97 +783,50 @@ function Figures({
   const chosen = days.findIndex((each) => each.day === day);
   const picked = chosen < 0 ? Math.max(lowest, 0) : chosen;
   const shown = days[picked];
-  const moving = days.filter(({ movements }) => movements.length);
   const notes = leftOut(ahead);
+  const { since, movements } = ahead;
   if (!summary) return null;
   return (
     <>
-      <p className="text-sm text-muted">{summary.label}</p>
-      <p className="mt-1">
-        <BigAmount amount={summary.amount} className="text-4xl sm:text-5xl" />
-      </p>
-      {summary.note && (
-        <p className="mt-2 text-sm font-semibold">{summary.note}</p>
-      )}
-      <p className="mt-1 text-sm text-muted">
-        {money(ahead.today)} today, from the balance of{" "}
+      <p className="text-sm text-muted">
+        Starting balance {money(ahead.today)} ·{" "}
         {dayLabel(ahead.balance_on ?? "")}
-        {ahead.since.length > 0 &&
-          ` and ${ahead.since.length} ${ahead.since.length === 1 ? "transaction" : "transactions"} since`}
+        {since.length > 0 &&
+          `, with ${since.length} ${since.length === 1 ? "transaction" : "transactions"} since`}
       </p>
-      <Chart
-        name={name}
-        days={days}
-        picked={picked}
-        pick={(i) => pick(days[i].day)}
-      />
-      <p className="mt-2 flex min-h-lh justify-between gap-3 text-sm">
-        <span>
-          {dayLabel(shown.day)}
-          {!shown.movements.length && ", nothing expected"}
-        </span>
-        <span className="font-semibold">{money(shown.end)}</span>
-      </p>
-      {moving.length ? (
-        <ul aria-label="Days with movements" className="-mx-3 mt-2">
-          {moving.map((each) => {
-            const current = open === each.day;
-            const [one, ...others] = each.movements;
-            return (
-              <li
-                key={each.day}
-                className={current ? "rounded-[1.125rem] bg-page" : ""}
-              >
-                <button
-                  type="button"
-                  aria-expanded={current}
-                  className="group flex min-h-13 w-full items-center gap-3 rounded-[1.125rem] p-3 text-left hover:bg-page focus-visible:outline-2"
-                  onClick={() => {
-                    setOpen(current ? undefined : each.day);
-                    pick(each.day);
-                  }}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">
-                      {movementName(one, accounts)}
-                      {others.length > 0 && ` and ${others.length} more`}
-                    </span>
-                    <span className="block text-sm text-muted">
-                      {dayLabel(each.day)}
-                    </span>
-                  </span>
-                  <span className="text-right font-bold tabular-nums">
-                    {money(each.end)}
-                    {isNegative(each.end) && (
-                      <span className="block text-xs font-semibold text-error">
-                        Below zero
-                      </span>
-                    )}
-                  </span>
-                  <ChevronRight
-                    size={20}
-                    aria-hidden
-                    className="shrink-0 text-muted group-aria-expanded:rotate-90"
-                  />
-                </button>
-                {current && (
-                  <Day day={each} accounts={accounts}>
-                    {plan}
-                  </Day>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="mt-2 text-sm text-muted">
-          Nothing with a date is known for this account yet.
-        </p>
+      {movements.length > 0 && (
+        <>
+          <p className="mt-3">
+            <BigAmount
+              amount={summary.amount}
+              className="text-3xl sm:text-4xl"
+            />
+          </p>
+          <p className="mt-1 text-sm text-muted">{summary.label}</p>
+          <Chart
+            name={name}
+            days={days}
+            picked={picked}
+            pick={(i) => pick(days[i].day)}
+          />
+          <p className="mt-2 flex min-h-lh justify-between gap-3 text-sm">
+            <span>
+              {dayLabel(shown.day)}
+              {!shown.movements.length && ", nothing expected"}
+            </span>
+            <span className="font-semibold">{money(shown.end)}</span>
+          </p>
+        </>
       )}
+      <p className="mt-3 text-sm text-muted">
+        {movements.length
+          ? "Only scheduled payments and confirmed paydays are included. Everyday spending is excluded."
+          : "Nothing with a date is known for this account yet, so there is nothing to project."}
+      </p>
       <details className="group">
         <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1 text-sm text-muted focus-visible:outline-2 focus-visible:outline-offset-2">
-          Everyday spending is not in this
-          {notes.length > 0 && `, and ${notes.length} more`}
+          What counts
+          {notes.length > 0 && `, and ${notes.length} left out`}
           <ChevronRight
             size={18}
             aria-hidden
@@ -635,10 +837,7 @@ function Figures({
           {notes.map((note) => (
             <li key={note}>{note}</li>
           ))}
-          <li>
-            Groceries and other everyday spending have no date, so they are left
-            out. Card payments and transfers count only if you plan them.
-          </li>
+          <li>Card payments and transfers count only if you plan them.</li>
           <li>
             Each figure is for the end of a day. A payment can still come on
             another day or cost more.

@@ -76,7 +76,7 @@ def test_the_list_is_exact_and_private(
     assert report.pop("as_of")
     last = now() - timedelta(days=3)
     due = month_shift(last, 1)
-    until = month_shift(now().replace(day=1), 2)
+    until = max(month_shift(now().replace(day=1), 2), now() + timedelta(days=31))
     upcoming = [
         {"id": str(rows[0]), "due_on": f"{day}", "amount": "15.99"}
         for day in (due, month_shift(last, 2))
@@ -118,6 +118,7 @@ def test_the_list_is_exact_and_private(
             }
         ],
         "upcoming": upcoming,
+        "upcoming_from": f"{now()}",
         "upcoming_until": f"{until}",
     }
     empty = call(2, "GET", LIST)

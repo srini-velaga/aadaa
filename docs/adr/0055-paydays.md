@@ -70,6 +70,12 @@ arrives. A pattern in the past is no promise, so the owner confirms it first. Th
 - **Dismissed.** Nothing is suggested for that source and account, until the owner takes it back. This
   stays when the deposit that stands for it stops counting as income.
 
+**The pay of next month** is every payday of that calendar month, counted as in the
+[monthly plan](0058-monthly-plan.md): the expected amount on each day that is not skipped, from paydays that are
+not paused or stopped. The website sets it beside the [estimate](0045-looking-ahead.md) of that
+month. It shows the difference only while no payday has stopped, because pay that may be missing
+would make it too low.
+
 Nothing here changes a transaction, income, spending, what was saved, or the typical month of
 [0045](0045-looking-ahead.md).
 
@@ -104,7 +110,7 @@ owner. The [log](0031-activity-log.md) has the random ID, or that of the dismiss
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/paydays` | The confirmed paydays, the suggestions, and the newest deposit of other sources |
+| `GET /v1/paydays` | The confirmed paydays, the suggestions, the newest deposit of other sources, and the pay of next month |
 | `POST /v1/paydays/preview` | What a payday would be with these deposits, and other income in the same account. It suggests what is left out. Nothing is stored |
 | `PUT /v1/paydays/{id}` | Saves it under an ID that the website makes. Repeating it is safe |
 | `DELETE /v1/paydays/{id}` | Removes it |

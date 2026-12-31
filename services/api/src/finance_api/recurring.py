@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -160,12 +160,15 @@ class RecurringPayments(BaseModel):
     )
     upcoming: list[ExpectedPayment] = Field(
         description=(
-            "What is expected until the end of next month, soonest first. A weekly "
-            "payment is in it several times. Nothing here is in any total of the "
-            "cash flow."
+            "What is expected until the end of next month, or for 30 days if that is "
+            "later, soonest first. A weekly payment is in it several times. Nothing "
+            "here is in any total of the cash flow."
         )
     )
-    upcoming_until: date = Field(description="First day after next month.")
+    upcoming_from: date = Field(
+        description="The day that they were worked out on. The demo ends on this day."
+    )
+    upcoming_until: date = Field(description="First day after these.")
 
 
 def _amount(amount: Money) -> str:
@@ -283,7 +286,8 @@ def _item(payment: RecurringPayment) -> RecurringItem:
 
 def _answer(found: list[RecurringPayment], day: date) -> RecurringPayments:
     going = [p for p in found if not p.stopped and not p.dropped]
-    until = month_shift(day.replace(day=1), 2)
+    # At the end of January, 30 days go beyond February.
+    until = max(month_shift(day.replace(day=1), 2), day + timedelta(days=31))
     return RecurringPayments(
         as_of=datetime.now(UTC),
         # The sum of the amounts that the list shows, so that they add up.
@@ -296,6 +300,7 @@ def _answer(found: list[RecurringPayment], day: date) -> RecurringPayments:
             )
             for due_on, payment in due_payments(going, date.min, until)
         ],
+        upcoming_from=day,
         upcoming_until=until,
     )
 

@@ -151,11 +151,11 @@ export function whyMissing(plan: MonthlyPlan) {
   const { missing, stopped_pay, silent_banks } = plan;
   return [
     ...(missing.includes("payday")
-      ? ["No payday is confirmed. Confirm one under “Expected income”."]
+      ? ["No payday is confirmed yet. Confirm or set one up above."]
       : []),
     ...(missing.includes("pay_stopped")
       ? [
-          `${listed(stopped_pay)} did not arrive the last times. Change, pause or remove it under “Expected income”.`,
+          `${listed(stopped_pay)} did not arrive the last times. Change, pause or remove it under “Paydays”.`,
         ]
       : []),
     ...(missing.includes("bank_news")
@@ -223,7 +223,7 @@ export function leftOut(plan: MonthlyPlan) {
     ...missedBills(missed_bills),
     ...(unconfirmed_pay.length
       ? [
-          `${listed(unconfirmed_pay)} ${unconfirmed_pay.length === 1 ? "seems" : "seem"} to pay regularly. Confirm it under “Expected income” to count it.`,
+          `${listed(unconfirmed_pay)} ${unconfirmed_pay.length === 1 ? "seems" : "seem"} to pay regularly. Confirm it above to count it.`,
         ]
       : []),
     ...(pending.length

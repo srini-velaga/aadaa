@@ -37,7 +37,7 @@ import type { PaydaySource } from "../paydays/draft";
 import type { CashAheadSource } from "../cash-ahead/model";
 import type { GoalSource } from "../goals/model";
 import type { MonthlyPlanSource } from "../monthly-plan/model";
-import type { Forecast, OpenPayment } from "./payments";
+import type { Ahead, OpenPayment, Recurring } from "./payments";
 import type { LoadMonth } from "./expected-detail";
 
 import { FailedNetWorth, NetWorth } from "./net-worth";
@@ -98,7 +98,8 @@ export interface OverviewSource {
   goals?: GoalSource;
   /** The same for the monthly plan. */
   monthlyPlan?: MonthlyPlanSource;
-  loadAhead: () => Promise<Forecast | null>;
+  loadAhead: () => Promise<Ahead | null>;
+  loadRecurring: () => Promise<Recurring | null>;
   /** The purchases behind one month of the estimate. */
   loadAheadMonth: LoadMonth;
   /** Left out in the demo, where nothing can be saved. */

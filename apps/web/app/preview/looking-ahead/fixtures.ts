@@ -1,5 +1,5 @@
 import type {
-  Forecast,
+  Ahead,
   Payment,
   Recurring,
 } from "../../components/overview/payments";
@@ -100,6 +100,7 @@ export function recurring(name = "normal"): Recurring {
     payments,
     a_month: addAmounts(active.map((p) => p.a_month)),
     a_year: addAmounts(active.map((p) => p.a_year)),
+    upcoming_from: "2025-12-22",
     upcoming_until: "2026-02-01",
     upcoming: active.map((p) => ({
       id: p.id,
@@ -137,23 +138,12 @@ export function purchases(month: string) {
     })),
   };
 }
-export function forecast(name = "ready"): Forecast {
+export function forecast(name = "ready"): {
+  ahead: Ahead;
+  recurring: Recurring;
+} {
   const list = recurring(name);
   const fresh = name === "new";
-  const saved = {
-    month: "2025-11",
-    income: "1000",
-    spending: "583.47",
-    saved: "416.53",
-    percent: "41.65",
-    partial: name === "partial",
-    in_cash: "116.53",
-    moved: "300.00",
-  };
-  if (name === "moved")
-    Object.assign(saved, { in_cash: "-283.47", moved: "700.00" });
-  if (name === "back")
-    Object.assign(saved, { in_cash: "500.00", moved: "-83.47" });
   return {
     recurring: list,
     ahead: {
@@ -188,18 +178,7 @@ export function forecast(name = "ready"): Forecast {
       needed_months: 3,
       full_months: fresh ? 1 : 6,
       ready_in: fresh ? "2026-02" : null,
-      saved:
-        name === "overspent"
-          ? {
-              ...saved,
-              spending: "1023.17",
-              saved: null,
-              overspent: "23.17",
-              in_cash: null,
-              moved: null,
-              percent: null,
-            }
-          : { ...saved, overspent: null },
+      saved: null,
     },
   };
 }

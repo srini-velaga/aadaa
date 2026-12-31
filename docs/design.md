@@ -4,17 +4,17 @@ Keep it calm, honest and plain. Put few words and few choices on a page: show wh
 
 ## Pages
 
-| Address | What it answers | In the demo |
-| --- | --- | --- |
-| `/overview` | What do I own, does anything need a decision, and what happened this month? | The same |
-| `/trends` | Where did the money go, and what is coming? Spending, Cash flow and Forecast | Forecast has no [planning tiles](#optional-planning), and nothing can be watched |
-| `/overview/recurring` | What repeats, and what does it cost? Opened from Forecast, a plan and Transactions | View only |
-| `/transactions` | What was that charge? Also the only place for [Needs review](#needs-review) | View only |
-| `/transactions/import` | [Upload a file](#importing-a-file) | Not found |
-| `/overview#accounts` | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here | Made-up accounts, with nothing to add or connect |
-| `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet | The same made-up accounts |
-| `/investments` | What is held in all accounts, and what has no price? | The same |
-| `/settings` | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy |
+| Address                 | What it answers                                                                                                     | In the demo                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `/overview`             | What do I own, does anything need a decision, and what happened this month?                                         | The same                                                                                     |
+| `/trends`               | Where did the money go, and what is coming? Spending, Cash flow and Forecast                                        | Forecast has no [balances, paydays or plans](#optional-planning), and nothing can be watched |
+| `/overview/recurring`   | What repeats, and what does it cost? Opened from Forecast, a plan and Transactions                                  | View only                                                                                    |
+| `/transactions`         | What was that charge? Also the only place for [Needs review](#needs-review)                                         | View only                                                                                    |
+| `/transactions/import`  | [Upload a file](#importing-a-file)                                                                                  | Not found                                                                                    |
+| `/overview#accounts`    | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here        | Made-up accounts, with nothing to add or connect                                             |
+| `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet                                        | The same made-up accounts                                                                    |
+| `/investments`          | What is held in all accounts, and what has no price?                                                                | The same                                                                                     |
+| `/settings`             | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy                                                            |
 
 The [homepage](#homepage), [sign-in](#sign-in) and the [privacy policy](#privacy-policy) stand outside the menu. Each question has one page, and other pages link to it.
 
@@ -34,36 +34,36 @@ Build tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its heade
 
 A list that a tile cuts short ends in one entry for the rest, such as “4 more”, with the exact sum. Pressing it lists them.
 
-| Token | Value | Use |
-| --- | --- | --- |
-| `page` | `#EEF2F0` | Page background |
-| `hairline` | `#E0E8E4` | Lines between the parts of a tile |
-| `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
-| `peach` | `#FFD9BF` | Sky of the spending tile |
-| `action` | `#065B4C` | Main buttons and links |
-| `hill`, `on-hill` | `#065B4C`, `#FFFFFF` | Net worth hills and the first field, and text on them |
-| `dusk` | `#0B0B0B` | Spending hills |
-| `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field |
-| `stone` | `#B3BCB7` | The field of everything after those |
-| `cream` | `#F9F5EA` | The field of cash |
-| `mist` | `#6FB698` | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage, what an account holds in the next 30 days |
-| `estimate` | `#35836B` | Estimated months in the net worth scene |
-| `ink` | `#0B0B0B` | Foreground, pressed choices |
-| `night`, `paper` | `#0B0B0B`, `#FFFFFF` | Surfaces that are dark in both appearances, such as the cash flow tile and the ground of a scene, and text on them |
-| `sun` | `#F26B21` | The sun only. It carries no data |
-| `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
-| `on-ink-muted` | `#B7C4BD` | Supporting text on ink |
-| `on-ink-housing` | `#6C86F2` | Housing bars on ink |
-| `on-ink-transport` | `#F27A3A` | Transport bars on ink |
-| `on-ink-groceries` | `#2FBF8C` | Groceries bars on ink |
-| `on-ink-utilities` | `#9A7BF5` | Utilities bars on ink |
-| `on-ink-dining` | `#EC5C92` | Dining bars on ink |
-| `on-ink-health` | `#50D2EC` | Health bars on ink |
-| `on-ink-shopping` | `#F7C954` | Shopping bars on ink |
-| `on-ink-other` | `#93A39B` | Other categories bars on ink |
-| `on-ink-panel` | `#1A201D` | Detail panel on ink |
-| `on-ink-raised` | `#2A322E` | Selected rows and transactions on ink |
-| `on-ink-control` | `#232A27` | Round controls and view switch on ink |
+| Token                   | Value                           | Use                                                                                                                                                          |
+| ----------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `page`                  | `#EEF2F0`                       | Page background                                                                                                                                              |
+| `hairline`              | `#E0E8E4`                       | Lines between the parts of a tile                                                                                                                            |
+| `mint`                  | `#A7E3C3`                       | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink                                                             |
+| `peach`                 | `#FFD9BF`                       | Sky of the spending tile                                                                                                                                     |
+| `action`                | `#065B4C`                       | Main buttons and links                                                                                                                                       |
+| `hill`, `on-hill`       | `#065B4C`, `#FFFFFF`            | Net worth hills and the first field, and text on them                                                                                                        |
+| `dusk`                  | `#0B0B0B`                       | Spending hills                                                                                                                                               |
+| `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field                                                                                                                                   |
+| `stone`                 | `#B3BCB7`                       | The field of everything after those                                                                                                                          |
+| `cream`                 | `#F9F5EA`                       | The field of cash                                                                                                                                            |
+| `mist`                  | `#6FB698`                       | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage, what an account holds in the next 30 days |
+| `estimate`              | `#35836B`                       | Estimated months in the net worth scene                                                                                                                      |
+| `ink`                   | `#0B0B0B`                       | Foreground, pressed choices                                                                                                                                  |
+| `night`, `paper`        | `#0B0B0B`, `#FFFFFF`            | Surfaces that are dark in both appearances, such as the cash flow tile and the ground of a scene, and text on them                                           |
+| `sun`                   | `#F26B21`                       | The sun only. It carries no data                                                                                                                             |
+| `on-ink-spending`       | `#F08A4B`                       | Spending bars on ink, the bar of what is owed                                                                                                                |
+| `on-ink-muted`          | `#B7C4BD`                       | Supporting text on ink                                                                                                                                       |
+| `on-ink-housing`        | `#6C86F2`                       | Housing bars on ink                                                                                                                                          |
+| `on-ink-transport`      | `#F27A3A`                       | Transport bars on ink                                                                                                                                        |
+| `on-ink-groceries`      | `#2FBF8C`                       | Groceries bars on ink                                                                                                                                        |
+| `on-ink-utilities`      | `#9A7BF5`                       | Utilities bars on ink                                                                                                                                        |
+| `on-ink-dining`         | `#EC5C92`                       | Dining bars on ink                                                                                                                                           |
+| `on-ink-health`         | `#50D2EC`                       | Health bars on ink                                                                                                                                           |
+| `on-ink-shopping`       | `#F7C954`                       | Shopping bars on ink                                                                                                                                         |
+| `on-ink-other`          | `#93A39B`                       | Other categories bars on ink                                                                                                                                 |
+| `on-ink-panel`          | `#1A201D`                       | Detail panel on ink                                                                                                                                          |
+| `on-ink-raised`         | `#2A322E`                       | Selected rows and transactions on ink                                                                                                                        |
+| `on-ink-control`        | `#232A27`                       | Round controls and view switch on ink                                                                                                                        |
 
 Use ink for text on mint, peach and mist, `night` on wheat, stone and cream, `paper` on lake and clay, white on action, and `muted` for supporting text on white and on the page. “On ink” below means inside `ink-tile` and `on-ink`.
 
@@ -82,16 +82,16 @@ aadaa follows the device's light or dark mode on every page, also the public one
 
 A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon. One that a person added is gray too, and its icon is the first letter or emoji of its name, so nobody has to pick anything.
 
-| Category | Fill | Icon and label text | Tint |
-| --- | --- | --- | --- |
-| Housing | `#3B5BDB` | `#2B45AE` | `#E3E8FB` |
-| Transport | `#E8590C` | `#A83F06` | `#FDE5D6` |
-| Groceries | `#0E9F6E` | `#08694A` | `#D8F3E7` |
-| Utilities | `#7048E8` | `#5433BD` | `#E9E3FD` |
-| Dining | `#D6336C` | `#A32150` | `#FBE0EA` |
-| Health | `#007891` | `#00566B` | `#D6F4FA` |
-| Shopping | `#997000` | `#684900` | `#FFF1BF` |
-| Every other | `#6B7A73` | `#3C4843` | `#E6EBE8` |
+| Category    | Fill      | Icon and label text | Tint      |
+| ----------- | --------- | ------------------- | --------- |
+| Housing     | `#3B5BDB` | `#2B45AE`           | `#E3E8FB` |
+| Transport   | `#E8590C` | `#A83F06`           | `#FDE5D6` |
+| Groceries   | `#0E9F6E` | `#08694A`           | `#D8F3E7` |
+| Utilities   | `#7048E8` | `#5433BD`           | `#E9E3FD` |
+| Dining      | `#D6336C` | `#A32150`           | `#FBE0EA` |
+| Health      | `#007891` | `#00566B`           | `#D6F4FA` |
+| Shopping    | `#997000` | `#684900`           | `#FFF1BF` |
+| Every other | `#6B7A73` | `#3C4843`           | `#E6EBE8` |
 
 Check icon contrast on all seven tints in grayscale and with simulated color vision deficiencies. Some fills can look alike. Keep 2px gaps between the parts of a split bar and list each name with its amount. Leave a category that refunds made negative out of the bar, and keep it in the list. Don't print text on the fills: white is too faint on Transport and Groceries.
 
@@ -119,12 +119,12 @@ Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.
 
 Net worth is the only headline. How much of the page it takes follows from what is known, never from how long someone has had an account. The rules are in [history-range.ts](../apps/web/app/components/overview/history-range.ts).
 
-| What is known | What the scene shows |
-| --- | --- |
-| Nothing to count | “Start with an account” and “Add account”. With only archived accounts “No active accounts”, and a way to restore one. Never say either while the accounts load or after they failed |
-| One day, or fewer than 14 days | The amount, the date and the coverage. “Tracking balances since Dec 26” once there is more than one day |
-| 14 days up to two months | The same with a low landscape, day by day |
-| Three months or more | The full landscape and the choice of a [period](#period). A line that never moved stays low |
+| What is known                  | What the scene shows                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Nothing to count               | “Start with an account” and “Add account”. With only archived accounts “No active accounts”, and a way to restore one. Never say either while the accounts load or after they failed |
+| One day, or fewer than 14 days | The amount, the date and the coverage. “Tracking balances since Dec 26” once there is more than one day                                                                              |
+| 14 days up to two months       | The same with a low landscape, day by day                                                                                                                                            |
+| Three months or more           | The full landscape and the choice of a [period](#period). A line that never moved stays low                                                                                          |
 
 - Leave out the empty months before the first known balance, and keep every gap after it. Compare only days that count the same accounts, so an account that is added never looks like money earned.
 - Name what a part of the money is: “Known balance” for one account and “Known net worth” for more. “1 of 2 accounts included” and “Rewards card unavailable” stay visible, and everything else about it is folded behind that line. Zero is a balance like any other.
@@ -173,11 +173,16 @@ Which holdings are added up is in [ADR 0061](adr/0061-all-investments.md).
 
 ### Forecast and recurring payments
 
-Show next month’s likely costs in whole dollars. Use `action` for recurring costs and `stone` for the rest. Until the estimate is ready, fill one segment per full month. Keep the next three different payments within reach. Put “about” before a varying amount.
+Forecast says what is likely and what has a date, and keeps the two apart. Never call either one available cash or savings. Each part loads, fails and stays away by itself, and what is missing is never zero. From 700px it has two columns, and on phones this order:
 
-Name the parts “Recurring payments due” and “Other spending · typical month”, and show cents when whole dollars would not add up to the total. Each part opens what it is made of. The first lists every time a payment is due, by date. The second lists the months of history, newest first, marks the middle one or two, and opens a month to its categories and purchases. Call it past spending and never name what is coming. When nothing recurring is due, say “No recurring payments forecast for January” in place of that part. Show details only when they add up to the figure; otherwise keep the summary and say that details are unavailable.
+1. [A warning](../apps/web/app/components/cash-ahead/cash-ahead.tsx) for every account that is expected to fall below zero: “**Checking may fall $150.00 below zero on Jan 2.** Its projected balance returns above zero on Jan 5.” It stays whatever account is chosen and however good the estimate is.
+2. [The estimate](../apps/web/app/components/forecast/estimate.tsx) is the only mint tile: “Estimated January costs”, the amount in whole dollars, and “January 2027 · Based on past spending”. Show cents when whole dollars would not add up. Only two parts make a bar, `action` for “Scheduled bills” and `estimate` for “Other spending”. With one part say “No scheduled bills identified yet.” Add “Expected income” and “Estimated difference” once a payday is confirmed for that month, and leave out the difference while one has stopped. With too little history a white tile with the name of the month says when it can be ready.
+3. [Projected balance](../apps/web/app/components/cash-ahead/cash-ahead.tsx) shows the next 30 days of one checking, savings or cash account and never a sum of several, so that savings can't hide what checking lacks. Say the starting balance and its day, then the lowest balance and its day. Draw one ink step a day over `mist` with a zero line, and peach below zero. The chart is a slider for the keyboard. Leave it out when nothing has a date. Say that everyday spending is excluded. “What counts” names pay that is late or not confirmed. Without a recent balance show the reason and no figure. A cash account in the accounts sheet links here. Leave that link out in the demo.
+4. “Is this your payday?” is there while something is [suggested](#optional-planning).
+5. [Upcoming](../apps/web/app/components/forecast/upcoming.tsx) has one row for each day of the chosen account, with a date box, each name, “Scheduled bill” or “Expected income”, and the signed amount. Put “about” before a varying one. A row opens to the balance before and after, and to what can be changed. Bills of other accounts wait behind a count. Rows stay when the balance is too old. When there is nothing, say so and offer “Plan a payment or transfer”. The demo lists the bills alone.
+6. “Paydays”, and then the closed “Planning”.
 
-Anchor last month’s savings at the bottom. Label cash (`mist`) and money moved (`action`) in order. Draw only positive amounts. The whole line opens Flow for that month.
+Each part of the estimate opens what it is made of. The first lists every time a bill is due, by date. The second lists the months of history, newest first, marks the middle one or two, and opens a month to its categories and purchases. Call it past spending and never name what is coming. Show details only when they add up to the figure; otherwise keep the summary and say that details are unavailable. What was saved last month is in the recap of Cash flow.
 
 The recurring list shows monthly and yearly costs side by side, stacked on phones. Put stopped payments last without amounts. Open one history at a time, oldest first, with the latest bar and label strong. Keep “Bring back” below the list.
 
@@ -209,7 +214,7 @@ Show Spending, Cash flow and Forecast as three visible choices. Links to the mon
 - Compare says “Compared with October · $468.00 higher net cash flow”, ranks the changes in spending by size and sets income and spending of both periods beside each other as bars. Changes below $10 are behind a count.
 - Below a finished month, [a white tile](../apps/web/app/components/recap/recap.tsx) has two columns ([rules](adr/0052-monthly-review.md)). “What changed since October” has up to [three rows](adr/0053-what-changed.md), the largest first: “Groceries fell by $98” opens in place to “Maple Market accounted for $72.00”, and “See both months” opens Compare for that category. Say what the figures show and never why. “Balances & rewards” has the net worth change with its own dates and the card rewards as an estimate. Never repeat what was kept, and leave the tile out under Compare.
 - The recap loads on its own. If it can’t, the recorded figures stay and the recap offers “Try again”. Until then a finished month doesn’t say what was kept, and nothing is compared, because only the recap knows about gaps. When someone comes back to the page after a minute or more, read the figures again and keep the old ones on screen until then, because an import can have finished.
-- Forecast names its future month and year. Neither shows the calendar picker.
+- [Forecast](#forecast-and-recurring-payments) names its future month and year, and has no choice of period.
 
 ### The cash flow view
 
@@ -253,15 +258,15 @@ A transaction in a recurring series has a repeat icon and its rhythm beside the 
 
 ### Optional planning
 
-Forecast works without any setup. Below it, four tiles are there for whoever wants to plan, in this order: Next 30 days, Expected income, Savings goals and Monthly plan. None of them has to be filled in, and no figure elsewhere counts them. They need a sign-in, so leave them out in the demo, and leave a tile out while the API does not have it.
+Forecast works without any setup. None of this has to be filled in. It needs a sign-in, so leave it out in the demo, and leave a tile out while the API does not have it. Savings goals and the Monthly plan are behind one closed row, “Planning · Optional”, and are read when someone opens it.
 
-[Next 30 days](../apps/web/app/components/cash-ahead/cash-ahead.tsx) shows one checking, savings or cash account at a time and never a sum of several, so that savings can't hide what checking lacks. Lead with the lowest balance, its day, and when the account is above zero again. Below that, one ink step a day over `mist` with a zero line, and peach below zero together with the words. The chart is a slider for the keyboard, and the list under it has the exact figures: each day with movements opens to what was there before, every movement, and the end of the day. Say that everyday spending is left out, and name pay that is late or not confirmed. Without a recent balance show the reason and no figure. “Plan a payment or transfer” adds one that the owner knows of, and says that it moves no money. A cash account in the accounts sheet links here. Leave that link out in the demo.
+“Plan a payment or transfer” in Upcoming adds one that the owner knows of, and says that it moves no money.
 
-[Expected income](../apps/web/app/components/paydays/expected-income.tsx) asks about regular pay. A suggestion names the source, how often, about how much, the account and the next day, and keeps the deposits it comes from one press away. Its buttons are “Confirm”, “Edit” and “Dismiss”. When two rhythms fit equally well, the two are the buttons and each opens the form. A confirmed payday is one row with its next day and amount. Opening it shows the deposits and what can be changed: the schedule, one skipped day, a pause, or removing it. Say in words when pay is late, paused or stopped, or when the account has no news. Every change can be undone in the line below. Nothing here is added to a figure of income.
+[Paydays](../apps/web/app/components/paydays/expected-income.tsx) asks about regular pay. A suggestion has a tile of its own, “Is this your payday?”. It names the source, how often, about how much, the account and the next day, keeps the deposits it comes from one press away, and says “Excluded from projections until confirmed.” Its buttons are “Confirm”, “Edit” and “Dismiss”. When two rhythms fit equally well, the two are the buttons and each opens the form. A confirmed payday is one row in “Paydays” with its next day and amount. Opening it shows the deposits and what can be changed: the schedule, one skipped day, a pause, or removing it. Say in words when pay is late, paused or stopped, or when the account has no news. Every change can be undone where it was made. A confirmed payday counts in the projected balance, in the estimated difference and in the Monthly plan, and in no figure of past income.
 
 [Savings goals](../apps/web/app/components/goals/goals.tsx) is never a page of its own. Each goal is one row with its name, how much of the target there is, by when, a thin bar and the amount for each month. Opening it says in one sentence how the missing amount and the months that count lead to that amount, and in another what this month still needs. Then come “Update progress”, “Edit”, “Pause” and “Remove”. A form says that nothing moves money. Every change can be undone in the line below. Removing a goal takes its progress along, so it asks first instead. Say in words when a goal is reached, paused or needs a new date.
 
-[Monthly plan](../apps/web/app/components/monthly-plan/monthly-plan.tsx) comes last, below what it counts. While it is off, it is one sentence and “Set up a plan”. That opens a short review of the paydays, bills and goals, which the owner says are complete. Once on, lead with “Remaining in plan” or “Over plan by”, and never say that money is safe to spend. Below are four lines, planned income, spent so far, bills still due and savings reserved, and each opens what it adds up. When something is missing, say what in place of the figure and keep the lines. Name an account that is expected to fall below zero, also when the plan is positive, and name what does not count yet. Say when it was checked and that last month is not carried over. “Turn off” keeps everything that the plan counted.
+[Monthly plan](../apps/web/app/components/monthly-plan/monthly-plan.tsx) comes last. While it is off, it is one sentence and “Set up a plan”. That opens a short review of the paydays, bills and goals, which the owner says are complete. Once on, lead with “Remaining in plan” or “Over plan by”, and never say that money is safe to spend. Below are four lines, planned income, spent so far, bills still due and savings reserved, and each opens what it adds up. When something is missing, say what in place of the figure and keep the lines. Name an account that is expected to fall below zero, also when the plan is positive, and name what does not count yet. Say when it was checked and that last month is not carried over. “Turn off” keeps everything that the plan counted.
 
 ### Needs review
 
@@ -345,17 +350,17 @@ Plan four states for every data view. For **loading**, show the title and reserv
 
 Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palette.ts](../apps/web/app/palette.ts) for runtime colors. Keep them in sync. [brand.test.ts](../apps/web/app/brand.test.ts) checks parity, literal colors, mint use and contrast pairs. Keep color values out of components.
 
-| Token | Use | Avoid |
-| --- | --- | --- |
-| `ink` | Main text, focus outlines | Fading important figures |
-| `ivory` | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
-| `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
-| `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
-| `action` | Primary buttons, links | Income series |
-| `muted` | Supporting text, placeholders, input borders | Text on mint |
-| `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
-| `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
-| `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
+| Token                 | Use                                                  | Avoid                                |
+| --------------------- | ---------------------------------------------------- | ------------------------------------ |
+| `ink`                 | Main text, focus outlines                            | Fading important figures             |
+| `ivory`               | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
+| `white`               | Cards, inputs, labels on dark fills                  | Text on mint or ivory                |
+| `mint`                | Backgrounds, decorative hills, income bars on ink    | Text, borders, marks on white        |
+| `action`              | Primary buttons, links                               | Income series                        |
+| `muted`               | Supporting text, placeholders, input borders         | Text on mint                         |
+| `soft`                | Quiet panels, loading and hover backgrounds          | Text or essential edges              |
+| `warning` / `caution` | Warning text and edges / pale background             | Failure messages or pale text        |
+| `error` / `danger`    | Error text and edges / pale background               | Ordinary spending or pale text       |
 
 Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and sign-in also uses orange. It carries no data.
 

@@ -185,10 +185,7 @@ def monthly_plan(
     """
     transactions, bills = list(transactions), list(bills)
     start, end = month_of(today), month_after(today)
-    pay = sorted(
-        ((day, each) for each in income.paydays for day in each.due(end)),
-        key=lambda found: (found[0], found[1].id),
-    )
+    pay = income.due(today, end)
     every = waiting_payments(flow, transactions, income, today)
     waiting = {row.id: row for row in every if row.pending or row.posted_on >= start}
     ids = {row.id for row in every}

@@ -74,7 +74,7 @@ it("asks for no demo data on the private website", async () => {
     loadAhead,
   ];
   for (const action of actions) await action();
-  expect(fetch).toHaveBeenCalledTimes(actions.length + 1);
+  expect(fetch).toHaveBeenCalledTimes(actions.length);
   fetch.mockClear();
 
   vi.stubEnv("SUPABASE_ISSUER", "https://example.supabase.co/auth/v1");

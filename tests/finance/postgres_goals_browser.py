@@ -64,7 +64,11 @@ def test_a_goal_from_the_first_to_the_last_step(
         page.goto(url + "/sign-in")
         sign_in(page, next(iter(USERS)))
         tile = page.get_by_role("region", name="Savings goals")
-        forecast = page.get_by_role("button", name="Forecast")
+
+        def planning() -> None:
+            """Open the part of the forecast that is closed at first."""
+            page.get_by_role("button", name="Forecast", exact=True).click()
+            page.get_by_text("Optional · Savings goals").click()
 
         # An older API does not have them, so there is nothing to show.
         def missing(route: Route) -> None:
@@ -75,13 +79,13 @@ def test_a_goal_from_the_first_to_the_last_step(
 
         page.route(LIST, missing)
         page.goto(url + "/trends")
-        forecast.click()
-        expect(page.get_by_role("region", name="Forecast")).to_be_visible()
+        planning()
+        expect(page.get_by_role("region", name="Upcoming")).to_be_visible()
         expect(tile).to_have_count(0)
         page.unroute(LIST)
         page.route(LIST, fail)
         page.goto(url + "/trends")
-        forecast.click()
+        planning()
         again = tile.get_by_role("button", name=re.compile("Try again"))
         expect(again).to_be_visible()
         page.unroute(LIST)
@@ -205,7 +209,7 @@ def test_a_goal_from_the_first_to_the_last_step(
 
         # It is there after a reload, and goes only after a question.
         page.reload()
-        forecast.click()
+        planning()
         row.click()
         tile.get_by_role("button", name="Remove").click()
         yes = tile.get_by_role("button", name="Remove")

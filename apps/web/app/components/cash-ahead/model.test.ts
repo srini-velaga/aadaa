@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  belowZero,
   canPayFrom,
   canPayTo,
   daysOf,
@@ -13,8 +14,10 @@ import {
   missed,
   missedText,
   movementName,
+  movingDays,
   movementNote,
   planName,
+  stillDue,
   readPlan,
   unseen,
   withheldText,
@@ -95,39 +98,52 @@ const example = (changes: Partial<AccountAhead> = {}): AccountAhead => ({
   ...changes,
 });
 
-it("leads with the lowest day, and when it is above zero again", () => {
+it("leads with the lowest day", () => {
   expect(headline(example())).toEqual({
-    label: "Lowest on Jan 3",
+    label: "Lowest projected balance · Jan 3",
     amount: "-400",
-    note: "Below zero from Jan 3, and back on Jan 5",
-  });
-  expect(headline(example({ recovers_on: null }))?.note).toBe(
-    "Below zero from Jan 3, for the rest of the 30 days",
-  );
-  expect(
-    headline(
-      example({
-        lowest: { day: "2025-12-31", balance: "-5" },
-        below_zero_on: "2025-12-31",
-      }),
-    ),
-  ).toMatchObject({
-    label: "Lowest today",
-    note: "Below zero today, and back on Jan 5",
   });
   expect(
-    headline(example({ below_zero_on: null, recovers_on: null }))?.note,
-  ).toBeNull();
-  expect(headline(example({ today: null, lowest: null }))).toBeNull();
-  // Being back does not hide that it happens again.
-  const days = [
-    ...example().days,
-    { day: "2026-01-20", balance: "-900" },
-    { day: "2026-01-21", balance: "-950" },
-  ];
-  expect(headline(example({ days }))?.note).toBe(
-    "Below zero from Jan 3, back on Jan 5, and below zero again from Jan 20",
+    headline(example({ lowest: { day: "2025-12-31", balance: "-5" } }))?.label,
+  ).toBe("Lowest projected balance · today");
+  expect(headline(example({ lowest: null }))).toBeNull();
+});
+
+it("warns how far below zero an account falls, and until when", () => {
+  expect(belowZero(example(), "Checking")).toEqual({
+    falls: "Checking may fall $400.00 below zero on Jan 3.",
+    then: "Its projected balance returns above zero on Jan 5.",
+  });
+  expect(belowZero(example({ recovers_on: null }), "Checking")?.then).toBe(
+    "It stays below zero for the rest of the 30 days.",
   );
+  expect(
+    belowZero(example({ below_zero_on: "2025-12-31" }), "Checking")?.falls,
+  ).toBe("Checking may be below zero today, and $400.00 below on Jan 3.");
+  const [...days] = example().days;
+  days.push({ day: "2026-01-06", balance: "-1" });
+  expect(belowZero(example({ days }), "Checking")?.then).toBe(
+    "Its projected balance returns above zero on Jan 5, and falls below again on Jan 6.",
+  );
+  expect(belowZero(example({ below_zero_on: null }), "Checking")).toBeNull();
+});
+
+it("keeps the days that move without a balance", () => {
+  const [first] = movingDays(example());
+  expect(first).toMatchObject({
+    day: "2026-01-01",
+    start: "3200",
+    end: "1000",
+  });
+  const withheld = movingDays(
+    example({ withheld: "old_balance", days: [], today: null }),
+  );
+  expect(withheld.map(({ day }) => day)).toEqual([
+    "2026-01-01",
+    "2026-01-03",
+    "2026-01-05",
+  ]);
+  expect(withheld[0].end).toBeUndefined();
 });
 
 it("starts each day with what the day before left", () => {
@@ -158,11 +174,8 @@ it("names what moves and why", () => {
   expect(movementName({ ...card, other_account_id: null }, accounts)).toBe(
     "Planned payment",
   );
-  expect(movementNote({ ...rent, about: true })).toBe(
-    "Recurring payment, about",
-  );
   expect(movementNote({ ...rent, late: true, due_on: "2025-12-29" })).toBe(
-    "Recurring payment, was due Dec 29",
+    "Scheduled bill, was due Dec 29",
   );
 });
 
@@ -189,7 +202,7 @@ it("says why nothing is shown, and what is left out", () => {
     ),
   ).toEqual([
     "Payroll, $3,500.00, was due Dec 29. It counts once it arrives.",
-    "Side job is not confirmed. Confirm it under “Expected income” to count it.",
+    "Side job is not confirmed, so it does not count.",
     expect.stringContaining("may not be here yet"),
   ]);
 });
@@ -289,4 +302,53 @@ it("finds plans that no day shows, and those that did not happen", () => {
   expect(planName(plan({ to_account_id: "credit_card" }), accounts)).toBe(
     "My checking to My credit_card",
   );
+});
+
+it("leaves out a bill that its account does not list any more", () => {
+  const due = { id: "bill", due_on: "2027-01-20", amount: "5" };
+  const bill = (from?: string) =>
+    ({
+      id: "bill",
+      transactions: from ? [{ account_id: from }] : [],
+    }) as unknown as Parameters<typeof stillDue>[1];
+  const list = (
+    movements: string[],
+    withheld: string | null = null,
+    day = due.due_on,
+  ) =>
+    ({
+      accounts: [
+        {
+          account_id: "a",
+          withheld,
+          movements: movements.map((id) => ({ id, due_on: day })),
+        },
+      ],
+    }) as unknown as CashAhead;
+  const accounts = [
+    { id: "a", kind: "checking" },
+    { id: "old", kind: "checking" },
+    { id: "card", kind: "credit_card" },
+  ] as unknown as Accounts;
+  expect(stillDue(due, bill("a"), list(["bill"]), accounts)).toBe(true);
+  expect(stillDue(due, bill("a"), list(["other"]), accounts)).toBe(false);
+  // The next one is no reason to show the one that is being paid.
+  const next = list(["bill"], null, "2027-02-20");
+  expect(stillDue(due, bill("a"), next, accounts)).toBe(false);
+  // An older API does not say what moves without a balance.
+  expect(stillDue(due, bill("a"), list([], "old_balance"), accounts)).toBe(
+    true,
+  );
+  const from = (withheld: string) =>
+    stillDue(due, bill("a"), list([], withheld), accounts, {
+      upcoming_from: "2027-01-10",
+    });
+  expect(from("old_balance")).toBe(false);
+  expect(from("currency")).toBe(true);
+  expect(stillDue(due, bill("card"), list([]), accounts)).toBe(true);
+  // A typed-in account that goes on as one of a bank.
+  expect(stillDue(due, bill("old"), list([]), accounts)).toBe(false);
+  expect(stillDue(due, bill("old"), list(["bill"]), accounts)).toBe(true);
+  expect(stillDue(due, bill(), list([]), accounts)).toBe(true);
+  expect(stillDue(due, bill("card"), list([]), null)).toBe(true);
 });

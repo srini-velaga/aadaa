@@ -1,6 +1,6 @@
 import type { components } from "@finance/api-client";
 import { localToday, readAmount } from "../bills/draft";
-import { dayLabel } from "../cash-flow-view/model";
+import { dayLabel, magnitude } from "../cash-flow-view/model";
 import { toPlotNumber } from "../charts/charts-format";
 import { scaleOf } from "../hills/hills";
 import { money } from "../overview/format";
@@ -37,6 +37,41 @@ export const canPayFrom = (account: Account) =>
   usable(account) && !DEBTS.has(account.kind);
 export const canPayTo = usable;
 
+/** One day that a bill is due. All that are late move on the same day. */
+export const sameDue = ({ id, due_on }: { id: string; due_on: string }) =>
+  id + due_on;
+/**
+ * Whether the server said what moves in it. An older API, which also leaves out the day
+ * of the bills, does not without a recent balance. Nor does any in another currency.
+ */
+export const listsMoves = (
+  { withheld, movements }: Pick<AccountAhead, "withheld" | "movements">,
+  bills: { upcoming_from?: string } | undefined,
+) =>
+  !withheld ||
+  movements.length > 0 ||
+  (withheld !== "currency" && !!bills?.upcoming_from);
+/**
+ * Whether a bill is still to be paid from where it was paid last. An account that lists
+ * its movements leaves out what is already being paid. No list has those of a card.
+ */
+export function stillDue(
+  due: Schema["ExpectedPayment"],
+  { transactions }: Schema["RecurringItem"],
+  { accounts: listed }: CashAhead,
+  accounts: Accounts,
+  bills?: { upcoming_from?: string },
+) {
+  const same = (each: Movement) => sameDue(each) === sameDue(due);
+  if (listed.some(({ movements }) => movements.some(same))) return true;
+  const from = transactions[0]?.account_id;
+  const own = listed.find(({ account_id }) => account_id === from);
+  if (own) return !listsMoves(own, bills);
+  const kind = accounts?.find((account) => account.id === from)?.kind;
+  // A closed one can go on as another, which then lists the bill.
+  return !kind || !CASH.has(kind);
+}
+
 export const nameOf = (accounts: Accounts, id: string | null) =>
   accounts?.find((account) => account.id === id)?.name ?? "another account";
 
@@ -53,46 +88,45 @@ export function movementName(
 }
 
 /** Why it is there, and what is special about it. */
-export function movementNote({ kind, late, due_on, about }: Movement) {
+export function movementNote({ kind, late, due_on }: Movement) {
   const what = {
     pending: "Pending",
-    bill: "Recurring payment",
-    pay: "Payday",
+    bill: "Scheduled bill",
+    pay: "Expected income",
     planned: "Planned",
   }[kind];
-  if (late) return `${what}, was due ${dayLabel(due_on)}`;
-  return about ? `${what}, about` : what;
+  return late ? `${what}, was due ${dayLabel(due_on)}` : what;
 }
 
 export const isNegative = (amount: string) =>
   amount.startsWith("-") && Number(amount) < 0;
 
 /** The figure that matters most, and what it is. */
-export function headline(account: AccountAhead) {
-  const { lowest, below_zero_on, recovers_on, today } = account;
+export function headline({ lowest, today, days }: AccountAhead) {
   if (!lowest || today === null) return null;
-  const first = account.days[0].day;
-  const label =
-    lowest.day === first ? "Lowest today" : `Lowest on ${dayLabel(lowest.day)}`;
-  if (!below_zero_on) return { label, amount: lowest.balance, note: null };
-  const since =
-    below_zero_on === first
-      ? "Below zero today"
-      : `Below zero from ${dayLabel(below_zero_on)}`;
-  const amount = lowest.balance;
-  if (!recovers_on)
-    return { label, amount, note: `${since}, for the rest of the 30 days` };
+  const day = lowest.day === days[0].day ? "today" : dayLabel(lowest.day);
+  return { label: `Lowest projected balance · ${day}`, amount: lowest.balance };
+}
+
+/** That an account is expected to fall below zero, for how long and how far. */
+export function belowZero(account: AccountAhead, name: string) {
+  const { lowest, below_zero_on, recovers_on } = account;
+  if (!lowest || !below_zero_on) return null;
+  const today = below_zero_on === account.days[0].day;
+  const day = today ? "today" : `on ${dayLabel(below_zero_on)}`;
+  const far = money(magnitude(lowest.balance));
+  const falls =
+    lowest.day === below_zero_on
+      ? `${name} may ${today ? "be" : "fall"} ${far} below zero ${day}.`
+      : `${name} may ${today ? "be" : "fall"} below zero ${day}, and ${far} below on ${dayLabel(lowest.day)}.`;
   const again = account.days.find(
-    ({ day, balance }) => day > recovers_on && isNegative(balance),
+    ({ day, balance }) =>
+      recovers_on && day > recovers_on && isNegative(balance),
   );
-  const back = `back on ${dayLabel(recovers_on)}`;
-  return {
-    label,
-    amount,
-    note: again
-      ? `${since}, ${back}, and below zero again from ${dayLabel(again.day)}`
-      : `${since}, and ${back}`,
-  };
+  const then = !recovers_on
+    ? "It stays below zero for the rest of the 30 days."
+    : `Its projected balance returns above zero on ${dayLabel(recovers_on)}${again ? `, and falls below again on ${dayLabel(again.day)}` : ""}.`;
+  return { falls, then };
 }
 
 /** Why an account shows no figure, and what helps. */
@@ -114,6 +148,8 @@ export interface DayAhead {
   end: string;
   movements: Movement[];
 }
+/** Without a recent balance, only what moves is known. */
+export type Moving = Pick<DayAhead, "day" | "movements"> & Partial<DayAhead>;
 
 /** Every day with what it starts and ends with. */
 export function daysOf({ days, today, movements }: AccountAhead): DayAhead[] {
@@ -122,6 +158,17 @@ export function daysOf({ days, today, movements }: AccountAhead): DayAhead[] {
     start: i ? days[i - 1].balance : (today ?? balance),
     end: balance,
     movements: movements.filter((movement) => movement.day === day),
+  }));
+}
+
+/** The days on which something moves. */
+export function movingDays(account: AccountAhead): Moving[] {
+  if (!account.withheld)
+    return daysOf(account).filter(({ movements }) => movements.length);
+  const days = [...new Set(account.movements.map(({ day }) => day))];
+  return days.map((day) => ({
+    day,
+    movements: account.movements.filter((movement) => movement.day === day),
   }));
 }
 
@@ -258,7 +305,7 @@ export function leftOut(account: AccountAhead) {
     ),
     ...unconfirmed_pay.map(
       (name) =>
-        `${name || "Regular pay"} is not confirmed. Confirm it under “Expected income” to count it.`,
+        `${name || "Regular pay"} is not confirmed, so it does not count.`,
     ),
     ...pending_in.map(
       ({ merchant, amount }) =>

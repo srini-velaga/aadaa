@@ -134,7 +134,8 @@ function start(name: string, recap: string) {
         ? null
         : merchants(later(recap), period),
     loadAlerts: async () => null,
-    loadAhead: async () => forecast(),
+    loadAhead: async () => forecast().ahead,
+    loadRecurring: async () => forecast().recurring,
     loadAheadMonth: async (month) => purchases(month),
     loadOverview: async () => null,
     loadAccounts: async () => null,

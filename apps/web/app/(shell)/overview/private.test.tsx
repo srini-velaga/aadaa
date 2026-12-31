@@ -72,21 +72,6 @@ it.each([
   expect(asked.map(([range]) => range)).toEqual(ranges);
 });
 
-it("loads both parts of Looking ahead or fails the tile", async () => {
-  const data = {};
-  const { GET, options, loadAhead } = source(async () => ({
-    data,
-    response: new Response(),
-  }));
-  expect(await loadAhead()).toEqual({ ahead: data, recurring: data });
-  expect(GET.mock.calls).toEqual([
-    ["/v1/looking-ahead", options],
-    ["/v1/recurring-payments", options],
-  ]);
-  GET.mockResolvedValueOnce({ response: new Response(null, { status: 503 }) });
-  expect(await loadAhead()).toBeNull();
-});
-
 it("reports a refused or lost answer as failed", async () => {
   const refused = source(async () => ({
     data: { net_worth: "1" },

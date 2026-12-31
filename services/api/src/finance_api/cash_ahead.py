@@ -160,7 +160,10 @@ class AccountProjection(BaseModel):
     )
     since: list[LedgerRow] = Field(description="What posted after the balance.")
     movements: list[ExpectedMovement] = Field(
-        description="What is expected, soonest first. A day has no order within it."
+        description=(
+            "What is expected, soonest first, also without a recent balance. A day has "
+            "no order within it."
+        )
     )
     days: list[ClosingBalance] = Field(
         description="At the end of today and of each of the next 30 days."
